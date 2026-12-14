@@ -1,5 +1,6 @@
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
-import { createInkIndex, type InkBounds } from '../shared/ink-index.ts'
+import { createInkIndex } from '../shared/ink-index.ts'
+import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import type { Point, PositionedEdge, RouteBlocker } from '../types.ts'
@@ -23,8 +24,8 @@ function markerView(edge: PositionedEdge, style: LabelMetricsStyle, includeHull 
     const anchor = region.position === 'start' ? points[0]! : points.at(-1)!
     const box = region.bounds
     if (!box) return { ...region, anchor }
-    const radius = Math.max(...[box.x0, box.x1].flatMap(x => [box.y0, box.y1].map(y => Math.hypot(x - region.anchor.x, y - region.anchor.y))))
-    return { ...region, anchor, bounds: { x0: anchor.x - radius, y0: anchor.y - radius, x1: anchor.x + radius, y1: anchor.y + radius } }
+    const radius = Math.max(...[box.x, box.right].flatMap(x => [box.y, box.bottom].map(y => Math.hypot(x - region.anchor.x, y - region.anchor.y))))
+    return { ...region, anchor, bounds: rectangleFromEdges(anchor.x - radius, anchor.y - radius, anchor.x + radius, anchor.y + radius) }
   })
   return { regions, points, directional }
 }
@@ -50,7 +51,7 @@ function mappingKnown(edge: PositionedEdge, style: LabelMetricsStyle): boolean {
 
 function measured(marker: MarkerRegion): boolean {
   const box = marker.bounds
-  return !!box && [box.x0, box.y0, box.x1, box.y1].every(Number.isFinite) && box.x0 <= box.x1 && box.y0 <= box.y1
+  return !!box && [box.x, box.y, box.right, box.bottom].every(Number.isFinite) && box.x <= box.right && box.y <= box.bottom
 }
 
 function sameEndpointRay(before: readonly Point[], after: readonly Point[], position: MarkerRegion['position']): boolean {
@@ -105,12 +106,12 @@ function sameTerminalSegment(before: readonly Point[], after: readonly Point[], 
 function separated(a: MarkerRegion, b: MarkerRegion): boolean {
   const x = a.bounds, y = b.bounds
   if (!x || !y || !measured(a) || !measured(b)) return false
-  const values = [x.x0, x.y0, x.x1, x.y1, y.x0, y.y0, y.x1, y.y1]
+  const values = [x.x, x.y, x.right, x.bottom, y.x, y.y, y.right, y.bottom]
   if (!values.every(Number.isFinite)) return false
   // Reject close arithmetic/serialization uncertainty; never enlarge a clear
   // gap. These are conservative complete stroke/cap/viewport envelopes.
   const error = values.reduce((sum, value) => sum + Math.abs(value), 0) * 1e-10 + 1e-9
-  return Number.isFinite(error) && (x.x1 + error < y.x0 || y.x1 + error < x.x0 || x.y1 + error < y.y0 || y.y1 + error < x.y0)
+  return Number.isFinite(error) && (x.right + error < y.x || y.right + error < x.x || x.bottom + error < y.y || y.bottom + error < x.y)
 }
 
 /** Visible occurrence pairs the final drawing cannot tell apart: a repeated
@@ -144,7 +145,7 @@ export function misleadingSharedArrivals(edges: readonly PositionedEdge[]): numb
 type MarkerView = ReturnType<typeof markerView>
 interface PeerView { peer: PositionedEdge; view: MarkerView; known: boolean; order: number }
 interface RetainedPeer extends PeerView { revision: RecordRevision }
-interface MarkerPeers { entries: RetainedPeer[]; query?: (bounds: InkBounds) => PeerView[]; uncertain: PeerView[]; layoutStyle?: LabelMetricsStyle; style?: RecordRevision }
+interface MarkerPeers { entries: RetainedPeer[]; query?: (bounds: Rectangle) => PeerView[]; uncertain: PeerView[]; layoutStyle?: LabelMetricsStyle; style?: RecordRevision }
 let markerExecutions: WeakMap<readonly PositionedEdge[], MarkerPeers> | undefined
 
 /** Geometry reuse belongs to one synchronous layout, never to caller identity.
@@ -172,10 +173,10 @@ export function ownsLayoutRouteInputs(peers: readonly PositionedEdge[], style: L
 
 // The broad phase must include the arithmetic uncertainty used by separated().
 // Expanding both operands by their own coordinate contribution is conservative.
-function markerQueryBounds(bounds: InkBounds): InkBounds | undefined {
-  const error = (Math.abs(bounds.x0) + Math.abs(bounds.x1) + Math.abs(bounds.y0) + Math.abs(bounds.y1)) * 4e-10 + 4e-9
-  const expanded = { x0: bounds.x0 - error, y0: bounds.y0 - error, x1: bounds.x1 + error, y1: bounds.y1 + error }
-  return Object.values(expanded).every(Number.isFinite) ? expanded : undefined
+function markerQueryBounds(bounds: Rectangle): Rectangle | undefined {
+  const error = (Math.abs(bounds.x) + Math.abs(bounds.right) + Math.abs(bounds.y) + Math.abs(bounds.bottom)) * 4e-10 + 4e-9
+  const expanded = inflateRectangle(bounds, error)
+  return [expanded.x, expanded.y, expanded.right, expanded.bottom].every(Number.isFinite) ? expanded : undefined
 }
 
 function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetricsStyle): MarkerPeers | undefined {
@@ -200,7 +201,7 @@ function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetric
   }
   retained.entries.length = peers.length
   if (changed || !retained.query) {
-    const bounded: Array<{ entry: PeerView; bounds: InkBounds }> = []
+    const bounded: Array<{ entry: PeerView; bounds: Rectangle }> = []
     retained.uncertain = []
     for (const entry of retained.entries) {
       if (!entry.known) { retained.uncertain.push(entry); continue }

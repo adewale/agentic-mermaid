@@ -67,7 +67,7 @@ function statements(source: string): C4Statement[] {
     if (source.startsWith('%%', start)) {
       const end = mermaidLineEnd(source, start)
       const commentEnd = end < 0 ? source.length : end
-      const owned = !awaitingHeader && parseAccessibilityDirective([source.slice(start, commentEnd)], 0)?.form === 'native'
+      const owned = !awaitingHeader && parseAccessibilityDirective([source.slice(start, commentEnd)], 0)?.form === 'grammar'
       emit(commentEnd, owned ? 'accessibility' : 'trivia'); continue
     }
     if (awaitingHeader) {
@@ -106,7 +106,7 @@ function statements(source: string): C4Statement[] {
       if (source[brace] === '{') {
         if (BOUNDARIES[name]) { emit(brace + 1, 'boundary-open'); continue }
         // An unknown block remains one explicit segment. Its children cannot
-        // accidentally masquerade as top-level native declarations.
+        // accidentally masquerade as top-level grammar declarations.
         let braces = 1
         quote = ''
         cursor = brace + 1
@@ -462,7 +462,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
     if (accessibility) {
       observeC4Statement(statement, 'accessibility')
       if (parents.length) diagnostic(body, statement.id, 'c4_nested_header_directive', 'Metadata inside a boundary is read as global. Pinned Mermaid requires it at document scope; the writer moves it after the header')
-      if (!accessibility.title && accessibility.form !== 'native' && accessibility.value === '') diagnostic(body, statement.id, 'c4_empty_accessibility_description', 'An empty accessibility description block is a reader extension; the writer preserves its value in a native metadata comment')
+      if (!accessibility.title && accessibility.form !== 'grammar' && accessibility.value === '') diagnostic(body, statement.id, 'c4_empty_accessibility_description', 'An empty accessibility description block is a reader extension; the writer preserves its value in an Agentic Mermaid metadata comment')
       if (accessibility.title) body.accessibilityTitle = accessibility.value
       else body.accessibilityDescription = accessibility.value
       if (parserObservationActive('c4')) observeParserMutation('c4', accessibility.title ? 'set-accessibility-title' : 'set-accessibility-description', accessibility.value)
@@ -485,7 +485,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
     const call = /^([A-Za-z_][A-Za-z_0-9]*)\s*\(([\s\S]*)\)\s*(\{)?$/.exec(text)
     if (!call) {
       observeC4Statement(statement, 'unknown')
-      diagnostic(body, statement.id, 'c4_unknown_statement', 'C4 statement is preserved but has no native interpretation', 'error')
+      diagnostic(body, statement.id, 'c4_unknown_statement', 'C4 statement is preserved but has no built-in interpretation', 'error')
       continue
     }
     const macro = call[1]!, args = parseC4Arguments(call[2]!)
@@ -575,7 +575,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
       body.directives.push(directive)
       if (parserObservationActive('c4')) observeParserMutation('c4', 'add-directive', directive)
       statement.kind = 'directive'; statement.entityId = directive.id; statement.signature = c4RecordSignature(directive)
-      if (directive.category === 'unknown') diagnostic(body, statement.id, 'c4_unknown_macro', `${macro} is preserved but has no native interpretation`, 'error')
+      if (directive.category === 'unknown') diagnostic(body, statement.id, 'c4_unknown_macro', `${macro} is preserved but has no built-in interpretation`, 'error')
       else if (!macro.startsWith('Update')) diagnostic(body, statement.id, 'c4_directive_extension', `${macro} is a reader extension; pinned Mermaid does not accept this directive`)
     }
     const knownNames = element ? c4ElementFields(macro) : BOUNDARIES[macro] ? c4BoundaryFields(macro) : RELATIONS.has(macro) ? c4RelationshipFields(macro)
@@ -585,7 +585,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
       for (let index = 0; index < args.length; index++) {
         const arg = args[index]!, key = arg.name ?? knownNames[index]
         if (key === undefined || !knownNames.includes(key)) {
-          diagnostic(body, statement.id, 'c4_unknown_argument', `${macro} argument ${arg.name ?? index + 1} is retained but has no native interpretation`, 'error')
+          diagnostic(body, statement.id, 'c4_unknown_argument', `${macro} argument ${arg.name ?? index + 1} is retained but has no built-in interpretation`, 'error')
         } else if (assigned.has(key)) {
           diagnostic(body, statement.id, 'c4_duplicate_argument', `${macro} assigns ${key} more than once; every argument is retained`, 'error')
         }
@@ -596,7 +596,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
       diagnostic(body, statement.id, 'c4_quoted_string_extension', 'Quoted-string extension is preserved; typed edits write Mermaid entity escapes')
     } else if (mermaidMacro && !c4ArgumentsArePortable(args)
       && !body.diagnostics.some(item => item.statementId === statement.id && ['c4_multiline_arguments', 'c4_empty_named_argument'].includes(item.syntax))) {
-      diagnostic(body, statement.id, 'c4_argument_spelling', 'Argument text is retained as its native value; the writer emits complete quoted argument tokens instead of ambiguous imported spelling')
+      diagnostic(body, statement.id, 'c4_argument_spelling', 'Argument text is retained as its parsed value; the writer emits complete quoted argument tokens instead of ambiguous imported spelling')
     }
   }
   if (!header) throw new Error('C4: missing diagram header')
@@ -620,14 +620,14 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
     diagnostic(body, direction.statementId, 'c4_direction', 'A standalone direction directive is a reader extension to legacy C4')
   }
   for (const record of [...body.elements, ...body.boundaries, ...body.relationships]) {
-    if (record.sprite) diagnostic(body, record.statementId, 'c4_sprite', 'C4 sprite metadata is preserved; offline native output uses an explicit text fallback')
+    if (record.sprite) diagnostic(body, record.statementId, 'c4_sprite', 'C4 sprite metadata is preserved; offline built-in output uses an explicit text fallback')
     if (record.style.lineStyle !== undefined && !['solid', 'dashed', 'dotted'].includes(record.style.lineStyle)) {
-      diagnostic(body, record.statementId, 'c4_line_style', `C4 lineStyle ${JSON.stringify(record.style.lineStyle)} is preserved but has no native paint effect; the route uses solid strokes`)
+      diagnostic(body, record.statementId, 'c4_line_style', `C4 lineStyle ${JSON.stringify(record.style.lineStyle)} is preserved but has no built-in paint effect; the route uses solid strokes`)
     }
     for (const property of Object.keys(record.style)) {
       if (property === 'shape' && 'external' in record && c4ShapeOverride(record.style.shape) !== undefined) continue
       if (!['bgColor', 'fontColor', 'borderColor', 'textColor', 'lineColor', 'lineStyle', 'offsetX', 'offsetY', 'legendText', 'techn'].includes(property)) {
-        diagnostic(body, record.statementId, 'c4_style_property', `C4 style ${property} is preserved as metadata but has no native paint effect`)
+        diagnostic(body, record.statementId, 'c4_style_property', `C4 style ${property} is preserved as metadata but has no built-in paint effect`)
       }
     }
   }

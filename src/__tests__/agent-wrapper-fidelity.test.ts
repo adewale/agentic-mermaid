@@ -539,7 +539,7 @@ describe('wrapper fidelity (1C): canonical synthesis on demand', () => {
         const source = `%%{init: ${JSON.stringify(config)}}%%\nflowchart LR\nA --> B`
         expect(await pin.publicAccepts(source), JSON.stringify(config)).toBe(true)
         const parsed = parseMermaid(source)
-        if (!parsed.ok) throw new Error('Expected native config read')
+        if (!parsed.ok) throw new Error('Expected typed config read')
         const written = serializeMermaid(parsed.value, { wrapper: 'canonical' })
         expect(await pin.publicAccepts(written), written).toBe(true)
         const reload = parseMermaid(written)
@@ -564,7 +564,7 @@ describe('wrapper fidelity (1C): canonical synthesis on demand', () => {
       for (const { layers, expected } of rows) {
         const source = layers.map(layer => `%%{init: ${JSON.stringify(layer)}}%%\n`).join('') + 'flowchart LR\nA --> B'
         const parsed = parseMermaid(source)
-        if (!parsed.ok) throw new Error('Expected native config read')
+        if (!parsed.ok) throw new Error('Expected typed config read')
         const canonical = serializeMermaid(parsed.value, { wrapper: 'canonical' })
         const meaning = await pin.projectEach([source, canonical], d => {
           const config = d.db.getData().config
@@ -596,7 +596,7 @@ describe('wrapper fidelity (1C): canonical synthesis on demand', () => {
         for (const payload of ['[]', '[{}]', '{}']) {
           const source = metadata + `%%{init:${payload}}%%\n%%{wrap}%%\nflowchart LR\nA --> B`
           const parsed = parseMermaid(source)
-          if (!parsed.ok) throw new Error('Expected native config read')
+          if (!parsed.ok) throw new Error('Expected typed config read')
           const written = serializeMermaid(parsed.value, { wrapper: 'canonical' })
           const expected = { wrap: payload === '{}' }
           expect(await pin.project(source, d => ({ wrap: !!d.db.getData().config.wrap }))).toEqual({ ok: true, value: expected })
@@ -717,7 +717,7 @@ describe('wrapper fidelity (1C): canonical synthesis on demand', () => {
     } finally { pin.close() }
   })
 
-  test('raw directive scope and kind survive native reads and writer-generated Gantt config', async () => {
+  test('raw directive scope and kind survive family reads and writer-generated Gantt config', async () => {
     const task = 'gantt\n  dateFormat YYYY-MM-DD\n  Work :2024-01-01, 1d'
     const rows = [
       { source: '%%{init:{"config":{"axisFormat":"Y#Z"}}}%%\n%%{init:{}}%%\n' + task, own: undefined, pin: '%Y-%m-%d' },

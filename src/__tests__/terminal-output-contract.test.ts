@@ -5,7 +5,7 @@ import { serializeMermaid } from '../agent/serialize.ts'
 import { colorizeText } from '../ascii/ansi.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
-import { nativeTerminalRenderer, terminalArtifact } from '../ascii/terminal-artifact.ts'
+import { directTerminalRenderer, terminalArtifact } from '../ascii/terminal-artifact.ts'
 import { TerminalDocument, terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { MermaidFamilyDetectionError } from '../family-detection.ts'
 import { RENDER_OUTPUT_DESCRIPTORS, resolveRenderRequest } from '../render-contract.ts'
@@ -302,7 +302,92 @@ describe('terminal text security boundary', () => {
 })
 
 describe('canonical terminal output policy', () => {
-  test('native terminal rendering does not depend on optional graphical hooks', () => {
+  // The renderer adds these keywords to ASCII-authored labels; ASCII output
+  // must then hold nothing but printable ASCII and newlines.
+  test.each([
+    ['sequence participant types', 'sequenceDiagram\n  participant A@{ "type" : "boundary" }\n  participant B@{ "type" : "control" }\n  participant C@{ "type" : "entity" }\n  participant D@{ "type" : "database" }\n  participant E@{ "type" : "collections" }\n  participant F@{ "type" : "queue" }\n  A->>F: go', ['<<boundary>>', '<<control>>', '<<entity>>', '<<database>>', '<<collections>>', '<<queue>>']],
+    ['class annotation', 'classDiagram\n  class Shape {\n    <<interface>>\n    draw()\n  }', ['<<interface>>']],
+    ['requirement keywords', 'requirementDiagram\n  requirement r1 {\n    id: 1\n  }\n  element e1 {\n    type: sim\n  }\n  e1 - satisfies -> r1', ['<<Requirement>>', '<<Element>>', '<<satisfies>>']],
+    ['ZenUML creation and stereotype', 'zenuml\n@Database <<inventory>> Stock\nA.order() {\n  new B(x)\n  Stock.check()\n}', ['<<inventory>>', '<<create>>(x)']],
+    ['event modeling lane and frame separators', 'eventmodeling\ntf 01 cmd Cart.Add\nrf 02 evt Cart.Added ->> 01', ['Cart - Events', '02 - event - reset']],
+  ] as const)('ASCII output writes renderer-added keywords in ASCII: %s', (_, source, keywords) => {
+    const text = renderMermaidASCIIWithReceipt(source, { useAscii: true, colorMode: 'none' }).text
+    expect([...text].filter(character => character !== '\n' && (character < ' ' || character > '~'))).toEqual([])
+    for (const keyword of keywords) expect(text).toContain(keyword)
+  })
+
+  // Keyword brackets are one terminal rule: every family that adds a keyword
+  // writes `<<word>>` in Unicode output too, never a second spelling.
+  test.each([
+    ['class annotation', 'classDiagram\n  class Shape {\n    <<interface>>\n    draw()\n  }', ['<<interface>>']],
+    ['sequence participant type', 'sequenceDiagram\n  participant A@{ "type" : "boundary" }\n  A->>A: go', ['<<boundary>>']],
+    ['ZenUML creation and stereotype', 'zenuml\n@Database <<inventory>> Stock\nA.order() {\n  new B(x)\n  Stock.check()\n}', ['<<inventory>>', '<<create>>(x)']],
+  ] as const)('Unicode output writes renderer-added keywords in the same brackets: %s', (_, source, keywords) => {
+    const text = renderMermaidASCIIWithReceipt(source, { useAscii: false, colorMode: 'none' }).text
+    expect(text).not.toContain('«')
+    for (const keyword of keywords) expect(text).toContain(keyword)
+  })
+
+  // Every family drawn as an indented outline spells its guides one way: a
+  // branch for each child but the last, a last-branch for the last, rails
+  // and runs from one set, and a flow's tip as the filled arrowhead.
+  // A container's title sits where its meaning puts it, the same in every
+  // family: a plain group's title centred on the row just inside its top
+  // border, a lane or column header at the left of that row, a combined
+  // fragment's operator on its top border.
+  test.each([false, true])('container titles sit where their kind places them (ASCII=%p)', useAscii => {
+    const cases: readonly (readonly [string, string, string, string, 'centre' | 'left' | 'border'])[] = [
+      ['flowchart subgraph', 'flowchart TD\nsubgraph G[Group title]\nA-->B\nend', 'G', 'Group title', 'centre'],
+      ['state composite', 'stateDiagram-v2\nstate Group_title {\nA-->B\n}', 'Group_title', 'Group_title', 'centre'],
+      ['use case boundary', 'usecase-beta\nsystemBoundary S["Group title"]\nU("A long use case name")\nend', 'S', 'Group title', 'centre'],
+      ['block composite', 'block-beta\nblock:G["Group title"]\nA B C\nend', 'G', 'Group title', 'centre'],
+      ['class namespace', 'classDiagram\nnamespace GroupTitle {\nclass A\nclass B\n}\nA --> B', 'GroupTitle', 'GroupTitle', 'centre'],
+      ['architecture group', 'architecture-beta\ngroup api[Group title]\nservice db(database)[Database] in api\nservice s(server)[Server] in api\ndb:R -- L:s', 'api', 'Group title', 'centre'],
+      ['swimlane lane', 'swimlane-beta LR\nsubgraph L1[Lane title]\nA\nend\nsubgraph L2[Other]\nB\nend\nA --> B', 'L1', 'Lane title', 'left'],
+      ['kanban column', 'kanban\n  Todo\n    t1[A long task title]', 'Todo', 'Todo', 'left'],
+      ['sequence fragment', 'sequenceDiagram\nloop Every minute\nA->>B: ping\nend', 'block:0', 'loop', 'border'],
+    ]
+    for (const [name, source, id, title, placement] of cases) {
+      const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+      const rows = result.text.split('\n')
+      const frame = terminalDocumentOf(result)!.regions().find(region => region.id === id || region.id.endsWith(id))!
+      expect(frame, name).toBeDefined()
+      const top = frame.canvasRow, left = frame.canvasColStart, right = frame.canvasColEnd
+      const row = rows.findIndex((line, index) => index >= top && line.includes(title))
+      const before = [...rows[row]!].slice(0, rows[row]!.indexOf(title)).length
+      const message = `${name}\n${result.text}`
+      expect(row - top, message).toBe(placement === 'border' ? 0 : 1)
+      if (placement === 'centre') expect(Math.abs((before - left - 1) - (right - 1 - (before + title.length))), message).toBeLessThanOrEqual(1)
+      else expect(before - left, message).toBeLessThanOrEqual(2)
+    }
+  })
+
+  test.each([false, true])('outline families draw branch and last-branch guides from one set (ASCII=%p)', useAscii => {
+    const guide = useAscii ? /([|`])-+>? $/ : /([├└])─+►? $/
+    const allowed = useAscii ? new Set([...'|`-> ']) : new Set([...'├└─│► '])
+    const [branch, last] = useAscii ? ['|', '`'] : ['├', '└']
+    const cases: readonly (readonly [string, string, string, string])[] = [
+      ['treeview', 'treeView-beta\n  "P"\n    "Xa"\n    "Ya"\n      "Za"', 'Xa', 'Ya'],
+      ['railroad', 'railroad-ebnf-beta\nentry = "Xa", "Ya";', 'terminal "Xa"', 'terminal "Ya"'],
+      ['mindmap', 'mindmap\n  root\n    P\n      Xa\n      Ya', 'Xa', 'Ya'],
+      ['timeline', 'timeline\n  2024 : Xa\n       : Ya', 'Xa', 'Ya'],
+      ['treemap', 'treemap\n"P"\n  "Xa": 1\n  "Ya": 2', 'Xa', 'Ya'],
+      ['ishikawa', 'ishikawa\n  E\n  Xa\n    Za\n  Ya', 'Xa', 'Ya'],
+      ['sankey', 'sankey-beta\n  P,Xa,1\n  P,Ya,2', 'Xa', 'Ya'],
+    ]
+    for (const [family, source, first, final] of cases) {
+      const rows = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' }).text.split('\n')
+      for (const [label, junction] of [[first, branch], [final, last]] as const) {
+        const row = rows.find(line => line.includes(label))!
+        // A mindmap row opens with its side's marker, not an outline guide.
+        const before = row.slice(family === 'mindmap' ? 2 : 0, row.indexOf(label)).replace(/^\s*(Effect: )?/, '')
+        expect(before.match(guide)?.[1], `${family} ${label}\n${rows.join('\n')}`).toBe(junction)
+        expect([...before].filter(character => !allowed.has(character)), `${family} ${label}`).toEqual([])
+      }
+    }
+  })
+
+  test('terminal cell rendering does not depend on optional graphical hooks', () => {
     const descriptor = getFamily('flowchart')!
     const originalAscii = descriptor.renderAscii!
     const restore = replaceFamilyForTest('flowchart', {
@@ -320,7 +405,7 @@ describe('canonical terminal output policy', () => {
       expect(rendered.terminalStyle.diagnostics).toContainEqual({
         code: 'TERMINAL_CONNECTOR_PROJECTION_UNAVAILABLE',
         feature: 'connectors',
-        message: 'Optional Scene connector projection failed; native terminal rendering continued independently.',
+        message: 'Optional Scene connector projection failed; the terminal cell renderer continued independently.',
       })
       expect(rendered.terminalStyle.connectorProjection.evidence).toBe('unavailable')
     } finally {
@@ -343,7 +428,7 @@ describe('canonical terminal output policy', () => {
       for (const useAscii of [false, true]) {
         const baseline = renderMermaidASCIIWithReceipt(descriptor.example, { useAscii, colorMode: 'none' })
         const document = terminalDocumentOf(baseline)!
-        expect(document, `${id} native owned drawing`).toBeDefined()
+        expect(document, `${id} built-in owned drawing`).toBeDefined()
         const baselineRegions = document.regions()
         expect(baselineRegions.length, `${id} owned regions`).toBeGreaterThan(0)
         for (const colorMode of ['none', 'ansi16', 'ansi256', 'truecolor', 'html'] as const) {
@@ -357,18 +442,18 @@ describe('canonical terminal output policy', () => {
     }
   })
 
-  test('string-only hooks explicitly decline ownership, including wrappers that alter native output', () => {
+  test('string-only hooks explicitly decline ownership, including wrappers that alter built-in output', () => {
     const descriptor = getFamily('flowchart')!
-    for (const wrapNative of [true, false]) {
+    for (const wrapBuiltin of [true, false]) {
       const restore = replaceFamilyForTest('flowchart', {
         ...descriptor,
         renderAscii(context) {
-          return wrapNative ? `${descriptor.renderAscii!(context)}\nextra` : 'external terminal text'
+          return wrapBuiltin ? `${descriptor.renderAscii!(context)}\nextra` : 'external terminal text'
         },
       })
       try {
         const result = renderMermaidASCIIWithMeta(SOURCE, { colorMode: 'none' })
-        expect(result.ascii).toContain(wrapNative ? 'extra' : 'external terminal text')
+        expect(result.ascii).toContain(wrapBuiltin ? 'extra' : 'external terminal text')
         expect(result.regions).toEqual([])
         expect(result.warnings).toContainEqual(expect.objectContaining({ code: 'TERMINAL_OWNERSHIP_UNAVAILABLE' }))
       } finally {
@@ -377,11 +462,11 @@ describe('canonical terminal output policy', () => {
     }
   })
 
-  test('public warnings retain final cell coordinates when a title translates a native drawing', () => {
+  test('public warnings retain final cell coordinates when a title translates a built-in drawing', () => {
     const descriptor = getFamily('flowchart')!
     const restore = replaceFamilyForTest('flowchart', {
       ...descriptor,
-      renderAscii: nativeTerminalRenderer(context => {
+      renderAscii: directTerminalRenderer(context => {
         const drawing = new TerminalDocument(4, 2)
         drawing.text(1, 1, 'X', { owner: { id: 'A', kind: 'node' } })
         drawing.put(1, 1, '─', { owner: { id: 'route', kind: 'edge' } })
@@ -397,7 +482,7 @@ describe('canonical terminal output policy', () => {
     }
   })
 
-  test('native HTML output retains its title, labels and ownership under a width policy', () => {
+  test('built-in HTML output retains its title, labels and ownership under a width policy', () => {
     const targetWidth = 20
     const rendered = renderMermaidASCIIWithReceipt(`---\ntitle: Heading\n---\n${SOURCE}`, { colorMode: 'html', targetWidth })
     const text = withoutTerminalColor(rendered.text)
@@ -410,7 +495,7 @@ describe('canonical terminal output policy', () => {
     expect(regions.filter(region => region.kind === 'node').map(region => region.id)).toEqual(['A', 'B'])
   })
 
-  test('native text avoids optional graphical work and full receipts memoize its evidence', () => {
+  test('built-in text avoids optional graphical work and full receipts memoize its evidence', () => {
     const descriptor = getFamily('flowchart')!
     let calls = 0
     const restore = replaceFamilyForTest('flowchart', {
@@ -435,7 +520,7 @@ describe('canonical terminal output policy', () => {
     }
   })
 
-  test('native Flowchart and metadata share the same authored parse within one render', () => {
+  test('built-in Flowchart and metadata share the same authored parse within one render', () => {
     const descriptor = getFamily('flowchart')!
     const parsed = parseRegisteredMermaid(SOURCE)
     expect(parsed.ok).toBe(true)

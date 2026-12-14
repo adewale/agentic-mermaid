@@ -16,7 +16,7 @@ describe('Journey fractional score fidelity', () => {
     expect(await upstream.projectAll([source], diagram => diagram.db.getTasks().map((task: any) => task.score))).toEqual([[3, 3.5, 4]])
   })
 
-  test('native and agent models retain 3.5 through serialize and mutation', () => {
+  test('family and agent models retain 3.5 through serialize and mutation', () => {
     expect(parseJourneyDiagram(source.split('\n')).sections[0]?.tasks.map(task => task.score)).toEqual([3, 3.5, 4])
     const parsed = parseRegisteredMermaid(source)
     expect(parsed.ok).toBe(true)

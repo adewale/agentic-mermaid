@@ -15,7 +15,7 @@ So the rule is:
 
 > Structured mutation is allowed only for modeled syntax. Unknown or lossy syntax must stay source-level/opaque and round-trip through preserved source.
 
-This policy applies to **editing existing diagrams**. For a brand-new diagram, direct Mermaid source authoring is the native path: write source, parse it, verify it, then render or return it. Mutation is a preservation tool, not a required creation ritual.
+This policy applies to **editing existing diagrams**. For a brand-new diagram, direct Mermaid source authoring is the primary path: write source, parse it, verify it, then render or return it. Mutation is a preservation tool, not a required creation ritual.
 
 ## What "mutation exposure" means
 
@@ -69,14 +69,14 @@ rename or removal. A retained source must still match the supplied typed body.
 
 Timeline edits address section, period and event occurrences, so repeated labels
 remain distinct. Header comments and neighboring source survive these edits.
-Continuations retain their native period owner; a reorder that cannot preserve
+Continuations retain their period owner; a reorder that cannot preserve
 that ownership is refused.
 
 TreeView IDs are positional row addresses. After a structural edit, use the
 returned diagram's IDs: its canonical writer and reader may reassign positions
 while preserving the complete authored hierarchy, labels and metadata.
 
-Some families are segment-preserving rather than all-or-nothing: sequence keeps `alt`/`opt`/`loop`/`par`/`critical`/`break`/`rect` as typed fragments (with their own read-back and mutation ops, and their `create`/`destroy` lines, notes, activation lines and nested fragments, which every fragment op reaches through an optional `fragmentPath` of `{ fragmentIndex, branchIndex }` steps, and which `move_fragment` moves between branches and the top level with `toFragmentPath`) and top-level `create`/`destroy`, notes and `activate`/`deactivate` lines as typed statements (edited, with message `+`/`-` marks, by `add_activation`, `remove_activation` and `set_message_activation`) while box/autonumber/title and comments ride along verbatim (at top level, or inside a fragment branch beside its typed statements; a kept branch line never holds a message or note), and its top-level message indices stay separate from fragment-message indices (facts state each message's op address as `message#N op [fragmentPath P] [fragmentIndex F branchIndex B] index K`, and each activation line's address and each activation span by the messages around it); a typed edit that would leave a `create`/`destroy` apart from its message, or a deactivation of a participant that is not active, is refused rather than written or balanced by dropping authored lines; gantt keeps calendar directives and click/comment lines as verbatim segments; ER keeps ordered typed and opaque-block segments. Only input that cannot be segmented (e.g. an unbalanced `end`) falls back to a whole-body opaque body.
+Some families are segment-preserving rather than all-or-nothing: sequence keeps `alt`/`opt`/`loop`/`par`/`critical`/`break`/`rect` as typed fragments (with their own read-back and mutation ops, and their `create`/`destroy` lines, notes, activation lines and nested fragments, which every fragment op reaches through an optional `fragmentPath` of `{ fragmentIndex, branchIndex }` steps, and which `move_fragment` moves between branches and the top level with `toFragmentPath`) and top-level `create`/`destroy`, notes and `activate`/`deactivate` lines as typed statements (edited, with message `+`/`-` marks, by `add_activation`, `remove_activation` and `set_message_activation`) while box/autonumber/title and comments ride along verbatim (at top level, or inside a fragment branch beside its typed statements; a kept branch line never holds a message or note), and its top-level message indices stay separate from fragment-message indices (facts state each message's op address as `message#N op [fragmentPath P] [fragmentIndex F branchIndex B] index K`, and each activation line's address and each activation span by the messages around it); a typed edit that would leave a `create`/`destroy` apart from its message, or a deactivation of a participant that is not active, is refused rather than written or balanced by dropping authored lines; gantt keeps calendar directives and click/comment lines as verbatim segments; ER keeps ordered typed and opaque-block segments; Class and Timeline keep the authored family source beside the typed body and apply each typed edit to that source, refusing an edit an unmodelled statement may depend on. Only input that cannot be segmented (e.g. an unbalanced `end`) falls back to a whole-body opaque body.
 
 Opaque/source-level bodies:
 
@@ -98,13 +98,13 @@ inputs:
 - Class `remove_member`: remove an unambiguous member that owns one complete
   physical line, without comments or directives. The index follows authored
   member order, including annotations; selecting an annotation is refused.
-- Flowchart `set_label`: append a label override for an existing native node.
+- Flowchart `set_label`: append a label override for an existing parsed node.
 - Flowchart `rename_node`: replace owned lexical node identities in declarations,
   endpoints and group membership. Class assignments, styles, click/href
   dependencies and colliding group identities are refused.
 
 These edits retain bytes outside the owned edit ranges and compare the complete
-native read-back with the requested change before committing. Unsupported or
+read-back by our parser with the requested change before committing. Unsupported or
 ambiguous ownership, dependency changes and semantic mismatches reject the edit
 atomically. A repeated label with no semantic change retains the exact source,
 including its final newline spelling.
@@ -265,14 +265,15 @@ own. The receipt names the reason (the statement that could not be traced or
 placed, or how the closest local candidate reads differently from the edit);
 the source is then the ordinary canonical result.
 
-The same explicit mode, for structured and opaque bodies, is available
-through the workflow surfaces:
+The same mode, for structured and opaque bodies, is available through the
+workflow surfaces:
 
 - Library batches: `applyOps({ source, ops, mode: 'source-preserving' })`.
-- CLI: `am mutate diagram.mmd --op '<JSON>' --preserve-source`; JSONL mutation
-  requests use `preserveSource: true`.
-- Declarative MCP `mutate`: pass `mode: 'source-preserving'` with `source` and
-  `ops`.
+- CLI: `am mutate diagram.mmd --op '<JSON>'` and `am batch` mutation lines edit
+  source-preserving by default; `--canonical` and `preserveSource: false`
+  select the whole-diagram rewrite.
+- Declarative MCP `mutate`: source-preserving by default for `source` and
+  `ops` (`mode: 'source-preserving'` names it).
 - Code Mode: `mermaid.mutatePreservingSource(diagram, op)` returns the same
   `{ source, diagram }` result as the library. Returning that successful result
   or its diagram produces a verified envelope with the exact edited source.
@@ -287,9 +288,10 @@ have no original source and do not accept this mode. On opaque bodies these
 entrypoints do not remove the portability warning or promise portable Mermaid
 export.
 
-Structured mode remains the default in 0.5.x so scripts that compare `am mutate`
-output with `am format` keep working; 0.6.0 makes source-preserving the default
-for `am mutate` and MCP `mutate`. Pin today's output with `--canonical` or
+`am mutate` and MCP `mutate` default to source-preserving edits. The library
+(`mutate`, `applyOps`) and JSONL batch requests keep structured mode as their
+default. To re-serialize the whole diagram canonically, as `am format` and
+`serializeMermaid` write it, pass `am mutate --canonical` or MCP
 `mode: 'structured'`.
 
 ## Why not every syntax construct?

@@ -2,7 +2,7 @@
 import type { PositionedQuadrantChart } from '../quadrant/types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { RenderedLayoutGroup, RenderedLayoutNode } from '../agent/types.ts'
-import { f, elementCertificates, canvasOf, labelRect, toFinite } from './geometry.ts'
+import { f, elementCertificates, canvasOf, labelContainerBounds, toFinite } from './geometry.ts'
 
 export function projectQuadrantPositioned({ positioned, options }: FamilyPositionedProjectionContext<PositionedQuadrantChart>): FamilyPositionedView {
   const nodes: RenderedLayoutNode[] = positioned.points.map((p, i) => ({
@@ -16,7 +16,7 @@ export function projectQuadrantPositioned({ positioned, options }: FamilyPositio
     role: 'labelled-mark' as const,
     labelVisibility: p.labelHidden ? 'hidden' : 'visible',
     labelBounds: p.labelBox ? { x: toFinite(p.labelBox.x0), y: toFinite(p.labelBox.y0), w: toFinite(p.labelBox.x1 - p.labelBox.x0), h: toFinite(p.labelBox.y1 - p.labelBox.y0) } : undefined,
-    labelContainer: labelRect(canvasOf(positioned)),
+    labelContainer: labelContainerBounds(canvasOf(positioned)),
     dataPosition: { x: toFinite(p.nx), y: toFinite(p.ny) },
   }))
   const groups: RenderedLayoutGroup[] = positioned.regions.map(r => ({

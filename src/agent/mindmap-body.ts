@@ -1,4 +1,4 @@
-import { nativeAccessibilityText } from './accessibility-envelope.ts'
+import { grammarAccessibilityText } from './accessibility-envelope.ts'
 import type {
   LayoutWarning, MindmapBody, MindmapMutationOp, MutationError, Result, VerifyOptions,
 } from './types.ts'
@@ -65,7 +65,7 @@ function locate(root: MindmapNode, id: string, parent?: MindmapNode): Located | 
 }
 
 function validAccessibility(value: string, field: string): Result<string, MutationError> {
-  try { return ok(nativeAccessibilityText(value)) }
+  try { return ok(grammarAccessibilityText(value)) }
   catch { return err({ code: 'INVALID_OP', message: `Mindmap accessibility ${field} must be non-empty text` }) }
 }
 
@@ -311,7 +311,7 @@ export function mindmapUnsupportedSyntaxWarnings(canonicalSource: string): Layou
       code: 'UNSUPPORTED_SYNTAX',
       syntax: 'mindmap_accessibility',
       line: index + 1,
-      message: 'Mindmap accessibility metadata is carried in native comments on export. External Mermaid ignores this metadata; diagram topology is preserved.',
+      message: 'Mindmap accessibility metadata is carried in Agentic Mermaid metadata comments on export. External Mermaid ignores this metadata; diagram topology is preserved.',
     })
     index = directive.endIndex + 1
   }

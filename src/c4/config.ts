@@ -1,4 +1,4 @@
-import type { C4Boundary, C4Element, C4Shape } from './types.ts'
+import type { C4Boundary, C4Element, C4Shape, C4Style } from './types.ts'
 import { drawableAuthoredCssPaint } from '../shared/css-color.ts'
 import { AuthoredStyleColorError } from '../shared/style-props.ts'
 import { boolean, range, rule, type ConfigValueRule } from '../shared/config-value-rules.ts'
@@ -15,6 +15,14 @@ export function c4ShapeOverride(value: string | undefined): C4Shape | undefined 
 /** Authored role, macro shape and external status remain independent of paint. */
 export function effectiveC4Shape(item: C4Element): C4Shape {
   return c4ShapeOverride(item.style.shape) ?? item.shape
+}
+
+/** The dash an element card's outline is drawn with when it reads as
+ * dashed: an external element by default, or an authored dashed or dotted
+ * line style. The legend swatch for the element reads the same rule. */
+export const C4_ELEMENT_DASH = '5 3'
+export function c4ElementDashed(style: C4Style, external: boolean | undefined): boolean {
+  return style.lineStyle === undefined ? external === true : style.lineStyle === 'dashed' || style.lineStyle === 'dotted'
 }
 
 export type C4ConfigInput = Readonly<Record<string, unknown>>
@@ -62,7 +70,7 @@ export function c4Appearance(item: C4Element | C4Boundary, config: C4Config): { 
     text: color(item.style.fontColor ?? item.style.textColor, 'color'),
     ...(size === undefined ? {} : { fontSize: number(size, 13, 1) }),
     ...(weight === undefined ? {} : { fontWeight: number(typeof weight === 'string' && /^\d+$/.test(weight) ? Number(weight) : weight, 500, 1) }),
-    dashed: item.style.lineStyle === undefined ? ('external' in item && item.external) : item.style.lineStyle === 'dashed' || item.style.lineStyle === 'dotted' }
+    dashed: c4ElementDashed(item.style, 'external' in item && item.external) }
 }
 
 const C4_CONFIG_TYPES = ['person', 'external_person', ...['system', 'container', 'component'].flatMap(kind => ['', 'external_'].flatMap(prefix => ['', '_db', '_queue'].map(shape => `${prefix}${kind}${shape}`))), 'boundary', 'node']

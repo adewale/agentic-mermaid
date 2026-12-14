@@ -1,7 +1,10 @@
-// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips and covered text (eval/quality/score.ts).
+// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips, captions and covered text (eval/quality/score.ts), its certification verdicts (eval/quality/certification.ts) and its terminal jogs (eval/quality/terminal.ts).
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { authoredOrderReversed, bentArrowheads, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, siblingRowSplit, underGroupTitle } from '../../eval/quality/score.ts'
+import { certificationApi, certificationVerdict, type Certificate } from '../../eval/quality/certification.ts'
+import { ambiguousCaptions, authoredOrderReversed, bentArrowheads, detachedCaptions, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, siblingRowSplit, underGroupTitle } from '../../eval/quality/score.ts'
+import { needlessJogs } from '../../eval/quality/terminal.ts'
+import type { TerminalDocument } from '../ascii/terminal-document.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions, type Painting } from '../../eval/shared/painted-text.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
@@ -132,6 +135,11 @@ test('a cycle broken at another link than the author\'s link back is counted', (
     ['drawn in the authored order', 'flowchart', 'flowchart LR\n  a --> b --> c --> b', [at('a', 0), at('b', 60), at('c', 120)], [], 0],
     ['the forward link drawn back', 'flowchart', 'flowchart LR\n  a --> b --> c --> b', [at('a', 0), at('c', 60), at('b', 120)], [], 1],
     ['the first-written link of a pair is forward', 'flowchart', 'flowchart LR\n  b --> a\n  a --> b', [at('a', 0), at('b', 60)], [], 1],
+    // c is written into s before any link reaches c, and has at least as many
+    // links in as out; holding c --> s back runs one link back where the
+    // written order runs two, so s --> c is forward, as the layout reads it
+    // (mermaid#3856's choices).
+    ['a link from a node not yet reached waits for the links into it', 'flowchart', 'flowchart LR\n  a --> s\n  c --> s\n  s --> c\n  s --> c', [at('a', 0), at('s', 60), at('c', 120)], [], 0],
     ['the default direction is top to bottom', 'flowchart', 'flowchart\n  a --> b --> a', [at('a', 0, 50), at('b', 0, 0)], [], 1],
     ['a link outside every cycle drawn back', 'flowchart', 'flowchart LR\n  a --> b', [at('a', 60), at('b', 0)], [], 0],
     ['a TB group in an LR chart, drawn down', 'flowchart', 'flowchart LR\n  subgraph G\n    direction TB\n    a --> b --> a\n  end', [at('a', 60, 0, 'G'), at('b', 0, 50, 'G')], [at('G', 0, 0)], 0],
@@ -192,6 +200,86 @@ test('label ink counts glyphs over text, not routes, pills or nodes', () => {
     ['route through a Class label', { kind: 'class', nodes: [node], edges: [{ id: 'r', from: 'P', to: 'Q', path: [[30, -10], [30, 60]] }] }, [], 0],
     ['caption pill over another caption', { kind: 'flowchart', nodes: [], edges: [caption(100), caption(130)] }, [], 0],
   ] as const) expect([name, labelInkOverlaps(layout as unknown as RenderedLayout, glyphs)]).toEqual([name, expected])
+})
+
+// A caption names the route its halo reaches. A self-loop's caption is judged
+// like any other: mermaid#5060's caption sat 12px right of and 8px below B's
+// loop, 14.4px off, beyond the 14px a halo reaches beside its line. A
+// caption no nearer its own route than another reads as either's, even when
+// its halo reaches its own: nullean/mermaider#49's nested loop captions sat
+// outside the outer loop, nearer it than their own inner loop. A caption on
+// its own line, another line through it too, is captionConflicts'.
+test('a caption is detached beyond its halo and ambiguous when no nearer its own route', () => {
+  const loop = (id: string, reach: number, top: number, bottom: number) => ({ id, from: 'N', to: 'N', path: [[100, top], [100 + reach, top], [100 + reach, bottom], [100, bottom]] })
+  const captioned = (edge: object, x: number, y: number) => ({ ...edge, label: { text: 'c', x, y, bounds: { x, y, w: 30, h: 12 } } })
+  const column = (id: string, x: number) => ({ id, from: `${id}0`, to: `${id}1`, path: [[x, 0], [x, 100]] })
+  for (const [name, kind, edges, detached, ambiguous] of [
+    ['loop caption beside its loop', 'flowchart', [captioned(loop('l', 24, 10, 30), 136, 14)], 0, 0],
+    ['loop caption 14.4px off its loop', 'flowchart', [captioned(loop('l', 24, 10, 30), 136, 38)], 1, 0],
+    ['inner loop caption outside the outer loop', 'state', [captioned(loop('inner', 24, 10, 30), 160, 14), loop('outer', 48, 0, 40)], 1, 1],
+    ['outer loop caption outside the outer loop', 'state', [loop('inner', 24, 10, 30), captioned(loop('outer', 48, 0, 40), 160, 14)], 0, 0],
+    ['caption midway between two routes', 'flowchart', [captioned(column('a', 0), 15, 40), column('b', 60)], 1, 1],
+    ['Class caption midway between two routes', 'class', [captioned(column('a', 0), 15, 40), column('b', 60)], 0, 1],
+    ['caption on its line, another line through it', 'flowchart', [captioned(column('a', 20), 10, 40), column('b', 30)], 0, 0],
+  ] as const) {
+    const layout = { kind, nodes: [], groups: [], edges } as unknown as RenderedLayout
+    expect([name, detachedCaptions(layout), ambiguousCaptions(layout)]).toEqual([name, detached, ambiguous])
+  }
+})
+
+// A certification status ranks worse from passed toward error, and is read
+// from each output's render receipt; a render that throws is an error.
+test('certification ranks a status that moved away from passed as worse', () => {
+  const at = (status: Certificate['status']): Certificate => ({ status, codes: [] })
+  for (const [then, now, verdict] of [['passed', 'unverified', 1], ['unverified', 'passed', -1], ['unverified', 'failed', 1], ['failed', 'unverified', -1], ['unverified', 'unverified', 0]] as const) {
+    expect([then, now, certificationVerdict(at(now), at(then))]).toEqual([then, now, verdict])
+  }
+})
+test('certification reads each output\'s receipt', async () => {
+  const certify = await certificationApi()
+  const passed: Certificate = { status: 'passed', codes: [] }
+  expect(certify('flowchart LR\n  A --> B')).toEqual({ SVG: passed, ASCII: passed, Unicode: passed })
+  expect(Object.values(certify('flowchart LR\n  A --> B', { look: 'no-such-look' })).map(c => c.status)).toEqual(['error', 'error', 'error'])
+})
+
+// needlessJog: a terminal route that turns between two facing faces a
+// straight route could join (official Class #22's Customer --> Ticket left
+// Customer's bottom at one column and landed one column left on Ticket's top).
+// A is 10 cells wide on rows 0-2, B 8 wide on rows 6-8, one cell in; the route
+// leaves A at column 4 and lands on B at column 3. A route that turns to pass
+// other ink, a self-loop, a straight route and a route between faces that do
+// not face each other are not counted.
+test('a terminal route that turns between facing faces with a clear straight line is a needless jog', () => {
+  type Cell = { glyph: string; kind: string; owners: object[]; stroke?: { mask: number } }
+  const edge = { kind: 'edge', id: 'e' }, other = { kind: 'edge', id: 'f' }
+  const jog = [[4, 2, 1 | 4 | 8, true], [4, 3, 1 | 4], [4, 4, 1 | 8], [3, 4, 2 | 4], [3, 5, 1 | 4], [3, 6, 1 | 2 | 8, true]] as const
+  const straight = [[4, 2, 1 | 4 | 8, true], [4, 3, 1 | 4], [4, 4, 1 | 4], [4, 5, 1 | 4], [4, 6, 1 | 2 | 8, true]] as const
+  const blocked = [[2, 3], [3, 3], [4, 5], [5, 5], [6, 5], [7, 5]] as const
+  const doc = (route: readonly (readonly [number, number, number, boolean?])[], ports: [string, number, number, string][], obstacles: readonly (readonly [number, number])[] = [], to = 'B') => {
+    const cells = new Map<string, Cell>()
+    for (const [x, y, mask, face] of route) cells.set(`${x},${y}`, { glyph: '+', kind: 'stroke', owners: face ? [edge, { kind: 'node', id: y < 3 ? 'A' : 'B' }] : [edge], stroke: { mask } })
+    for (const [x, y] of obstacles) cells.set(`${x},${y}`, { glyph: '-', kind: 'stroke', owners: [other], stroke: { mask: 2 | 8 } })
+    const spans = route.map(([x, y]) => ({ row: y, start: x, end: x + 1 }))
+    return {
+      cell: (x: number, y: number) => cells.get(`${x},${y}`),
+      regions: () => [
+        { id: 'A', kind: 'node', canvasColStart: 0, canvasColEnd: 10, canvasRow: 0, rowSpan: 3, ownedCellSpans: [] },
+        { id: 'B', kind: 'node', canvasColStart: 1, canvasColEnd: 9, canvasRow: 6, rowSpan: 3, ownedCellSpans: [] },
+        { id: 'e', kind: 'edge', from: 'A', to, ownedCellSpans: spans, ports: ports.map(([nodeId, end, x, y, side]: any) => ({ nodeId, end, x, y, side })) },
+      ],
+    } as unknown as TerminalDocument
+  }
+  const facing: any = [['A', 'start', 4, 3, 'B'], ['B', 'end', 3, 5, 'T']]
+  // Each owner of a cell retains the cell's whole mask, as the edge and the
+  // node do on a tee in the node's face, where the route does not turn.
+  const api = { terminalOwnedStrokeMask: (cell: { stroke?: { mask: number } }) => cell.stroke?.mask ?? 0 } as unknown as Parameters<typeof needlessJogs>[1]
+  for (const [name, document, expected] of [
+    ['a one-cell jog with a clear column', doc(jog, facing), ['A->B']],
+    ['a jog around other routes', doc(jog, facing, blocked), []],
+    ['a straight route', doc(straight, facing), []],
+    ['a jog onto a side face', doc(jog, [['A', 'start', 4, 3, 'B'], ['B', 'end', 0, 7, 'L']] as any), []],
+    ['a self-loop', doc(jog, [['A', 'start', 4, 3, 'B'], ['A', 'end', 3, 5, 'T']] as any, [], 'A'), []],
+  ] as const) expect([name, needlessJogs(document, api).map(found => `${found.from}->${found.to}`)]).toEqual([name, [...expected]])
 })
 
 // An arrowhead whose line turns closer to the tip than the head is deep sits

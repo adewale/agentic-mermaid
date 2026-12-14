@@ -2,9 +2,9 @@ import { mutate, parseRegisteredMermaid, serializeMermaid, verifyMermaid } from 
 import { canonical } from './corpus.ts'
 import { inspectAgenticGrammar } from './grammar-agentic.ts'
 import { announces } from './grammar-silent-reads.ts'
-import type { GrammarReferenceReply, NativeParserObservation } from './grammar-types.ts'
+import type { GrammarReferenceReply, AgenticParserObservation } from './grammar-types.ts'
 
-export type GrammarDefectKind = 'portable-export' | 'native-admission' | 'native-reload' | 'reader-regression' | 'meaning-change' | 'source-only-admission' | 'verification-error'
+export type GrammarDefectKind = 'portable-export' | 'agentic-admission' | 'agentic-reload' | 'reader-regression' | 'meaning-change' | 'source-only-admission' | 'verification-error'
 export interface GrammarWitness { family: string; source: string }
 export interface ReviewedGrammarWitness extends GrammarWitness {
   disposition: 'reader-extension' | 'diagnosed-limitation' | 'tracked-defect'
@@ -34,10 +34,10 @@ const record = (value: unknown): Record<string, unknown> => value && typeof valu
 const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable) : value && typeof value === 'object'
   ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, stable(item)])) : value
 
-/** Compare declared native meaning, retaining public identities. Only actual
+/** Compare declared Agentic meaning, retaining public identities. Only actual
  * private spacers and equivalent pixel-width spellings lose representation
  * details; authored IDs and text remain exact. */
-function meaning(family: string, observation: NativeParserObservation): unknown {
+function meaning(family: string, observation: AgenticParserObservation): unknown {
   if (!observation.semantic) return undefined
   const value = structuredClone(observation.semantic.value)
   if (family === 'quadrant') {
@@ -73,11 +73,11 @@ function meaning(family: string, observation: NativeParserObservation): unknown 
   return stable(value)
 }
 
-function assertInstrumentation(observation: NativeParserObservation): void {
-  if (observation.instrumentationErrors?.length || observation.control?.same === false) throw new Error(`Native observation failed its control: ${JSON.stringify(observation.instrumentationErrors ?? observation.control)}`)
+function assertInstrumentation(observation: AgenticParserObservation): void {
+  if (observation.instrumentationErrors?.length || observation.control?.same === false) throw new Error(`Agentic parser observation failed its control: ${JSON.stringify(observation.instrumentationErrors ?? observation.control)}`)
 }
 
-export function nativeMeaningChanged(family: string, before: NativeParserObservation, after: NativeParserObservation): boolean {
+export function agenticMeaningChanged(family: string, before: AgenticParserObservation, after: AgenticParserObservation): boolean {
   const left = meaning(family, before), right = meaning(family, after)
   return left !== undefined && right !== undefined && JSON.stringify(left) !== JSON.stringify(right)
 }
@@ -115,8 +115,8 @@ export async function triageGrammarWitness(
     return result
   }
   const before = inspectAgenticGrammar(witness.family, witness.source)
-  assertInstrumentation(before.native.observation)
-  if (before.native.status !== 'accepted' && !announces(result.warningCodes)) defect('native-admission', before.native.error ?? 'Typed admission and native renderer admission disagree without a source diagnostic')
+  assertInstrumentation(before.parser.observation)
+  if (before.parser.status !== 'accepted' && !announces(result.warningCodes)) defect('agentic-admission', before.parser.error ?? 'Typed admission and Agentic renderer admission disagree without a source diagnostic')
   let written: GrammarReferenceReply
   try {
     result.canonical = serializeMermaid(parsed.value, { wrapper: 'canonical' })
@@ -138,10 +138,10 @@ export async function triageGrammarWitness(
   if (written.instrumentationErrors?.length) throw new Error(written.instrumentationErrors.join('; '))
   if (!written.accepted || canonical(written.detectedType ?? written.type) !== witness.family) defect('portable-export', written.error ?? 'Canonical export changed diagram family')
   const after = inspectAgenticGrammar(witness.family, result.canonical)
-  assertInstrumentation(after.native.observation)
-  if (before.native.status === 'accepted' && result.renderability === 'passed' && after.native.status !== 'accepted') defect('native-reload', after.native.error ?? 'Native reader rejects its canonical output')
-  result.semanticFields = before.native.observation.semantic?.fields ?? []
-  if (nativeMeaningChanged(witness.family, before.native.observation, after.native.observation)) defect('meaning-change', `Selected native fields changed on reload: ${result.semanticFields.join(', ')}`)
-  result.disposition = result.defects.length ? 'defect' : (before.native.status !== 'accepted' || result.renderability === 'failed') && announces(result.warningCodes) ? 'diagnosed-limitation' : 'reader-extension'
+  assertInstrumentation(after.parser.observation)
+  if (before.parser.status === 'accepted' && result.renderability === 'passed' && after.parser.status !== 'accepted') defect('agentic-reload', after.parser.error ?? 'Agentic reader rejects its canonical output')
+  result.semanticFields = before.parser.observation.semantic?.fields ?? []
+  if (agenticMeaningChanged(witness.family, before.parser.observation, after.parser.observation)) defect('meaning-change', `Selected Agentic fields changed on reload: ${result.semanticFields.join(', ')}`)
+  result.disposition = result.defects.length ? 'defect' : (before.parser.status !== 'accepted' || result.renderability === 'failed') && announces(result.warningCodes) ? 'diagnosed-limitation' : 'reader-extension'
   return result
 }

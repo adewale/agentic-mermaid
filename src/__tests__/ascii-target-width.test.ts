@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { DiagramKind } from '../agent/types.ts'
-import { AsciiWidthError, renderMermaidASCII } from '../ascii/index.ts'
+import { AsciiWidthError, renderMermaidASCII, renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { visualWidth } from '../ascii/width.ts'
 import { createTracingMermaid } from '../mcp/facade.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { TerminalOutputPolicyError } from '../terminal-contract.ts'
 import { METAMORPHIC_FAMILIES } from './helpers/metamorphic-families.ts'
 
@@ -105,8 +108,17 @@ describe('targetWidth hard terminal contract', () => {
     }
   })
 
-  test('auto-fits long labels in sequence, Class, ER, Pie, and Quadrant', () => {
+  test('auto-fits long labels in sequence, Class, ER, Pie, Quadrant and State notes', () => {
+    const fixture = (name: string) => readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
     const cases = [
+      // A note beside a state with four labelled self-loops on its face.
+      ['state', fixture('nullean-mermaider-49.mmd'), 80, 'FirewallService'],
+      // Notes wrapped narrower than half the target where the drawing needs
+      // it: 71 is the narrowest fit, with the loops nested in authored order.
+      ['state', fixture('nullean-mermaider-49.mmd'), 71, 'FirewallService'],
+      ['state', fixture('mermaid-2775.mmd'), 120, 'Uppercase'],
+      // Its rooms, one above a state and one below the next, share the gap between them.
+      ['state', fixture('mermaid-2775.mmd'), 60, 'Uppercase'],
       [
         'sequence',
         `sequenceDiagram
@@ -155,6 +167,115 @@ describe('targetWidth hard terminal contract', () => {
       const output = renderMermaidASCII(source, { targetWidth, colorMode: 'none' })
       expect(outputWidth(output), family).toBeLessThanOrEqual(targetWidth)
       expect(output, family).toContain(token)
+    }
+  })
+
+  test('State notes under a target width fit and certify, or raise the width error', () => {
+    const cases: Array<[string, number]> = [
+      // Generated: a note on a composite, and on states inside it, whose
+      // narrower wraps fit 60 columns only by painting a note over a frame.
+      [`stateDiagram-v2
+direction BT
+S0 --> S1
+S0 --> C2
+state C2 {
+  S3 --> S4 : t0
+  S4 --> S5 : t1
+  S5 --> S6
+  --
+  S7 --> S8
+  S8 --> S9
+}
+note right of C2 : a note
+note left of S6 : a note
+note right of S4 : x`, 60],
+      [`stateDiagram-v2
+direction BT
+S0 --> S1
+S0 --> S0 : a long loop label
+S1 --> C2
+state C2 {
+  S3 --> S4
+  S4 --> S5
+  S5 --> S3 : back
+  S4 --> C6
+  state C6 {
+    S7 --> S8
+    S8 --> S9
+    S9 --> S10
+    --
+    S11 --> S12 : t0
+    S12 --> S13 : t1
+    S13 --> S14 : t2
+  }
+}
+C2 --> S0
+note left of S14 : x
+note left of S13 : 注释 宽字符 😀`, 60],
+      // Generated: a note wider than its state, the columns it spills from
+      // widened by a composite's: its room was once narrower than the note,
+      // which was painted off the canvas.
+      [`stateDiagram-v2
+direction LR
+state C2 {
+  S3 --> S4
+  S3 --> C5
+  state C5 {
+    S8 --> S9
+  }
+}
+note left of S0 : 全角文字の長い注釈テキスト`, 60],
+      [`stateDiagram-v2
+direction LR
+S0 --> S1
+S1 --> C2
+state C2 {
+  S3 --> S4
+  S3 --> C5
+  state C5 {
+    S6 --> S7
+    --
+    S8 --> S9
+  }
+}
+C2 --> S1
+note left of S4 : mid
+note left of S0 : 全角文字の長い注釈テキスト`, 40],
+    ]
+    for (const [source, targetWidth] of cases) {
+      let rendered: ReturnType<typeof renderMermaidASCIIWithReceipt> | undefined
+      try {
+        rendered = renderMermaidASCIIWithReceipt(source, { targetWidth, colorMode: 'none' })
+      } catch (error) {
+        expect(error, source).toBeInstanceOf(AsciiWidthError)
+      }
+      if (rendered) expect(rendered.receipt.layoutCertification?.status, rendered.text).toBe('passed')
+    }
+  })
+
+  test('the required width a width error reports is one the same request renders at', () => {
+    // Real diagrams whose first measurement does not fit when requested: a
+    // wider bound lays them out again, and that layout needs more.
+    const official = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
+    const fixture = (name: string) => readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
+    const cases: Array<[string, string, number]> = [
+      ['state nullean/mermaider#49', fixture('nullean-mermaider-49.mmd'), 60],
+      ['flowchart #111', official.get('official/flowchart:flowchart.md#111')!, 40],
+      ['swimlane #9', official.get('official/swimlane:swimlanes.md#9')!, 40],
+      ['C4 #0', official.get('official/c4:c4.md#0')!, 80],
+      ['architecture #0', official.get('official/architecture:architecture.md#0')!, 40],
+      ['eventmodeling #3', official.get('official/eventmodeling:eventmodeling.md#3')!, 60],
+    ]
+    for (const [name, source, targetWidth] of cases) {
+      expect(source, name).toBeDefined()
+      let error: unknown
+      try { renderMermaidASCII(source, { targetWidth, colorMode: 'none' }) } catch (thrown) { error = thrown }
+      expect(error, name).toBeInstanceOf(AsciiWidthError)
+      const { requestedWidth, requiredWidth } = error as AsciiWidthError
+      expect(requestedWidth, name).toBe(targetWidth)
+      expect(requiredWidth, name).toBeGreaterThan(targetWidth)
+      const output = renderMermaidASCII(source, { targetWidth: requiredWidth, colorMode: 'none' })
+      expect(outputWidth(output), name).toBeLessThanOrEqual(requiredWidth)
     }
   })
 

@@ -17,13 +17,13 @@ That is necessary, but not sufficient for this repo. Agentic Mermaid also needs 
 
 - Verify the diagram is already supported by Mermaid.
 - Verify it is not already represented by a `FamilyDescriptor` in `src/agent/families.ts`.
-- Reconcile the target with the version-pinned [`upstream-mermaid-policy.json`](../project/upstream-mermaid-policy.json): map it to one official syntax page and mark its headers `native`, then rerun `bun run upstream-family-index`. Presence in the upstream inventory is never a native-support claim.
+- Reconcile the target with the version-pinned [`upstream-mermaid-policy.json`](../project/upstream-mermaid-policy.json): map it to one official syntax page and mark its headers `builtin`, then rerun `bun run upstream-family-index`. Presence in the upstream inventory is never a claim that Agentic Mermaid draws the family.
 - Add a built-in `FamilyDescriptor` seed in `src/agent/families.ts` first. The reviewer-facing `BUILTIN_FAMILY_METADATA` list is a derived compatibility projection with compile-time coverage against the closed `DiagramKind` union. Host extensions instead use a collision-checked `family:<owner/name>` identity and `registerFamily`.
 - Walk the [diagram-family citizenship checklist](./diagram-family-citizenship.md) in the same PR: every citizenship surface is satisfied or has a tracked follow-up.
 - Prefer Mermaid's stable header if Mermaid supports both stable and beta forms.
 - Pin the Mermaid version and syntax page being implemented. Inventory every stable documented construct before coding; parser acceptance or source preservation alone does not count as rendered support.
 - Choose a Wikipedia/domain reference for the diagram form and write one sentence naming its recognizable visual hallmark (for example, a Mindmap has a central idea with radiating hierarchy).
-- Record both in [`mermaid-family-fidelity-audit.md`](../design/mermaid-family-fidelity-audit.md), backed by executable tests. A missing stable Mermaid construct blocks registration unless it is an unavoidable security/offline divergence with a named diagnostic and executable test.
+- Record both at the top of the family's design note in [`docs/design/families/`](../design/families/README.md) (for example [`packet.md`](../design/families/packet.md): pinned syntax page, domain reference, hallmark sentence), backed by executable tests. A missing stable Mermaid construct blocks registration unless it is an unavoidable security/offline divergence with a named diagnostic and executable test.
 
 ## 2. Start From Mermaid's Own Example
 
@@ -72,19 +72,19 @@ Before merge, verify that the new diagram is **syntax-complete** for the pinned 
 
 - every stable construct on the official syntax page appears in an independently reviewed inventory and executable fixture;
 - the documented header, aliases, statement variants, comments, labels, escaping, multiline forms, frontmatter, directives, and family config are modeled with their documented semantic effect;
-- parse → model → serialize → render remains closed; parser acceptance, opaque preservation, flattening, warning, or a non-empty SVG does not count as native support;
+- parse → model → serialize → render remains closed; parser acceptance, opaque preservation, flattening, warning, or a non-empty SVG does not count as rendered support;
 - upstream examples/spec blocks are imported or placed in an executable divergence ledger with pinned source and rationale;
 - unsupported or invalid forms fail loudly rather than silently disappearing.
 
 Before merge, verify that it is **Visual-metaphor complete**:
 
 - Mermaid's rendered example and a Wikipedia/domain reference are both cited;
-- the family's recognizable hallmark is stated in the fidelity audit (central idea for Mindmap, lifelines for Sequence, time-scaled bars for Gantt, and so on);
+- the family's recognizable hallmark is stated in its design note (central idea for Mindmap, lifelines for Sequence, time-scaled bars for Gantt, and so on);
 - at least one independent semantic/geometry assertion proves that hallmark rather than snapshotting implementation bytes;
 - a representative generated PNG/SVG is committed under `docs/design/families/`, and captioned renders are attached to the PR;
 - SVG and terminal output are reviewed separately: surface availability does not prove visual fidelity.
 
-See [`mermaid-family-fidelity-audit.md`](../design/mermaid-family-fidelity-audit.md) for the current registry-derived standard.
+The [family design notes](../design/families/README.md) show the current form. [`mermaid-family-fidelity-audit.md`](../design/mermaid-family-fidelity-audit.md) is the dated Mermaid 11.16 audit of the first 16 families.
 
 ## 5. Required Tests
 

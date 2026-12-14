@@ -36,7 +36,8 @@
  * diagram, the same geometry the SVG renderer draws.
  */
 
-import { frameContains, segmentEntersBox, type ContainmentAxes, type FrameBox } from './shared/frame-containment.ts'
+import { frameContains, segmentEntersBox, type ContainmentAxes } from './shared/frame-containment.ts'
+import { rectangleFromSize } from './shared/rectangle.ts'
 import type { DiagramKind, RenderedLayout, RenderedLayoutGroup, RenderedLayoutNode } from './agent/types.ts'
 import type { PositionedJourneyDiagram } from './journey/types.ts'
 import type { PositionedSankeyChart } from './sankey/types.ts'
@@ -168,8 +169,8 @@ function rectOverlap(a: { x: number; y: number; w: number; h: number }, b: { x: 
   return ox > TOL && oy > TOL
 }
 
-function rectContains(outer: FrameBox, inner: FrameBox, axes: ContainmentAxes = 'both'): boolean {
-  return frameContains(outer, inner, TOL, axes)
+function rectContains(outer: Pick<RenderedLayoutNode, 'x' | 'y' | 'w' | 'h'>, inner: Pick<RenderedLayoutNode, 'x' | 'y' | 'w' | 'h'>, axes: ContainmentAxes = 'both'): boolean {
+  return frameContains(rectangleFromSize(outer.x, outer.y, outer.w, outer.h), rectangleFromSize(inner.x, inner.y, inner.w, inner.h), TOL, axes)
 }
 
 /** Whether `ancestor` is on `group`'s parentId chain (flattened group trees). */
@@ -230,7 +231,7 @@ export function groupRespectFindings(layout: RenderedLayout): GroupRespectFindin
   // An open-interior test with a 1px inset: a route on or along a frame line
   // is a frame contact, measured elsewhere, not a pass through the group.
   // A run through the frame's interior, 1px in from its outline.
-  const passesThrough = (a: readonly number[], b: readonly number[], g: RenderedLayoutGroup): boolean => segmentEntersBox(a[0]!, a[1]!, b[0]!, b[1]!, g, 1)
+  const passesThrough = (a: readonly number[], b: readonly number[], g: RenderedLayoutGroup): boolean => segmentEntersBox(a[0]!, a[1]!, b[0]!, b[1]!, rectangleFromSize(g.x, g.y, g.w, g.h), 1)
   const outside = (p: readonly number[], g: RenderedLayoutGroup): boolean => p[0]! < g.x - TOL || p[0]! > g.x + g.w + TOL || p[1]! < g.y - TOL || p[1]! > g.y + g.h + TOL
   for (const e of layout.edges) {
     if (e.visibility === 'hidden' || e.path.length < 2) continue

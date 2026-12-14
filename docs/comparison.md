@@ -8,7 +8,7 @@ The [community discovery and categories](https://github.com/adewale/agentic-merm
 include editors and integrations independently of renderer benchmark eligibility.
 
 The [22 October owned-layout community comparison](https://github.com/adewale/agentic-mermaid/blob/f2b3fd0ab50af0841175681f87a0b40090b9c9f5/docs/design/system/layout-community-comparison.md)
-compares the six-family native backend with ELK and the community approaches,
+compares the six-family Native graph-layout backend (removed 2026-11-17) with ELK and the community approaches,
 using a separately versioned, fully consumed public-SVG experiment. The older
 measurements below retain their original renderer revisions and protocols.
 
@@ -27,15 +27,15 @@ At this initial comparison snapshot, Pele targeted Mermaid **12.1.0** and
 Agentic's writing contract was **11.16.1**. The subsequent rebase updated
 Agentic's pin to **12.2.0** without relabeling this historical snapshot.
 Pele's source/package registry rendered 33 family examples; Agentic's
-source registered 17 native families including C4. Those are breadth
+source registered 17 built-in families including C4. Those are breadth
 observations, not construct-fidelity scores. Agentic npm and the live
-capabilities endpoint still report **0.4.1** at this check: native C4 in this
+capabilities endpoint still report **0.4.1** at this check: built-in C4 in this
 branch is not available merely by installing that release.
 
 | Dimension | Pele 1.6.0 / inspected source | Agentic at the initial snapshot |
 | --- | --- | --- |
 | Primary workflow | Render SVG; browser `mount`, refresh, zoom and error display | Parse, edit, verify, serialize and render through library, CLI and MCP |
-| Syntax breadth | All 33 registered families, targeting Mermaid 12.1.0 | 17 native families; unsupported source preservation has an explicit disposition |
+| Syntax breadth | All 33 registered families, targeting Mermaid 12.1.0 | 17 built-in families; unsupported source preservation has an explicit disposition |
 | Output | SVG and dimensions; host can rasterize it separately | SVG, offline PNG, connected ASCII/Unicode, layout, facts, action metadata and receipts |
 | Model and edits | Public parsed models; render authority is associated with the original model, so a JSON-rehydrated model is rejected; no public mutation/serialization API found | Typed edits and serialization closure; unknown syntax stays verbatim and prevents unsafe edits |
 | C4 interactions | Measured repeated-pair witness overwrites the first interaction; explicit RelIndex 99 is displayed as an ordinal | Each occurrence, explicit index and source order remain distinct; Back/BiRel semantics survive both projections and edits |
@@ -71,7 +71,7 @@ width/high-font cases unresolved. Its [compound crossing PR #4](https://github.c
 head `57913413aa1f553650b03e2ddaa5100a142c94dd`, remains a proposal; its
 author's timing claims were not adopted as current measurements. Useful next
 work is opt-in browser mount/reflow and better compact/dense layouts, measured
-separately from preserving their meaning. Broader native families require their
+separately from preserving their meaning. Additional built-in families require their
 own parser, editing, output and metadata contracts; a smoke-render total cannot
 substitute for those boundaries.
 
@@ -92,7 +92,7 @@ and exclusions remain there instead of becoming competing current scorecards.
 Agentic still has substantial warm-render, startup and usable-browser-payload
 gaps against the faster peers. Additional editing, verification and trust
 contracts explain different work; they do not excuse avoidable cost or prove
-competitive speed. Pele has no native terminal API. Beautiful 1.1.3 rejects C4,
+competitive speed. Pele has no built-in terminal API. Beautiful 1.1.3 rejects C4,
 and its tested terminal mesh loses expected labels: neither is a successful
 fast render. Returned SVG text and parseable labels do not prove arbitrary
 connectivity, visual quality or semantic fidelity. Browser return latency is
@@ -104,7 +104,7 @@ distinguishes implemented outputs from preserved source and proposals.
 
 - **[Mermaid](https://github.com/mermaid-js/mermaid)** (`mermaid`) is the
   original. It defines the grammar that both other projects implement,
-  supports a broader diagram catalogue, and is rendered natively by GitHub,
+  supports a broader diagram catalogue, and is rendered by GitHub,
   GitLab, Notion, and Obsidian — which is why most diagrams-as-text you will
   encounter are written in its language.
 - **[Beautiful Mermaid](https://github.com/lukilabs/beautiful-mermaid)**
@@ -157,14 +157,14 @@ than treating this dated page as a continuously verified scorecard.
 | CLI | `mermaid-cli` (`mmdc`, Puppeteer-based) | — | `am` (render/verify/mutate/batch/preview/…, single-binary build) |
 | MCP / agent surface | Official hosted MCP (validation, PNG, Mermaid Chart integration) | — | Local Code Mode MCP (<!-- BEGIN GENERATED: local-mcp-tools -->`execute`, `describe_sdk`, `render_svg`, `render_ascii`, `render_png`, `verify`, `describe`, `mutate`, and `build`<!-- END GENERATED: local-mcp-tools -->) plus hosted `/mcp` (`execute`, progressive schema discovery, render/verify/describe, `mutate`/`build`), `llms.txt`, agent skill |
 | Interactivity (click handlers, animations) | Host and security-policy dependent | Partial (tooltips) | Typed action metadata; host activation and strict output policy remain separate |
-| Ecosystem & docs | Vast — the de-facto standard, GitHub/GitLab/Notion render it natively | Growing, popular for terminal/AI use | Small; this repo |
+| Ecosystem & docs | Vast — the de-facto standard, GitHub/GitLab/Notion render it with built-in support | Growing, popular for terminal/AI use | Small; this repo |
 
 ## What each does that the others don't
 
 **Only Mermaid:** the full diagram-type catalogue, including families neither
 other project renders (requirement, block, packet, kanban, treemap,
 ZenUML, and newer additions like venn, wardley, treeview, event modeling —
-see `am capabilities --json` for what Agentic Mermaid registers); native
+see `am capabilities --json` for what Agentic Mermaid registers); built-in
 rendering inside GitHub, GitLab, Notion, Obsidian, and hundreds of tools;
 the grammar itself — both other projects implement *Mermaid's* language,
 and valid Mermaid is the writing contract. That does not require matching its
@@ -219,7 +219,7 @@ Historical correction: Beautiful PR34 at
 `b8bea07b2649bf375c8b089acfd1991c80f01000` exposes C4 through public-root
 `renderMermaidAscii`; it is not merely an inaccessible helper. PR71 at
 `45b6ce784ff24cd7665140e4381f8aaca31eddba` has public async SVG but rejects
-terminal C4. Both remain unmerged. Additional executed native C4 peers include
+terminal C4. Both remain unmerged. Additional executed C4-rendering peers include
 Mermansi0.1.6, Figurehead0.4.3, Merman0.9.0/current source, Mermaider0.15.1,
 rusty-mermaid, Sebastian0.8.0 and mermaid-rs-renderer0.3.1. Their recognition,
 visible relationships, indices, terminal output and editing must be assessed
@@ -231,7 +231,7 @@ They establish bounded warm-path observations, not current package startup,
 whole-product or competitor claims. Source diagnostics still require
 `verifyMermaid`: a successful render/receipt alone does not expose every
 `INEFFECTIVE_CONFIG` warning. The [C4 design](https://github.com/adewale/agentic-mermaid/blob/f2b3fd0ab50af0841175681f87a0b40090b9c9f5/docs/design/families/c4.md) owns the
-current native feature and readability limits.
+current C4 feature and readability limits.
 
 ## Zombie Mermaid and C4 bloodlines
 
@@ -243,7 +243,7 @@ Its published **5.7.1** tag points to
 [`3e688e4e`](https://github.com/dfadler/zombie-mermaid/tree/3e688e4e5e00ec9f92444af4757e0ec7c449e84b),
 which predates that main head; do not call every inspected main change released.
 
-At those historical source points Agentic had **16 native SVG/terminal families** and
+At those historical source points Agentic had **16 built-in SVG/terminal families** and
 Zombie has **nine when State is counted separately** (its registry groups
 Flowchart/State into one of eight type categories). These are family-level
 counts, not construct-fidelity scores. Agentic is broader, but **not a strict
@@ -255,21 +255,21 @@ registries are the capability evidence; this page is not a second full roster.
 
 | C4 implementation / evidence | SVG | Terminal | Meaning of “support” |
 |---|---|---|---|
-| [Mermaid's pinned C4 syntax](https://github.com/mermaid-js/mermaid/blob/f3dea58385fd5c7dd1f4e9c9c1876751ae6943cc/docs/syntax/c4.md) | Native C4 renderer | No native text renderer | Five legacy variants; renderer support is not universal construct/layout parity. |
-| [Beautiful main dispatch](https://github.com/lukilabs/beautiful-mermaid/blob/2ac8bbbb060ca0a65a6a21f3200bd99b1587b488/src/index.ts) | No native C4 | No native C4 | PRs [#34](https://github.com/lukilabs/beautiful-mermaid/pull/34) and [#71](https://github.com/lukilabs/beautiful-mermaid/pull/71) remain proposals, not merged support. |
-| [Zombie C4 SVG](https://github.com/dfadler/zombie-mermaid/blob/9a4a667dec24cc37a5bc3eea8434ff8d6eb52400/packages/svg-renderer/src/c4/renderer.ts) and [terminal renderer](https://github.com/dfadler/zombie-mermaid/blob/9a4a667dec24cc37a5bc3eea8434ff8d6eb52400/packages/ascii-renderer/src/c4-diagram.ts) | Native renderer | Dedicated boundary/element layout and routed relations | Not merely captured gallery SVG or a relationship list. Terminal orientation and unsupported constructs still have limits; native does not mean complete parity. |
+| [Mermaid's pinned C4 syntax](https://github.com/mermaid-js/mermaid/blob/f3dea58385fd5c7dd1f4e9c9c1876751ae6943cc/docs/syntax/c4.md) | Built-in C4 renderer | No text renderer | Five legacy variants; renderer support is not universal construct/layout parity. |
+| [Beautiful main dispatch](https://github.com/lukilabs/beautiful-mermaid/blob/2ac8bbbb060ca0a65a6a21f3200bd99b1587b488/src/index.ts) | No built-in C4 | No built-in C4 | PRs [#34](https://github.com/lukilabs/beautiful-mermaid/pull/34) and [#71](https://github.com/lukilabs/beautiful-mermaid/pull/71) remain proposals, not merged support. |
+| [Zombie C4 SVG](https://github.com/dfadler/zombie-mermaid/blob/9a4a667dec24cc37a5bc3eea8434ff8d6eb52400/packages/svg-renderer/src/c4/renderer.ts) and [terminal renderer](https://github.com/dfadler/zombie-mermaid/blob/9a4a667dec24cc37a5bc3eea8434ff8d6eb52400/packages/ascii-renderer/src/c4-diagram.ts) | Dedicated C4 renderer | Dedicated boundary/element layout and routed relations | Not merely captured gallery SVG or a relationship list. Terminal orientation and unsupported constructs still have limits; native does not mean complete parity. |
 | [pgavlin terminal renderer](https://github.com/pgavlin/mermaid-ascii/blob/ab8074a98bef86a951c3443910363a8d1415135b/pkg/c4/renderer.go) | Not established by this text renderer | Stacked boxes plus textual relationship list | Useful text output, but not relationships routed between C4 elements. Do not equate it with Zombie's terminal geometry. |
-| Agentic source at the checked baseline | Unsupported family | Unsupported family | Recognized C4 headers/source envelopes can round-trip through the open preservation API; no native C4 layout or typed edits. [#387](https://github.com/adewale/agentic-mermaid/issues/387) is a proposal, not a shipped capability. |
+| Agentic source at the checked baseline | Unsupported family | Unsupported family | Recognized C4 headers/source envelopes can round-trip through the open preservation API; no built-in C4 layout or typed edits. [#387](https://github.com/adewale/agentic-mermaid/issues/387) is a proposal, not a shipped capability. |
 
-The current working source adds native C4, including all five legacy dialects,
+The current working source adds built-in C4, including all five legacy dialects,
 typed edits, nested boundaries, distinct repeated interactions and connected
 terminal output. The [C4 design](https://github.com/adewale/agentic-mermaid/blob/f2b3fd0ab50af0841175681f87a0b40090b9c9f5/docs/design/families/c4.md) records current
 dispositions and refreshed peer pins. This is a source change, not evidence of
 an npm release or live deployment; the dated comparison above remains historical.
 
-Native C4 support must be established at its own parser, layout, output and
+Built-in C4 support must be established at its own parser, layout, output and
 editing boundaries. Recognizing a header, preserving source, drawing a screenshot
-in a gallery and rendering the family natively are not interchangeable claims.
+in a gallery and rendering the family as a built-in are not interchangeable claims.
 
 ### Historical peer observations
 
@@ -313,10 +313,10 @@ visually worse render.
 Mermaid is our input language, not a pixel or bug-for-bug specification. Write
 valid Mermaid 12.2.0; read unambiguous intent generously with diagnostics, and
 reject input whose meaning cannot be determined. Display/layout choices remain
-ours. Preserving source does not imply native rendering or structural
+ours. Preserving source does not imply built-in rendering or structural
 verification: unsupported families receive an explicit diagnostic, and opaque
 bodies do not gain typed editing merely because their bytes survive. See the
 [preservation contract](https://github.com/adewale/agentic-mermaid/blob/f2b3fd0ab50af0841175681f87a0b40090b9c9f5/docs/project/divergences.md#structured-or-opaque-is-load-bearing).
 Upstream-relevant fixes are extracted into small PRs back to
 `lukilabs/beautiful-mermaid` per the
-[upstreaming strategy](./fork-differences.md#upstreaming-strategy).
+[upstreaming strategy](fork-differences.md#upstreaming-strategy).

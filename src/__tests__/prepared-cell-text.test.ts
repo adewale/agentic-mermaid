@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { prepareCellText } from '../ascii/prepared-text.ts'
 import { wrapText } from '../ascii/wrap.ts'
 import { visualWidth } from '../ascii/width.ts'
+import { join } from 'node:path'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const runChild = useTestChildren(20_000)
@@ -66,12 +67,11 @@ describe('prepared cell text', () => {
   })
 
   it('keeps locale-independent grapheme cells through the public terminal renderer', async () => {
-    const entry = new URL('../index.ts', import.meta.url).href
+    const program = join(import.meta.dir, 'children', 'prepared-cell-text', 'terminal-render-under-locale.ts')
     const source = 'flowchart LR\nA["界 é 👩🏽‍💻 🇨🇳"] --> B["Ω Ш"]'
-    const code = `import { renderMermaidASCII } from ${JSON.stringify(entry)}; process.stdout.write(renderMermaidASCII(${JSON.stringify(source)}, { colorMode: 'none' }))`
     const outputs: string[] = []
     for (const locale of ['C', 'en_US.UTF-8', 'ja_JP.UTF-8']) {
-      const result = await runChild(process.execPath, ['-e', code], { env: { ...process.env, LANG: locale, LC_ALL: locale } })
+      const result = await runChild(process.execPath, [program, source], { env: { ...process.env, LANG: locale, LC_ALL: locale } })
       expect(result.status).toBe(0)
       outputs.push(result.stdout)
     }

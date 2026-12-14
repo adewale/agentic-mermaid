@@ -9,7 +9,7 @@ the pinned phase consumes them. `directive-types.ts` contains the selectors
 extracted from those same pinned functions for lightweight source ownership. Its directive lexer, detectInit and processDirectives are copied from
 trusted pinned TypeScript initializers rather than approximated by hand. The
 argument constructor checks complete token consumption and argument type; it
-preserves negative zero and shields source-global preprocessing. Native normalization uses that
+preserves negative zero and shields source-global preprocessing. Our normalization uses that
 program, retaining authored strings that Mermaid neutralizes. Invalid consumed
 config remains readable for repair; its fallback is not canonical admission.
 

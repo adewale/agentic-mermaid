@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getFamily, knownBuiltinFamilies, replaceFamilyForTest } from '../agent/families.ts'
 import { renderAndVerifyMermaid, verifyMermaid } from '../agent/verify.ts'
@@ -14,7 +15,7 @@ import { createBrowserEditorAdapter } from '../browser-editor-adapter.ts'
 import { withRenderStageObserver } from '../layout/backend.ts'
 
 describe('one positioned artifact for preview and verification', () => {
-  test('source hook delivery omits mutation dispatch data while the SDK keeps native edits', async () => {
+  test('source hook delivery omits mutation dispatch data while the SDK keeps typed edits', async () => {
     const built = await Bun.build({
       entrypoints: [fileURLToPath(new URL('../agent/families-source-hooks.ts', import.meta.url))],
       target: 'browser', format: 'esm', minify: true, metafile: true,
@@ -40,9 +41,9 @@ describe('one positioned artifact for preview and verification', () => {
       expect(hook.mutate).toBeUndefined()
       const full = getFamily(family)!
       const parsed = parseRegisteredMermaid(full.example)
-      if (!parsed.ok) throw new Error(`Expected native ${family} example`)
+      if (!parsed.ok) throw new Error(`Expected typed ${family} example`)
       const body = parsed.value.body
-      if (body.kind !== 'eventmodeling' && body.kind !== 'zenuml') throw new Error(`Expected native ${family} body`)
+      if (body.kind !== 'eventmodeling' && body.kind !== 'zenuml') throw new Error(`Expected typed ${family} body`)
       const changed = full.mutate!(body, { kind: 'set_title', title: 'Edited title' })
       expect(changed.ok).toBe(true)
       if (changed.ok) expect(changed.value).toMatchObject({ kind: family, title: 'Edited title' })
@@ -51,27 +52,7 @@ describe('one positioned artifact for preview and verification', () => {
 
   test.each(['flowchart', 'state', 'packet', 'eventmodeling', 'zenuml'])('the source-only %s worker preserves typed round trips and diagnoses unavailable mutation', async family => {
     // A fresh worker realm must not inherit the SDK's eagerly installed hooks.
-    const child = Bun.spawn([process.execPath, '-e', `
-      import install from ${JSON.stringify(new URL(`../browser-lazy/generated/verified/${family}.ts`, import.meta.url).pathname)};
-      import { getFamily } from ${JSON.stringify(new URL('../agent/family-registry.ts', import.meta.url).pathname)};
-      import { normalizeMermaidSource } from ${JSON.stringify(new URL('../mermaid-source.ts', import.meta.url).pathname)};
-      const descriptor = install();
-      const parse = text => {
-        const source = normalizeMermaidSource(text);
-        return descriptor.parse({ source, lines: source.familyLines, envelopeLines: source.familyLines,
-          opaqueSource: source.familyBody, canonicalSource: source.familyBody, meta: { accessibility: {} } });
-      };
-      const parsed = parse(descriptor.example);
-      if (!parsed.ok) throw new Error('Source worker parse failed');
-      const serialized = descriptor.serialize(parsed.value), reparsed = parse(serialized);
-      if (descriptor.id === 'state' && descriptor.renderSource(parsed.value) !== 'canonical') {
-        throw new Error('State must retain authored paint order');
-      }
-      console.log(JSON.stringify({ mutation: descriptor.capabilityEvidence.find(cell => cell.capability === 'mutation').state,
-        mutable: typeof descriptor.mutate === 'function', registered: getFamily(descriptor.id) === descriptor,
-        typed: parsed.value.kind === descriptor.id,
-        roundTrip: reparsed.ok && descriptor.serialize(reparsed.value) === serialized }));
-    `], { stdout: 'pipe', stderr: 'pipe' })
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'verified-preview', 'source-only-worker-round-trip.ts'), family], { stdout: 'pipe', stderr: 'pipe' })
     const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     expect(exitCode, stderr).toBe(0)
     expect(JSON.parse(stdout)).toEqual({ mutation: 'diagnosed', mutable: false, registered: true, typed: true, roundTrip: true })
@@ -89,16 +70,16 @@ describe('one positioned artifact for preview and verification', () => {
     finally { restore() }
   })
   test.each([
-    { name: 'ELK', backend: 'elk', frame: false, fallback: false },
-    { name: 'frame terminal', backend: 'elk', frame: true, fallback: false },
-    { name: 'long-link layout', backend: 'elk', frame: true, fallback: true },
-  ] as const)('retains $name selection while positioning and verifying a preview once', ({ backend, frame, fallback }) => {
+    { name: 'ELK', frame: false, longLink: false },
+    { name: 'frame terminal', frame: true, longLink: false },
+    { name: 'long-link layout', frame: true, longLink: true },
+  ] as const)('retains $name selection while positioning and verifying a preview once', ({ frame, longLink }) => {
     // Retain the historical long-link input through the sole ELK engine.
-    const source = fallback
+    const source = longLink
       ? `flowchart LR\nsubgraph One\n A[Leaf]\n B[Tail]\n A ${'-'.repeat(2049)}> B\nend`
       : `flowchart TB\nsubgraph One\n A --> B\nend\nsubgraph Two\n C --> D\nend\n${frame ? 'One' : 'B'} -->|handoff| C`
     const options = { security: 'strict' as const, embedFontImport: false,
-      graphLayout: { backend, ...(fallback ? { fallback: 'none' as const } : {}) } }
+      graphLayout: {} }
     const expected = renderMermaidSVGWithReceipt(source, options)
     const expectedVerification = verifyMermaid(source, { renderOptions: options })
     const descriptor = getFamily('flowchart')!, stages: string[] = []
@@ -519,7 +500,7 @@ describe('persistent preview worker queue', () => {
       const first = h.client.render('first', {})
       const replaced = h.client.render('replaced', {})
       const rejected = replaced.catch(error => error)
-      const options = { style: ['crisp', 'paper'], graphLayout: { backend: 'elk' as const } }
+      const options = { style: ['crisp', 'paper'], graphLayout: {} }
       const newest = h.client.render('newest', options)
       options.style[1] = 'dusk'
       expect(await rejected).toBeInstanceOf(PreviewSupersededError)
@@ -529,7 +510,7 @@ describe('persistent preview worker queue', () => {
       h.reply(1, '<svg>first</svg>')
       expect((await first).svg).toContain('first')
       expect(h.sent.map(r => r.source)).toEqual(['first', 'newest'])
-      expect(h.sent[1]?.options).toEqual({ style: ['crisp', 'paper'], graphLayout: { backend: 'elk' } })
+      expect(h.sent[1]?.options).toEqual({ style: ['crisp', 'paper'], graphLayout: {} })
       h.reply(3, '<svg>newest</svg>')
       expect((await newest).svg).toContain('newest')
       expect(h.workers).toHaveLength(1)

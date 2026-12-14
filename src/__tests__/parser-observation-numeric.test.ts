@@ -12,7 +12,7 @@ function observe<T>(family: string, parse: () => T): { result: T; events: Readon
   return { result, events }
 }
 
-describe('numeric native parser observation', () => {
+describe('numeric family parser observation', () => {
   test('pie records overwritten titles and duplicate handling that the result cannot replay', () => {
     const lines = ['pie showData title First', '"A": 1', 'title Last', '"A": 8', '"B": 3']
     const { result, events } = observe('pie', () => parsePieChart(lines))

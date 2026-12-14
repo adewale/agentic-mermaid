@@ -20,7 +20,7 @@
 // (that is the shipping path breaking), it does not skip.
 import { describe, test, expect, beforeAll } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, writeFileSync, mkdtempSync, readFileSync, mkdirSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, writeFileSync, mkdtempSync, readFileSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
@@ -160,41 +160,13 @@ test('Getting Started shell commands and pinned MCP config work against the pack
 // ---------------------------------------------------------------------------
 // T1 — installed library, imported by bare specifier and run under Node.
 // ---------------------------------------------------------------------------
-const LIB_DRIVER = `
-import { readFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
-const { inputs, pngInputs } = JSON.parse(readFileSync(process.env.AM_FUZZ_INPUT, 'utf8'))
-const base = await import('agentic-mermaid')
-const agent = await import('agentic-mermaid/agent')
-const core = await import('agentic-mermaid/agent/core')
-const resolved = {
-  baseSvg: typeof base.renderMermaidSVG, baseAscii: typeof base.renderMermaidASCII, baseStyles: typeof base.knownStyleDescriptors,
-  agentVerify: typeof agent.verifyMermaid, agentSvg: typeof agent.renderMermaidSVG, agentPng: typeof agent.renderMermaidPNG,
-  coreVerify: typeof core.verifyMermaid, coreSvg: typeof core.renderMermaidSVG, corePng: typeof core.renderMermaidPNG,
+/** Copy a consumer program into the install directory, so its bare
+ * specifiers resolve to the installed package, and return its path. */
+function consumerProgram(name: string): string {
+  const target = join(work, name)
+  copyFileSync(join(REPO, 'src', '__tests__', 'children', 'tarball-consumer-fuzz.e2e', name), target)
+  return target
 }
-const { verifyMermaid, renderMermaidSVG, renderMermaidASCII, renderMermaidPNG } = agent
-const sha = (s) => createHash('sha256').update(s).digest('hex')
-const tag = (fn) => { try { return sha(String(fn())) } catch { return 'THREW' } }
-const results = inputs.map((src) => {
-  const parsed = agent.parseRegisteredMermaid(src)
-  const r = {
-    kind: parsed.ok ? parsed.value.body.kind : 'THREW',
-    layout: tag(() => JSON.stringify(verifyMermaid(src).layout ?? null)),
-    svg: tag(() => renderMermaidSVG(src)),
-    ascii: tag(() => renderMermaidASCII(src)),
-  }
-  return r
-})
-const pngResults = pngInputs.map(({ source, options }) => {
-  const png = renderMermaidPNG(source, options)
-  const bytes = Buffer.from(png.buffer, png.byteOffset, png.byteLength)
-  return {
-    sha256: sha(png), length: png.length, signature: [...png.subarray(0, 8)],
-    ihdr: bytes.toString('ascii', 12, 16), width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),
-  }
-})
-process.stdout.write(JSON.stringify({ resolved, results, pngResults }))
-`
 
 describe('installed tarball — library', () => {
   test('copied AgentFlow models keep executable YAML across public entries', () => {
@@ -276,10 +248,24 @@ try {
 `)
     const checked = spawnSync(NODE!, [join(REPO, 'node_modules/typescript/bin/tsc'), '--strict', '--skipLibCheck', '--target', 'ESNext', '--module', 'NodeNext', '--moduleResolution', 'NodeNext', consumer], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
     expect({ status: checked.status, output: checked.stdout + checked.stderr }).toEqual({ status: 0, output: '' })
-    for (const preload of ['', "await import('agentic-mermaid');"]) {
-      const result = spawnSync(NODE!, ['--input-type=module', '-e', `${preload} await import('./terminal-entry.mjs')`], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+    for (const preload of [[], ['root-first']]) {
+      const result = spawnSync(NODE!, [consumerProgram('terminal-entry-load-order.mjs'), ...preload], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
       expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' })
     }
+  }, RUN_TIMEOUT_MS)
+
+  test.each([
+    ['the rasterizer package', '@resvg/resvg-js'],
+    ['its prebuilt binary', '@resvg/resvg-js-'],
+  ])('SVG and terminal output work without %s, and PNG says what to install', (_missing, hidden) => {
+    expect(haveConsumer).toBe(true)
+    const result = spawnSync(NODE!, [consumerProgram('png-without-rasterizer.mjs'), hidden], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+    expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' })
+    const { png, ...others } = JSON.parse(result.stdout) as { svg: boolean; terminal: boolean; png: { name?: string; code?: string; message?: string } }
+    expect(others).toEqual({ svg: true, terminal: true })
+    expect({ name: png.name, code: png.code }).toEqual({ name: 'PngRasterizerError', code: 'PNG_RASTERIZER_FAILED' })
+    expect(png.message).toContain('is not installed for this platform')
+    expect(png.message).toContain('npm install @resvg/resvg-js@2.6.2')
   }, RUN_TIMEOUT_MS)
 
   test('resolved scenes ship typed, synchronous and browser-free through the main entry', () => {
@@ -295,16 +281,7 @@ const primitives: ResolvedPrimitive[] = scene.parts.flatMap(part => part.primiti
       cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS,
     })
     expect({ status: types.status, stdout: types.stdout, stderr: types.stderr }).toEqual({ status: 0, stdout: '', stderr: '' })
-    const runtime = spawnSync(NODE!, ['--input-type=module', '--eval', `
-import { renderResolvedScene, renderMermaidSVG } from 'agentic-mermaid';
-const source='flowchart LR\\n A -->|uses ELK| B', options={style:'hand-drawn'};
-const scene=renderResolvedScene(source, options);
-console.log(JSON.stringify({version:scene.version, document:typeof document,
-  families:['stateDiagram', 'stateDiagram-v2', 'flowchart LR'].map(header => renderResolvedScene(header+'\\nA --> B',options).family),
-  parts:scene.parts.length>0, equal:scene.svg===renderMermaidSVG(source,options),
-  stable:JSON.stringify(scene)===JSON.stringify(renderResolvedScene(source,options)),
-  jsonSafe:JSON.stringify(scene)===JSON.stringify(JSON.parse(JSON.stringify(scene)))}));
-`], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+    const runtime = spawnSync(NODE!, [consumerProgram('resolved-scene-runtime.mjs')], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
     expect({ status: runtime.status, stderr: runtime.stderr }).toEqual({ status: 0, stderr: '' })
     expect(JSON.parse(runtime.stdout)).toEqual({ version: 2, document: 'undefined', families: ['state', 'state', 'flowchart'], parts: true, equal: true, stable: true, jsonSafe: true })
   }, RUN_TIMEOUT_MS)
@@ -328,10 +305,7 @@ import { TUFTE_STYLE_ALIAS as coreAlias } from 'agentic-mermaid/agent/core';
       cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS,
     })
     expect({ status: types.status, stdout: types.stdout, stderr: types.stderr }).toEqual({ status: 0, stdout: '', stderr: '' })
-    const runtime = spawnSync(NODE!, ['--input-type=module', '--eval', `
-const entries = await Promise.all(['agentic-mermaid', 'agentic-mermaid/agent', 'agentic-mermaid/agent/core'].map(name => import(name)));
-console.log(JSON.stringify(entries.map(entry => Object.hasOwn(entry, 'TUFTE_STYLE_ALIAS'))));
-`], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+    const runtime = spawnSync(NODE!, [consumerProgram('public-entries-hide-style-aliases.mjs')], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
     expect({ status: runtime.status, stderr: runtime.stderr }).toEqual({ status: 0, stderr: '' })
     expect(JSON.parse(runtime.stdout)).toEqual([false, false, false])
   }, RUN_TIMEOUT_MS)
@@ -384,7 +358,7 @@ console.log(JSON.stringify(entries.map(entry => Object.hasOwn(entry, 'TUFTE_STYL
       { source: 'flowchart LR\n  A[Draft] --> B[Review]', options: { style: 'hand-drawn', seed: 7, scale: 1 } },
     ]
     writeFileSync(join(work, 'inputs.json'), JSON.stringify({ inputs, pngInputs }))
-    const r = spawnSync(NODE!, ['--input-type=module', '-e', LIB_DRIVER], {
+    const r = spawnSync(NODE!, [consumerProgram('installed-library-driver.mjs')], {
       cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024,
       env: { ...process.env, AM_FUZZ_INPUT: join(work, 'inputs.json') },
     })
@@ -660,14 +634,7 @@ return {
     writeFileSync(inputFile, JSON.stringify(outputs.map(value => ({ source: value.source, options: FAMILY_CONFORMANCE_PROFILES[value.family as keyof typeof FAMILY_CONFORMANCE_PROFILES].citizenship.options ?? {} }))))
     // Isolate the MCP adapter from engine rounding: both sides use the same
     // installed package under Node. Independent facts above own edit meaning.
-    const reference = spawnSync(NODE!, ['--input-type=module', '-e', `
-import { readFileSync } from 'node:fs';
-import { renderMermaidSVG, renderMermaidASCII } from 'agentic-mermaid/agent';
-const inputs = JSON.parse(readFileSync(process.env.AM_MCP_INPUTS, 'utf8'));
-process.stdout.write(JSON.stringify(inputs.map(({ source, options }) => ({
-  svg: renderMermaidSVG(source, options),
-  ascii: renderMermaidASCII(source, { ...options, useAscii: true, colorMode: 'none' }),
-}))));`], {
+    const reference = spawnSync(NODE!, [consumerProgram('mcp-reference-render.mjs')], {
       cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024,
       env: { ...process.env, AM_MCP_INPUTS: inputFile },
     })

@@ -97,7 +97,7 @@ describe('Sequence critical/option keyword boundary', () => {
     expect(mutate(edited.value, { kind: 'remove_participant', id: 'A' })).toMatchObject({ ok: false, error: { code: 'INVALID_OP' } })
   })
 
-  test('native parser gives options to the critical block, not phantom opt blocks', () => {
+  test('family parser gives options to the critical block, not phantom opt blocks', () => {
     const diagram = parseSequenceDiagram(CRITICAL.split('\n'))
     expect(diagram.messages.map(message => message.label)).toEqual(['connect', 'log timeout', 'log rejection', 'after'])
     expect(diagram.blocks).toEqual([EXPECTED_BLOCK])
@@ -144,10 +144,10 @@ describe('Sequence critical/option keyword boundary', () => {
     expect(parseSequenceBlockContinuation('option2')).toBeNull()
   })
 
-  test('punctuation-adjacent labels retain native blocks and upstream token types', async () => {
+  test('punctuation-adjacent labels retain family-parser blocks and upstream token types', async () => {
     const source = 'sequenceDiagram\ncritical:C\nA->>B: request\noption:retry\nA->>B: retry\nend\nopt(foo)\nA->>B: after\nend\npar|label\nA->>B: first\nand:second\nA->>B: second\nend\n'
-    const native = parseSequenceDiagram(source.split('\n'))
-    expect(native.blocks).toEqual([
+    const model = parseSequenceDiagram(source.split('\n'))
+    expect(model.blocks).toEqual([
       { type: 'critical', label: ':C', startIndex: 0, endIndex: 1, dividers: [{ index: 1, label: ':retry' }] },
       { type: 'opt', label: '(foo)', startIndex: 2, endIndex: 2, dividers: [] },
       { type: 'par', label: '|label', startIndex: 3, endIndex: 4, dividers: [{ index: 4, label: ':second' }] },

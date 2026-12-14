@@ -7,7 +7,7 @@ export { toFinite }
 export { retainedLabelBounds, retainedLabelGeometry } from '../agent/layout-to-rendered.ts'
 
 export const canvasOf = (p: { width: number; height: number }) => ({ x: 0, y: 0, width: p.width, height: p.height })
-export const labelRect = (r: { x: number; y: number; width: number; height: number }) => ({ x: toFinite(r.x), y: toFinite(r.y), w: toFinite(r.width), h: toFinite(r.height) })
+export const labelContainerBounds = (r: { x: number; y: number; width: number; height: number }) => ({ x: toFinite(r.x), y: toFinite(r.y), w: toFinite(r.width), h: toFinite(r.height) })
 
 type ElementCertificateFamily = 'timeline' | 'xychart' | 'pie' | 'quadrant' | 'gantt'
 type ElementCertificateInvariant = RegionContainmentCertificate['invariant']

@@ -1,11 +1,11 @@
 # Bounded layout certification
 
-All 17 native families expose layout evidence through the existing SVG, PNG,
+Every built-in family exposes layout evidence through the existing SVG, PNG,
 ASCII and layout receipt APIs. `verifyMermaid` includes graphical evidence;
 debug layout includes `paintCertification`, which `measureQuality` and
 `checkQuality` consume. Quality reports paint confidence under its own
 `paintCertification` metric; it does not change the label-fit score. A certificate reports `passed`, `failed` or `unverified`,
-its native coordinate unit, coverage, bounded work and limitations.
+its own coordinate unit, coverage, bounded work and limitations.
 
 ```ts
 const result = renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })
@@ -43,32 +43,37 @@ binds the proof to the secured SVG digest also used for PNG rasterization.
 Paint order determines occlusion. A later opaque rectangle that contains a
 whole occupied text region proves that text is hidden. Conservative path
 envelopes, rotated empty corners and partial intersections do not prove hidden
-ink; an unresolved candidate remains unverified. Tree visits and primitive
+ink; an unresolved candidate remains unverified. A straight connector segment,
+slanted or dashed, is proved clear of a card when its half-width body and its
+cap and join neighbourhoods miss the card's painted box; proving that it
+crosses the card also needs solid ink and owned endpoints. Tree visits and primitive
 comparisons share a 400,000-operation budget, in addition to the 100,000-pair
-limit. Identical marker artwork
+limit. The count is the work the final drawing needs. Frozen prepared text
+counts as one visit, in a cached layout as in a fresh one, so a repeated
+request reports the same count as the first. Identical marker artwork
 repainted by an owned carrier is evaluated at its final paint position.
 Occlusion scans stop at their explicit comparison budget instead of returning
 a successful result from an unfinished scan.
 
-These are native geometry guarantees. They do not prove every antialiased
+These are guarantees about Agentic Mermaid's own geometry. They do not prove every antialiased
 pixel for an arbitrary installed font, host stylesheet, custom backend or
-interactive state. Crisp palettes and role styles use the same retained native
+interactive state. Crisp palettes and role styles use the same retained
 geometry; rough backends and shadow ink remain outside the proof. Declared translucency and intentional overlap between data
 marks retain their meaning. Text/source correspondence and quantitative chart
 placement remain separate from aesthetic preferences.
 
 ## Terminal cells
 
-Terminal proof consumes the final native cell document and exact encoded
+Terminal proof consumes the final cell document and exact encoded
 output, independently of pixel geometry. It checks retained measured text,
 wide-grapheme continuations, typed stroke/marker glyphs, ownership,
 memberships, endpoint references and allocated containment frames. Encoded
 ANSI/HTML output is compared with the same retained cells. A renderer returning
-text without a native document is unverified.
+text without a cell document is unverified.
 
 Receipt evaluation remains lazy under `report`: text-only callers do not pay
 for a certificate. Strict callers require it before receiving output. The scan
-has explicit operation, output-size and issue limits. Native representation
+has explicit operation, output-size and issue limits. Terminal representation
 choices, such as replacing a continuous curve with cells, are reported
 separately from cell-layout correctness. Unrelated edge shafts may share cells
 as straight perpendicular crossings; declared bundles retain their intentional

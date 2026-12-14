@@ -102,7 +102,7 @@ so the only behavioral change vs. the old `toFixed(1)` is the floor.
   1.01:1) at 15 slices.
 - **`interactive` tooltips** (beyond parity): pie slices reuse the shared
   hover-tooltip machinery (`src/shared/svg-tooltip.ts`, also used by xychart
-  and quadrant) — hover group per slice, native `<title>`, styled tip
+  and quadrant) — hover group per slice, SVG `<title>`, styled tip
   anchored at the label point. Upstream pie has no tooltips outside the
   mermaid.live wrapper.
 - **`highlightSlice` is static, non-geometric emphasis (Option D).** The

@@ -4,8 +4,8 @@ import { terminalDocumentOf, type TerminalDocument } from '../ascii/terminal-doc
 
 interface Bounds { left: number; top: number; right: number; bottom: number }
 const strokePorts: Record<string, number> = {
-  '─': 10, '━': 10, '┄': 10, '-': 10, '=': 10, '.': 10,
-  '│': 5, '┃': 5, '┊': 5, '|': 5, ':': 5,
+  '─': 10, '━': 10, '┄': 10, '╌': 10, '┈': 10, '-': 10, '=': 10, '.': 10,
+  '│': 5, '┃': 5, '┊': 5, '╎': 5, '|': 5, ':': 5,
   '┌': 6, '┐': 12, '└': 3, '┘': 9, '├': 7, '┤': 13, '┬': 14, '┴': 11, '┼': 15, '+': 15,
   '╭': 6, '╮': 12, '╰': 3, '╯': 9, '╴': 8, '╵': 1, '╶': 2, '╷': 4, '┆': 5,
   '▲': 5, '▼': 5, '^': 5, 'v': 5, '◄': 10, '►': 10, '<': 10, '>': 10, '◯': 15, 'o': 15, '✕': 15, 'x': 15,
@@ -75,7 +75,11 @@ function completeComposition(source: string, useAscii: boolean, labels: Record<s
       expect(cell.kind).toBe('marker'); expect(cell.glyph).toBe(glyph); expect(cell.width).toBe(1)
       expect(cell.owners.some(owner => owner.kind === 'edge' && owner.id === edge.id)).toBe(true)
     }
-    const exit = `${start.x + sx},${start.y + sy}`
+    // An arrowhead is never a transit cell: the walk starts beyond a start
+    // arrowhead exactly as it ends beyond an end arrowhead.
+    const startArrow = start.markers?.some(marker => marker.shape === 'arrow')
+    const startOffset = (start.markerOffset ?? 0) + (startArrow ? 1 : 0)
+    const exit = `${start.x + sx * Math.max(1, startOffset)},${start.y + sy * Math.max(1, startOffset)}`
     const markerX = end.x + tx * (end.markerOffset ?? 1), markerY = end.y + ty * (end.markerOffset ?? 1)
     const arrow = end.markers?.some(marker => marker.shape === 'arrow')
     const tip = `${markerX + (arrow ? tx : 0)},${markerY + (arrow ? ty : 0)}`

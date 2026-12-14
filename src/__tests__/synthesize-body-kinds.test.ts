@@ -8,7 +8,8 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
-import { serializeMermaid, synthesizeFromGraph } from '../agent/serialize.ts'
+import { serializeMermaid } from '../agent/serialize.ts'
+import { synthesizeFromGraph } from '../agent/synthesize.ts'
 import { builtinFamilyMetadata, knownBuiltinFamilies } from '../agent/families.ts'
 import type { ValidDiagramPayload } from '../agent/types.ts'
 
@@ -66,7 +67,7 @@ describe('synthesizeFromGraph accepts every declared body kind', () => {
       expect(result.value.canonicalSource).toBe(canonicalSource)
       if (result.value.body.kind === 'agentflow') {
         const canonical = parseMermaid(canonicalSource)
-        if (!canonical.ok || canonical.value.body.kind !== 'agentflow') throw new Error('Canonical AgentFlow must parse natively')
+        if (!canonical.ok || canonical.value.body.kind !== 'agentflow') throw new Error('Canonical AgentFlow must parse to a typed body')
         expect(result.value.body.mappings).toEqual(canonical.value.body.mappings)
       }
     })

@@ -1,4 +1,4 @@
-/** Defer terminal-only derived data during trusted native drawing. Retained
+/** Defer terminal-only derived data during trusted direct drawing. Retained
  * Scenes materialize it into their bounded immutable admission snapshot. */
 import type { ConnectorMark } from './ir.ts'
 import { deriveConnectorTerminalProjection, type ConnectorTerminalProjectionInput } from './connector-terminal.ts'

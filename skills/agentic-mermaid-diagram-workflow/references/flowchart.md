@@ -15,6 +15,6 @@ incident edges; add_edge implicit-declares missing endpoints.
 
 Verify: every Tier 1 code except the Gantt-only UNRESOLVABLE_SCHEDULE can fire
 on a flowchart (LABEL_OVERFLOW caps a label line at 40 characters by default),
-and so can every Tier 2 geometric code. `am capabilities --json` lists the codes
-by tier (`warningCodes`; `--summary` lists the names only); each code's page under
+and so can every Tier 2 geometric code. `am capabilities --full` lists the codes
+by tier (`warningCodes`; the default index lists the names only); each code's page under
 https://agentic-mermaid.dev/warnings/ says what triggers it and how to clear it.

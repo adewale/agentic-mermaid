@@ -50,7 +50,7 @@ const descriptorData = Object.freeze({
     "kind": "family",
     "version": "1.0.0",
     "compatibility": {
-      "core": "0.5.7"
+      "core": "0.6.0"
     },
     "provenance": {
       "owner": "agentic-mermaid",
@@ -113,15 +113,6 @@ const descriptorData = Object.freeze({
     {
       "role": "chrome",
       "primitive": "document",
-      "applicability": "applicable",
-      "realization": "native",
-      "evidence": [
-        "src/__tests__/section-a-family-descriptor-conformance.test.ts"
-      ]
-    },
-    {
-      "role": "chrome",
-      "primitive": "shape",
       "applicability": "applicable",
       "realization": "native",
       "evidence": [

@@ -108,9 +108,9 @@ describe('crow\'s-foot marker vocabulary (upstream reference)', () => {
     const renamed = mutate(parsed.value, { kind: 'rename_entity', from: 'PROJECT', to: 'RELEASE' })
     if (!renamed.ok) throw new Error('rename failed')
     const written = serializeMermaid(renamed.value)
-    const native = parseErDiagram(toMermaidLines(written))
-    expect(native.relationships[0]).toMatchObject({ entity1: 'RELEASE', cardinality1: 'parent', cardinality2: 'zero-many' })
-    const scene = lowerErScene({ positioned: layoutErDiagram(native), colors: { bg: '#ffffff', fg: '#27272A' }, resolved: { renderOptions: {} } })
+    const model = parseErDiagram(toMermaidLines(written))
+    expect(model.relationships[0]).toMatchObject({ entity1: 'RELEASE', cardinality1: 'parent', cardinality2: 'zero-many' })
+    const scene = lowerErScene({ positioned: layoutErDiagram(model), colors: { bg: '#ffffff', fg: '#27272A' }, resolved: { renderOptions: {} } })
     let marker: SceneNode | undefined
     visitSceneNodes(scene.parts, part => { if (!marker && part.kind === 'shape' && part.role === 'cardinality' && part.id.endsWith(':1')) marker = part })
     if (!marker || marker.kind !== 'shape' || marker.geometry.kind !== 'compound') throw new Error('Expected parent geometry')

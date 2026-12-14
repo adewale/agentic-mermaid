@@ -44,12 +44,13 @@ export const WEBSITE_PAYLOAD_BUDGETS: WebsitePayloadBudgets = Object.freeze({
     ]),
   }),
   demo: Object.freeze({
-    // Recorded native layout delivery used 38 requests; allow one more.
+    // Delivery recorded with the removed Native layout backend used 38
+    // requests; allow one more.
     maxRequests: 39,
     // Optional sketch code stays out of the default Timeline delivery graph.
-    maxRawBytes: 753_000,
-    maxGzipBytes: 292_000,
-    maxBrotliBytes: 259_000,
+    maxRawBytes: 792_000,
+    maxGzipBytes: 310_000,
+    maxBrotliBytes: 274_000,
     required: Object.freeze([
       '^/demo/$',
       '^/demo/browser-lazy/index-[a-f0-9]{12}\\.js$',

@@ -15,6 +15,7 @@ import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import type { PositionedEdge, PositionedNode } from '../types.ts'
 
 test('a vertical and a horizontal arrival at one point keep their own terminal axes', () => {
@@ -84,13 +85,15 @@ test('an arrival jogging within a slot of its source lane takes that lane', () =
   }
 })
 
-// cyclic-labelled-19: two duplicate n6->n3 lanes were spread around the
-// diamond's vertex, 2.65px off the lanes they leave n6 on.
-test('duplicate lanes into a diamond run straight from their source slots', () => {
-  const positioned = layoutGraphSync(parseMermaid(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/cyclic-labelled-19.mmd'), 'utf8')))
-  const lanes = positioned.edges.filter(edge => edge.source === 'n6' && edge.target === 'n3')
-  expect(lanes.map(edge => edge.points.length)).toEqual([2, 2])
-  expect(Math.abs(lanes[0]!.points[1]!.x - lanes[1]!.points[1]!.x)).toBeGreaterThanOrEqual(6)
+// Official flowchart.md#97: c1 --> a2's slot beside a1 --> a2 was planned
+// without the lane c1 leaves on, so the route jogged 10px just before a2.
+// It takes its own lane, clear of a1's arrival.
+test('an arrival jogging off its source lane runs straight in a real chart', () => {
+  const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#97')!.source
+  const edges = layoutGraphSync(parseMermaid(source)).edges.filter(edge => edge.target === 'a2')
+  const lane = (from: string) => edges.find(edge => edge.source === from)!.points
+  expect(lane('c1').length).toBe(2)
+  expect(Math.abs(lane('c1').at(-1)!.x - lane('a1').at(-1)!.x)).toBeGreaterThanOrEqual(6)
 })
 
 // A seat that vacates a slot may let the route contracts merge alike arrivals
@@ -105,4 +108,38 @@ test('seating an arrival never merges the arrowheads its target showed', () => {
     const tips = layoutGraphSync(parseMermaid(source)).edges.filter(edge => edge.target === target).map(edge => edge.points.at(-1)!)
     expect(tips.filter((tip, i) => tips.findIndex(other => Math.hypot(other.x - tip.x, other.y - tip.y) < 0.5) === i)).toHaveLength(arrowheads)
   }
+})
+
+// Arrivals that may not share an arrowhead, meeting at the middle of a curved
+// flank, take slots inside the flank's band, where each meets the outline
+// within the arrival angle of its normal; slots a full pitch apart reached
+// past the band (46.5° on the ellipse, 44.4° on the stadium). A straight
+// side keeps the full pitch.
+test.each([
+  ['ellipse', 120, 60],
+  ['stadium', 160, 40],
+  ['rectangle', 120, 60],
+] as const)('arrivals seated on a %s flank meet it within the arrival angle', (shape, width, height) => {
+  const node: PositionedNode = { id: 'T', label: 'T', shape, x: 0, y: 0, width, height }
+  const middle = height / 2
+  const arrival = (source: string, lane: number, style: PositionedEdge['style']): PositionedEdge =>
+    ({ source, target: 'T', style, hasArrowStart: false, hasArrowEnd: true, points: [{ x: -100, y: lane }, { x: -50, y: lane }, { x: -50, y: middle }, { x: 0, y: middle }] })
+  const edges = [arrival('A', middle - 40, 'solid'), arrival('B', middle, 'dotted'), arrival('C', middle + 40, 'thick')]
+  seatMeetingArrivals([node], edges, edges, assignTerminals(edges))
+  const ends = edges.map(edge => edge.points.at(-1)!)
+  for (const [index, edge] of edges.entries()) {
+    const end = ends[index]!, before = edge.points.at(-2)!
+    expect(onShapeOutline(node, end)).toBe(true)
+    expect(before.y).toBeCloseTo(end.y, 6)
+    const offset = end.y - middle
+    // The outline's normal at the end, from its own equation.
+    const degrees = shape === 'ellipse'
+      ? Math.atan((width / 2) / (height / 2) * (offset / (height / 2)) / Math.sqrt(1 - (offset / (height / 2)) ** 2)) * 180 / Math.PI
+      : shape === 'stadium' ? Math.asin(offset / (height / 2)) * 180 / Math.PI : 0
+    expect(Math.abs(degrees)).toBeLessThanOrEqual(40)
+  }
+  const ys = ends.map(end => end.y).sort((a, b) => a - b)
+  expect(ys[1]! - ys[0]!).toBeGreaterThanOrEqual(6)
+  expect(ys[2]! - ys[1]!).toBeGreaterThanOrEqual(6)
+  if (shape === 'rectangle') expect(ys.map(y => y - middle)).toEqual([-14, 0, 14])
 })

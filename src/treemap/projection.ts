@@ -1,5 +1,5 @@
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
-import { canvasOf, f, fSpan, labelRect, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
+import { canvasOf, f, fSpan, labelContainerBounds, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
 import { hierarchyChildren } from '../shared/hierarchy-model.ts'
 import type { PositionedTreemap } from './types.ts'
 
@@ -38,10 +38,10 @@ export function projectTreemapPositioned({ positioned: p }: FamilyPositionedProj
         regionKind: 'compartment',
       })),
     labels: [
-      ...(p.title ? [{ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelRect(canvasOf(p)) }] : []),
+      ...(p.title ? [{ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelContainerBounds(canvasOf(p)) }] : []),
       ...p.cells.flatMap(cell => [
-        ...(cell.node.value === undefined && cell.label ? [{ id: `section-label:${cell.node.id}`, text: cell.label.text, bounds: retainedLabelBounds(cell.label, cell.x + cell.width / 2, cell.labelY!), container: labelRect(cell) }] : []),
-        ...(cell.valueLabel ? [{ id: `value:${cell.node.id}`, text: cell.valueLabel.text, bounds: retainedLabelBounds(cell.valueLabel, cell.x + cell.width / 2, cell.valueY!), container: labelRect(cell) }] : []),
+        ...(cell.node.value === undefined && cell.label ? [{ id: `section-label:${cell.node.id}`, text: cell.label.text, bounds: retainedLabelBounds(cell.label, cell.x + cell.width / 2, cell.labelY!), container: labelContainerBounds(cell) }] : []),
+        ...(cell.valueLabel ? [{ id: `value:${cell.node.id}`, text: cell.valueLabel.text, bounds: retainedLabelBounds(cell.valueLabel, cell.x + cell.width / 2, cell.valueY!), container: labelContainerBounds(cell) }] : []),
       ]),
     ],
   }

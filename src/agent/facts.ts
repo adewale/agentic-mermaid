@@ -1,4 +1,4 @@
-import { projectZenUMLSequence } from '../zenuml/native-sequence.ts'
+import { projectZenUMLSequence } from '../zenuml/sequence.ts'
 import { eventRelations } from '../eventmodeling/parser.ts'
 import { stableFamilyFacts } from './stable-family-source-hooks.ts'
 
@@ -14,7 +14,7 @@ import { stableFamilyFacts } from './stable-family-source-hooks.ts'
 import { classRelationLineStyle, classRelationMarkers } from './class-body.ts'
 import { readClassMemberClassifiers } from '../class/parser.ts'
 import { arrowheadDirection, directionArrow } from '../shared/relation-direction.ts'
-import { extractLabelsGeneric, getFamily } from './families.ts'
+import { extractLabelsGeneric, getFamily } from './family-registry.ts'
 import { parseRegisteredMermaid } from './parse.ts'
 import { sequenceActivationEvents, sequenceActivationSpans, sequenceFragmentName, sequenceMessageActivation, sequenceMessageArrow, sequenceMessageContexts, sequenceMessageStyle, sequenceTimeline, type SequenceActivationEvent, type SequenceBranchPlace, type SequenceFragmentPlace } from './sequence-body.ts'
 import { readSequenceStatements } from '../sequence/parser.ts'
@@ -442,7 +442,7 @@ function factsSequence(out: string[], body: SequenceBody): void {
     if (entry.kind === 'message') {
       for (const event of sequenceMessageActivation(entry.message)) activations.push({ ...event, at: `message#${messageIndex}` })
       messageIndex++
-    } else if (entry.kind === 'preserved') {
+    } else if (entry.kind === 'opaque-block') {
       const line = `${entry.place ? `${branchName(entry.place)} ` : ''}${messageIndex < total ? `before message#${messageIndex}` : 'at-end'}`
       readSequenceStatements(entry.lines).statements.forEach(({ syntax }, index) => {
         for (const event of sequenceActivationEvents(syntax)) activations.push({ ...event, at: syntax?.kind === 'message' ? `preserved-message#${entry.segment}.${index}` : line })

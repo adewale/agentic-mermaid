@@ -1,11 +1,16 @@
 import type { AsciiGraph, AsciiNode, AsciiSubgraph } from './types.ts'
 import { gridKey } from './types.ts'
+import { forwardLinkFlags } from '../layout/forward-links.ts'
 
 interface Item { nodes: AsciiNode[]; width: number; height: number; order: number }
 
 /** Membership is a placement constraint, not a bounding-box repair. Rebuild an
  * infeasible flat embedding as a tree of quotient graphs: a child container is
- * one atomic item at its parent's level, and expands only within that item. */
+ * one atomic item at its parent's level, and expands only within that item.
+ * A subgraph that lines up its child subgraphs (subgraphsLiningUpChildren) is
+ * laid out this way too, as the SVG lays it out: its items one after another
+ * along its direction, in source order (mermaid#6337's LR SessionManager a
+ * row of its three composite states, its TB Server a column). */
 export function placeCompoundItems(graph: AsciiGraph): void {
   const bounds = (nodes: readonly AsciiNode[]) => ({
     left: Math.min(...nodes.map(node => node.gridCoord!.x)),
@@ -20,7 +25,7 @@ export function placeCompoundItems(graph: AsciiGraph): void {
       && node.gridCoord!.x <= box.right && node.gridCoord!.x + 2 >= box.left
       && node.gridCoord!.y <= box.bottom && node.gridCoord!.y + 2 >= box.top)
   })
-  if (!interleaves) return
+  if (!interleaves && !graph.subgraphs.some(group => group.linesUpChildren)) return
   graph.compoundRepacked = true
 
   const layout = (parent: AsciiSubgraph | null): Item => {
@@ -36,10 +41,15 @@ export function placeCompoundItems(graph: AsciiGraph): void {
     ].sort((a, b) => a.order - b.order)
     const itemOf = new Map(items.flatMap(item => item.nodes.map(node => [node, item] as const)))
     const incoming = new Map(items.map(item => [item, new Set<Item>()]))
-    for (const edge of graph.edges) {
+    // Links between its items, a container's included, run forward by the
+    // route classifier's rule, read over the items as the SVG reads a scope.
+    const linked = graph.edges.flatMap(edge => {
       const from = itemOf.get(edge.from), to = itemOf.get(edge.to)
-      if (from && to && from !== to && edge.routeClass === 'primary-forward') incoming.get(to)!.add(from)
-    }
+      return from && to && from !== to && edge.routeClass !== 'self-loop' ? [{ from, to, source: String(items.indexOf(from)), target: String(items.indexOf(to)) }] : []
+    })
+    const forward = forwardLinkFlags(linked)
+    linked.forEach(({ from, to }, index) => { if (forward[index]) incoming.get(to)!.add(from) })
+    if (parent?.linesUpChildren) items.forEach((item, index) => { if (index) incoming.get(item)!.add(items[index - 1]!) })
     const levels = new Map<Item, number>(), pending = new Set(items)
     while (pending.size) {
       // Quotient cycles can arise even when the leaf graph is acyclic. Break

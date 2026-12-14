@@ -21,7 +21,7 @@ import { explicitFamilyConfigDiagnostics } from '../shared/family-config-diagnos
 const lines = (source: string) => source.split('\n').map(line => line.trim()).filter(Boolean)
 
 describe('Closing The Gap — official Mermaid 11.16 contracts', () => {
-  test('flowchart metadata produces native icon/image marks and modeled edge presentation', () => {
+  test('flowchart metadata produces built-in icon/image marks and modeled edge presentation', () => {
     const source = `flowchart LR
   A@{ icon: "fa fa-book", form: "circle", label: "Docs" }
   B@{ img: "https://example.invalid/picture.png", label: "Preview" }

@@ -8530,10 +8530,10 @@
     },
     "assertions": {
       "expectStructured": true,
-      "nodeCount": 17,
+      "nodeCount": 18,
       "edgeCount": 0,
       "groupCount": 5,
-      "minNodes": 17,
+      "minNodes": 18,
       "minGroups": 5,
       "labelsContain": [
         "Axis A",

@@ -205,7 +205,7 @@ function readErBody(lines: string[]): ErBody | null {
         // The attribute model cannot place preserved lines among attributes.
         // Keep such a source wholly opaque rather than move or lose its text.
         if (entry.entityId !== undefined) return null
-        statements.push({ kind: 'opaque', lines: [entry.raw] })
+        statements.push({ kind: 'opaque-block', lines: [entry.raw] })
         break
       case 'attribute': entityMap.get(entry.entityId!)!.attributes.push({ text: statement.text }); break
       case 'direction': {
@@ -587,7 +587,7 @@ function cloneEr(body: ErBody): ErBody {
     ...(body.groups ? { groups: body.groups.map(group => ({ ...group })) } : {}),
     ...(body.direction ? { direction: body.direction } : {}),
     ...(body.classDefs ? { classDefs: Object.fromEntries(Object.entries(body.classDefs).map(([name, style]) => [name, { ...style }])) } : {}),
-    ...(body.statements ? { statements: body.statements.map(statement => statement.kind === 'opaque' ? { ...statement, lines: [...statement.lines] } : { ...statement }) } : {}),
+    ...(body.statements ? { statements: body.statements.map(statement => statement.kind === 'opaque-block' ? { ...statement, lines: [...statement.lines] } : { ...statement }) } : {}),
   }
 }
 
@@ -605,7 +605,7 @@ function ensureErStatements(body: ErBody): ErStatement[] {
 function opaqueMentions(body: ErBody, id: string): boolean {
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const pattern = new RegExp(`(^|[^\\w.-])${escaped}([^\\w.-]|$)`)
-  return (body.statements ?? []).some(statement => statement.kind === 'opaque' && statement.lines.some(line => pattern.test(line)))
+  return (body.statements ?? []).some(statement => statement.kind === 'opaque-block' && statement.lines.some(line => pattern.test(line)))
 }
 
 function removeErRelations(body: ErBody, remove: (relation: ErRelation, index: number) => boolean): void {

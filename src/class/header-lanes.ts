@@ -5,10 +5,10 @@ import type { ResolvedRenderStyle } from '../styles.ts'
 import type { Point } from '../types.ts'
 import type { PositionedClassDiagram, PositionedClassRelationship } from './types.ts'
 import { classRelationshipLineStyle } from './parser.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 type Charge = () => boolean
-type Box = { x0: number; y0: number; x1: number; y1: number }
-type Piece = { owner: number; kind: 'strip' | 'join' | 'curve'; segment: number; box: Box; axis: 'x' | 'y' }
+type Piece = { owner: number; kind: 'strip' | 'join' | 'curve'; segment: number; box: Rectangle; axis: 'x' | 'y' }
 type Entry = { key: number; piece: Piece }
 type Route = { from: string; to: string; dashed: boolean; raw: Point[]; points: Point[] }
 export interface ClassHeaderPeerContext {
@@ -46,7 +46,7 @@ export function captureClassHeaderNumericContext(capture: ClassHeaderNumericCapt
   capture[numericContext] = context
 }
 export interface ClassHeaderLaneOptions {
-  header: { x: number; y: number; width: number; height: number }
+  header: Rectangle
   a: Point
   b: Point
   owner: number
@@ -93,7 +93,9 @@ const written = (v: number): number => Number(formatSvgNumber(v))
 const tick = (charge: Charge): void => {
   if (!charge()) throw new LayoutCertificationError([{ strategy: 'class-header-lanes', violations: ['Class header carrier proof work limit'] }])
 }
-const intersects = (a: Box, b: Box): boolean => Math.max(a.x0, b.x0) < Math.min(a.x1, b.x1) && Math.max(a.y0, b.y0) < Math.min(a.y1, b.y1)
+// Not rectanglesOverlap: join boxes can have zero width, and this form never
+// counts a degenerate box as overlapping.
+const intersects = (a: Rectangle, b: Rectangle): boolean => Math.max(a.x, b.x) < Math.min(a.right, b.right) && Math.max(a.y, b.y) < Math.min(a.bottom, b.bottom)
 const same = (a: Point, b: Point): boolean => a.x === b.x && a.y === b.y
 function primitives(points: readonly Point[], owner: number, half: number, radius: number, charge: Charge, raw: readonly Point[] = points): Piece[] | undefined {
   const pieces: Piece[] = []
@@ -101,7 +103,7 @@ function primitives(points: readonly Point[], owner: number, half: number, radiu
     tick(charge)
     const a = points[i - 1]!, b = points[i]!
     if (same(a, b) || a.x !== b.x && a.y !== b.y) return undefined
-    if (half > 0) pieces.push({ owner, kind: 'strip', segment: i - 1, axis: a.y === b.y ? 'x' : 'y', box: a.y === b.y ? { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: a.y - half, y1: a.y + half } : { x0: a.x - half, x1: a.x + half, y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) } })
+    if (half > 0) pieces.push({ owner, kind: 'strip', segment: i - 1, axis: a.y === b.y ? 'x' : 'y', box: a.y === b.y ? rectangleFromEdges(Math.min(a.x, b.x), a.y - half, Math.max(a.x, b.x), a.y + half) : rectangleFromEdges(a.x - half, Math.min(a.y, b.y), a.x + half, Math.max(a.y, b.y)) })
     if (i + 1 === points.length) continue
     const c = points[i + 1]!, ux = Math.sign(b.x - a.x), uy = Math.sign(b.y - a.y), vx = Math.sign(c.x - b.x), vy = Math.sign(c.y - b.y), turn = ux * vy - uy * vx
     if (!turn || half <= 0) continue
@@ -112,11 +114,11 @@ function primitives(points: readonly Point[], owner: number, half: number, radiu
       const before = { x: written(rb.x + (ra.x - rb.x) * (r / previousLength)), y: written(rb.y + (ra.y - rb.y) * (r / previousLength)) }, after = { x: written(rb.x + (rc.x - rb.x) * (r / nextLength)), y: written(rb.y + (rc.y - rb.y) * (r / nextLength)) }
       // The actual quadratic and its stroke stay in this expanded control hull.
       // An overlapping hull is unproved, not a claim of curved ink collision.
-      pieces.push({ owner, kind: 'curve', segment: i - 1, axis: 'x', box: { x0: Math.min(before.x, b.x, after.x) - half, x1: Math.max(before.x, b.x, after.x) + half, y0: Math.min(before.y, b.y, after.y) - half, y1: Math.max(before.y, b.y, after.y) + half } })
+      pieces.push({ owner, kind: 'curve', segment: i - 1, axis: 'x', box: rectangleFromEdges(Math.min(before.x, b.x, after.x) - half, Math.min(before.y, b.y, after.y) - half, Math.max(before.x, b.x, after.x) + half, Math.max(before.y, b.y, after.y) + half) })
     } else {
       const side = turn > 0 ? -1 : 1, dx = (-uy * side + -vy * side) * half, dy = (ux * side + vx * side) * half
       // A cardinal default miter is exactly the outer quarter-square.
-      pieces.push({ owner, kind: 'join', segment: i - 1, axis: 'x', box: { x0: Math.min(b.x, b.x + dx), x1: Math.max(b.x, b.x + dx), y0: Math.min(b.y, b.y + dy), y1: Math.max(b.y, b.y + dy) } })
+      pieces.push({ owner, kind: 'join', segment: i - 1, axis: 'x', box: rectangleFromEdges(Math.min(b.x, b.x + dx), Math.min(b.y, b.y + dy), Math.max(b.x, b.x + dx), Math.max(b.y, b.y + dy)) })
     }
   }
   return pieces
@@ -149,8 +151,8 @@ function indexPieces(pieces: readonly Piece[], routes: readonly Route[], charge:
       if (p.axis === 'x') { horizontal.push({ key: a.y, piece: p }); horizontalEnds.push({ key: a.x, piece: p }, { key: b.x, piece: p }) }
       else { vertical.push({ key: a.x, piece: p }); verticalEnds.push({ key: a.y, piece: p }, { key: b.y, piece: p }) }
     } else {
-      cornersX.push({ key: (p.box.x0 + p.box.x1) / 2, piece: p }); cornersY.push({ key: (p.box.y0 + p.box.y1) / 2, piece: p })
-      cornerHalfX = Math.max(cornerHalfX, (p.box.x1 - p.box.x0) / 2); cornerHalfY = Math.max(cornerHalfY, (p.box.y1 - p.box.y0) / 2)
+      cornersX.push({ key: (p.box.x + p.box.right) / 2, piece: p }); cornersY.push({ key: (p.box.y + p.box.bottom) / 2, piece: p })
+      cornerHalfX = Math.max(cornerHalfX, (p.box.right - p.box.x) / 2); cornerHalfY = Math.max(cornerHalfY, (p.box.bottom - p.box.y) / 2)
     }
   }
   for (const entries of [horizontal, vertical, horizontalEnds, verticalEnds, cornersX, cornersY]) entries.sort((a, b) => { tick(charge); return a.key - b.key || a.piece.owner - b.piece.owner || a.piece.segment - b.piece.segment })
@@ -166,9 +168,9 @@ function* peers(p: Piece, c: ClassHeaderPeerContext, charge: Charge): Generator<
   const b = p.box, h = c.half
   const seen = new Set<Piece>()
   const lists: Array<Generator<Piece>> = []
-  if (p.kind === 'strip' && p.axis === 'x') lists.push(range(c.horizontal, b.y0 - h, b.y1 + h, charge), range(c.vertical, b.x0 - h, b.x0 + h, charge), range(c.vertical, b.x1 - h, b.x1 + h, charge), range(c.verticalEnds, b.y0 - h, b.y1 + h, charge), range(c.cornersY, b.y0 - c.cornerHalfY, b.y1 + c.cornerHalfY, charge))
-  else if (p.kind === 'strip') lists.push(range(c.vertical, b.x0 - h, b.x1 + h, charge), range(c.horizontal, b.y0 - h, b.y0 + h, charge), range(c.horizontal, b.y1 - h, b.y1 + h, charge), range(c.horizontalEnds, b.x0 - h, b.x1 + h, charge), range(c.cornersX, b.x0 - c.cornerHalfX, b.x1 + c.cornerHalfX, charge))
-  else lists.push(range(c.horizontal, b.y0 - h, b.y1 + h, charge), range(c.vertical, b.x0 - h, b.x1 + h, charge), range(c.cornersX, b.x0 - c.cornerHalfX, b.x1 + c.cornerHalfX, charge))
+  if (p.kind === 'strip' && p.axis === 'x') lists.push(range(c.horizontal, b.y - h, b.bottom + h, charge), range(c.vertical, b.x - h, b.x + h, charge), range(c.vertical, b.right - h, b.right + h, charge), range(c.verticalEnds, b.y - h, b.bottom + h, charge), range(c.cornersY, b.y - c.cornerHalfY, b.bottom + c.cornerHalfY, charge))
+  else if (p.kind === 'strip') lists.push(range(c.vertical, b.x - h, b.right + h, charge), range(c.horizontal, b.y - h, b.y + h, charge), range(c.horizontal, b.bottom - h, b.bottom + h, charge), range(c.horizontalEnds, b.x - h, b.right + h, charge), range(c.cornersX, b.x - c.cornerHalfX, b.right + c.cornerHalfX, charge))
+  else lists.push(range(c.horizontal, b.y - h, b.bottom + h, charge), range(c.vertical, b.x - h, b.right + h, charge), range(c.cornersX, b.x - c.cornerHalfX, b.right + c.cornerHalfX, charge))
   for (const list of lists) for (const q of list) { tick(charge); if (!seen.has(q)) { seen.add(q); yield q } }
 }
 function proper(a: Point, b: Point, c: Point, d: Point): boolean {
@@ -177,14 +179,14 @@ function proper(a: Point, b: Point, c: Point, d: Point): boolean {
 }
 /** The existing route-contact contract permits an authored common physical
  * endpoint, not a positive collinear shared stem or whole-path reuse. */
-function sharedTerminalContact(box: Box, a: Route, b: Route, p: Piece, q: Piece, half: number, charge: Charge): boolean {
+function sharedTerminalContact(box: Rectangle, a: Route, b: Route, p: Piece, q: Piece, half: number, charge: Charge): boolean {
   if (p.kind !== 'strip' || q.kind !== 'strip' || p.axis === q.axis) return false
   for (const afrom of [true, false]) for (const bfrom of [true, false]) {
     tick(charge)
     if (p.segment !== (afrom ? 0 : a.points.length - 2) || q.segment !== (bfrom ? 0 : b.points.length - 2)) continue
     if ((afrom ? a.from : a.to) !== (bfrom ? b.from : b.to)) continue
     const ap = a.points[afrom ? 0 : a.points.length - 1]!, bp = b.points[bfrom ? 0 : b.points.length - 1]!
-    if (same(ap, bp) && box.x0 >= ap.x - half && box.x1 <= ap.x + half && box.y0 >= ap.y - half && box.y1 <= ap.y + half) return true
+    if (same(ap, bp) && box.x >= ap.x - half && box.right <= ap.x + half && box.y >= ap.y - half && box.bottom <= ap.y + half) return true
   }
   return false
 }
@@ -360,7 +362,7 @@ function peerClearInContext(own: Route, owner: number, c: ClassHeaderPeerContext
       tick(charge)
       if (proper(own.points[p.segment]!, own.points[p.segment + 1]!, peer.points[q.segment]!, peer.points[q.segment + 1]!)) continue
     }
-    const intersection = { x0: Math.max(p.box.x0, q.box.x0), x1: Math.min(p.box.x1, q.box.x1), y0: Math.max(p.box.y0, q.box.y0), y1: Math.min(p.box.y1, q.box.y1) }
+    const intersection = rectangleFromEdges(Math.max(p.box.x, q.box.x), Math.max(p.box.y, q.box.y), Math.min(p.box.right, q.box.right), Math.min(p.box.bottom, q.box.bottom))
     if (!sharedTerminalContact(intersection, own, peer, p, q, c.half, charge)) return false
   }
   return true
@@ -381,7 +383,7 @@ export function* classHeaderDetourCandidates(o: ClassHeaderLaneOptions): Generat
   for (const p of c.pieces) {
     tick(charge)
     if (p.owner === o.owner) continue
-    const low = vertical ? p.box.y0 : p.box.x0, high = vertical ? p.box.y1 : p.box.x1, left = vertical ? p.box.x0 : p.box.y0, right = vertical ? p.box.x1 : p.box.y1
+    const low = vertical ? p.box.y : p.box.x, high = vertical ? p.box.bottom : p.box.right, left = vertical ? p.box.x : p.box.y, right = vertical ? p.box.right : p.box.bottom
     add(lo + c.half - low); add(high + c.half - hi); add(bases.find(v => v.side === 'low')!.lane + c.half - left); add(right + c.half - bases.find(v => v.side === 'high')!.lane)
   }
   const ordered = [...offsets].sort((a, b) => { tick(charge); return a - b })

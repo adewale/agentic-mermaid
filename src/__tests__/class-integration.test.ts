@@ -194,8 +194,8 @@ describe('Class default paint cascade', () => {
     return { fill: attr(rect, 'fill'), stroke: attr(rect, 'stroke'), width: attr(rect, 'stroke-width'), text: texts.map(t => attr(t, 'fill')) }
   }
   const literal = 'classDiagram\nclass Animal:::pink\nclass Mineral\nclassDef default fill:#f96,color:red\nclassDef pink color:#f9f'
-  it.each(['elk'] as const)('retains the literal default fill and named text override with %s', backend => {
-    const options = { graphLayout: { backend, fallback: 'none' as const } }, model = parseClassDiagram(literal.split('\n')), before = structuredClone(model)
+  it('retains the literal default fill and named text override with ELK', () => {
+    const options = { graphLayout: {} }, model = parseClassDiagram(literal.split('\n')), before = structuredClone(model)
     const positioned = layoutClassDiagram(model, options)
     expect(model).toEqual(before)
     expect(positioned.classes.map(c => c.inlineStyle)).toEqual([{ fill: '#f96', color: '#f9f' }, { fill: '#f96', color: 'red' }])
@@ -205,7 +205,7 @@ describe('Class default paint cascade', () => {
     expect(paint(svg, 'Mineral').fill).toBe('#f96')
     expect(paint(svg, 'Mineral').text).toEqual(['red'])
   })
-  it.each(['elk'] as const)('composes assigned classes then inline paint without losing defaults with %s', backend => {
+  it('composes assigned classes then inline paint without losing defaults with ELK', () => {
     const source = `classDiagram
 class Animal {
  +String name
@@ -218,7 +218,7 @@ classDef blue color:blue
 class Animal pink
 class Animal blue
 style Animal fill:#afa,stroke-width:2`
-    const options = { graphLayout: { backend, fallback: 'none' as const } }, model = parseClassDiagram(source.split('\n')), before = structuredClone(model)
+    const options = { graphLayout: {} }, model = parseClassDiagram(source.split('\n')), before = structuredClone(model)
     expect(model.classes[0]!.className).toBe('pink blue')
     const positioned = layoutClassDiagram(model, options), svg = renderMermaidSVG(source, options)
     expect(model).toEqual(before)
@@ -228,7 +228,7 @@ style Animal fill:#afa,stroke-width:2`
   })
   it('retains the inherited border widths in Class SVG paint', () => {
     const source = 'classDiagram\nclass A:::thin\nclass B\nA --> B\nclassDef default fill:#f96,color:red,stroke-width:6\nclassDef thin stroke-width:2'
-    const svg = renderMermaidSVG(source, { graphLayout: { backend: 'elk', fallback: 'none' } })
+    const svg = renderMermaidSVG(source, { graphLayout: {} })
     expect(paint(svg, 'A').width).toBe('2')
     expect(paint(svg, 'B').width).toBe('6')
   })
@@ -240,9 +240,9 @@ describe('Class authored border dash paint', () => {
     if (!group) throw new Error('Missing Class card ' + id)
     return [...group[2]!.matchAll(/<(rect|path|line)\b([^>]*)>/g)].map(m => ({ kind: m[1]!, dash: /\bstroke-dasharray="([^"]*)"/.exec(m[2]!)?.[1] }))
   }
-  it.each(['elk'] as const)('paints the exact Mineral inline dash on every border part with %s', backend => {
+  it('paints the exact Mineral inline dash on every border part with ELK', () => {
     const source = 'classDiagram\nclass Animal\nclass Mineral\nstyle Animal fill:#f9f,stroke:#333,stroke-width:4px\nstyle Mineral fill:#bbf,stroke:#f66,stroke-width:2px,color:#fff,stroke-dasharray: 5 5'
-    const model = parseClassDiagram(source.split('\n')), before = structuredClone(model), options = { graphLayout: { backend, fallback: 'none' as const } }
+    const model = parseClassDiagram(source.split('\n')), before = structuredClone(model), options = { graphLayout: {} }
     const placed = layoutClassDiagram(model, options)
     expect(model).toEqual(before)
     expect(placed.classes.find(c => c.id === 'Mineral')!.inlineStyle?.['stroke-dasharray']).toBe('5 5')
@@ -251,9 +251,9 @@ describe('Class authored border dash paint', () => {
     expect(shapePaints(svg, 'Mineral')).toEqual([{ kind: 'rect', dash: '5 5' }, { kind: 'path', dash: '5 5' }, { kind: 'line', dash: '5 5' }, { kind: 'line', dash: '5 5' }])
     expect(shapePaints(svg, 'Animal').map(s => s.dash)).toEqual([undefined, undefined, undefined, undefined])
   })
-  it.each(['elk'] as const)('paints inherited dash defaults, named overrides and inline overrides with %s', backend => {
+  it('paints inherited dash defaults, named overrides and inline overrides with ELK', () => {
     const source = 'classDiagram\nclass BaseCard\nclass NamedCard:::custom\nclass InlineCard:::custom\nclassDef default stroke-dasharray:2 3\nclassDef custom stroke-dasharray:6 4\nstyle InlineCard stroke-dasharray:1 2'
-    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: { backend, fallback: 'none' } }), svg = rendered.svg
+    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {} }), svg = rendered.svg
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     for (const [id, expected] of [['BaseCard', '2 3'], ['NamedCard', '6 4'], ['InlineCard', '1 2']]) expect(shapePaints(svg, id!).map(s => s.dash)).toEqual([expected, expected, expected, expected])
   })

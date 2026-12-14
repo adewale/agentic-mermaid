@@ -2,14 +2,13 @@
 
 This document describes **Agentic Mermaid**, the `adewale/agentic-mermaid` fork, relative to upstream `lukilabs/beautiful-mermaid`. It is intentionally product/documentation focused; upstreamable changes should still be split into small PRs.
 
-Scope checked on **2026-10-17**: Agentic source at
-[`3ef2fb8`](https://github.com/adewale/agentic-mermaid/tree/3ef2fb8beff21359fb6e3b798e025a3d69311539),
-Beautiful main at
+It describes the current source; the family list and tool lists below are
+generated from the registries. The upstream side is pinned: Beautiful main at
 [`2ac8bbbb`](https://github.com/lukilabs/beautiful-mermaid/tree/2ac8bbbb060ca0a65a6a21f3200bd99b1587b488)
-and the package comparator `beautiful-mermaid@1.1.3`. Source capability is not
-deployment evidence: Agentic source declares 0.4.2, while npm and the public
-site/MCP still serve 0.4.1 at this check. See [#378](https://github.com/adewale/agentic-mermaid/issues/378).
-Open PRs are proposals, not upstream releases; the related Zombie/C4 comparison
+and the package comparator `beautiful-mermaid@1.1.3`, checked on 2026-10-17.
+Source capability is not deployment evidence: the published package and the
+public site can lag the source, and the [changelog](../CHANGELOG.md) records
+what each release contains. Open PRs are proposals, not upstream releases; the related Zombie/C4 comparison
 and historical-version qualifications are in [`comparison.md`](./comparison.md#zombie-mermaid-and-c4-bloodlines).
 
 ## Live site
@@ -33,24 +32,45 @@ Every registered family is structured when narrowed; segment-preserving families
 
 ## New and expanded diagram support
 
-The checked source renders a wider set of Mermaid families in both the gallery and editor:
+Every built-in family renders in the gallery and the editor. Each links to its
+syntax guide and lists the Mermaid headers it reads:
 
 <!-- complete: family-ids -->
-- Flowcharts and state diagrams
-- Architecture diagrams (`architecture-beta`, or `architecture`)
-- Sequence diagrams
-- Class diagrams
-- ER diagrams
-- Timeline diagrams (`timeline`)
-- User Journey diagrams (`journey`)
-- XY charts (`xychart` and `xychart-beta`)
-- Pie charts (`pie`, with `showData`)
-- Quadrant charts (`quadrantChart`)
-- Gantt charts (`gantt`) with date axes, sections, dependencies, milestones, exclusions, and vertical markers
-- Mindmaps (`mindmap`) with indentation-sensitive hierarchy, shapes, icons, and classes
-- Git graphs (`gitGraph`) with deterministic replayed commits, branches, merges, and cherry-picks
-- Radar charts (`radar-beta`) — spider/star charts plotting multivariate profiles across equi-angular axes from a shared center
-- Sankey diagrams (`sankey`, `sankey-beta`) — CSV-style flows whose ribbon widths are conserved across stages (`FLOW_IMBALANCE` flags an unbalanced node)
+<!-- BEGIN GENERATED: family-headers -->
+- [Flowchart](./diagram-families.md#flowchart): `flowchart`, `graph`
+- [State](./diagram-families.md#state): `stateDiagram`, `stateDiagram-v2`
+- [Sequence](./diagram-families.md#sequence): `sequenceDiagram`
+- [Timeline](./diagram-families.md#timeline): `timeline`
+- [Class](./diagram-families.md#class): `classDiagram`, `classDiagram-v2`
+- [ER](./diagram-families.md#er): `erDiagram`
+- [Journey](./diagram-families.md#journey): `journey`
+- [Architecture](./diagram-families.md#architecture): `architecture`, `architecture-beta`
+- [XY chart](./diagram-families.md#xy-chart): `xychart`, `xychart-beta`
+- [Pie](./diagram-families.md#pie): `pie`
+- [Quadrant](./diagram-families.md#quadrant): `quadrantChart`
+- [Gantt](./diagram-families.md#gantt): `gantt`
+- [Mindmap](./diagram-families.md#mindmap): `mindmap`
+- [GitGraph](./diagram-families.md#gitgraph): `gitGraph`
+- [Radar](./diagram-families.md#radar): `radar-beta`
+- [Sankey](./diagram-families.md#sankey): `sankey`, `sankey-beta`
+- [C4](./diagram-families.md#c4): `C4Context`, `C4Container`, `C4Component`, `C4Dynamic`, `C4Deployment`
+- [Packet](./diagram-families.md#packet): `packet`, `packet-beta`
+- [Kanban](./diagram-families.md#kanban): `kanban`
+- [Requirement](./diagram-families.md#requirement): `requirementDiagram`, `requirement`
+- [Treemap](./diagram-families.md#treemap): `treemap`, `treemap-beta`
+- [Ishikawa](./diagram-families.md#ishikawa): `ishikawa`, `ishikawa-beta`
+- [Block](./diagram-families.md#block): `block`, `block-beta`
+- [Event Modeling](./diagram-families.md#event-modeling): `eventmodeling`
+- [ZenUML](./diagram-families.md#zenuml): `zenuml`
+- [Railroad](./diagram-families.md#railroad): `railroad-beta`, `railroad-ebnf-beta`, `railroad-abnf-beta`, `railroad-peg-beta`
+- [Cynefin](./diagram-families.md#cynefin): `cynefin-beta`
+- [AgentFlow](./diagram-families.md#agentflow): `agentflow-beta`
+- [UseCase](./diagram-families.md#usecase): `usecase-beta`
+- [Wardley](./diagram-families.md#wardley): `wardley-beta`
+- [Venn](./diagram-families.md#venn): `venn-beta`
+- [Swimlane](./diagram-families.md#swimlane): `swimlane-beta`
+- [TreeView](./diagram-families.md#treeview): `treeView-beta`
+<!-- END GENERATED: family-headers -->
 
 The source editor has registry-backed example coverage for every built-in family
 (`src/__tests__/editor-examples.test.ts`). Browser E2E still spot-checks several
@@ -177,9 +197,9 @@ same candidate, the one that closes first keeps it. A later cross-group link
 does not move an identity out of an already-closed owner. Serialization emits
 this resolved membership before links so the same rule applies on re-reading.
 
-The [Flowchart candidate collector](https://github.com/adewale/agentic-mermaid/blob/3ef2fb8beff21359fb6e3b798e025a3d69311539/src/parser.ts#L1276-L1321),
-[shared membership authority](https://github.com/adewale/agentic-mermaid/blob/3ef2fb8beff21359fb6e3b798e025a3d69311539/src/shared/subgraph-membership.ts)
-and [ER public-boundary regressions](https://github.com/adewale/agentic-mermaid/blob/3ef2fb8beff21359fb6e3b798e025a3d69311539/src/__tests__/er-subgraph-membership.test.ts)
+The [Flowchart parser](https://github.com/adewale/agentic-mermaid/blob/main/src/parser.ts),
+[shared membership authority](https://github.com/adewale/agentic-mermaid/blob/main/src/shared/subgraph-membership.ts)
+and [ER public-boundary regressions](https://github.com/adewale/agentic-mermaid/blob/main/src/__tests__/er-subgraph-membership.test.ts)
 record this rule. Agreement on this grammar decision is not a promise of
 Mermaid pixel/layout parity. Current deliberate reader extensions and source
 preservation limits live in [`project/divergences.md`](https://github.com/adewale/agentic-mermaid/blob/f2b3fd0ab50af0841175681f87a0b40090b9c9f5/docs/project/divergences.md).
@@ -206,7 +226,7 @@ with their scope; serialization, SVG and terminal rendering preserve them.
 ### ER parent endpoints
 
 ER's left endpoint can use `u` for the parent marker, independently of the four
-crow's-foot cardinalities. The native and typed models retain `parent`; SVG
+crow's-foot cardinalities. The family parser's model and the typed body retain `parent`; SVG
 draws a hollow diamond and terminal output draws `◇` (`o` in plain ASCII). The
 writer and `add_relation` admit this marker only before the connector, where
 pinned Mermaid's lexer accepts it.
@@ -235,5 +255,5 @@ The fork should continue extracting small upstreamable PRs from broad fork work.
 
 The [original assertion runner](https://github.com/adewale/agentic-mermaid/blob/f2b3fd0ab50af0841175681f87a0b40090b9c9f5/eval/mermaid-upstream-assertions/README.md)
 executes pinned source test bodies rather than harvested input samples. Its
-family breakdown distinguishes native refusals, assertion mismatches, unmapped
+family breakdown distinguishes refusals by our parser, assertion mismatches, unmapped
 APIs, reference-control failures, skips and collection errors.

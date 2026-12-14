@@ -1,4 +1,5 @@
 import { eventModelingArrow, eventModelingTerminal } from './markers.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 import { routeOrthogonal } from '../layout/orthogonal-router.ts'
 import { countPolylineCrossings } from '../shared/edge-crossings.ts'
 import { projectRoundedConnectorPath } from '../scene/connector-geometry.ts'
@@ -10,14 +11,15 @@ import type { RenderOptions } from '../types.ts'
 import { resolveColors, type DiagramColors } from '../theme.ts'
 import type { EventFrame, EventModelingBody } from './types.ts'
 import { eventLane, eventLanes, eventRelations } from './parser.ts'
+import { TYPOGRAPHIC_LABEL_PUNCTUATION } from '../shared/label-punctuation.ts'
 
-export function eventFrameText(body: EventModelingBody, identity: string | EventFrame): string {
+export function eventFrameText(body: EventModelingBody, identity: string | EventFrame, separator: string = TYPOGRAPHIC_LABEL_PUNCTUATION.separator): string {
   const frame = typeof identity === 'string' ? body.frames.find(value => value.id === identity)! : identity
   const id = frame.id
   const data = frame.data ?? (frame.dataReference ? body.data[frame.dataReference] : undefined)
   const notes = body.notes.filter(value => value.frame === id).map(value => `Note: ${value.data.text}`)
   const specs = body.specifications.filter(value => value.frame === id).flatMap(value => (['given', 'when', 'then'] as const).filter(key => value[key].length).map(key => `${key}: ${value[key].map(item => `${item.type} ${item.entity}`).join(', ')}`))
-  return [`${frame.id} · ${frame.type}${frame.reset ? ' · reset' : ''}`, frame.entity, ...(data ? [data.text] : []), ...notes, ...specs].join('\n')
+  return [`${frame.id}${separator}${frame.type}${frame.reset ? `${separator}reset` : ''}`, frame.entity, ...(data ? [data.text] : []), ...notes, ...specs].join('\n')
 }
 export function layoutEventModeling(body: EventModelingBody, options: Readonly<RenderOptions> = {}, styleFace?: Readonly<InternalStyleFace>, rowHeight = 0, palette?: Readonly<DiagramColors>) {
   const style = resolveRenderStyle(options, undefined, styleFace),
@@ -80,7 +82,7 @@ export function layoutEventModeling(body: EventModelingBody, options: Readonly<R
   // Routes stay in the corridors: the gutter after every column and the gap
   // above every lane (and below the last). The shared router picks the fewest
   // bends, then the shortest path, through them around every card.
-  const obstacles = nodes.map(node => ({ x0: node.x - nodeStroke, y0: node.y - nodeStroke, x1: node.x + node.width + nodeStroke, y1: node.y + node.height + nodeStroke }))
+  const obstacles = nodes.map(node => rectangleFromEdges(node.x - nodeStroke, node.y - nodeStroke, node.x + node.width + nodeStroke, node.y + node.height + nodeStroke))
   const columns = Array.from({ length: Math.max(1, nodes.length) }, (_, index) => pad + laneWidth + index * (columnWidth + gap))
   const channels = {
     x: columns.map(x => x + columnWidth + gap / 2),

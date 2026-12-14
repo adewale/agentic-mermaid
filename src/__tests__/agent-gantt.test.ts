@@ -21,7 +21,7 @@ import { asGantt } from '../agent/types.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { parseGanttModel } from '../gantt/parser.ts'
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
-import { renderMermaidASCII as renderSourceASCII, renderMermaidSVG as renderSourceSVG } from '../index.ts'
+import { renderMermaidASCII as renderSourceASCII, renderMermaidASCIIWithReceipt, renderMermaidSVG as renderSourceSVG } from '../index.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
@@ -119,7 +119,7 @@ describe('gantt structured parse', () => {
     }
   })
 
-  test('directive-like task text remains editable with its native schedule', async () => {
+  test('directive-like task text remains editable with its typed schedule', async () => {
     const source = 'gantt\n  Build :build, 2024-01-01, 2d\n  ki%%{wi :ship, after build, 1d\n'
     const parsed = parseMermaid(source)
     expect(parsed.ok).toBe(true)
@@ -735,8 +735,8 @@ describe('gantt describe', () => {
     expect(tree.kind).toBe('gantt')
     expect(tree.nodes.map((n: { id: string }) => n.id)).toEqual(['core', 'pol', 'rel'])
     expect(tree.edges).toEqual([
-      { from: 'core', to: 'pol', label: 'after' },
-      { from: 'pol', to: 'rel', label: 'after' },
+      { from: 'core', to: 'pol', label: 'after', generated: true },
+      { from: 'pol', to: 'rel', label: 'after', generated: true },
     ])
     expect(tree.entryPoints).toEqual(['core'])
     expect(tree.sinks).toEqual(['rel'])
@@ -851,6 +851,8 @@ describe('gantt UNRESOLVABLE_SCHEDULE (closes the verify-ok/render-throws seam)'
       expect(terminal.ascii).toContain('No tasks scheduled')
       expect(terminal.ascii).not.toContain('1970')
       expect(terminal.warnings.some(warning => warning.code === 'ASCII_RENDER_FAILED')).toBe(false)
+      // Its title, section labels and notice are owned cells (official gantt #6 was unverified).
+      for (const useAscii of [false, true]) expect(renderMermaidASCIIWithReceipt(serialized, { useAscii, colorMode: 'none' }).receipt.layoutCertification).toMatchObject({ status: 'passed', coverage: { unownedCells: 0 } })
       expect(layoutMermaid(parsed.value).nodes).toEqual([])
       expect(describeMermaid(parsed.value)).toContain('No tasks scheduled')
       expect(describeMermaid(parsed.value)).not.toContain('1970')

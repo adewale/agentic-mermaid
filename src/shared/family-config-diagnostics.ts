@@ -2,7 +2,7 @@ import type { FamilyId } from '../agent/types.ts'
 import type { ConfigDiagnostic } from '../types.ts'
 import type { FamilyConfigContract, FamilyOperations } from '../agent/families.ts'
 import type { ConfigValueRule } from './config-value-rules.ts'
-import { getInstalledFamilyDescriptor } from '../agent/family-router.ts'
+import { getInstalledFamilyDescriptor } from './family-router.ts'
 import { compareCodePointStrings } from './deterministic-order.ts'
 import { mermaidThemeConfigDiagnostics } from '../color-resolver.ts'
 

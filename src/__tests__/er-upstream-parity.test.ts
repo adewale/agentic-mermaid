@@ -327,8 +327,8 @@ describe('typed ER style text is written as Mermaid reads it', () => {
       const reparsed = parseRegisteredMermaid(written)
       expect(reparsed.ok && reparsed.value.body).toEqual(edited.value.body)
       expect(reparsed.ok && reparsed.value.body).toEqual(parsed.value.body)
-      const native = parseErDiagram(normalizeMermaidSource(written).familyLines)
-      expect(placement === 'inline' ? native.entities[0]!.inlineStyle : native.classDefs.get('c')).toEqual(props)
+      const model = parseErDiagram(normalizeMermaidSource(written).familyLines)
+      expect(placement === 'inline' ? model.entities[0]!.inlineStyle : model.classDefs.get('c')).toEqual(props)
       expect(renderMermaidSVG(written)).toBe(renderMermaidSVG(source))
       expect(verifyMermaid(written).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX')).toEqual([])
     }
@@ -355,9 +355,9 @@ describe('typed ER style text is written as Mermaid reads it', () => {
     expect(projected).toEqual({ ok: true, value: { id: 'AclassDef', classes: 'default mystyle', inline: styles, shared: styles } })
     const again = parseRegisteredMermaid(written)
     expect(again.ok && again.value.body).toEqual(created.value.body)
-    const native = parseErDiagram(normalizeMermaidSource(written).familyLines)
-    expect(native.entities[0]!.inlineStyle).toEqual(props)
-    expect(native.classDefs.get('mystyle')).toEqual(props)
+    const model = parseErDiagram(normalizeMermaidSource(written).familyLines)
+    expect(model.entities[0]!.inlineStyle).toEqual(props)
+    expect(model.classDefs.get('mystyle')).toEqual(props)
   })
 
   test('an edit holding an XML control or lone surrogate is refused atomically', () => {
@@ -392,9 +392,9 @@ describe('typed ER attributes are written as Mermaid reads them', () => {
     const parsed = parseRegisteredMermaid(`erDiagram\n  ${body}`)
     if (!parsed.ok) throw new Error('fixture rejected')
     const source = serializeMermaid(parsed.value)
-    const nativeAttributes = parseErDiagram(normalizeMermaidSource(source).familyLines).entities
+    const parsedEntities = parseErDiagram(normalizeMermaidSource(source).familyLines).entities
       .flatMap(entity => entity.attributes.map(attribute => [attribute.type, attribute.name, attribute.keys, attribute.comment ?? '']))
-    expect(nativeAttributes).toEqual([expected])
+    expect(parsedEntities).toEqual([expected])
     const json = await upstream.database(source)
     const attributes = json === undefined ? 'rejected' : (JSON.parse(json) as { getEntities: Array<[string, { attributes: Plain[] }]> }).getEntities
       .flatMap(([, entity]) => entity.attributes.map(attribute => [attribute.type, attribute.name, attribute.keys, attribute.comment]))

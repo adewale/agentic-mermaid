@@ -71,7 +71,7 @@ Agentic Mermaid outputs **SVG, PNG, ASCII, Unicode, and JSON layout** from the s
 
 - **Tier 1 (structural, universal):** <!-- BEGIN GENERATED: warning-codes:structural -->`EMPTY_DIAGRAM`, `EDGE_MISANCHORED`, `OFF_CANVAS`, `GROUP_BREACH`, `UNKNOWN_SHAPE`, `LABEL_OVERFLOW`, `UNRESOLVABLE_SCHEDULE`, `RENDER_FAILED`, `INTERNAL_ERROR`<!-- END GENERATED: warning-codes:structural -->. `RENDER_FAILED` is structural, so a clean verify proves the source actually renders.
 - **Tier 2 (geometric — route tripwires for flowchart/state, anchor/overlap checks for class/ER):** <!-- BEGIN GENERATED: warning-codes:geometric -->`NODE_OVERLAP`, `CONTENT_OCCLUDED`, `LAYOUT_LIMIT_EXCEEDED`, `LAYOUT_UNCERTIFIED`, `ROUTE_SELF_CROSS`, `ROUTE_HITCH`, `ROUTE_UNEXPLAINED_BEND`, `ROUTE_LABEL_ON_SHARED_TRUNK`, `ROUTE_SELF_LOOP_OCCUPANCY`, `ROUTE_CONTAINER_MISANCHOR`, `ROUTE_SHAPE_MISANCHOR`, `ROUTE_STALE_AFTER_NODE_MOVE`<!-- END GENERATED: warning-codes:geometric -->.
-- **Tier 3 (lint and inspect-only policy):** <!-- BEGIN GENERATED: warning-codes:lint -->`DUPLICATE_EDGE`, `UNREACHABLE_NODE`, `DECISION_BRANCH_UNLABELED`, `FLOW_IMBALANCE`, `COMMENT_DROPPED`, `VENN_APPROXIMATION`, `UNSUPPORTED_SYNTAX`, `CONTENT_DROPPED_ON_ROUNDTRIP`, `EVENT_SOURCE_TYPE`, `INEFFECTIVE_CONFIG`, `LOW_CONTRAST`, `LABELS_HIDDEN`, `SCALE_RANGE_EXCLUDES_ZERO`, `BAR_RANGE_EXCLUDES_ZERO`, `VALUES_OUTSIDE_RANGE`, `EDGE_RANK_SLACK`, `EDGE_UNDER_GROUP_TITLE`, `NODE_OUTSIDE_LANE`, `BRAND_CONSTRAINT_WARNING`, `BRAND_CONSTRAINT_ERROR`<!-- END GENERATED: warning-codes:lint -->. Only the caller-selected `action: "error"` Brand constraint code flips `verify.ok`.
+- **Tier 3 (lint and inspect-only policy):** <!-- BEGIN GENERATED: warning-codes:lint -->`DUPLICATE_EDGE`, `UNREACHABLE_NODE`, `DECISION_BRANCH_UNLABELED`, `FLOW_IMBALANCE`, `COMMENT_DROPPED`, `VENN_APPROXIMATION`, `UNSUPPORTED_SYNTAX`, `CONTENT_DROPPED_ON_ROUNDTRIP`, `EVENT_SOURCE_TYPE`, `INEFFECTIVE_CONFIG`, `LOW_CONTRAST`, `LABELS_HIDDEN`, `SCALE_RANGE_EXCLUDES_ZERO`, `BAR_RANGE_EXCLUDES_ZERO`, `VALUES_OUTSIDE_RANGE`, `EDGE_RANK_SLACK`, `EDGE_UNDER_GROUP_TITLE`, `NOTE_NEAR_OTHER_STATE`, `NODE_OUTSIDE_LANE`, `BRAND_CONSTRAINT_WARNING`, `BRAND_CONSTRAINT_ERROR`<!-- END GENERATED: warning-codes:lint -->. Only the caller-selected `action: "error"` Brand constraint code flips `verify.ok`.
 - **Perceptual quality** — `measureQuality` / `checkQuality` (edge
   crossings, label legibility, whitespace balance, …). See [`quality.md`](./quality.md).
 
@@ -104,7 +104,8 @@ input plus `--output`; `--security strict`, `--watch`), `render-markdown` (skip 
 `capabilities --json` (including `families[].editPolicy` and
 `families[].mutationOps`),
 `batch --jsonl` (including mutate),
-`llms-txt`, `init-agent`, `--agent-instructions`. `mutate` verifies before emitting source; `init-agent` writes a non-clobbering `AGENTS.md` section, root `skills/` bundle, and `.mcp.json` sample into a consumer repo.
+`serialize`, `styles`, `llms-txt`, `init-agent`, `--agent-instructions`. The complete
+verb list is <!-- BEGIN GENERATED: cli-verbs -->`render`, `verify`, `parse`, `serialize`, `mutate`, `preview`, `format`, `describe`, `capabilities`, `styles`, `llms-txt`, `init-agent`, `batch`, `render-markdown`<!-- END GENERATED: cli-verbs -->. `mutate` verifies before emitting source; `init-agent` writes a non-clobbering `AGENTS.md` section, root `skills/` bundle, and `.mcp.json` sample into a consumer repo.
 Exit codes 0/2/3/4; parse and verify-failure errors include structured `error.details` arrays.
 
 ## MCP server
@@ -113,12 +114,13 @@ Exit codes 0/2/3/4; parse and verify-failure errors include structured `error.de
 Local `agentic-mermaid-mcp` exposes declarative `mutate` and `build` for JSON edit
 batches. For custom logic, `execute(code)` runs synchronous
 JavaScript in a local `node:vm` sandbox with a typed `mermaid.*` SDK declaration,
-plus narrow `describe_sdk`, `render_png`, and `describe` helpers. The initial
+plus narrow `describe_sdk`, `render_svg`, `render_ascii`, `render_png`, `verify` and
+`describe` helpers. The initial
 Code Mode declaration carries only the core SDK; `describe_sdk` returns one
 family's mutation schema on demand. It supports stdio by default and
-HTTP/SSE via `agentic-mermaid-mcp --transport http`; local `render_png` can
-return base64 bytes or managed file/URL artifacts with MIME type, byte count, and
-SHA-256 metadata.
+HTTP/SSE via `agentic-mermaid-mcp --transport http`; local `render_png` returns
+an MCP image content block by default, or base64 bytes or managed file/URL
+artifacts with MIME type, byte count, and SHA-256 metadata.
 
 <!-- complete: hosted-mcp-tools -->
 The hosted endpoint at `https://agentic-mermaid.dev/mcp` is stateless
@@ -126,7 +128,8 @@ Streamable HTTP. It exposes bounded MCP JSON-RPC tools: `execute` in a
 Cloudflare Dynamic Worker isolate, pure `describe_sdk` / `render_svg` /
 `render_ascii` / `render_png` / `verify` / `describe`, declarative `mutate` / `build` for
 structured edits, and `preview`, which hosts that support MCP Apps show as a
-read-only diagram view. Hosted inputs are capped at 64 KB, PNG is base64-only, and the
+read-only diagram view. Hosted inputs are capped at 64 KB, PNG returns in the response
+only (an MCP image content block, or base64), and the
 endpoint is a convenience surface rather than a REST render API.
 
 ## Distribution

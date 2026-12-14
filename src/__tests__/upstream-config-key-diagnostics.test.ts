@@ -8,7 +8,7 @@ import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
-import { getInstalledFamilyDescriptor } from '../agent/family-router.ts'
+import { getInstalledFamilyDescriptor } from '../shared/family-router.ts'
 import type { DiagramKind } from '../agent/types.ts'
 import { familyConfigDiagnostics } from '../shared/family-config-diagnostics.ts'
 import { mermaidConfigKeys } from './helpers/mermaid-config-keys.ts'

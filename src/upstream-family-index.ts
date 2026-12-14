@@ -1,7 +1,7 @@
 import rawIndex from './upstream-mermaid-family-index.json'
 import { compareCodePointStrings } from './shared/deterministic-order.ts'
 
-export type AgenticHeaderStatus = 'native' | 'unsupported' | 'inventory-only'
+export type AgenticHeaderStatus = 'builtin' | 'unsupported' | 'inventory-only'
 
 export interface UpstreamHeaderDescriptor {
   value: string

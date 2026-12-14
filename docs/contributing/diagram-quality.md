@@ -87,7 +87,8 @@ reports it, and `eval/quality/score.ts` names it for the tools.
 | `touches` | two unrelated routes meet at a corner or T, suggesting a junction. Here and in `sharedRuns` and `nearRuns`, ink between unrelated Flowchart routes does not count when it reads only real edges: both routes paint alike and both crossed readings are real edges painted alike, a complete bipartite join the edge bundler draws as one bus on purpose (official Flowchart #83's `A & B --> C & D`). The scorer reads the bundler's own predicate, `sharedInkMisleads` in `src/layout/passes/edge-bundling.ts`, so the two judge a bus by one definition; each edge's paint comes from the typed body, or from the renderer's own parse where Markdown strings keep the body opaque | `measureRouteContacts` |
 | `sharedRuns` | two routes from different sources overlap along a run, so you cannot tell which edge continues. Routes into one target count too, unless they join and run on into one shared arrowhead (a fan-in); a join still counts when the shared stretch reads as one route's exit from its own source: it reaches back into that route's first segment, runs on longer than that route's way to the junction, and joins in the channel outside the source's face, before any other node begins along it (mermaid-v13#674's Reference riding Act's route 61px out of Act counts; mermaid#6476's Nine joining Six's straight drop below Nine's own rank, and mermaid#2793's database writes joining one drop below each writer, are fan-ins) | `measureRouteContacts`, `eval/quality/score.ts` |
 | `nearRuns` | two unrelated routes run side by side closer than the 4px route clearance (and not touching) for at least 20px; they read as one line | `eval/quality/score.ts` |
-| `detachedCaptions` | a Flowchart or State caption whose halo (its pill plus the 4px knockout around it) does not reach its own line (self-loop captions excepted), so the reader cannot tell which route it names. A caption seated beside its line, halo against it, is attached | `eval/quality/score.ts` |
+| `detachedCaptions` | a Flowchart or State caption whose halo (its pill plus the 4px knockout around it) does not reach its own line, so the reader cannot tell which route it names. A caption seated beside its line, halo against it, is attached. A self-loop's caption is judged against its loop like any other. Self-loop captions were once excepted, as seated beside their loop by design, and the tool missed mermaid#5060's caption 14.4px off B's loop (1 on 3c308bceb) and nullean/mermaider#49's four loop captions 21 to 26px off theirs at 5b530cc4b (5 captions in 2 diagrams there) | `eval/quality/score.ts` |
+| `ambiguousCaptions` | a caption seated off its own line and no nearer it than to another visible route, so the reader cannot tell which line it labels, even when its halo reaches its own (nullean/mermaider#49 at 5b530cc4b: two nested loop captions on Ready's west side sat 26px from their own loop and 17px from the sibling loop drawn round it). Any routed family: it compares distances only, so no family's pill or halo enters it. A caption whose own line passes under its text is on that line; another line through it is `captionConflicts`'. It is a misleading finding, like `detachedCaptions`: the reader takes the caption for another edge's. 0 on 3c308bceb; 2 captions in 1 diagram on 5b530cc4b | `eval/quality/score.ts` |
 | `clippedCaptions` | a Flowchart, State or UseCase caption whose halo covers part of its own line without the line passing under the middle half of its text: the knockout cuts a strip out of the line beside the text, which reads as a gap in the route (official UseCase #1's dashed «include»; 31 captions in 17 real diagrams when this finding was added; after, 1 in mermaid#4790, whose centred and beside seats meet a neighbouring caption or a line 18px away; an exhaustive search found its run still passes under the text with the caption 1.1 to 3.6px off-centre away from that line, and once those seats were offered, 0). Once routes are final, `seatClippedGraphCaptions` moves such a caption onto its run (centred, or as far off-centre as the run still passes under the middle half of the text) or beside it, halo against the line (`captionBesideOffset`), knocking out no other line | `eval/quality/score.ts` |
 | `borderRuns` | a route runs along a node's or group's border and reads as part of the outline: a border it does not attach to, or one of its own ends' borders beyond the shaft that enters or leaves it (official Block #0 and #22 in accessible-high-contrast: C --> D runs 276px along D's top, rounds its corner and enters its side). A node's own side counts only where its outline is drawn, so a run just below a choice diamond's box (official State #13) does not | `routeClearanceFindings`; own ends: `ownBorderRuns` in `eval/quality/score.ts` |
 | `shortShafts` | the last segment is too short for its arrowhead, so the arrow points the wrong way | `routeClearanceFindings` |
@@ -303,17 +304,94 @@ router than forgiven by the ranking. With
 sprawl reduction that a reader prefers, the case for weighing misleading
 findings by count against crossings should be made on those diagrams.
 
+### Terminal findings
+
+The terminal render has its own layout, drawn in cells, and can regress while
+the SVG does not. Until these findings existed `quality:report` and
+`quality:impact` scored the SVG only, so 03ce37302 moved mermaid#8580's caption
+"Stores the reply or retry status" onto its route's turn and no tool said so.
+`eval/quality/terminal.ts` measures the terminal document the Unicode render
+returns (`terminalDocumentOf`), cell by cell, with this checkout's rules on
+either side of `quality:impact`. ASCII draws the same cells with other glyphs
+and is not measured twice. Sankey, sequence and ZenUML are not judged, as for
+the SVG's route findings.
+
+| Finding | What the reader sees | Definition |
+|---|---|---|
+| `labelOverTurn` | an edge caption covers a bend of a route, so the line disappears into the text on one side and comes out on a perpendicular side, and the reader cannot see which way it turns (mermaid#8580 after 03ce37302; official Flowchart #92's "No") | Any routed family. A caption is text owned by an edge, or a label whose parent is an edge. Counted when one route's strokes run into the caption's text from a vertical side (above or below) and from a horizontal side (left or right), reading the directions that route itself painted in each neighbouring cell. A route that meets the text from opposite sides only runs straight under it, which is how a terminal caption sits on its route, and is not counted. One per caption and route |
+| `needlessJog` | a route turns, and turns back, between two nodes whose facing faces leave room for a straight line, so a reader follows a bend that means nothing (official Class #22's `Customer "1" --> "*" Ticket` leaves Customer's bottom at one column and lands on Ticket's top one column left; zombie-mermaid draws it straight). Unlike the SVG's hitch it is not limited to a short jog on a clear lane: it asks whether the whole route could be straight | Any routed family. Counted when an edge joins two different nodes (self-loops are not judged), its start and end ports sit on faces that face each other (a bottom face above a top face, a right face left of a left face), the route paints a turn (a cell, off both nodes' faces, where its own ink runs both vertically and horizontally), and some column (or row) inside both faces, corners excluded, is clear from one port's cell to the other's: every cell blank or painted only by this edge or its own captions. A route that turns to pass a node, another route, another caption or a group frame has no clear line and is not counted. One per edge |
+
+`quality:impact` ranks a terminal change by its findings in the order of
+`TERMINAL_FINDINGS`, `labelOverTurn` before `needlessJog`: a caption over a
+turn hides which way the route goes, a needless jog only bends a route that
+could run straight. Its width is listed beside them, not ranked. On 5b530cc4b `quality:report` counts 104
+`labelOverTurn` in 29 real diagrams (mermaid#3856 14, xmiksay/mermaid#397 13,
+frankenmermaid#14 11, mermaid#3739 10). Against main (`--base 59f39b8f1`)
+`quality:impact` reports mermaid#8580 and frankenmermaid#14 terminal worse by
+one `labelOverTurn` each and mermaid#5094 better by one.
+
+`needlessJog` was added after the reference panel saw official Class #22
+drawn with a one-cell jog on every edge where zombie-mermaid draws them
+straight. On 3c308bceb it counts 71 edges in 44 real diagrams, none in
+Flowchart or State: official Class, ER, Requirement, Swimlane, Architecture,
+Block and C4 examples, and mermaid#5952's architecture (7), mermaid#7822's
+swimlane (3), mermaid#7492 (2), beautiful-mermaid#160, mermaid#3221, #6519,
+#8568, mermaid-v13#1177 and #1212. On main (59f39b8f1) it counts 70 in 39. New
+since main: official Class #27, ER #0 (CUSTOMER --> ORDER "places", straight
+on main until ORDER's box got shorter), ER #6, #7, #24 and Architecture #1,
+and a second edge in ER #18; gone: xmiksay/mermaid#396's two, and one or two
+edges each in C4 #1, Architecture #4, mermaid#8568 and mermaid-v13#1212.
+
+Terminal width is listed, not scored. On 5b530cc4b 101 of the 656 real
+diagrams cannot fit 80 cells under `targetWidth` (151 at 60, 241 at 40), most
+of them by their size: a width finding would flag them all with no rule that
+could clear them. `quality:impact` shows a changed width beside the findings,
+so a change that widens a diagram is seen without being ranked.
+
+### Certification in the tools
+
+Certification is the hard tier of section 2, and it was not visible where
+quality work starts: `quality:report` counted only layouts the engine drew
+uncertified (`uncertified layouts`), so on 3c308bceb it said 0 while 20 SVG
+renders and one terminal render certified `unverified`.
+`eval/quality/certification.ts` reads each output's certificate from its
+render receipt: the SVG's paint certification from
+`renderMermaidSVGWithReceipt(source, { embedFontImport: false })` and the
+terminal certification of ASCII and of Unicode from
+`renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })`, each
+`.receipt.layoutCertification`, in the look given. `quality:report` lists each
+real diagram whose SVG, ASCII or Unicode certificate is not `passed`, with
+its status and issue codes, in a short table after the findings.
+`quality:impact` lists each change of status between the two revisions, each
+side read from its own renderer, and ranks a status worse as it moves from
+`passed` through `unverified`, `absent` (no certificate returned) and `failed`
+to `error` (the render threw).
+
+On 3c308bceb the 20 SVG renders are official Flowchart #89, #90, #91, #106,
+#107, C4 #0, #1, #2, Timeline #5, Wardley #8, Agentflow #4, UseCase #11, #13,
+#14, mermaid#3856, #7492, mermaid-v13#1177, both mermaid-v13#674 marker
+fixtures and xmiksay/mermaid#396, each `POTENTIAL_OCCLUSION`; official
+Gantt #6 is `unverified` in ASCII and Unicode
+(`TERMINAL_CELL_OWNER_UNAVAILABLE`). Nothing fails. Against 5b530cc4b no
+status moved. Against main (`--base 59f39b8f1`) 35 statuses moved, every one
+better on 3c308bceb: main's SVG is `unverified` on official Timeline #0-#4,
+#6-#13 and XY #0-#7 (`OUTPUT_SCOPE`) and on Flowchart #79, C4 #3, #4,
+Wardley #5, #18, UseCase #1, #2, #4, #19, mermaid#5094, #6049 and #8878
+(`POTENTIAL_OCCLUSION`), and main's ASCII and Unicode renders of mermaid#2775
+fail (`TERMINAL_ROUTE_OVERLAP`).
+
 ## 4. Tools
 
 | Command | Question it answers | When |
 |---|---|---|
-| `bun run quality:report [--all] [--json f] [--look name]` | Which real diagrams have a reader-visible defect today, in the default style or in one look? | Start of any quality work: pick targets from this list, not from generated graphs. |
-| `bun run quality:impact --base <rev>` / `--revert <commit>` `[--look name]` | Which real diagrams does this change touch, and are they better or worse (both sides in the same look)? | Before keeping a layout rule. A rule that changes no real diagram serves only synthetic inputs and is a candidate to drop. |
+| `bun run quality:report [--all] [--json f] [--look name]` | Which real diagrams have a reader-visible defect today, in the default style or in one look, in the SVG or in the terminal, and which certify other than `passed`? | Start of any quality work: pick targets from this list, not from generated graphs. |
+| `bun run quality:impact --base <rev>` / `--revert <commit>` `[--look name]` | Which real diagrams does this change touch, in the SVG and in the terminal, and are they better or worse (both sides in the same look)? Which certification statuses moved? | Before keeping a layout rule. A rule that changes no real diagram serves only synthetic inputs and is a candidate to drop. |
 | `bun run quality:add-real <file.mmd> --url <issue>` | — | Adding a user's diagram as a real fixture. Keeps front matter first, refuses duplicates and diagrams that do not lay out. |
 | `bun run audit:ugly` | Does any rendered output (SVG, PNG, ASCII, Unicode) have a hard defect? Real diagrams are rendered again in each look of `AUDIT_LOOKS`. Soft findings include a Flowchart group the terminal arranges differently from the SVG (`group-arrangement-disagrees`: 8 groups in 5 real diagrams on 8ab6cbde3; [ugly-layouts.md](../design/system/ugly-layouts.md#surface-agreement-flowchart-groups)). | Before pushing; CI gate. Must report 0 hard findings, in the default style and in every audited look. |
 | `bun run audit:ugly -- --outputs png,terminal --shard k/6` | Does the PNG a reader gets (`renderMermaidPNG`, every diagram in every look) lose text or fail to render? | Before changing fonts, text or the PNG path; run all six shards ([ugly-layouts.md](../design/system/ugly-layouts.md#png)). |
 | `bun run layout:gate --base <rev> --balanced` | Did the objective improve or regress, per input, against the base, with timing? | Per PR, in CI. Real inputs are judged; robustness inputs break only on hard losses, and their objective moves are listed for information. |
 | `bun run track` | Soft-metric deltas against the committed baseline while tuning. | Iterating on a rule. |
+| `bun run compare:references <file.mmd>...` | How do Mermaid, Pele, zombie-mermaid and Beautiful Mermaid draw this real diagram beside ours? | Any judgement call about how a real diagram should be drawn (below). |
 
 `quality:impact` ranks a changed diagram by misleading findings, then crossings,
 then placement findings, then bends, the order of section 2 with placement
@@ -321,6 +399,52 @@ between the crossings it costs less than and the bends it costs more than. Both 
 checkout's scorer, so a scorer change does not masquerade as a layout change;
 the other side's painting is read by this checkout's
 `eval/shared/painted-text.ts` from that side's own render.
+
+### Judgement calls: the reference panel
+
+How a real diagram should be drawn is a judgement call: whether a gap is
+worth fixing and which rule fixes it are two examples. The standing step for
+any of them is to draw the real diagram beside the reference renderers:
+
+```sh
+bun run reference:mermaid          # Mermaid at the policy pin
+bun run reference:renderers        # Pele, zombie-mermaid, Beautiful Mermaid at their pins
+bun run compare:references fixture/mermaid-8580.mmd 'official/state:stateDiagram.md#16' [--width 80]
+```
+
+`compare:references` draws each diagram with this checkout (SVG and terminal),
+Mermaid 12.2.0, Pele, zombie-mermaid and Beautiful Mermaid (their terminal
+output too, where they have one) and writes `reports/compare-references/`
+(gitignored): an HTML page and one PNG per diagram. Each reference is pinned
+to one revision in `scripts/compare-references/references.json`; one that is
+not installed is skipped with a message. Nothing gates on it. It takes real
+diagrams only, by id or as a file whose text is one, and refuses anything
+else: generated inputs are not compared (section 1).
+
+1. **Faithfulness first.** Before any placement judgement, record for each
+   renderer whether it keeps everything the author wrote. The report lists,
+   per renderer and output, the authored labels and notes whose words it does
+   not show, and a checklist for what that check cannot see: dropped loops or
+   regions, merged or garbled text, reordered content, ignored directions.
+   On nullean/mermaider#49 Beautiful Mermaid drops both notes and, in the
+   terminal, merges the four loops into one; on mermaid#3856 it garbles
+   overlapping labels. The step reads our columns too: on 5b530cc4b our SVG
+   of official State #16 draws its third region (ScrollLock) first, while our
+   terminal and Pele keep the authored order.
+2. **Then placement.** Record what each renderer does with the gap, in the PR
+   or the issue.
+3. **Adopt a rule only if it holds on our real corpus:** `quality:report` and
+   `quality:impact` decide, not the panel.
+
+The other renderers are examples, not a spec, and not exemplars either: they
+are often wrong. Their drawings can still teach us a rule we had not thought
+of or a failure to avoid. Matching another renderer is never a reason for a
+change; our own reading of the real diagram and our real corpus are. Mermaid
+is our input language, and rendering is never tested against it (CLAUDE.md).
+The first round found mermaid#8580's terminal regression (now
+`labelOverTurn`) and the `targetWidth` error reporting widths that fail
+again, and showed a rule worth trying: Pele draws nullean/mermaider#49's
+four self-loops as concentric loops on one face, with one block of labels.
 
 ### Looks
 

@@ -7,7 +7,7 @@ const LINK_FORMS = [
   'links Alice: {"Dashboard": "https://example.com/alice"}',
 ] as const
 
-describe('Sequence actor menu native glyph allocation', () => {
+describe('Sequence actor menu glyph allocation', () => {
   for (const style of ['crisp', 'watercolor', 'excalidraw'] as const) {
     test.each([...LINK_FORMS])(`${style} preserves the prepared ellipsis for %s`, link => {
       const svg = renderMermaidSVG(`sequenceDiagram

@@ -4,7 +4,7 @@ import { parseRegisteredMermaid, registerStyle, renderMermaidSVG, serializeMerma
 
 const source = 'zenuml\nAlice->Bob: hello'
 
-test('ZenUML has native semantics, shared styles and a separate explicit upstream capability boundary', () => {
+test('ZenUML has built-in semantics, shared styles and a separate explicit upstream capability boundary', () => {
   const parsed = parseRegisteredMermaid(source)
   expect(parsed.ok).toBe(true)
   if (!parsed.ok) return
@@ -12,7 +12,7 @@ test('ZenUML has native semantics, shared styles and a separate explicit upstrea
   expect(serializeMermaid(parsed.value)).toContain('Alice->Bob: hello')
 })
 
-test('native asynchronous entry works in Node with complete Look/Palette/role options and no backend URL', async () => {
+test('built-in asynchronous entry works in Node with complete Look/Palette/role options and no backend URL', async () => {
   for (const style of [undefined, ['hand-drawn', 'dracula', { roles: { node: { fontSize: 22, paddingX: 16 }, edge: { strokeColor: '#ff0000' } } }]]) {
     const options = { embedFontImport: false, style }
     expect(await renderZenUMLSVG(source, options)).toBe(renderMermaidSVG(source, options))
@@ -21,7 +21,7 @@ test('native asynchronous entry works in Node with complete Look/Palette/role op
   await expect(renderZenUMLSVG('flowchart LR\n A-->B')).rejects.toThrow()
 })
 
-test('native session captures options before awaits, keeps FIFO order and recovers after invalid input', async () => {
+test('built-in session captures options before awaits, keeps FIFO order and recovers after invalid input', async () => {
   const renderer = createZenUMLRenderer({ style: 'dracula', embedFontImport: false })
   const style = { colors: { bg: '#123456', fg: '#ffffff' } }
   let reads = 0
@@ -29,11 +29,11 @@ test('native session captures options before awaits, keeps FIFO order and recove
   style.colors.bg = '#654321'
   expect(await first).toContain('#123456')
   expect(reads).toBe(1)
-  let unregister = registerStyle({ name: 'palette:test/native-zen-capture', colors: { bg: '#123456', fg: '#ffffff' } })
+  let unregister = registerStyle({ name: 'palette:test/builtin-zen-capture', colors: { bg: '#123456', fg: '#ffffff' } })
   try {
-    const pending = renderer.render(source, { style: 'palette:test/native-zen-capture' })
+    const pending = renderer.render(source, { style: 'palette:test/builtin-zen-capture' })
     unregister()
-    unregister = registerStyle({ name: 'palette:test/native-zen-capture', colors: { bg: '#654321', fg: '#ffffff' } })
+    unregister = registerStyle({ name: 'palette:test/builtin-zen-capture', colors: { bg: '#654321', fg: '#ffffff' } })
     expect(await pending).toContain('#123456')
   } finally { unregister() }
   const completed: string[] = []
@@ -44,7 +44,7 @@ test('native session captures options before awaits, keeps FIFO order and recove
   await expect(renderer.render(source)).rejects.toThrow(/disposed/)
 })
 
-test('native queue reserves capacity before reentrant getters and disposal rejects every admitted call', async () => {
+test('built-in queue reserves capacity before reentrant getters and disposal rejects every admitted call', async () => {
   const renderer = createZenUMLRenderer()
   const nested: Array<Promise<unknown>> = []
   const outer = renderer.render(source, { get style() { for (let i = 0; i < 32; i++) nested.push(renderer.render(source)); return 'crisp' } })

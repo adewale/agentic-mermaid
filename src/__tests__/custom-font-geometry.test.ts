@@ -45,7 +45,7 @@ describe('deterministic custom-font geometry', () => {
         raw = DefaultBackend.render(doc, context).replace(/\s(?:data-prepared-text|textLength|lengthAdjust|data-font-metrics)="[^"]*"/g, '')
         return raw
       },
-    }, { compatibility: { core: '^0.5.0', scene: '^2.0.0' } })
+    }, { compatibility: { core: '^0.6.0', scene: '^2.0.0' } })
     try {
       const renderer = createMermaidRenderer({
         backendPolicy: { selectBackend: () => id },
@@ -93,15 +93,15 @@ describe('deterministic custom-font geometry', () => {
     const svg = renderMermaidSVG(source, options)
     const actual = decodePng(renderMermaidPNG(source, { ...options, scale: 1, onWarning: () => {} }))
     const firstText = scanSvgStartTags(svg).find(tag => tag.name === 'text')!
-    // Force a known native face with CSS precedence, independently of how the
+    // Force a known installed face with CSS precedence, independently of how the
     // producer spelled the family. Retain the production layout and advances.
-    const native = (face: string) => {
+    const rasterWithFace = (face: string) => {
       const tagged = svg.slice(0, firstText.end - 1) + ` style="font-family:'${face}'"` + svg.slice(firstText.end - 1)
       const rasterSvg = finalizePngRasterSvg(inlineFontVarForRaster(tagged), { width: actual.width, height: actual.height, pixels: actual.width * actual.height })
       return decodePng(new Resvg(rasterSvg, { background: '#ffffff', fitTo: { mode: 'zoom', value: 1 }, font: { loadSystemFonts: false, defaultFontFamily: 'Inter', fontFiles: HOSTED_FONT_RESOURCES.map(resource => join(import.meta.dir, '../../assets/fonts', resource.file)) } }).render().asPng())
     }
-    expect(Buffer.from(actual.rgba).equals(native('Share Tech Mono').rgba)).toBe(true)
-    expect(Buffer.from(actual.rgba).equals(native('Inter').rgba)).toBe(false)
+    expect(Buffer.from(actual.rgba).equals(rasterWithFace('Share Tech Mono').rgba)).toBe(true)
+    expect(Buffer.from(actual.rgba).equals(rasterWithFace('Inter').rgba)).toBe(false)
     const tags = scanSvgStartTags(svg).map(tag => Object.fromEntries(tag.attributes.map(a => [a.name, a.value])))
     const a = tags.find(tag => tag['data-id'] === 'node-shape:A')!, b = tags.find(tag => tag['data-id'] === 'node-shape:B')!
     const scale = 1
@@ -112,7 +112,7 @@ describe('deterministic custom-font geometry', () => {
     }
   })
 
-  test('global named fallback stack spacing is semantically inert in native PNG output', () => {
+  test('global named fallback stack spacing is semantically inert in Native PNG output', () => {
     const source = 'flowchart TB\nA[WWWWIIII] --> B[Control]'
     const spaced = "'Fixture Absent', 'Share Tech Mono'", compact = "'Fixture Absent','Share Tech Mono'"
     expect(renderMermaidSVG(source, { font: spaced })).toContain(spaced)

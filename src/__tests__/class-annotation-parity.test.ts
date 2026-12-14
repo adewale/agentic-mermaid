@@ -38,11 +38,11 @@ describe('Class official annotation forms', () => {
 
   test('inline, separate, and body forms retain the same class meaning and rendered annotation', () => {
     for (const source of sources) {
-      const native = parseClassDiagram(source.split('\n').map(line => line.trim()))
-      expect(native.classes.find(node => node.id === 'Shape')?.annotation).toBe('interface')
-      if (source.includes('["Thing"]')) expect(native.classes.find(node => node.id === 'Shape')?.label).toBe('Thing')
-      expect(native.classes.find(node => node.id === 'Shape')?.methods.map(member => member.name)).toEqual(source.includes('+area()') ? ['area'] : [])
-      expect(native.relationships.map(relation => [relation.from, relation.to])).toEqual([['Shape', 'Other']])
+      const model = parseClassDiagram(source.split('\n').map(line => line.trim()))
+      expect(model.classes.find(node => node.id === 'Shape')?.annotation).toBe('interface')
+      if (source.includes('["Thing"]')) expect(model.classes.find(node => node.id === 'Shape')?.label).toBe('Thing')
+      expect(model.classes.find(node => node.id === 'Shape')?.methods.map(member => member.name)).toEqual(source.includes('+area()') ? ['area'] : [])
+      expect(model.relationships.map(relation => [relation.from, relation.to])).toEqual([['Shape', 'Other']])
       const svg = renderMermaidSVG(source)
       expect(svg).toContain('data-annotation="interface"')
       expect(svg).toContain('&lt;&lt;interface&gt;&gt;')
@@ -76,9 +76,9 @@ describe('Class official annotation forms', () => {
     expect(renamed.ok).toBe(true)
     if (!renamed.ok) return
     const source = serializeMermaid(renamed.value)
-    const native = parseClassDiagram(source.trim().split('\n').map(line => line.trim()))
-    expect(native.classes.find(node => node.id === 'Form')?.annotation).toBe('interface')
-    expect(native.relationships.map(relation => [relation.from, relation.to])).toEqual([['Form', 'Other']])
+    const model = parseClassDiagram(source.trim().split('\n').map(line => line.trim()))
+    expect(model.classes.find(node => node.id === 'Form')?.annotation).toBe('interface')
+    expect(model.relationships.map(relation => [relation.from, relation.to])).toEqual([['Form', 'Other']])
   })
 
   test('multiple or malformed annotations fail loudly while the agent preserves authored source', () => {
@@ -111,8 +111,8 @@ describe('Class official annotation forms', () => {
     ['class Shape:::hot <<interface>> {\n+area() double\n}', ['class_style_before_annotation']],
   ] as const)('a style class beside an annotation styles its class: %j', async (body, syntax) => {
     const source = `classDiagram\n${body}\nclassDef hot fill:#f00`
-    const native = parseClassDiagram(source.split('\n').map(line => line.trim()))
-    expect(native.classes.map(({ id, className, annotation }) => ({ id, className, annotation }))).toEqual([{ id: 'Shape', className: 'hot', annotation: 'interface' }])
+    const model = parseClassDiagram(source.split('\n').map(line => line.trim()))
+    expect(model.classes.map(({ id, className, annotation }) => ({ id, className, annotation }))).toEqual([{ id: 'Shape', className: 'hot', annotation: 'interface' }])
     expect(renderMermaidSVG(source)).toMatch(/data-id="Shape"[^>]*data-annotation="interface"[^>]*data-class="hot"/)
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
@@ -144,8 +144,8 @@ describe('Class official annotation forms', () => {
 
     for (const [body, annotation] of cases) {
       const source = `classDiagram\n${body}`
-      const native = parseClassDiagram(source.split('\n').map(line => line.trim()))
-      expect(native.classes.find(node => node.id === 'Shape')?.annotation).toBe(annotation)
+      const model = parseClassDiagram(source.split('\n').map(line => line.trim()))
+      expect(model.classes.find(node => node.id === 'Shape')?.annotation).toBe(annotation)
       const svg = renderMermaidSVG(source)
       expect(svg).toContain('data-annotation=')
       const parsed = parseRegisteredMermaid(source)
@@ -180,8 +180,8 @@ describe('Class official annotation forms', () => {
     ])
 
     for (const { source, id } of cases) {
-      const native = parseClassDiagram(source.split('\n'))
-      expect(native.classes.find(node => node.id === id)?.annotation).toBe('interface')
+      const model = parseClassDiagram(source.split('\n'))
+      expect(model.classes.find(node => node.id === id)?.annotation).toBe('interface')
       const parsed = parseRegisteredMermaid(source)
       expect(parsed.ok).toBe(true)
       if (!parsed.ok) continue

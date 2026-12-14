@@ -2,7 +2,7 @@ import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../sce
 import type { PositionedTimelineDiagram, PositionedTimelineSection, PositionedTimelinePeriod, PositionedTimelineEvent, TimelineRail } from './types.ts'
 import type { RenderContext, RenderOptions } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
-import { svgOpenTag, buildStyleBlock, buildShadowDefs } from '../theme.ts'
+import { svgOpenTag, buildStyleBlock, buildShadowDefs, opaqueFillValue } from '../theme.ts'
 import { toneOnFill } from '../color-resolver.ts'
 import { TIMELINE_STYLE_DEFAULTS } from './layout.ts'
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
@@ -82,8 +82,8 @@ export function lowerTimelineDrawing<T>(
   const parts: T[] = []
   const style = resolveRenderStyle(options, TIMELINE_STYLE_DEFAULTS, resolved.styleFace)
   const familyPalettes = timelineAppearance.familyPalettes
-  const eventText = eventTextFill(style, colors, familyPalettes)
-  const paints = timelinePaints(style, eventText)
+  const paints = timelinePaints(style)
+  const familyPaints = timelineFamilyPaints(style, colors, familyPalettes)
   const accessibleTitle = diagram.accessibilityTitle ?? diagram.title?.text.replace(/\n+/g, ' ')
   const accessibleDescription = diagram.accessibilityDescription
   // disableMulticolor collapses every color family to 0 — for per-period
@@ -137,17 +137,17 @@ export function lowerTimelineDrawing<T>(
     const section = diagram.sections[sectionIndex]!
     const familyIndex = useSectionFamilies ? sectionIndex : 0
     if (section.framed) {
-      parts.push(lowerSectionFrame(marks, section, familyIndex, familyPalettes, style, paints))
+      parts.push(lowerSectionFrame(marks, section, familyIndex, familyPalettes, style, familyPaints(familyIndex)))
     }
   }
 
   // The rail segment is horizontal in LR (y1 === y2) and vertical in TD
-  // (x1 === x2) — the crisp emits the positioned endpoints either way, as
-  // runs between the section header bands where TD interrupts it.
+  // (x1 === x2), drawn as the runs between the markers and section header
+  // bands that lie across it.
   parts.push(marks.shape({
     id: 'rail',
     role: 'rail',
-    geometry: railGeometry(diagram.rail),
+    geometry: railGeometry(diagram.rail, opaqueFillValue(MARKER_RING_FILL, colors) ? diagram.sections.flatMap(section => section.periods) : []),
     paint: paints.rail,
     attributes: { className: 'timeline-rail' },
   }))
@@ -158,7 +158,7 @@ export function lowerTimelineDrawing<T>(
     const sectionFamilyIndex = useSectionFamilies ? sectionIndex : undefined
     for (const period of section.periods) {
       const familyIndex = sectionFamilyIndex ?? (allowMulticolor ? periodFamilyIndex++ : 0)
-      parts.push(lowerPeriod(marks, period, section.label, familyIndex, familyPalettes, style, paints))
+      parts.push(lowerPeriod(marks, period, section.label, familyIndex, familyPalettes, style, familyPaints(familyIndex)))
     }
   }
 
@@ -184,74 +184,108 @@ export function lowerTimelineDrawing<T>(
   return { family: 'timeline', width: diagram.width, height: diagram.height, colors, transparent, parts }
 }
 
-function railGeometry(rail: TimelineRail) {
-  if (!rail.gaps?.length) return { kind: 'line' as const, x1: rail.x1, y1: rail.y1, x2: rail.x2, y2: rail.y2 }
+/** The rail's visible runs. It is not drawn where something lies across it:
+ *  a TD section header band, or a period marker given in `covering`, whose
+ *  ring hides the rail only while its fill is opaque. Sketch looks hatch or
+ *  glaze that fill, so the hidden run is left out rather than painted over;
+ *  under a ring whose resolved fill does not hide it, the rail stays drawn. */
+function railGeometry(rail: TimelineRail, covering: readonly PositionedTimelinePeriod[]) {
+  const vertical = rail.x1 === rail.x2
+  const [start, end] = vertical ? [rail.y1, rail.y2] : [rail.x1, rail.x2]
+  const hidden = [
+    ...(rail.gaps ?? []),
+    ...covering.map(period => {
+      const center = vertical ? period.markerY : period.markerX
+      return { start: center - TL.markerOuterRadius, end: center + TL.markerOuterRadius }
+    }),
+  ].sort((a, b) => a.start - b.start)
   const n = formatSvgNumber, runs: string[] = []
-  let from = rail.y1
-  for (const gap of rail.gaps) {
-    runs.push(`M${n(rail.x1)} ${n(from)} L${n(rail.x1)} ${n(gap.start)}`)
-    from = gap.end
+  const point = (main: number) => vertical ? `${n(rail.x1)} ${n(main)}` : `${n(main)} ${n(rail.y1)}`
+  let from = start
+  for (const gap of hidden) {
+    if (gap.start > from) runs.push(`M${point(from)} L${point(Math.min(gap.start, end))}`)
+    from = Math.max(from, gap.end)
+    if (from >= end) break
   }
-  runs.push(`M${n(rail.x1)} ${n(from)} L${n(rail.x1)} ${n(rail.y2)}`)
+  if (from < end) runs.push(`M${point(from)} L${point(end)}`)
   return { kind: 'path' as const, d: runs.join(' ') }
 }
 
 /** The paint of event text, which sits on its card: the style's node fill or
- *  the theme's, which is what every card resolves to once colors are inlined.
- *  A custom surface can put that fill far from the page the theme tones are
- *  repaired against, so the theme label is inked for it. A Style's text color
- *  and an authored section label color are kept, like any authored paint. */
-function eventTextFill(style: ResolvedRenderStyle, colors: DiagramColors, familyPalettes: readonly TimelineFamilyPalette[]): string {
-  const themed = style.nodeTextColor ?? 'var(--tl-label, var(--_text-muted))'
-  if (style.nodeTextColor !== undefined || familyPalettes.some(palette => palette.label !== 'var(--_text)')) return themed
+ *  the theme's, which is what a default-family card is painted with. A custom
+ *  surface can put that fill far from the page the theme tones are repaired
+ *  against, so the theme label is inked for it. A Style's text color and an
+ *  authored section label color are kept, like any authored paint. */
+function eventTextFill(style: ResolvedRenderStyle, colors: DiagramColors, familyPalettes: readonly TimelineFamilyPalette[], palette: TimelineFamilyPalette): string {
+  const themed = style.nodeTextColor ?? palette.label
+  if (style.nodeTextColor !== undefined || familyPalettes.some(family => family.label !== 'var(--_text)')) return themed
   const inked = toneOnFill('var(--_text)', style.nodeFillColor ?? 'var(--_node-fill)', colors)
   return inked === 'var(--_text)' ? themed : inked
 }
 
-/** Resolved per-role paints, written on each mark. The per-family palette
- *  reaches them through the --tl-* custom properties its group sets. */
-function timelinePaints(style: ResolvedRenderStyle, eventText: string) {
+/** A period marker's ring is filled with the page in every color family. */
+const MARKER_RING_FILL = 'var(--bg)'
+
+/** Paints shared by every color family. */
+function timelinePaints(style: ResolvedRenderStyle) {
   return {
     title: { fill: style.groupTextColor ?? style.nodeTextColor ?? 'var(--_text)' },
     rail: { stroke: style.edgeStrokeColor ?? 'var(--_line)', strokeWidth: String(style.lineWidth), strokeLinecap: 'round' as const },
+  }
+}
+
+/** Resolved per-role paints of one color family, written on each mark. A
+ *  family group carries no custom properties: the paint a mark shows must not
+ *  depend on a group scope that color inlining and paint certification cannot
+ *  see. Lines, labels, accents and event cards take the family's palette; the
+ *  section, band and pill surfaces keep the theme's tints. */
+function timelineFamilyPaints(style: ResolvedRenderStyle, colors: DiagramColors, familyPalettes: readonly TimelineFamilyPalette[]) {
+  const families = new Map<number, ReturnType<typeof familyPaints>>()
+  const familyPaints = (palette: TimelineFamilyPalette) => ({
     sectionBg: {
-      fill: style.groupFillColor ?? 'var(--tl-section-bg, color-mix(in srgb, var(--_node-fill) 88%, var(--bg)))',
-      stroke: style.groupBorderColor ?? 'var(--tl-line, var(--_node-stroke))',
+      fill: style.groupFillColor ?? 'color-mix(in srgb, var(--_node-fill) 88%, var(--bg))',
+      stroke: style.groupBorderColor ?? palette.line,
       strokeWidth: String(style.groupLineWidth),
     },
     sectionBand: {
-      fill: style.groupHeaderFillColor ?? 'var(--tl-section-band, color-mix(in srgb, var(--_arrow) 8%, var(--bg)))',
-      stroke: style.groupBorderColor ?? 'var(--tl-line, var(--_node-stroke))',
+      fill: style.groupHeaderFillColor ?? 'color-mix(in srgb, var(--_arrow) 8%, var(--bg))',
+      stroke: style.groupBorderColor ?? palette.line,
       strokeWidth: String(style.groupLineWidth),
     },
-    sectionLabel: { fill: style.groupTextColor ?? 'var(--tl-label, var(--_text-sec))' },
+    sectionLabel: { fill: style.groupTextColor ?? palette.label },
     stem: {
-      stroke: style.edgeStrokeColor ?? 'var(--tl-line, color-mix(in srgb, var(--_arrow) 32%, var(--_line)))',
+      stroke: style.edgeStrokeColor ?? palette.line,
       strokeWidth: String(Math.max(1, style.lineWidth * 0.75)),
       strokeDasharray: '3 4',
     },
     markerRing: {
-      fill: 'var(--bg)',
-      stroke: style.edgeStrokeColor ?? 'var(--tl-line, var(--_arrow))',
+      fill: MARKER_RING_FILL,
+      stroke: style.edgeStrokeColor ?? palette.line,
       strokeWidth: '1.5',
     },
-    markerCore: { fill: style.edgeStrokeColor ?? 'var(--tl-accent, var(--_arrow))' },
+    markerCore: { fill: style.edgeStrokeColor ?? palette.accent },
     pill: {
-      fill: style.nodeFillColor ?? 'var(--tl-pill-fill, color-mix(in srgb, var(--_arrow) 7%, var(--bg)))',
-      stroke: style.nodeBorderColor ?? 'var(--tl-pill-stroke, color-mix(in srgb, var(--_arrow) 20%, var(--bg)))',
+      fill: style.nodeFillColor ?? 'color-mix(in srgb, var(--_arrow) 7%, var(--bg))',
+      stroke: style.nodeBorderColor ?? 'color-mix(in srgb, var(--_arrow) 20%, var(--bg))',
       strokeWidth: String(style.nodeLineWidth),
     },
-    periodText: { fill: style.nodeTextColor ?? 'var(--tl-label, var(--_text))' },
+    periodText: { fill: style.nodeTextColor ?? palette.label },
     eventCard: {
-      fill: style.nodeFillColor ?? 'var(--tl-event-fill, var(--_node-fill))',
-      stroke: style.nodeBorderColor ?? 'var(--tl-line, var(--_node-stroke))',
+      fill: style.nodeFillColor ?? mix(palette.fill, 'var(--_node-fill)', 16),
+      stroke: style.nodeBorderColor ?? palette.line,
       strokeWidth: String(style.nodeLineWidth),
     },
-    eventText: { fill: eventText },
+    eventText: { fill: eventTextFill(style, colors, familyPalettes, palette) },
+  })
+  return (familyIndex: number) => {
+    const family = familyIndex % familyPalettes.length
+    let paints = families.get(family)
+    if (!paints) families.set(family, paints = familyPaints(familyPalettes[family]!))
+    return paints
   }
 }
 
-type TimelinePaints = ReturnType<typeof timelinePaints>
+type TimelineFamilyPaints = ReturnType<ReturnType<typeof timelineFamilyPaints>>
 
 /** Timeline labels are literal; the hook keeps that visible on the element. */
 function literalTextHooks(className: string): MarkAttributes {
@@ -264,7 +298,7 @@ function lowerSectionFrame<T>(
   familyIndex: number,
   familyPalettes: readonly TimelineFamilyPalette[],
   style: ResolvedRenderStyle,
-  paints: TimelinePaints,
+  paints: TimelineFamilyPaints,
 ): T {
   const sectionName = section.label ?? section.id
   const labelAttr = section.label ? ` data-label="${escapeDisplayAttr(section.label)}"` : ''
@@ -317,9 +351,6 @@ function lowerSectionFrame<T>(
     }
   }
 
-  // The section <g> carries the per-family palette as inline --tl-* custom
-  // properties (via renderFamilyAttr) — that exact style="" string is part of
-  // the wrapper semantics and must survive restyling byte-for-byte.
   return marks.group({
     id: `section:${sectionName}`,
     role: 'section',
@@ -337,7 +368,7 @@ function lowerPeriod<T>(
   familyIndex: number,
   familyPalettes: readonly TimelineFamilyPalette[],
   style: ResolvedRenderStyle,
-  paints: TimelinePaints,
+  paints: TimelineFamilyPaints,
 ): T {
   const sectionAttr = sectionLabel ? ` data-section="${escapeAttr(sectionLabel)}"` : ''
   const familyAttr = renderFamilyAttr(familyIndex, familyPalettes)
@@ -398,6 +429,7 @@ function lowerPeriod<T>(
       role: 'period',
       geometry: { kind: 'circle', cx: period.markerX, cy: period.markerY, r: TL.markerInnerRadius },
       paint: paints.markerCore,
+      solidFill: true,
       attributes: { className: 'timeline-marker-core' },
     }),
   })
@@ -427,10 +459,10 @@ function lowerEvent<T>(
   familyIndex: number,
   familyPalettes: readonly TimelineFamilyPalette[],
   style: ResolvedRenderStyle,
-  paints: TimelinePaints,
+  paints: TimelineFamilyPaints,
 ): T {
   const sectionAttr = sectionLabel ? ` data-section="${escapeAttr(sectionLabel)}"` : ''
-  const familyAttr = ` data-family="${familyIndex % familyPalettes.length}"`
+  const familyAttr = renderFamilyAttr(familyIndex, familyPalettes)
   const idBase = `event:${event.id}`
 
   const card = marks.shape({
@@ -470,21 +502,7 @@ function lowerEvent<T>(
 }
 
 function renderFamilyAttr(familyIndex: number, familyPalettes: readonly TimelineFamilyPalette[]): string {
-  const family = familyIndex % familyPalettes.length
-  const palette = familyPalettes[family]!
-  const style = [
-    `--tl-accent:${palette.accent}`,
-    `--tl-fill:${palette.fill}`,
-    `--tl-label:${palette.label}`,
-    `--tl-line:${palette.line}`,
-    `--tl-section-bg:${mix(palette.fill, 'var(--bg)', 6)}`,
-    `--tl-section-band:${mix(palette.fill, 'var(--bg)', 12)}`,
-    `--tl-pill-fill:${mix(palette.fill, 'var(--bg)', 11)}`,
-    `--tl-pill-stroke:${mix(palette.fill, palette.line, 36)}`,
-    `--tl-event-fill:${mix(palette.fill, 'var(--_node-fill)', 16)}`,
-  ].join(';')
-
-  return ` data-family="${family}" style="${escapeAttr(style)}"`
+  return ` data-family="${familyIndex % familyPalettes.length}"`
 }
 
 export function resolveTimelineRequestAppearance(options: RenderOptions = {}): TimelineRequestAppearance {

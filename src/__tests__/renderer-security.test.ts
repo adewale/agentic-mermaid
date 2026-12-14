@@ -22,36 +22,9 @@ function expectThemeCssDropped(source: string, withoutCss: string, security?: 'd
 
 describe('public SVG emission defaults', () => {
   test.each(['cold', 'warm'] as const)('%s rendering ignores inherited presentation defaults', phase => {
-    const program = `
-      const { renderMermaidSVGWithReceipt, applyOutputSecurityPolicy } = await import('./src/index.ts')
-      const { sceneAssertionsEnabled } = await import('./src/scene/assertions.ts')
-      const expected = process.env.AGENTIC_MERMAID_SCENE_ASSERTIONS
-      if (!['0', '1'].includes(expected) || sceneAssertionsEnabled() !== (expected === '1')) throw new Error('actual child Scene mode differs')
-      console.log('SVG_DEFAULT_MODE ' + JSON.stringify({ actual: sceneAssertionsEnabled(), expected }))
-      const source = 'sequenceDiagram\\n  A->>B: Hello 🚀 é'
-      const render = () => renderMermaidSVGWithReceipt(source, { embedFontImport: false })
-      const phase = process.env.SVG_DEFAULT_PHASE
-      if (phase === 'warm') render()
-      const prior = Object.getOwnPropertyDescriptor(Object.prototype, 'fallback')
-      if (prior) throw new Error('preexisting fallback in isolated child')
-      let artifact
-      try {
-        if (phase !== 'control') Object.defineProperty(Object.prototype, 'fallback', { value: 'inherited', configurable: true, writable: true })
-        artifact = render()
-      } finally { delete Object.prototype.fallback }
-      if (Object.getOwnPropertyDescriptor(Object.prototype, 'fallback')) throw new Error('prototype not restored')
-      const secured = applyOutputSecurityPolicy(artifact.svg, 'strict')
-      if (secured.svg !== artifact.svg || secured.diagnostics.length) throw new Error('secured output differs')
-      // Standard FNV-1a over JSON's UTF-16 code units, independently of the
-      // production two-lane implementation and including an astral label.
-      const text = JSON.stringify(artifact.svg)
-      let hash = 0xcbf29ce484222325n
-      for (let index = 0; index < text.length; index++) hash = BigInt.asUintN(64, (hash ^ BigInt(text.charCodeAt(index))) * 0x100000001b3n)
-      if (artifact.receipt.graphicalProjectionDigest !== 'fnv1a64:' + hash.toString(16).padStart(16, '0')) throw new Error('receipt does not bind secured output')
-      console.log('SVG_DEFAULT_ARTIFACT ' + JSON.stringify(artifact))
-    `
+    const program = join(import.meta.dir, 'children', 'renderer-security', 'inherited-presentation-defaults.ts')
     const observe = (selected: string) => {
-      const child = spawnSync(process.execPath, ['--eval', program], {
+      const child = spawnSync(process.execPath, [program], {
         cwd: join(import.meta.dir, '../..'), env: { ...process.env, SVG_DEFAULT_PHASE: selected }, encoding: 'utf8', timeout: 30_000,
       })
       console.log('SVG_DEFAULT_CHILD ' + JSON.stringify({ phase: selected, status: child.status, signal: child.signal,

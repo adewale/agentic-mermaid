@@ -51,7 +51,7 @@ const measurements = architecture.map(input => {
       const rendered = api.renderMermaidSVGWithReceipt(input.source, options)
       const layout = api.layoutMermaidWithReceipt(input.source, { ...options, debug: true }).layout
       const certification = rendered.receipt.layoutCertification
-      if (!certification || certification.scope !== 'native-scene') throw new Error('Missing final SVG paint certificate')
+      if (!certification || certification.scope !== 'builtin-scene') throw new Error('Missing final SVG paint certificate')
       return { ...architectureSvgMetrics(rendered.svg, layout, certification), meaning: JSON.stringify({
         nodes: layout.nodes.map(node => ({ id: node.id, label: node.label, shape: node.shape, role: node.role })).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
         edges: layout.edges.map(edge => ({ from: edge.from, to: edge.to, label: edge.label?.text })),

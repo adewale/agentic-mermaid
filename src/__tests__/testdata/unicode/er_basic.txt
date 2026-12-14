@@ -1,8 +1,6 @@
 erDiagram
   CUSTOMER ||--o{ ORDER : places
 ---
-    ┌──────────┐            ┌───────┐
-    │ CUSTOMER │   places   │ ORDER │
-    │          ││─────────○╟│       │
-    │          │            │       │
+    ┌──────────┐   places   ┌───────┐
+    │ CUSTOMER ││─────────○╟│ ORDER │
     └──────────┘            └───────┘

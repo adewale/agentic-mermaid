@@ -7,7 +7,7 @@ import { parseWardleyBody } from '../wardley/body.ts'
 import type { WardleyBody, WardleyMutationOp } from '../wardley/types.ts'
 import { mermaidNumber } from '../shared/mermaid-number.ts'
 import { sameSourceMeaning } from './source-mutation.ts'
-import { nativeAccessibilityText } from './accessibility-envelope.ts'
+import { grammarAccessibilityText } from './accessibility-envelope.ts'
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { rebaseWardleyPipelines, wardleyLabels, wardleyPipelineGroups, wardleyPipelineIds, wardleyReference } from '../wardley/identity.ts'
@@ -40,9 +40,9 @@ export function renderWardley(body: WardleyBody): string {
     if (/[\r\n]/.test(body.title) || !body.title.trim() || body.title.includes('%%{')) throw new Error('Wardley title must be nonempty single-line text without directive openers')
     lines.push(`title ${body.title}`)
   }
-  if (body.accessibilityTitle !== undefined) lines.push(`accTitle: ${nativeAccessibilityText(body.accessibilityTitle).replace(/\n/g, ' ')}`)
+  if (body.accessibilityTitle !== undefined) lines.push(`accTitle: ${grammarAccessibilityText(body.accessibilityTitle).replace(/\n/g, ' ')}`)
   if (body.accessibilityDescription !== undefined) {
-    const text = nativeAccessibilityText(body.accessibilityDescription)
+    const text = grammarAccessibilityText(body.accessibilityDescription)
     if (text.includes('}')) throw new Error('Wardley accessibility description cannot contain a closing block delimiter')
     lines.push(text.includes('\n') ? `accDescr {\n${text}\n}` : `accDescr: ${text}`)
   }
@@ -121,8 +121,8 @@ export function mutateWardley(body: WardleyBody, op: WardleyMutationOp): Result<
     const find = (id: string) => { const node = nodes.get(id); if (!node) throw new Error(`Wardley component ${id} was not found`); return node }
     switch (op.kind) {
       case 'set_title': next.title = op.title ?? undefined; break
-      case 'set_accessibility_title': next.accessibilityTitle = op.title == null ? undefined : nativeAccessibilityText(op.title); break
-      case 'set_accessibility_description': next.accessibilityDescription = op.description == null ? undefined : nativeAccessibilityText(op.description); break
+      case 'set_accessibility_title': next.accessibilityTitle = op.title == null ? undefined : grammarAccessibilityText(op.title); break
+      case 'set_accessibility_description': next.accessibilityDescription = op.description == null ? undefined : grammarAccessibilityText(op.description); break
       case 'add_component':
         if (nodes.has(op.id)) throw new Error(`Wardley component ${op.id} already exists`)
         next.nodes.push({ id: op.id, label: op.id, x: op.x, y: op.y, className: op.anchor ? 'anchor' : 'component', ...(op.anchor ? {} : { inertia: false }) })

@@ -21,9 +21,10 @@ import { fcParameters } from './helpers/fc-parameters.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
-import { labelRect, shapePorts } from '../route-contracts.ts'
+import { labelRectangle, shapePorts } from '../route-contracts.ts'
 import { ARROW_HEAD, FLOWCHART_DOTTED_DASH, resolveRenderStyle } from '../styles.ts'
 import type { EdgeMarker, EdgeStyle, PositionedEdge } from '../types.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
 function layoutEdges(source: string): PositionedEdge[] {
   const graph = parseMermaid(source), positioned = layoutGraphSync(graph)
@@ -64,14 +65,14 @@ function zeroHardViolations(source: string): void {
 }
 
 function rectsOverlap(
-  a: { x: number; y: number; w: number; h: number },
-  b: { x: number; y: number; w: number; h: number },
+  a: Rectangle,
+  b: Rectangle,
   pad = 0,
 ): boolean {
-  return a.x < b.x + b.w + pad &&
-    a.x + a.w + pad > b.x &&
-    a.y < b.y + b.h + pad &&
-    a.y + a.h + pad > b.y
+  return a.x < b.x + b.width + pad &&
+    a.x + a.width + pad > b.x &&
+    a.y < b.y + b.height + pad &&
+    a.y + a.height + pad > b.y
 }
 
 function readableLabelGap(style: { edgeLabelFontSize: number }): number {
@@ -103,16 +104,16 @@ function terminalReadableGap(style: { edgeLabelFontSize: number; lineWidth?: num
 }
 
 function labelHalfExtentAlongSegment(
-  box: { w: number; h: number },
+  box: { width: number; height: number },
   a: { x: number; y: number },
   b: { x: number; y: number },
 ): number {
-  return Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? box.w / 2 : box.h / 2
+  return Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? box.width / 2 : box.height / 2
 }
 
 function expectLabelClearsTerminalMarkers(
   edge: PositionedEdge,
-  box: { x: number; y: number; w: number; h: number },
+  box: Rectangle,
   style: { edgeLabelFontSize: number; lineWidth?: number },
 ): void {
   const clearance = terminalMarkerGap(style, edge)
@@ -165,7 +166,7 @@ function bestLabelSegment(edge: PositionedEdge): { index: number; a: { x: number
 
 function expectLabelUsesStraightRunPorts(
   edge: PositionedEdge,
-  box: { x: number; y: number; w: number; h: number },
+  box: Rectangle,
   direction: 'TD' | 'BT' | 'LR' | 'RL',
 ): void {
   const { a, b } = bestLabelSegment(edge)
@@ -174,21 +175,21 @@ function expectLabelUsesStraightRunPorts(
   if (verticalFlow) {
     expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(epsilon)
     expect(edge.labelPosition!.x).toBeGreaterThanOrEqual(box.x - epsilon)
-    expect(edge.labelPosition!.x).toBeLessThanOrEqual(box.x + box.w + epsilon)
+    expect(edge.labelPosition!.x).toBeLessThanOrEqual(box.x + box.width + epsilon)
     expect(box.y).toBeGreaterThanOrEqual(Math.min(a.y, b.y) - epsilon)
-    expect(box.y + box.h).toBeLessThanOrEqual(Math.max(a.y, b.y) + epsilon)
+    expect(box.y + box.height).toBeLessThanOrEqual(Math.max(a.y, b.y) + epsilon)
   } else {
     expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(epsilon)
     expect(edge.labelPosition!.y).toBeGreaterThanOrEqual(box.y - epsilon)
-    expect(edge.labelPosition!.y).toBeLessThanOrEqual(box.y + box.h + epsilon)
+    expect(edge.labelPosition!.y).toBeLessThanOrEqual(box.y + box.height + epsilon)
     expect(box.x).toBeGreaterThanOrEqual(Math.min(a.x, b.x) - epsilon)
-    expect(box.x + box.w).toBeLessThanOrEqual(Math.max(a.x, b.x) + epsilon)
+    expect(box.x + box.width).toBeLessThanOrEqual(Math.max(a.x, b.x) + epsilon)
   }
 }
 
 function expectLabelShowsVisiblePortStubs(
   edge: PositionedEdge,
-  box: { x: number; y: number; w: number; h: number },
+  box: Rectangle,
   direction: 'TD' | 'BT' | 'LR' | 'RL',
   style: { edgeLabelFontSize: number; lineWidth?: number },
 ): void {
@@ -199,19 +200,19 @@ function expectLabelShowsVisiblePortStubs(
     ? terminalReadableGap(style)
     : labelPortStubGap(style)
   if (verticalFlow) {
-    expect(edge.labelPosition!.x).toBeCloseTo(box.x + box.w / 2, 3)
+    expect(edge.labelPosition!.x).toBeCloseTo(box.x + box.width / 2, 3)
     expect(box.y - Math.min(a.y, b.y)).toBeGreaterThanOrEqual(beforeGap - 0.001)
-    expect(Math.max(a.y, b.y) - (box.y + box.h)).toBeGreaterThanOrEqual(afterGap - 0.001)
+    expect(Math.max(a.y, b.y) - (box.y + box.height)).toBeGreaterThanOrEqual(afterGap - 0.001)
   } else {
-    expect(edge.labelPosition!.y).toBeCloseTo(box.y + box.h / 2, 3)
+    expect(edge.labelPosition!.y).toBeCloseTo(box.y + box.height / 2, 3)
     expect(box.x - Math.min(a.x, b.x)).toBeGreaterThanOrEqual(beforeGap - 0.001)
-    expect(Math.max(a.x, b.x) - (box.x + box.w)).toBeGreaterThanOrEqual(afterGap - 0.001)
+    expect(Math.max(a.x, b.x) - (box.x + box.width)).toBeGreaterThanOrEqual(afterGap - 0.001)
   }
 }
 
 function expectBalancedTerminalLabelCorridor(
   edge: PositionedEdge,
-  box: { x: number; y: number; w: number; h: number },
+  box: Rectangle,
   direction: 'TD' | 'BT' | 'LR' | 'RL',
   sourceBoundaryMain: number,
 ): void {
@@ -219,7 +220,7 @@ function expectBalancedTerminalLabelCorridor(
   const verticalFlow = direction === 'TD' || direction === 'BT'
   const main = verticalFlow ? 'y' : 'x'
   const boxStart = verticalFlow ? box.y : box.x
-  const boxExtent = verticalFlow ? box.h : box.w
+  const boxExtent = verticalFlow ? box.height : box.width
   const sign = direction === 'BT' || direction === 'RL' ? -1 : 1
   const sourceBoundary = sourceBoundaryMain * sign
   const bend = a[main] * sign
@@ -460,8 +461,8 @@ describe('syntax range — & multi-edge chains hit the same fan heuristics', () 
     const decisionSouth = shapePorts(decision).S.y
     const yes = findEdge(positioned.edges, 'B', 'C')
     const needsWork = findEdge(positioned.edges, 'B', 'D')
-    const yesLabel = labelRect(yes, style)!
-    const needsWorkLabel = labelRect(needsWork, style)!
+    const yesLabel = labelRectangle(yes, style)!
+    const needsWorkLabel = labelRectangle(needsWork, style)!
 
     expect(findEdge(positioned.edges, 'A', 'B').routeCertificate?.sourcePort).toBe('S')
     expect(findEdge(positioned.edges, 'A', 'B').routeCertificate?.targetPort).toBe('N')
@@ -513,7 +514,7 @@ describe('syntax range — & multi-edge chains hit the same fan heuristics', () 
     const labelRects = branchEdges.map(edge => {
       expect(edge.routeCertificate?.invariant).toBe('bundle')
       expect(distanceToPolyline(edge.labelPosition!, edge.points)).toBeLessThanOrEqual(0.001)
-      const rect = labelRect(edge, style)!
+      const rect = labelRectangle(edge, style)!
       expectLabelUsesStraightRunPorts(edge, rect, 'TD')
       expectLabelClearsTerminalMarkers(edge, rect, style)
       return rect
@@ -556,7 +557,7 @@ describe('syntax range — & multi-edge chains hit the same fan heuristics', () 
         expect(edge.routeCertificate?.directLaneBlockedBy).toContainEqual({ kind: 'port', id: `${edge.source}->${edge.target}` })
       }
       expect(distanceToPolyline(edge.labelPosition!, edge.points)).toBeLessThanOrEqual(0.001)
-      return labelRect(edge, style)!
+      return labelRectangle(edge, style)!
     })
 
     for (let i = 0; i < labelRects.length; i++) {
@@ -582,16 +583,16 @@ describe('syntax range — & multi-edge chains hit the same fan heuristics', () 
           const positioned = layoutGraphSync(graph)
           const style = resolveRenderStyle({})
           const nodes = new Map(positioned.nodes.map(n => [n.id, n]))
-          const labelRects: Array<{ x: number; y: number; w: number; h: number }> = []
+          const labelRects: Rectangle[] = []
 
           for (const edge of positioned.edges.filter(e => e.source === 'Q')) {
-            const rect = labelRect(edge, style)
+            const rect = labelRectangle(edge, style)
             expect(rect).not.toBeNull()
             labelRects.push(rect!)
             const sourceNode = nodes.get(edge.source)!
             const targetNode = nodes.get(edge.target)!
-            expect(rectsOverlap(rect!, { x: sourceNode.x, y: sourceNode.y, w: sourceNode.width, h: sourceNode.height }, 2)).toBe(false)
-            expect(rectsOverlap(rect!, { x: targetNode.x, y: targetNode.y, w: targetNode.width, h: targetNode.height }, 2)).toBe(false)
+            expect(rectsOverlap(rect!, rectangleFromSize(sourceNode.x, sourceNode.y, sourceNode.width, sourceNode.height), 2)).toBe(false)
+            expect(rectsOverlap(rect!, rectangleFromSize(targetNode.x, targetNode.y, targetNode.width, targetNode.height), 2)).toBe(false)
             expect(distanceToPolyline(edge.labelPosition!, edge.points)).toBeLessThanOrEqual(0.001)
             expectLabelUsesStraightRunPorts(edge, rect!, dir)
             expectLabelClearsTerminalMarkers(edge, rect!, style)

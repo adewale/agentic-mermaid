@@ -4,7 +4,7 @@
 
 This document captures the design choices behind Agentic Mermaid's `journey`
 implementation. The goal is Mermaid syntax and visual-metaphor compatibility
-with output that still feels native to the rest of the library rather than like
+with output that still feels part of the rest of the library rather than like
 a separate embedded renderer.
 
 The implementation follows the standard Agentic Mermaid pipeline:

@@ -40,7 +40,7 @@ describe('Sequence rect background color', () => {
     ])
   })
 
-  test('native parse separates paint from label, including packed statements', () => {
+  test('family parse separates paint from label, including packed statements', () => {
     const expected: Block[] = [
       { type: 'rect', label: '', color: 'rgba(0, 0, 255, .1)', startIndex: 2, endIndex: 2, dividers: [] },
       { type: 'rect', label: '', color: 'rgb(191, 223, 255)', startIndex: 1, endIndex: 3, dividers: [] },

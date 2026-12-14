@@ -1,7 +1,7 @@
 import { MermaidSyntaxError } from './syntax-error.ts'
 import { sourceLineStarts, sourcePointAt } from './source-spans.ts'
 
-/** Positioned errors shared by the native grammar readers. */
+/** Positioned errors shared by our grammar readers. */
 export class GrammarReadError extends MermaidSyntaxError {
   constructor(
     message: string,

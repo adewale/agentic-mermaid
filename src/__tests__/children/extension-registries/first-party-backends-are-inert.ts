@@ -1,0 +1,8 @@
+const { knownBackendDescriptors } = await import('../../../scene/backend.ts')
+const ids = () => knownBackendDescriptors().map(entry => entry.identity.id)
+const initial = ids()
+await import('../../../scene/rough-backend.ts')
+await import('../../../scene/hybrid-backend.ts')
+const afterImplementations = ids()
+const { BUILTIN_BACKENDS } = await import('../../../scene/builtin-backends.ts')
+console.log(JSON.stringify({ initial, afterImplementations, enrolled: ids(), builtins: BUILTIN_BACKENDS.map(backend => backend.id) }))

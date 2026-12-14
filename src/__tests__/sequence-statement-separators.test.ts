@@ -19,7 +19,7 @@ const MULTILINE = `sequenceDiagram
 const ONE_LINE = 'sequenceDiagram; participant A as Alice; participant B as Bob; A->>B: hello; B-->>A: reply;'
 
 describe('Sequence newline and semicolon statement equivalence', () => {
-  test('native parser keeps participants, messages, and SVG endpoints', () => {
+  test('family parser keeps participants, messages, and SVG endpoints', () => {
     const expected = parseSequenceDiagram(MULTILINE.split('\n').map(line => line.trim()))
     const actual = parseSequenceDiagram([ONE_LINE])
     expect(actual).toEqual(expected)
@@ -33,8 +33,8 @@ describe('Sequence newline and semicolon statement equivalence', () => {
 
   test('body-line separators agree across render and agent projections', () => {
     const source = 'sequenceDiagram\n  A->>B: first; B-->>A: second;'
-    const native = parseSequenceDiagram(source.split('\n').map(line => line.trim()))
-    expect(native.messages.map(message => message.label)).toEqual(['first', 'second'])
+    const model = parseSequenceDiagram(source.split('\n').map(line => line.trim()))
+    expect(model.messages.map(message => message.label)).toEqual(['first', 'second'])
 
     const agent = parseRegisteredMermaid(source)
     expect(agent.ok).toBe(true)
@@ -129,9 +129,9 @@ describe('Sequence newline and semicolon statement equivalence', () => {
     'sequenceDiagram; alt yes; A->>B: one; else no; B-->>A: two; end; A->>B: three;',
     'sequenceDiagram\nalt yes\nA->>B: one\nelse no\nB-->>A: two\nend A->>B: three',
   ])('block boundaries and continuations have the same message order: %j', source => {
-    const native = parseSequenceDiagram(source.split('\n'))
-    expect(native.messages.map(message => message.label)).toEqual(['one', 'two', 'three'])
-    expect(native.blocks).toMatchObject([{ type: 'alt', label: 'yes', dividers: [{ label: 'no' }] }])
+    const model = parseSequenceDiagram(source.split('\n'))
+    expect(model.messages.map(message => message.label)).toEqual(['one', 'two', 'three'])
+    expect(model.blocks).toMatchObject([{ type: 'alt', label: 'yes', dividers: [{ label: 'no' }] }])
     const agent = parseRegisteredMermaid(source)
     expect(agent.ok).toBe(true)
     if (agent.ok) {
@@ -151,9 +151,9 @@ describe('Sequence newline and semicolon statement equivalence', () => {
     expect(sequence.body.statements.map(statement => statement.kind)).toEqual(['message', 'note', 'message'])
     const serialized = serializeMermaid(sequence)
     expect(serialized).toContain('Note right of B: keep this')
-    const native = parseSequenceDiagram(serialized.trimEnd().split('\n').map(line => line.trim()))
-    expect(native.messages.map(message => message.label)).toEqual(['first', 'second'])
-    expect(native.notes.map(note => note.text)).toEqual(['keep this'])
+    const model = parseSequenceDiagram(serialized.trimEnd().split('\n').map(line => line.trim()))
+    expect(model.messages.map(message => message.label)).toEqual(['first', 'second'])
+    expect(model.notes.map(note => note.text)).toEqual(['keep this'])
   })
 
   test('comments and upstream hex block arguments consume the physical line', () => {
@@ -248,8 +248,8 @@ describe('Sequence newline and semicolon statement equivalence', () => {
 
   test('packed accessibility directives are extracted before Sequence parsing', () => {
     const source = 'sequenceDiagram; accTitle: Hello; world'
-    const native = parseSequenceDiagram([source])
-    expect(native.accessibilityTitle).toBe('Hello; world')
+    const model = parseSequenceDiagram([source])
+    expect(model.accessibilityTitle).toBe('Hello; world')
     expect(renderMermaidSVG(source)).toContain('>Hello; world</title>')
     const agent = parseRegisteredMermaid(source)
     expect(agent.ok).toBe(true)
@@ -261,9 +261,9 @@ describe('Sequence newline and semicolon statement equivalence', () => {
 
   test('a packed accessibility block keeps inner semicolons and resumes after the closing brace', () => {
     const source = 'sequenceDiagram; accDescr { first; second }; A->>B: hi'
-    const native = parseSequenceDiagram([source])
-    expect(native.accessibilityDescription).toBe('first; second')
-    expect(native.messages.map(message => message.label)).toEqual(['hi'])
+    const model = parseSequenceDiagram([source])
+    expect(model.accessibilityDescription).toBe('first; second')
+    expect(model.messages.map(message => message.label)).toEqual(['hi'])
     const agent = parseRegisteredMermaid(source)
     expect(agent.ok).toBe(true)
     if (agent.ok) {
@@ -296,9 +296,9 @@ describe('Sequence newline and semicolon statement equivalence', () => {
 
   test('participant metadata retains a semicolon inside its JSON-like alias', () => {
     const source = 'sequenceDiagram\nparticipant A@{ "alias": "A; B" }; A->>B: hi'
-    const native = parseSequenceDiagram(source.split('\n').map(line => line.trim()))
-    expect(native.actors.find(actor => actor.id === 'A')?.label).toBe('A; B')
-    expect(native.messages.map(message => message.label)).toEqual(['hi'])
+    const model = parseSequenceDiagram(source.split('\n').map(line => line.trim()))
+    expect(model.actors.find(actor => actor.id === 'A')?.label).toBe('A; B')
+    expect(model.messages.map(message => message.label)).toEqual(['hi'])
     const agent = parseRegisteredMermaid(source)
     expect(agent.ok).toBe(true)
     if (agent.ok) expect(asSequence(agent.value)?.body.participants.find(actor => actor.id === 'A')?.label).toBe('A; B')

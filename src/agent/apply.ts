@@ -19,7 +19,7 @@
 import { parseRegisteredMermaid } from './parse.ts'
 import { serializeMermaid } from './serialize.ts'
 import { createMermaid, type CreateMermaidOptions } from './create.ts'
-import { applyMutationBatch, mutatePreservingSource, preserveStructuredEdit } from './mutate.ts'
+import { applyMutationBatch, mutatePreservingSource, preserveStructuredEdit, publishedEdit } from './mutate.ts'
 import type { SourceEditPreservation } from './source-projection.ts'
 import { renderFailureWarning, verifyMermaid } from './verify.ts'
 import { hasOpSchema, type OpFamily, type OpValidationError } from './op-schema.ts'
@@ -267,13 +267,14 @@ export function verifyMutationResult(diagram: ParsedDiagram, before?: ParsedDiag
   }
 }
 
-function verifiedEnvelope(diagram: ValidDiagram, before?: ParsedDiagram, preservedSource?: string, preservation?: SourceEditPreservation): OpEnvelope {
+function verifiedEnvelope(edited: ValidDiagram, before?: ParsedDiagram, preservedSource?: string, preservation?: SourceEditPreservation): OpEnvelope {
+  const { source, diagram } = publishedEdit(edited, preservedSource)
   const { accepted, verification } = verifyMutationResult(diagram, before)
   const summary = verifySummary(verification)
   if (!accepted) {
     return {
       ok: false,
-      family: diagram.kind,
+      family: edited.kind,
       error: {
         code: 'VERIFY_FAILED',
         message: 'mutated diagram failed verify; source was not emitted',
@@ -283,8 +284,8 @@ function verifiedEnvelope(diagram: ValidDiagram, before?: ParsedDiagram, preserv
   }
   return {
     ok: true,
-    family: diagram.kind,
-    source: preservedSource ?? serializeMermaid(diagram),
+    family: edited.kind,
+    source,
     ...(preservedSource !== undefined ? { mode: 'source-preserving' as const } : {}),
     ...(preservation ? { preservation } : {}),
     verify: summary,

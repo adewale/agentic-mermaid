@@ -7,7 +7,7 @@ import { f } from '../positioned-views/geometry.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import type { PositionedErDiagram, PositionedErRelationship } from '../er/types.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
-import { pillRect, segmentEntersLabelRect } from '../shared/edge-label-geometry.ts'
+import { pillRectangle, segmentEntersLabelRectangle } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { visitSceneNodes } from '../scene/walk.ts'
 import type { SceneNode } from '../scene/ir.ts'
@@ -24,8 +24,8 @@ function foreignConflicts(placed: PositionedErDiagram): number {
   const positions = separateRelationshipLabels(placed, style)
   let conflicts = 0
   for (const [owner, center] of positions) {
-    const rect = pillRect(center.x, center.y, owner.labelBlock ?? erRelationshipBlock(owner, style))
-    for (const other of placed.relationships) if (other !== owner && other.points.slice(1).some((b, i) => segmentEntersLabelRect(other.points[i]!, b, rect))) conflicts++
+    const rect = pillRectangle(center.x, center.y, owner.labelBlock ?? erRelationshipBlock(owner, style))
+    for (const other of placed.relationships) if (other !== owner && other.points.slice(1).some((b, i) => segmentEntersLabelRectangle(other.points[i]!, b, rect))) conflicts++
   }
   return conflicts
 }
@@ -83,7 +83,7 @@ describe('ER label reservations and foreign shafts', () => {
     const source = `erDiagram\ndirection ${direction}\nA ||--o{ B : owns\nB ||--o{ C : contains`
     const parsed = parseErDiagram(toMermaidLines(source))
     parsed.title = 'Account ownership'
-    const placed = layoutErDiagram(parsed, { graphLayout: { backend: 'elk' } })
+    const placed = layoutErDiagram(parsed, { graphLayout: {} })
     expect(placed.title!.text).toBe('Account ownership')
     const bottom = placed.title!.y + placed.title!.block!.height / 2
     for (const entity of placed.entities) expect(entity.y).toBeGreaterThan(bottom)
@@ -97,7 +97,7 @@ describe('ER label reservations and foreign shafts', () => {
 
   test('keeps ELK label placement separate from optional shaft reservations', () => {
     const source = 'erDiagram\nA ||--o{ B : owns'
-    const placed = layoutErDiagram(parseErDiagram(toMermaidLines(source)), { graphLayout: { backend: 'elk' } })
+    const placed = layoutErDiagram(parseErDiagram(toMermaidLines(source)), { graphLayout: {} })
     expect(placed.labelPlacement).toBeUndefined()
     expect(placed.relationships.every(rel => rel.labelPosition === undefined)).toBe(true)
   })
@@ -113,7 +113,7 @@ describe('ER label reservations and foreign shafts', () => {
   ]
   test.each(styleFaces)('shares final label centers between projection and paint with %s', (_, styleFace) => {
     const source = 'erDiagram\nA ||--o{ B : owns\nA ||..o{ C : references\nB ||--o{ D : contains\nC ||..o{ D : finds'
-    const options = { graphLayout: { backend: 'elk' as const } }
+    const options = { graphLayout: {} }
     const placed = layoutErDiagram(parseErDiagram(toMermaidLines(source)), options, styleFace)
     const original = structuredClone(placed)
     const projected = projectErPositioned({ positioned: placed, options: {} })
@@ -134,7 +134,7 @@ describe('ER label reservations and foreign shafts', () => {
       ...(i > 0 ? [`  E${Math.floor((i - 1) / 2)} ||--o{ E${i} : has`] : []),
     ]).flat()].join('\n')
     const parsed = parseErDiagram(toMermaidLines(source))
-    const placed = layoutErDiagram(parsed, { graphLayout: { backend: 'elk' } })
+    const placed = layoutErDiagram(parsed, { graphLayout: {} })
     expect(placed.relationships.map(({ entity1, entity2, cardinality1, cardinality2, identifying, label }) => ({ entity1, entity2, cardinality1, cardinality2, identifying, label }))).toEqual(parsed.relationships)
     expect(foreignConflicts(placed)).toBe(0)
   })

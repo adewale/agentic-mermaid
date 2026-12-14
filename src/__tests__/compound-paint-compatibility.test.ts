@@ -17,17 +17,18 @@ function fixture(shapeSource: string) {
     if (node.kind === 'group') for (const child of node.children) visit(child.node)
   }
   scene.parts.forEach(visit)
-  if (!shape?.childPaints) throw new Error('Expected actual native compound child paints')
+  if (!shape?.childPaints) throw new Error('Expected actual built-in compound child paints')
   return { scene, shape, paints: shape.childPaints }
 }
 
 describe('compound child paint compatibility', () => {
-  test.each(['A[[Subroutine]]', 'A[(Database)]'])('%s uses complete child paint instead of parent defaults', source => {
+  // The index of the first side line: a cylinder paints its bottom cap before its body.
+  test.each([['A[[Subroutine]]', 1], ['A[(Database)]', 2]] as const)('%s uses complete child paint instead of parent defaults', (source, line) => {
     const { scene, shape, paints } = fixture(source)
     shape.paint.stroke = '#f00'
     shape.paint.strokeWidth = '9'
-    delete paints[1]!.stroke
-    delete paints[1]!.strokeWidth
+    delete paints[line]!.stroke
+    delete paints[line]!.strokeWidth
     expect(validateSceneDoc(scene).valid).toBe(true)
     const svg = DefaultBackend.render(scene, { seed: 0 })
     const lines = scanSvgStartTags(svg).filter(tag => tag.name === 'line')
@@ -38,12 +39,12 @@ describe('compound child paint compatibility', () => {
     expect(first.has('stroke-width')).toBe(false)
     expect(second.get('stroke')).toBe('var(--_node-stroke)')
     expect(second.get('stroke-width')).toBe('0.75')
-    expect(Object.isFrozen(paints[1])).toBe(false)
+    expect(Object.isFrozen(paints[line])).toBe(false)
   })
 
   test.each([
     ['A[[Subroutine]]', [0]],
-    ['A[(Database)]', [3, 4]],
+    ['A[(Database)]', [0, 4]],
   ] as const)('%s keeps parent and child surface paints independent', (source, indices) => {
     const { scene, shape, paints } = fixture(source)
     for (const index of indices) expect(paints[index]).not.toBe(shape.paint)

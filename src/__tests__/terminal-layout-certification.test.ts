@@ -5,7 +5,7 @@ import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import * as terminalCertification from '../ascii/terminal-certification.ts'
 import { certifyTerminalLayout, TERMINAL_CERTIFICATION_LIMITS } from '../ascii/terminal-certification.ts'
 import { measuredText, TerminalDocument, type TerminalOwner, terminalDocumentOf } from '../ascii/terminal-document.ts'
-import { paintTerminalFrame } from '../ascii/terminal-geometry.ts'
+import { paintTerminalFrame, paintTerminalNote } from '../ascii/terminal-geometry.ts'
 import { allocateTerminalRoute, paintTerminalRoute } from '../ascii/terminal-route.ts'
 import type { ColorMode } from '../ascii/types.ts'
 import { renderContractDigest } from '../render-contract.ts'
@@ -32,7 +32,7 @@ function markerDocument(connected = false) {
 }
 
 describe('final terminal cell certification', () => {
-  test.each(BUILTIN_FAMILY_METADATA.map(family => [family.id, family.example] as const))('native %s exposes complete final cell evidence', (_id, source) => {
+  test.each(BUILTIN_FAMILY_METADATA.map(family => [family.id, family.example] as const))('built-in %s exposes complete final cell evidence', (_id, source) => {
     const result = renderMermaidASCIIWithReceipt(source, { colorMode: 'none' })
     const certificate = result.receipt.layoutCertification
     expect(certificate).toMatchObject({ status: 'passed', unit: 'cell', scope: 'terminal-cells', coverage: { unownedCells: 0 }, budget: { exhausted: false } })
@@ -171,7 +171,7 @@ describe('final terminal cell certification', () => {
     expect(inspect(document)).toMatchObject({ status: 'passed', coverage: { ports: 2, markerContracts: 2 } })
     // Fault injection represents a corrupt final paint adapter after successful allocation.
     document.cell(1, 3)!.glyph = 'x'
-    document.cell(6, 1)!.marker = { shape: 'triangle', direction: 'R' }
+    document.cell(6, 1)!.marker = { shape: 'open-arrow', direction: 'R' }
     const certificate = certifyTerminalLayout(document, document.layoutEvidence().emittedText!, 'none')
     expect(certificate.status).toBe('failed')
     expect(certificate.issues.map(issue => issue.code)).toEqual(expect.arrayContaining(['TERMINAL_OUTPUT_CELLS', 'TERMINAL_GRAPHEME_HEAD', 'TERMINAL_GRAPHEME_SPLIT', 'TERMINAL_MARKER_CONTRACT_FAILED']))
@@ -210,17 +210,80 @@ describe('final terminal cell certification', () => {
     expect(certificate.issues.map(issue => issue.code)).toEqual(expect.arrayContaining(['TERMINAL_MEMBERSHIP_MISMATCH', 'TERMINAL_PORT_ENDPOINT_MISMATCH']))
   })
 
-  test.each(['gap', 'foreign', 'corner', 'label', 'missing-face'] as const)('rejects a declared connected route with misleading %s ink', damage => {
+  // A stub: a junction arm leading to no stroke, marker, label, card or port
+  // (a shared trunk's fixed junction glyph once drew one, and passed). A
+  // spur: a branch whose own cells all meet, ending in a half glyph in open
+  // space (a route doubling back over itself once drew one, and passed).
+  test.each(['gap', 'foreign', 'corner', 'label', 'missing-face', 'stub', 'spur'] as const)('rejects a declared connected route with misleading %s ink', damage => {
     const document = markerDocument(true)
     expect(inspect(document).status).toBe('passed')
     if (damage === 'foreign') document.cell(4, 1)!.owners = document.owners([owner('foreign')])
     else if (damage === 'label') document.textBlock(4, 1, measuredText('x'), { owner: { id: 'r', kind: 'edge' } })
-    else if (damage === 'corner') {
-      document.cell(4, 1)!.stroke = { mask: 3 }
-      document.cell(4, 1)!.glyph = '└'
+    else if (damage === 'spur') {
+      document.cell(4, 1)!.stroke = { mask: 11 }
+      document.cell(4, 1)!.glyph = '┴'
+      document.stroke(4, 0, 4, { owner: { id: 'r', kind: 'edge', from: 'A', to: 'B', route: 'connected' } })
+    } else if (damage === 'corner' || damage === 'stub') {
+      document.cell(4, 1)!.stroke = { mask: damage === 'corner' ? 3 : 11 }
+      document.cell(4, 1)!.glyph = damage === 'corner' ? '└' : '┴'
     } else document.cell(damage === 'missing-face' ? 2 : 4, 1)!.glyph = ' '
     const certificate = inspect(document)
-    expect(certificate.issues).toContainEqual(expect.objectContaining({ code: damage === 'missing-face' ? 'TERMINAL_ROUTE_CONTACT_FAILED' : 'TERMINAL_ROUTE_DISCONNECTED', elementId: 'r' }))
+    const code = { 'missing-face': 'TERMINAL_ROUTE_CONTACT_FAILED', stub: 'TERMINAL_ROUTE_STUB', spur: 'TERMINAL_ROUTE_STUB' }[damage as string] ?? 'TERMINAL_ROUTE_DISCONNECTED'
+    expect(certificate.issues).toContainEqual(expect.objectContaining({ code, elementId: 'r' }))
+  })
+
+  // An edge label sits on a straight run of its own route: a turn under the
+  // text reads as a straight route, or as one ending at its label.
+  test.each([['turn', 4, 1, 'failed'], ['straight run', 5, 2, 'passed']] as const)('checks an edge label over a %s of its own route', (_case, x, y, status) => {
+    const document = new TerminalDocument(10, 7)
+    const edge: TerminalOwner = { id: 'r', kind: 'edge', from: 'A', to: 'B' }
+    paintTerminalFrame(document, { x: 0, y: 0, width: 3, height: 3 }, owner('A'), false)
+    paintTerminalFrame(document, { x: 7, y: 3, width: 3, height: 3 }, owner('B'), false)
+    document.port(edge, { nodeId: 'A', end: 'start', side: 'R', x: 3, y: 1, markers: [] })
+    document.port(edge, { nodeId: 'B', end: 'end', side: 'L', x: 6, y: 4, markers: [{ shape: 'arrow', direction: 'R' }] })
+    for (const [cx, cy, mask] of [[3, 1, 10], [4, 1, 10], [5, 1, 12], [5, 2, 5], [5, 3, 5], [5, 4, 3]] as const) document.stroke(cx, cy, mask, { owner: edge })
+    document.marker(6, 4, { shape: 'arrow', direction: 'R' }, { owner: edge })
+    document.textBlock(x, y, measuredText(_case === 'turn' ? 'ab' : 'a'), { owner: edge })
+    const certificate = inspect(document)
+    expect(certificate.issues.filter(issue => issue.code === 'TERMINAL_LABEL_OVER_TURN').length).toBe(status === 'failed' ? 1 : 0)
+    expect(certificate.status).toBe(status)
+  })
+
+  // A concurrency region is an undrawn container bounded by its composite's
+  // sides and a divider. A transition between two of its states stays in
+  // it: drawn across the divider it would read as joining two regions. A
+  // self-loop stays inside the drawn frame of the container holding its
+  // node, clear of the border (mermaid#5876's `.provide` crossed it).
+  test.each([
+    ['a route between two states of one region', 'inside it', 5, 'passed'],
+    ['a route between two states of one region', 'out across its divider', 8, 'failed'],
+    ['a self-loop in a drawn container', 'inside it', 6, 'passed'],
+    ['a self-loop in a drawn container', 'along its border', 7, 'failed'],
+    ['a self-loop in a drawn container', 'out across its frame', 9, 'failed'],
+  ] as const)('checks %s running %s', (route, _case, far, status) => {
+    const loop = route.startsWith('a self-loop')
+    const document = new TerminalDocument(11, 9)
+    const region: TerminalOwner = { id: 'R', kind: loop ? 'subgraph' : 'cluster', members: loop ? ['A'] : ['A', 'B'] }
+    const edge: TerminalOwner = { id: 'r', kind: 'edge', from: 'A', to: loop ? 'A' : 'B' }
+    if (loop) paintTerminalFrame(document, { x: 0, y: 0, width: 8, height: 9 }, region, false)
+    else document.region(region, { x: 0, y: 0, width: 7, height: 9 })
+    const member = (id: string): TerminalOwner => ({ ...owner(id), parent: { id: 'R', kind: region.kind! } })
+    if (loop) paintTerminalFrame(document, { x: 1, y: 1, width: 3, height: 7 }, member('A'), false)
+    else {
+      paintTerminalFrame(document, { x: 1, y: 1, width: 3, height: 3 }, member('A'), false)
+      paintTerminalFrame(document, { x: 1, y: 5, width: 3, height: 3 }, member('B'), false)
+    }
+    document.port(edge, { nodeId: 'A', end: 'start', side: 'R', x: 4, y: 2, markers: [] })
+    document.port(edge, { nodeId: loop ? 'A' : 'B', end: 'end', side: 'R', x: 4, y: 6, markers: [{ shape: 'arrow', direction: 'L' }] })
+    for (let x = 4; x < far; x++) document.stroke(x, 2, 10, { owner: edge })
+    document.stroke(far, 2, 12, { owner: edge })
+    for (let y = 3; y < 6; y++) document.stroke(far, y, 5, { owner: edge })
+    document.stroke(far, 6, 9, { owner: edge })
+    for (let x = 5; x < far; x++) document.stroke(x, 6, 10, { owner: edge })
+    document.marker(4, 6, { shape: 'arrow', direction: 'L' }, { owner: edge })
+    const certificate = inspect(document)
+    expect([...new Set(certificate.issues.filter(issue => issue.code === 'TERMINAL_PARENT_FRAME_BREACH').map(issue => issue.elementId))]).toEqual(status === 'failed' ? ['r'] : [])
+    expect(certificate.status).toBe(status)
   })
 
   test.each(['ancestor', 'unrelated', 'wrong-kind', 'wrong-face'] as const)('checks explicit physical container contacts against authored item ancestry: %s', contact => {
@@ -230,7 +293,9 @@ describe('final terminal cell certification', () => {
     document.region(group, { x: 0, y: 0, width: 5, height: 5 })
     document.region({ ...owner('A'), parent: { id: 'G', kind: 'group' } }, { x: 1, y: 1, width: 3, height: 3 })
     document.region(owner('B'), { x: 9, y: 1, width: 3, height: 3 })
-    document.region({ id: 'other', kind: 'group' }, { x: 0, y: 0, width: 5, height: 5 })
+    // The unrelated boundary is a second group on G's rectangle; A, drawn
+    // inside it without belonging to it, also fails there.
+    if (contact === 'unrelated') document.region({ id: 'other', kind: 'group' }, { x: 0, y: 0, width: 5, height: 5 })
     // The same string can name a different typed surface; its rectangle is not authority.
     document.region(owner('G'), { x: 0, y: 0, width: 5, height: 5 })
     document.port(edge, { nodeId: 'A', boundary: { id: contact === 'unrelated' ? 'other' : 'G', kind: contact === 'wrong-kind' ? 'node' : 'group' }, end: 'start', side: contact === 'wrong-face' ? 'T' : 'R', x: 5, y: 2, markers: [{ shape: 'arrow', direction: contact === 'wrong-face' ? 'B' : 'L' }] })
@@ -254,6 +319,135 @@ describe('final terminal cell certification', () => {
       document.region({ id: 'frame', kind: 'cluster', members: ['child'] }, { x: 0, y: 0, width: 2, height: 2 })
       document.textBlock(3, 1, measuredText('outside'), { owner: { id: 'child', kind: 'node', parent: { id: 'frame', kind: 'cluster' }, annotationTarget } })
       expect(inspect(document)).toMatchObject({ status: 'failed', issues: [expect.objectContaining({ code: 'TERMINAL_PARENT_FRAME_BREACH', elementId: 'child' })] })
+    }
+  })
+
+  // An opaque note drawn across a nested namespace's border once passed: its
+  // surface replaced the border ink, and no containment check looked at a
+  // card that is no member of the frame.
+  test.each([
+    ['an unrelated card', { id: 'note', kind: 'node' }, ['card'], 'TERMINAL_FRAME_OCCLUDED'],
+    ['a member card', { id: 'note', kind: 'node', parent: { id: 'outer', kind: 'group' } }, ['card', 'note'], 'TERMINAL_FRAME_OCCLUDED'],
+    ['a route', { id: 'note', kind: 'edge' }, ['card'], undefined],
+    // A note crossing the border of the container that holds its target sits with that target.
+    ['a note on a member', { id: 'note', kind: 'node', annotationTarget: { id: 'card', kind: 'node' } }, ['card'], undefined],
+  ] as const)('a container border painted over by %s', (_, painter, members, code) => {
+    const document = new TerminalDocument()
+    paintTerminalFrame(document, { x: 0, y: 0, width: 20, height: 8 }, { id: 'outer', kind: 'group', members: [...members] }, false)
+    paintTerminalFrame(document, { x: 2, y: 2, width: 7, height: 3 }, { id: 'card', kind: 'node', parent: { id: 'outer', kind: 'group' } }, false)
+    if (painter.kind === 'edge') for (let x = 16; x < 24; x++) document.stroke(x, 3, 10, { owner: painter })
+    else paintTerminalNote(document, { x: 14, y: 2, width: 10, height: 3 }, ['hi'], painter, false)
+    const issues = inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_OCCLUDED')
+    expect(issues).toEqual(code ? [expect.objectContaining({ code, elementId: 'note', cell: { column: 19, row: 2 } })] : [])
+  })
+
+  // `inner` (in `outer`) spans columns 2-13; a card at columns 4-8 touches no
+  // border. `member` belongs to `inner`; `loose` stands outside both.
+  test.each([
+    ['a member of the inner frame', { id: 'inner', kind: 'group' }, undefined, []],
+    ['a member of the outer frame only', { id: 'outer', kind: 'group' }, undefined, ['inner']],
+    // Both frames are foreign; the issue names the first, the outer one.
+    ['a card of no container', undefined, undefined, ['outer']],
+    // A note sits with what it annotates.
+    ['a note on a member of the inner frame', undefined, 'member', []],
+    ['a note on a card outside both frames', undefined, 'loose', ['outer']],
+  ] as const)('a card wholly inside frames, as %s', (_, parent, annotates, intruded) => {
+    const document = new TerminalDocument()
+    paintTerminalFrame(document, { x: 0, y: 0, width: 30, height: 12 }, { id: 'outer', kind: 'group', members: parent?.id === 'outer' ? ['inner', 'card'] : ['inner'] }, false)
+    paintTerminalFrame(document, { x: 2, y: 2, width: 12, height: 7 }, { id: 'inner', kind: 'group', parent: { id: 'outer', kind: 'group' }, members: parent?.id === 'inner' ? ['card', 'member'] : ['member'] }, false)
+    paintTerminalFrame(document, { x: 9, y: 3, width: 3, height: 3 }, { id: 'member', kind: 'node', parent: { id: 'inner', kind: 'group' } }, false, true)
+    paintTerminalFrame(document, { x: 32, y: 3, width: 3, height: 3 }, { id: 'loose', kind: 'node' }, false, true)
+    paintTerminalFrame(document, { x: 4, y: 4, width: 5, height: 3 }, { id: 'card', kind: 'node', ...(parent ? { parent } : {}), ...(annotates ? { annotationTarget: { id: annotates, kind: 'node' as const } } : {}) }, false, true)
+    const issues = inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_INTRUDED')
+    expect(issues.map(issue => [issue.elementId, issue.message.match(/container (\w+)/)?.[1]])).toEqual(intruded.map(frame => ['card', frame]))
+  })
+
+  // A sequence box holds its participants and the notes on them; a note over
+  // participants on both sides of its border crosses it.
+  test.each([
+    ['a note over both members', 'Note over A,B: shared note', true],
+    ['a wide note over the first member', 'Note over A: a note wider than its participant', true],
+    ['a note left of the first member', 'Note left of A: left note', true],
+    ['a note right of the last member', 'Note right of B: right of b', true],
+    ['a note across the border', 'Note over B,C: crosses box', false],
+  ] as const)('a sequence box certifies %s', (_, note, inside) => {
+    for (const useAscii of [false, true]) {
+      const result = renderMermaidASCIIWithReceipt(`sequenceDiagram\nbox Team\nparticipant A\nparticipant B\nend\nparticipant C\nA->>B: a longer message\n${note}`, { useAscii, colorMode: 'none' })
+      expect(result.receipt.layoutCertification, result.text).toMatchObject({ status: 'passed', issues: [] })
+      const regions = terminalDocumentOf(result)!.regions()
+      const box = regions.find(region => region.kind === 'group')!, card = regions.find(region => region.kind === 'node' && region.projectedText?.includes(note.split(': ')[1]!))!
+      const within = card.canvasColStart > box.canvasColStart && card.canvasColEnd < box.canvasColEnd
+      expect(within, result.text).toBe(inside)
+    }
+  })
+
+  // A route drawn along a container's or a card's border reads as part of
+  // the frame. The frame spans columns 0-9 and rows 0-5 of the listed
+  // coordinates (painted one row down, so a route can start above it). A
+  // route along a note's border once passed: only container borders were
+  // checked.
+  test.each((['subgraph', 'node'] as const).flatMap(kind => ([
+    ['along the top border', [[3, 0, 10], [4, 0, 10], [5, 0, 10]], 'failed'],
+    ['along a side', [[9, 2, 5], [9, 3, 5]], 'failed'],
+    ['turning onto the border', [[4, -1, 5], [4, 0, 6], [5, 0, 10]], 'failed'],
+    ['across the top border', [[4, -1, 5], [4, 0, 5], [4, 1, 5]], 'passed'],
+    ['ending in a junction on a side', [[9, 2, 7], [10, 2, 10]], 'passed'],
+  ] as const).map(([name, cells, status]) => [kind, name, cells, status] as const)))('a route %s %s', (kind, _, cells, status) => {
+    const document = new TerminalDocument()
+    paintTerminalFrame(document, { x: 0, y: 1, width: 10, height: 6 }, kind === 'subgraph' ? { id: 'frame', kind, members: [] } : { id: 'frame', kind }, false)
+    for (const [x, y, mask] of cells) document.stroke(x, y + 1, mask, { owner: { id: 'route', kind: 'edge' } })
+    const issues = inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_OCCLUDED')
+    expect(issues.length > 0 ? 'failed' : 'passed').toBe(status)
+  })
+
+  // A frame a producer declares is closed in the drawn cells: four corners
+  // and unbroken sides. Its own title or fold, a route's junction and the end
+  // marker of a route to it may replace border cells, and so may declared
+  // openings; anything else breaks it. Reflection carries the frame with its
+  // cells (a note's fold keeps its corner and the border stays closed).
+  const box = { x: 0, y: 0, width: 8, height: 5 }
+  const frame = (owner: TerminalOwner) => (document: TerminalDocument) => paintTerminalFrame(document, box, owner, false)
+  const group: TerminalOwner = { id: 'card', kind: 'group' }
+  test.each([
+    ['closed', frame(group), 'passed'],
+    ['under a foreign label on its top side', (document: TerminalDocument) => { frame(group)(document); document.text(2, 0, 'x', { owner: { id: 'label', kind: 'label' } }) }, 'failed'],
+    ['with a corner blanked by another owner', (document: TerminalDocument) => { frame(group)(document); document.put(7, 4, ' ', { owner: { id: 'other', kind: 'node' }, kind: 'mark' }) }, 'failed'],
+    ['titled on its top side, spaces included', (document: TerminalDocument) => { frame(group)(document); document.text(1, 0, 'a b', { owner: group }) }, 'passed'],
+    ['met by a route junction', (document: TerminalDocument) => { frame(group)(document); document.stroke(7, 2, 2, { owner: { id: 'route', kind: 'edge' } }); document.stroke(8, 2, 10, { owner: { id: 'route', kind: 'edge' } }) }, 'passed'],
+    ['replaced by the end marker of a route to it', (document: TerminalDocument) => { frame(group)(document); document.put(3, 4, '▲', { owner: { id: 'route', kind: 'edge', from: 'elsewhere', to: 'card' }, kind: 'marker' }) }, 'passed'],
+    ['replaced by the marker of a route to another card', (document: TerminalDocument) => { frame(group)(document); document.put(3, 4, '▲', { owner: { id: 'route', kind: 'edge', from: 'elsewhere', to: 'other' }, kind: 'marker' }) }, 'failed'],
+    ['folded as a note', (document: TerminalDocument) => paintTerminalNote(document, box, ['n'], { id: 'note', kind: 'node' }, false), 'passed'],
+  ] as const)('a declared frame %s', (_, paint, status) => {
+    for (const [horizontal, vertical] of [[false, false], [true, false], [false, true], [true, true]] as const) {
+      const document = new TerminalDocument()
+      paint(document)
+      document.flip(horizontal, vertical)
+      const issues = inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_OPEN')
+      expect(issues.length > 0 ? 'failed' : 'passed').toBe(status)
+    }
+  })
+
+  test('a frame opening its producer declares stays open', () => {
+    const document = new TerminalDocument()
+    paintTerminalFrame(document, box, group, false, false, (x, y) => y === 0 && x > 1 && x < 5)
+    document.flip(true, false)
+    expect(inspect(document).issues.filter(issue => issue.code === 'TERMINAL_FRAME_OPEN')).toEqual([])
+  })
+
+  // A fragment frame drawn along a box's border merges into it, so the two
+  // frames read as one. Sequence still lays a fragment over its participants'
+  // box border; until it insets the frame, certification reports it. A
+  // fragment beside the box, crossing nothing, passes.
+  test.each([
+    ['inside the box', 'alt ok\nA->>B: hi\nend', 'failed'],
+    ['across the box', 'loop every\nA->>C: hi\nend', 'failed'],
+    ['outside the box', 'loop every\nC->>C: hi\nend', 'passed'],
+  ] as const)('a sequence fragment %s', (_, fragment, status) => {
+    for (const useAscii of [false, true]) {
+      const result = renderMermaidASCIIWithReceipt(`sequenceDiagram\nbox Team\nparticipant A\nparticipant B\nend\nparticipant C\n${fragment}`, { useAscii, colorMode: 'none' })
+      const certification = result.receipt.layoutCertification!
+      expect(certification.status, result.text).toBe(status)
+      expect(certification.issues.map(issue => [issue.code, 'elementId' in issue ? issue.elementId : undefined]), result.text).toEqual(status === 'failed' ? certification.issues.map(() => ['TERMINAL_FRAME_OCCLUDED', 'block:0']) : [])
     }
   })
 
@@ -294,7 +488,7 @@ describe('final terminal cell certification', () => {
     expect(certifyTerminalLayout(undefined, 'arbitrary text', 'none')).toMatchObject({ status: 'unverified', issues: [expect.objectContaining({ code: 'TERMINAL_DOCUMENT_UNAVAILABLE' })] })
     const document = new TerminalDocument()
     document.text(0, 0, 'label')
-    document.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: 'radar.axes', message: 'A native ruler retains polar values in ordered rows.' })
+    document.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: 'radar.axes', message: 'A family-owned ruler retains polar values in ordered rows.' })
     const certificate = inspect(document)
     expect(certificate).toMatchObject({ status: 'unverified', coverage: { unownedCells: 5 }, projections: [{ feature: 'radar.axes' }] })
     document.attribute(owner('label'))
@@ -371,7 +565,7 @@ describe('original owner stroke directions', () => {
     const labels = new Set([...rendered.text.matchAll(/\bNode (\d+)\b/g)].map(match => Number(match[1])))
     expect([...labels].sort((a, b) => a - b)).toEqual(Array.from({ length: 300 }, (_, index) => index))
     const certificate = rendered.receipt.layoutCertification!
-    if (certificate.scope !== 'terminal-cells') throw new Error('Expected native terminal cell evidence')
+    if (certificate.scope !== 'terminal-cells') throw new Error('Expected built-in terminal cell evidence')
     expect(certificate.status).not.toBe('failed')
     expect(certificate.budget).toMatchObject({ maxOperations: 1_000_000, maxOutputCodeUnits: 2_000_000 })
     if (certificate.status === 'unverified') {

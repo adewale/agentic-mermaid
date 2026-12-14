@@ -59,10 +59,10 @@ test('parsed AgentFlow retains indentation-sensitive source and the same palette
   expect(serializeMermaid(diagram, { wrapper: 'verbatim' })).toBe(preserved)
 })
 
-test('copied public diagrams retain executable YAML and style semantics without native custody', () => {
+test('copied public diagrams retain executable YAML and style semantics without parser custody', () => {
   const diagram = parsed()
   const reopened = parsed(diagram.canonicalSource)
-  if (reopened.body.kind !== 'agentflow') throw new Error('Expected native AgentFlow after reopening public source')
+  if (reopened.body.kind !== 'agentflow') throw new Error('Expected typed AgentFlow after reopening public source')
   expect(reopened.body.metadata.get('A')?.context).toEqual([{ name: 'First', values: [1, 2] }, ['nested', 'list']])
   for (const copy of [{ ...diagram }, structuredClone(diagram)]) {
     for (const style of [undefined, 'hand-drawn'] as const) {
@@ -84,7 +84,7 @@ test('AgentFlow source-map locations address its published indentation-preservin
 
 test('source edits invalidate an owned handoff; public body edits retain the family canonical-source authority', () => {
   const diagram = parsed('agentflow-beta LR\nA[Original] --> B[Publish]')
-  if (diagram.body.kind !== 'agentflow') throw new Error('Expected native AgentFlow')
+  if (diagram.body.kind !== 'agentflow') throw new Error('Expected typed AgentFlow')
   diagram.body.graph.nodes.get('A')!.label = 'Caller body edit'
   expect(renderRootSVG(diagram, options).svg).toContain('Original')
   const changed = 'agentflow-beta LR\nA[Source edit] --> B[Publish]'
@@ -112,7 +112,7 @@ test('terminal rendering consumes the same owned model while preserving its sour
   expect(actual).toEqual(renderMermaidASCIIWithReceipt(source, { colorMode: 'none' }))
 })
 
-test('native and browser PNG transport the owned model with the same drawing and receipt as source', async () => {
+test('Native PNG and browser PNG transport the owned model with the same drawing and receipt as source', async () => {
   const diagram = parsed()
   const pngOptions = { ...options, onWarning: () => {} }
   expect(renderMermaidPNGWithReceipt(diagram, pngOptions)).toEqual(renderMermaidPNGWithReceipt(source, pngOptions))
@@ -141,7 +141,7 @@ test('only a source-bound model owned by the current producer skips parser work'
   }
   const owned = render(diagram)
   expect(owned.statements).toBe(0)
-  // A copied public envelope conveys data, never native parser custody.
+  // A copied public envelope conveys data, never our parser's custody.
   const copy = render({ ...diagram, canonicalSource: source })
   expect(copy.statements).toBeGreaterThan(0)
   expect(copy.rendered).toEqual(owned.rendered)
@@ -178,7 +178,7 @@ test('editing the directive envelope cannot leave an older body-authored config 
   }
 })
 
-test('unowned and cross-realm parsed objects use current source, and wrong family cannot borrow a native model', () => {
+test('unowned and cross-realm parsed objects use current source, and wrong family cannot borrow a typed model', () => {
   const diagram = parsed('agentflow-beta LR\nA[Original] --> B[Publish]')
   const current = 'agentflow-beta LR\nA[Unowned source] --> B[Publish]'
   const foreign = runInNewContext('({ ...diagram, canonicalSource: source })', { diagram, source: current }) as ParsedDiagram
@@ -189,7 +189,7 @@ test('unowned and cross-realm parsed objects use current source, and wrong famil
   expect(() => renderRootSVG(diagram, options)).toThrow(/serialized as family "agentflow"/)
 })
 
-test('preserved and opaque bodies cannot acquire an executable native model', () => {
+test('preserved and opaque bodies cannot acquire an executable typed model', () => {
   const preserved = parsed('futureFamily\npayload')
   expect(() => renderRootSVG(preserved, options)).toThrow()
   const opaque = parsed('agentflow-beta LR\nA[Original] --> B[Publish]')

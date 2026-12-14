@@ -25,7 +25,6 @@ const FLAG_SPEC_TABLE = {
   force: {},
   'canonical-wrapper': {},
   canonical: {},
-  'preserve-source': {},
   'system-fonts': {},
   'no-system-fonts': {},
   summary: {},
@@ -38,8 +37,6 @@ const FLAG_SPEC_TABLE = {
   style: { arg: 'NAMES|file' },
   seed: { arg: 'N' },
   options: { arg: 'JSON|file' },
-  'graph-layout': { arg: 'elk' },
-  'graph-layout-fallback': { arg: 'none' },
   ops: { arg: 'JSON|file' },
   output: { arg: 'FILE' },
   format: { arg: 'fmt' },
@@ -107,14 +104,22 @@ export const PNG_CLI_FLAG_BINDINGS = Object.freeze({
 
 export const PNG_RENDER_FLAGS = Object.freeze(Object.values(PNG_CLI_FLAG_BINDINGS).flat())
 
+// Flags removed in 0.6.0, with what to do instead. Each named only a default
+// or the sole accepted value, so the hint is to omit it.
+export const REMOVED_FLAG_HINTS: Readonly<Record<string, string>> = Object.freeze({
+  'preserve-source': 'source-preserving edits are the default; omit it (--canonical selects the whole-diagram rewrite)',
+  'graph-layout': 'ELK is the only graph engine; omit it',
+  'graph-layout-fallback': 'there is no second graph engine to fall back to; omit it',
+})
+
 // Command ownership is the second half of the flag contract: recognizing a
 // name globally is not permission to ignore it on an unrelated command.
 export const COMMAND_FLAGS = {
-  render: ['help', 'json', 'certificates', 'watch', 'style', 'seed', 'options', 'graph-layout', 'graph-layout-fallback', 'output', 'format', 'security', 'gantt-today', 'target-width', ...PNG_RENDER_FLAGS, 'o', 'timeout'],
-  verify: ['help', 'json', 'suppress', 'label-cap', 'style', 'markdown', 'summary', 'full', 'timeout'],
+  render: ['help', 'json', 'certificates', 'watch', 'style', 'seed', 'options', 'output', 'format', 'security', 'gantt-today', 'target-width', ...PNG_RENDER_FLAGS, 'o', 'timeout'],
+  verify: ['help', 'json', 'suppress', 'label-cap', 'style', 'markdown', 'full', 'timeout'],
   parse: ['help', 'json'],
   serialize: ['help'],
-  mutate: ['help', 'json', 'op', 'ops', 'preserve-source', 'canonical', 'summary', 'full', 'timeout'],
+  mutate: ['help', 'json', 'op', 'ops', 'canonical', 'full', 'timeout'],
   preview: ['help', 'json', 'output', 'open', 'security', 'timeout'],
   format: ['help', 'canonical-wrapper'],
   describe: ['help', 'json', 'format', 'timeout'],

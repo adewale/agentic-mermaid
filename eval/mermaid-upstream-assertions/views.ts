@@ -1,7 +1,7 @@
 import { roadmapGetter } from './roadmap-views.ts'
 import { eventRelations, eventType } from '../../src/eventmodeling/parser.ts'
 import type { EventModelingBody } from '../../src/eventmodeling/types.ts'
-import type { NativeDb } from './runtime.ts'
+import type { AgenticDb } from './runtime.ts'
 import type { RailroadNode } from '../../src/railroad/types.ts'
 import { normalizeMermaidSource, parseForAst, unavailable } from './runtime.ts'
 import { readSequenceStatements } from '../../src/sequence/parser.ts'
@@ -21,7 +21,7 @@ const CLOSE: Record<string, number> = { loop: 11, alt: 14, opt: 16, par: 21, rec
 const sequenceViews = new WeakMap<object, any[]>()
 const sequenceMessageOffsets = new WeakMap<object, number[]>()
 
-/** Restore a source spelling only when it expresses the actual native value.
+/** Restore a source spelling only when it expresses the actual Agentic value.
  * This bridges `<br/>` versus a decoded newline without hiding text loss. */
 function sequenceText(value: string, authored?: string): string {
   if (authored !== undefined) {
@@ -31,7 +31,7 @@ function sequenceText(value: string, authored?: string): string {
   return value
 }
 
-export function nativeSequenceMessages(db: NativeDb): any[] {
+export function agenticSequenceMessages(db: AgenticDb): any[] {
   const model = db.model
   if (!model) return []
   const cached = sequenceViews.get(model)
@@ -46,7 +46,7 @@ export function nativeSequenceMessages(db: NativeDb): any[] {
   const dividers = syntax.flatMap(entry => entry.syntax?.kind === 'continuation' ? [entry.syntax.continuation] : [])
   let messageIndex = 0, noteIndex = 0, blockIndex = 0, dividerIndex = 0
   // sequenceDb.addSignal's protocol defaults. Every semantic field below
-  // comes from native mutation events; no upstream test expectation is read.
+  // comes from Agentic mutation events; no upstream test expectation is read.
   const signal = (fields: any) => out.push({ id: String(out.length), from: undefined, to: undefined, message: '', wrap: false, activate: false, centralConnection: 0, ...fields })
   for (const event of db.events) {
     if (event.unit !== 'mutation') continue
@@ -87,11 +87,11 @@ function groups(items: any[]): any[] {
 }
 function flattenTree(root: any): any[] { return root ? [root, ...(root.children ?? []).flatMap(flattenTree)] : [] }
 
-export function nativeGetters(db: NativeDb, key: string): any {
+export function agenticGetters(db: AgenticDb, key: string): any {
   const family = db.context.family, model = db.model
   const roadmap = roadmapGetter(db, key)
   if (roadmap !== undefined) return roadmap
-  // A semantic relation projection of native state. No DOM boxes, positions,
+  // A semantic relation projection of Agentic state. No DOM boxes, positions,
   // text metrics or missing payloads are synthesized to imitate Mermaid.
   if (family === 'eventmodeling' && key === 'getState') return () => {
     if (!model) throw Error('No data for EventModel')
@@ -133,17 +133,17 @@ export function nativeGetters(db: NativeDb, key: string): any {
       }
       return new Map((model?.actors ?? []).map((actor: any, index: number) => [actor.id, {
         name: actor.id, description: sequenceText(actor.label, labels.get(actor.id)), type: actor.type, wrap: actor.wrap ?? false, links: actor.links ?? {},
-        get properties() { return unavailable('sequence.actor.properties: preserved source has no native semantic properties model') },
+        get properties() { return unavailable('sequence.actor.properties: preserved source has no Agentic semantic properties model') },
         prevActor: model.actors[index - 1]?.id, nextActor: model.actors[index + 1]?.id,
       }]))
     }
     if (key === 'getActors') return actors
     if (key === 'getActor') return (id: string) => actors().get(id)
     if (key === 'getActorKeys') return () => (model?.actors ?? []).map((actor: any) => actor.id)
-    if (key === 'getMessages') return () => nativeSequenceMessages(db)
+    if (key === 'getMessages') return () => agenticSequenceMessages(db)
     if (key === 'getBoxes') return () => (model?.boxes ?? []).map((box: any) => ({ name: box.label, fill: box.color ?? 'transparent', wrap: box.wrap ?? false, actorKeys: box.actorIds }))
     if (key === 'getCreatedActors' || key === 'getDestroyedActors') return () => {
-      nativeSequenceMessages(db)
+      agenticSequenceMessages(db)
       const field = key === 'getCreatedActors' ? 'createMessageIndex' : 'destroyMessageIndex'
       return new Map((model?.actors ?? []).filter((actor: any) => actor[field] !== undefined).map((actor: any) => [actor.id, sequenceMessageOffsets.get(model)?.[actor[field]]]))
     }
@@ -154,7 +154,7 @@ export function nativeGetters(db: NativeDb, key: string): any {
     if (key === 'getShowData') return () => model?.showData ?? false
   }
   if (family === 'swimlane' || family === 'agentflow') {
-    const graphGetter = nativeGetters({ ...db, context: { ...db.context, family: 'flowchart' }, model: model?.graph } as NativeDb, key)
+    const graphGetter = agenticGetters({ ...db, context: { ...db.context, family: 'flowchart' }, model: model?.graph } as AgenticDb, key)
     if (family === 'agentflow') {
       if (key === 'getVertices') return () => new Map([...graphGetter()].map(([id, vertex]: any) => [id, { ...vertex, metadata: model?.metadata.get(id), isConnector: model?.connectors.has(id) || undefined }]))
       if (key === 'getEdges') return () => graphGetter().map((edge: any, index: number) => {
@@ -163,8 +163,8 @@ export function nativeGetters(db: NativeDb, key: string): any {
         return { ...edge, id: authored.id, metadata: authored.id ? model.metadata.get(authored.id) : undefined, edgeSemantic }
       })
       if (key === 'getSubGraphs') return () => graphGetter().map((group: any) => ({ ...group, type: 'flow', metadata: model?.metadata.get(group.id) }))
-      if (key === 'getTools') return () => [...nativeGetters(db, 'getVertices')().values()].filter((vertex: any) => model?.roles.get(vertex.id) === 'tool')
-      if (key === 'getConnectors') return () => [...nativeGetters(db, 'getVertices')().values()].filter((vertex: any) => model?.connectors.has(vertex.id))
+      if (key === 'getTools') return () => [...agenticGetters(db, 'getVertices')().values()].filter((vertex: any) => model?.roles.get(vertex.id) === 'tool')
+      if (key === 'getConnectors') return () => [...agenticGetters(db, 'getVertices')().values()].filter((vertex: any) => model?.connectors.has(vertex.id))
     }
     return graphGetter
   }
@@ -258,7 +258,7 @@ export function nativeGetters(db: NativeDb, key: string): any {
   return undefined
 }
 
-/** The constructor grammar's Langium schema over the actual native IR. */
+/** The constructor grammar's Langium schema over the actual Agentic IR. */
 function railroadAst(node: RailroadNode): any {
   switch (node.type) {
     case 'terminal': return { $type: 'RailroadTerminalExpr', value: node.value }
@@ -276,7 +276,7 @@ function railroadAst(node: RailroadNode): any {
 
 const AST_NAMES: Record<string, string> = { pie: 'Pie', packet: 'Packet', radar: 'Radar', architecture: 'Architecture', gitgraph: 'GitGraph', treemap: 'Treemap', eventmodeling: 'EventModel', treeview: 'TreeView' }
 function kanbanNodes(model: any): any[] { return (model?.columns ?? []).flatMap((column: any) => [{ ...column, level: 0 }, ...column.tasks.map((task: any) => ({ ...task, level: 1, parentId: column.id }))]) }
-export function nativeAst(name: string, source: string): any {
+export function agenticAst(name: string, source: string): any {
   const family = name.toLowerCase()
   try {
     const events: ParserObservation[] = []
@@ -316,7 +316,7 @@ export function nativeAst(name: string, source: string): any {
       const frames = body.frames.map(frame => {
         const authored = authoredTypes.get(frame.id)
         return { $type: frame.reset ? 'EmResetFrame' : 'EmTimeFrame', name: frame.id, entityIdentifier: frame.entity,
-          // Preserve a grammar spelling only when it denotes the actual native
+          // Preserve a grammar spelling only when it denotes the actual Agentic
           // value. No upstream expectation or reconstructed geometry is read.
           modelEntityType: authored && eventType(authored) === frame.type ? authored : frame.type,
           sourceFrames: frame.sources.map(id => ({ $refText: id })),

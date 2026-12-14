@@ -62,10 +62,10 @@ for (const file of ['block.spec.ts.txt', 'blockDB.spec.ts.txt', 'blockColorIndex
     diagramAPI,
     calculateBlockPosition,
     () => {
-      throw new Error('Mermaid singleton layout is not native')
+      throw new Error('Mermaid singleton layout is not replaced')
     },
     () => {
-      throw new Error('Mermaid generated stylesheet is not native')
+      throw new Error('Mermaid generated stylesheet is not replaced')
     },
   )
 }

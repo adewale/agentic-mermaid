@@ -10,7 +10,7 @@ let parser: ZenUml | undefined
 function applyAppearance(svg: Element, appearance: ZenUMLAppearance): void {
   for (const value of Object.values(appearance)) if (!safeCssColor(value)) throw Error('ZenUML returned an invalid appearance color.')
   // Map explicit vendor-owned paint classes, preserving geometry, authored
-  // direction, dashes and text metrics. This is not native Scene lowering.
+  // direction, dashes and text metrics. This is not built-in Scene lowering.
   const a = appearance
   const style = document.createElementNS('http://www.w3.org/2000/svg', 'style')
   style.textContent = `
@@ -80,7 +80,7 @@ window.addEventListener('message', async event => {
     const svg = new DOMParser().parseFromString(result.svg, 'image/svg+xml').documentElement
     const bounds = result.viewBox.split(/[\s,]+/).map(Number)
     if (svg.localName !== 'svg' || svg.namespaceURI !== 'http://www.w3.org/2000/svg' || bounds.length !== 4 || !bounds.every(Number.isFinite) || bounds[2]! <= 0 || bounds[3]! <= 0 || !(result.width > 0 && result.height > 0)) throw Error('ZenUML returned invalid SVG bounds.')
-    // Only native SVG is supported. External resources and executable content
+    // Only plain SVG is supported. External resources and executable content
     // cannot cross the backend boundary even if upstream accepts a new DSL form.
     for (const element of [svg, ...svg.querySelectorAll('*')]) {
       if (['script', 'foreignObject', 'iframe', 'image', 'a'].includes(element.localName)) throw Error('ZenUML returned unsupported active or external content.')

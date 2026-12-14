@@ -23,6 +23,7 @@ import {
   connectorEndpointMarkerAnchors,
   connectorMidpointMarkerAnchors,
 } from './connector-geometry.ts'
+import { joinMayMiter } from './stroke-joins.ts'
 
 export interface ConnectorTerminalProjectionInput {
   readonly geometry: ConnectorGeometry
@@ -84,7 +85,7 @@ export function connectorTerminalStrokeLosses(
   ]
   if (route.bendRadius > 0) losses.push('bend-radius')
   if (optional(stroke, 'opacity', ownPropertiesOnly) !== undefined) losses.push('stroke-opacity')
-  if (stroke.lineJoin === 'miter' || stroke.lineJoin === 'miter-clip') losses.push('stroke-miter')
+  if (joinMayMiter(stroke.lineJoin)) losses.push('stroke-miter')
   if (optional(stroke, 'dash', ownPropertiesOnly)) losses.push('dash-pattern')
   const dash = optional(stroke, 'dash', ownPropertiesOnly)
   if (dash && optional(dash, 'offset', ownPropertiesOnly) !== undefined) losses.push('dash-offset')

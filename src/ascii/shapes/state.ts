@@ -1,25 +1,15 @@
 // ============================================================================
-// State pseudo-state renderers — UML start and end states
+// State pseudo-state metrics — UML start and end states
 // ============================================================================
 
-import type { Canvas, DrawingCoord, Direction } from '../types.ts'
+import type { DrawingCoord, Direction } from '../types.ts'
 import { Up, Down, Left, Right, UpperLeft, UpperRight, LowerLeft, LowerRight } from '../types.ts'
-import { mkCanvas } from '../canvas.ts'
 import type { ShapeRenderer, ShapeDimensions, ShapeRenderOptions } from './types.ts'
 import { dirEquals } from '../edge-routing.ts'
 
 /**
- * State start pseudo-state renderer — filled circle in rounded box.
- * Renders as:
- *   ╭───╮
- *   │ ● │   (Unicode)
- *   ╰───╯
- *
- *   .---.
- *   | * |   (ASCII)
- *   '---'
- *
- * This represents the UML initial pseudo-state.
+ * State start pseudo-state metrics — a compact box whose corner cue is the
+ * filled circle (corners.ts). This represents the UML initial pseudo-state.
  */
 export const stateStartRenderer: ShapeRenderer = {
   getDimensions(_label: string, _options: ShapeRenderOptions): ShapeDimensions {
@@ -34,51 +24,6 @@ export const stateStartRenderer: ShapeRenderer = {
       gridColumns: [1, 3, 1],
       gridRows: [1, 1, 1],
     }
-  },
-
-  render(_label: string, dimensions: ShapeDimensions, options: ShapeRenderOptions): Canvas {
-    const { width, height } = dimensions
-    const canvas = mkCanvas(width - 1, height - 1)
-
-    const centerX = Math.floor(width / 2)  // = 2
-
-    if (!options.useAscii) {
-      // Unicode rounded box with filled circle: ╭───╮ │ ● │ ╰───╯
-      canvas.put(0, 0, '╭')
-      canvas.put(1, 0, '─')
-      canvas.put(2, 0, '─')
-      canvas.put(3, 0, '─')
-      canvas.put(4, 0, '╮')
-
-      canvas.put(0, 1, '│')
-      canvas.put(centerX, 1, '●')
-      canvas.put(4, 1, '│')
-
-      canvas.put(0, 2, '╰')
-      canvas.put(1, 2, '─')
-      canvas.put(2, 2, '─')
-      canvas.put(3, 2, '─')
-      canvas.put(4, 2, '╯')
-    } else {
-      // ASCII rounded box: .---. | * | '---'
-      canvas.put(0, 0, '.')
-      canvas.put(1, 0, '-')
-      canvas.put(2, 0, '-')
-      canvas.put(3, 0, '-')
-      canvas.put(4, 0, '.')
-
-      canvas.put(0, 1, '|')
-      canvas.put(centerX, 1, '*')
-      canvas.put(4, 1, '|')
-
-      canvas.put(0, 2, '\'')
-      canvas.put(1, 2, '-')
-      canvas.put(2, 2, '-')
-      canvas.put(3, 2, '-')
-      canvas.put(4, 2, '\'')
-    }
-
-    return canvas
   },
 
   getAttachmentPoint(
@@ -100,18 +45,8 @@ export const stateStartRenderer: ShapeRenderer = {
 }
 
 /**
- * State end pseudo-state renderer — bullseye in double-bordered box.
- * Renders as:
- *   ╔═══╗
- *   ║ ◎ ║   (Unicode)
- *   ╚═══╝
- *
- *   #===#
- *   # * #   (ASCII)
- *   #===#
- *
- * This represents the UML final state. The double border distinguishes it
- * from the start state's single rounded border.
+ * State end pseudo-state metrics — a compact box that draw.ts paints with a
+ * double border, distinguishing the UML final state from the start state.
  */
 export const stateEndRenderer: ShapeRenderer = {
   getDimensions(_label: string, _options: ShapeRenderOptions): ShapeDimensions {
@@ -126,51 +61,6 @@ export const stateEndRenderer: ShapeRenderer = {
       gridColumns: [1, 3, 1],
       gridRows: [1, 1, 1],
     }
-  },
-
-  render(_label: string, dimensions: ShapeDimensions, options: ShapeRenderOptions): Canvas {
-    const { width, height } = dimensions
-    const canvas = mkCanvas(width - 1, height - 1)
-
-    const centerX = Math.floor(width / 2)  // = 2
-
-    if (!options.useAscii) {
-      // Unicode double-bordered box with bullseye: ╔═══╗ ║ ◎ ║ ╚═══╝
-      canvas.put(0, 0, '╔')
-      canvas.put(1, 0, '═')
-      canvas.put(2, 0, '═')
-      canvas.put(3, 0, '═')
-      canvas.put(4, 0, '╗')
-
-      canvas.put(0, 1, '║')
-      canvas.put(centerX, 1, '◎')
-      canvas.put(4, 1, '║')
-
-      canvas.put(0, 2, '╚')
-      canvas.put(1, 2, '═')
-      canvas.put(2, 2, '═')
-      canvas.put(3, 2, '═')
-      canvas.put(4, 2, '╝')
-    } else {
-      // ASCII double-bordered box: #===# # * # #===#
-      canvas.put(0, 0, '#')
-      canvas.put(1, 0, '=')
-      canvas.put(2, 0, '=')
-      canvas.put(3, 0, '=')
-      canvas.put(4, 0, '#')
-
-      canvas.put(0, 1, '#')
-      canvas.put(centerX, 1, '*')
-      canvas.put(4, 1, '#')
-
-      canvas.put(0, 2, '#')
-      canvas.put(1, 2, '=')
-      canvas.put(2, 2, '=')
-      canvas.put(3, 2, '=')
-      canvas.put(4, 2, '#')
-    }
-
-    return canvas
   },
 
   getAttachmentPoint(

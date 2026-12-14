@@ -60,33 +60,33 @@ additional evidence, not a full-fidelity guarantee.
 
 The assessment distinguishes these observations and comparisons:
 
-- **Native admission:** uses the public renderer's canonical request waist
+- **Agentic admission:** uses the public renderer's canonical request waist
   (including entity decoding, family routing and authored Class/Pie views),
   then invokes the actual family parser without layout or opaque fallback.
   Request-stage rejection is distinguished from parser-stage rejection.
   Admission uses default rendering/security options: a request-stage refusal
   (for example, raw `themeCSS`) is not a grammar rejection.
   The structured/opaque/preserved public envelope is reported
-  separately. Unsupported families have no native acceptance verdict.
-- **Native consumption and operations:** optional hooks inside all 17 native
+  separately. Unsupported families have no Agentic acceptance verdict.
+- **Agentic consumption and operations:** optional hooks inside all 17 built-in
   parsers record actual classified statements and semantic builder writes in
   execution order. Flowchart additionally exposes consumed compound node/link
   fragments; C4 records forward scanner chunks with physical UTF16 offsets and
   Unicode-code-point columns. Values are copied at the write site, before later mutation, and
   retain endpoint markers, logical IDs, memberships and parents. Coordinates
   state whether they refer to physical or normalized input. These are each
-  native parser's own units, not invented Mermaid terminals or `yy` calls.
-  Every observed native attempt is repeated without hooks; acceptance, error
-  and complete native model must remain equal or the assessment fails.
-- **Selected native semantics:** independent adapters for all 17 families
-  compare declared semantic fields in actual native models against actual
+  Agentic parser's own units, not invented Mermaid terminals or `yy` calls.
+  Every observed Agentic parser attempt is repeated without hooks; acceptance, error
+  and complete Agentic model must remain equal or the assessment fails.
+- **Selected Agentic semantics:** independent adapters for all 17 families
+  compare declared semantic fields in actual Agentic models against actual
   reference getters, builder calls or AST. They retain ordered values and
   parent relationships, normalize documented defaults and generated identities,
   and sort only unordered dictionaries. Each case includes the selected field
   names and first differing value. These comparisons are diagnostics; omitted
   styling, options or model fields cannot be inferred to match.
-- **Selected ordered native operations:** independent adapters read actual
-  native mutation events and actual reference call-time operands. They never
+- **Selected ordered Agentic operations:** independent adapters read actual
+  Agentic mutation events and actual reference call-time operands. They never
   read returned IR, getter snapshots or serialized text to construct a trace.
   Batch operands in State's `setRootDoc`, Sequence's `apply` and Radar's setters
   are expanded in their recorded order. Operations are never sorted. Every
@@ -98,7 +98,7 @@ The assessment distinguishes these observations and comparisons:
   rather than equivalence of the engines' entire builder protocols.
   C4 compares declaration, boundary open/close and relationship calls, including
   their ordered operands. Variant, title, styles, tags, links, generated IDs and
-  `RelIndex` are outside this operation scope. Native observations still retain
+  `RelIndex` are outside this operation scope. Agentic observations still retain
   those writes, including deferred styles. Mermaid commits the variant last,
   drops the `RelIndex` index and upserts repeated endpoint pairs in its getters;
   Agentic retains independent interactions. Ordered calls can therefore agree
@@ -109,24 +109,24 @@ The assessment distinguishes these observations and comparisons:
   are diagnostic: whitespace, declaration order and intentional normalization
   can change these streams without losing meaning.
 
-Exact native-token/`yy` equality remains **unavailable**: the engines do not
-share those interfaces. Both real streams are retained separately. No native
+Exact Agentic-token/`yy` equality remains **unavailable**: the engines do not
+share those interfaces. Both real streams are retained separately. No Agentic
 trace is reconstructed by re-lexing serialized output or walking returned IR.
 The independent result projections are labelled as projections, not operation
-traces. Unsupported families have unavailable native observations and semantics;
-source-preserved or opaque acceptance never counts as native fidelity.
+traces. Unsupported families have unavailable Agentic observations and semantics;
+source-preserved or opaque acceptance never counts as Agentic fidelity.
 
 The runner writes ignored `output/grammar/summary.json`, one per-input JSONL
 file per family, and up to 48 detailed counterexamples per family (up to eight
 for each discrepancy category). Every case
 records accept/reject outcomes and full-value comparison verdicts with the first
-difference; every case retains native statements, operations, controls and its
-selected native/reference semantic values. Detailed examples also retain
+difference; every case retains Agentic statements, operations, controls and its
+selected Agentic/reference semantic values. Detailed examples also retain
 reference tokens, actions, AST and model snapshots.
 The CI semantic command runs the reviewed preservation assertions, reduced
 seeded writer regressions and ordered-operation assertions over all 17 canonical
-native examples plus focused witnesses. Operation assertion reports retain
-their exact scope and unmapped-method counts in `output/native-operations-gate.json`. Seeded writer
+built-in examples plus focused witnesses. Operation assertion reports retain
+their exact scope and unmapped-method counts in `output/grammar-operations-gate.json`. Seeded writer
 regressions publish `output/grammar-regressions-gate.json` and use actual default
 Mermaid detection before and after serialization, with selected semantic fields
 compared where meaningful. They cover reviewed failures, not all diagnostics.
@@ -144,7 +144,7 @@ under the write-strict/read-generously policy.
 A mutation inserts, deletes, duplicates or replaces text, drawing fragments from
 the token images Mermaid's lexer produced on the family's corpus and from the
 fixed lexer-boundary fragments in `grammar-fragments.ts`. A **silent read** is
-an input the pinned grammar rejects that ours reads as the same family (native
+an input the pinned grammar rejects that ours reads as the same family (Agentic
 parser or structured body) while `verifyMermaid` reports neither
 `UNSUPPORTED_SYNTAX` nor a source refusal (`EMPTY_DIAGRAM`,
 `UNRESOLVABLE_SCHEDULE`, `RENDER_FAILED`). The policy requires a generous read
@@ -152,7 +152,7 @@ to be announced, so these are the bug candidates. Every run counts them per
 family in `summary.json` (`silentReads`), reduces the first eight of each
 family by line and then code point, and prints each distinct reduction with
 what ours read and Mermaid's error.
-`--native-only` restricts a run to the families ours parses. Weekly discovery
+`--builtin-only` restricts a run to the families ours parses. Weekly discovery
 (`.github/workflows/contract-discovery.yml`) has a ten-minute job cap and read-only
 permissions. It uses `--fuzz 100 --corpus-limit 8 --candidates-per-family 2
 --reduce-checks 8` with a recorded rolling seed. Structured contract candidates
@@ -228,7 +228,7 @@ The source checkout must be clean and at its matching `mermaid@<version>` releas
 
 All core syntax pages are included, even families Agentic Mermaid does not support. `examples.md` is not a family; external ZenUML is outside this core comparison. `info` is a separately labelled manual pseudo-diagram probe. Documentation fences are trimmed at their outer boundaries and deduplicated by the resulting source while retaining every file/line origin. Mermaid itself classifies accepted inputs by its diagram type; detector aliases collapse to canonical families. Inputs rejected by the reference remain visible and are excluded from support denominators.
 
-For each input the runner records public `parseRegisteredMermaid` results, structured/opaque/preserved representation, `verifyMermaid` warnings, actual SVG rendering, finite coordinate checks, repeated-render determinism, and whether Mermaid accepts Agentic's serialized output. The standalone SVG renderer is checked even if structured parsing rejects the input. Preserved unsupported-family envelopes do not count as native parsing. Per-family counts and a mean of the 17 native families' rendering rates are reported alongside case-weighted totals.
+For each input the runner records public `parseRegisteredMermaid` results, structured/opaque/preserved representation, `verifyMermaid` warnings, actual SVG rendering, finite coordinate checks, repeated-render determinism, and whether Mermaid accepts Agentic's serialized output. The standalone SVG renderer is checked even if structured parsing rejects the input. Preserved unsupported-family envelopes do not count as Agentic parsing. Per-family counts and a mean of the 17 built-in families' rendering rates are reported alongside case-weighted totals.
 
 Reference DB getter snapshots before and after serialization identify **conservative drift candidates**, not confirmed semantic losses. The original source is also parsed twice as a control: getters that change under that repeat are recorded and excluded from the serialization comparison. Generated commit identifiers, unordered maps and some rendering/config metadata are normalized; ordered semantic arrays are preserved. Getter availability varies by family, autogenerated counters/defaults may still differ, and an unchanged snapshot does not establish full fidelity. Snapshots cover serialization, not whether the SVG displays every authored element.
 

@@ -18,7 +18,7 @@ import * as am from '../src/index.ts'
 import type { SceneDoc, SceneNode } from '../src/index.ts'
 import { createScenePartCapture } from '../src/scene/part-capture.ts'
 import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../src/render-contract.ts'
-import { positionFamilyForNativeRender } from '../src/positioning.ts'
+import { positionFamilyForDirectRender } from '../src/positioning.ts'
 import { renderPositionedMermaidSVG } from '../src/graphical-render.ts'
 import { scanSvgStartTags } from '../src/svg-structure.ts'
 
@@ -51,7 +51,7 @@ function marked(spec: Spec): { svg: string; marked: string; family: string; doc:
   const request = resolveRenderRequestForExecution(spec.source, options, 'svg')
   const plan = resolvedRenderExecutionPlanOf(request)
   const capture = createScenePartCapture()
-  const { svg, layoutCertification } = renderPositionedMermaidSVG(request, positionFamilyForNativeRender(request), [], capture)
+  const { svg, layoutCertification } = renderPositionedMermaidSVG(request, positionFamilyForDirectRender(request), [], capture)
   if (svg !== am.renderMermaidSVG(spec.source, options)) throw new Error('Part capture changed the output')
   const viewport = plan.backend?.inputName === 'default' && layoutCertification?.repairs.length
     ? layoutCertification.viewport : undefined
@@ -60,7 +60,7 @@ function marked(spec: Spec): { svg: string; marked: string; family: string; doc:
   const tags = scanSvgStartTags(svg)
   let marked = svg
   // Annotate the actual emitted tags without adding ancestor groups or changing
-  // backend policy (which can itself affect native style/layout projection).
+  // backend policy (which can itself affect style/layout projection).
   for (let i = tags.length - 1; i >= 0; i--) {
     const owner = capture.owners![i]!
     if (owner < 0) continue
@@ -220,10 +220,15 @@ type ComparedPath = { d: string; m: number[] }
 
 /** Compare centerlines independently of start, direction and command spelling.
  *  Chromium measures both paths; mutual sampled-polyline proximity permits
- *  equivalent encodings without trusting either path parser. Dashed strokes
- *  also use finer samples and stroke hit-testing for phase, caps and subpath
- *  resets. Sampling is bounded at 100,000 intervals per path. */
-function sameGeometryInBrowser(pairs: { a: ComparedPath; b: ComparedPath; stroke?: Paint }[], tol: number) {
+ *  equivalent encodings without trusting either path parser. Equal centerlines
+ *  do not make equal ink: a ring wound the other way fills differently under
+ *  nonzero, and a closed corner joins where a split or unclosed one has caps.
+ *  So a filled pair also hit-tests the fill just off each side of the
+ *  centerline, and a stroked pair hit-tests its stroke around every end,
+ *  subpath break and corner the samples show. Dashed strokes also use finer
+ *  samples and stroke hit-testing along the centerline for phase, caps and
+ *  subpath resets. Sampling is bounded at 100,000 intervals per path. */
+function sameGeometryInBrowser(pairs: { a: ComparedPath; b: ComparedPath; stroke?: Paint; fill?: Paint }[], tol: number) {
   const NS = 'http://www.w3.org/2000/svg', STEP = 0.1
   const svg = document.createElementNS(NS, 'svg'); document.body.appendChild(svg)
   const scale = (M: DOMMatrix) => Math.sqrt(Math.abs(M.a * M.d - M.b * M.c)) || 1
@@ -235,6 +240,11 @@ function sameGeometryInBrowser(pairs: { a: ComparedPath; b: ComparedPath; stroke
     for (let i = 0; i <= n; i++) pts.push(M.transformPoint(p.getPointAtLength(n ? total * i / n : 0)))
     p.remove()
     return { length: total * scale(M), pts }
+  }
+  const fillPath = (d: string, paint: Paint) => {
+    const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); svg.appendChild(p)
+    p.style.setProperty('fill-rule', paint.fillRule || 'nonzero', 'important')
+    return p
   }
   const strokePath = (d: string, paint: Paint) => {
     const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); svg.appendChild(p)
@@ -255,6 +265,36 @@ function sameGeometryInBrowser(pairs: { a: ComparedPath; b: ComparedPath; stroke
     }
     return ''
   }
+  // Points where the two hit tests disagree beyond tol of any agreement.
+  const differ = (points: DOMPoint[], test: (path: SVGPathElement, point: DOMPoint) => boolean, pa: SVGPathElement, ia: DOMMatrix, pb: SVGPathElement, ib: DOMMatrix, what: string) => {
+    for (const point of points) {
+      const at = (q: DOMPoint) => test(pa, ia.transformPoint(q)) !== test(pb, ib.transformPoint(q))
+      if (at(point) && offsets.every(([x, y]) => at(new DOMPoint(point.x + x!, point.y + y!))))
+        return `${what} differs near (${point.x.toFixed(3)}, ${point.y.toFixed(3)})`
+    }
+    return ''
+  }
+  // Unit normals of a sampled polyline, and the samples that end a run, follow
+  // a jump to another subpath, or turn: where caps and joins paint.
+  const shape = (pts: DOMPoint[], spacing: number) => {
+    const normals: [number, number][] = [], turns: DOMPoint[] = []
+    const far = (i: number, j: number) => Math.hypot(pts[j]!.x - pts[i]!.x, pts[j]!.y - pts[i]!.y) > 3 * spacing
+    for (let i = 0; i < pts.length; i++) {
+      const before = Math.max(0, i - 1), after = Math.min(pts.length - 1, i + 1)
+      const from = far(before, i) ? i : before, to = far(i, after) ? i : after
+      const dx = pts[to]!.x - pts[from]!.x, dy = pts[to]!.y - pts[from]!.y, l = Math.hypot(dx, dy)
+      normals.push(l ? [-dy / l, dx / l] : [0, 0])
+      if (from === i || to === i) { turns.push(pts[i]!); continue }
+      const ux = pts[i]!.x - pts[from]!.x, uy = pts[i]!.y - pts[from]!.y, vx = pts[to]!.x - pts[i]!.x, vy = pts[to]!.y - pts[i]!.y
+      if (Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) > 0.2) turns.push(pts[i]!)
+    }
+    return { normals, turns }
+  }
+  const sides = (pts: DOMPoint[], normals: [number, number][], distance: number) =>
+    pts.flatMap((p, i) => { const [x, y] = normals[i]!; return x || y ? [new DOMPoint(p.x + x * distance, p.y + y * distance), new DOMPoint(p.x - x * distance, p.y - y * distance)] : [] })
+  // Rings out to a miter limit of four around each end, break and corner.
+  const rings = (turns: DOMPoint[], half: number) => turns.slice(0, 4000).flatMap(p => [0.5, 0.9, 1.2, 1.6, 2.5, 3.8].flatMap(r =>
+    Array.from({ length: 16 }, (_, k) => new DOMPoint(p.x + Math.cos(k * Math.PI / 8) * r * half, p.y + Math.sin(k * Math.PI / 8) * r * half))))
   const segDist = (p: DOMPoint, a: DOMPoint, b: DOMPoint) => {
     const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy
     const t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0
@@ -275,7 +315,7 @@ function sameGeometryInBrowser(pairs: { a: ComparedPath; b: ComparedPath; stroke
     }
     return -1
   }
-  const result = pairs.map(({ a, b, stroke }) => {
+  const result = pairs.map(({ a, b, stroke, fill }) => {
     // Equal path data and linear maps have identical lengths. A translation
     // moves every point by the same distance, proving the geometry tolerance
     // without sampling huge hatched paths for CTM inversion roundoff.
@@ -298,16 +338,33 @@ function sameGeometryInBrowser(pairs: { a: ComparedPath; b: ComparedPath; stroke
       }
     }
     // Finer samples reduce aliasing at dash boundaries and after a moveto.
-    const A = sample(a.d, new DOMMatrix(a.m), Boolean(stroke)), B = sample(b.d, new DOMMatrix(b.m), Boolean(stroke))
+    const dashed = Boolean(stroke?.dashArray?.some(value => value > 0))
+    const A = sample(a.d, new DOMMatrix(a.m), dashed), B = sample(b.d, new DOMMatrix(b.m), dashed)
     if (Math.abs(A.length - B.length) > 0.01 + 1e-4 * Math.max(A.length, B.length)) return `length ${A.length.toFixed(4)} vs ${B.length.toFixed(4)}`
     const offA = off(A.pts, B.pts)
     if (offA >= 0) return `point ${offA}/${A.pts.length - 1} of the API path is more than ${tol} from the reference`
     const offB = off(B.pts, A.pts)
     if (offB >= 0) return `point ${offB}/${B.pts.length - 1} of the reference is more than ${tol} from the API path`
+    const ia = new DOMMatrix(a.m).inverse(), ib = new DOMMatrix(b.m).inverse()
+    const spacing = (pts: DOMPoint[], length: number) => length / Math.max(1, pts.length - 1)
+    const SA = shape(A.pts, spacing(A.pts, A.length)), SB = shape(B.pts, spacing(B.pts, B.length))
+    if (fill) {
+      const pa = fillPath(a.d, fill), pb = fillPath(b.d, fill)
+      const inFill = (path: SVGPathElement, point: DOMPoint) => path.isPointInFill(point)
+      try {
+        const found = differ(sides(A.pts, SA.normals, 2 * tol), inFill, pa, ia, pb, ib, 'fill') || differ(sides(B.pts, SB.normals, 2 * tol), inFill, pa, ia, pb, ib, 'fill')
+        if (found) return found
+      } finally { pa.remove(); pb.remove() }
+    }
     if (stroke) {
-      const pa = strokePath(a.d, stroke), pb = strokePath(b.d, stroke), ia = new DOMMatrix(a.m).inverse(), ib = new DOMMatrix(b.m).inverse()
-      try { return offInk(A.pts, pa, ia, pb, ib) || offInk(B.pts, pb, ib, pa, ia) }
-      finally { pa.remove(); pb.remove() }
+      const pa = strokePath(a.d, stroke), pb = strokePath(b.d, stroke)
+      const inStroke = (path: SVGPathElement, point: DOMPoint) => path.isPointInStroke(point)
+      // The stroke width in root units, through the reference matrix.
+      const half = stroke.strokeWidth / 2 * scale(new DOMMatrix(b.m))
+      try {
+        return differ([...rings(SA.turns, half), ...rings(SB.turns, half)], inStroke, pa, ia, pb, ib, 'stroke ink')
+          || (dashed ? offInk(A.pts, pa, ia, pb, ib) || offInk(B.pts, pb, ib, pa, ia) : '')
+      } finally { pa.remove(); pb.remove() }
     }
     return ''
   })
@@ -330,7 +387,7 @@ export async function compareScenes(page: Page, api: ResolvedScene, ref: Resolve
     if (JSON.stringify(ap.node) !== JSON.stringify(rp.node)) say(`parts[${i}].node`, 'differs from the SceneDoc part')
     groups.push([`parts[${i}] ${rp.id}`, ap.primitives, rp.primitives])
   })
-  const geometry: { where: string; a: ComparedPath; b: ComparedPath; stroke?: Paint }[] = []
+  const geometry: { where: string; a: ComparedPath; b: ComparedPath; stroke?: Paint; fill?: Paint }[] = []
   for (const [where, a, r] of groups) {
     if (a.length !== r.length) { say(where, `${a.length} primitives vs ${r.length}`); continue }
     r.forEach((rp, j) => {
@@ -354,15 +411,15 @@ export async function compareScenes(page: Page, api: ResolvedScene, ref: Resolve
         if (ap.matrix.every((v, n) => close(v, rp.matrix[n], n < 4 ? 1e-6 : 1e-4))) {
           // Paint differences already fail above; compare placement under the
           // reference paint and transfer it only for visible dashed strokes.
-          const stroke = R.stroke !== 'none' && R.strokeWidth > 0 && R.opacity > 0 && R.strokeOpacity > 0
-            && R.dashArray?.some(value => value > 0) ? R : undefined
-          geometry.push({ where: at, a: { d: ap.d, m: ap.matrix }, b: { d: rp.d, m: rp.matrix }, stroke })
+          const stroke = R.stroke !== 'none' && R.strokeWidth > 0 && R.opacity > 0 && R.strokeOpacity > 0 ? R : undefined
+          const fill = R.fill !== 'none' && R.opacity > 0 && R.fillOpacity > 0 ? R : undefined
+          geometry.push({ where: at, a: { d: ap.d, m: ap.matrix }, b: { d: rp.d, m: rp.matrix }, stroke, fill })
         }
       }
     })
   }
   const verdicts: string[] = await page.evaluate(({ src, pairs, tol }) => (0, eval)(`(${src})`)(pairs, tol),
-    { src: sameGeometryInBrowser.toString(), pairs: geometry.map(({ a, b, stroke }) => ({ a, b, stroke })), tol: GEOMETRY_TOLERANCE })
+    { src: sameGeometryInBrowser.toString(), pairs: geometry.map(({ a, b, stroke, fill }) => ({ a, b, stroke, fill })), tol: GEOMETRY_TOLERANCE })
   verdicts.forEach((v, n) => { if (v) say(geometry[n]!.where, `geometry ${v}`) })
   return bad
 }
@@ -462,6 +519,36 @@ export async function selfTest(page: Page, ref: ResolvedScene, checked = new Set
     p.d = `M${x + w} ${y + h}V${y}H${x}V${y + h}Z`
     return true
   }, false)
+  // Equal centerlines, different ink: a hole wound like its ring fills under
+  // nonzero, and a rectangle drawn open at a corner has caps, not a join.
+  // The reference gets a hole wound against its ring; the copy, the same
+  // centerline wound with it, which fills the hole under nonzero.
+  if (!checked.has('hole wound like its ring')) {
+    const rectangle = /^M(\S+) (\S+)h(\S+)v(\S+)h\S+Z$/
+    const holed = (scene: ResolvedScene, against: boolean, respelled = false) => {
+      const p = paths(scene).find(path => path.paint.fill !== 'none' && path.paint.fillOpacity > 0 && path.paint.fillRule !== 'evenodd' && rectangle.test(path.d)), m = p?.d.match(rectangle)
+      if (!p || !m) return false
+      const [x, y, w, h] = m.slice(1).map(Number) as [number, number, number, number]
+      if (!(Math.abs(w) > 1 && Math.abs(h) > 1)) return false
+      p.d += respelled ? `M${x + 3 * w / 4} ${y + 3 * h / 4}v${-h / 2}h${-w / 2}v${h / 2}Z`
+        : against ? `M${x + w / 4} ${y + h / 4}v${h / 2}h${w / 2}v${-h / 2}Z` : `M${x + w / 4} ${y + h / 4}h${w / 2}v${h / 2}h${-w / 2}Z`
+      return true
+    }
+    const reference = copy(), changed = copy(), respelled = copy()
+    if (holed(reference, true) && holed(changed, false) && holed(respelled, true, true)) {
+      checked.add('hole wound like its ring')
+      if (!(await compareScenes(page, changed, reference)).length) problems.push('self-test: hole wound like its ring was not caught')
+      if ((await compareScenes(page, respelled, reference)).length) problems.push('self-test: hole respelled from another corner was wrongly flagged')
+    }
+  }
+  await plant('rectangle left open at its corner', s => {
+    const rectangle = /^M(\S+) (\S+)h(\S+)v(\S+)h(\S+)Z$/
+    const p = paths(s).find(path => path.paint.stroke !== 'none' && path.paint.strokeWidth >= 0.5 && !path.paint.dashArray?.length && path.paint.lineJoin !== 'round' && rectangle.test(path.d)), m = p?.d.match(rectangle)
+    if (!p || !m) return false
+    const [x, y, w, h] = m.slice(1).map(Number) as [number, number, number, number]
+    p.d = `M${x} ${y}h${w}v${h}h${-w}V${y}`
+    return true
+  }, true)
   return problems
 }
 

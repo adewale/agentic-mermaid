@@ -1,4 +1,5 @@
-import type { EdgeMarker, Point, PositionedEdge } from './types.ts'
+import type { EdgeMarker, Point, PositionedEdge, PositionedNode } from './types.ts'
+import { shapeRoutingProfile, type ShapeRoutingBoundary } from './shape-outline.ts'
 import { ARROW_HEAD } from './styles.ts'
 import type { MarkerDescriptor } from './scene/ir.ts'
 import { prepareMarkerTerminals } from './scene/marker-terminals.ts'
@@ -164,4 +165,84 @@ export function graphEdgeMarkerPaintRegions(edge: PositionedEdge, style: { lineW
     stroke: { width: edge.inlineStyle?.['stroke-width'] ?? String((style.lineWidth ?? 1) * (edge.style === 'thick' ? 2 : 1)) },
     markers: { start, mid: [], end },
   }, undefined, includeHull)
+}
+
+/** Whether `p` lies strictly inside a node's routing outline. A rounded
+ * rectangle and a cylinder are held by their boxes, which can only move a
+ * symbol further out. */
+function insideBoundary(boundary: ShapeRoutingBoundary, p: Point): boolean {
+  switch (boundary.kind) {
+    case 'rect': return p.x > boundary.x && p.x < boundary.x + boundary.width && p.y > boundary.y && p.y < boundary.y + boundary.height
+    case 'cylinder': return p.x > boundary.cx - boundary.width / 2 && p.x < boundary.cx + boundary.width / 2 && p.y > boundary.y && p.y < boundary.y + boundary.height
+    case 'ellipse': return ((p.x - boundary.cx) / boundary.rx) ** 2 + ((p.y - boundary.cy) / boundary.ry) ** 2 < 1
+    case 'stadium': {
+      const core = boundary.halfWidth - boundary.radius, dx = Math.max(0, Math.abs(p.x - boundary.cx) - core)
+      return Math.hypot(dx, p.y - boundary.cy) < boundary.radius
+    }
+    case 'polygon': {
+      let inside = false
+      const points = boundary.points
+      for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+        const a = points[i]!, b = points[j]!
+        if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside
+      }
+      return inside
+    }
+    // An envelope's ends are seated by its own ink (outermostInk's box front).
+    case 'envelope':
+    case 'none': return false
+  }
+}
+
+/** How far a circle or cross end moves back along its route, past where its
+ * near edge meets the endpoint, so that none of its ink lies inside the node
+ * it touches. The node is painted over the routes, so ink inside it is
+ * hidden: on a face square to the route the symbol already clears it (0),
+ * but on a slant (a diamond's facet) or a curve one side of it would sink
+ * under the fill. Arrowheads read with their tip hidden and keep their seat. */
+export function graphEdgeSymbolBackoff(edge: PositionedEdge, style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, nodeAt: (id: string) => PositionedNode | undefined): { start: number; end: number } {
+  const backoff = { start: 0, end: 0 }
+  const symbol = (marker: EdgeMarker | undefined) => marker === 'circle' || marker === 'cross'
+  if (!(edge.hasArrowStart && symbol(edge.startMarker)) && !(edge.hasArrowEnd && symbol(edge.endMarker))) return backoff
+  for (const region of graphEdgeMarkerPaintRegions(edge, style)) {
+    if (region.position === 'mid' || !region.hull || !symbol(region.position === 'start' ? edge.startMarker : edge.endMarker)) continue
+    const node = nodeAt(region.position === 'start' ? edge.source : edge.target)
+    const [end, adjacent] = region.position === 'start' ? [edge.points[0], edge.points[1]] : [edge.points.at(-1), edge.points.at(-2)]
+    if (!node || !end || !adjacent) continue
+    const length = Math.hypot(end.x - adjacent.x, end.y - adjacent.y)
+    if (!(length > 0)) continue
+    // The direction the route travels into the node at this end.
+    const into = { x: (end.x - adjacent.x) / length, y: (end.y - adjacent.y) / length }
+    const boundary = shapeRoutingProfile(node).boundary, padding = region.padding ?? 0
+    const ink = region.hull.flatMap(point => padding > 0
+      ? Array.from({ length: 16 }, (_, i) => ({ x: point.x + padding * Math.cos(i * Math.PI / 8), y: point.y + padding * Math.sin(i * Math.PI / 8) }))
+      : [point])
+    // Far enough to clear any face but one the route nearly runs along.
+    const reach = region.bounds ? 4 * (region.bounds.width + region.bounds.height) : 8 * ARROW_HEAD.width
+    // The symbol's own ink may reach past the endpoint by design (a circle's
+    // ring, under the node's border); only depth beyond that is moved back.
+    const designed = Math.max(0, ...ink.map(point => (point.x - end.x) * into.x + (point.y - end.y) * into.y))
+    let depth = 0
+    for (const point of ink) {
+      const at = (t: number) => ({ x: point.x - into.x * t, y: point.y - into.y * t })
+      if (!insideBoundary(boundary, at(depth)) || insideBoundary(boundary, at(reach))) continue
+      let lo = depth, hi = reach
+      for (let step = 0; step < 32; step++) { const mid = (lo + hi) / 2; if (insideBoundary(boundary, at(mid))) lo = mid; else hi = mid }
+      depth = hi
+    }
+    // Rounded up to a hundredth of a pixel: the step names the marker resource.
+    const extra = depth - designed
+    backoff[region.position] = extra > 0.01 ? Math.ceil(extra * 100) / 100 : 0
+  }
+  return backoff
+}
+
+/** The marker resource for a symbol end moved back `backoff` pixels along its
+ * route (graphEdgeSymbolBackoff), from the resource it would otherwise use. */
+export function backedOffMarker(marker: MarkerDescriptor, position: 'start' | 'end', backoff: number, strokeWidth: number): MarkerDescriptor {
+  const scale = marker.units === 'userSpaceOnUse' ? 1 : strokeWidth
+  const ref = marker.ref ?? { x: 0, y: 0 }
+  // Marker x runs along the route: an end's symbol lies at negative x from its
+  // reference, a start's at positive x.
+  return { ...marker, id: `${marker.id}-back${Math.round(backoff * 100)}`, ref: { x: ref.x + (position === 'end' ? 1 : -1) * backoff / scale, y: ref.y } }
 }

@@ -205,7 +205,7 @@ function independentAssertions(workload: UnifiedWorkload, diagram: ParsedDiagram
   if (!assertions) return []
   const findings: string[] = []
   const structured = !['opaque', 'preserved', 'extension'].includes(diagram.body.kind)
-  if (assertions.expectStructured === true && !structured) findings.push(`Expected native structured body, got ${diagram.body.kind}`)
+  if (assertions.expectStructured === true && !structured) findings.push(`Expected structured body, got ${diagram.body.kind}`)
   if (assertions.expectStructured === false && structured) findings.push(`Expected preserved or opaque body, got ${diagram.body.kind}`)
   const counts = layout ? { nodes: layout.nodes.length, edges: layout.edges.length, groups: layout.groups.length } : undefined
   for (const [field, count] of [
@@ -530,7 +530,7 @@ export async function runFamilySuite(options: UnifiedRunOptions): Promise<Unifie
   if (formatOnly) gaps.push(`${formatOnly} output probes have format/round-trip invariants but no independently declared label expectations. Community comparison should acquire pinned-reference label expectations before timing.`)
   gaps.push(
     'Historical layout label expectations stay at their owning layout boundary; output envelopes do not certify decorated/wrapped label correspondence. Community fixed-core authored-label guards remain separate.',
-    'Dedicated stored snapshots retain their owning-case identity but are compared by their existing independent owner suites, not by this generic lifecycle probe. Feature tags identify enrolled authored stimuli and assertion fields, not an exhaustive language-feature universe. Independent pinned grammar/native-operation tests, negative cases, Scene/route/ownership tests and reviewed visual evidence remain separate results.',
+    'Dedicated stored snapshots retain their owning-case identity but are compared by their existing independent owner suites, not by this generic lifecycle probe. Feature tags identify enrolled authored stimuli and assertion fields, not an exhaustive language-feature universe. Independent pinned grammar/Agentic-operation tests, negative cases, Scene/route/ownership tests and reviewed visual evidence remain separate results.',
   )
   const artifact = resolve(out, 'family-feature-coverage.json')
   writeFileSync(

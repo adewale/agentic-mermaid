@@ -108,7 +108,7 @@ BiRel(client,store,"Synchronizes")`)
     expect((result.value as { text: string }).text).toContain('PostgreSQL')
   })
 
-  test('CLI emits native C4 SVG and terminal output with separate repeated interactions', () => {
+  test('CLI emits built-in C4 SVG and terminal output with separate repeated interactions', () => {
     const file = join(temp.dir('c4-cli-'), 'deployment.mmd')
     writeFileSync(file, SOURCE)
     const svg = captureCli(() => runCli(['render', file, '--format', 'svg']))

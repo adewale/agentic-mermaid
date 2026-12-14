@@ -42,10 +42,7 @@ failures = []
 async def server_protocol_versions() -> dict[str, list[str]]:
     # Read the same authorities as the servers, not another copied version list.
     process = await asyncio.create_subprocess_exec(
-        "bun", "-e",
-        "import { SUPPORTED_PROTOCOL_VERSIONS as hosted } from './src/mcp/hosted-server.ts';"
-        "import { STDIO_PROTOCOL_VERSIONS as stdio } from './src/mcp/server.ts';"
-        "console.log(JSON.stringify({hosted, stdio}))",
+        "bun", "scripts/interop/print-protocol-versions.ts",
         cwd=REPO_ROOT,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,

@@ -5,6 +5,7 @@ import { mutateChecked, parseRegisteredMermaid, renderMermaidASCII, serializeMer
 import { agentflowMetadata, parseAgentflow } from '../agentflow/parser.ts'
 import { projectAgentflowGraph } from '../agentflow/projection.ts'
 import { renderAgentflow } from '../agentflow/source.ts'
+import type { AgentflowBody } from '../agentflow/types.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { resolveEdgeInlineStyle } from '../color-resolver.ts'
@@ -297,7 +298,7 @@ test('AgentFlow graph-only consumers omit occurrence records without changing co
   }
 })
 
-test('AgentFlow native SVG and strict terminal preserve visible endpoints and nested roles', () => {
+test('AgentFlow built-in SVG and strict terminal preserve visible endpoints and nested roles', () => {
   const svg = renderMermaidSVG(source)
   expect(svg).toContain('data-id="transfer"')
   expect(svg).toContain('agentflow-tool')
@@ -310,7 +311,7 @@ test('AgentFlow native SVG and strict terminal preserve visible endpoints and ne
   expect(regions.find(region => region.id === 'transfer')).toMatchObject({ from: 'write', to: 'publish' })
 })
 
-test('nested metadata sequences stay native and renaming retains source order', () => {
+test('nested metadata sequences stay typed and renaming retains source order', () => {
   const input = `agentflow-beta\nA[Collect]@{ shape: tool }\nB[Publish]\nA@{\n  context:\n    -\n      name: \"First\"\n      values: [1, 2]\n    - [\"nested\", \"list\"]\n}`
   const body = parseAgentflow(input)
   expect(parseAgentflow(renderAgentflow(body)).metadata).toEqual(body.metadata)
@@ -402,6 +403,24 @@ test('shared shape aliases retain supported AgentFlow roles through output and c
   expect(reloaded.metadata).toEqual(edited.value.body.metadata)
 })
 
+// A shape edit is the node's metadata: written as `a@{ shape: … }` inside
+// its flow, the declaration would be an attachment and the node would leave.
+test.each([
+  ['a Flowchart-named shape on a member first linked inside its flow', 'agentflow-beta\nflow f["F"]\n  a[/Slanted/]\n  a --> b\nend\n', 'a', 'double-circle', 'task'],
+  ['a role shape on a member linked after its flow', 'agentflow-beta LR\n  flow g[G]\n    t[Task]\n    u[Tool]\n  end\n  t --> u\n', 'u', 'decision', 'decision'],
+  ['a role shape on a member with inline metadata', 'agentflow-beta LR\n  flow g[G]\n    t[Task]@{ shape: task }\n    u[Tool]\n  end\n  t --> u\n', 't', 'fr-rect', 'tool'],
+] as const)('set_shape keeps the node in its flow: %s', (_name, source, id, shape, role) => {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok || parsed.value.body.kind !== 'agentflow') throw Error('Expected editable AgentFlow')
+  const flowOf = (body: AgentflowBody) => body.graph.subgraphs.find(flow => flow.nodeIds.includes(id))?.id
+  const flow = flowOf(parsed.value.body)
+  expect(flow).toBeDefined()
+  const edited = mutateChecked(parsed.value, { kind: 'set_shape', id, shape })
+  if (!edited.ok || edited.value.body.kind !== 'agentflow') throw Error('Expected a checked shape edit')
+  const reread = parseAgentflow(serializeMermaid(edited.value))
+  expect({ flow: flowOf(edited.value.body), reread: flowOf(reread), role: reread.roles.get(id), shape: reread.metadata.get(id)?.shape }).toEqual({ flow, reread: flow, role, shape })
+})
+
 test('AgentFlow round metadata is a readable task alias without losing its authored spelling', async () => {
   const source = 'agentflow-beta\nA[Alpha]@{ shape: round }'
   const upstream = startUpstreamMermaid()
@@ -466,7 +485,7 @@ test('AgentFlow retains percent-pair label text while exporting the three pinned
     ]) {
       const source = `agentflow-beta TB\n  ${statement}\n  b --> a`,
         parsed = parseRegisteredMermaid(source)
-      if (!parsed.ok || parsed.value.body.kind !== 'agentflow') throw Error('Expected native AgentFlow')
+      if (!parsed.ok || parsed.value.body.kind !== 'agentflow') throw Error('Expected typed AgentFlow')
       expect(parsed.value.body.graph.nodes.get('a')!.label).toBe(label!)
       const originalControl = await upstream.parse(source)
       if (!originalControl.ok || !originalControl.flowchart) throw Error('Pinned Mermaid must accept the original witness')
@@ -476,7 +495,7 @@ test('AgentFlow retains percent-pair label text while exporting the three pinned
       if (!control.ok || !control.flowchart) throw Error(`Pinned Mermaid rejects AgentFlow export: ${JSON.stringify(control)}`)
       expect(logicalText(control.flowchart.vertices.find(node => node.id === 'a')!.text)).toBe(label!)
       const again = parseRegisteredMermaid(written)
-      if (!again.ok || again.value.body.kind !== 'agentflow') throw Error('Expected native AgentFlow export readback')
+      if (!again.ok || again.value.body.kind !== 'agentflow') throw Error('Expected typed AgentFlow export readback')
       expect(again.value.body.graph.nodes.get('a')!.label).toBe(label!)
       expect(renderMermaidSVG(parsed.value)).toBe(renderMermaidSVG(written))
       expect(renderMermaidASCII(parsed.value)).toBe(renderMermaidASCII(source))
@@ -499,7 +518,7 @@ test('anonymous AgentFlow containers keep empty titles, global escape and collis
     expect(control.flowchart.subgraphs[0]!.title).toBe('')
     expect(control.flowchart.subgraphs[0]!.nodes.slice().sort()).toEqual(['B', 'C'])
     const parsed = parseRegisteredMermaid(source)
-    if (!parsed.ok || parsed.value.body.kind !== 'agentflow') throw Error('Expected native anonymous AgentFlow')
+    if (!parsed.ok || parsed.value.body.kind !== 'agentflow') throw Error('Expected typed anonymous AgentFlow')
     const body = parsed.value.body, flow = body.graph.subgraphs[0]!
     expect(flow.label).toBe('')
     expect(flow.id).not.toBe('__agentflow_flow_1')
@@ -529,7 +548,7 @@ test('inline metadata belongs to each destination declaration without losing lin
     expect(control.value.vertices.find(node => node.id === 'b')?.metadata).toEqual({ shape: 'subroutine', instruction: 'hand off' })
     expect(control.value.edges).toEqual([['x', 'b'], ['b', 'c']])
     const parsed = parseRegisteredMermaid(source)
-    if (!parsed.ok || parsed.value.body.kind !== 'agentflow') throw Error('Expected native destination metadata')
+    if (!parsed.ok || parsed.value.body.kind !== 'agentflow') throw Error('Expected typed destination metadata')
     const body = parsed.value.body
     expect(body.metadata.get('b')).toEqual({ shape: 'tool', instruction: 'hand off' })
     expect(body.metadata.get('c')).toEqual({ shape: 'action' })

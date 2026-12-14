@@ -37,7 +37,7 @@ placement can also use more space than the narrowest available alignment.
 
 The official `class Shape <<interface>>`, `<<interface>> Shape`, and
 `class Shape { <<interface>> }` / multiline-body forms share one annotation
-grammar between the native and agent parsers. The native class node owns the
+grammar between the renderer and agent parsers. The renderer's class node owns the
 annotation and renders it in the header; the agent stores it as an annotation
 member and serializes a canonical class body, preserving class identity and
 unrelated relations through mutation. The pinned parser also accepts the
@@ -54,10 +54,10 @@ backtick IDs still hit the existing Scene validation boundary even without an
 annotation; verification reports `RENDER_FAILED` until the broader #260 work.
 
 Pinned Mermaid also permits multiple annotations on one class. The
-current native class model has one annotation slot, so that case is explicitly
+current renderer class model has one annotation slot, so that case is explicitly
 diagnosed instead of rendering only the last annotation. Its agent body stays
 opaque and source-preserved, while separate executable inline and
-standalone-annotation cases prove native behavior. Broader Class
+standalone-annotation cases prove the supported behavior. Broader Class
 statement/event consolidation remains
 tracked by #260.
 
@@ -65,7 +65,7 @@ tracked by #260.
 
 Pinned Mermaid treats `A -- B` and `A .. B` as distinct solid and dashed
 links with no endpoint marker. Both create endpoint classes, including when
-spaces around the operator are omitted. The native and agent parsers now share
+spaces around the operator are omitted. The renderer and agent parsers now share
 that distinction as `link-solid` / `link-dashed` with `markerAt: none`;
 serialization, mutation, SVG/Scene, and terminal output preserve the line
 style without adding an arrowhead. Cardinalities and relation labels survive
@@ -84,18 +84,18 @@ rejected too, as in Mermaid; `accTitle`, `accDescr` and `direction` count as
 statements.
 
 The bare-link parser rejects Mermaid-reserved unescaped endpoint tokens (`o`,
-relation keywords, and dollar-bearing IDs) instead of manufacturing native
+relation keywords, and dollar-bearing IDs) instead of manufacturing
 edges. Malformed bare labels and incomplete links now fail loudly rather than
 leaving a plausible partial diagram. Upstream-valid whitespace-only labels
 (`A .. B : `) and numeric-entity labels (`a&#58;b`) still cross a shared
 source-normalization seam: trimming or entity decoding erases the distinction
-needed by the native parser. They remain source-preserved and diagnosed, not
+needed by the renderer parser. They remain source-preserved and diagnosed, not
 counted as native, pending the broader #260 parser/identity work. Hyphenated,
 dotted, and Unicode endpoint IDs also remain in that broader scope.
 
 Marked one-way arrows now also retain backtick IDs with spaces through a
 bounded shared relationship scanner. This closes the previously silent
-`\`class A\` --> B` identity loss across native render, agent, serialization,
+`\`class A\` --> B` identity loss across rendering, agent, serialization,
 and mutation. The scanner recognizes compact arrows and does not confuse
 arrow bytes inside escaped IDs or quoted cardinalities with an operator.
 Upstream-reserved endpoint spellings (for example unescaped `o` and escaped
@@ -135,7 +135,7 @@ claim support for every token combination Mermaid's Class lexer can assemble.
 Pinned Mermaid accepts both `link A "https://example.com" "Docs"` and
 `click A href "https://example.com" "Docs"`. The shared Class link grammar
 now preserves the optional tooltip with the safe URL. Structured agent state,
-serialization, mutation, the renderer-neutral action sidecar, and a native SVG
+serialization, mutation, the renderer-neutral action sidecar, and an SVG
 `<title>` on the linked class keep the same text. The URL remains inert metadata;
 this does not enable callbacks or external fetches. Tooltip text is XML-escaped
 before SVG emission. Malformed trailing text after a safe link fails loudly.
@@ -149,7 +149,7 @@ navigation target is still diagnosed.
 
 Mermaid also accepts an optional navigation target such as `_self`. Our inert
 action model does not represent that target, so such a statement remains
-source-preserved in the agent and diagnosed by native rendering. The executed
+source-preserved in the agent and diagnosed by rendering. The executed
 receipt keeps the official Interaction section's aggregate claim `diagnosed`;
 it does not promote callbacks or targeted navigation to native support.
 

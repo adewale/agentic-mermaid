@@ -58,7 +58,7 @@ part of that capability's declaration.
 
 <!-- BEGIN GENERATED: agent-workflow -->New diagrams: author Mermaid source directly, then parse → verify → render or return it. `buildMermaid(kind, ops)` / `createMermaid(kind)` build a diagram from typed ops when you are generating one programmatically (for example, from data). Existing structured diagrams: parse → narrow → mutate → verify → serialize.<!-- END GENERATED: agent-workflow -->
 
-<!-- BEGIN GENERATED: family-narrowing -->Narrowing selects a structured, typed family with an as* helper. It does not select one element or freeze layout coordinates.<!-- END GENERATED: family-narrowing -->
+<!-- BEGIN GENERATED: family-narrowing -->Narrowing asks whether a parsed diagram has its family's structured, typed body. The family's narrower, an as* helper such as asFlowchart, returns that typed diagram, or null when the body is opaque; a null result does not mean the source is empty or invalid. A narrowed diagram can still keep unmodelled lines as opaque segments, which typed operations do not edit. Narrowing does not select one element or freeze layout coordinates.<!-- END GENERATED: family-narrowing -->
 
 For an existing structured diagram, retain its parsed value and apply the
 smallest typed edit. Code Mode exposes synchronous `mermaid.*` methods and
@@ -122,14 +122,15 @@ explain the generated warning catalog and its limits.
 
 ## Keep the authored source when editing a file
 
-Ordinary `mutate` and `serializeMermaid` write the whole diagram canonically:
-comments, blank lines, indentation, quoting and `:::class` shorthand are
-rewritten. When the diagram came from a user's file, edit it in
-source-preserving mode instead: `mutatePreservingSource(diagram, op)`, library
-`applyOps({ source, ops, mode: 'source-preserving' })`, MCP `mutate` with
-`mode: 'source-preserving'`, or `am mutate --preserve-source`. Every authored
-line the ops do not touch is kept byte for byte, and new statements are written
-in portable Mermaid next to related ones. Save the returned `source` exactly
+Library `mutate`, `applyOps` and `serializeMermaid` write the whole diagram
+canonically: comments, blank lines, indentation, quoting and `:::class`
+shorthand are rewritten. When the diagram came from a user's file, edit it in
+source-preserving mode instead: `mutatePreservingSource(diagram, op)` or library
+`applyOps({ source, ops, mode: 'source-preserving' })`. MCP `mutate` and
+`am mutate` already edit this way by default (`mode: 'structured'` and
+`--canonical` select the canonical rewrite). Every authored line the ops do not
+touch is kept byte for byte, and new statements are written in portable Mermaid
+next to related ones. Save the returned `source` exactly
 after inspecting verification. Check `preservation`: `method: 'local'` means only
 the edited statements changed; `method: 'canonical'` means no local change could
 express the edit, so the whole diagram was re-serialized — say so (with its
@@ -158,9 +159,10 @@ render and verify with the same options. PNG sizing and font availability can
 change readability: inspect the artifact rather than treating a successful
 render or a `BELOW_READABLE_SIZE` warning as a general quality verdict.
 Gantt has no implicit clock read: pass `ganttToday` to draw today's marker.
-To keep results small, MCP render tools take `receipt: "summary"`, `render_png`
-takes `output: "image"`, and the CLI takes `am verify --summary` and
-`am mutate --json --summary`.
+Results are compact by default: MCP render tools return a summary receipt,
+`render_png` returns an MCP image content block, `am verify` prints the compact
+verify payload and `am capabilities` the index. Pass `receipt: "full"`,
+`output: "base64"` or `--full` when you need the complete result.
 
 Flowchart labels containing punctuation should be quoted. In a quoted label,
 `\n` is a line break and canonical serialization uses `<br>`. A group is

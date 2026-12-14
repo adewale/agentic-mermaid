@@ -11,7 +11,7 @@ export const ARTIFACT_MAX_BYTES = 20 * 1024 * 1024
  * its receipt, so the renderer can return anything the server may store. */
 export const SOURCE_TOOL_RESULT_BYTES = Math.ceil(ARTIFACT_MAX_BYTES / 3) * 4 + 1024 * 1024
 // An additional V8 heap guard when running under Node. Bun uses the sampled
-// whole-child RSS budget, which includes its renderer worker and native buffers.
+// whole-child RSS budget, which includes its renderer worker and off-heap buffers.
 export const SOURCE_TOOL_NODE_FLAGS = Object.freeze(['--max-old-space-size=480', '--max-semi-space-size=8'])
 export const SOURCE_TOOL_CHILD_ARG = '--am-renderer-child'
 export const SOURCE_TOOL_EXIT_MEMORY = 72

@@ -16,8 +16,20 @@ export interface TempDirs {
 /** Call once at a test file's top level; registers the cleanup hook. */
 export function useTempDirs(prefix = 'am-test-'): TempDirs {
   const created: string[] = []
-  afterAll(() => {
-    for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true })
+  afterAll(async () => {
+    for (const dir of created.splice(0)) {
+      // Windows can keep a directory busy for a moment after the process that ran in it has exited.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          rmSync(dir, { recursive: true, force: true })
+          break
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code
+          if (attempt === 20 || !(code === 'EBUSY' || code === 'EPERM' || code === 'ENOTEMPTY')) throw error
+          await Bun.sleep(100)
+        }
+      }
+    }
   })
   const dir = (dirPrefix = prefix): string => {
     const path = mkdtempSync(join(tmpdir(), dirPrefix))

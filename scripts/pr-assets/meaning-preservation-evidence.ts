@@ -157,7 +157,7 @@ const chartFittingFixtures: Array<{ id: string; title: string; family: 'pie' | '
     cue: "Labeled derivative: expands title, five axis labels and three curve labels while retaining upstream IDs, order and distinct values. Inspect complete text and any naturally visible tick annotations. This deliberately infeasible 360px input may exceed the budget; do not treat a scaled review image as a fit. Pinned source: https://github.com/mermaid-js/mermaid/blob/1fb7869866dd619168d840291c9c54b4f129758b/packages/examples/src/examples/radar.ts#L26"
   },
 ]
-const nativeFamilyReview = [
+const builtinFamilyReview = [
   ['swimlane', 'Inspect equal responsibility bands, all cross-lane routes and retained Customer/Operations ownership.'],
   ['treeview', 'Inspect directory indentation, the App.tsx description, the CJK filename and icon(none) without a network dependency.'],
   ['usecase', 'Inspect the Customer actor, both use-case ellipses inside Store and the include relationship.'],
@@ -167,14 +167,14 @@ const nativeFamilyReview = [
   ['railroad', 'Follow the choice, optional branch and repetition loop; the item reference keeps its own rule identity.'],
   ['venn', 'Inspect proportional set areas, the Shared intersection and the region-owned note. Three-plus-set circles are approximate, diagnosed separately.'],
 ] as const
-const nativeFamilyFixtures: Fixture[] = nativeFamilyReview.map(([family, cue]) => ({
-  id: `native-family-${family}`,
-  title: `Native ${family}`,
-  source: readFileSync(join(ROOT, 'eval/layout-compare/fixtures', `${family}-native.mmd`), 'utf8'),
-  cue: `The base revision has no native ${family} renderer; its actual unsupported response is retained. ${cue} This finite witness does not certify every documented construct.`,
+const builtinFamilyFixtures: Fixture[] = builtinFamilyReview.map(([family, cue]) => ({
+  id: `builtin-family-${family}`,
+  title: `Built-in ${family}`,
+  source: readFileSync(join(ROOT, 'eval/layout-compare/fixtures', `${family}-basic.mmd`), 'utf8'),
+  cue: `The base revision has no built-in ${family} renderer; its actual unsupported response is retained. ${cue} This finite witness does not certify every documented construct.`,
   captureLayout: true,
 }))
-const nativeReadabilityRepairs: Fixture[] = [
+const builtinReadabilityRepairs: Fixture[] = [
   ...(['github-light', 'hand-drawn', 'architectural-plan'] as const).map(style => ({ id: `adversarial-usecase-actor-${style}`, title: `UseCase: painted actor contacts (${style})`, source: 'usecase-beta\ndirection LR\nactor A("Person responsible for customer support and escalation")\nB("Resolve request")\nA --> B\nB --> A', renderOptions: { style }, pngScale: 1, captureLayout: true as const, cue: 'Follow both directions to the painted person rather than its wide caption envelope. Native contacts use the outside stroke boundary; exact rough-backend jitter and arbitrary-degree port separation are not certified. The original main baseline has no UseCase renderer and retains its actual error; use a pre-audit native revision for the floating-link comparison.' })),
   { id: 'adversarial-wardley-namespace', title: 'Wardley: authored and generated identities coexist', source: 'wardley-beta\ncomponent Service [0.8,0.3]\ncomponent Service_Custom [0.2,0.9]\ncomponent "pipeline:Service" [0.3,0.8]\npipeline Service {\n component Custom [0.4]\n}\nService -> Service_Custom\nService -> Custom', renderOptions: { style: 'publication-figure' }, pngScale: 1, captureLayout: true, cue: 'Inspect four separate authored/child captions, the low Service_Custom coordinate and both distinct targets. The layout sidecar and owning regression establish unique pipeline/group identities; pixels alone cannot. Mermaid accepts the source but overwrites the authored Service_Custom component.' },
   { id: 'adversarial-swimlane-parallel', title: 'Swimlane: parallel labeled handoffs', source: 'swimlane-beta LR\nsubgraph L[Requests]\n A[Submit]\nend\nsubgraph R[Operations]\n B[Review]\nend\nA -->|approve| B\nA -->|reject| B', renderOptions: { style: 'github-light' }, pngScale: 1, captureLayout: true, cue: 'The audited native implementation refused this input after placing both labels on one route. Retain that actual error when comparing against it. Inspect two complete labels, distinct owned routes and unchanged endpoint identities; do not infer parallel-edge separation from a source count alone.' },
@@ -219,9 +219,9 @@ assets/ icon(folder)
     database.ts icon(mdi:database)
     App.tsx :::highlight icon(logos:react) ## Main component
     plain.ts icon(file)`, renderOptions: { style: 'pen-and-ink' }, pngScale: 1, captureLayout: true, cue: 'Inspect bundled database artwork, native folder/file outlines and the compact R fallback badge for the unknown React icon. The authored icon name stays in model/source and SVG metadata; a fallback badge is not a fetched or exact React logo.' },
-  { id: 'roadmap-repair-railroad-tracks', title: 'Railroad: rule headings and nested tracks', source: readFileSync(join(ROOT, 'eval/layout-compare/fixtures/railroad-native.mmd'), 'utf8'), renderOptions: { style: 'ops-schematic' }, pngScale: 1, captureLayout: true, cue: 'Inspect legible rule headings, terminal/nonterminal labels, optional branches and the repetition loop in the same operations style. Track batching preserves one typed rule identity and individual segment topology. Compare native geometry and complete labels; the image does not establish arbitrary grammar readability.' },
-  { id: 'roadmap-repair-usecase-dashes', title: 'UseCase: visibly dashed include dependency', source: readFileSync(join(ROOT, 'eval/layout-compare/fixtures/usecase-native.mmd'), 'utf8'), renderOptions: { style: 'architectural-plan' }, pngScale: 1, captureLayout: true, cue: 'Inspect the dashed include shaft, open dependency arrow and complete stereotype text. The Customer actor and Store boundary retain their meanings; selected node padding also applies to the native ellipse/actor envelopes.' },
-  { id: 'roadmap-repair-agentflow-roles', title: 'AgentFlow: role and compound styling control', source: readFileSync(join(ROOT, 'eval/layout-compare/fixtures/agentflow-native.mmd'), 'utf8'), renderOptions: { style: 'risograph' }, pngScale: 1, captureLayout: true, cue: 'Preservation control: publishing tasks, tool/action silhouettes, connector and global document remain recognizable under the same risograph style. This compound graph intentionally retains ELK; native forest timing is qualified separately and is not inferred from this image.' },
+  { id: 'roadmap-repair-railroad-tracks', title: 'Railroad: rule headings and nested tracks', source: readFileSync(join(ROOT, 'eval/layout-compare/fixtures/railroad-basic.mmd'), 'utf8'), renderOptions: { style: 'ops-schematic' }, pngScale: 1, captureLayout: true, cue: 'Inspect legible rule headings, terminal/nonterminal labels, optional branches and the repetition loop in the same operations style. Track batching preserves one typed rule identity and individual segment topology. Compare native geometry and complete labels; the image does not establish arbitrary grammar readability.' },
+  { id: 'roadmap-repair-usecase-dashes', title: 'UseCase: visibly dashed include dependency', source: readFileSync(join(ROOT, 'eval/layout-compare/fixtures/usecase-basic.mmd'), 'utf8'), renderOptions: { style: 'architectural-plan' }, pngScale: 1, captureLayout: true, cue: 'Inspect the dashed include shaft, open dependency arrow and complete stereotype text. The Customer actor and Store boundary retain their meanings; selected node padding also applies to the native ellipse/actor envelopes.' },
+  { id: 'roadmap-repair-agentflow-roles', title: 'AgentFlow: role and compound styling control', source: readFileSync(join(ROOT, 'eval/layout-compare/fixtures/agentflow-basic.mmd'), 'utf8'), renderOptions: { style: 'risograph' }, pngScale: 1, captureLayout: true, cue: 'Preservation control: publishing tasks, tool/action silhouettes, connector and global document remain recognizable under the same risograph style. This compound graph intentionally retains ELK; native forest timing is qualified separately and is not inferred from this image.' },
 ]
 const fixtures: Fixture[] = [
   {
@@ -293,20 +293,20 @@ const fixtures: Fixture[] = [
     id: `elk-class-caption-${direction.toLowerCase()}`,
     title: `Class: nested ELK captions stay with their carriers (${direction})`,
     source: `classDiagram\ndirection ${direction}\nnamespace Root {\n class Gateway {\n  +String key\n }\n namespace Domain {\n  class Draft {\n   +String token\n  }\n  class Sink {\n   +String id\n  }\n }\n}\nGateway "1" *-- Draft : opens\nGateway "*" ..> Sink : submits\nDraft "1" --> Sink : commits\nSink "0..1" ..|> Sink : retries\nnote for Gateway "Keep authored Gateway note"`,
-    renderOptions: { graphLayout: { backend: 'elk' as const, fallback: 'none' as const }, style: ['github-light', { roles: { relationship: { bendRadius: 0 } } }] },
+    renderOptions: { graphLayout: {}, style: ['github-light', { roles: { relationship: { bendRadius: 0 } } }] },
     captureLayout: true as const,
     cue: 'Follow opens, commits and retries to their own final carriers. Retain all four relationship kinds, both namespaces and the Gateway note. The smaller reservation matches the three-pixel caption halo. The owning test checks carrier association; this finite image does not prove arbitrary-density readability.',
   })),
   {
     id: 'elk-requirement-containment', title: 'Requirement: containment circles clear the first ELK bend',
     source: 'requirementDiagram\ndirection LR\nelement root {\n type: software\n}\nrequirement leaf {\n id: R1\n text: Dispatch\n}\nelement side {\n type: service\n}\n' + Array(4).fill('root - contains -> leaf').join('\n') + '\nroot - contains -> side',
-    renderOptions: { graphLayout: { backend: 'elk', fallback: 'none' }, style: 'github-light' }, captureLayout: true,
+    renderOptions: { graphLayout: {}, style: 'github-light' }, captureLayout: true,
     cue: 'Inspect each source containment circle and the first routing bend. The straight lead now includes the actual marker depth even in a contains-only diagram. The five authored relationships are retained. This does not establish capacity for arbitrarily many circles on one face.',
   },
   {
     id: 'elk-er256-delivery', title: 'ER: 256 authored entities delivered through ELK',
     source: 'erDiagram\ndirection LR\n' + Array.from({ length: 255 }, (_, i) => `N${i} ||--o{ N${i + 1} : owns`).join('\n'),
-    renderOptions: { graphLayout: { backend: 'elk', fallback: 'none' } }, captureLayout: true, pngWidth: 1600,
+    renderOptions: { graphLayout: {} }, captureLayout: true, pngWidth: 1600,
     cue: 'The base refuses at the original 400,000-operation geometry limit; retain that actual error. The complete SVG and layout sidecar retain 256 identities, 255 ordered relationships and 510 cardinality carriers. The PNG is a scaled overview and cannot establish text readability. BT/RL remain refused at the same limit.',
   },
   {
@@ -328,8 +328,8 @@ const fixtures: Fixture[] = [
     source: 'flowchart LR\nclassDef service fill:#dbeafe,stroke:#1d4ed8\nclassDef service color:#166534\nA[Account]:::service --> B[Ledger]:::service',
     cue: 'Inspect both blue fills and outlines together with green text. Reading the later service definition previously discarded its fill and stroke. The shared parser repair also covers AgentFlow and Swimlane; this image shows the Flowchart witness.',
   },
-  ...nativeReadabilityRepairs,
-  ...nativeFamilyFixtures,
+  ...builtinReadabilityRepairs,
+  ...builtinFamilyFixtures,
   {
     id: 'treemap-fixed-ink-halo', title: 'Treemap fixed ink on categorical fills',
     source: 'treemap\n"Category A"\n  "Item A1":10\n  "Item A2":20\n"Category B"\n  "Item B1":15\n  "Item B2":25',
@@ -1034,7 +1034,7 @@ const fixtures: Fixture[] = [
   },
   {
     id: 'class-multi-lollipop-after-member-edit',
-    title: 'Class two-ended lollipops become editable and render natively',
+    title: 'Class two-ended lollipops become editable and render as typed relationships',
     source: 'classDiagram\nPort ()..() Service : contract',
     classMutation: { kind: 'add_member', class: 'Port', text: '+name: String' },
     cue: 'The base revision refuses the edit because this relationship stays opaque; its honest error is the before evidence. The head exports and renders the same edit with two circle endpoints and a dashed shaft. Inspect authored Port/Service identities, both circles and the exported ()..() spelling; the image does not prove every public operation path.',
@@ -1055,7 +1055,7 @@ const fixtures: Fixture[] = [
     id: 'yaml-flow-anchor-wrapper',
     title: 'An anchored multiline YAML value keeps its supported frontmatter footer',
     source: '---\nconfig: {custom: &a "foo\n  x: |\n    bar"}\n    ---\nflowchart TD\nA-->B',
-    cue: 'The same anchored multiline value and indented footer reach both revisions. Inspect the native A-to-B Flowchart rather than preserved unknown-family source. The audited 8900adb7 candidate refused this render; main already renders it. Owning tests also cover tags and quoted keys. This witness proves family detection and rendering, not every YAML construct.',
+    cue: 'The same anchored multiline value and indented footer reach both revisions. Inspect the built-in A-to-B Flowchart rather than preserved unknown-family source. The audited 8900adb7 candidate refused this render; main already renders it. Owning tests also cover tags and quoted keys. This witness proves family detection and rendering, not every YAML construct.',
   },
   {
     id: 'c4-ancestor-clearance',
@@ -1082,7 +1082,7 @@ const fixtures: Fixture[] = [
   },
   {
     id: 'c4-checkout',
-    title: 'Native C4 checkout with nested boundary and repeated interactions',
+    title: 'Built-in C4 checkout with nested boundary and repeated interactions',
     source: readFileSync(join(ROOT, 'docs/design/families/c4-context-demo.mmd'), 'utf8'),
     captureLayout: true,
     cue: 'The baseline refuses C4. The candidate preserves the nested checkout boundary, external/database/queue distinctions, technology and all five distinct interactions. Inspect the complete Publishes order / AMQP label beside the database; public layout sidecars establish identity and parentage beyond the pixels.',
@@ -1349,7 +1349,7 @@ const terminalFixtures = [
     source: 'sequenceDiagram\nparticipant A as Alice\nparticipant B as Bob\nparticipant C as Carol\nA->>C: Hello\nloop Owned\nNote over A,C: Shared<br>note\nend\nC-->>A: Done',
     cue: 'The short Shared/note box spans Alice and Carol, including Bob between them, in ASCII and Unicode output. It remains inside Owned and before Done. Inspect its actual borders and metadata; the old text-sized box sat between the addressed lifelines instead of owning them.',
   },
-  ...nativeFamilyFixtures.map(({ id, source, cue }) => ({ id: `terminal-${id}`, source, cue })),
+  ...builtinFamilyFixtures.map(({ id, source, cue }) => ({ id: `terminal-${id}`, source, cue })),
   {
     id: 'terminal-class-notes-only',
     source: 'classDiagram\nnote "First freestanding note"\nnote "Second freestanding note"',

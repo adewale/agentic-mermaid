@@ -413,7 +413,7 @@ export type SequenceTimelineEntry =
   | { kind: 'activation'; statement: SequenceActivationStatement; index: number; place?: SequenceBranchPlace }
   | { kind: 'lifecycle'; statement: SequenceCreateStatement | SequenceDestroyStatement; place?: SequenceBranchPlace }
   | { kind: 'fragment'; place: SequenceFragmentPlace }
-  | { kind: 'preserved'; lines: readonly string[]; place?: SequenceBranchPlace; segment?: number }
+  | { kind: 'opaque-block'; lines: readonly string[]; place?: SequenceBranchPlace; segment?: number }
 
 export function sequenceTimeline(body: SequenceBody): SequenceTimelineEntry[] {
   const out: SequenceTimelineEntry[] = []
@@ -432,7 +432,7 @@ export function sequenceTimeline(body: SequenceBody): SequenceTimelineEntry[] {
         else if (item.kind === 'note') out.push({ kind: 'note', note: item, index: note++, place: at })
         else if (item.kind === 'activation') out.push({ kind: 'activation', statement: item, index: activation++, place: at })
         else if (item.kind === 'fragment') visit(item.fragment, path, nested++)
-        else if (item.kind === 'opaque-block') out.push({ kind: 'preserved', lines: item.lines, place: at })
+        else if (item.kind === 'opaque-block') out.push({ kind: 'opaque-block', lines: item.lines, place: at })
         else out.push({ kind: 'lifecycle', statement: item, place: at })
       }
     })
@@ -448,7 +448,7 @@ export function sequenceTimeline(body: SequenceBody): SequenceTimelineEntry[] {
     else if (statement.kind === 'activation') out.push({ kind: 'activation', statement, index: activation++ })
     else if (statement.kind === 'create' || statement.kind === 'destroy') out.push({ kind: 'lifecycle', statement })
     else if (statement.kind === 'fragment') visit(statement.fragment, [], fragmentIndex++)
-    else if (statement.kind === 'opaque-block') out.push({ kind: 'preserved', lines: statement.lines, segment })
+    else if (statement.kind === 'opaque-block') out.push({ kind: 'opaque-block', lines: statement.lines, segment })
   })
   return out
 }

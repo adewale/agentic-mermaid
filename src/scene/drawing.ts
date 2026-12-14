@@ -14,35 +14,35 @@ export type DrawingProducer<P extends PositionedDiagram = PositionedDiagram> = <
 const originalLowerings = new WeakSet<object>()
 export function isOriginalSceneLowering(lower: object | undefined): boolean { return !!lower && originalLowerings.has(lower) }
 /** Only the known type-erasure adapter may transfer constructor ownership;
- * general native-capability inheritance must not authorize scene finalization. */
+ * general direct-capability inheritance must not authorize scene finalization. */
 export function adaptOwnedSceneLowering<T extends object>(source: object, target: T): T {
   if (originalLowerings.has(source)) originalLowerings.add(target)
   return target
 }
-const nativeDrawings = new WeakMap<object, { readonly original: DrawingProducer; current: DrawingProducer }>()
+const directDrawings = new WeakMap<object, { readonly original: DrawingProducer; current: DrawingProducer }>()
 
 export function sceneLowering<P extends PositionedDiagram>(draw: DrawingProducer<P>): (context: RenderContext<P>) => SceneDoc {
-  const lower = (context: RenderContext<P>): SceneDoc => draw<SceneNode>(marks, context)
+  const lower = (context: RenderContext<P>): SceneDoc => draw<SceneNode>(marks.writtenMarks, context)
   originalLowerings.add(lower)
-  nativeDrawings.set(lower, { original: draw as DrawingProducer, current: draw as DrawingProducer })
+  directDrawings.set(lower, { original: draw as DrawingProducer, current: draw as DrawingProducer })
   return lower
 }
 
-/** Keep the private native capability when adapting a typed built-in hook. */
-export function inheritNativeDrawing<T extends object>(source: object, target: T): T {
-  const drawing = nativeDrawings.get(source)?.current
+/** Keep the private direct capability when adapting a typed built-in hook. */
+export function inheritDirectDrawing<T extends object>(source: object, target: T): T {
+  const drawing = directDrawings.get(source)?.current
   if (drawing) {
-    const installed = nativeDrawings.get(target)
+    const installed = directDrawings.get(target)
     if (installed) installed.current = drawing
-    else nativeDrawings.set(target, { original: drawing, current: drawing })
+    else directDrawings.set(target, { original: drawing, current: drawing })
   }
   return target
 }
-export function nativeDrawingOf(lower: object | undefined): DrawingProducer | undefined {
-  return lower && nativeDrawings.get(lower)?.current
+export function directDrawingOf(lower: object | undefined): DrawingProducer | undefined {
+  return lower && directDrawings.get(lower)?.current
 }
 
 /** Later capability inheritance cannot rewrite the originally installed producer. */
-export function originalNativeDrawingOf(lower: object | undefined): DrawingProducer | undefined {
-  return lower && nativeDrawings.get(lower)?.original
+export function originalDirectDrawingOf(lower: object | undefined): DrawingProducer | undefined {
+  return lower && directDrawings.get(lower)?.original
 }

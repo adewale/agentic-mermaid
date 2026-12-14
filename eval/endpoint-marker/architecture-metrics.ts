@@ -22,7 +22,7 @@ function numbers(value: string): number[] {
 const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-5
 const length = (a: Point, b: Point): number => Math.hypot(b.x - a.x, b.y - a.y)
 function points(tag: Tag): Point[] {
-  // Audit the actual native polyline, not an inferred control polygon for a
+  // Audit the actual emitted polyline, not an inferred control polygon for a
   // curved path. Refuse missing coverage instead of reporting invented zeros.
   if (tag.name !== 'polyline') throw new Error(`Unsupported Architecture carrier: ${tag.name}`)
   const coords = numbers(tag.attrs.points!)
@@ -197,7 +197,7 @@ export function architectureSvgMetrics(svg: string, layout: RenderedLayout, pain
     const own = carriers.findLastIndex(carrier => carrier.start < pill.start)
     for (const [j, route] of routes.entries()) if (j !== own && route.slice(1).some((p, k) => crosses(route[k]!, p, box))) labelPillConflicts++
   }
-  if (!paint) throw new Error('Missing native paint certificate coverage')
+  if (!paint) throw new Error('Missing builtin-scene paint certificate coverage')
   return {
     markerEndpoints: carriers.map(carrier => ({
       start: carrier.attrs['marker-start'] ?? null,

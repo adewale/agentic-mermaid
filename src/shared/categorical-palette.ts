@@ -36,7 +36,7 @@
 // after this derived palette, so explicit author intent remains authoritative.
 // ============================================================================
 
-import { CHART_ACCENT_FALLBACK, getSeriesColor } from '../xychart/colors.ts'
+import { CHART_ACCENT_FALLBACK, getSeriesColor } from './series-colors.ts'
 import { mixHex, toHex, tryParseCssColor, WCAG_AA_TEXT_CONTRAST, wcagContrastRatio } from './color-math.ts'
 import { apcaContrast, deltaEOK, hexToOklab, hexToOklch, minPairwiseDeltaEOK, type Oklab, type Oklch, oklchToHex } from './perceptual-color.ts'
 

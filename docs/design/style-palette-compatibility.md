@@ -60,5 +60,5 @@ Human sense-making is separate from machine conformance:
 - the portfolio contact-sheet probe and its review record are no longer published.
 
 This is a compatibility and interaction contract, not a universal aesthetic
-claim. Contact sheets, native-size human review, production smoke and external
+claim. Contact sheets, actual-size human review, production smoke and external
 consumer evidence remain independent oracles.

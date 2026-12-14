@@ -22,7 +22,7 @@ describe('quadrant interactive tooltips', () => {
     expect(svg).not.toContain('quadrant-tip')
   })
 
-  it('interactive renders add hover groups, native titles, and tooltip chrome per point', () => {
+  it('interactive renders add hover groups, SVG titles, and tooltip chrome per point', () => {
     const svg = renderMermaidSVG(SRC, { interactive: true })
     expect((svg.match(/quadrant-point-group/g) ?? []).length).toBeGreaterThanOrEqual(2)
     expect(svg).toContain('<title>Campaign A: [0.3, 0.6]</title>')

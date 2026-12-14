@@ -1,5 +1,6 @@
+import { rectangleFromEdges, type Rectangle } from './rectangle.ts'
+
 export interface Point2D { x: number; y: number }
-export interface AxisAlignedBox { x0: number; y0: number; x1: number; y1: number }
 
 /** Rotate one point around a pivot in SVG's clockwise-positive coordinate space. */
 export function rotatePoint(point: Point2D, pivot: Point2D, angleDegrees: number): Point2D {
@@ -15,20 +16,20 @@ export function rotatePoint(point: Point2D, pivot: Point2D, angleDegrees: number
 }
 
 /** Smallest world-space AABB containing all corners of a rotated local box. */
-export function rotateBoxBounds(box: AxisAlignedBox, pivot: Point2D, angleDegrees: number): AxisAlignedBox {
-  if (angleDegrees % 360 === 0) return { ...box }
+export function rotateBoxBounds(box: Rectangle, pivot: Point2D, angleDegrees: number): Rectangle {
+  if (angleDegrees % 360 === 0) return box
   const points = [
-    rotatePoint({ x: box.x0, y: box.y0 }, pivot, angleDegrees),
-    rotatePoint({ x: box.x1, y: box.y0 }, pivot, angleDegrees),
-    rotatePoint({ x: box.x0, y: box.y1 }, pivot, angleDegrees),
-    rotatePoint({ x: box.x1, y: box.y1 }, pivot, angleDegrees),
+    rotatePoint({ x: box.x, y: box.y }, pivot, angleDegrees),
+    rotatePoint({ x: box.right, y: box.y }, pivot, angleDegrees),
+    rotatePoint({ x: box.x, y: box.bottom }, pivot, angleDegrees),
+    rotatePoint({ x: box.right, y: box.bottom }, pivot, angleDegrees),
   ]
-  return {
-    x0: Math.min(...points.map(point => point.x)),
-    y0: Math.min(...points.map(point => point.y)),
-    x1: Math.max(...points.map(point => point.x)),
-    y1: Math.max(...points.map(point => point.y)),
-  }
+  return rectangleFromEdges(
+    Math.min(...points.map(point => point.x)),
+    Math.min(...points.map(point => point.y)),
+    Math.max(...points.map(point => point.x)),
+    Math.max(...points.map(point => point.y)),
+  )
 }
 
 /** Whether two convex polygons share interior area: no edge normal of either

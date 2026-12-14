@@ -50,7 +50,7 @@ export function usecaseBody(model: UsecaseModel): UsecaseBody {
   }
 }
 
-/** Admission is shared by the native model and its editable projection. */
+/** Admission is shared by the parser model and its editable projection. */
 export function assertUsecaseWork(model: UsecaseModel): void {
   assertDiagramWorkLimit('nodes', model.actors.size + model.useCases.size + model.systemBoundaries.size + model.notes.size + model.jsonNodes.size)
   assertDiagramWorkLimit('edges', model.relationships.length)

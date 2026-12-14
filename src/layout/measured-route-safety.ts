@@ -2,16 +2,10 @@ import type { MeasuredRouteGraph } from './measured-graph.ts'
 import type { Point } from '../types.ts'
 import { countPolylineCrossings, crossingPoint, retainCrossingLocation, distinctCrossingLocations, CROSSING_ENDPOINT_RADIUS } from '../shared/edge-crossings.ts'
 import { formatSvgNumber, SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
-export interface MeasuredBox {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-export function segmentEntersMeasuredBox(a: Point, b: Point, box: MeasuredBox): boolean {
-  return a.x === b.x ? a.x > box.x && a.x < box.x + box.width && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.y + box.height : a.y > box.y && a.y < box.y + box.height && Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.x + box.width
+export function segmentEntersMeasuredBox(a: Point, b: Point, box: Rectangle): boolean {
+  return a.x === b.x ? a.x > box.x && a.x < box.right && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.bottom : a.y > box.y && a.y < box.bottom && Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.right
 }
 
 function sharesShaft(a: Point, b: Point, c: Point, d: Point): boolean {
@@ -150,7 +144,10 @@ function sharesWrittenShaft(a: Point, b: Point, c: Point, d: Point, width: numbe
 
 function sameSharpPoint(p: Point, q: Point): boolean { return p.x === q.x && p.y === q.y }
 
-interface SharpBox { x0: number; x1: number; y0: number; y1: number; ox0: number; ox1: number; oy0: number; oy1: number }
+/** `box` holds the canonical coordinates; `offset` the integer multiples of
+ * half the written width each edge moves out by (negative toward lower). */
+interface SharpBox { box: Rectangle; offset: Rectangle }
+const VERTICAL_STRIP_OFFSET = rectangleFromEdges(-1, 0, 1, 0), HORIZONTAL_STRIP_OFFSET = rectangleFromEdges(0, -1, 0, 1)
 
 // Bounds are canonical coordinates PLUS integer multiples of the mathematical
 // half of the written width. No synthetic half-width is serialized or rounded.
@@ -183,33 +180,33 @@ function sharpBoxesOverlap(a: SharpBox, b: SharpBox, width: string, charge?: Mea
   if(projection){
     if(projection.width!==undefined){
       if(charge?.(1)===false)return undefined
-      const w=projection.width,h=w/2,error=(Math.abs(a.x0)+Math.abs(a.x1)+Math.abs(a.y0)+Math.abs(a.y1)+Math.abs(b.x0)+Math.abs(b.x1)+Math.abs(b.y0)+Math.abs(b.y1)+w)*1e-10+1e-9
+      const w=projection.width,h=w/2,error=(Math.abs(a.box.x)+Math.abs(a.box.right)+Math.abs(a.box.y)+Math.abs(a.box.bottom)+Math.abs(b.box.x)+Math.abs(b.box.right)+Math.abs(b.box.y)+Math.abs(b.box.bottom)+w)*1e-10+1e-9
       // This is only a conservative disjoint-support bound. Ambiguous signs,
       // cancellation, touch and tiny widths retain exact symbolic authority.
-      if((a.x0-b.x1)+(a.ox0-b.ox1)*h>error||(b.x0-a.x1)+(b.ox0-a.ox1)*h>error||(a.y0-b.y1)+(a.oy0-b.oy1)*h>error||(b.y0-a.y1)+(b.oy0-a.oy1)*h>error)return false
+      if((a.box.x-b.box.right)+(a.offset.x-b.offset.right)*h>error||(b.box.x-a.box.right)+(b.offset.x-a.offset.right)*h>error||(a.box.y-b.box.bottom)+(a.offset.y-b.offset.bottom)*h>error||(b.box.y-a.box.bottom)+(b.offset.y-a.offset.bottom)*h>error)return false
     }
     // Equal offsets cancel EXACTLY. Test those canonical ordering predicates
     // before any width parsing/alignment for the remaining axes. The four
     // separating inequalities are unchanged; only owned evaluation order is.
     if(charge?.(4)===false)return undefined
-    const x0=a.ox0===b.ox1,x1=b.ox0===a.ox1,y0=a.oy0===b.oy1,y1=b.oy0===a.oy1
-    if(x0){if(charge?.(1)===false)return undefined;if(!(a.x0<b.x1))return false}
-    if(x1){if(charge?.(1)===false)return undefined;if(!(b.x0<a.x1))return false}
-    if(y0){if(charge?.(1)===false)return undefined;if(!(a.y0<b.y1))return false}
-    if(y1){if(charge?.(1)===false)return undefined;if(!(b.y0<a.y1))return false}
-    if(!x0){const hit=sharpOffsetLess(a.x0,a.ox0,b.x1,b.ox1,width,charge,reserve,projection);if(hit!==true)return hit}
-    if(!x1){const hit=sharpOffsetLess(b.x0,b.ox0,a.x1,a.ox1,width,charge,reserve,projection);if(hit!==true)return hit}
-    if(!y0){const hit=sharpOffsetLess(a.y0,a.oy0,b.y1,b.oy1,width,charge,reserve,projection);if(hit!==true)return hit}
-    if(!y1)return sharpOffsetLess(b.y0,b.oy0,a.y1,a.oy1,width,charge,reserve,projection)
+    const x0=a.offset.x===b.offset.right,x1=b.offset.x===a.offset.right,y0=a.offset.y===b.offset.bottom,y1=b.offset.y===a.offset.bottom
+    if(x0){if(charge?.(1)===false)return undefined;if(!(a.box.x<b.box.right))return false}
+    if(x1){if(charge?.(1)===false)return undefined;if(!(b.box.x<a.box.right))return false}
+    if(y0){if(charge?.(1)===false)return undefined;if(!(a.box.y<b.box.bottom))return false}
+    if(y1){if(charge?.(1)===false)return undefined;if(!(b.box.y<a.box.bottom))return false}
+    if(!x0){const hit=sharpOffsetLess(a.box.x,a.offset.x,b.box.right,b.offset.right,width,charge,reserve,projection);if(hit!==true)return hit}
+    if(!x1){const hit=sharpOffsetLess(b.box.x,b.offset.x,a.box.right,a.offset.right,width,charge,reserve,projection);if(hit!==true)return hit}
+    if(!y0){const hit=sharpOffsetLess(a.box.y,a.offset.y,b.box.bottom,b.offset.bottom,width,charge,reserve,projection);if(hit!==true)return hit}
+    if(!y1)return sharpOffsetLess(b.box.y,b.offset.y,a.box.bottom,a.offset.bottom,width,charge,reserve,projection)
     return true
   }
-  const x0 = sharpOffsetLess(a.x0,a.ox0,b.x1,b.ox1,width,charge,reserve,projection)
+  const x0 = sharpOffsetLess(a.box.x,a.offset.x,b.box.right,b.offset.right,width,charge,reserve,projection)
   if (x0 !== true) return x0
-  const x1 = sharpOffsetLess(b.x0,b.ox0,a.x1,a.ox1,width,charge,reserve,projection)
+  const x1 = sharpOffsetLess(b.box.x,b.offset.x,a.box.right,a.offset.right,width,charge,reserve,projection)
   if (x1 !== true) return x1
-  const y0 = sharpOffsetLess(a.y0,a.oy0,b.y1,b.oy1,width,charge,reserve,projection)
+  const y0 = sharpOffsetLess(a.box.y,a.offset.y,b.box.bottom,b.offset.bottom,width,charge,reserve,projection)
   if (y0 !== true) return y0
-  return sharpOffsetLess(b.y0,b.oy0,a.y1,a.oy1,width,charge,reserve,projection)
+  return sharpOffsetLess(b.box.y,b.offset.y,a.box.bottom,a.offset.bottom,width,charge,reserve,projection)
 }
 
 function sharpPoint(p: Point, charge?: MeasuredContactCharge, reserve?: MeasuredContactCharge): Point | undefined {
@@ -236,8 +233,8 @@ export { sharpPoint as projectMeasuredRoutePoint }
 function sharpStrip(a: Point, b: Point, reserve?: MeasuredContactCharge): SharpBox | undefined {
   if (reserve?.(9) === false) return undefined
   if (a.x === b.x && a.y === b.y) return undefined
-  if (a.x === b.x) return {x0:a.x,x1:a.x,y0:Math.min(a.y,b.y),y1:Math.max(a.y,b.y),ox0:-1,ox1:1,oy0:0,oy1:0}
-  if (a.y === b.y) return {x0:Math.min(a.x,b.x),x1:Math.max(a.x,b.x),y0:a.y,y1:a.y,ox0:0,ox1:0,oy0:-1,oy1:1}
+  if (a.x === b.x) return {box:rectangleFromEdges(a.x,Math.min(a.y,b.y),a.x,Math.max(a.y,b.y)),offset:VERTICAL_STRIP_OFFSET}
+  if (a.y === b.y) return {box:rectangleFromEdges(Math.min(a.x,b.x),a.y,Math.max(a.x,b.x),a.y),offset:HORIZONTAL_STRIP_OFFSET}
   return undefined
 }
 
@@ -248,7 +245,7 @@ function sharpJoin(a: Point, b: Point, c: Point, charge?: MeasuredContactCharge,
   if ((a.x!==b.x&&a.y!==b.y)||(b.x!==c.x&&b.y!==c.y)) return undefined
   if (reserve?.(9) === false) return undefined
   const side=turn>0?-1:1,dx=(-uy-vy)*side,dy=(ux+vx)*side
-  return {x0:b.x,x1:b.x,y0:b.y,y1:b.y,ox0:Math.min(0,dx),ox1:Math.max(0,dx),oy0:Math.min(0,dy),oy1:Math.max(0,dy)}
+  return {box:rectangleFromEdges(b.x,b.y,b.x,b.y),offset:rectangleFromEdges(Math.min(0,dx),Math.min(0,dy),Math.max(0,dx),Math.max(0,dy))}
 }
 
 // Private numeric scratch owned by one synchronous final traversal. Neither raw

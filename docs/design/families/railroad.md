@@ -35,7 +35,7 @@ the same pixel-track geometry.
 
 ## Executable evidence
 
-The [grammar scenario](../../../eval/layout-compare/fixtures/railroad-native.mmd)
+The [grammar scenario](../../../eval/layout-compare/fixtures/railroad-basic.mmd)
 combines sequence, choice, optional and repeated terms. The
 [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert its exact expression tree and production ownership before and after a

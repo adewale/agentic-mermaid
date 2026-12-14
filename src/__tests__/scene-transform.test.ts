@@ -4,34 +4,35 @@ import { nodeProblems } from '../scene/fidelity.ts'
 import { geometryBounds, nodePaintBounds, nodeWorldBounds, transformedBounds, visitTypedPathSegments } from '../scene/bounds.ts'
 import { RoughBackend } from '../scene/rough-backend.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 describe('Scene transforms are typed semantic geometry', () => {
   test('matrix bounds observe a mutable caller box in corner order on every call', () => {
     const reads: string[] = []
-    const values = { x0: -2, y0: 1, x1: 4, y1: 8 }
+    const values: { -readonly [K in keyof Rectangle]: number } = { ...rectangleFromEdges(-2, 1, 4, 8) }
     const box = Object.defineProperties({}, Object.fromEntries(Object.keys(values).map(key => [key, {
       get() { reads.push(key); return values[key as keyof typeof values] },
     }]))) as typeof values
     const matrix = { kind: 'matrix' as const, a: 2, b: -1, c: 3, d: 4, e: 10, f: -5 }
     const first = transformedBounds(box, matrix)
-    expect(first).toEqual({ x0: 9, y0: -5, x1: 42, y1: 29 })
-    expect(reads).toEqual(['x0', 'y0', 'x1', 'y1', 'x0', 'y0', 'x0', 'y1', 'x1', 'y0', 'x1', 'y1'])
-    values.x1 = 9
+    expect(first).toEqual(rectangleFromEdges(9, -5, 42, 29))
+    expect(reads).toEqual(['x', 'y', 'right', 'bottom', 'x', 'y', 'x', 'bottom', 'right', 'y', 'right', 'bottom'])
+    values.right = 9
     reads.length = 0
-    expect(transformedBounds(box, matrix)).toEqual({ x0: 9, y0: -10, x1: 52, y1: 29 })
-    expect(first).toEqual({ x0: 9, y0: -5, x1: 42, y1: 29 })
+    expect(transformedBounds(box, matrix)).toEqual(rectangleFromEdges(9, -10, 52, 29))
+    expect(first).toEqual(rectangleFromEdges(9, -5, 42, 29))
     expect(reads).toHaveLength(12)
     reads.length = 0
-    expect(transformedBounds(box, { ...matrix, a: 1, b: 0, c: 0, d: 1 })).toEqual({ x0: 8, y0: -4, x1: 19, y1: 3 })
-    expect(reads).toEqual(['x0', 'y0', 'x1', 'y1', 'x0', 'y0', 'x0', 'y1', 'x1', 'y0', 'x1', 'y1'])
+    expect(transformedBounds(box, { ...matrix, a: 1, b: 0, c: 0, d: 1 })).toEqual(rectangleFromEdges(8, -4, 19, 3))
+    expect(reads).toEqual(['x', 'y', 'right', 'bottom', 'x', 'y', 'x', 'bottom', 'right', 'y', 'right', 'bottom'])
     expect(transformedBounds(values, { ...matrix, a: Number.MAX_VALUE })).toBeUndefined()
   })
 
   test.each([
-    { name: 'translation', box: { x0: 1, y0: 2, x1: 4, y1: 8 }, e: 10, f: -5, expected: { x0: 11, y0: -3, x1: 14, y1: 3 } },
-    { name: 'inverted translation', box: { x0: 4, y0: 8, x1: 1, y1: 2 }, e: 10, f: -5, expected: { x0: 11, y0: -3, x1: 14, y1: 3 } },
-    { name: 'signed zero', box: { x0: -0, y0: -1, x1: 2, y1: 1 }, e: -0, f: -0, expected: { x0: -0, y0: -1, x1: 2, y1: 1 } },
-    { name: 'translation overflow', box: { x0: 1, y0: 2, x1: Number.MAX_VALUE, y1: 8 }, e: Number.MAX_VALUE, f: -5, expected: undefined },
+    { name: 'translation', box: rectangleFromEdges(1, 2, 4, 8), e: 10, f: -5, expected: rectangleFromEdges(11, -3, 14, 3) },
+    { name: 'inverted translation', box: rectangleFromEdges(4, 8, 1, 2), e: 10, f: -5, expected: rectangleFromEdges(11, -3, 14, 3) },
+    { name: 'signed zero', box: rectangleFromEdges(-0, -1, 2, 1), e: -0, f: -0, expected: rectangleFromEdges(-0, -1, 2, 1) },
+    { name: 'translation overflow', box: rectangleFromEdges(1, 2, Number.MAX_VALUE, 8), e: Number.MAX_VALUE, f: -5, expected: undefined },
   ])('$name preserves the complete transformed extent', ({ box, e, f, expected }) => {
     expect(transformedBounds(box, { kind: 'matrix', a: 1, b: -0, c: -0, d: 1, e, f })).toEqual(expected)
   })
@@ -88,8 +89,8 @@ describe('Scene transforms are typed semantic geometry', () => {
     const rectBounds = nodeWorldBounds(rect)
     expect(textBounds).toBeDefined()
     expect(rectBounds).toBeDefined()
-    expect(rectBounds!.x1 - rectBounds!.x0).toBeGreaterThan(20)
-    expect(textBounds!.y1 - textBounds!.y0).toBeGreaterThan(12)
+    expect(rectBounds!.right - rectBounds!.x).toBeGreaterThan(20)
+    expect(textBounds!.bottom - textBounds!.y).toBeGreaterThan(12)
   })
 
   test('paint bounds include stroke without changing historical shape geometry bounds', () => {
@@ -97,8 +98,8 @@ describe('Scene transforms are typed semantic geometry', () => {
       id: 'box', role: 'node', geometry: { kind: 'rect', x: 10, y: 20, width: 30, height: 40 },
       paint: { fill: 'none', stroke: '#000', strokeWidth: '6' },
     })
-    expect(nodeWorldBounds(shape)).toEqual({ x0: 10, y0: 20, x1: 40, y1: 60 })
-    expect(nodePaintBounds(shape)).toEqual({ x0: 7, y0: 17, x1: 43, y1: 63 })
+    expect(nodeWorldBounds(shape)).toEqual(rectangleFromEdges(10, 20, 40, 60))
+    expect(nodePaintBounds(shape)).toEqual(rectangleFromEdges(7, 17, 43, 63))
     expect(nodePaintBounds({ ...shape, paint: { stroke: '#000', strokeWidth: '1em' } })).toBeUndefined()
   })
 
@@ -107,14 +108,14 @@ describe('Scene transforms are typed semantic geometry', () => {
       id: 'triangle', role: 'node', geometry: { kind: 'polygon', points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 10, y: 1 }] },
       paint: { stroke: '#000', strokeWidth: '4', strokeLinejoin: 'miter', strokeMiterlimit: '8' },
     })
-    expect(nodePaintBounds(shape)).toEqual({ x0: -16, y0: -16, x1: 36, y1: 17 })
+    expect(nodePaintBounds(shape)).toEqual(rectangleFromEdges(-16, -16, 36, 17))
     const diagonal = marks.shape({
       id: 'line', role: 'grid', geometry: { kind: 'line', x1: 0, y1: 0, x2: 10, y2: 10 },
       paint: { stroke: '#000', strokeWidth: '4', strokeLinecap: 'square' },
     })
     const bounds = nodePaintBounds(diagonal)!
-    expect(bounds.x0).toBeLessThanOrEqual(-Math.SQRT2 * 2)
-    expect(bounds.x1).toBeGreaterThanOrEqual(10 + Math.SQRT2 * 2)
+    expect(bounds.x).toBeLessThanOrEqual(-Math.SQRT2 * 2)
+    expect(bounds.right).toBeGreaterThanOrEqual(10 + Math.SQRT2 * 2)
   })
 
   test('nested matrix transforms preserve SVG bytes and enclose transformed child stroke', () => {
@@ -127,8 +128,8 @@ describe('Scene transforms are typed semantic geometry', () => {
       id: 'icon', role: 'icon', open: '<g transform="matrix(2 0 0 2 100 50)">', close: '</g>',
       transform: { kind: 'matrix', a: 2, b: 0, c: 0, d: 2, e: 100, f: 50 }, children: [{ node: shape, indent: 2 }],
     })
-    expect(nodeWorldBounds(shape)).toEqual({ x0: 0, y0: 0, x1: 10, y1: 10 })
-    expect(nodePaintBounds(group)).toEqual({ x0: 98, y0: 46, x1: 122, y1: 74 })
+    expect(nodeWorldBounds(shape)).toEqual(rectangleFromEdges(0, 0, 10, 10))
+    expect(nodePaintBounds(group)).toEqual(rectangleFromEdges(98, 46, 122, 74))
     expect(sceneNodeSerialization(group)).toContain('<g transform="matrix(2 0 0 2 100 50)">')
     expect(sceneNodeSerialization(group.children[0]!.node)).toBe(sceneNodeSerialization(shape))
   })
@@ -144,7 +145,7 @@ describe('Scene transforms are typed semantic geometry', () => {
       open: '<g transform="matrix(.1 0 0 .1 10 20)">', close: '</g>', children: [{ node: shape, indent: 2 }],
     })
     expect(group.visibility).toBe('conditional')
-    expect(nodePaintBounds(group)).toEqual({ x0: 5, y0: 15, x1: 25, y1: 35 })
+    expect(nodePaintBounds(group)).toEqual(rectangleFromEdges(5, 15, 25, 35))
     expect(nodePaintBounds(shape, group.transform)).toEqual(nodePaintBounds(group))
   })
 
@@ -156,10 +157,10 @@ describe('Scene transforms are typed semantic geometry', () => {
       markers: { end: { id: 'square', shape: 'diamond', units: 'userSpaceOnUse', ref: { x: 0, y: 0 }, bounds: { x0: -10, y0: -10, x1: 10, y1: 10 } } },
     })
     const bounds = nodePaintBounds(connector)!
-    expect(bounds.y1).toBeGreaterThanOrEqual(101)
-    expect(bounds.x1).toBeGreaterThanOrEqual(100 + Math.hypot(10, 10))
+    expect(bounds.bottom).toBeGreaterThanOrEqual(101)
+    expect(bounds.right).toBeGreaterThanOrEqual(100 + Math.hypot(10, 10))
     // Existing route/hit geometry remains the original sampled projection.
-    expect(nodeWorldBounds(connector)!.y1).toBe(10)
+    expect(nodeWorldBounds(connector)!.bottom).toBe(10)
   })
 
   test('unmeasured artwork cannot disappear from a compound or group bound', () => {
@@ -173,38 +174,38 @@ describe('Scene transforms are typed semantic geometry', () => {
     expect(nodePaintBounds(group)).toBeUndefined()
     const metadata = marks.documentContent({ id: 'description', role: 'chrome', nonPaint: 'accessibility' }, '<desc>Explanation</desc>')
     const measured = marks.group({ id: 'measured', role: 'group', open: '<g>', close: '</g>', children: [group.children[0]!, { node: metadata, indent: 2 }] })
-    expect(nodePaintBounds(measured)).toEqual({ x0: 0, y0: 0, x1: 10, y1: 10 })
+    expect(nodePaintBounds(measured)).toEqual(rectangleFromEdges(0, 0, 10, 10))
   })
 })
 
 describe('typed SVG path bounds', () => {
   test('a path visitor can retain each segment hull independently', () => {
-    const segments: Array<{ x0: number; y0: number; x1: number; y1: number }> = []
+    const segments: Rectangle[] = []
     expect(visitTypedPathSegments('M0 0 C10 30 20 -40 30 0 L50 20 Q70 80 90 0', segment => {
       segments.push(segment.bounds)
       return true
     })).toBe(true)
     expect(segments).toEqual([
-      { x0: 0, y0: -40, x1: 30, y1: 30 },
-      { x0: 30, y0: 0, x1: 50, y1: 20 },
-      { x0: 50, y0: 0, x1: 90, y1: 80 },
+      rectangleFromEdges(0, -40, 30, 30),
+      rectangleFromEdges(30, 0, 50, 20),
+      rectangleFromEdges(50, 0, 90, 80),
     ])
     expect(new Set(segments).size).toBe(3)
   })
 
   test.each([
-    ['M1 2 H10 V20 h-5 v-4 L-3 8 Z', { x0: -3, y0: 2, x1: 10, y1: 20 }],
-    ['m1 2 9 18 -5 -4 -8 -8 z', { x0: -3, y0: 2, x1: 10, y1: 20 }],
-    ['M0 0 C10 30 20 -40 30 0 S50 50 60 0', { x0: 0, y0: -40, x1: 60, y1: 50 }],
-    ['M0 0 q10 30 20 0 t20 0', { x0: 0, y0: -30, x1: 40, y1: 30 }],
-    ['M0 0 A20 10 90 0 1 0 40', { x0: -10, y0: 0, x1: 10, y1: 40 }],
-    ['M0 0 a10 10 0 0120 0', { x0: 0, y0: -10, x1: 20, y1: 10 }],
-    ['M0 0 A1 1 0 0 0 20 0', { x0: 0, y0: -10, x1: 20, y1: 10 }],
-    ['M.5-.5e1 L1e2 2E1 M-10 30 l5 5', { x0: -10, y0: -5, x1: 100, y1: 35 }],
+    ['M1 2 H10 V20 h-5 v-4 L-3 8 Z', rectangleFromEdges(-3, 2, 10, 20)],
+    ['m1 2 9 18 -5 -4 -8 -8 z', rectangleFromEdges(-3, 2, 10, 20)],
+    ['M0 0 C10 30 20 -40 30 0 S50 50 60 0', rectangleFromEdges(0, -40, 60, 50)],
+    ['M0 0 q10 30 20 0 t20 0', rectangleFromEdges(0, -30, 40, 30)],
+    ['M0 0 A20 10 90 0 1 0 40', rectangleFromEdges(-10, 0, 10, 40)],
+    ['M0 0 a10 10 0 0120 0', rectangleFromEdges(0, -10, 20, 10)],
+    ['M0 0 A1 1 0 0 0 20 0', rectangleFromEdges(0, -10, 20, 10)],
+    ['M.5-.5e1 L1e2 2E1 M-10 30 l5 5', rectangleFromEdges(-10, -5, 100, 35)],
   ])('encloses %s from its typed command stream', (d, expected) => {
     const actual = geometryBounds({ kind: 'path', d })!
     expect(actual).toBeDefined()
-    for (const key of ['x0', 'y0', 'x1', 'y1'] as const) expect(actual[key]).toBeCloseTo(expected[key], 8)
+    for (const key of ['x', 'y', 'right', 'bottom'] as const) expect(actual[key]).toBeCloseTo(expected[key], 8)
   })
 
   test.each(['', 'L1 2', 'M0 0 L', 'M0 0 C1 2 3', 'M0 0 A10 10 0 2 0 20 0', 'M0 0 L1e999 2', 'M0 0 U1 2', 'M0 0 Z 20 30'])('does not report partial bounds for malformed path %s', d => {

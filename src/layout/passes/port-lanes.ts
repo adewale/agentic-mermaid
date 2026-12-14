@@ -1,18 +1,19 @@
 import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { setLabelAxis, shiftRoute, shiftTerminalRun } from '../route-values.ts'
-import { countEdgeCrossings, portEndpointRate, segmentThroughShape } from '../../layout-rubric.ts'
-import { diamondFacetPorts, invalidEndpointApproaches, labelRect, PORT_EXACT, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
+import { countEdgeCrossings, portEndpointRate } from '../../layout-rubric.ts'
+import { segmentThroughShape } from '../../shape-footprint-crossing.ts'
+import { diamondFacetPorts, invalidEndpointApproaches, labelRectangle, PORT_EXACT, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag } from '../geometry.ts'
 import { reanchorOffOutlineEndpoints } from './obstacle-routing.ts'
-import { positionedEdgeForwardish } from './shared.ts'
+import { isCardinalDiamond, positionedEdgeForwardish } from './shared.ts'
 import { symmetricFanout } from './fanout.ts'
 import { seatMeetingArrivals } from './arrival-slots.ts'
 import { misleadingSharedArrivals, ownsLayoutRouteInputs } from '../route-marker-clearance.ts'
 import { terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
 import { shapeOutline } from '../../shape-outline.ts'
 import { nodePaintBounds, paintedStrokeExtent, unionSceneBounds } from '../../scene/bounds.ts'
-import type { AxisAlignedBox } from '../../shared/transformed-bounds.ts'
+import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { MAX_PREFERENCE_EDGES, MAX_PREFERENCE_NODES } from '../route-geometry.ts'
 import { STROKE_WIDTHS } from '../../styles.ts'
@@ -46,8 +47,8 @@ export function portLaneInkClear(nodes: readonly PositionedNode[], edges: readon
     if (!supports.has(edge)) supports.set(edge, edgeInk(edge, style, work))
     return supports.get(edge)
   }
-  const cards = new Map<PositionedNode, AxisAlignedBox | undefined>()
-  const card = (node: PositionedNode): AxisAlignedBox | undefined => {
+  const cards = new Map<PositionedNode, Rectangle | undefined>()
+  const card = (node: PositionedNode): Rectangle | undefined => {
     if (!cards.has(node)) {
       const piece = shapeOutline(node, { fill: node.inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)',
         stroke: node.inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)',
@@ -122,7 +123,7 @@ function publishPortLaneCandidate(nodes: PositionedNode[], edges: PositionedEdge
  * the whole frame conservatively, as in the shared lane predictor. Unchanged
  * pre-existing defects remain for the final gate; every changed subject must
  * clear the band, including old contacts of a route that the move rewrites. */
-function portLaneHeadersClear(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], beforeNodes: readonly PositionedNode[], beforeEdges: readonly PositionedEdge[], groups: readonly PositionedGroup[], ink: (edge: PositionedEdge) => ReturnType<typeof edgeInk>, card: (node: PositionedNode) => AxisAlignedBox | undefined, work: () => boolean, style: PortLaneStyle): boolean {
+function portLaneHeadersClear(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], beforeNodes: readonly PositionedNode[], beforeEdges: readonly PositionedEdge[], groups: readonly PositionedGroup[], ink: (edge: PositionedEdge) => ReturnType<typeof edgeInk>, card: (node: PositionedNode) => Rectangle | undefined, work: () => boolean, style: PortLaneStyle): boolean {
   const changedNodes = nodes.filter((node, index) => node.x !== beforeNodes[index]!.x || node.y !== beforeNodes[index]!.y)
   const changedEdges = edges.filter((edge, ordinal) => edge.style !== 'invisible' && routeChanged(edge, beforeEdges[ordinal]!))
   const clear = (group: PositionedGroup): boolean => {
@@ -133,13 +134,13 @@ function portLaneHeadersClear(nodes: readonly PositionedNode[], edges: readonly 
       if (height > 0 && group.width > 0) {
         // The semantic reservation stays live; boxesMeet's error term covers
         // its decimal emission.
-        const band = { x0: group.x, y0: group.y, x1: group.x + group.width, y1: group.y + height }
+        const band = rectangleFromEdges(group.x, group.y, group.x + group.width, group.y + height)
         if (!finiteBox(band)) return false
         for (const node of changedNodes) {
           if (!work()) return false
           const painted = card(node)
           if (!finiteBox(painted)) return false
-          const footprint = unionSceneBounds(painted, { x0: node.x, y0: node.y, x1: node.x + node.width, y1: node.y + node.height })!
+          const footprint = unionSceneBounds(painted, rectangleFromEdges(node.x, node.y, node.x + node.width, node.y + node.height))!
           if (!finiteBox(footprint) || boxesMeet(footprint, band)) return false
         }
         for (const edge of changedEdges) {
@@ -183,6 +184,8 @@ export function alignPortLanes(
   direction: Direction,
   style: PortLaneStyle,
   terminals: TerminalAssignment = terminalAssignment(edges),
+  reservedRoom: readonly Rectangle[] = [],
+  reservedPitch: ReadonlyMap<string, number> = new Map(),
 ): void {
   if (!withinPortLaneBudget(nodes, edges, groups)) return
   const { nodes: candidateNodes, edges: candidateEdges } = portLaneCandidate(nodes, edges)
@@ -217,7 +220,38 @@ export function alignPortLanes(
   // No later pass separates arrivals left on one arrowhead that cannot
   // stand for both; such a candidate is not published.
   if (misleadingSharedArrivals(candidateEdges) > misleadingSharedArrivals(edges)) return
+  // On a node whose ports were centred a pitch apart (curved-port-sizing),
+  // a slide may not draw two marked ends closer than that pitch: their
+  // arrowheads would crowd or touch (mermaid#3739's Backup CR-3, slid to
+  // 5px under CR-1 on Velero Controller in a thick look).
+  const slid = new Set<number>()
+  candidateEdges.forEach((edge, index) => { if (routeChanged(edge, edges[index]!)) slid.add(index) })
+  if (slid.size > 0 && closerThanPitch(edges, candidateEdges, slid, reservedPitch)) return
+  // Room layout reserved beside a node (a state note's seat) stays free: a
+  // slide may not move another node into it.
+  const enters = (node: PositionedNode, room: Rectangle): boolean => node.x < room.right && node.x + node.width > room.x && node.y < room.bottom && node.y + node.height > room.y
+  if (reservedRoom.some(room => candidateNodes.some((node, index) => enters(node, room) && !enters(nodes[index]!, room)))) return
   publishPortLaneCandidate(nodes, edges, candidateNodes, candidateEdges)
+}
+
+/** Whether two marked ends on a node with a reserved pitch, one of them on
+ * a route in `involved`, are closer in `after` than in `before` and closer
+ * than that pitch. */
+function closerThanPitch(before: readonly PositionedEdge[], after: readonly PositionedEdge[], involved: ReadonlySet<number>, pitch: ReadonlyMap<string, number>): boolean {
+  if (pitch.size === 0) return false
+  const ends = (edges: readonly PositionedEdge[]) => edges.flatMap((edge, index) => edge.style === 'invisible' || edge.source === edge.target || edge.points.length < 2 ? [] : [
+    ...edge.hasArrowStart && pitch.has(edge.source) ? [{ node: edge.source, index, at: edge.points[0]! }] : [],
+    ...edge.hasArrowEnd && pitch.has(edge.target) ? [{ node: edge.target, index, at: edge.points.at(-1)! }] : [],
+  ])
+  const was = ends(before), now = ends(after)
+  if (was.length !== now.length) return false
+  for (let i = 0; i < now.length; i++) for (let j = i + 1; j < now.length; j++) {
+    const a = now[i]!, b = now[j]!
+    if (a.node !== b.node || a.index === b.index || !involved.has(a.index) && !involved.has(b.index)) continue
+    const gap = Math.hypot(a.at.x - b.at.x, a.at.y - b.at.y)
+    if (gap < pitch.get(a.node)! - 0.5 && gap < Math.hypot(was[i]!.at.x - was[j]!.at.x, was[i]!.at.y - was[j]!.at.y) - 0.5) return true
+  }
+  return false
 }
 
 export function alignPortLaneCandidate(
@@ -243,11 +277,11 @@ export function alignPortLaneCandidate(
   // away (mermaid#4813: B's slide drew "Vendor Partners" over "Profit
   // Centers", 17px apart where ELK had left 33px), so it is undone.
   const captionOverlaps = (): number => {
-    const pills = edges.flatMap(edge => { const rect = labelRect(edge, style); return rect ? [rect] : [] })
+    const pills = edges.flatMap(edge => { const rect = labelRectangle(edge, style); return rect ? [rect] : [] })
     let count = 0
     for (let i = 0; i < pills.length; i++) for (let j = i + 1; j < pills.length; j++) {
       const a = pills[i]!, b = pills[j]!
-      if (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.5 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5) count++
+      if (Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5) count++
     }
     return count
   }
@@ -438,9 +472,9 @@ export function alignPortLaneCandidate(
     }
     for (const e of edges) {
       if (e === aligned) continue
-      const rect = labelRect(e, style)
+      const rect = labelRectangle(e, style)
       if (rect && overlaps(nx - MARGIN, ny - MARGIN, node.width + 2 * MARGIN, node.height + 2 * MARGIN,
-        rect.x, rect.y, rect.w, rect.h)) return false
+        rect.x, rect.y, rect.width, rect.height)) return false
     }
     return true
   }
@@ -538,9 +572,9 @@ export function alignPortLaneCandidate(
     }
     for (const e of edges) {
       if (incidentIds.has(`${e.source}->${e.target}`)) continue
-      const rect = labelRect(e, style)
+      const rect = labelRectangle(e, style)
       if (rect && overlaps(nx - MARGIN, ny - MARGIN, node.width + 2 * MARGIN, node.height + 2 * MARGIN,
-        rect.x, rect.y, rect.w, rect.h)) return false
+        rect.x, rect.y, rect.width, rect.height)) return false
     }
     return true
   }
@@ -686,7 +720,9 @@ export function alignPortLaneCandidate(
   // both edges become port-to-port STRAIGHT instead of floating at arbitrary
   // facet positions. This is the natural extension of the cardinal port-lane
   // slide to facet-mid lanes: the source's two designated facet points pair
-  // with the targets' facing cardinal ports. Proof-gated by moveSafe.
+  // with the targets' facing cardinal ports. Proof-gated by moveSafe. Only a
+  // cardinal diamond has those points on its outline: the hourglass shares
+  // the base shape but paints a small symbol, far from the box's facets.
   const facetAligned = new Set<PositionedEdge>()
   if (!layoutEnvFlag('APL_NO_FACET')) {
     // The facet pair adjoining the flow-exit side, ordered (upper, lower) by
@@ -697,7 +733,7 @@ export function alignPortLaneCandidate(
       return sign > 0 ? ['SW', 'SE'] : ['NW', 'NE'] // upper=smaller x first
     }
     for (const src of nodes) {
-      if (src.shape !== 'diamond' || frozen.has(src.id) || inGroup(src)) continue
+      if (!isCardinalDiamond(src) || frozen.has(src.id) || inGroup(src)) continue
       // Exactly two forward edges, both leaving src for distinct PORT_EXACT
       // targets, none labeled-feedback, and src emits nothing else forward.
       const out = edges.filter(e => e.source === src.id && e.target !== src.id &&

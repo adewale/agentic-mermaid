@@ -4,13 +4,15 @@
 import './scene/builtin-backends.ts'
 import { executeGraphicalRequest, type GraphicalSvgArtifact, type GraphicalLayoutConsumer } from './graphical-render.ts'
 import type { RenderOptions } from './types.ts'
-import type { RenderExecutionResolutionOptions } from './render-contract.ts'
+import type { RenderExecutionResolutionOptions, RenderRequestReceipt } from './render-contract.ts'
+import { paintCertificationAtDeviceScale } from './scene/paint-certification.ts'
 import {
   assertPngRasterBudget,
   resolvePngRasterBackground,
   resolvePortablePngOutputPolicy,
   resolvePngOutputPolicy,
   prepareSvgForPngRasterization,
+  pngDeviceScale,
   type PortablePngOutputOptions,
   type PngOutputPolicyInput,
   type PngRasterDimensions,
@@ -54,8 +56,19 @@ function renderResolvedPngGraphicalProjection(
   const graphical = executeGraphicalRequest(source, renderOptions, 'png', outputPolicy, resolutionOptions, consumeLayout)
   const rasterBackground = resolvePngRasterBackground(graphical.svg, outputPolicy, renderOptions.transparent === true)
   const rasterDimensions = assertPngRasterBudget(graphical.svg, outputPolicy)
+  const deviceScale = pngDeviceScale(graphical.svg, rasterDimensions)
+  let receipt: RenderRequestReceipt | undefined
   return {
-    ...graphical,
+    svg: graphical.svg,
+    // The paint certificate holds down to a stated device scale; the raster's
+    // own scale decides whether this artifact's proof still does.
+    get receipt() {
+      if (receipt) return receipt
+      const base = graphical.receipt, certification = base.layoutCertification
+      return receipt = certification && 'minimumDeviceScale' in certification
+        ? Object.freeze({ ...base, layoutCertification: paintCertificationAtDeviceScale(certification, deviceScale) })
+        : base
+    },
     outputPolicy,
     rasterBackground,
     rasterDimensions,

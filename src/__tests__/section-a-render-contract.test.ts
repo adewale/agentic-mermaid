@@ -55,7 +55,7 @@ const recursiveConfigJson = fc.jsonValue({ stringUnit: 'binary' }).map(configJso
 // applicability authority.
 const FAMILY_SCOPED_OPTION_VALUES = {
   layoutHints: { ranks: { A: 0, B: 1 } },
-  graphLayout: { backend: 'elk' },
+  graphLayout: {},
   mergeEdges: false,
   padding: 12,
   nodeSpacing: 77,

@@ -20,7 +20,7 @@ import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.
 import { Resvg } from '@resvg/resvg-js'
 import { join } from 'node:path'
 import { createTextMeasurementExecution, withTextMeasurementExecution, type ProfileTextMeasurementInput } from '../text-measurement-profile.ts'
-import { drawNative } from '../scene/native-drawing.ts'
+import { drawDirect } from '../scene/direct-drawing.ts'
 import type { DrawingProducer } from '../scene/drawing.ts'
 
 beforeAll(() => renderedTextReady())
@@ -364,7 +364,7 @@ describe('prepared text at the graphical boundary', () => {
     expect(renderMultilineText(unicode, 10, 30, 20, 'text-anchor="start" font-size="20" font-weight="800"')).toMatch(/<tspan\b[^>]*\bfont-weight="800"[^>]*>漢<\/tspan>/)
   })
 
-  it.each(['مرحبا بكم', 'שָׁלוֹם'])('keeps a native RTL single line on its absolute baseline: %s', label => {
+  it.each(['مرحبا بكم', 'שָׁלוֹם'])('keeps a shaped RTL single line on its absolute baseline: %s', label => {
     const block = preparePixelText(label, { fontSize: 40, fontWeight: 500 })
     const wrap = (text: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="160"><style>text{font-family:DejaVu Sans;font-size:40px;font-weight:500}</style>${text}</svg>`
     const markup = renderMultilineText(block, 250, 70, 40, 'text-anchor="middle" font-size="40" font-weight="500"')
@@ -375,13 +375,13 @@ describe('prepared text at the graphical boundary', () => {
     expect(node.textLayout!.offsetY).toBeCloseTo(0)
   })
 
-  it('places every native RTL line like independently positioned text', () => {
+  it('places every shaped RTL line like independently positioned text', () => {
     const lines = [...Array<string>(12).fill('مرحبا مرحبا'), 'مرحبا']
     const block = preparePixelText(lines.join('\n'), { fontSize: 13, fontWeight: 500 })
     const wrap = (text: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="450"><style>text{font-family:DejaVu Sans;font-size:13px;font-weight:500}</style>${text}</svg>`
     const markup = renderMultilineText(block, 100, 212.65, 13, 'text-anchor="middle" font-size="13" font-weight="500"')
     const actual = wrap(markup)
-    // Separate text elements give each authored line its own native shaping
+    // Separate text elements give each authored line its own shaping
     // context. Relative dy must not be consumed by reordered RTL fragments.
     const reference = wrap(lines.map((line, i) => `<text x="100" y="${30 + i * 31.2}" text-anchor="middle">${line}</text>`).join(''))
     const raster = (svg: string) => new Resvg(svg, { font: { loadSystemFonts: false, fontDirs: [join(import.meta.dir, '..', '..', 'assets', 'fonts')], defaultFontFamily: 'Inter' } }).render().pixels
@@ -437,7 +437,7 @@ describe('prepared text at the graphical boundary', () => {
     ['ШШШШШШ', 0],
     ['ÄÄÄÄÄÄ', 0],
     ['mmmmmm é', 0],
-  ] as const)('contains native shaping ink with tracking: %s (%s)', (label, letterSpacing) => {
+  ] as const)('contains shaped ink with tracking: %s (%s)', (label, letterSpacing) => {
     const block = preparePixelText(label, { fontSize: 30, fontWeight: 400, letterSpacing })
     const width = block.width + 2
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="90" viewBox="0 0 ${width} 90" style="font-family:Inter">${renderMultilineText(block, width / 2, 45, 30, `text-anchor="middle" font-size="30" font-weight="400" letter-spacing="${letterSpacing}"`)}</svg>`
@@ -447,7 +447,7 @@ describe('prepared text at the graphical boundary', () => {
     expect(svg.match(/data-text-fragment="true"/g)).toHaveLength(1)
   })
 
-  it.each(['مرحبا', 'مَرْحَبًا بِكُمْ', 'שָׁלוֹם', 'किंकर्तव्यविमूढ़', '̸', '́́́'])('allocates the full native glyph band: %s', label => {
+  it.each(['مرحبا', 'مَرْحَبًا بِكُمْ', 'שָׁלוֹם', 'किंकर्तव्यविमूढ़', '̸', '́́́'])('allocates the full shaped glyph band: %s', label => {
     const block = preparePixelText(label, { fontSize: 30, fontWeight: 400 })
     const width = block.width + 2
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${block.height}" viewBox="0 0 ${width} ${block.height}" style="font-family:Inter">${renderMultilineText(block, width / 2, block.height / 2, 30, 'text-anchor="middle" font-size="30" font-weight="400"')}</svg>`
@@ -480,10 +480,10 @@ describe('prepared text at the graphical boundary', () => {
     const node = marks.text({ id: 'label', role: 'label', text: block.text, block, x: 100, y: 100, fontSize: 24, anchor: 'middle', paint: {}, transform: { kind: 'rotate', angle: 90, cx: 100, cy: 100 } })
     const bounds = nodeWorldBounds(node)!
     const flat = nodeWorldBounds({ ...node, transform: undefined })!
-    expect(bounds.x1 - bounds.x0).toBeCloseTo(3 * 24 * 1.3)
-    expect(flat.y1 - flat.y0).toBeCloseTo(3 * 24 * 1.3)
-    expect(bounds.y1 - bounds.y0).toBeCloseTo(flat.x1 - flat.x0)
-    expect(flat.x1 - flat.x0).toBeGreaterThanOrEqual(block.width)
+    expect(bounds.right - bounds.x).toBeCloseTo(3 * 24 * 1.3)
+    expect(flat.bottom - flat.y).toBeCloseTo(3 * 24 * 1.3)
+    expect(bounds.bottom - bounds.y).toBeCloseTo(flat.right - flat.x)
+    expect(flat.right - flat.x).toBeGreaterThanOrEqual(block.width)
     expect(node.fontWeight).toBe(800)
     expect(node.letterSpacing).toBe(2)
   })
@@ -493,7 +493,7 @@ describe('certified text bounds enclose bundled glyph ink', () => {
   const fontFiles = ['Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf', 'Inter-Bold.ttf', 'Caveat.ttf', 'EBGaramond.ttf', 'ArchitectsDaughter.ttf', 'ShareTechMono.ttf', 'DejaVuSans.ttf', 'DejaVuSans-Bold.ttf']
     .map(file => join(import.meta.dir, '..', '..', 'assets', 'fonts', file))
   interface InkCase { id: string; text: string; block: ReturnType<typeof preparePixelText>; fontStyle?: 'italic' }
-  /** Draw each case through the native writer in a cell of its own and count
+  /** Draw each case through the direct writer in a cell of its own and count
    * raster ink pixels whose cell lies wholly outside the text's certified
    * paint bounds (a sample may cover only part of a pixel). */
   function inkOutsideBounds(font: string, cases: readonly InkCase[]): { outside: Record<string, number>; inked: number } {
@@ -506,7 +506,7 @@ describe('certified text bounds enclose bundled glyph ink', () => {
       ...cases.map((ink, index) => factory.text({ id: ink.id, role: 'label', text: ink.text, block: ink.block, ...at(index), fontSize: ink.block.fontSize, anchor: 'start', ...(ink.fontStyle ? { fontStyle: ink.fontStyle } : {}), paint: { fill: '#111' } })),
       factory.documentClose(),
     ] })
-    const { svg, paint } = drawNative(producer, context as never, 'flowchart')
+    const { svg, paint } = drawDirect(producer, context as never, 'flowchart')
     const raster = new Resvg(svg, { font: { fontFiles, loadSystemFonts: false, defaultFontFamily: 'Inter' } }).render()
     const pixels = raster.pixels
     const outside: Record<string, number> = {}
@@ -518,7 +518,7 @@ describe('certified text bounds enclose bundled glyph ink', () => {
       for (let y = top; y < top + cell.height; y++) for (let x = left; x < left + cell.width; x++) {
         if (pixels[(y * raster.width + x) * 4 + 3] === 0) continue
         inked++
-        if (x + 1 <= bounds.x0 || x >= bounds.x1 || y + 1 <= bounds.y0 || y >= bounds.y1) count++
+        if (x + 1 <= bounds.x || x >= bounds.right || y + 1 <= bounds.y || y >= bounds.bottom) count++
       }
       outside[ink.id] = count
     })

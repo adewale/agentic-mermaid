@@ -434,9 +434,15 @@ function visibleSketchProjection(output: string, crisp: string): string {
   // carrier and append their visible geometry. A native backend may make an
   // orthogonal, declared change (for example omit unsupported markers), so
   // output inequality alone cannot be used to classify it as a sketch.
+  // A carrier with markers may hand them to an invisible, identity-free twin
+  // painted last, so its arrowheads lie over the sketch; the twin draws no
+  // geometry of its own.
   const opening = output.match(/^\s*<(?:line|polyline|path)\b[^>]*>/)?.[0] ?? ''
   if (!/\sstroke-opacity="0"/.test(opening)) return output
-  return output.split('\n').slice(crisp.split('\n').length).join('\n')
+  const appended = output.split('\n').slice(crisp.split('\n').length)
+  const last = appended.at(-1) ?? ''
+  const markerTwin = /^\s*<(?:line|polyline|path)\b[^>]*\sstroke-opacity="0"[^>]*\/>$/.test(last) && /\smarker-(?:start|mid|end)=/.test(last) && !/\s(?:data-[\w-]+|id|class|role)=/.test(last)
+  return (markerTwin ? appended.slice(0, -1) : appended).join('\n')
 }
 
 function nativeOrEmulated(

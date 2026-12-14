@@ -1,11 +1,11 @@
 import type { MermaidGraph, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { countEdgeCrossings } from '../../layout-rubric.ts'
-import { labelRect, PORT_EXACT } from '../../route-contracts.ts'
+import { labelRectangle, PORT_EXACT } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { graphEdgeMarkerPaintRegions } from '../../graph-connectors.ts'
 import { isOutwardShapeApproach, trimOccludedShapeEndpoint } from '../../shape-clipping.ts'
 import { STROKE_WIDTHS, type ResolvedRenderStyle } from '../../styles.ts'
-import type { AxisAlignedBox } from '../../shared/transformed-bounds.ts'
+import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossStart, nodeMainStart } from '../geometry.ts'
 import { positionedEdgeForwardish, sameFlowLayer, packFlowLayerCrossAxis, nodeInsideGroups, shiftNodeSetCross, crossShiftSafe } from './shared.ts'
 import { reanchorOffOutlineEndpoints } from './obstacle-routing.ts'
@@ -35,7 +35,7 @@ function makeRoomForPeerCenter(
     adjacent.get(edge.source)!.push(edge.target)
     adjacent.get(edge.target)!.push(edge.source)
   }
-  const components: Array<{ ids: Set<string>; supports: AxisAlignedBox[]; offset: number }> = []
+  const components: Array<{ ids: Set<string>; supports: Rectangle[]; offset: number }> = []
   const componentOf = new Map<string, number>()
   for (const node of nodes) {
     if (componentOf.has(node.id)) continue
@@ -77,10 +77,10 @@ function makeRoomForPeerCenter(
   }
   const f = layoutFlow(graph.direction)
   const gap = DEFAULTS.nodeSpacing
-  const lo = (b: AxisAlignedBox) => f.isHorizontal ? b.y0 : b.x0
-  const hi = (b: AxisAlignedBox) => f.isHorizontal ? b.y1 : b.x1
-  const mainLo = (b: AxisAlignedBox) => f.isHorizontal ? b.x0 : b.y0
-  const mainHi = (b: AxisAlignedBox) => f.isHorizontal ? b.x1 : b.y1
+  const lo = (b: Rectangle) => f.isHorizontal ? b.y : b.x
+  const hi = (b: Rectangle) => f.isHorizontal ? b.bottom : b.right
+  const mainLo = (b: Rectangle) => f.isHorizontal ? b.x : b.y
+  const mainHi = (b: Rectangle) => f.isHorizontal ? b.right : b.bottom
   const anchor = components[componentOf.get(hub.id)!]!
   const settled = [anchor]
   const origin = nodeCrossCenter(hub, graph.direction)
@@ -117,16 +117,16 @@ function makeRoomForPeerCenter(
 
 /** Preserve existing paint witnesses; resizing is not a new label-placement pass. */
 function peerPaintRemainsClear(before: PositionedNode[], nodes: PositionedNode[], edges: PositionedEdge[], graph: MermaidGraph, style: ResolvedRenderStyle): boolean {
-  const intersects = (a: AxisAlignedBox, b: AxisAlignedBox): boolean =>
-    Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 1e-6 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 1e-6
-  const nodeBox = (node: PositionedNode): AxisAlignedBox => ({ x0: node.x, y0: node.y, x1: node.x + node.width, y1: node.y + node.height })
+  const intersects = (a: Rectangle, b: Rectangle): boolean =>
+    Math.min(a.right, b.right) - Math.max(a.x, b.x) > 1e-6 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 1e-6
+  const nodeBox = (node: PositionedNode): Rectangle => rectangleFromEdges(node.x, node.y, node.x + node.width, node.y + node.height)
   const beforeMap = new Map(before.map(node => [node.id, node]))
   const nodeMap = new Map(nodes.map(node => [node.id, node]))
   const labels = edges.flatMap(edge => {
-    const pill = labelRect(edge, style)
+    const pill = labelRectangle(edge, style)
     if (!pill) return []
     const halo = Math.max(4, style.lineWidth * (edge.style === 'thick' ? 2 : 1) * 2)
-    return [{ x0: pill.x - halo, y0: pill.y - halo, x1: pill.x + pill.w + halo, y1: pill.y + pill.h + halo }]
+    return [inflateRectangle(pill, halo)]
   })
   for (const label of labels) {
     if (nodes.some((node, index) => intersects(label, nodeBox(node)) && !intersects(label, nodeBox(before[index]!)))) return false

@@ -44,7 +44,10 @@ export function mutateAgentflow(body: AgentflowBody, op: AgentflowMutationOp): R
       const authored = new Set(body.graph.edges.map(agentflowLinkForm))
       const unwritable = result.value.graph.edges.find(edge => !authored.has(agentflowLinkForm(edge)) && !agentflowLinkWritable(edge))
       if (unwritable) return err({ code: 'INVALID_OP', message: `AgentFlow edges are -->, -.- or --x; Mermaid rejects the ${unwritable.source} -> ${unwritable.target} link this edit would write` })
-      draft.graph = result.value.graph
+      // An AgentFlow node's shape is its metadata (below), which owns its role
+      // and drawing, so its declaration keeps its bracket: written as
+      // `a@{ shape: … }` it would be an attachment and leave its flow.
+      if (op.kind !== 'set_shape') draft.graph = result.value.graph
       if (op.kind === 'rename_node') {
         // Renaming keeps authored metadata positions in insertion order.
         const renameKey = <T>(records: Map<string, T>): Map<string, T> => new Map([...records].map(([id, value]) => [id === op.from ? op.to : id, value]))
@@ -64,9 +67,35 @@ export function mutateAgentflow(body: AgentflowBody, op: AgentflowMutationOp): R
       for (const records of [draft.connectors, draft.globals]) for (const id of records) if (!ids.has(id)) records.delete(id)
     }
     // Reparse the portable writer: role/label/global interpretation must agree
-    // with the source that is about to become the next editable diagram.
-    return ok(parseAgentflow(renderAgentflow(draft)))
+    // with the source that is about to become the next editable diagram. The
+    // writer's order is not the author's (it writes nodes on their edges), so
+    // the edited model keeps the draft's: the layout reads nodes in order.
+    return ok(inDraftOrder(parseAgentflow(renderAgentflow(draft)), draft))
   } catch (error) { return err({ code: 'INVALID_OP', message: error instanceof Error ? error.message : String(error) }) }
+}
+
+/** The reparsed body with its nodes, flows, flow members and edges in the
+ * draft's order (the author's, with the edit applied); anything the reparse
+ * adds keeps its place after them. Edges are reordered only when no
+ * `linkStyle` indexes them. */
+function inDraftOrder(read: AgentflowBody, draft: AgentflowBody): AgentflowBody {
+  const rank = <T>(order: readonly T[]) => { const at = new Map(order.map((item, index) => [item, index])); return (item: T) => at.get(item) ?? order.length }
+  const ordered = <T>(items: readonly T[], order: readonly T[]) => { const of = rank(order); return [...items].map((item, index) => [item, index] as const).sort((a, b) => of(a[0]) - of(b[0]) || a[1] - b[1]).map(([item]) => item) }
+  const node = rank([...draft.graph.nodes.keys()])
+  const nodes = new Map([...read.graph.nodes].map((entry, index) => [entry, index] as const).sort((a, b) => node(a[0][0]) - node(b[0][0]) || a[1] - b[1]).map(([entry]) => entry))
+  type Flow = AgentflowBody['graph']['subgraphs'][number]
+  const flows = (found: readonly Flow[], wanted: readonly Flow[]): Flow[] => {
+    const like = new Map(wanted.map(flow => [flow.id, flow]))
+    return ordered(found.map(flow => flow.id), wanted.map(flow => flow.id)).map(id => {
+      const flow = found.find(candidate => candidate.id === id)!, before = like.get(id)
+      return before ? { ...flow, nodeIds: ordered(flow.nodeIds, before.nodeIds), children: flows(flow.children, before.children) } : flow
+    })
+  }
+  const key = (edge: AgentflowEdge) => JSON.stringify([edge.source, edge.target, edge.id ?? null, edge.label ?? null, agentflowLinkForm(edge)])
+  const wanted = draft.graph.edges.map(key), left = [...read.graph.edges]
+  const edges = read.graph.linkStyles.size || read.graph.linkCurves?.size ? undefined : wanted.map(want => { const at = left.findIndex(edge => key(edge) === want); return at < 0 ? undefined : left.splice(at, 1)[0]! })
+  const keep = edges && !left.length && edges.every(edge => edge !== undefined) ? edges as AgentflowEdge[] : read.graph.edges
+  return { ...read, graph: { ...read.graph, nodes, subgraphs: flows(read.graph.subgraphs, draft.graph.subgraphs), edges: keep } }
 }
 
 type AgentflowEdge = AgentflowBody['graph']['edges'][number]
@@ -125,5 +154,5 @@ export const AGENTFLOW_SOURCE_HOOKS = {
 } satisfies Pick<FamilyOperations, 'canonicalSource' | 'renderSource' | 'parse' | 'serialize' | 'verify' | 'buildSourceMap' | 'sourceMapGrammar' | 'mutate' | 'extractLabels'>
 
 export const AGENTFLOW_MUTATION_HOOKS: Pick<FamilyOperations, 'mutate'> = {
-  mutate: (body, op) => body.kind === 'agentflow' ? mutateAgentflow(body, op as AgentflowMutationOp) : err({ code: 'INVALID_OP', message: 'AgentFlow source needs a supported native model for typed edits' }),
+  mutate: (body, op) => body.kind === 'agentflow' ? mutateAgentflow(body, op as AgentflowMutationOp) : err({ code: 'INVALID_OP', message: 'AgentFlow source needs a supported parser model for typed edits' }),
 }

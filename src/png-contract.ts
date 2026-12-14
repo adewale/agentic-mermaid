@@ -242,8 +242,6 @@ export interface ResolvedPngOutputPolicy {
     readonly defaultFamily: typeof PNG_DEFAULT_FONT_FAMILY
     readonly bundledResources: readonly string[]
     readonly callerDirectories: readonly string[]
-    /** Whether any installed system font may draw text (`systemFonts` is not `none`). */
-    readonly loadSystemFonts: boolean
     /**
      * `fallback` (default): installed files load only for glyphs no bundled or
      * caller face covers. `all` (explicit `loadSystemFonts: true`): every
@@ -285,6 +283,13 @@ function positiveSvgPixels(raw: string | undefined, field: string): number {
     throw new RangeError(`SVG root ${field} must be a positive finite absolute pixel length for PNG rasterization`)
   }
   return value
+}
+
+/** Device pixels per user unit of a raster drawn at `dimensions`: the root
+ * viewBox is fitted uniformly (preserveAspectRatio's default `meet`). */
+export function pngDeviceScale(svg: string, dimensions: Pick<PngRasterDimensions, 'width' | 'height'>): number {
+  const viewBox = svgRootViewBoxDimensions(svgRootTag(svg))
+  return Math.min(dimensions.width / viewBox.width, dimensions.height / viewBox.height)
 }
 
 function svgRootViewBoxDimensions(root: SvgStartTagToken): { readonly width: number; readonly height: number } {
@@ -496,6 +501,21 @@ export class PngRasterizerError extends Error {
     super(`${PNG_RASTERIZER_FAILED}: the PNG rasterizer failed while ${stage}`, { cause })
     this.name = 'PngRasterizerError'
   }
+}
+
+/** The stage a failed load of the native rasterizer reports. Every other
+ * output works where `@resvg/resvg-js` or its prebuilt binary is not installed
+ * (package managers skip the binary under `--omit=optional` and on a platform
+ * without one), so that case says what to install. */
+export function nativePngRasterizerLoadStage(error: unknown): string {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }
+  const missing = (code === 'MODULE_NOT_FOUND' || code === 'ERR_MODULE_NOT_FOUND' || /Cannot find (?:module|package)/.test(String(message)))
+    && String(message).includes('@resvg/resvg-js')
+  const rasterizer = `@resvg/resvg-js ${PNG_NAPI_RUNTIME.engineVersion}`
+  return missing
+    ? `loading ${rasterizer}, which is not installed for this platform. Install it with \`npm install @resvg/resvg-js@${PNG_NAPI_RUNTIME.engineVersion}\` `
+      + '(its prebuilt binary is an optional dependency); SVG and terminal output do not need it'
+    : `loading ${rasterizer}`
 }
 
 /** Run one rasterizer-substrate step, attributing any failure to it. */
@@ -726,7 +746,6 @@ function normalizePngOutputPolicy(
       defaultFamily: PNG_DEFAULT_FONT_FAMILY,
       bundledResources: BUNDLED_FONT_RESOURCES,
       callerDirectories: Object.freeze([...callerDirectories]),
-      loadSystemFonts: systemFonts !== 'none',
       systemFonts,
     }),
   })

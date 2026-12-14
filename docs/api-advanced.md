@@ -9,7 +9,7 @@ This page describes the same source checkout as the library reference. Check its
 
 ## Canonical requests and comparable receipts
 
-Every first-party renderer enters through the same immutable internal request
+Every built-in renderer enters through the same immutable internal request
 boundary: source wrappers/config, the Style stack, colors, font, security, and
 shared options are normalized once. Receipt-bearing variants make that boundary
 observable without exporting its executable implementation types or changing
@@ -65,7 +65,7 @@ CJK font, rare symbols) appear as tofu boxes or blanks and raise a
 
 The raster-legibility gate measures literal absolute-pixel `font-size`
 attributes on `text`, `tspan`, and `textPath` elements in the secured SVG.
-This is exact for first-party built-in emitters. Extension SVG text is measured
+This is exact for built-in emitters. Extension SVG text is measured
 only when the extension emits those literal attributes. The gate abstains when
 CSS can override size or transforms, or when an SVG transform can change glyph
 scale; translation and rotation are admitted because they preserve size. It
@@ -182,11 +182,11 @@ same schema is exported from the npm package as
 files and screenshots, and [`custom-fonts.md`](./custom-fonts.md) for font
 resolution across output surfaces.
 
-## Observe a native parser
+## Observe a built-in parser
 
 The root library exports `withParserObservation(family, observer, parse)`. Wrap
 one synchronous parser call to receive its actual consumed statements and
-builder writes. Each event names its native kind, family and unit
+builder writes. Each event names its kind, family and unit
 (`statement`, `token` or `mutation`). Source coordinates explicitly distinguish
 physical input from a parser's normalized view. Mutation operands are copied at
 the call boundary, retaining identities, parent and membership fields.
@@ -211,9 +211,9 @@ callback does not implicitly observe a parser it invokes itself. Promise-returni
 callbacks are rejected because the scope is synchronous. Observation is a
 trusted in-process diagnostic API, outside serializable render options.
 
-Native statement kinds and builder operations describe our implementations;
+These statement kinds and builder operations describe our implementations;
 they are not Mermaid terminal kinds or its `yy` method protocol. Flowchart also
-exposes consumed compound node/link fragments. Other native parsers expose
+exposes consumed compound node/link fragments. Our other parsers expose
 classified statements rather than a homologous token stream. The modern
 assessment compares explicitly scoped semantic fields using independent
 reference adapters and records unavailable comparisons honestly.
@@ -222,7 +222,7 @@ Flowchart/State positioned graphs also carry a `certification` receipt after
 bounded final geometry checking. At most four deterministic candidates are
 considered. This certifies hard graph invariants, not an optimal layout. The
 common positioning boundary also checks hard family-rubric rules in every
-native family's final projection; specialized family layouters get one
+built-in family's final projection; specialized family layouters get one
 attempt, and their checks do not imply graph route guarantees or certify soft
 aesthetic quality.
 
@@ -371,7 +371,7 @@ This is the current authoritative inventory. See the
 | Live host retheming | CSS custom-property values in graphical color/font inputs | Lets a host page switch SVG palette and font values without re-rendering | SVG/browser-only and limited to safe property values; this is not a raw CSS rule or selector hook. Static outputs need values resolved under their rasterization environment to remain reproducible. |
 | Terminal output projection | `AsciiRenderOptions` (`useAscii`, `paddingX`, `paddingY`, `boxBorderPadding`, `colorMode`, `theme`, `targetWidth`/`maxWidth`, `onProjectionDiagnostic`) | Selects Unicode/ASCII encoding, cell spacing, width policy, ANSI/HTML colors, terminal-only theme overrides, and projection-loss reporting | Output-adapter customization, not a second shared Style system. Serializable fields have transport-specific availability; the diagnostic callback is host-only and remains outside receipts. |
 | Fonts and installed resources | `font`, Node PNG `fontDirs`/`loadSystemFonts`/`onWarning`, browser `BrowserPngRasterizer`, `ResourceManifest`, and repository host tooling via `NodeResourceResolver` | Selects a safe font stack, supplies host-dependent raster fonts, reports missing glyph coverage, or verifies bounded installed bytes | Font family names do not install fonts. Browser and warning callbacks remain outside serializable options and every digest. Node `fontDirs`/`loadSystemFonts` are trusted host inputs outside shared `RenderOptions` and the shared/appearance digests, but their resolved PNG output policy is included in the output-specific request digest; runtime provenance still marks host-dependent resources explicitly. Manifests require path, size, media-type, digest, and licence evidence and never fall back to network access. |
-| Graphical backend | `registerBackend`, `runBackendConformance`, `createMermaidRenderer`, `createMermaidPNGRenderer`, `createMermaidBrowserPNGRenderer` (each with a host-only `backendPolicy`) | Serializes the typed Scene contract with a different drawing implementation for SVG, native Node/Bun PNG, and injected-rasterizer browser PNG | Trusted in-process host only. Host registrations must explicitly declare compatible core and Scene ranges; identity/compatibility admission precedes executable conformance. Registration then must pass bounded, deterministic, semantic, well-formed, secure SVG conformance plus an exact witness for every first-party core Scene primitive/feature/operation claim; namespaced extension claims without a core witness remain explicitly unverified. All listed factories use the same admitted and secured graphical request; PNG adapters do not reparse or rerender source. Serializable styles and `RenderOptions` cannot select arbitrary executable backends. |
+| Graphical backend | `registerBackend`, `runBackendConformance`, `createMermaidRenderer`, `createMermaidPNGRenderer`, `createMermaidBrowserPNGRenderer` (each with a host-only `backendPolicy`) | Serializes the typed Scene contract with a different drawing implementation for SVG, native Node/Bun PNG, and injected-rasterizer browser PNG | Trusted in-process host only. Host registrations must explicitly declare compatible core and Scene ranges; identity/compatibility admission precedes executable conformance. Registration then must pass bounded, deterministic, semantic, well-formed, secure SVG conformance plus an exact witness for every built-in core Scene primitive/feature/operation claim; namespaced extension claims without a core witness remain explicitly unverified. All listed factories use the same admitted and secured graphical request; PNG adapters do not reparse or rerender source. Serializable styles and `RenderOptions` cannot select arbitrary executable backends. |
 | Diagram family | `registerFamily`, `getFamilyConformanceReport`, `parseRegisteredMermaid`, `projectPositionedView` | Adds a namespaced language with detection, parse/preservation, verification, layout, Scene/SVG, terminal, and discovery claims | Every versioned `family:<owner/name>` descriptor declares a compatible core range and supplies one bounded canonical `example`. It also lists consumed family-scoped shared fields in `applicableRenderOptions`; omission means none, unknown or duplicate fields fail registration, and the frozen declaration appears in the capability report. Registration stages the frozen candidate, runs native claims twice through canonical parse/serialize, non-empty positive-bounds layout, strict SVG, portable PNG pre-raster, terminal, Scene and verify paths, and rolls back on failure, reentrancy or nondeterminism. Discovery reports `native` only beside a passed per-capability witness. Native tuples still require layout + `projectPositioned`, Scene requires layout + `lowerScene`, and extension verification requires its hook plus executable SVG. An external Scene family additionally declares a compatible Scene range, and its example witnesses every positive role/primitive cell. Built-in-only unions stay closed; extension bodies use the open envelope. Remote transports gain the family only when their trusted host installs it. |
 | Scene semantics | `SceneDoc`, typed connectors/markers/hit geometry, namespaced `SceneRole` | Lets a family/backend exchange identity, relationship, accessibility, geometry, and terminal-projection intent | This is a versioned typed contract, not a raw SVG hook. Unknown namespaced roles deliberately receive inert identity-only traits and cannot acquire core behavior by local-name collision. There is no public arbitrary Scene primitive/trait mutation registry. |
 | Browser PNG host adapter | `renderMermaidPNGInBrowserWithReceipt(..., rasterize)` or reusable `createMermaidBrowserPNGRenderer({ rasterize, backendPolicy? })` | Supplies Canvas/OffscreenCanvas rasterization and reports font provenance | Trusted callback receives only the admitted, secured canonical SVG; the library re-applies the PNG color-profile gate and retains the same logical receipt as the native PNG path. |

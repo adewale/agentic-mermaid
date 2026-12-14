@@ -36,7 +36,7 @@ Review artifacts are generated outside the tracked source tree.
 
 ## Community references
 
-Upstream #7474, included in the pin, sets cause indentation relative to the first cause rather than the effect line. Open draft #7891 proposes empty spacer branches; native measured clearance addresses the motivation without adopting that unmerged syntax. https://github.com/mermaid-js/mermaid/pull/7474
+Upstream #7474, included in the pin, sets cause indentation relative to the first cause rather than the effect line. Open draft #7891 proposes empty spacer branches; Agentic Mermaid's measured clearance addresses the motivation without adopting that unmerged syntax. https://github.com/mermaid-js/mermaid/pull/7474
 
 Pele's MIT-licensed implementations informed bounded placement and parser contracts;
 see [the retained license](../../../LICENSES/pele-MIT.txt). Its compatibility target,

@@ -19,9 +19,10 @@
 // The projection only proposes. A few placement variants are tried, those
 // that rewrite the fewest authored lines first (ties in a fixed order), and
 // a candidate is returned only when the shared parser reads it back as the
-// same diagram as the canonical result: the same facts and the same canonical
-// statements (whose incidental order may follow the authored order). When no
-// candidate does, a second pass traces statements written over several
+// same diagram as the canonical result: the same facts and canonical
+// statements, and the typed model in the edited model's order, or in the
+// order the canonical output reads in (an authored line's place is free only
+// where the reader gives the same model for it). When no candidate does, a second pass traces statements written over several
 // physical lines as one authored line, and traces a statement the parser
 // merges from several declarations (a label given again, a class named by
 // each `Class : member` line, a block opened twice) to every line it is read
@@ -73,7 +74,7 @@
 
 import { describeMermaidFacts } from './facts.ts'
 import { parseRegisteredMermaid } from './parse.ts'
-import { serializeBodyStatements, wrapperPrefix } from './serialize.ts'
+import { serializeBodyStatements, serializeMermaid, wrapperPrefix } from './serialize.ts'
 import { sameSourceMeaning } from './source-mutation.ts'
 import type { DiagramBody, ParsedDiagram, Result, SourceMap } from './types.ts'
 import { err, ok } from './types.ts'
@@ -128,20 +129,125 @@ function counts(lines: readonly string[]): Map<string, number> {
   return result
 }
 
-/** The same diagram: identical facts (which carry every ordered meaning) and
- * the same canonical statements, whose incidental order may differ. */
+/** The same diagram: identical facts and canonical statements, and the
+ * same typed model in every order it holds. The facts do not carry every
+ * ordered meaning (a Block's sibling order is its grid position, a mindmap's
+ * child order its drawing order, a class or entity's declaration order its
+ * place in the layout), and the canonical writer's statement order is not
+ * the model's (AgentFlow writes nodes on their edges and its `@{}` blocks
+ * last, Flowchart its isolated nodes after the edges), so the model itself
+ * is compared, in order, without where its statements were written: with the
+ * edited model, or with the model the canonical writer's output reads as,
+ * which is what the canonical fallback would give (a Flowchart node the edit
+ * leaves isolated, read after the edges). An authored line's place stays
+ * free wherever the reader gives the same model for it (an edge line among
+ * unrelated node declarations). Comments count only where the typed body
+ * keeps them (a Gantt or sequence verbatim segment): the writer hoists the
+ * others, a local edit keeps them where they were written. */
 export function sameProjectedDiagram(candidate: ParsedDiagram, expected: ParsedDiagram, expectedFacts = describeMermaidFacts(expected), expectedLines = statements(expected)): boolean {
-  if (candidate.kind !== expected.kind || candidate.body.kind !== expected.body.kind || !expectedLines) return false
+  return ['same', 'as written'].includes(projectedReading(candidate, expected, expectedFacts, expectedLines, () => canonicalReading(expected)))
+}
+
+/** The model the canonical writer's output for a diagram reads as. */
+function canonicalReading(d: ParsedDiagram): ParsedDiagram | undefined {
+  try {
+    const parsed = parseRegisteredMermaid(serializeMermaid(d))
+    return parsed.ok ? parsed.value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** How a candidate reads against the edit: the same diagram; the same
+ * diagram only in the order the canonical output reads in (`as written`);
+ * the same facts, statements and metadata with the model in another order;
+ * or otherwise. */
+function projectedReading(candidate: ParsedDiagram, expected: ParsedDiagram, expectedFacts: readonly string[], expectedLines: readonly string[] | undefined, canonical: () => ParsedDiagram | undefined): 'same' | 'as written' | 'reordered' | 'different' {
+  if (candidate.kind !== expected.kind || candidate.body.kind !== expected.body.kind || !expectedLines) return 'different'
   const lines = statements(candidate)
-  if (!lines) return false
+  if (!lines) return 'different'
   const sorted = (values: readonly string[]) => [...values].sort()
-  if (!sameSourceMeaning(sorted(describeMermaidFacts(candidate)), sorted(expectedFacts))) return false
+  if (!sameSourceMeaning(sorted(describeMermaidFacts(candidate)), sorted(expectedFacts))) return 'different'
   // A segment kept verbatim and the same statements written canonically differ
   // only in spacing; the facts above still compare every label exactly.
-  const spelled = (values: readonly string[]) => sorted(values.map(line => line.replace(/\s+/g, '')).filter(Boolean))
-  if (!sameSourceMeaning(spelled(lines), spelled(expectedLines))) return false
+  const spelled = (values: readonly string[]) => values.filter(line => !line.trim().startsWith('%%')).map(line => line.replace(/\s+/g, '')).filter(Boolean)
+  if (!sameSourceMeaning(sorted(spelled(lines)), sorted(spelled(expectedLines)))) return 'different'
   const meta = (d: ParsedDiagram) => ({ frontmatter: d.meta.frontmatter, accessibility: d.meta.accessibility, init: d.meta.initDirectives.map(layer => layer.parsed) })
-  return sameSourceMeaning(meta(candidate), meta(expected))
+  if (!sameSourceMeaning(meta(candidate), meta(expected))) return 'different'
+  if (!modelDifference(candidate.body, expected.body)) return 'same'
+  const written = canonical()
+  return written && written.body.kind === candidate.body.kind && !modelDifference(candidate.body, written.body) ? 'as written' : 'reordered'
+}
+
+/** Where and how a typed body records its statements were written, not
+ * what they mean: source positions (C4's statement spans, AgentFlow's source
+ * mappings), authored spellings kept to write unchanged statements back
+ * (C4's raw arguments and signatures, a sequence fragment's raw lines), and
+ * C4's argument lists and reader diagnostics, which say how a macro was
+ * spelled (positional or named, over several lines) where its fields, the
+ * facts and the statements say what it means. */
+const AS_WRITTEN: ReadonlySet<string> = new Set(['span', 'mappings', 'raw', 'signature', 'rawLines', 'rawLine', 'args', 'diagnostics'])
+/** A typed body's maps and sets are tables looked up by key, whose order no
+ * drawing reads (a graph's class definitions and styles, AgentFlow's
+ * metadata and roles), except a graph's node table: the layout places nodes
+ * in its order. */
+const ORDERED_TABLES: ReadonlySet<string> = new Set(['nodes'])
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype
+
+/** Where two typed models first differ: lists and ordered tables in order,
+ * other tables by entry, records by field, how statements were written
+ * aside. Undefined for equal models, else the innermost list element or
+ * table entry (its key) found and wanted there, when there is one. */
+interface ModelDifference { readonly path: string; readonly found: unknown; readonly wanted: unknown; readonly entry: boolean }
+function modelDifference(left: unknown, right: unknown, path = '', ordered = false): ModelDifference | undefined {
+  if (Object.is(left, right)) return undefined
+  const differ: ModelDifference = { path, found: left, wanted: right, entry: false }
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return differ
+  // An entry differs where its own key, item or value does, unless a list
+  // or table inside it already names an entry.
+  const within = (inner: ModelDifference | undefined, at: string, found: unknown, wanted: unknown) => !inner || inner.entry ? inner : { path: at, found, wanted, entry: true }
+  if (left instanceof Map || right instanceof Map || left instanceof Set || right instanceof Set) {
+    const table = (value: object) => value instanceof Map ? [...value] as Array<readonly [unknown, unknown]> : value instanceof Set ? [...value].map(item => [item, item] as const) : undefined
+    const found = table(left), wanted = table(right)
+    if (!found || !wanted || left.constructor !== right.constructor) return differ
+    const lookup = new Map(wanted)
+    for (const [index, [key, value]] of found.entries()) {
+      if (ordered ? !Object.is(key, wanted[index]?.[0]) : !lookup.has(key)) return { path, found: key, wanted: ordered ? wanted[index]?.[0] : undefined, entry: true }
+      const inner = within(modelDifference(value, lookup.get(key), `${path}.${String(key)}`), path, key, key)
+      if (inner) return inner
+    }
+    const missing = wanted.find(([key]) => !found.some(([other]) => Object.is(other, key)))
+    return missing ? { path, found: undefined, wanted: missing[0], entry: true } : undefined
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right)) return differ
+    for (let index = 0; index < Math.max(left.length, right.length); index++) {
+      if (index >= left.length || index >= right.length) return { path, found: left[index], wanted: right[index], entry: true }
+      const inner = within(modelDifference(left[index], right[index], `${path}[${index}]`), path, left[index], right[index])
+      if (inner) return inner
+    }
+    return undefined
+  }
+  if (Object.getPrototypeOf(left) !== Object.getPrototypeOf(right)) return differ
+  // A field the edit leaves unset is the reader's to fill (a sequence
+  // message's arrow spelling, read from its style), and one it leaves empty
+  // the reader may leave unset (a sequence branch's emptied statements); the
+  // facts and statements compared before this already hold what they mean.
+  const empty = (value: unknown) => (Array.isArray(value) && !value.length) || ((value instanceof Map || value instanceof Set) && !value.size)
+  const fields = (value: object) => Object.entries(value).filter(([key, field]) => field !== undefined && !AS_WRITTEN.has(key))
+  // An entry with an identity is compared by it and the order of what it
+  // holds; what its own fields say is in the facts and statements, read the
+  // same however it is spelled (a Block written bare reads as no shape, its
+  // canonical spelling as a square, which draws the same).
+  const identified = isRecord(right) && (typeof right.id === 'string' || typeof right.id === 'number')
+  const wanted = fields(right).filter(([key, value]) => !identified || key === 'id' || (typeof value === 'object' && value !== null)), found = new Map(fields(left))
+  for (const [key, value] of wanted) {
+    if (!found.has(key) && empty(value)) continue
+    const inner = modelDifference(found.get(key), value, path ? `${path}.${key}` : key, ORDERED_TABLES.has(key))
+    if (inner) return inner
+  }
+  return undefined
 }
 
 interface Trace {
@@ -164,6 +270,9 @@ interface Trace {
   /** Residual pass: the authored block structure, each line's innermost
    * enclosing block opener (or -1) and each opener's closer. */
   readonly nesting?: { readonly enclosing: readonly number[]; readonly closer: ReadonlyMap<number, number> }
+  /** A node's canonical declaration statement (naming no other node) the
+   * family source map locates at the authored line that first names it. */
+  readonly declaredAt?: ReadonlyMap<number, number>
 }
 
 interface LineReader {
@@ -208,7 +317,7 @@ function difference(found: ReadonlyMap<string, number> | undefined, base: Readon
 }
 
 /** Isolated readings, cached by text: a fallback pass re-reads the same lines. */
-function lineReader(wrapper: string, header: string): LineReader {
+function lineReader(wrapper: string, header: string, body: readonly string[]): LineReader {
   const cache = new Map<string, Map<string, number> | undefined>()
   const sources = new Map<string, Map<string, number> | undefined>()
   const read = (source: string): Map<string, number> | undefined => {
@@ -219,22 +328,43 @@ function lineReader(wrapper: string, header: string): LineReader {
     }
     return sources.get(source)
   }
-  let base: Map<string, number> | undefined
-  const isolated = (text: string): Map<string, number> | undefined => {
-    base ??= read(`${wrapper}${header}\n`) ?? new Map<string, number>()
+  const closed = (text: string) => {
     for (const closer of ['', '\nend', '\n}']) {
       const reading = read(`${wrapper}${header}\n${text}${closer}`)
-      if (!reading) continue
-      const found = new Map(reading)
-      // A block closer is its own authored line, never part of another.
-      for (const [line, count] of [...base, ['end', Infinity], ['}', Infinity]] as const) {
-        const left = (found.get(line) ?? 0) - count
-        if (left > 0) found.set(line, left)
-        else found.delete(line)
-      }
-      return found
+      if (reading) return reading
     }
     return undefined
+  }
+  // The statements the writer adds to any diagram (a Block root's `columns
+  // auto`) are the header's own, never an authored line's: traced to one, a
+  // local edit would write them again where that line stands. A header that
+  // reads as no structured diagram alone (an empty Block) has them in the
+  // reading of every statement, so they are those the authored lines and
+  // the canonical statements read in common, when two read differently.
+  const implied = (): Map<string, number> => {
+    const readings = [...new Set(body.map(text => text.trim()).filter(text => !inert(text)))].flatMap(text => closed(text) ?? [])
+    if (new Set(readings.map(reading => JSON.stringify([...reading].sort()))).size < 2) return new Map()
+    const common = new Map(readings[0]!)
+    for (const reading of readings.slice(1)) for (const [line, count] of common) {
+      const left = Math.min(count, reading.get(line) ?? 0)
+      if (left > 0) common.set(line, left)
+      else common.delete(line)
+    }
+    return common
+  }
+  let base: Map<string, number> | undefined
+  const isolated = (text: string): Map<string, number> | undefined => {
+    base ??= read(`${wrapper}${header}\n`) ?? implied()
+    const reading = closed(text)
+    if (!reading) return undefined
+    const found = new Map(reading)
+    // A block closer is its own authored line, never part of another.
+    for (const [line, count] of [...base, ['end', Infinity], ['}', Infinity]] as const) {
+      const left = (found.get(line) ?? 0) - count
+      if (left > 0) found.set(line, left)
+      else found.delete(line)
+    }
+    return found
   }
   const block = (reading: ReadonlyMap<string, number>) => [...reading.keys()].some(closesBlock)
   return {
@@ -311,6 +441,7 @@ function traceOwners(wrapper: string, lines: readonly AuthoredLine[], c0: readon
   const spans = before.source.spans
   let located: SourceMap | undefined
   try { located = spans ? getFamily(before.kind)?.buildSourceMap?.(before.body as DiagramBody, c0.join('\n') + '\n') : undefined } catch { located = undefined }
+  const declaredAt = new Map<number, number>()
   if (spans && located) {
     for (const collection of ['edges', 'groups', 'nodes'] as const) {
       for (const [key, location] of located[collection]) {
@@ -318,6 +449,15 @@ function traceOwners(wrapper: string, lines: readonly AuthoredLine[], c0: readon
         if (!span || index <= 0 || index >= c0.length || owner[index]! >= 0 || span.start.offset < wrapper.length) continue
         const line = lineAt(span.start.offset)
         if (line > 0 && !inert(lines[line]!.text)) owner[index] = line
+        if (collection !== 'nodes' || owner[index] !== line) continue
+        // A statement naming no other node is the node's declaration.
+        const alone = (at: number) => [...located.nodes.keys()].every(id => id === key || !containsToken(c0[at]!, id))
+        if (alone(index)) declaredAt.set(index, line)
+        // A node the writer names bare for its order is declared again where
+        // it would be anyway (a subgraph member `D[Skip]`), from the same line.
+        if (c0[index]!.trim() !== key) continue
+        const declared = c0.findIndex((statement, at) => at > index && owner[at]! < 0 && statement.trim().startsWith(key) && /^[[({>@]/.test(statement.trim().slice(key.length)) && alone(at))
+        if (declared > 0) { owner[declared] = line; declaredAt.set(declared, line) }
       }
     }
   }
@@ -376,7 +516,7 @@ function traceOwners(wrapper: string, lines: readonly AuthoredLine[], c0: readon
     const into = c0.flatMap((statement, index) => index > 0 && [...reading.keys()].some(read => read !== statement.trim() && containsToken(statement, read)) ? [index] : [])
     if (into.length) folded.set(line, into)
   })
-  if (!blocks) return { owner, folded }
+  if (!blocks) return { owner, folded, declaredAt }
   // Every authored line a statement is read from: its owner, lines whose
   // reading repeats it (attached to the nearest such statement before them),
   // lines folded into it, and the closers of blocks that redeclare it.
@@ -426,7 +566,7 @@ function traceOwners(wrapper: string, lines: readonly AuthoredLine[], c0: readon
       else if (!owners.has(close) && !list.includes(close)) list.push(close)
     }
   }
-  return { owner, folded, parts, implicit: blocks.implicit, readings, nesting: residual ? { enclosing: blocks.enclosing, closer: blocks.authoredCloser } : undefined }
+  return { owner, folded, parts, implicit: blocks.implicit, readings, nesting: residual ? { enclosing: blocks.enclosing, closer: blocks.authoredCloser } : undefined, declaredAt }
 }
 
 /**
@@ -644,8 +784,9 @@ function shortestEdit(a: readonly string[], b: readonly string[], prefix: number
   return ops
 }
 
-/** The changed middle of two canonical lines, widened to whole words. */
-function changedTokens(before: string, after: string): { removed: string; added: string; kept: number } {
+/** The changed middle of two canonical lines, widened to whole words, or
+ * with `spaced` to the whitespace around them (a node id spelled `a-1`). */
+function changedTokens(before: string, after: string, spaced = false): { removed: string; added: string; kept: number } {
   const a = before.trim(), b = after.trim()
   let prefix = 0
   while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++
@@ -659,6 +800,10 @@ function changedTokens(before: string, after: string): { removed: string; added:
     prefix--
     while (prefix > 0 && !isWord(a[prefix])) prefix--
     while (prefix > 0 && isWord(a[prefix - 1])) prefix--
+  }
+  if (spaced) {
+    while (prefix > 0 && /\S/.test(a[prefix - 1]!)) prefix--
+    while (suffix > 0 && /\S/.test(a[a.length - suffix]!)) suffix--
   }
   return { removed: a.slice(prefix, a.length - suffix), added: b.slice(prefix, b.length - suffix), kept }
 }
@@ -689,13 +834,14 @@ function occurrences(text: string, spelling: string): Array<[number, number]> {
   return found
 }
 
-/** Replace the one authored occurrence of a changed canonical token run. */
-function spliceLine(text: string, before: string, after: string): string | undefined {
-  const { removed, added } = changedTokens(before, after)
+/** Replace the one authored occurrence of a changed canonical token run;
+ * one spelled more than once is widened to the whitespace around it. */
+function spliceLine(text: string, before: string, after: string, spaced = false): string | undefined {
+  const { removed, added } = changedTokens(before, after, spaced)
   if (!removed) return undefined
   for (const spelling of authoredSpellings(removed)) {
     const found = occurrences(text, spelling)
-    if (found.length > 1) return undefined
+    if (found.length > 1) return spaced ? undefined : spliceLine(text, before, after, true)
     if (!found.length) continue
     let [start, end] = found[0]!, replacement = added
     const quoted = (value: string) => value.length >= 2 && value.startsWith('"') && value.endsWith('"')
@@ -812,7 +958,7 @@ function canonicalDiff(c0: readonly string[], c1: readonly string[], loose: bool
   return diffLines(c0.map(key), c1.map(key))
 }
 
-function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: readonly string[], ops: readonly DiffOp[] | undefined, { owner, folded, parts, implicit, readings, nesting }: Trace, variant: Variant, reader: LineReader): Plan | string {
+function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: readonly string[], ops: readonly DiffOp[] | undefined, { owner, folded, parts, implicit, readings, nesting, declaredAt }: Trace, variant: Variant, reader: LineReader): Plan | string {
   if (!ops) return 'the edit changes too many lines to compare'
   const plan: Plan = { removed: new Set(), text: new Map(), before: new Map(), after: new Map(), written: new Map() }
   const partsOf = (index: number): readonly number[] => parts?.get(index) ?? (owner[index]! >= 0 ? [owner[index]!] : [])
@@ -959,22 +1105,31 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
   }
   const gone = new Set<number>([...whole])
   for (const hunk of hunks) for (const del of hunk.dels) if (!pairOf.has(del) && !declared.has(del)) gone.add(del)
+  // A node declaration the writer no longer needs, located at the node's
+  // first mention on a line that keeps a statement naming the node (`a2`
+  // named ahead of the subgraphs, located at `c1-->a2`), goes without the
+  // line.
+  const keeps = (line: number, name: string) => owner.some((at, index) => index > 0 && at === line && !gone.has(index) && containsToken(c0[index]!, name))
   for (const del of gone) {
     const line = owner[del]!
     if (line < 0) return `the removed statement ${quote(c0[del]!)} was not traced to an authored line`
+    if (!whole.has(del) && declaredAt?.get(del) === line && keeps(line, c0[del]!.trim())) continue
     plan.removed.add(line)
   }
   // A declaration folded into statements that all go away goes with them.
   for (const [line, into] of folded) if (into.every(index => gone.has(index))) plan.removed.add(line)
   // So does every line a removed statement is read from that reads nothing
   // else that stays.
-  for (const del of parts ? gone : []) for (const line of partsOf(del)) if (roles.get(line)!.every(index => gone.has(index))) plan.removed.add(line)
+  for (const del of parts ? gone : []) for (const line of partsOf(del)) if (roles.get(line)?.every(index => gone.has(index))) plan.removed.add(line)
   // A kept statement whose redeclaring line goes is rewritten whole, in the
-  // rewriting variant.
+  // rewriting variant; so is one written on a line that also redeclares a
+  // removed statement (`id1 space id2` once `id1` goes), which kept would
+  // declare it again.
   const rewritten = new Set<number>()
   if (variant.rewrite) {
+    const redeclaresGone = new Set([...gone].flatMap(del => partsOf(del).slice(1).filter(line => !plan.removed.has(line))))
     for (const [index, list] of parts ?? []) {
-      if (gone.has(index) || !list.slice(1).some(line => plan.removed.has(line))) continue
+      if (gone.has(index) || !(list.slice(1).some(line => plan.removed.has(line)) || redeclaresGone.has(list[0]!))) continue
       rewritten.add(index)
       for (const line of list) if ((roles.get(line) ?? []).every(other => gone.has(other) || other === index)) plan.removed.add(line)
       plan.removed.add(list[0]!)
@@ -1163,6 +1318,7 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
   // A removed line that also carried surviving statements is rewritten as
   // those statements in canonical spelling, where it stood and indented as
   // it was.
+  const declarations = new Set<number>()
   for (let index = 0; index < c0.length; index++) {
     if (!c0[index]!.trim() || gone.has(index) || !plan.removed.has(owner[index]!)) continue
     // Another authored line still declares it.
@@ -1170,6 +1326,7 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
     const kept = keptAs.get(index) ?? pairOf.get(index)
     if (kept !== undefined && handled.has(kept)) continue
     if (kept === undefined) return `${quote(c0[index]!)} shares a removed authored line and has no counterpart in the edit`
+    if (declaredAt?.get(index) === owner[index] && /^[^\s[\](){}<>@:|"&;]+$/.test(c1[kept]!.trim())) declarations.add(kept)
     push('before', owner[index]!, kept, leading(lines[owner[index]!]!.text))
   }
   for (const hunk of hunks) {
@@ -1192,6 +1349,16 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
     }
   }
   if (stranded) return stranded
+  // An edit that leaves no authored statement keeps those the writer adds to
+  // any diagram (a Block root's `columns auto`), which no authored line
+  // spells, written after the header: a body without them reads as no
+  // diagram.
+  if (!placed.before.size && !placed.after.size && lines.every((line, at) => at === 0 || inert(line.text) || plan.removed.has(at))) {
+    for (let index = 1; index < c1.length; index++) {
+      const from = sourceOf.get(index)
+      if (c1[index]!.trim() && from !== undefined && owner[from]! < 0) push('after', 0, index)
+    }
+  }
   // Statements written where a removed line stood and beside it are one run
   // in canonical order (`A:::hot & B --> C` less `A --> C` writes `B --> C`,
   // then `A`, then `class A hot`).
@@ -1206,6 +1373,25 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
   const carried = variant.place && nesting ? placeStatements(lines, c0, c1, plan, { placed, roles, partsOf, gone, rewritten, nesting, openerOf, canonicalOf: index => keptAs.get(index) ?? pairOf.get(index) }, variant.place, reader) : undefined
   if (typeof carried === 'string') return carried
   for (const where of ['before', 'after'] as const) for (const list of placed[where].values()) list.sort((a, b) => a[0] - b[0])
+  // A node named bare where a removed line stood (the writer names it ahead
+  // of its subgraphs for its order) is left out when the next statement
+  // written or kept starts with it.
+  if (declarations.size) {
+    // The text of each statement in the order it is written.
+    const run = lines.flatMap((line, at) => [
+      ...(placed.before.get(at) ?? []).map(([index]) => [index, c1[index]!] as const),
+      ...!plan.removed.has(at) && !inert(line.text) ? [[-1, plan.text.get(at) ?? line.text] as const] : [],
+      ...(placed.after.get(at) ?? []).map(([index]) => [index, c1[index]!] as const),
+    ])
+    const startsWith = (text: string, name: string) => text.trim().startsWith(name) && !/^[\p{L}\p{N}_.-]/u.test(text.trim().slice(name.length))
+    for (const list of [...placed.before.values(), ...placed.after.values()]) {
+      for (let at = list.length - 1; at >= 0; at--) {
+        const [index] = list[at]!
+        const next = run[run.findIndex(([written]) => written === index) + 1]
+        if (declarations.has(index) && next !== undefined && !declarations.has(next[0]) && startsWith(next[1], c1[index]!.trim())) list.splice(at, 1)
+      }
+    }
+  }
   // Mermaid reads some statements only after what they name (a `class`
   // line before its node is dropped), so new statements that share a word
   // keep their canonical order.
@@ -1571,8 +1757,11 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
   }
   const lines = splitLines(authored.slice(wrapper.length))
   const eol = /\r\n/.test(authored) ? '\r\n' : '\n'
-  const reader = lineReader(wrapper, lines[0]?.text ?? '')
+  const reader = lineReader(wrapper, lines[0]?.text ?? '', [...lines.slice(1).map(line => line.text), ...c0.slice(1)])
   const facts = describeMermaidFacts(after)
+  let canonical: { diagram: ParsedDiagram | undefined } | undefined
+  const canonicalAfter = () => (canonical ??= { diagram: canonicalReading(after) }).diagram
+  let asWritten: { source: string; diagram: ParsedDiagram } | undefined
   const tried = new Set<string>()
   // The diff depends only on whether whitespace counts, so the variants
   // share two.
@@ -1637,9 +1826,22 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
       }
       tried.add(source)
       const parsed = parseRegisteredMermaid(source)
-      if (parsed.ok && sameProjectedDiagram(parsed.value, after, facts, c1)) {
+      const reading = parsed.ok ? projectedReading(parsed.value, after, facts, c1, canonicalAfter) : 'different'
+      if (parsed.ok && reading !== 'different') {
+        // A candidate whose model reads in another order may owe it to a
+        // statement left before an entity's first mention, which declares it
+        // there: the placement pass below writes that statement after it.
         const added = addedPremature(parsed.value)
-        if (!added.length) return { source, diagram: parsed.value }
+        if (!added.length && reading === 'same') return { source, diagram: parsed.value }
+        // One that reads in the canonical output's order is kept in case no
+        // candidate of any pass reads in the edited model's.
+        if (!added.length && reading === 'as written') { asWritten ??= { source, diagram: parsed.value }; continue }
+        if (!added.length) {
+          const miss = misreading(parsed, after, c1, facts)
+          for (const name of miss.names) misread.add(name)
+          if (!closest || miss.size < closest.size) closest = miss
+          continue
+        }
         // It reads as the edit, but Mermaid ignores a statement it leaves
         // before the entity's first mention, or a Class classDef it leaves
         // before the line that gives a class its style class, or draws over
@@ -1655,7 +1857,12 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
         if (!closest || closest.size > 0) closest = { size: 0, reason: `the closest local change leaves ${follows !== undefined ? reason : `${quote(statement)} ${reason}`}` }
         continue
       }
-      const miss = misreading(parsed, c1, facts)
+      // Where our reader also ignores a statement left before its entity's
+      // first mention (an ER `class`), the candidate reads otherwise, and the
+      // placement pass writes that statement after it all the same.
+      const ignored = parsed.ok ? addedPremature(parsed.value).filter(({ follows }) => follows === undefined) : []
+      if (ignored.length) { leftEarly.set(source, ignored); early?.(variant, plan, ignored) }
+      const miss = misreading(parsed, after, c1, facts)
       for (const name of miss.names) misread.add(name)
       if (!closest || miss.size < closest.size) closest = miss
     }
@@ -1699,7 +1906,7 @@ export function projectStructuredEdit(authored: string, before: ParsedDiagram, a
     }
     return undefined
   })()
-  if (projected) return ok(projected)
+  if (projected ?? asWritten) return ok(projected ?? asWritten!)
   if (closest) return err(`no local change to the authored source reads back as the edited diagram: ${closest.reason}`)
   return err(unplanned ?? 'the changed statements could not be traced to authored lines')
 }
@@ -1710,9 +1917,10 @@ const quote = (statement: string) => JSON.stringify(statement.trim().length > 60
 /** How a rejected candidate reads differently from the edit: a parse
  * failure, else the canonical statements it gains and lacks, saying when it
  * has the edit's facts (a kept line now declares something where it stands),
- * else the facts it reads otherwise (statements in another order); and the
- * names in the statements it gains and lacks. */
-function misreading(parsed: Result<ParsedDiagram, ReadonlyArray<{ message: string }>>, expected: readonly string[], facts: readonly string[]): { size: number; reason: string; names: readonly string[] } {
+ * else the facts it reads otherwise, else where its model first differs
+ * (an entry in another order); and the names in the statements it gains and
+ * lacks, or in the entries that differ. */
+function misreading(parsed: Result<ParsedDiagram, ReadonlyArray<{ message: string }>>, edited: ParsedDiagram, expected: readonly string[], facts: readonly string[]): { size: number; reason: string; names: readonly string[] } {
   if (!parsed.ok) return { size: Infinity, reason: `the closest local change does not parse (${parsed.error[0]?.message ?? 'parse error'})`, names: [] }
   const found = statements(parsed.value)
   if (!found) return { size: Infinity, reason: `the closest local change no longer reads as a structured ${parsed.value.kind} diagram`, names: [] }
@@ -1728,10 +1936,22 @@ function misreading(parsed: Result<ParsedDiagram, ReadonlyArray<{ message: strin
   const list = (values: readonly string[]) => `${quote(values[0]!)}${values.length > 1 ? ` and ${values.length - 1} more` : ''}`
   const foundFacts = describeMermaidFacts(parsed.value)
   if (!extra.length && !missing.length) {
-    // The facts carry every ordered meaning: name the first that differs.
+    // The same statements: name the first fact that differs, else where the
+    // model it reads first differs from the edit's.
     const gained = foundFacts.filter(fact => !facts.includes(fact)), lost = facts.filter(fact => !foundFacts.includes(fact))
-    const reason = gained.length && lost.length ? `the closest local change writes the edited statements, but reads ${list(gained)} where the edit has ${list(lost)}` : 'the closest local change writes the edited statements, but they read with different order, metadata or facts'
-    return { size: 0, reason, names: [] }
+    if (gained.length && lost.length) return { size: 0, reason: `the closest local change writes the edited statements, but reads ${list(gained)} where the edit has ${list(lost)}`, names: [] }
+    const difference = modelDifference(parsed.value.body, edited.body)
+    if (!difference) return { size: 0, reason: 'the closest local change writes the edited statements, but they read with different metadata or facts', names: [] }
+    const name = (value: unknown): string => typeof value === 'string' || typeof value === 'number' ? String(value)
+      : isRecord(value) && (typeof value.id === 'string' || typeof value.id === 'number') ? String(value.id) : JSON.stringify(value) ?? 'nothing'
+    const found = difference.found === undefined ? 'nothing' : quote(name(difference.found)), wanted = difference.wanted === undefined ? 'nothing' : quote(name(difference.wanted))
+    // The names first read out of the edit's order: a kept line may now
+    // declare one where it stands.
+    return {
+      size: 0,
+      reason: `the closest local change writes the edited statements, but its ${difference.path || 'body'} has ${found} where the edit has ${wanted}`,
+      names: difference.entry ? [difference.found, difference.wanted].flatMap(value => value === undefined ? [] : name(value).match(WORDS) ?? []) : [],
+    }
   }
   const sorted = (values: readonly string[]) => [...values].sort()
   const closest = sameSourceMeaning(sorted(foundFacts), sorted(facts)) ? 'the closest local change has the edit\'s facts but' : 'the closest local change'

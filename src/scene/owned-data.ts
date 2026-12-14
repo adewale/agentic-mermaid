@@ -10,7 +10,7 @@ export function isOwnedScene(scene: object): boolean { return ownedScenes.has(sc
 
 /** Finalize data constructed by an owned drawing program in place. Public
  * constructors and external scenes still use the defensive copying boundary.
- * Charge the same property visits as native emission's generic snapshot. */
+ * Charge the same property visits as direct emission's generic snapshot. */
 export function freezeOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean = () => true, depth = 0, materializeDeferred = false): T {
   if (depth > (materializeDeferred ? SCENE_VALIDATION_LIMITS.maxDepth * 4 : 64)) throw new RangeError('Owned drawing data is too deeply nested')
   if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'string' || typeof value === 'number') return value

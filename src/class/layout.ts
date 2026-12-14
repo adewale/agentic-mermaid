@@ -12,9 +12,11 @@ import { repairClassAnnotationSeats } from './annotation-seats.ts'
 import { type ClassRectangleContact, assertClassElkSelfContactsClear, constructClassElkSelfContacts, projectClassRectangleContacts, retainClassRectangleContacts } from './elk-contacts.ts'
 import { assertClassHeaderPeersClear, finalClassHeaderNumericSeed, type ClassHeaderNumericCapture } from './header-lanes.ts'
 import { classInterfaceMarker } from './interface-occurrences.ts'
-import { assertClassMarkerMeaning, type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from './marker-admission.ts'
+import { assertClassMarkerMeaning } from './marker-admission.ts'
+import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from './marker-admission-work.ts'
 import { classElkMarkerMinimums } from './marker-port-capacity.ts'
-import { ClassHeaderRouteCapacityError, classMarkerHeaderInsets, classOwnedSurfaceViolations, repairClassHeaderRoutes, repairClassNoteSeats, seatClassArrivalsBesideTitles } from './owned-surfaces.ts'
+import { ClassHeaderRouteCapacityError, classMarkerHeaderInsets, classOwnedSurfaceViolations, classNoteFramesClear, rankedClassNoteSeats, repairClassHeaderRoutes, repairClassNoteSeats, seatClassArrivalsBesideTitles } from './owned-surfaces.ts'
+import { classTextBlock } from './text-block.ts'
 import { memberToString } from './text.ts'
 
 export { memberToString } from './text.ts'
@@ -53,6 +55,7 @@ import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
 import { diagramTitleBand, FONT_SIZES, FONT_WEIGHTS, positionDiagramTitle, resolveRenderStyle, STROKE_WIDTHS, titleOnlyCanvas } from '../styles.ts'
 import { LINE_HEIGHT_RATIO } from '../text-metrics.ts'
 import type { Point, RenderOptions } from '../types.ts'
+import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import type { ClassDiagram, ClassMember, ClassNamespace, ClassNode, ClassRelationship, PositionedClassDiagram, PositionedClassNamespace, PositionedClassNode, PositionedClassRelationship } from './types.ts'
 
 /** Layout constants for class diagrams */
@@ -110,14 +113,6 @@ export function resolveClassRenderOptions(frontmatter: MermaidFrontmatterMap | u
     layerSpacing: options.layerSpacing ?? rankSpacing,
     ...(hierarchicalNamespaces !== undefined ? { class: { ...options.class, hierarchicalNamespaces } } : {}),
   }
-}
-
-export function classTextBlock(text: DisplayTextInput, style: ResolvedRenderStyle, role: 'node' | 'edge' | 'group', maxWidth?: number): PixelTextBlock {
-  return role === 'node'
-    ? preparePixelText(text, { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, maxWidth })
-    : role === 'edge'
-      ? preparePixelText(text, { transform: style.edgeTextTransform, fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing, maxWidth })
-      : preparePixelText(text, { transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing, fontFamily: style.groupFont, maxWidth })
 }
 
 export function classMemberBlock(member: ClassMember): PixelTextBlock {
@@ -494,46 +489,33 @@ function extractClassLayout(result: ClassPlacement, diagram: ClassDiagram, class
   let height = result.height ?? 400
   placeClassCardinalityLabels(relationships, positionedClasses, style, width, height)
 
-  interface NoteBox {
-    x: number
-    y: number
-    width: number
-    height: number
-  }
-  const occupied: NoteBox[] = positionedClasses.map(cls => ({ x: cls.x, y: cls.y, width: cls.width, height: cls.height }))
-  const overlaps = (a: NoteBox, b: NoteBox, gap = 8): boolean => a.x < b.x + b.width + gap && a.x + a.width + gap > b.x && a.y < b.y + b.height + gap && a.y + a.height + gap > b.y
+  // A note placement is output (spread into the positioned note); only its
+  // rectangle takes part in the overlap test.
+  type NotePlacement = { x: number; y: number; width: number; height: number }
+  const occupied: Rectangle[] = positionedClasses.map(cls => rectangleFromSize(cls.x, cls.y, cls.width, cls.height))
+  const notePlacementRectangle = (note: NotePlacement): Rectangle => rectangleFromSize(note.x, note.y, note.width, note.height)
+  const overlaps = (a: Rectangle, b: Rectangle, gap = 8): boolean => a.x < b.right + gap && a.right + gap > b.x && a.y < b.bottom + gap && a.bottom + gap > b.y
   let freestandingY = Math.max(height + 16, CLS.padding)
   const notes = diagram.notes.map(note => {
     const metrics = preparePixelText(resolveLabelContent(note.text, note.textContent), { fontSize: 12, fontWeight: 400 })
     const noteWidth = Math.max(90, metrics.width + 24)
     const noteHeight = Math.max(40, metrics.height + 18)
     const target = note.for ? positionedClasses.find(cls => cls.id === note.for) : undefined
-    let placement: NoteBox & { targetX?: number; targetY?: number; noteX?: number; noteY?: number }
+    let placement: NotePlacement & { targetX?: number; targetY?: number; noteX?: number; noteY?: number }
     if (target) {
-      const candidates: Array<NoteBox & { targetX: number; targetY: number; noteX: number; noteY: number }> = []
-      for (let lane = 0; lane < Math.max(4, diagram.notes.length + 1); lane++) {
-        const offset = lane * (noteHeight + 12)
-        candidates.push(
-          { x: target.x + target.width + 24, y: target.y + offset, width: noteWidth, height: noteHeight, targetX: target.x + target.width, targetY: target.y + target.height / 2, noteX: target.x + target.width + 24, noteY: target.y + offset + noteHeight / 2 },
-          { x: target.x - noteWidth - 24, y: target.y + offset, width: noteWidth, height: noteHeight, targetX: target.x, targetY: target.y + target.height / 2, noteX: target.x - 24, noteY: target.y + offset + noteHeight / 2 },
-          { x: target.x, y: target.y + target.height + 24 + offset, width: noteWidth, height: noteHeight, targetX: target.x + target.width / 2, targetY: target.y + target.height, noteX: target.x + noteWidth / 2, noteY: target.y + target.height + 24 + offset },
-        )
+      // The nearest seat clear of cards and earlier notes; the final repair
+      // re-ranks with relationships known (rankedClassNoteSeats).
+      const seats = rankedClassNoteSeats(target, { width: noteWidth, height: noteHeight }, Math.max(4, diagram.notes.length + 1), style.cornerRadius ?? 0, width, CLS.padding, CLS.padding, positionedNamespaces)
+      const clear = (seat: { x: number; y: number }): boolean => {
+        const box = { x: seat.x, y: seat.y, width: noteWidth, height: noteHeight }
+        return !occupied.some(other => overlaps(rectangleFromSize(box.x, box.y, box.width, box.height), other)) && classNoteFramesClear(box, positionedNamespaces, target)
       }
-      placement = candidates.find(candidate => candidate.x >= CLS.padding && candidate.y >= CLS.padding && !occupied.some(box => overlaps(candidate, box))) ?? {
-        x: width + 24,
-        y: target.y,
-        width: noteWidth,
-        height: noteHeight,
-        targetX: target.x + target.width,
-        targetY: target.y + target.height / 2,
-        noteX: width + 24,
-        noteY: target.y + noteHeight / 2,
-      }
+      placement = { ...(seats.find(clear) ?? seats.at(-1)!), width: noteWidth, height: noteHeight }
     } else {
       placement = { x: CLS.padding, y: freestandingY, width: noteWidth, height: noteHeight }
       freestandingY += noteHeight + 12
     }
-    occupied.push(placement)
+    occupied.push(notePlacementRectangle(placement))
     width = Math.max(width, placement.x + noteWidth + CLS.padding)
     height = Math.max(height, placement.y + noteHeight + CLS.padding)
     return { text: note.text, ...(note.textContent ? { textContent: note.textContent } : {}), ...(note.for ? { for: note.for } : {}), ...placement }
@@ -551,52 +533,47 @@ function extractClassLayout(result: ClassPlacement, diagram: ClassDiagram, class
   }
 }
 
-interface CardinalityBox {
-  x0: number
-  y0: number
-  x1: number
-  y1: number
-}
-
 /** Deterministically allocate endpoint text around routes. The renderer only
  * consumes these positions; overlap freedom is a layout invariant rather than
  * an SVG-time best effort. */
-function placeClassCardinalityLabels(relationships: PositionedClassRelationship[], classes: PositionedClassNode[], style: ResolvedRenderStyle, width: number, height: number, extraObstacles: readonly CardinalityBox[] = [], preserveExisting = false): void {
+function placeClassCardinalityLabels(relationships: PositionedClassRelationship[], classes: PositionedClassNode[], style: ResolvedRenderStyle, width: number, height: number, extraObstacles: readonly Rectangle[] = [], preserveExisting = false): void {
   if (!relationships.some(relationship => relationship.fromCardinality || relationship.toCardinality)) return
-  const strictIntersects = (a: CardinalityBox, b: CardinalityBox): boolean => Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0) && Math.min(a.y1, b.y1) > Math.max(a.y0, b.y0)
-  const intersects = (a: CardinalityBox, b: CardinalityBox): boolean => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.5 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.5
-  const obstacles: CardinalityBox[] = classes.map(item => ({
-    x0: item.x - 1,
-    y0: item.y - 1,
-    x1: item.x + item.width + 1,
-    y1: item.y + item.height + 1,
-  }))
+  // Not rectanglesOverlap: a namespace band can have zero height, and this form
+  // never counts a degenerate box as overlapping.
+  const strictIntersects = (a: Rectangle, b: Rectangle): boolean => Math.min(a.right, b.right) > Math.max(a.x, b.x) && Math.min(a.bottom, b.bottom) > Math.max(a.y, b.y)
+  const intersects = (a: Rectangle, b: Rectangle): boolean => Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5
+  const obstacles: Rectangle[] = classes.map(item => rectangleFromEdges(
+    item.x - 1,
+    item.y - 1,
+    item.x + item.width + 1,
+    item.y + item.height + 1,
+  ))
   for (const relationship of relationships) {
     if (!relationship.label || !relationship.labelPosition) continue
     const metrics = classTextBlock(resolveLabelContent(relationship.label, relationship.labelContent), style, 'edge')
-    obstacles.push({
-      x0: relationship.labelPosition.x - metrics.width / 2 - 2,
-      y0: relationship.labelPosition.y - 8 - metrics.height / 2 - 2,
-      x1: relationship.labelPosition.x + metrics.width / 2 + 2,
-      y1: relationship.labelPosition.y - 8 + metrics.height / 2 + 2,
-    })
+    obstacles.push(rectangleFromEdges(
+      relationship.labelPosition.x - metrics.width / 2 - 2,
+      relationship.labelPosition.y - 8 - metrics.height / 2 - 2,
+      relationship.labelPosition.x + metrics.width / 2 + 2,
+      relationship.labelPosition.y - 8 + metrics.height / 2 + 2,
+    ))
   }
 
   const allocate = (text: DisplayTextInput, endpoint: Point, toward: Point, preferred?: Point): Point => {
     const metrics = preparePixelText(text, { fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing })
     const halfW = metrics.width / 2 + 2
     const halfH = metrics.height / 2 + 2
-    const accepted = (box: CardinalityBox): boolean => box.x0 >= 0 && box.y0 >= 0 && box.x1 <= width && box.y1 <= height && obstacles.every(obstacle => !intersects(box, obstacle)) && extraObstacles.every(obstacle => !strictIntersects(box, obstacle))
+    const accepted = (box: Rectangle): boolean => box.x >= 0 && box.y >= 0 && box.right <= width && box.bottom <= height && obstacles.every(obstacle => !intersects(box, obstacle)) && extraObstacles.every(obstacle => !strictIntersects(box, obstacle))
     if (preserveExisting && preferred) {
-      const box = { x0: preferred.x - halfW, y0: preferred.y - halfH, x1: preferred.x + halfW, y1: preferred.y + halfH }
+      const box = rectangleFromEdges(preferred.x - halfW, preferred.y - halfH, preferred.x + halfW, preferred.y + halfH)
       if (accepted(box)) {
         obstacles.push(box)
         return preferred
       }
     }
-    const candidates: Array<{ point: Point; box: CardinalityBox }> = []
+    const candidates: Array<{ point: Point; box: Rectangle }> = []
     for (const point of classEndpointTextCandidates(endpoint, toward)) {
-      const box = { x0: point.x - halfW, y0: point.y - halfH, x1: point.x + halfW, y1: point.y + halfH }
+      const box = rectangleFromEdges(point.x - halfW, point.y - halfH, point.x + halfW, point.y + halfH)
       candidates.push({ point, box })
       if (accepted(box)) {
         obstacles.push(box)
@@ -609,7 +586,7 @@ function placeClassCardinalityLabels(relationships: PositionedClassRelationship[
     if (preserveExisting) throw new LayoutCertificationError([{ strategy: 'class-owned-cardinality', violations: ['No collision-free endpoint text seat in the existing bounded candidates'] }])
     const fallback = candidates.map(candidate => ({ ...candidate, collisions: obstacles.filter(obstacle => intersects(candidate.box, obstacle)).length })).sort((a, b) => a.collisions - b.collisions || a.point.y - b.point.y || a.point.x - b.point.x)[0] ?? {
       point: endpoint,
-      box: { x0: endpoint.x, y0: endpoint.y, x1: endpoint.x, y1: endpoint.y },
+      box: rectangleFromEdges(endpoint.x, endpoint.y, endpoint.x, endpoint.y),
     }
     obstacles.push(fallback.box)
     return fallback.point
@@ -682,8 +659,8 @@ function publicClassCertificationError(error: unknown): unknown {
 
 function layoutClassDiagramWithin(inkWork: ClassMarkerAdmissionWork, diagram: ClassDiagram, options: RenderOptions, styleFace?: Readonly<InternalStyleFace>, paintBackendId?: string): PositionedClassDiagram {
   const style = resolveRenderStyle(options, CLASS_STYLE_DEFAULTS, styleFace)
-  // These first-party marker overlays are canonical. Sketch notes can extend
-  // outside the native note envelope, so they cannot prove final non-restoration.
+  // Marker overlays from the default backends are canonical. Sketch notes can
+  // extend outside the crisp note envelope, so they cannot prove final non-restoration.
   const canonicalMarkers = paintBackendId === undefined || paintBackendId === 'backend:default' || ((paintBackendId === 'backend:rough' || paintBackendId === 'backend:hybrid') && diagram.notes.length === 0)
   // Resolve once from the canonical request options.
   const hasMarkers = diagram.relationships.some(rel => rel.markerAt !== 'none')
@@ -790,7 +767,7 @@ function finishClassLayout(positioned: PositionedClassDiagram, diagram: ClassDia
       for (const region of connectorMarkerPaintRegions(mark)) {
         const node = region.position === 'start' ? source : target,
           box = region.bounds
-        if (node && box) node.interfaceBox = { x: box.x0, y: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }
+        if (node && box) node.interfaceBox = { x: box.x, y: box.y, width: box.right - box.x, height: box.bottom - box.y }
       }
     }
   }
@@ -819,7 +796,7 @@ function finalizeClassSurfaces(result: PositionedClassDiagram, style: ResolvedRe
   const seated = seatClassArrivalsBesideTitles(result, style)
   const changed = repairClassHeaderRoutes(result, style, inkWork,numeric)
   for (const ri of seated) changed.add(ri)
-  const extra = [...result.namespaces.map(ns => ({ x0: ns.x, y0: ns.y, x1: ns.x + ns.width, y1: ns.y + ns.headerHeight })), ...result.notes.map(n => ({ x0: n.x, y0: n.y, x1: n.x + n.width, y1: n.y + n.height }))]
+  const extra = [...result.namespaces.map(ns => rectangleFromEdges(ns.x, ns.y, ns.x + ns.width, ns.y + ns.headerHeight)), ...result.notes.map(n => rectangleFromEdges(n.x, n.y, n.x + n.width, n.y + n.height))]
   if (result.relationships.some(rel => rel.markerAt !== 'none')) {
     const oldLeft = result.classes[0]?.x, oldTop = result.classes[0]?.y
     repairClassNoteSeats(result, style, CLS.padding, inkWork)

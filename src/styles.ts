@@ -9,8 +9,7 @@ import { prepareDisplayText, type DisplayTextInput, type PreparedDisplayText } f
 // resolution, and the shared diagram-title band.
 // ============================================================================
 
-import type { TextMark } from './scene/ir.ts'
-import * as marks from './scene/marks.ts'
+import type * as marks from './scene/marks.ts'
 import { MONO_FONT, measureMonospaceTextWidth, measureMultilineText, measureTextWidth } from './text-metrics'
 import type { InternalStyleFace, StyleInput } from './scene/style-registry.ts'
 import type { TextTransform } from './types.ts'
@@ -368,10 +367,6 @@ export function titleOnlyCanvas(band: DiagramTitleBand, padX: number, padY = pad
 /** Where a band's title sits on a canvas `width` wide with `top` padding. */
 export function positionDiagramTitle(band: DiagramTitleBand, width: number, top: number): PositionedDiagramTitle {
   return { text: band.text, x: width / 2, y: top + (band.height - DIAGRAM_TITLE_GAP) / 2, ...(band.block ? { block: band.block } : {}) }
-}
-
-export function diagramTitleMark(title: PositionedDiagramTitle, style: ResolvedRenderStyle): TextMark {
-  return marks.text(diagramTitleFields(title, style))
 }
 
 export function diagramTitleFields(title: PositionedDiagramTitle, style: ResolvedRenderStyle): Parameters<typeof marks.text>[0] {

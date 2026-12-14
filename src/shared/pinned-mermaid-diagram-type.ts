@@ -1,4 +1,4 @@
-/** Bridge native family/header names to the pinned detector's config scope.
+/** Bridge built-in family/header names to the pinned detector's config scope.
  * Legacy init.config remaps only flowchart-v2 to flowchart; other detector
  * names must remain distinct from the current per-family config section. */
 export function pinnedMermaidDiagramType(familyOrHeader: string): string {

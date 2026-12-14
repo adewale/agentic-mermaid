@@ -1,6 +1,6 @@
 import { preservedMermaidFamilySource, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { splitHeaderStatement } from '../mermaid-source-wrapper.ts'
-import { installedFamilyStatementEnds } from '../agent/family-router.ts'
+import { installedFamilyStatementEnds } from './family-router.ts'
 import { scanAccessibilityDirectives } from './accessibility-directives.ts'
 import { sourceLineStarts, sourcePointAt } from './source-spans.ts'
 import { LocatedParserError, type MermaidSyntaxErrorLocation } from './syntax-error.ts'

@@ -7,7 +7,7 @@ family hallmark: Overlapping sets identify membership and intersections; authore
 
 ## Semantics and editing
 
-The native body retains singleton sets, intersection values, region labels,
+The built-in body retains singleton sets, intersection values, region labels,
 owned text and authored styles. Renaming a set updates actual region, text and
 style references; collisions and dangling deletions are rejected atomically.
 
@@ -30,13 +30,13 @@ callout, without changing the circle quantities to make room for text.
 
 ## Executable evidence
 
-The [membership scenario](../../../eval/layout-compare/fixtures/venn-native.mmd)
+The [membership scenario](../../../eval/layout-compare/fixtures/venn-basic.mmd)
 combines two sets, an intersection and an owned note. The
 [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert exact values and text ownership, the authored set-area ratio and an edit
 to the intersection quantity.
 
-[Venn tests](../../../src/__tests__/venn-native.test.ts) independently check
+[Venn tests](../../../src/__tests__/venn.test.ts) independently check
 circle and lens areas, extreme finite quantities, reference-safe renaming,
 approximation warnings and whole-caption containment or callout ownership. The
 [hand-drawn golden](../../../src/__tests__/testdata/styled/venn-basic.hand-drawn.svg)

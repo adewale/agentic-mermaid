@@ -5,21 +5,13 @@ import { parserObservationActive, observeParserStatement, observeParserMutation 
 import { normalizeBrTags } from '../multiline-utils.ts'
 import type { MindmapDiagram, MindmapNode, MindmapShape } from './types.ts'
 import {
-  appendNativeAccessibilityLines,
+  appendGrammarAccessibilityLines,
   parseAccessibilityDirective,
   scanAccessibilityDirectives,
 } from '../shared/accessibility-directives.ts'
 
 export class MindmapParseError extends LocatedParserError {
   constructor(message: string, line?: number) { super(message, { line, diagramType: 'mindmap' }); this.name = 'MindmapParseError' }
-}
-
-/** @deprecated No longer thrown: a repeated node identity is read as a
- * separate node with an occurrence id (see assignMindmapIdentities). Kept
- * for API compatibility. */
-export class MindmapDuplicateIdError extends MindmapParseError {
-  readonly code = 'MINDMAP_DUPLICATE_ID'
-  constructor(readonly id: string, line: number) { super(`Duplicate mindmap node identity '${id}' on line ${line}; every node identity must be unique.`, line) }
 }
 
 /** The identity the author wrote for a node: its explicit id, or a default
@@ -81,7 +73,7 @@ export function parseMindmap(source: string): MindmapDiagram {
   let root: MindmapNode | undefined
   let lastNode: MindmapNode | undefined
   // Accessibility is plain metadata, not node formatting. In particular a
-  // literal <br/> in a native JSON field is not a physical description line.
+  // literal <br/> in a grammar JSON field is not a physical description line.
   const accessibilityTitle = accessibility.title
   const accessibilityDescription = accessibility.descr
 
@@ -479,7 +471,7 @@ export function serializeMindmap(diagram: MindmapDiagram): string {
   const problem = mindmapSerializationProblem(diagram)
   if (problem) throw new MindmapParseError(problem)
   const lines = ['mindmap']
-  appendNativeAccessibilityLines(lines, diagram)
+  appendGrammarAccessibilityLines(lines, diagram)
   const visit = (node: MindmapNode, depth: number): void => {
     const indent = '  '.repeat(depth + 1)
     const text = writeMindmapNode(node)

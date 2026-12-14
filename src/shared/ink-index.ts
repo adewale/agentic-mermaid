@@ -1,5 +1,11 @@
-export type InkBounds = { x0: number; y0: number; x1: number; y1: number }
-export interface InkTree<T> { bounds: InkBounds; leaves?: readonly T[]; left?: InkTree<T>; right?: InkTree<T> }
+import type { Rectangle } from './rectangle.ts'
+
+// The lazy browser build inlines this file into the layout backend as a
+// declaration-only leaf (scripts/build/runtime-render-contract.ts), so it may
+// import types only. The box below is built exactly as `rectangleFromEdges` builds
+// it, and the query is the same strict test as `rectanglesOverlap`.
+
+export interface InkTree<T> { bounds: Rectangle; leaves?: readonly T[]; left?: InkTree<T>; right?: InkTree<T> }
 
 /** Stable comparison and merge work must have the same ledger in every host. */
 export function chargeInkSort<T>(items: T[], compare: (a: T, b: T) => number, charge: (count?: number) => void): void {
@@ -19,17 +25,18 @@ export function chargeInkSort<T>(items: T[], compare: (a: T, b: T) => number, ch
 }
 
 /** The caller owns these arrays and chooses its accounting and tie order. */
-export function buildInkTree<T>(items: T[], bounds: (item: T) => InkBounds, charge?: (count?: number) => void, tie?: (a: T, b: T) => number): InkTree<T> | undefined {
-  const build = (rows: T[], sortedAxis?: 'x0' | 'y0'): InkTree<T> => {
+export function buildInkTree<T>(items: T[], bounds: (item: T) => Rectangle, charge?: (count?: number) => void, tie?: (a: T, b: T) => number): InkTree<T> | undefined {
+  const build = (rows: T[], sortedAxis?: 'x' | 'y'): InkTree<T> => {
     charge?.(rows.length + 1)
-    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
     for (const row of rows) {
       const b = bounds(row)
-      box.x0 = Math.min(box.x0, b.x0); box.y0 = Math.min(box.y0, b.y0)
-      box.x1 = Math.max(box.x1, b.x1); box.y1 = Math.max(box.y1, b.y1)
+      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y)
+      x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom)
     }
+    const box: Rectangle = { x: x0, y: y0, width: x1 - x0, height: y1 - y0, right: x1, bottom: y1 }
     if (rows.length <= 8) return { bounds: box, leaves: rows }
-    const axis = box.x1 - box.x0 >= box.y1 - box.y0 ? 'x0' : 'y0'
+    const axis = x1 - x0 >= y1 - y0 ? 'x' : 'y'
     const compare = (a: T, b: T) => bounds(a)[axis] - bounds(b)[axis] || tie?.(a, b) || 0
     // A child keeps its parent's order while the immutable bounds use the
     // same axis and tie rule; no comparison scan or sort is needed again.
@@ -48,7 +55,7 @@ export function buildInkTree<T>(items: T[], bounds: (item: T) => InkBounds, char
  * caller's existing work allowance. Sparse batches stay linear: sorting a huge
  * isolated roster for a handful of contacts costs more than those scans.
  * Rebuild after any route changes. */
-export function createInkIndex<T>(items: readonly T[], bounds: (item: T) => InkBounds, charge: (count?: number) => void, expectedQueries: number): (box: InkBounds) => T[] {
+export function createInkIndex<T>(items: readonly T[], bounds: (item: T) => Rectangle, charge: (count?: number) => void, expectedQueries: number): (box: Rectangle) => T[] {
   let root: InkTree<T> | undefined
   // Each level scans and sorts its rows. Only pay that construction cost for
   // batches with enough planned queries to recover the squared-depth work.
@@ -56,9 +63,9 @@ export function createInkIndex<T>(items: readonly T[], bounds: (item: T) => InkB
   const useIndex = items.length > 8 && expectedQueries > depth * depth
   return box => {
     const found: T[] = []
-    const overlaps = (b: InkBounds): boolean => {
+    const overlaps = (b: Rectangle): boolean => {
       charge()
-      return box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0
+      return box.x < b.right && b.x < box.right && box.y < b.bottom && b.y < box.bottom
     }
     const visit = (branch: InkTree<T>): void => {
       if (!overlaps(branch.bounds)) return

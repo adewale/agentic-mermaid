@@ -1,4 +1,4 @@
-import { frameContains, PRODUCER_ROUNDOFF, sizedBox } from '../shared/frame-containment.ts'
+import { frameContains, PRODUCER_ROUNDOFF, rectangleFromBox } from '../shared/frame-containment.ts'
 import { eventModelingUnsupportedSyntaxWarnings } from './eventmodeling-body.ts'
 import { canonicalWrapperConfig } from './wrapper-portability.ts'
 import { PaintLayoutCertificationError, renderedPaintCertification } from '../scene/paint-certification.ts'
@@ -27,6 +27,7 @@ import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { checkFamilyConfigColors, checkThemeVariableColors, RenderOptionColorError, ThemeVariableColorError } from '../theme-color-admission.ts'
 import { auditRouteContracts, findRouteHitches } from '../route-contracts.ts'
 import { compactnessFindings, type CompactnessGeometry, type CompactnessGroup } from '../layout/compactness.ts'
+import { stateNoteSeatFindings } from '../layout/state-note-seats.ts'
 import { evaluateBrandConstraints } from '../scene/brand-constraints.ts'
 import { isSequenceCommentLine } from '../sequence/statements.ts'
 import { readSequenceText } from '../sequence/text.ts'
@@ -51,7 +52,7 @@ import { journeyUnsupportedSyntaxWarnings } from './journey-body.ts'
 import { swimlaneUnsupportedSyntaxWarnings } from './swimlane-body.ts'
 import { erUnsupportedSyntaxWarnings } from './er-body.ts'
 import { builtinFamilyMetadata, extractLabelsGeneric, getFamily } from './families.ts'
-import { detectsFlowchartFamily, familyRoutingRevision } from './family-router.ts'
+import { detectsFlowchartFamily, familyRoutingRevision } from '../shared/family-router.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact } from './family-layouts.ts'
 import { flowchartUnsupportedSyntaxWarnings, flowchartUpstreamRejectedSyntaxWarnings } from './flowchart-unsupported.ts'
@@ -610,7 +611,7 @@ function cleanupWarningsForDiagram(d: ParsedDiagram, authored?: string): LayoutW
   if (accessibilityProblem) wrapperWarnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'accessibility_directive_text', message: accessibilityProblem })
   for (const directive of d.meta.initDirectives) if (/\}\s+%%\s*$/.test(directive.raw)) wrapperWarnings.push({
     code: 'UNSUPPORTED_SYNTAX', syntax: 'separated_directive_close',
-    message: 'Directive closing delimiters must be contiguous in pinned Mermaid. Native reading repairs the separated close; canonical serialization emits }%%.',
+    message: 'Directive closing delimiters must be contiguous in pinned Mermaid. Our reading repairs the separated close; canonical serialization emits }%%.',
   })
   const cleanup = sourceCleanup(d.source)
   if (cleanup) return [...wrapperWarnings, ...mermaidCleanupWarnings(cleanup)]
@@ -917,12 +918,12 @@ function verifyStructure(parsed: ParsedDiagram, opts: VerifyOptions, positioned:
   const familySourceWarnings =
     d.kind === 'flowchart' ? dedupedConcat(dedupedConcat(atAuthoredLines(flowchartUnsupportedSyntaxWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)), flowchartShapeSubstitutionWarnings(d)), flowchartSubgraphDirectionWarnings(d)) : d.kind === 'quadrant' ? quadrantInertStyleWarnings(d) : d.kind === 'treemap' ? treemapNumericExtensionWarnings(d) : []
   const sourceWarnings = dedupedConcat(familySourceWarnings, upstreamRejectedSyntaxWarnings(d, authored))
-  // Native comment metadata is absent from canonical grammar lines. Diagnose
+  // Grammar comment metadata is absent from canonical grammar lines. Diagnose
   // the semantic portability boundary even after source comment cleanup.
   if (['block', 'sankey', 'mindmap', 'ishikawa'].includes(d.kind)
     && (d.meta.accessibility.title !== undefined || d.meta.accessibility.descr !== undefined)
     && !sourceWarnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === `${d.kind}_accessibility`)) {
-    sourceWarnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: `${d.kind}_accessibility`, message: `${d.kind} accessibility metadata is carried in native comments on export. External Mermaid ignores this metadata; diagram topology is preserved.` })
+    sourceWarnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: `${d.kind}_accessibility`, message: `${d.kind} accessibility metadata is carried in Agentic Mermaid metadata comments on export. External Mermaid ignores this metadata; diagram topology is preserved.` })
   }
   const bareHeader = hasOnlyHeader(d, authored)
   // The header starts the body, on the line after the authored wrapper.
@@ -1188,8 +1189,19 @@ function verifyGraph(graph: import('../types.ts').MermaidGraph, d: ValidDiagram,
   // then the compactness lint over the final geometry.
   warnings.push(...lint)
   warnings.push(...graphCompactnessWarnings(positioned, graph, layout))
+  warnings.push(...stateNoteSeatWarnings(positioned, artifact.request.appearance.family))
 
   return { warnings, layout }
+}
+
+/** State notes the bounded placement left beside or nearer another state
+ * than their own: advisory, the drawing keeps its seat and certification. */
+function stateNoteSeatWarnings(positioned: PositionedGraph, family: Readonly<Record<string, unknown>> | undefined): LayoutWarning[] {
+  const noteGap = (family as { visual?: { noteMargin?: number } } | undefined)?.visual?.noteMargin ?? 18
+  return stateNoteSeatFindings(positioned, noteGap).map(({ note, state, other, detail }): LayoutWarning => ({
+    code: 'NOTE_NEAR_OTHER_STATE', note, state, other,
+    message: `State note ${note} reads as ${other}'s rather than ${state}'s: ${detail}.`,
+  }))
 }
 
 /** Tier 1 — structural: misanchored edges, unknown shapes, overlong labels. */
@@ -1243,7 +1255,7 @@ export function graphGeometryWarnings(positioned: PositionedGraph, graph: import
         for (const n of positioned.nodes) {
           if (!sg.nodeIds.includes(n.id)) continue
           // Never stricter than certification's own member check.
-          if (!frameContains(sizedBox(group), sizedBox(n), PRODUCER_ROUNDOFF)) warnings.push({ code: 'GROUP_BREACH', group: group.id, member: n.id })
+          if (!frameContains(rectangleFromBox(group), rectangleFromBox(n), PRODUCER_ROUNDOFF)) warnings.push({ code: 'GROUP_BREACH', group: group.id, member: n.id })
         }
       for (const c of group.children) visit(c)
     }
@@ -1333,6 +1345,7 @@ function warningKey(w: LayoutWarning): string {
   if (w.code === 'UNSUPPORTED_SYNTAX') return `${w.code}:${w.syntax}:${w.line ?? ''}:${w.node ?? ''}`
   if (w.code === 'RENDER_FAILED' || w.code === 'INTERNAL_ERROR') return `${w.code}:${w.reason}`
   if (w.code === 'EDGE_UNDER_GROUP_TITLE') return `${w.code}:${w.edge}:${w.group}`
+  if (w.code === 'NOTE_NEAR_OTHER_STATE') return `${w.code}:${w.note}`
   if ('target' in w) return `${w.code}:${w.target}`
   if ('edge' in w) return `${w.code}:${w.edge}`
   if ('node' in w) return `${w.code}:${w.node}`
@@ -1371,7 +1384,8 @@ function lintFlowchartGraph(graph: import('../types.ts').MermaidGraph): LayoutWa
   const outEdges = new Map<string, { labeled: number; unlabeled: Array<string> }>()
   graph.edges.forEach((edge, index) => {
     const node = graph.nodes.get(edge.source)
-    if (!node || node.shape !== 'diamond' || edge.source === edge.target) return
+    // A diamond-based symbol that asks no question (the hourglass) is no decision.
+    if (!node || node.shape !== 'diamond' || (node.semanticShape !== undefined && node.semanticShape !== 'diam') || edge.source === edge.target) return
     const entry = outEdges.get(edge.source) ?? { labeled: 0, unlabeled: [] }
     if (edge.label && edge.label.trim().length > 0) entry.labeled++
     else entry.unlabeled.push(edgeIds[index]!)

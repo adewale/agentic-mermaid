@@ -7,7 +7,7 @@
 // ============================================================================
 
 import type { NodeShape, EdgeMarker, RouteClass } from '../types.ts'
-import type { TerminalDocument } from './terminal-document.ts'
+import type { TerminalBounds, TerminalDocument } from './terminal-document.ts'
 import type { OccupancyMap } from './occupancy.ts'
 
 // Re-export shared graph types for convenience
@@ -71,6 +71,9 @@ export interface AsciiNode {
   displayLabel: string
   /** Node shape from the parser (e.g. "rectangle", "diamond", "circle"). */
   shape: AsciiNodeShape
+  /** Canonical v11 shape name from the typed model (MermaidNode.semanticShape),
+   * which selects the node's terminal cue (shapes/corners.ts). */
+  semanticShape?: string
   borders?: string
   index: number
   gridCoord: GridCoord | null
@@ -79,8 +82,35 @@ export interface AsciiNode {
   drawn: boolean
   /** Private allocation envelope for an empty container; never painted as a node. */
   containerAnchor?: true
+  /** The room this node holds for annotations beside another node or a
+   * container (placeSeats); it takes no edges and paints only those. */
+  seat?: {
+    annotations: AsciiSeat
+    across: 'x' | 'y'
+    /** Cells the room takes, along the flow, from the gap tracks before and
+     * after its own (in the grid as placed, before an RL mirror; spillSeats). */
+    spill?: { before: number; after: number }
+  }
   styleClassName: string
   styleClass: AsciiStyleClass
+}
+
+/**
+ * Annotations (State notes) on one side of a node or container, across the
+ * flow it is laid out in: beside it in a top-down flow, below (`right`) or
+ * above (`left`) it in a left-right flow. Placement gives them a grid spot
+ * next to their target, and the cells between the two, before any edge is
+ * routed (placeSeats), so no edge, label, card or frame takes their room.
+ * `paint` draws them into their boxes (one per item, in drawing cells)
+ * beside `target`, its card or frame, before any edge is drawn; `ports` are
+ * the target's cells where edges with allocated ports (a self-loop on the
+ * seat's face) will start or end.
+ */
+export interface AsciiSeat {
+  of: AsciiNode | AsciiSubgraph
+  side: 'left' | 'right'
+  items: ReadonlyArray<{ readonly width: number; readonly height: number }>
+  paint(document: Canvas, boxes: readonly TerminalBounds[], target: TerminalBounds, ports: readonly DrawingCoord[]): void
 }
 
 /** Style class for colored node text (ported from Go's classDef). */
@@ -131,7 +161,7 @@ export interface AsciiEdge {
   startMarker?: EdgeMarker
   /** Marker shape at end when hasArrowEnd=true. Defaults to 'arrow' if undefined. */
   endMarker?: EdgeMarker
-  /** Incompatible heads sharing a face need distinct native cell slots. */
+  /** Incompatible heads sharing a face need distinct cell slots. */
   startPort?: { index: number; count: number }
   endPort?: { index: number; count: number }
   /** Bundle this edge belongs to (if any). Set during bundling analysis. */
@@ -159,8 +189,16 @@ export interface AsciiEdge {
    */
   attachFromSubgraph?: AsciiSubgraph
   attachToSubgraph?: AsciiSubgraph
-  /** Physical face slots reserved from complete incident demand before paint. */
-  cellAllocation?: { startOffset: number; endOffset: number; startEscape?: number; endEscape?: number }
+  /**
+   * Physical face slots reserved from complete incident demand before paint.
+   * `bendEscape` is the face's approach where the escape runs past it (a
+   * self-loop on a left face leads out to its label): the bend lanes the
+   * route needs beyond its lead are the approach's, not the longer run's.
+   * `loop` marks one of a node's self-loops nested on one face: its far run
+   * lies `reach` cells out, and a `lead` label sits on the loop's outward
+   * run (otherwise beside its far run, inside the loop).
+   */
+  cellAllocation?: { startOffset: number; endOffset: number; startEscape?: number; endEscape?: number; bendEscape?: number; loop?: { reach: number; lead: boolean } }
   /** Final cell route and label origin, consumed unchanged by drawing. */
   cellRoute?: { points: DrawingCoord[]; label?: DrawingCoord }
 }
@@ -189,13 +227,17 @@ export interface AsciiSubgraph {
   /** Members are lined up along `direction` in source order
    * (subgraphsLiningUpMembers). */
   linesUp?: true
+  /** Its child subgraphs and members, none of which a link touches, are
+   * lined up along `direction` in source order (subgraphsLiningUpChildren),
+   * each child subgraph one unit. */
+  linesUpChildren?: true
   /** State-only synthetic parallel region; drawn as a dashed separator, not a frame. */
   concurrencyRegion?: true
 }
 
 /** Configuration for ASCII rendering. */
 export interface AsciiConfig {
-  /** Sanitized frontmatter title; family-native inline titles take precedence. */
+  /** Sanitized frontmatter title; family-grammar inline titles take precedence. */
   title?: string
   /** Resolved display-cell wrapping budget; never applied to Mermaid source. */
   maxWidth?: number
@@ -212,6 +254,11 @@ export interface AsciiConfig {
   graphDirection: 'LR' | 'TD'
   /** Mirror the completed logical grid on its main axis (RL over LR). */
   reverseDirection?: boolean
+  /** The finished TD canvas is flipped top to bottom (BT). Each node's own
+   * drawing is kept upright by the flip, so layout reads a node's top and
+   * bottom (its authored borders, its bands) at the opposite logical face.
+   * Set from the graph's direction unless a caller lays BT out natively. */
+  flippedVertically?: boolean
 }
 
 /** Full ASCII graph state used during layout and rendering. */
@@ -238,6 +285,8 @@ export interface AsciiGraph {
   reserveRouteUnits?: (edges: ReadonlySet<AsciiEdge>) => boolean
   /** Flat placement was replaced by an atomic compound-tree embedding. */
   compoundRepacked?: true
+  /** Room to place for annotations once the nodes are placed (placeSeats). */
+  seats?: AsciiSeat[]
 }
 
 // ============================================================================

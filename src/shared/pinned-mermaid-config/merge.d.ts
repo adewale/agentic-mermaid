@@ -1,4 +1,4 @@
-/** Pure pinned layer processing; native display can retain sanitized strings. */
+/** Pure pinned layer processing; our display can retain sanitized strings. */
 export function mergeConfig(frontmatter: Record<string, unknown>, directives: readonly unknown[], diagramType: string, wrap?: boolean, preserveText?: boolean): Record<string, unknown>
 
 /** Construct a complete argument token accepted by the pinned directive lexer. */

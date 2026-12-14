@@ -209,7 +209,7 @@ describeBrowser('website browser accessibility smoke', () => {
         expect(await page.locator('.comparison-dialog[open]').count()).toBe(1)
         expect(await page.locator('.comparison-dialog .comparison-panel').count()).toBeGreaterThanOrEqual(2)
         await page.locator('.comparison-dialog-close').click()
-        // Close removes native modality on the event frame; any fade-out tail
+        // Close removes the dialog's modality on the event frame; any fade-out tail
         // is noninteractive and cannot hold focus or the background inert.
         expect(await page.locator('.comparison-dialog[open]').count()).toBe(0)
         await page.locator('[data-comparison-open]').first().click()
@@ -267,7 +267,7 @@ describeBrowser('website browser accessibility smoke', () => {
     // Closing restores the grid to the page; Enter on the grid reopens it.
     await dialog.locator('.comparison-dialog-close').click()
     await page.waitForFunction(() => document.querySelector('.comparison-dialog[open]') === null)
-    // Native close removes [open] before its queued close event restores the
+    // The dialog's own close removes [open] before its queued close event restores the
     // grid. Observe that restoration before checking ownership and reopening.
     await section.locator('.comparison-grid').waitFor({ state: 'attached' })
     expect(await section.locator('.comparison-grid').count()).toBe(1)

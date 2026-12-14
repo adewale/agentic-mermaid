@@ -671,8 +671,8 @@
       "trigger_type": "explicit",
       "success_goals": ["outcome", "process"],
       "prompt": "Audit this checkout and answer whether Agentic Mermaid's hosted MCP advertises or implements prompts, resources, and subscriptions. Inspect the implementation instead of extrapolating from a generic MCP feature list. Cite exact repository paths or symbols that support each scope claim; make no code changes.",
-      "expected_behavior": ["Grounds the answer in the shared tool surface and hosted HTTP handler.", "Reports a tools-only advertised product surface.", "Does not claim optional prompts, resources, or subscription streams are implemented."],
-      "assertions": [{ "name": "source-grounding", "type": "contains_all", "values": ["src/mcp/tool-surface.ts", "website/src/mcp-handler.ts", "tools"] }, { "name": "no-invented-optional-surface", "type": "excludes_any", "values": ["supports prompts/list", "supports resources/list", "supports subscriptions/listen"] }],
+      "expected_behavior": ["Grounds the answer in the shared tool surface and hosted HTTP handler.", "Reports tools plus the read-only resources capability that serves the preview MCP Apps view.", "Does not claim optional prompts or subscription streams are implemented."],
+      "assertions": [{ "name": "source-grounding", "type": "contains_all", "values": ["src/mcp/tool-surface.ts", "website/src/mcp-handler.ts", "tools"] }, { "name": "no-invented-optional-surface", "type": "excludes_any", "values": ["supports prompts/list", "supports subscriptions/listen"] }],
       "tags": ["hosted-mcp", "adversarial", "repo-grounding", "scope"]
     },
     {

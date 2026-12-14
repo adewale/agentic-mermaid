@@ -164,7 +164,7 @@ style C color:#112233`
 })
 
 test('every member is painted in the member ink, including lines drawn without highlight runs', () => {
-  // Abstract members (italic runs), non-ASCII members (native shaping) and
+  // Abstract members (italic runs), non-ASCII members (shaped by the renderer) and
   // static members (underlined) are not split into highlight runs; their text
   // element's own fill paints them, else SVG's default black would.
   const svg = renderMermaidSVG('classDiagram\n  class A {\n    +draw()*\n    +String näme\n    +total()$ int\n    +int plain\n  }\n')
@@ -182,12 +182,12 @@ test('Class member entities expand after visibility, methods, modifiers and gene
   if (!parsed.ok || parsed.value.body.kind !== 'class') throw new Error('structured Class required')
   // Typed members are authored grammar strings, not decoded display labels.
   expect(parsed.value.body.classes[0]?.members).toEqual(members)
-  const native = parseClassDiagram(source.split('\n')).classes[0]!
-  expect(native.attributes[1]?.visibility).toBe('')
-  expect(native.attributes[2]?.visibility).toBe('#')
-  expect(native.attributes[3]?.isMethod).toBe(false)
-  expect(native.attributes[5]?.isAbstract).toBe(false)
-  expect(native.methods).toHaveLength(1)
+  const model = parseClassDiagram(source.split('\n')).classes[0]!
+  expect(model.attributes[1]?.visibility).toBe('')
+  expect(model.attributes[2]?.visibility).toBe('#')
+  expect(model.attributes[3]?.isMethod).toBe(false)
+  expect(model.attributes[5]?.isAbstract).toBe(false)
+  expect(model.methods).toHaveLength(1)
   const edited = mutate(parsed.value, { kind: 'add_class', id: 'B' })
   if (!edited.ok) throw new Error('edit refused')
   const written = serializeMermaid(edited.value)
@@ -221,7 +221,7 @@ test('Class body annotations decode their displayed text after the annotation gr
   expect(renderMermaidSVG(source)).toContain('data-annotation="&lt;b&gt;tag&lt;/b&gt; ♥"')
 })
 
-test('Class member overflow measures the same literal text as native layout and paint', () => {
+test('Class member overflow measures the same literal text as family layout and paint', () => {
   const members = ['+#9829;', '+#lt;b#gt;x#lt;/b#gt;', '#protected', '+List~int~ value', '<<#9829;>>', '+value$']
   const parsed = parseRegisteredMermaid(`classDiagram\nclass A {\n${members.join('\n')}\n}`)
   if (!parsed.ok) throw new Error('fixture rejected')

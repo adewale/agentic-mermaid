@@ -1,7 +1,7 @@
-import { frameContains, PRODUCER_ROUNDOFF, RENDERED_ROUNDING, segmentEntersBox, sizedBox } from '../shared/frame-containment.ts'
+import { frameContains, PRODUCER_ROUNDOFF, RENDERED_ROUNDING, segmentEntersBox, rectangleFromBox } from '../shared/frame-containment.ts'
 import { assessLayout, hardViolations, measureRouteReadability, type RubricMetrics } from '../layout-rubric.ts'
 import { layoutOptimization } from './optimization-context.ts'
-import { labelRect } from '../route-contracts.ts'
+import { labelRectangle } from '../route-contracts.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import type { MermaidGraph, MermaidSubgraph, PositionedGraph, PositionedGroup, Point } from '../types.ts'
 import { LayoutPassContractError, withinLayoutPreferenceBudget } from './pass.ts'
@@ -10,6 +10,7 @@ import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { DeferredDependencyError, LayoutCertificationError, type LayoutCertificationAttempt } from './certification-error.ts'
 import type { LayoutCertificationViolation, UncertifiedLayoutReceipt } from './uncertified-layout.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
+import type { Rectangle } from '../shared/rectangle.ts'
 import { prepareDisplayText, resolveLabelContent, type DisplayTextInput } from '../shared/display-text.ts'
 import { observeFallback } from '../performance-observations.ts'
 import { graphGroupHeader, routeEntersOrLeavesGroup } from '../graph-group-header.ts'
@@ -157,7 +158,7 @@ function correspondenceViolations(graph: MermaidGraph, positioned: PositionedGra
     if (group.label !== authored.label) fail(`group ${id}: changed label`)
     retainedText(`group ${id}`, resolveLabelContent(authored.label, authored.labelContent), group.labelBlock, 'group')
     const parent = positionedGroups.get(expectedGroups.get(id) ?? '')
-    if (parent && !frameContains(sizedBox(parent), sizedBox(group), RENDERED_ROUNDING)) {
+    if (parent && !frameContains(rectangleFromBox(parent), rectangleFromBox(group), RENDERED_ROUNDING)) {
       const text = `group ${id}: outside authored parent ${parent.id}`
       failures.push({ text, drawable: { kind: 'groupBreaches', targets: [parent.id, id], detail: text } })
     }
@@ -167,7 +168,7 @@ function correspondenceViolations(graph: MermaidGraph, positioned: PositionedGra
     for (const memberId of authored.nodeIds) {
       if (authoredGroups.has(memberId)) continue
       const member = positionedNodes.get(memberId)
-      if (member && !frameContains(sizedBox(group), sizedBox(member), PRODUCER_ROUNDOFF)) {
+      if (member && !frameContains(rectangleFromBox(group), rectangleFromBox(member), PRODUCER_ROUNDOFF)) {
         const text = `member ${memberId}: outside authored group ${id}`
         failures.push({ text, drawable: { kind: 'groupBreaches', targets: [id, memberId], detail: text } })
       }
@@ -240,9 +241,8 @@ export function positionedHeaderRouteViolations(positioned: PositionedGraph, sty
 
 export function positionedHeaderRouteFindings(positioned: PositionedGraph, style: ResolvedRenderStyle, ownership = true): CertificationFinding[] {
   const failures: CertificationFinding[] = []
-  type Rect = { x: number; y: number; width: number; height: number }
-  const enters = (a: Point, b: Point, box: Rect): boolean => segmentEntersBox(a.x, a.y, b.x, b.y, sizedBox(box))
-  const inside = (p: Point, box: Rect): boolean => p.x > box.x && p.x < box.x + box.width && p.y > box.y && p.y < box.y + box.height
+  const enters = (a: Point, b: Point, box: Rectangle): boolean => segmentEntersBox(a.x, a.y, b.x, b.y, box)
+  const inside = (p: Point, box: Rectangle): boolean => p.x > box.x && p.x < box.right && p.y > box.y && p.y < box.bottom
   const warningIds = positionedEdgeWarningIds(positioned.edges)
   const visit = (group: PositionedGroup): void => {
     if (!group.concurrencyRegion) {
@@ -295,8 +295,8 @@ function positionedGeometryBaseViolations(positioned: PositionedGraph, style: Re
     if (edge.label && (!edge.labelPosition || !edge.labelBlock)) failures.push(`label ${edge.source}->${edge.target}: missing retained geometry`)
     for (const point of edge.points) box(`edge ${edge.source}->${edge.target}`, point.x, point.y, 0, 0)
     if (edge.label !== undefined && edge.labelPosition && edge.labelBlock) {
-      const bounds = labelRect(edge, style)
-      if (bounds) box(`label ${edge.source}->${edge.target}`, bounds.x, bounds.y, bounds.w, bounds.h)
+      const bounds = labelRectangle(edge, style)
+      if (bounds) box(`label ${edge.source}->${edge.target}`, bounds.x, bounds.y, bounds.width, bounds.height)
     }
   }
   for (const note of positioned.notes ?? []) box(`note ${note.id}`, note.x, note.y, note.width, note.height)

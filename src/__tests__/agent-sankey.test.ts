@@ -188,7 +188,7 @@ describe('sankey agent surface · parse and narrow', () => {
     expect(serializeMermaid(d)).toBe('sankey-beta\n  Pumped heat,"Heating, ""homes""",193.026\n')
   })
 
-  test('accessibility directives stay editable through native metadata comments', () => {
+  test('accessibility directives stay editable through Agentic metadata comments', () => {
     const p = parseMermaid('sankey-beta\naccTitle: T\nA,B,1')
     expect(p.ok).toBe(true)
     if (p.ok) {

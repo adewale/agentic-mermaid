@@ -75,7 +75,7 @@ describe('forward-compatible unregistered family envelopes', () => {
     }
   })
 
-  test('raw SVG, native/browser PNG, terminal, and layout adapters share wrapper-aware spans', async () => {
+  test('raw SVG, Native PNG/browser PNG, terminal, and layout adapters share wrapper-aware spans', async () => {
     const source = '---\ntitle: |\n  futureDiagram-v99\n---\nfutureDiagram-v99\n  payload\n'
     const expectedHeaderStart = source.lastIndexOf('futureDiagram-v99')
     const assertDiagnostic = (error: unknown): void => {
@@ -159,7 +159,7 @@ describe('forward-compatible unregistered family envelopes', () => {
     }
   })
 
-  test('documented Event Modeling has native identities and public output support', () => {
+  test('documented Event Modeling has typed identities and public output support', () => {
     const source = 'eventmodeling\ntf 01 ui CartUI\ntf 02 cmd AddItem\ntf 03 evt ItemAdded'
     const parsed = parseRegisteredMermaid(source)
     expect(parsed).toMatchObject({ ok: true, value: { kind: 'eventmodeling', body: { kind: 'eventmodeling', frames: [{ id: '01', entity: 'CartUI' }, { id: '02', entity: 'AddItem' }, { id: '03', entity: 'ItemAdded' }] } } })

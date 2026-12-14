@@ -780,7 +780,7 @@ interface ClassSourceMember {
 }
 
 /** Address the authored member sequence, including annotations, before
- * projecting its interleaved members into the native attribute/method lists. */
+ * projecting its interleaved members into the parser's attribute/method lists. */
 function classMemberSourceEdit(source: string, id: string, index: number, target: ReturnType<typeof parseClassDiagram>['classes'][number]): Result<{ edit: SourceEdit; field: 'attributes' | 'methods'; index: number }, MutationError> {
   const refuse = (): Result<never, MutationError> => err({ code: 'INVALID_OP', message: 'Member removal requires an unambiguous authored member owning one complete physical line without comments or directives' })
   const payload = preservedMermaidFamilySource(normalizeMermaidSource(source), 'authored')
@@ -825,12 +825,12 @@ function classMemberSourceEdit(source: string, id: string, index: number, target
   return ok({ edit: { start: lineStart, end: lineEnd, text: '' }, field, index: selected.index })
 }
 
-/** Edit owned member source while retaining every unrelated native field. */
+/** Edit owned member source while retaining every unrelated parser field. */
 export function mutateClassSource(source: string, op: ClassMutationOp): Result<readonly SourceEdit[], MutationError> {
   if (op.kind !== 'add_member' && op.kind !== 'remove_member' && op.kind !== 'rename_class' && op.kind !== 'remove_class') return err({ code: 'INVALID_OP', message: 'Source-preserving Class edits support member edits and owned class rename/removal only' })
   const read = (text: string) => {
     const normalized = normalizeMermaidSource(text, {}, 'render')
-    // Without a distinct authored grammar, the native reader already uses
+    // Without a distinct authored grammar, our reader already uses
     // each semantic statement as its own quote provenance.
     return withFrontmatterTitle(withAccessibilityFields(parseClassDiagram(normalized.familyLines, normalized.authoredFamilyLines), normalized.accessibility), normalized.frontmatter)
   }
@@ -1218,11 +1218,11 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
       })
       if (value.kind === 'class' && value.declaration.label === '' || value.kind === 'namespace' && value.label === '') warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_empty_label', line: header + 1 + node.source.line,
-        message: 'An explicitly empty Class label is retained for native rendering. Pinned Mermaid requires nonempty label text, so typed editing is unavailable rather than replacing the label with its identity.',
+        message: 'An explicitly empty Class label is retained for rendering. Pinned Mermaid requires nonempty label text, so typed editing is unavailable rather than replacing the label with its identity.',
       })
       if (value.kind === 'namespace' && namespaceStartsGeneric(value.path)) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_namespace_generic', line: header + 1 + node.source.line,
-        message: 'A leading tilde in a Class namespace path segment opens Mermaid generic syntax even inside backticks. Entity codes change the identity; source and native rendering are preserved without typed editing.',
+        message: 'A leading tilde in a Class namespace path segment opens Mermaid generic syntax even inside backticks. Entity codes change the identity; source and rendering are preserved without typed editing.',
       })
       if (value.kind === 'style') for (const reference of value.references) if (!writableInlineStyleTarget(reference.id)) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_style_target', line: header + 1 + node.source.line,
@@ -1231,17 +1231,17 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
       if ((value.kind === 'classDef' || value.kind === 'style') && classLikeStyleHasValueCommas(node.text)) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_style_commas', line: header + 1 + node.source.line,
         message: portableClassLikeStyleProps(value.props)
-          ? 'Native CSS commas remain inside their property values. Pinned Mermaid splits raw commas into separate styles; the writer protects value delimiters with entity codes.'
+          ? 'CSS commas remain inside their property values. Pinned Mermaid splits raw commas into separate styles; the writer protects value delimiters with entity codes.'
           : 'This style contains text outside the supported SVG attribute domain. Source is preserved, but typed editing is unavailable.',
       })
       const identities = classesDeclared(value).concat(value.kind === 'interaction' ? [value.interaction.id] : value.kind === 'note' && value.reference ? [value.reference.id] : [])
       if (identities.some(hasClassDirectionToken) || value.kind === 'namespace' && hasClassDirectionToken(value.path.join('.'))) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_direction_identity', line: header + 1 + node.source.line,
-        message: 'A greedy Mermaid direction token consumes this identity even inside backticks. Native reading and source are retained; typed editing is unavailable.',
+        message: 'A greedy Mermaid direction token consumes this identity even inside backticks. Our reading and source are retained; typed editing is unavailable.',
       })
       for (const id of identities) if (id.startsWith('"')) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_id', line: header + 1 + node.source.line,
-        message: `Class id ${JSON.stringify(id)} starts with a double quote, which pinned Mermaid treats as syntax even inside backticks. Its source and native rendering are preserved, but typed editing is unavailable.`,
+        message: `Class id ${JSON.stringify(id)} starts with a double quote, which pinned Mermaid treats as syntax even inside backticks. Its source and rendering are preserved, but typed editing is unavailable.`,
       })
       const styleNames = value.kind === 'classDef' ? value.names
         : value.kind === 'assignment' ? [value.name]
@@ -1249,7 +1249,7 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
             : value.kind === 'annotation' ? [value.annotation.className] : []
       for (const name of styleNames) if (name !== undefined && !writableStyleClassName(name, value.kind === 'classDef')) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_style_name', line: header + 1 + node.source.line,
-        message: `Class style ${value.kind === 'classDef' ? 'definition' : 'reference'} ${JSON.stringify(name)} has no supported lossless Mermaid spelling. The source and native rendering are preserved, but typed editing is unavailable.`,
+        message: `Class style ${value.kind === 'classDef' ? 'definition' : 'reference'} ${JSON.stringify(name)} has no supported lossless Mermaid spelling. The source and rendering are preserved, but typed editing is unavailable.`,
       })
       if (value.kind === 'annotation' ? value.annotation.placement === 'inline' && value.annotation.className !== undefined : value.kind === 'class' && value.declaration.annotation !== undefined && value.declaration.className !== undefined)
         warnings.push({
@@ -1293,7 +1293,7 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
         const problem = classMemberWriteProblem(value.text)
         if (problem) warnings.push({
           code: 'UNSUPPORTED_SYNTAX', syntax: /[{}]/.test(value.text) && hasClassDirectionToken(value.text) ? 'class_member_direction' : 'class_member_html', line: header + 1 + node.source.line,
-          message: `${problem}. Its source and native rendering are preserved, but typed editing is unavailable.`,
+          message: `${problem}. Its source and rendering are preserved, but typed editing is unavailable.`,
         })
         const member = value.text.replace(/#\w+;/g, '#').trim()
         if (!(member.startsWith('<<') && member.endsWith('>>')) && member.indexOf(')') > 0 && !/^[#+~-]?.+\(.*\)/.test(member)) warnings.push({
@@ -1328,7 +1328,7 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
   const { statements, emptyDescriptions } = classSourceStatements(bodyLines)
   for (const index of emptyDescriptions) warnings.push({
     code: 'UNSUPPORTED_SYNTAX', syntax: 'class_empty_accessibility_description', line: header + index + 2,
-    message: 'An empty accessibility description is retained, but pinned Mermaid rejects an empty Class accDescr block. The writer preserves the empty value in a native metadata comment.',
+    message: 'An empty accessibility description is retained, but pinned Mermaid rejects an empty Class accDescr block. The writer preserves the empty value in an Agentic Mermaid metadata comment.',
   })
   extensionWarnings(statements)
   for (const { line, statement, names } of prematureClassStatements(statements, header)) warnings.push({
@@ -1362,7 +1362,7 @@ function classSourceStatements(bodyLines: readonly string[]): { statements: Clas
     const directive = parseAccessibilityDirective(statementLines, index)
     if (directive === undefined) break
     if (directive === null) continue
-    if (!directive.title && directive.form !== 'native' && directive.value === '') emptyDescriptions.push(index)
+    if (!directive.title && directive.form !== 'grammar' && directive.value === '') emptyDescriptions.push(index)
     for (let at = index; at <= directive.endIndex; at++) statementLines[at] = ''
     if (directive.suffixLine) statementLines[directive.endIndex] = directive.suffixLine
     index = directive.endIndex

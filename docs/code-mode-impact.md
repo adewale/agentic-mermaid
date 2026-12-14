@@ -54,7 +54,8 @@ HTTP responses remain `cache-control: no-store`.
 Declarative `mutate` and `build` apply typed operation lists through the same
 mutation core and verify before returning source. They give smaller models a
 direct path for routine edits while reserving `execute` for control flow that
-the operation list cannot express.
+the operation list cannot express. `preview` renders and verifies in one call
+for hosts that show MCP Apps views.
 
 Local and hosted Code Mode share the same `mermaid.*` facade. Differential
 tests compare result envelopes, errors, trace behaviour, read-only enforcement,

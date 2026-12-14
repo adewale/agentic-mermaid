@@ -1,6 +1,6 @@
 # Event Modeling and ZenUML
 
-Event Modeling is a native family. `parseRegisteredMermaid`, `asEventModeling`,
+Event Modeling is a built-in family. `parseRegisteredMermaid`, `asEventModeling`,
 `serializeMermaid`, `createMermaid`, `buildMermaid`, checked mutations, facts,
 accessibility trees, verification, SVG/PNG and terminal output use the same
 frame identities and directed relations. Registry discovery also supplies the
@@ -26,8 +26,8 @@ namespace, data and explicit source references. `move_frame` changes time;
 
 Compact and relaxed frame/type names, qualified entities, reset frames,
 explicit references, inline and named data, notes, declared entities,
-Given/When/Then specifications, titles and accessibility metadata have native
-representations. References replace inference. A reset frame receives only its
+Given/When/Then specifications, titles and accessibility metadata are
+represented in the built-in model. References replace inference. A reset frame receives only its
 explicit references; ordinary frames without references connect to the latest
 frame in a different lane. A namespace can return without allocating a new lane.
 SVG uses chronological columns in namespace/band lanes; terminal output depicts
@@ -39,15 +39,15 @@ Compact frame declarations can share a line; writers emit one statement per
 line. Line and multiline comments are read outside data payloads. Data, notes and specifications are retained
 and displayed. `set_entities`, `set_notes` and `set_specifications` replace those
 owned records atomically, with reference validation.
-Titles are written as one merged YAML metadata field; accessibility uses native
-comments because the shipped pinned parser rejects those in-body statements.
+Titles are written as one merged YAML metadata field; accessibility uses
+metadata comments that our parser reads because the shipped pinned parser rejects those in-body statements.
 Agentic paints the title, while the upstream renderer currently omits it.
 The maturity remains `experimental` under the pinned policy; upstream stability
 classification is unresolved. This is not a complete-library support claim.
 
-## Native ZenUML
+## Built-in ZenUML
 
-ZenUML uses the same public authoring and output surfaces as the other native
+ZenUML uses the same public authoring and output surfaces as the other built-in
 families: `parseRegisteredMermaid`, `asZenUML`, `createMermaid`, checked mutations,
 serialization, facts, accessibility trees, verification, SVG/PNG, terminal, CLI,
 MCP and the browser editor. The family remains experimental.
@@ -86,7 +86,7 @@ endpoints and the starter atomically. Title and accessibility edits use the
 existing metadata authority, preserving unrelated YAML. An alias coupling the
 title to another configuration value returns `INVALID_OP` without changing the
 input. Writers emit portable ZenUML; reference checks use the real parser in
-**@zenuml/core 3.47.9**, alongside Mermaid **12.2.0** and the first-party addon
+**@zenuml/core 3.47.9**, alongside Mermaid **12.2.0** and the official addon
 **1.0.1**. The addon's no-op parser shim does not establish syntax correctness.
 
 ### Shared rendering, Looks and palettes
@@ -115,13 +115,13 @@ const svg = renderMermaidSVG(source, {
 The reviewed checkout fixture also exercises `patent-drawing` with
 `github-light` and `watercolor` with `solarized-light`, including aliases,
 branch returns, nested activations and object creation. Role overrides follow
-the ordinary native Scene path. The family declares only Scene primitives that
-its native model can actually produce. It does not promise Sequence features
+the ordinary Scene path. The family declares only Scene primitives that
+its built-in model can actually produce. It does not promise Sequence features
 that Zen does not model, such as participant boxes or destroy statements.
 
 ### Asynchronous entry and upstream migration
 
-`agentic-mermaid/zenuml` now renders natively in Node and browsers, without a
+`agentic-mermaid/zenuml` now renders with the built-in implementation in Node and browsers, without a
 backend URL or iframe:
 
 ```ts
@@ -146,14 +146,14 @@ be resolved there and passed inline.
 The previous isolated browser renderer remains explicitly available as
 `createUpstreamZenUMLRenderer` and `renderUpstreamZenUMLSVG`, with
 `backendURL` pointing to the shipped `dist/zenuml-frame.global.js`. It retains
-the upstream geometry and paint-only palette adapter; full native Looks and
-checked editing belong to the native path. Passing `backendURL` to the native
+the upstream geometry and paint-only palette adapter; full Looks and
+checked editing belong to the built-in path. Passing `backendURL` to the built-in
 entry reports the migration rather than silently selecting the old renderer.
 The published package still includes that optional frame: lazy loading avoids
 requests, not installation bytes.
 
 Historical benchmark results retain their recorded implementation and
-configuration. Native default-entry results, explicit upstream results and
+configuration. Built-in default-entry results, explicit upstream results and
 configured Mermaid reference results are separate measurements.
 
 See [Event Modeling composition and visual contract](https://github.com/adewale/agentic-mermaid/blob/f2b3fd0ab50af0841175681f87a0b40090b9c9f5/docs/design/families/eventmodeling.md)
@@ -161,5 +161,5 @@ for the #409 reuse trace and Event style witnesses. Generous Event reads of
 missing or reordered Given/When/Then markers report `UNSUPPORTED_SYNTAX`;
 export writes the portable clause order. `EVENT_SOURCE_TYPE` warns when an
 explicit source violates the pinned domain rule; rendering preserves the
-authored connection. Private Langium service-registry wiring is not a native
-Agentic contract.
+authored connection. Private Langium service-registry wiring is not an
+Agentic Mermaid contract.

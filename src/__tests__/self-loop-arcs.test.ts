@@ -19,14 +19,16 @@ import { verifyMermaid } from '../agent/verify.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { orthogonalShaftInk } from '../layout/graph-paint-support.ts'
-import { labelRect, labelHaloRect, labelHaloExtension, labelHaloMeetsShaft } from '../shared/edge-label-geometry.ts'
+import { labelRectangle, labelHaloRectangle, labelHaloExtension, labelHaloMeetsShaft } from '../shared/edge-label-geometry.ts'
 import { createSelfLoopRouter } from '../layout/route-self-loops.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { positionResolvedFamily } from '../positioning.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { assessLayout } from '../layout-rubric.ts'
-import type { PositionedEdge, PositionedGroup, PositionedNode, Point } from '../types.ts'
+import type { PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, Point } from '../types.ts'
 
 const STATE_SRC = `stateDiagram-v2
   [*] --> Idle
@@ -87,7 +89,7 @@ function expectSeparatedMarkers(edges: PositionedEdge[]): void {
     for (let j = i + 1; j < markers.length; j++) {
       const b = markers[j]!.bounds
       expect(b).toBeDefined()
-      expect(a!.x1 <= b!.x0 || b!.x1 <= a!.x0 || a!.y1 <= b!.y0 || b!.y1 <= a!.y0).toBe(true)
+      expect(a!.right <= b!.x || b!.right <= a!.x || a!.bottom <= b!.y || b!.bottom <= a!.y).toBe(true)
     }
   }
 }
@@ -277,11 +279,12 @@ C -->|wait| C`
         expect(overlapX > 0 && overlapY > 0, `${edge.label} must not cover ${other.id}`).toBe(false)
       }
     }
-    // The through route holds the north and south faces of the 60x37 card,
-    // and each of its 37px east and west faces seats two nested loops. Four
-    // loops therefore fit on those free faces, so none straddles a port and
-    // the audit has nothing to report.
-    expect(loops.map(edge => edge.routeCertificate?.loopSide).sort()).toEqual(['E', 'E', 'W', 'W'])
+    // The through route holds the north and south faces of the 60x37 card.
+    // Its 37px west face seats three nested loops (ends 6px apart, the
+    // innermost loop's 8px or more, none within 2px of a corner), so the
+    // fourth takes the east face alone; none straddles a port and the audit
+    // has nothing to report.
+    expect(loops.map(edge => edge.routeCertificate?.loopSide)).toEqual(['W', 'W', 'W', 'E'])
     expect(auditRouteContracts(positioned, graph)).toEqual([])
     expect(JSON.stringify(layoutGraphSync(parseLegacy(source)).edges)).toBe(JSON.stringify(positioned.edges))
   })
@@ -294,11 +297,11 @@ C -->|wait| C`
     const loop = positioned.edges.find(edge => edge.source === 'm' && edge.target === 'm')!
     const frame = positioned.groups.find(group => group.id === 'ActorLogic')!
     expect(loop.routeCertificate?.invariant).toBe('self-loop')
-    const pill = labelRect(loop, resolveRenderStyle({}))!
+    const pill = labelRectangle(loop, resolveRenderStyle({}))!
     expect(pill.x).toBeGreaterThanOrEqual(frame.x)
-    expect(pill.x + pill.w).toBeLessThanOrEqual(frame.x + frame.width)
+    expect(pill.x + pill.width).toBeLessThanOrEqual(frame.x + frame.width)
     expect(pill.y).toBeGreaterThanOrEqual(frame.y + frame.headerHeight!)
-    expect(pill.y + pill.h).toBeLessThanOrEqual(frame.y + frame.height)
+    expect(pill.y + pill.height).toBeLessThanOrEqual(frame.y + frame.height)
     expect(auditRouteContracts(positioned, parseLegacy(source))).toEqual([])
   })
 
@@ -410,7 +413,7 @@ test('choosing an owned loop side keeps a previously clear foreign shaft visible
   const existing = rail('existing', { x: 128, y: -100 }, { x: 128, y: 180 })
   const clear = rail('clear', { x: -80, y: 123 }, { x: 200, y: 123 })
   const contacts = () => {
-    const halo = labelHaloRect(labelRect(loop, style)!, labelHaloExtension(loop, style.lineWidth))
+    const halo = labelHaloRectangle(labelRectangle(loop, style)!, labelHaloExtension(loop, style.lineWidth))
     return [crossing, existing, clear].filter(edge => orthogonalShaftInk(edge, style)!.some(shaft => labelHaloMeetsShaft(halo, shaft)))
   }
   withRouteMarkerCache(() => {
@@ -422,9 +425,12 @@ test('choosing an owned loop side keeps a previously clear foreign shaft visible
   })
 })
 
+// A box card nests several loops on one face (planLoopNest). A stadium card
+// has no box face to nest on, so its loops still take faces one by one,
+// which this test and the rejected-nested-loop test below allocate.
 test('an unknown nested-loop contact leaves a measurable side eligible', () => {
   const node = (id: string, x: number, y: number, width: number, height: number): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width, height })
-  const nodes = [node('B', 0, 0, 80, 80), node('west', -100, 0, 99, 80), node('north', -1, -100, 82, 99)]
+  const nodes = [{ ...node('B', 0, 0, 80, 80), shape: 'stadium' as const }, node('west', -100, 0, 99, 80), node('north', -1, -100, 82, 99)]
   const loop = (): PositionedEdge => ({ source: 'B', target: 'B', style: 'solid', hasArrowStart: false, hasArrowEnd: false,
     points: [{ x: 80, y: 30 }, { x: 90, y: 30 }, { x: 90, y: 50 }, { x: 80, y: 50 }] })
   const first = { ...loop(), label: 'first', labelPosition: { x: 128, y: 40 } }
@@ -467,7 +473,7 @@ test('sliding a loop caption cannot bury a clear shaft to remove two shallow gra
 })
 
 test('a rejected nested loop leaves every earlier label seat and route unchanged', () => {
-  const node: PositionedNode = { id: 'B', label: 'B', shape: 'rectangle', x: 0, y: 0, width: 80, height: 80 }
+  const node: PositionedNode = { id: 'B', label: 'B', shape: 'stadium', x: 0, y: 0, width: 80, height: 80 }
   const nodes: PositionedNode[] = [node,
     { id: 'west', label: '', shape: 'rectangle', x: -100, y: 0, width: 99, height: 80 },
     { id: 'north', label: '', shape: 'rectangle', x: -1, y: -100, width: 82, height: 99 },
@@ -498,4 +504,107 @@ test('a wider nested label cannot detach an earlier short label from its own arc
   const before = JSON.stringify(edges)
   expect(route(second)).toBeNull()
   expect(JSON.stringify(edges)).toBe(before)
+})
+
+// Loops on one card take one free face each (a face no other transition
+// reaches the card by); only where a free face would take a second loop do
+// the loops it would take nest there, each caption beside its own loop,
+// stacked top to bottom in authored order. Real diagrams: nullean/mermaider#49's
+// Ready carries four labelled loops and two free faces, so three nest on the
+// west face and the fourth goes east alone; mermaid#8706's Ready has two loops
+// and two free faces, so each loop has a face to itself. Rows read the layout
+// the SVG draws. mermaid#5060's card B is not a row: its loops take its two
+// free flanks, and afterwards its link back to A, shortened once every other
+// route has settled, leaves beside the east loop. Keeping that face free cost
+// a crossing and three bends. No real card with two loops has no free face;
+// there the loops are placed one by one.
+describe('loops take one free face each and nest only where a free face would take a second', () => {
+  const NEST_CASES: Array<{ fixture: string; family: 'state' | 'flowchart'; node: string; free: number; nested: number }> = [
+    { fixture: 'nullean-mermaider-49.mmd', family: 'state', node: 'Ready', free: 2, nested: 3 },
+    { fixture: 'mermaid-8706.mmd', family: 'state', node: 'Ready', free: 2, nested: 0 },
+  ]
+  const style = resolveRenderStyle({})
+  type Box = { x: number; y: number; right: number; bottom: number }
+  const segments = (points: readonly Point[]) => points.slice(1).map((b, i) => [points[i]!, b] as const)
+  const boxGap = (box: Box, [a, b]: readonly [Point, Point]): number =>
+    Math.hypot(Math.max(box.x - Math.max(a.x, b.x), 0, Math.min(a.x, b.x) - box.right), Math.max(box.y - Math.max(a.y, b.y), 0, Math.min(a.y, b.y) - box.bottom))
+  const routeGap = (box: Box, route: readonly Point[]) => Math.min(...segments(route).map(segment => boxGap(box, segment)))
+  // Orthogonal segments meet when they share a point.
+  const meet = ([a, b]: readonly [Point, Point], [c, d]: readonly [Point, Point]): boolean =>
+    Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x)) <= Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x)) + 1e-6
+    && Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y)) <= Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y)) + 1e-6
+  const faceOf = (p: Point, n: PositionedNode): string | undefined =>
+    Math.abs(p.x - n.x) <= 1.5 ? 'W' : Math.abs(p.x - (n.x + n.width)) <= 1.5 ? 'E' : Math.abs(p.y - n.y) <= 1.5 ? 'N' : Math.abs(p.y - (n.y + n.height)) <= 1.5 ? 'S' : undefined
+  const bounds = (points: readonly Point[]): Box => ({ x: Math.min(...points.map(p => p.x)), y: Math.min(...points.map(p => p.y)), right: Math.max(...points.map(p => p.x)), bottom: Math.max(...points.map(p => p.y)) })
+
+  test.each(NEST_CASES)('$fixture', ({ fixture, family, node: id, free: freeCount, nested }) => {
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', fixture), 'utf8')
+    const graph = parseLegacy(source)
+    // The layout the SVG draws: the renderer wraps labels before placing them.
+    const positioned = positionResolvedFamily(family, resolveRenderRequestForExecution(source, {}, 'svg')).positioned as PositionedGraph
+    const node = positioned.nodes.find(candidate => candidate.id === id)!
+    const loops = positioned.edges.filter(edge => edge.source === id && edge.target === id)
+    expect(loops.length).toBeGreaterThanOrEqual(nested)
+    const loopFace = (edge: PositionedEdge) => {
+      const ends = new Set([faceOf(edge.points[0]!, node), faceOf(edge.points.at(-1)!, node)])
+      expect(ends.size, `${fixture}: ${edge.label} ends on one face`).toBe(1)
+      return [...ends][0]!
+    }
+    // Free faces: those no other transition of the card ends on.
+    const held = new Set(positioned.edges.filter(edge => edge.source !== edge.target && edge.style !== 'invisible').flatMap(edge => [
+      ...(edge.source === id ? [faceOf(edge.points[0]!, node)] : []),
+      ...(edge.target === id ? [faceOf(edge.points.at(-1)!, node)] : []),
+    ]))
+    const free = ['N', 'E', 'S', 'W'].filter(side => !held.has(side))
+    expect(free).toHaveLength(freeCount)
+    const loopFaces = loops.map(loopFace)
+    // While a face is free, every loop takes a free face, and the loops use as many of them as they can.
+    if (free.length) {
+      for (const side of loopFaces) expect(free, `${fixture}: ${loopFaces.join(',')}`).toContain(side)
+      expect(new Set(loopFaces).size).toBe(Math.min(loops.length, free.length))
+    }
+    // Only the nest shares a face; every other loop has a face to itself.
+    const shared = loopFaces.filter(side => loopFaces.filter(other => other === side).length > 1)
+    expect(shared.length, `${fixture}: ${loopFaces.join(',')}`).toBe(nested)
+    const nest = loops.slice(0, nested)
+    const face = nested ? loopFace(nest[0]!) : undefined
+    expect(nest.every(edge => loopFace(edge) === face)).toBe(true)
+    if (face) expect(['W', 'E']).toContain(face)
+
+    // Nested without crossing: no two loops meet, and along the face each
+    // loop's ends lie outside the ends of every loop its route encloses.
+    const span = (edge: PositionedEdge) => [Math.min(edge.points[0]!.y, edge.points.at(-1)!.y), Math.max(edge.points[0]!.y, edge.points.at(-1)!.y)] as const
+    const byDepth = [...nest].sort((a, b) => (span(a)[1] - span(a)[0]) - (span(b)[1] - span(b)[0]))
+    for (let i = 0; i < byDepth.length; i++) for (let j = i + 1; j < byDepth.length; j++) {
+      const inner = byDepth[i]!, outer = byDepth[j]!
+      for (const s of segments(inner.points)) for (const t of segments(outer.points)) expect(meet(s, t), `${inner.label} meets ${outer.label}`).toBe(false)
+      expect(span(outer)[0]).toBeLessThan(span(inner)[0])
+      expect(span(outer)[1]).toBeGreaterThan(span(inner)[1])
+      const a = bounds(inner.points), b = bounds(outer.points)
+      expect(face === 'W' ? b.x < a.x : b.right > a.right).toBe(true)
+      expect(b.y <= a.y && b.bottom >= a.bottom).toBe(true)
+    }
+
+    // Each caption of a loop on a free face beside its own loop: its pill
+    // within a halo of its own line, crossed by no loop, and at least twice
+    // as far from any other loop. (A loop on a face a transition holds keeps
+    // the one-by-one placement this rule does not change.)
+    loops.filter((_edge, k) => free.includes(loopFaces[k]!)).forEach(edge => {
+      const pill = labelRectangle(edge, style)!
+      const own = routeGap(pill, edge.points)
+      expect(own, `${edge.label} from its loop`).toBeLessThanOrEqual(6)
+      for (const other of loops) {
+        for (const s of segments(other.points)) expect(meet(s, [{ x: pill.x + 0.5, y: pill.y + 0.5 }, { x: pill.right - 0.5, y: pill.y + 0.5 }]) || meet(s, [{ x: pill.x + 0.5, y: pill.bottom - 0.5 }, { x: pill.right - 0.5, y: pill.bottom - 0.5 }]) || (s[0].x > pill.x && s[0].x < pill.right && s[0].y > pill.y && s[0].y < pill.bottom), `a loop crosses ${edge.label}`).toBe(false)
+        if (other !== edge) expect(routeGap(pill, other.points), `${edge.label} from ${other.label}`).toBeGreaterThanOrEqual(2 * own)
+      }
+    })
+
+    // Stacked in authored order: each pill wholly below the one before.
+    const pills = nest.map(edge => labelRectangle(edge, style)!)
+    for (let k = 1; k < pills.length; k++) expect(pills[k]!.y).toBeGreaterThanOrEqual(pills[k - 1]!.bottom)
+
+    expect(loops.every((edge, k) => edge.routeCertificate?.invariant === 'self-loop' && edge.routeCertificate.loopSide === loopFaces[k])).toBe(true)
+    expect(auditRouteContracts(positioned, graph)).toEqual([])
+    expect(renderMermaidSVGWithReceipt(source).receipt.layoutCertification?.status).toBe('passed')
+  })
 })

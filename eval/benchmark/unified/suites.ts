@@ -47,8 +47,8 @@ export function benchmarkSuites(options: SuiteOptions): SuiteDefinition[] {
   const siteMissing = existsSync(join(site, 'editor/index.html')) ? [] : [`Built editor missing: ${site}; run bun run website`]
   const browserMissing = options.executable && !existsSync(options.executable) ? [`Browser executable missing: ${options.executable}`] : []
   const suites: SuiteDefinition[] = [
-    { id: 'mermaid-fidelity', title: 'Independent family meaning, feature workflows and actual painted output', kind: 'internal', smoke: true, source: 'eval/benchmark/fidelity/run.ts', prerequisites: [...referenceMissing, ...browserMissing, ...(!built ? ['Built selected Agentic package missing'] : [])], policy: 'One independently authored criterion universe for every required stable family and interacting features. Native identities/relations/values, real source/configuration/edit workflows, computed visibility/owned ink/quantitative geometry and actual PNG evidence stay distinct. Reference failures and missing peer evidence never shrink the denominator. Optional ZenUML uses its actual pinned first-party addon. Per-project records; no new performance clocks.' },
-    { id: 'community-fidelity', title: 'Independent painted functionality on frozen community SVG artifacts', kind: 'internal', smoke: false, source: 'eval/benchmark/fidelity/community.ts', prerequisites: [...browserMissing, ...(!options.communityBrowserPreparedFile ? ['Explicit existing frozen browser-prepared manifest required; no acquisition or old clocks are repeated'] : [])], policy: 'Use the same authored cases and planned criteria as core fidelity. Verify actual artifact/version bytes; retain per-project records and all catalog boundaries. Native APIs without reviewed adapters remain unavailable. Lossless SVGs, basic family PNG witnesses and alias attribution; separate from historical speed/memory costs.' },
+    { id: 'mermaid-fidelity', title: 'Independent family meaning, feature workflows and actual painted output', kind: 'internal', smoke: true, source: 'eval/benchmark/fidelity/run.ts', prerequisites: [...referenceMissing, ...browserMissing, ...(!built ? ['Built selected Agentic package missing'] : [])], policy: 'One independently authored criterion universe for every required stable family and interacting features. Per-implementation identities/relations/values, real source/configuration/edit workflows, computed visibility/owned ink/quantitative geometry and actual PNG evidence stay distinct. Reference failures and missing peer evidence never shrink the denominator. Optional ZenUML uses its actual pinned first-party addon. Per-project records; no new performance clocks.' },
+    { id: 'community-fidelity', title: 'Independent painted functionality on frozen community SVG artifacts', kind: 'internal', smoke: false, source: 'eval/benchmark/fidelity/community.ts', prerequisites: [...browserMissing, ...(!options.communityBrowserPreparedFile ? ['Explicit existing frozen browser-prepared manifest required; no acquisition or old clocks are repeated'] : [])], policy: 'Use the same authored cases and planned criteria as core fidelity. Verify actual artifact/version bytes; retain per-project records and all catalog boundaries. Implementation APIs without reviewed adapters remain unavailable. Lossless SVGs, basic family PNG witnesses and alias attribution; separate from historical speed/memory costs.' },
     { id: 'upstream-fidelity', title: 'Expanded original upstream assertions across required families', kind: 'internal', smoke: false, source: 'eval/benchmark/unified/upstream-fidelity.ts', prerequisites: referenceMissing, policy: 'Original callbacks and expectations through reviewed actual public-model capabilities; every tracked declaration receives a disposition. Private API, unsupported imports/matchers and pure helper tests never manufacture engine passes. Exact diagnostic and internal representation compatibility remain separate from drawing meaning.' },
     { id: 'upstream-original', title: 'Actual pinned Mermaid original core Vitest runner', kind: 'internal', smoke: false, source: 'eval/benchmark/unified/upstream-fidelity-original.ts', prerequisites: referenceMissing, policy: 'Genuine pinned source and original Vite test configuration, one worker, real declared runtimes and read-only snapshots. Complete callback/declaration accounting; source/ref/dependency identity checked before and after. Browser/e2e and docs-site workspace exclusions stay explicit. Local-only; an unselected Mermaid project does not launch a reference worker.' },
     { id: 'mermaid-baseline-browser', title: 'Pinned Mermaid browser SVG baseline, startup and resources', kind: 'internal', smoke: false, source: 'eval/benchmark/unified/baseline-browser.ts', prerequisites: [...referenceMissing, ...browserMissing], pin: json(join(root, 'docs/project/upstream-mermaid-policy.json')).pin, policy: 'Common authored SVG work against actual pinned Mermaid with same-artifact A/A controls; full protocol uses five counterbalanced renderer rounds, 25 fresh startups and five separate document-heap passes per role. Requested round overrides, rolling records, missing capability, independent SVG/label admission and unmeasured paint/native/GPU memory remain explicit. No overall weighted score.' },
@@ -299,12 +299,12 @@ export function benchmarkSuites(options: SuiteOptions): SuiteDefinition[] {
     undefined,
     true,
   )
-  const nativeFamilies = BUILTIN_FAMILY_METADATA.map(family => family.id)
+  const builtinFamilies = BUILTIN_FAMILY_METADATA.map(family => family.id)
   const canonicalContracts = new Set(suites.find(suite => suite.id === 'family-contracts')!.command!.filter(arg => arg.endsWith('.test.ts')))
   const familyFunctionality = readdirSync(join(root, 'src/__tests__'))
     .filter(file => {
       if (!file.endsWith('.test.ts') || /upstream|mermaidseqbench/.test(file) || canonicalContracts.has('src/__tests__/' + file)) return false
-      return /^agent-|^stable-family-|^(?:extension-family|external-scene|family-)|^(?:style-|styled-output)|^property-(?:route|paint|scene|family|layout|svg|ascii|terminal|mcp)/.test(file) || nativeFamilies.some(family => new RegExp(`(?:^|[-_.])${family}(?:[-_.]|$)`).test(file))
+      return /^agent-|^stable-family-|^(?:extension-family|external-scene|family-)|^(?:style-|styled-output)|^property-(?:route|paint|scene|family|layout|svg|ascii|terminal|mcp)/.test(file) || builtinFamilies.some(family => new RegExp(`(?:^|[-_.])${family}(?:[-_.]|$)`).test(file))
     })
     .sort()
     .map(file => 'src/__tests__/' + file)
@@ -323,7 +323,7 @@ export function benchmarkSuites(options: SuiteOptions): SuiteDefinition[] {
   test('upstream-imported', 'Pinned imported Mermaid parser/DB tests and family companions', importedTests, [], { mainHarvest: historicalPin, note: 'Each companion fixture retains its own historical pin. This is not the current Mermaid 12.2.0 source checkout.' })
   for (const [id, file, title] of [
     ['pinned-semantic-tests', 'semantic.test.ts', 'Pinned current Mermaid semantic and label assertions'],
-    ['pinned-operation-tests', 'native-operations.test.ts', 'Pinned current Mermaid actual ordered native writes'],
+    ['pinned-operation-tests', 'grammar-operations.test.ts', 'Pinned current Mermaid actual ordered Agentic writes'],
     ['pinned-grammar-tests', 'grammar-regressions.test.ts', 'Pinned current Mermaid grammar regressions'],
   ])
     test(id!, title!, [`eval/mermaid-modern-compat/${file}`], referenceMissing, currentPin)
@@ -333,13 +333,13 @@ export function benchmarkSuites(options: SuiteOptions): SuiteDefinition[] {
     'eval/mermaid-modern-compat/run.ts',
     ['--mermaid-dir', upstream, '--reference-dir', reference, '--specs', '--labels', '--fuzz', '100', '--seed', '7', '--output', out('pinned-semantic-corpus')],
     referenceMissing,
-    'Same sources retained, including reference rejection and native/preserved/unsupported cases. Semantic label presence is not complete visual or identity fidelity.',
+    'Same sources retained, including reference rejection and Agentic-parsed/preserved/unsupported cases. Semantic label presence is not complete visual or identity fidelity.',
   )
   standalone(
     'pinned-grammar-corpus',
-    'Independent current-reference grammar and native observations',
+    'Independent current-reference grammar and Agentic parser observations',
     'eval/mermaid-modern-compat/grammar-run.ts',
-    ['--mermaid-dir', upstream, '--reference-dir', reference, '--native-only', '--fuzz', '100', '--seed', '7', '--workers', '1', '--output', out('pinned-grammar-corpus')],
+    ['--mermaid-dir', upstream, '--reference-dir', reference, '--builtin-only', '--fuzz', '100', '--seed', '7', '--workers', '1', '--output', out('pinned-grammar-corpus')],
     referenceMissing,
   )
   for (const definition of suites) if (definition.id.startsWith('pinned-')) definition.pin = currentPin

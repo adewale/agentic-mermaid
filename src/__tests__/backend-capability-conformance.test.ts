@@ -19,7 +19,7 @@ import { primitiveCapabilityClaimKey } from '../scene/capabilities.ts'
 import { pngFixture } from './helpers/png-fixture.ts'
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
 const BACKEND_REGISTRATION_OPTIONS = Object.freeze({
-  compatibility: Object.freeze({ core: '^0.5.0', scene: '^2.0.0' }),
+  compatibility: Object.freeze({ core: '^0.6.0', scene: '^2.0.0' }),
 })
 
 function firstPartyBackends() {
@@ -271,7 +271,7 @@ describe('claim-keyed backend capability conformance', () => {
     }
   })
 
-  test('projects every first-party backend through native and browser PNG adapters', async () => {
+  test('projects every first-party backend through Native PNG and browser PNG adapters', async () => {
     const source = 'flowchart LR\n  A[Alpha] --> B[Beta]'
     const options = {
       style: { stroke: 'freehand' as const, fill: 'wash' as const, strokeWidth: 1.5 },

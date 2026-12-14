@@ -15,7 +15,7 @@ function observe<T>(family: string, parse: () => T): { result: T; events: Readon
   return { result, events }
 }
 
-describe('line-family native parser observation', () => {
+describe('line-family parser observation', () => {
   test('C4 consumes physical chunks and snapshots declarations before deferred styles and generated IDs', () => {
     const source = 'C4Container\nSystem_Boundary(outer, "Outer") {\nContainer(a, "Alpha", "TS")\nContainerDb_Ext(b, "Beta", "SQL", "Store")\n}\nRel_Back(a, b, "Reads", "HTTP")\nUpdateElementStyle(a, $bgColor="red")\nUpdateElementStyle(a, $bgColor="blue")\nUpdateRelStyle(a, b, $lineColor="green")'
     const { result, events } = observe('c4', () => parseC4Diagram(source))

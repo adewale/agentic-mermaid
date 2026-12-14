@@ -9,11 +9,13 @@
 import type { GridCoord, Direction, AsciiEdge, AsciiGraph } from './types.ts'
 import {
   Up, Down, Left, Right, UpperRight, UpperLeft, LowerRight, LowerLeft, Middle,
-  gridCoordDirection,
+  gridCoordDirection, gridKey,
 } from './types.ts'
 import { getPath, mergePath } from './pathfinder.ts'
-import { getEffectiveDirection, getNodeSubgraph } from './grid.ts'
+import { getEffectiveDirection, getNodeSubgraph } from './subgraph-membership.ts'
 import { visualWidth } from './width.ts'
+import { maxLineWidth } from './multiline-utils.ts'
+import { graphEndpointOf } from './graph-capacity.ts'
 
 // ============================================================================
 // Direction utilities
@@ -178,14 +180,20 @@ export function determinePath(graph: AsciiGraph, edge: AsciiEdge): void {
   // the LR box-start repro) — the same failure mode recorded in lessons-learned
   // Loop 17. So we keep getPath direction-agnostic; the `preferredDir` param
   // exists for API parity but is intentionally left unused by this caller.
+  // A face whose next cell out is a seat's (the way from a node to its
+  // notes) has no port.
+  const seated = (coord: GridCoord, dir: Direction) =>
+    !!graph.grid.get(gridKey({ x: coord.x + Math.sign(dir.x - 1), y: coord.y + Math.sign(dir.y - 1) }))?.seat
+  const route = (from: GridCoord, to: GridCoord, startDir: Direction, endDir: Direction) =>
+    seated(from, startDir) || seated(to, endDir) ? null : getPath(graph.grid, from, to, startDir)
   const prefFrom = gridCoordDirection(edge.from.gridCoord!, preferredDir)
   const prefTo = gridCoordDirection(edge.to.gridCoord!, preferredOppositeDir)
-  let preferredPath = getPath(graph.grid, prefFrom, prefTo, preferredDir)
+  let preferredPath = route(prefFrom, prefTo, preferredDir, preferredOppositeDir)
 
   // Try alternative path
   const altFrom = gridCoordDirection(edge.from.gridCoord!, alternativeDir)
   const altTo = gridCoordDirection(edge.to.gridCoord!, alternativeOppositeDir)
-  let alternativePath = getPath(graph.grid, altFrom, altTo, alternativeDir)
+  let alternativePath = route(altFrom, altTo, alternativeDir, alternativeOppositeDir)
 
   // Case 1: Both paths found — pick the shorter one
   if (preferredPath !== null && alternativePath !== null) {
@@ -220,13 +228,44 @@ export function determinePath(graph: AsciiGraph, edge: AsciiEdge): void {
     return
   }
 
+  // A seat beside an endpoint holds a face both pairs may use: take the
+  // shortest path between the faces seats leave free, the flow's own pairs
+  // first, then every other pair (a back transition may need to leave by the
+  // far face and enter by the near one).
+  let fallback: [Direction, Direction] = [preferredDir, preferredOppositeDir]
+  if (graph.seats?.length) {
+    const pairs: Array<[Direction, Direction]> = [[preferredDir, preferredOppositeDir], [alternativeDir, alternativeOppositeDir], ...(effectiveDir === 'LR'
+      ? [[Right, Left], [Right, Up], [Right, Down], [Down, Left], [Up, Left], [Down, Down], [Up, Up]]
+      : [[Down, Up], [Down, Left], [Down, Right], [Left, Up], [Right, Up], [Right, Right], [Left, Left]]) as Array<[Direction, Direction]>]
+    for (const start of [Right, Down, Left, Up]) for (const end of [Left, Up, Right, Down]) if (!pairs.some(([a, b]) => a === start && b === end)) pairs.push([start, end])
+    let best: [Direction, Direction, GridCoord[]] | undefined
+    for (const [start, end] of pairs) {
+      const path = route(gridCoordDirection(edge.from.gridCoord!, start), gridCoordDirection(edge.to.gridCoord!, end), start, end)
+      if (path && path.length > 1 && (!best || mergePath(path).length < best[2].length)) best = [start, end, mergePath(path)]
+    }
+    if (best) {
+      ;[edge.startDir, edge.endDir, edge.path] = best
+      return
+    }
+    // Without a path, the direct fallback leaves and enters by faces whose
+    // next cell out is free and on the grid: a face off its edge (one a
+    // right-to-left mirror carries before the first column) has no cell for
+    // the line to take, and a seat's room may lie there.
+    const last = Math.max(0, ...graph.columnWidth.keys())
+    const open = (coord: GridCoord, dir: Direction) => {
+      const out = { x: coord.x + Math.sign(dir.x - 1), y: coord.y + Math.sign(dir.y - 1) }
+      return out.x >= 0 && out.x <= last && out.y >= 0 && !graph.grid.has(gridKey(out))
+    }
+    fallback = pairs.find(([start, end]) => open(gridCoordDirection(edge.from.gridCoord!, start), start) && open(gridCoordDirection(edge.to.gridCoord!, end), end))
+      ?? pairs.find(([start, end]) => !seated(gridCoordDirection(edge.from.gridCoord!, start), start) && !seated(gridCoordDirection(edge.to.gridCoord!, end), end)) ?? fallback
+  }
+
   // Case 4: Both paths failed — create a direct fallback path
   // This happens for edges crossing subgraph boundaries where A* can't find
   // a clear route. We create a direct path from source to target exit points
   // so arrowheads can still be rendered correctly.
-  edge.startDir = preferredDir
-  edge.endDir = preferredOppositeDir
-  edge.path = [prefFrom, prefTo]
+  ;[edge.startDir, edge.endDir] = fallback
+  edge.path = [gridCoordDirection(edge.from.gridCoord!, fallback[0]), gridCoordDirection(edge.to.gridCoord!, fallback[1])]
 }
 
 /**
@@ -238,6 +277,28 @@ export function determinePath(graph: AsciiGraph, edge: AsciiEdge): void {
  */
 export function determineLabelLine(graph: AsciiGraph, edge: AsciiEdge): void {
   if (edge.text.length === 0) return
+  // A self-loop is drawn on its endpoint's right face, or on its left where
+  // only the right is a seat's, its label beside it
+  // (reserveGraphEdgeCapacity). Where a seat holds the right face, the grid
+  // path goes round the seat, and a label line on that path would widen the
+  // seat's own tracks and push its notes away. On the left the label is
+  // reserved with the loop (leftLoopReach); on a node's right, held by notes
+  // on both sides, in the node's last column, as wide as its widest line,
+  // the seat just past it.
+  const endpoint = graphEndpointOf(edge, true)
+  if (endpoint === graphEndpointOf(edge, false)) {
+    const own = 'children' in endpoint ? Math.min(...endpoint.nodes.filter(node => !node.seat && node.gridCoord).map(node => node.gridCoord!.x)) : endpoint.gridCoord!.x
+    const beside = graph.nodes.filter(node => node.seat?.annotations.of === endpoint && node.seat.across === 'x')
+    if (beside.some(node => node.gridCoord!.x > own)) {
+      if (!beside.some(node => node.gridCoord!.x < own)) { edge.labelLine = []; return }
+      if (!('children' in endpoint)) {
+        const x = endpoint.gridCoord!.x + 2, y = endpoint.gridCoord!.y + 1
+        graph.columnWidth.set(x, Math.max(graph.columnWidth.get(x) ?? 0, maxLineWidth(edge.text) + 2))
+        edge.labelLine = [{ x, y }, { x, y }]
+        return
+      }
+    }
+  }
 
   const lenLabel = visualWidth(edge.text)
   const pathLen = edge.path.length

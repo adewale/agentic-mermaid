@@ -240,7 +240,25 @@ function commitMutation(d: ParsedDiagram, body: ParsedDiagram['body']): Result<P
     source: committed.reread.source,
   } as ParsedDiagram
   transferParsedRenderModel(committed.reread, diagram)
+  if (committed.reread.body.kind === body.kind) writtenReadings.set(diagram, { source: committed.canonicalSource, diagram: committed.reread })
   return ok(diagram)
+}
+
+/** The text a diagram an edit returns was written as, and the diagram that
+ * text reads as. A committed diagram holds the edited body beside metadata
+ * and a source map read from its written text, whose lines are counted in
+ * that reading's canonical text, not in the text published. */
+const writtenReadings = new WeakMap<ParsedDiagram, { readonly source: string; readonly diagram: ParsedDiagram }>()
+
+/** The source an edit publishes and the diagram that source reads as, which
+ * is the one verified, so a warning names the line it stands on in the
+ * returned text. A verified empty scaffold reads as no structured body; it
+ * is verified as edited. */
+export function publishedEdit(diagram: ParsedDiagram, source = serializeMermaid(diagram)): { source: string; diagram: ParsedDiagram } {
+  const known = writtenReadings.get(diagram)
+  if (known?.source === source) return { source, diagram: known.diagram }
+  const read = parseMermaid(source)
+  return { source, diagram: read.ok && read.value.kind === diagram.kind && read.value.body.kind === diagram.body.kind ? read.value : diagram }
 }
 
 export type MutationBatchError = MutationError & { opIndex: number }
@@ -354,17 +372,25 @@ const OP_BY_OP_PROJECTION_LIMIT = 16
  * written canonically with the reason.
  */
 export function preserveStructuredEdit(before: ParsedDiagram, after: ParsedDiagram, ops: readonly unknown[] = []): SourceMutationResult {
-  const canonical = (reason: string): SourceMutationResult => ({ source: serializeMermaid(after), diagram: after, preservation: { method: 'canonical', reason } })
-  const authored = authoredSourceOf(before.source)
-  if (authored === undefined) return canonical('the diagram was not parsed from source, so there are no authored lines to keep')
   const read = (source: string) => {
     const parsed = parseMermaid(source)
     return parsed.ok && parsed.value.kind === before.kind && parsed.value.body.kind === before.body.kind ? parsed.value : undefined
   }
+  // The diagram returned with canonical text is the one that text reads as:
+  // a writer may order its statements otherwise than the edited model (it
+  // writes a graph's nodes on their edges), and the next edit starts from
+  // the text.
+  const canonical = (reason: string): SourceMutationResult => {
+    const source = serializeMermaid(after), diagram = read(source)
+    if (diagram) writtenReadings.set(diagram, { source, diagram })
+    return { source, diagram: diagram ?? after, preservation: { method: 'canonical', reason } }
+  }
+  const authored = authoredSourceOf(before.source)
+  if (authored === undefined) return canonical('the diagram was not parsed from source, so there are no authored lines to keep')
   const original = read(authored)
   if (!original) return canonical('the authored source no longer reads as this diagram')
   const whole = projectStructuredEdit(authored, original, after)
-  if (whole.ok) return { ...whole.value, preservation: { method: 'local' } }
+  if (whole.ok) { writtenReadings.set(whole.value.diagram, whole.value); return { ...whole.value, preservation: { method: 'local' } } }
   if (ops.length > OP_BY_OP_PROJECTION_LIMIT) return canonical(`${whole.error}; batches of more than ${OP_BY_OP_PROJECTION_LIMIT} operations are not projected one by one`)
   if (ops.length > 1) {
     let source = authored, current = original
@@ -375,7 +401,7 @@ export function preserveStructuredEdit(before: ParsedDiagram, after: ParsedDiagr
       if (!projected?.ok) break
       ;({ source, diagram: current } = projected.value)
     }
-    if (current !== original && sameProjectedDiagram(current, after)) return { source, diagram: current, preservation: { method: 'local' } }
+    if (current !== original && sameProjectedDiagram(current, after)) { writtenReadings.set(current, { source, diagram: current }); return { source, diagram: current, preservation: { method: 'local' } } }
   }
   return canonical(whole.error)
 }

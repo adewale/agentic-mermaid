@@ -159,7 +159,7 @@ describe('terminal XY numeric projection', () => {
     expect(text).not.toContain('┬')
   })
 
-  test('soft width wraps native text without turning an impossible small preference into a refusal', () => {
+  test('soft width wraps built-in text without turning an impossible small preference into a refusal', () => {
     const source = 'xychart-beta horizontal\nx-axis [A,B]\nline [1,2]'
     expect(() => renderMermaidASCII(source, { maxWidth: 1, colorMode: 'none' })).not.toThrow()
     const wrapped = renderMermaidASCII('xychart-beta\ntitle "A very long literal title with several words"\nx-axis [A,B]\nbar [1,2]', { maxWidth: 30, colorMode: 'none' })

@@ -285,12 +285,13 @@ function normalizedHostedPngRequest(args: Record<string, unknown>): NormalizedHo
 }
 
 /** Result-shape arguments change the response but not the render. Their
- * defaults add nothing, so a default call keeps the cache identity it had
- * before these arguments existed and an explicit default shares it. */
+ * defaults (receipt summary, image delivery) add nothing, so an explicit
+ * default shares the default call's cache identity; the cache version is the
+ * deploy, so no entry from an earlier default survives a release. */
 function resultShapeKey(args: Record<string, unknown>): Record<string, unknown> {
   return {
-    ...(args.receipt === 'summary' ? { receipt: 'summary' } : {}),
-    ...(args.output === 'image' ? { delivery: 'image' } : {}),
+    ...(args.receipt === 'full' ? { receipt: 'full' } : {}),
+    ...(args.output === 'base64' ? { delivery: 'base64' } : {}),
   }
 }
 
@@ -462,7 +463,7 @@ async function handleRenderPng(id: number | string | null, args: Record<string, 
     const warnings = [...renderConfigWarningsForMermaid(source, normalized.render), ...result.warnings]
       .filter((warning, index, all) => all.findIndex(candidate => JSON.stringify(candidate) === JSON.stringify(warning)) === index)
     const receipt = mcpRenderReceipt(result.receipt, args)
-    if (args.output === 'image') return mcpPngImageResult(id, result.png, base64Encode(result.png), { receipt, runtime: result.runtime, warnings })
+    if (args.output !== 'base64') return mcpPngImageResult(id, result.png, base64Encode(result.png), { receipt, runtime: result.runtime, warnings })
     return toolResult(id, {
       ok: true as const,
       png_base64: base64Encode(result.png),

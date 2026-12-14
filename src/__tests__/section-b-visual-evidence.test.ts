@@ -32,7 +32,7 @@ describe('Section B reviewed rendering golden', () => {
     }
   })
 
-  test('byte-matches the registry-driven renderer output and is reviewable at native size', () => {
+  test('byte-matches the registry-driven renderer output and is reviewable at actual size', () => {
     const checked = readFileSync(PNG)
     expect(
       Buffer.from(buildSectionBBrandEvidence()).equals(checked),

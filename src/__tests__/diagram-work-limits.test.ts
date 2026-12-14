@@ -184,7 +184,7 @@ describe('graph work admission', () => {
     const elk = spyOn(elkAdapter, 'elkLayoutSync').mockImplementation(() => { throw new Error('ELK started') })
     try {
       for (const [source, options] of [[table(30, 30), {}], [table(40, 40, 'classDiagram\ndirection LR'), {}], [complete(40), {}],
-        [table(30, 30), { graphLayout: { backend: 'elk', fallback: 'none' } }]] as const) expect(() => renderMermaidSVG(source, options)).toThrow(ClassLayoutWorkLimitError)
+        [table(30, 30), { graphLayout: {} }]] as const) expect(() => renderMermaidSVG(source, options)).toThrow(ClassLayoutWorkLimitError)
       expect(elk).not.toHaveBeenCalled()
       // Rounded routes skip that admission; 19 x 19 (145 bent pairs) renders.
       for (const [source, options] of [[table(30, 30), { style: { roles: { edge: { bendRadius: 6 } } } }], [table(19, 19), {}]] as const) {
@@ -219,7 +219,7 @@ describe('graph work admission', () => {
     expect(() => elkLayoutSync(graph)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
   })
 
-  test('native families refuse expanded nodes, relations and nesting before SVG or terminal measurement', () => {
+  test('built-in families refuse expanded nodes, relations and nesting before SVG or terminal measurement', () => {
     const cases = [
       `packet\n${'+1: "x"\n'.repeat(5001)}`,
       `packet\ntitle Guarded before measurement\n0-160000: "spanning"`,
@@ -243,7 +243,7 @@ describe('graph work admission', () => {
     } finally { measurement.mockRestore(); terminalMeasurement.mockRestore() }
   })
 
-  test('native programmatic bodies are admitted before preparing text and count container depth without the leaf', () => {
+  test('built-in programmatic bodies are admitted before preparing text and count container depth without the leaf', () => {
     const block = parseBlockDiagram('block\nA'), requirement = parseRequirementDiagram('requirementDiagram\nrequirement A {\n}'),
       treemap = parseTreemapDiagram('treemap\n"A": 1'), ishikawa = parseIshikawaDiagram('ishikawa\nEffect')
     block.root.children = Array.from({ length: 5001 }, (_, i) => ({ id: `b${i}`, type: 'square' }))

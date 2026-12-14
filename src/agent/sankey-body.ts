@@ -307,7 +307,7 @@ export function sankeyUnsupportedSyntaxWarnings(canonicalSource: string, authore
     const directive = continuation ? null : parseAccessibilityDirective(lines, index)
     if (directive === undefined) break
     if (directive) {
-      warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'sankey_accessibility', line: index + 1, message: 'Sankey accessibility metadata is carried in native comments on export. External Mermaid ignores this metadata; diagram topology is preserved.' })
+      warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'sankey_accessibility', line: index + 1, message: 'Sankey accessibility metadata is carried in Agentic Mermaid metadata comments on export. External Mermaid ignores this metadata; diagram topology is preserved.' })
       index = directive.endIndex
       continue
     }

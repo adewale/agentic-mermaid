@@ -52,20 +52,20 @@ test.each(grammars)('Railroad %s title edits retain field punctuation and whites
   } finally { upstream.close() }
 })
 
-test.each(grammars)('Railroad %s keeps accessibility fields through native and public writes and edits', async (_name, source) => {
+test.each(grammars)('Railroad %s keeps accessibility fields through family and public writes and edits', async (_name, source) => {
   const authored = source.replace('\n', '\naccTitle: Accessible "quoted"\naccDescr {\nFirst  paragraph\n\nSecond paragraph\n}\n')
-  const native = parseRailroad(authored)
-  expect(native.accessibilityTitle).toBe('Accessible "quoted"')
-  expect(native.accessibilityDescription).toBe('First  paragraph\n\nSecond paragraph')
+  const familyBody = parseRailroad(authored)
+  expect(familyBody.accessibilityTitle).toBe('Accessible "quoted"')
+  expect(familyBody.accessibilityDescription).toBe('First  paragraph\n\nSecond paragraph')
   const upstream = startUpstreamMermaid()
   try {
     for (const title of ['Read  "quoted" %%{ literal #35; &amp;', '']) for (const description of ['First  paragraph\n\nSecond } paragraph #10; %%{ literal\n"quoted" &amp;', 'One  paragraph', '']) {
-      const body = { ...native, accessibilityTitle: title, accessibilityDescription: description }
+      const body = { ...familyBody, accessibilityTitle: title, accessibilityDescription: description }
       const written = renderRailroad(body)
       expect(parseRailroad(written)).toEqual(body)
-      const nativeEdit = mutateRailroad(body, { kind: 'set_title', title: 'Edited' })
-      if (!nativeEdit.ok) throw Error(nativeEdit.error.message)
-      expect(nativeEdit.value).toEqual({ ...body, title: 'Edited' })
+      const typedEdit = mutateRailroad(body, { kind: 'set_title', title: 'Edited' })
+      if (!typedEdit.ok) throw Error(typedEdit.error.message)
+      expect(typedEdit.value).toEqual({ ...body, title: 'Edited' })
       const parsed = parseRegisteredMermaid(written)
       if (!parsed.ok || parsed.value.body.kind !== 'railroad') throw Error('Expected editable Railroad metadata')
       expect(parsed.value.body).toEqual(body)
@@ -84,13 +84,13 @@ test.each(grammars)('Railroad %s keeps accessibility fields through native and p
       if (description) expect(decodeXML(svg.match(/<desc\b[^>]*>([\s\S]*?)<\/desc>/)![1]!)).toBe(description)
       expect(await upstream.publicAccepts(output)).toBe(true)
     }
-    const rejected = mutateRailroad({ ...native, accessibilityTitle: 'First\nSecond' }, { kind: 'set_title', title: 'Edited' })
+    const rejected = mutateRailroad({ ...familyBody, accessibilityTitle: 'First\nSecond' }, { kind: 'set_title', title: 'Edited' })
     expect(rejected.ok).toBe(false)
-    expect(native.title).toBeUndefined()
+    expect(familyBody.title).toBeUndefined()
   } finally { upstream.close() }
 })
 
-test.each(grammars)('Railroad %s retains its notation and complete expression model through native edits', (_name, source) => {
+test.each(grammars)('Railroad %s retains its notation and complete expression model through typed edits', (_name, source) => {
   const body = parseRailroad(source), serialized = renderRailroad(body)
   expect(parseRailroad(serialized)).toEqual(body)
   expect(JSON.stringify(body)).not.toContain('Infinity')

@@ -2,29 +2,63 @@ import { parserObservationActive, observeParserStatement } from '../shared/parse
 // Adapted from Pele (458322a5b8abb1ae57ddf127c32017ab9fb14a92), copyright (c) 2026 kepano.
 // MIT license; see pele-license.txt in this directory.
 import { syntaxError } from './errors.ts'
-import type { BlockDb } from './db.ts'
+import type { BlockDb, Redeclared } from './db.ts'
 import { BlockDb as Database } from './db.ts'
 import type { BlockBody } from './types.ts'
-import { tokenize } from './lexer.ts'
+import { sourceNames, tokenize } from './lexer.ts'
 import { T, TOKEN_NAMES } from './tokens.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { readBlockText } from './text-codec.ts'
 import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 import type { Block, Statement } from './types.ts'
-export type BlockBuilder = Pick<BlockDb, 'typeStr2Type' | 'edgeStrToEdgeData' | 'edgeStrToEdgeStartData' | 'edgeStrToThickness' | 'edgeStrToPattern' | 'generateId' | 'setHierarchy'>
+export type BlockBuilder = Pick<BlockDb, 'typeStr2Type' | 'edgeStrToEdgeData' | 'edgeStrToEdgeStartData' | 'edgeStrToThickness' | 'edgeStrToPattern' | 'generateId' | 'setHierarchy'> & Partial<Pick<BlockDb, 'mentions' | 'offsets' | 'unread' | 'chains'>>
 interface NodeInfo {
   id: string
   label?: string
   typeStr?: string
   directions?: string[]
 }
+/** Whether pinned Mermaid ends a node statement before this link (`LINK` or `START_LINK` text) and
+ * starts a new one at a block named by its leading `o` or `x`. Ours reads that letter as the link's
+ * start marker; the lexer leaves it out of the link wherever a block has that name. */
+export function startsMermaidStatement(link: string): boolean {
+  const marker = link.trimStart().charAt(0)
+  return marker === 'o' || marker === 'x'
+}
 export function parseBlockDiagram(input: string | string[]): BlockBody {
+  return readBlockDiagram(input).body
+}
+/** The body, and the blocks a later declaration gave children or a width (read differently by Mermaid). */
+export interface BlockRedeclaration {
+  id: string
+  what: Redeclared[]
+  // Source offset of the declaration that added something.
+  offset: number | undefined
+}
+/** The body, the blocks Mermaid reads differently because they are declared again, and where each
+ * node statement starts that has a Mermaid statement with more than one link (Mermaid keeps only its
+ * last link). */
+/** A name a `class` or `style` line gives that no statement declares (`unknown`: the line has no
+ * effect on it), that pinned Mermaid reads differently, or that the line gives above every declaration
+ * of it Mermaid reads (`early`), and where the line starts. */
+export interface BlockStyleTarget {
+  id: string
+  kind: 'class' | 'style'
+  mermaid: 'drops' | 'misses' | 'rejects' | undefined
+  unknown: boolean
+  early: boolean
+  /** Mermaid reads a declaration of the name somewhere in the source. */
+  read: boolean
+  offset: number | undefined
+}
+export function readBlockDiagram(input: string | string[]): { body: BlockBody; redeclared: BlockRedeclaration[]; chains: number[]; styleTargets: BlockStyleTarget[] } {
   const source = Array.isArray(input) ? input.join('\n') : input
   const db = new Database()
-  const tokens = tokenize(source)
-  db.reservedIds = new Set(tokens.texts.filter((_, i) => tokens.types[i] === T.NODE_ID))
+  // A generated id never takes a name the source gives anywhere, so it names only its own block.
+  db.reservedIds = sourceNames(tokenize(source))
   parseBlock(source.endsWith('\n') ? source : source + '\n', db)
-  if (db.unresolvedStyleTargets().length) throw new Error('Block style/class references undeclared targets: ' + db.unresolvedStyleTargets().join(', '))
+  const unknown = new Set(db.unresolvedStyleTargets())
+  const styleTargets = db.styleTargets.filter(t => t.mermaid || t.early || unknown.has(t.id)).map(t => ({ id: t.id, kind: t.kind, mermaid: t.mermaid, unknown: unknown.has(t.id), early: t.early, read: db.reads(t.id), offset: db.offsets.get(t.statement) }))
   for (const definition of db.classes.values()) checkedAuthoredStyle(parseStyleProps(definition.styles.join(',')), `classDef ${definition.id}`)
   const blocks = [db.root]
   for (let index = 0; index < blocks.length; index++) {
@@ -32,7 +66,9 @@ export function parseBlockDiagram(input: string | string[]): BlockBody {
     checkedAuthoredStyle(parseStyleProps((block.styles ?? []).join(',')), `style ${block.id}`)
     blocks.push(...block.children ?? [])
   }
-  return { kind: 'block', root: db.root, edges: db.edges, classDefs: [...db.classes.values()], title: db.title }
+  const redeclared = [...db.redeclared].map(([declaration, { id, what }]) => ({ id, what: [...what], offset: db.offsets.get(declaration) }))
+  redeclared.sort((a, b) => (a.offset ?? Number.MAX_SAFE_INTEGER) - (b.offset ?? Number.MAX_SAFE_INTEGER))
+  return { body: { kind: 'block', root: db.root, edges: db.edges, classDefs: [...db.classes.values()], title: db.title }, redeclared, chains: db.chains, styleTargets }
 }
 interface Frame {
   list: Statement[]
@@ -74,8 +110,15 @@ export function parseBlock(src: string, db: BlockBuilder): void {
     }
     return { id }
   }
-  const nodeStatement = (): Statement => {
+  // Ids that a statement declares, and the blocks a composite header only links to. A header's link
+  // target is an edge endpoint: it becomes a block of its own only where nothing else declares it.
+  const declared = new Set<string>()
+  const targets: Block[] = []
+  // A composite header is a node statement too; its first node keeps its width as the composite's.
+  const nodeStatement = (header = false): Statement => {
+    const at = starts[i]!
     const first = node()
+    declared.add(first.id)
     const size = types[i]! === T.SIZE ? parseInt(texts[i++]!, 10) : 1
     let from: Block = {
       id: first.id,
@@ -84,23 +127,59 @@ export function parseBlock(src: string, db: BlockBuilder): void {
       directions: first.directions,
       widthInColumns: size,
     }
+    db.offsets?.set(from, at)
     let chain: Block[] | undefined
+    // The Mermaid statement this node is in: the chain index of its first node of ours, its link
+    // count, and where it starts.
+    let statement = 0,
+      links = 0,
+      statementAt = at,
+      chainedAt: number | undefined
+    const close = (end: number): void => {
+      if (links < 2 || !chain) return
+      // Mermaid reads only the last node of a statement with more than one link.
+      for (let k = statement; k < end; k += 2) db.unread?.add(chain[k]!)
+      chainedAt ??= statementAt
+    }
     while (types[i]! === T.LINK || types[i]! === T.START_LINK) {
+      const linkAt = starts[i]!
+      // Mermaid's lexer reads a link's leading `o` or `x` as a block of that name (ours reads it as a
+      // start marker only where no block has that name): Mermaid's statement ends before it, and a
+      // new one starts at that block, which is not ours.
+      if (startsMermaidStatement(texts[i]!)) {
+        close(chain ? chain.length - 1 : 0)
+        statement = chain ? chain.length + 1 : 2
+        links = 0
+        statementAt = linkAt
+      }
+      links++
       let label = ''
+      let opening = ''
       if (types[i++]! === T.START_LINK) {
+        opening = texts[i - 1]!
         expect(T.LINK_LABEL)
         label = readBlockText(expect(T.STR))
         expect(T.LINK)
       }
       const link = texts[i - 1]!
+      const toAt = starts[i]!
       const to = node()
       const arrowTypeEnd = db.edgeStrToEdgeData(link)
-      const arrowTypeStart = db.edgeStrToEdgeStartData(link)
+      // Mermaid takes a labelled link's start marker from its closing half, so `A <-- "l" --> B` loses
+      // the `<`. Here the opening half's marker counts; the closing half's is the fallback.
+      const openingStart = opening ? db.edgeStrToEdgeStartData(opening) : 'arrow_open'
+      const arrowTypeStart = openingStart !== 'arrow_open' ? openingStart : db.edgeStrToEdgeStartData(link)
       const thickness = db.edgeStrToThickness(link)
       const pattern = db.edgeStrToPattern(link)
       // Mermaid keeps only the last link of `A --> B --> C` and loses its start. Here every link counts.
-      chain ??= [{ id: from.id, label: from.label, type: from.type, directions: from.directions }]
+      if (!chain) {
+        chain = [{ id: from.id, label: from.label, type: from.type, directions: from.directions, ...(header ? { widthInColumns: size } : {}) }]
+        db.offsets?.set(chain[0]!, at)
+      }
       from = { id: to.id, label: to.label, type: db.typeStr2Type(to.typeStr), directions: to.directions }
+      db.offsets?.set(from, toAt)
+      if (header) targets.push(from)
+      else declared.add(to.id)
       chain.push(
         {
           id: chain[chain.length - 1]!.id + '-' + to.id,
@@ -117,6 +196,9 @@ export function parseBlock(src: string, db: BlockBuilder): void {
         from,
       )
     }
+    if (chain) close(chain.length - 1)
+    // A header's link is reported as such: Mermaid loses all of it.
+    if (chainedAt !== undefined && !header) db.chains?.push(chainedAt)
     return chain ?? from
   }
   expect(T.KEY)
@@ -150,7 +232,7 @@ export function parseBlock(src: string, db: BlockBuilder): void {
         i++
         assertDiagramWorkLimit('nesting', open.length + 1)
         if (types[i]! !== T.NODE_ID) fail("'NODE_ID'")
-        open.push({ list, header: nodeStatement() })
+        open.push({ list, header: nodeStatement(true) })
         list = []
         break
       case T.end: {
@@ -160,7 +242,15 @@ export function parseBlock(src: string, db: BlockBuilder): void {
         const id = db.generateId()
         const children = closeDocument(list) as Block[]
         list = frame.list
-        list.push(frame.header === undefined ? { id, type: 'composite', label: '', children } : ({ ...frame.header, type: 'composite', children } as Block))
+        // Mermaid spreads a header's link statement into the composite and loses its id, the link and
+        // the linked blocks. Here the header's first node is the composite, and its links follow it.
+        const header = Array.isArray(frame.header) ? frame.header[0] : frame.header
+        const composite: Block = header === undefined ? { id, type: 'composite', label: '', children } : { ...(header as Block), type: 'composite', children }
+        const offset = header === undefined ? undefined : db.offsets?.get(header as Block)
+        if (offset !== undefined) db.offsets?.set(composite, offset)
+        if (Array.isArray(frame.header)) db.unread?.add(composite)
+        list.push(composite)
+        if (Array.isArray(frame.header)) list.push(frame.header.slice(1))
         break
       }
       case T.CLASSDEF: {
@@ -172,18 +262,25 @@ export function parseBlock(src: string, db: BlockBuilder): void {
       case T.CLASS: {
         i++
         const id = expect(T.CLASSENTITY_IDS).trim()
-        list.push({ type: 'applyClass', id, styleClass: expect(T.STYLECLASS).trim() })
+        const statement: Block = { type: 'applyClass', id, styleClass: expect(T.STYLECLASS).trim() }
+        db.offsets?.set(statement, starts[begin]!)
+        list.push(statement)
         break
       }
       case T.STYLE: {
         i++
         const id = expect(T.STYLE_ENTITY_IDS).trim()
-        list.push({ type: 'applyStyles', id, stylesStr: expect(T.STYLE_DEFINITION_DATA).trim() })
+        const statement: Block = { type: 'applyStyles', id, stylesStr: expect(T.STYLE_DEFINITION_DATA).trim() }
+        db.offsets?.set(statement, starts[begin]!)
+        list.push(statement)
         break
       }
       case T.EOF:
         if (open.length > 0) fail(STATEMENT_START + ", 'end'")
         if (list.length === 0) fail(STATEMENT_START)
+        // Mermaid loses a block that only a composite header's link names.
+        for (const target of targets) if (declared.has(target.id)) db.mentions?.add(target)
+        else db.unread?.add(target)
         db.setHierarchy(closeDocument(list))
         return
       default:

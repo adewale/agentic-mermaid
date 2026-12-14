@@ -6,7 +6,7 @@ import { unknownOpMessage } from './mutation-ops.ts'
 import { parseCynefinBody } from '../cynefin/body.ts'
 import { CYNEFIN_DOMAINS, type CynefinBody, type CynefinMutationOp, type DomainName } from '../cynefin/types.ts'
 import { sameSourceMeaning } from './source-mutation.ts'
-import { nativeAccessibilityText } from './accessibility-envelope.ts'
+import { grammarAccessibilityText } from './accessibility-envelope.ts'
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import type { FamilyOperations } from './families.ts'
@@ -23,9 +23,9 @@ export function renderCynefin(body: CynefinBody): string {
     if (!body.title.trim() || /[\r\n]/.test(body.title) || body.title.includes('%%{')) throw new Error('Cynefin title must be nonempty single-line text without directive openers')
     lines.push(`title ${body.title}`)
   }
-  if (body.accessibilityTitle !== undefined) lines.push(`accTitle: ${nativeAccessibilityText(body.accessibilityTitle).replace(/\n/g, ' ')}`)
+  if (body.accessibilityTitle !== undefined) lines.push(`accTitle: ${grammarAccessibilityText(body.accessibilityTitle).replace(/\n/g, ' ')}`)
   if (body.accessibilityDescription !== undefined) {
-    const text = nativeAccessibilityText(body.accessibilityDescription)
+    const text = grammarAccessibilityText(body.accessibilityDescription)
     if (text.includes('}')) throw new Error('Cynefin accessibility description cannot contain a closing block delimiter')
     lines.push(text.includes('\n') ? `accDescr {\n${text}\n}` : `accDescr: ${text}`)
   }
@@ -47,8 +47,8 @@ export function mutateCynefin(body: CynefinBody, op: CynefinMutationOp): Result<
     const next = structuredClone(body)
     switch (op.kind) {
       case 'set_title': next.title = op.title ?? undefined; break
-      case 'set_accessibility_title': next.accessibilityTitle = op.title == null ? undefined : nativeAccessibilityText(op.title); break
-      case 'set_accessibility_description': next.accessibilityDescription = op.description == null ? undefined : nativeAccessibilityText(op.description); break
+      case 'set_accessibility_title': next.accessibilityTitle = op.title == null ? undefined : grammarAccessibilityText(op.title); break
+      case 'set_accessibility_description': next.accessibilityDescription = op.description == null ? undefined : grammarAccessibilityText(op.description); break
       case 'add_item': {
         domain(op.domain)
         let block = next.domains.find(block => block.name === op.domain)

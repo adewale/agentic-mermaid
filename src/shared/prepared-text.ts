@@ -112,7 +112,7 @@ function advance(runs: readonly DisplayRun[], options: PixelTextOptions): number
       ? grouped.reduce((sum, run) => sum + measureMonospaceTextWidth(run.text, options.fontSize, 0, run.bold ? Math.max(700, options.fontWeight) : options.fontWeight, run.italic ? 'italic' : 'normal', options.fontFamily), 0)
       : measureMonospaceTextWidth(text, options.fontSize)
     : grouped.reduce((sum, run) => sum + measure(run.text, options.fontSize, run.bold ? Math.max(700, options.fontWeight) : options.fontWeight, run.italic ? 'italic' : 'normal', options.fontFamily), 0)
-  // Native shaping may apply tracking to several code points in a cluster
+  // Viewer shaping may apply tracking to several code points in a cluster
   // (flags are a common example). Negative tracking can reverse occupied
   // intervals; reserve their envelope rather than shrinking to final advance.
   if (!custom && /[^\x20-\x7e]/u.test(text)) {
@@ -149,7 +149,7 @@ function trackingLayout(runs: readonly DisplayRun[], options: PixelTextOptions):
 }
 
 /** Fit each style run itself: fitting a parent containing style descendants is
- * not applied consistently by native SVG rasterizers. Keep whole-run shaping
+ * not applied consistently by SVG rasterizers. Keep whole-run shaping
  * and its authored whitespace, rather than measuring these glyphs separately. */
 function styledRunLayout(runs: readonly DisplayRun[], options: PixelTextOptions): { width: number; originX: number; fragments: readonly PixelTextFragment[] } {
   const groups: { runIndex: number; text: string }[] = []
@@ -316,7 +316,7 @@ export function preparePixelText(source: DisplayTextInput, options: PixelTextOpt
     if (clusters.length === 0) broken.push([])
   }
   // The Latin baseline band cannot enclose joining-script ascents or stacked
-  // diacritics. Reserve a native shaping band before family placement; marks
+  // diacritics. Reserve a viewer shaping band before family placement; marks
   // may extend ink even when they contribute no horizontal advance.
   const visible = prepared.lines.map(runs => runs.map(run => run.text).join('')).join('\n')
   const maxMarks = /\p{M}/u.test(visible.normalize('NFD').replace(/[\uFE0E\uFE0F]/g, '')) ? graphemes(visible.normalize('NFD')).reduce((max, cluster) => Math.max(max, (cluster.replace(/[\uFE0E\uFE0F]/g, '').match(/\p{M}/gu) ?? []).length), 0) : 0

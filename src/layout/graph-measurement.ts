@@ -10,14 +10,19 @@ import type { ResolvedRenderStyle } from '../styles.ts'
 import type { Direction, FlowchartImageFrame, MermaidGraph, MermaidSubgraph, PositionedGraph, PositionedGroup } from '../types.ts'
 import { ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
 import { flowchartImageContent } from '../flowchart-image.ts'
+import { shapeLabelRoomSize } from '../shape-label-room.ts'
 
 // ============================================================================
 // Graph node sizing
 // ============================================================================
 
-export function estimateNodeSize(id: string, label: DisplayTextInput, shape: string, style: ResolvedRenderStyle, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, labelBlock?: PixelTextBlock, imageFrame?: FlowchartImageFrame): { width: number; height: number } {
+export function estimateNodeSize(id: string, label: DisplayTextInput, shape: string, style: ResolvedRenderStyle, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, labelBlock?: PixelTextBlock, imageFrame?: FlowchartImageFrame, semanticShape?: string): { width: number; height: number } {
   void id
   const block = labelBlock ?? graphTextBlock(label, style, 'node')
+  // A semantic shape that declares where its drawing leaves the label is
+  // sized from that declaration, never from its stand-in geometry's rules.
+  const roomed = imageFrame ? undefined : shapeLabelRoomSize({ semanticShape }, block, { x: style.nodePaddingX, y: style.nodePaddingY }, direction)
+  if (roomed) return roomed
   // An image node's shape encloses its picture area stacked with the label.
   const metrics = imageFrame ? flowchartImageContent(imageFrame, block) : block
 
@@ -113,7 +118,7 @@ export function graphGroupTitleBlocks(graph: Pick<MermaidGraph, 'nodes' | 'edges
     const id = sg.nodeIds[0], node = id === undefined ? undefined : graph.nodes.get(id)
     if (!node || id === undefined || sg.nodeIds.length !== 1 || sg.children.length > 0 || direction !== 'TB' && direction !== 'TD' || sg.headerMinHeight !== undefined || sg.titleOffset !== undefined) return
     const count = graph.edges.filter(edge => edge.style !== 'invisible' && edge.target === id && edge.source !== id && edge.source !== sg.id).length
-    const width = estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, undefined, node.labelBlock, node.imageFrame).width
+    const width = estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, undefined, node.labelBlock, node.imageFrame, node.semanticShape).width
     // The node's face from the frame's left inset, less the title, holds the arrivals.
     const room = style.groupPaddingX + width - style.groupLabelPaddingX - TITLE_ARRIVAL_GAP - count * ARRIVAL_SLOT_PITCH
     if (count === 0 || !(room < block.width)) return

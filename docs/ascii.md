@@ -59,7 +59,7 @@ renderMermaidASCII(source, {
 | `colorMode` | `string` | `'auto'` | `'none'`, `'auto'`, `'ansi16'`, `'ansi256'`, `'truecolor'`, or `'html'`. |
 | `theme` | `Partial<AsciiTheme>` | — | Override terminal colors. |
 | `maxWidth` | `number` | — | Deprecated best-effort label wrapping; the canvas may exceed it. |
-| `targetWidth` | `number` | — | Hard maximum in terminal display cells; impossible geometry throws `AsciiWidthError` with code `ASCII_TARGET_WIDTH_IMPOSSIBLE`. |
+| `targetWidth` | `number` | — | Hard maximum in terminal display cells; impossible geometry throws `AsciiWidthError` with code `ASCII_TARGET_WIDTH_IMPOSSIBLE`, whose `requiredWidth` is a width the same request renders at (checked by rendering it; not necessarily the narrowest). |
 
 Terminal drawing has its own work ceilings on top of the
 [graph work budgets](../SECURITY.md#graph-work-budgets). Routes that share
@@ -106,7 +106,7 @@ import { renderMermaidASCIIWithMeta } from 'agentic-mermaid/agent'
 const { ascii, regions, actions, warnings, routeParity } = renderMermaidASCIIWithMeta(source)
 ```
 
-For built-in native terminal output, `regions` comes from the drawing retained
+For built-in terminal output, `regions` comes from the drawing retained
 by that render. `canvasRow`, column bounds and `rowSpan` describe a primary text
 occurrence or an explicitly allocated container/route rectangle. That rectangle
 can include empty cells. Use `ownedCellSpans` for exact occupied cells, including

@@ -167,12 +167,12 @@ const FAMILIES: readonly FamilyAdmission[] = [
     refusesNone: TIMELINE_PAINTS,
     admitsNone: [],
     sinks: {
-      'themeVariables.cScale0': '--tl-accent:',
-      'themeVariables.cScaleLabel0': '--tl-label:',
-      'themeVariables.cScaleInv0': '--tl-line:',
-      'timeline.sectionFills[0]': '--tl-fill:',
-      'timeline.sectionColours[0]': '--tl-label:',
-      'timeline.sectionColors[0]': '--tl-label:',
+      'themeVariables.cScale0': 'fill="',
+      'themeVariables.cScaleLabel0': 'fill="',
+      'themeVariables.cScaleInv0': 'stroke="',
+      'timeline.sectionFills[0]': 'fill="color-mix(in srgb, ',
+      'timeline.sectionColours[0]': 'fill="',
+      'timeline.sectionColors[0]': 'fill="',
     },
     probes: [['themeVariables.cScale11', 'url(#unsafe)'], ['timeline.sectionFills[0]', 'notacolor']],
   },
@@ -240,9 +240,9 @@ const FAMILIES: readonly FamilyAdmission[] = [
     refusesNone: [...SHARED_INK, ...ARCHITECTURE_MIXED, ...theme('clusterBkg')],
     admitsNone: theme(...SHARED_CHANNELS.border, 'clusterBorder', 'secondaryColor'),
     sinks: {
-      'themeVariables.clusterBkg': '--arch-group-fill:',
-      'themeVariables.clusterBorder': '--arch-group-stroke:',
-      'themeVariables.secondaryColor': '--arch-service-fill:',
+      'themeVariables.clusterBkg': 'fill="',
+      'themeVariables.clusterBorder': 'stroke="',
+      'themeVariables.secondaryColor': 'fill="',
     },
     probes: [['themeVariables.clusterBkg', 'url(#unsafe)'], ['themeVariables.mainBkg', 'none']],
   },
@@ -456,7 +456,7 @@ describe('theme color admission (#303): Architecture derived paint', () => {
       expect(renderMermaidSVG(withShadowedNone), shadowed).toBe(renderMermaidSVG(leadingOnly))
     }
     const directServiceNone = initVars(ARCHITECTURE, { background: '#fff', primaryColor: '#f00', mainBkg: 'none' })
-    expect(renderMermaidSVG(directServiceNone)).toContain('--arch-service-fill:none')
+    expect(renderMermaidSVG(directServiceNone)).toMatch(/<rect class="architecture-service-card"[^>]* fill="none"/)
     for (const vars of [
       { lineColor: 'none', defaultLinkColor: '#f00' },
       { background: 'none', mainBkg: '#f00' },
@@ -510,7 +510,7 @@ describe('theme color admission (#303): Architecture derived paint', () => {
   test('secondaryColor is a fallback only when mainBkg is absent', () => {
     const source = initVars(ARCHITECTURE, { mainBkg: '#123456', secondaryColor: 'notacolor' })
     expect(() => renderMermaidSVG(source)).not.toThrow()
-    expect(renderMermaidSVG(source)).not.toContain('--arch-service-fill:notacolor')
+    expect(renderMermaidSVG(source)).toMatch(/<rect class="architecture-service-card"[^>]* fill="#123456"/)
   })
 })
 

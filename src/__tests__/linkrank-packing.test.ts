@@ -12,7 +12,8 @@ import { describe, test, expect } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
 import { LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
 import { sharedTrunkConflict } from '../layout/route-lanes.ts'
-import { assessLayout, hardViolations, segmentThroughShape } from '../layout-rubric.ts'
+import { assessLayout, hardViolations } from '../layout-rubric.ts'
+import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { auditRouteContracts, invalidEndpointApproaches } from '../route-contracts.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,6 +22,7 @@ import { minimumLinkRankGap } from '../layout/link-rank-gap.ts'
 import { LayoutCertificationError as RankReconnectCertificationError } from '../layout/certification-error.ts'
 import type { Point, PositionedNode, PositionedEdge, PositionedGroup, RenderOptions } from '../types.ts'
 import { segmentEntersMeasuredBox } from '../layout/measured-route-safety.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
 import { clipEdgeToShape } from '../shape-clipping.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
@@ -59,12 +61,12 @@ const cases: [string, string][] = [
 describe('honorLinkRankDistance packing: a shove never leaves overlaps or blocked rebuilt routes', () => {
   test.each(['G ---> A', 'A ---> G'])('a public ELK ancestor link preserves the real outward leaf contact without a rank move: %s', relationship => {
     const source = `flowchart TD\nsubgraph G[Group]\nA[Leaf]\nend\n${relationship}`, graph = parseMermaid(source)
-    const placed = layoutGraphSync(graph, { graphLayout: { backend: 'elk' } }), edge = placed.edges[0]!, leaf = placed.nodes.find(node => node.id === 'A')!
+    const placed = layoutGraphSync(graph, { graphLayout: {} }), edge = placed.edges[0]!, leaf = placed.nodes.find(node => node.id === 'A')!
     expect(graph.edges[0]!.length).toBe(2)
     expect([edge.source, edge.target]).toEqual(relationship.startsWith('G') ? ['G', 'A'] : ['A', 'G'])
     expect(invalidEndpointApproaches(edge, edge.source === 'A' ? leaf : undefined, edge.target === 'A' ? leaf : undefined)).toBe(0)
-    for (let index = 1; index < edge.points.length; index++) expect(segmentEntersMeasuredBox(edge.points[index - 1]!, edge.points[index]!, leaf)).toBe(false)
-    expect(renderMermaidSVGWithReceipt(source, { graphLayout: { backend: 'elk' } }).receipt.layoutCertification?.status).toBe('passed')
+    for (let index = 1; index < edge.points.length; index++) expect(segmentEntersMeasuredBox(edge.points[index - 1]!, edge.points[index]!, rectangleFromSize(leaf.x, leaf.y, leaf.width, leaf.height))).toBe(false)
+    expect(renderMermaidSVGWithReceipt(source, { graphLayout: {} }).receipt.layoutCertification?.status).toBe('passed')
   })
 
   test('a no-move containing-frame constraint preserves its owned route and label; a real shove still reconnects', () => {
@@ -224,7 +226,7 @@ describe('rank reconnection preserves owned header-safe geometry', () => {
         expect(edges[0]!.points.map(point => point[horizontal ? 'y' : 'x'])).toEqual(saved.map(point => point[horizontal ? 'y' : 'x']))
         expect(invalidEndpointApproaches(edges[0]!, nodes[0], nodes[1])).toBe(0)
         for (let index = 1; index < edges[0]!.points.length; index++) for (const node of nodes) {
-          expect(segmentEntersMeasuredBox(edges[0]!.points[index - 1]!, edges[0]!.points[index]!, node)).toBe(false)
+          expect(segmentEntersMeasuredBox(edges[0]!.points[index - 1]!, edges[0]!.points[index]!, rectangleFromSize(node.x, node.y, node.width, node.height))).toBe(false)
         }
       }
       expect(points).toEqual(saved)

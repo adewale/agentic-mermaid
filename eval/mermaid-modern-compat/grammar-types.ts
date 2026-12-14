@@ -5,18 +5,18 @@ export type GrammarToken = [kind: string, image: string]
 export type GrammarAction = Json[]
 export type GrammarObservation<T> = { status: 'available'; method: string; value: T } | { status: 'unavailable'; reason: string }
 
-export interface NativeParserObservation {
+export interface AgenticParserObservation {
   statements: GrammarObservation<ParserObservation[]>
   tokens: GrammarObservation<ParserObservation[]>
   mutations: GrammarObservation<ParserObservation[]>
-  /** Native parser result, separate from the operations actually observed. */
+  /** Agentic parser result, separate from the operations actually observed. */
   model?: Json
-  semantic?: NativeSemanticProjection
+  semantic?: SemanticProjection
   instrumentationErrors?: string[]
   control?: { same: boolean; observedAccepted: boolean; unobservedAccepted: boolean; observedError?: string; unobservedError?: string }
 }
 
-export interface NativeSemanticProjection {
+export interface SemanticProjection {
   fields: string[]
   value: Json
 }

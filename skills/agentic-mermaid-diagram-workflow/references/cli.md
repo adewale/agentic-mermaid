@@ -25,9 +25,12 @@ am --agent-instructions       canonical agent guide
 am <cmd> --help               per-command help
 ```
 
-`am verify` always emits JSON. `am mutate` dispatches across the live mutable
-family roster reported by `am capabilities --summary`; opaque fallback bodies
-return a structured `UNSUPPORTED_FAMILY` error. `am mutate` verifies before emitting source; verify
+`am verify` always emits JSON: the compact verify payload by default, the full
+layout with `--full`. `am mutate` dispatches across the live mutable
+family roster reported by `am capabilities --summary`. It keeps every authored
+line the ops do not touch by default; `--canonical` re-serializes the whole
+diagram. Opaque fallback bodies accept only the bounded source operations and
+return a structured error for others. `am mutate` verifies before emitting source; verify
 failure exits 3 and omits `source`. A verify whose errors are all `INTERNAL_ERROR`
 (an Agentic Mermaid defect, not the diagram) exits 4 instead; report it with the source.
 An edit is still emitted when its only errors are `INTERNAL_ERROR` defects the input

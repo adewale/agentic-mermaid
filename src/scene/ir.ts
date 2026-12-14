@@ -153,6 +153,14 @@ export interface ShapeMark extends SceneNodeBase {
   /** Internal fill-only piece of an outlined surface. Sketch fill policies still
    * apply to its default surface color after the outline is separated. */
   surfaceFragment?: boolean
+  /** The mark means by being filled (a start dot, a fork bar, an actor dot),
+   *  so every look paints each filled piece solid in its own color; a look may
+   *  still sketch the outline. */
+  solidFill?: boolean
+  /** Cards drawn to overlap one another (a Venn diagram's sets and regions)
+   *  share this name: a later one's fill over an earlier one's ink is then
+   *  the drawing, not an occlusion. Paint certification reads it. */
+  overlapGroup?: string
 }
 
 export interface ScenePoint {
