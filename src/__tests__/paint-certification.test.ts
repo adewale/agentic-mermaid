@@ -457,12 +457,13 @@ test.each([
 })
 
 // A circle or cross end is another symbol once an outline hides part of its
-// shape: the outline may hide no more of it, in from its outermost ink, than
-// the width of the line it draws (1px here). A cross's arm ends rest on the
-// node's outline, so a border hides half its width of them: passed up to 2px.
-// Flowchart's circle reaches 0.25px past its endpoint, so a border hides
-// 0.25 plus half its width: passed at 1px only. Thicker borders hide the
-// symbol (the 8px border's cross reads as `>`) and leave it unverified.
+// shape: the outline may hide at most the symbol's own stroke width (1px
+// here) of it, measured in from its outermost ink. A cross's arm ends rest on
+// the node's outline, so a border reaches about half its width into them;
+// Flowchart's circle sits a little past its endpoint, so a border reaches a
+// little further into it. Of the widths sampled, the cross is proved through
+// 2px and the circle at 1px; the thicker borders hide the symbol (the 8px
+// border's cross reads as `>`) and leave it unverified.
 test.each([1, 2, 4, 6, 8, 10].flatMap(width => ([
   ['cross end', `flowchart LR\n  A --x B((Circle))\n  style B stroke-width:${width}px`, width <= 2],
   ['cross at both ends', `flowchart TD\n  A x--x B\n  style A stroke-width:${width}px\n  style B stroke-width:${width}px`, width <= 2],

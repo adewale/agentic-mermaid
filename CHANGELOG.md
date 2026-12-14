@@ -315,10 +315,11 @@ read **Breaking changes** before upgrading.
   ellipse met aslant, a curved route's clipped arrowhead, an actor's limbs, a
   translucent leader and a timeline rail broken around a header. 18 of the
   20 real diagrams it left `unverified` (C4, Use Case, Flowchart, Timeline,
-  Wardley) now pass; a marker or label really covered stays reported. A
-  circle or cross end may lose to the outline it touches no more of its ink
-  than the width of the line it draws, so a thick border that hides part of
-  the symbol (an 8px border turning `--x` into `>`) leaves it `unverified`.
+  Wardley) now pass; a marker or label really covered stays reported. The
+  outline a circle or cross end touches may hide at most the symbol's own
+  stroke width of it, measured in from its outermost ink, so a thick border
+  that hides part of the symbol (an 8px border turning `--x` into `>`)
+  leaves it `unverified`.
 - `describe` lists a source-level flowchart's labels (one with Markdown
   strings, images or click handlers) as the drawing shows them, read by the
   renderer's own parser. It garbled Markdown strings, `<br/>` and quoted
@@ -329,13 +330,18 @@ read **Breaking changes** before upgrading.
   Agentflow, ER, Mindmap, Block and Use Case: formatting tags (`<b>`, `<i>`),
   Markdown emphasis and entities (`&nbsp;`) are read, not repeated. A Use Case
   string that is not a markdown string keeps its asterisks, as drawn.
-- `describe --format json` marks with `generated: true` the labels it names
-  itself: an unnamed XY chart series (`bar series`), a GitGraph commit id or
-  merge message the author did not write, ZenUML's external caller, and a
-  relationship named by its kind (`inheritance`, `association`, `after`,
-  `merge`). A GitGraph commit is labelled as the drawing labels it (a merge
-  with an authored id by that id). A Use Case include or extend is labelled
-  `<<include>>` / `<<extend>>`, as drawn.
+- Describe JSON gains an optional `generated: true` field on entries of
+  `nodes` and `edges`: in the `DescribeTree` from `describeMermaidTree`,
+  `describeMermaid(d, { format: 'json' })`, `am describe --format json` and
+  the `tree` of MCP `describe` with `format: 'json'`. The change
+  is additive: the field is absent where the label is the author's, and no
+  existing field changes. It marks the labels describe names itself: on
+  nodes, an unnamed XY chart series (`bar series`), a GitGraph commit id or
+  merge message the author did not write, and ZenUML's external caller; on
+  edges, a relationship named by its kind (such as `inheritance`,
+  `association`, `after`, `merge`). A GitGraph commit is labelled as the
+  drawing labels it (a merge with an authored id by that id). A Use Case
+  include or extend is labelled `<<include>>` / `<<extend>>`, as drawn.
 - Terminal (Unicode): in every family that routes edges to boxes (Flowchart,
   State, Use Case, Event Modeling, Agentflow, Class, Block, Swimlane, C4,
   Requirement and Architecture), an edge end without a marker now joins its
