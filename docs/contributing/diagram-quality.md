@@ -338,7 +338,7 @@ one `labelOverTurn` each and mermaid#5094 better by one.
 | `bun run audit:ugly -- --outputs png,terminal --shard k/6` | Does the PNG a reader gets (`renderMermaidPNG`, every diagram in every look) lose text or fail to render? | Before changing fonts, text or the PNG path; run all six shards ([ugly-layouts.md](../design/system/ugly-layouts.md#png)). |
 | `bun run layout:gate --base <rev> --balanced` | Did the objective improve or regress, per input, against the base, with timing? | Per PR, in CI. Real inputs are judged; robustness inputs break only on hard losses, and their objective moves are listed for information. |
 | `bun run track` | Soft-metric deltas against the committed baseline while tuning. | Iterating on a rule. |
-| `bun run compare:references <file.mmd>...` | How do Mermaid, Pele, zombie-mermaid and Beautiful Mermaid draw this real diagram beside ours? | A judgement call about a placement gap (below). |
+| `bun run compare:references <file.mmd>...` | How do Mermaid, Pele, zombie-mermaid and Beautiful Mermaid draw this real diagram beside ours? | Any judgement call about how a real diagram should be drawn (below). |
 
 `quality:impact` ranks a changed diagram by misleading findings, then crossings,
 then placement findings, then bends, the order of section 2 with placement
@@ -349,37 +349,52 @@ the other side's painting is read by this checkout's
 
 ### Judgement calls: the reference panel
 
-Whether and how to fix a placement gap is a judgement call. Make it on a real
-diagram drawn beside the reference renderers:
+How a real diagram should be drawn is a judgement call: whether a gap is
+worth fixing and which rule fixes it are two examples. The standing step for
+any of them is to draw the real diagram beside the reference renderers:
 
 ```sh
 bun run reference:mermaid          # Mermaid at the policy pin
 bun run reference:renderers        # Pele, zombie-mermaid, Beautiful Mermaid at their pins
-bun run compare:references eval/layout-compare/fixtures/mermaid-8580.mmd [--width 80]
+bun run compare:references fixture/mermaid-8580.mmd 'official/state:stateDiagram.md#16' [--width 80]
 ```
 
 `compare:references` draws each diagram with this checkout (SVG and terminal),
 Mermaid 12.2.0, Pele, zombie-mermaid and Beautiful Mermaid (their terminal
 output too, where they have one) and writes `reports/compare-references/`
 (gitignored): an HTML page and one PNG per diagram. Each reference is pinned
-to one revision in `scripts/compare-references/references.json`; a reference
-that is not installed is skipped with a message. Nothing gates on it.
+to one revision in `scripts/compare-references/references.json`; one that is
+not installed is skipped with a message. Nothing gates on it. It takes real
+diagrams only, by id or as a file whose text is one, and refuses anything
+else: generated inputs are not compared (section 1).
 
-1. Render the real diagram in the panel.
-2. Record what each renderer does with the gap, in the PR or the issue.
-3. Adopt a rule only if it holds on our real corpus: `quality:report` and
+1. **Faithfulness first.** Before any placement judgement, record for each
+   renderer whether it keeps everything the author wrote. The report lists,
+   per renderer and output, the authored labels and notes whose words it does
+   not show, and a checklist for what that check cannot see: dropped loops or
+   regions, merged or garbled text, reordered content, ignored directions.
+   In the first round Beautiful Mermaid dropped nullean/mermaider#49's notes
+   and merged its four loops into one, and garbled overlapping labels;
+   Mermaid and Pele ignored a concurrency region's authored `direction LR`;
+   zombie-mermaid reversed the regions' order. The step reads our columns
+   too: on 5b530cc4b our SVG of official State #16 draws its third region
+   (ScrollLock) first, while our terminal and Pele keep the authored order.
+2. **Then placement.** Record what each renderer does with the gap, in the PR
+   or the issue.
+3. **Adopt a rule only if it holds on our real corpus:** `quality:report` and
    `quality:impact` decide, not the panel.
 
-The other renderers are examples, not a spec: Mermaid is our input language,
-and rendering is never tested against it (CLAUDE.md). The first round with the
-panel found mermaid#8580's terminal regression (the caption over a turn,
-now `labelOverTurn`) and the `targetWidth` error reporting widths that fail
-again; adopted Pele's concentric self-loops; and left State concurrency
-regions alone, where ours was already the only renderer that kept an
-authored `direction LR`, the regions' authored order and the divider between
-them (Mermaid and Pele draw each region top to bottom, Mermaid and
-zombie-mermaid put the regions in reverse order, Beautiful Mermaid drops the
-divider).
+The other renderers are examples, not a spec, and not exemplars either: they
+are often wrong. Their drawings can still teach us a rule we had not thought
+of or a failure to avoid. Matching another renderer is never a reason for a
+change; our own reading of the real diagram and our real corpus are. Mermaid
+is our input language, and rendering is never tested against it (CLAUDE.md).
+The first round found mermaid#8580's terminal regression (now
+`labelOverTurn`) and the `targetWidth` error reporting widths that fail
+again; adopted Pele's concentric self-loops; and left the concurrency
+dividers alone: on a hand-built region pair with `direction LR` (an input
+the panel now refuses) ours was the only renderer that kept the direction,
+the regions' order and the divider between them.
 
 ### Looks
 
