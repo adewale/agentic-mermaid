@@ -25,6 +25,7 @@ import { placeCompoundItems } from './compound-placement.ts'
 import { placeSeats, seatRoom, seatTracks, spillSeats } from './seats.ts'
 import { reserveGraphEdgeCapacity, graphRoutingUnits, unsafeGraphContacts, graphEdgeEscape, allocatedGraphPort, graphEndpointOf, selfLoopReach } from './graph-capacity.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
+import { forwardLinkFlags } from '../layout/forward-links.ts'
 
 // ============================================================================
 // Node placement on the grid
@@ -1246,7 +1247,7 @@ type PlacementLink = Pick<AsciiEdge, 'from' | 'to' | 'routeClass' | 'fromSubgrap
  * subgraph that lines its members up (subgraphsLiningUpMembers) to the next,
  * so placement lays them along the subgraph's direction as an internal chain
  * would; they are neither routed nor drawn. */
-function placementLinks(graph: AsciiGraph): PlacementLink[] {
+export function placementLinks(graph: AsciiGraph): PlacementLink[] {
   const links: PlacementLink[] = [...graph.edges]
   for (const group of graph.subgraphs) if (group.linesUp) {
     for (let i = 1; i < group.nodes.length; i++) links.push({ from: group.nodes[i - 1]!, to: group.nodes[i]!, routeClass: 'primary-forward', fromSubgraph: undefined, toSubgraph: undefined })
@@ -1254,33 +1255,39 @@ function placementLinks(graph: AsciiGraph): PlacementLink[] {
   return links
 }
 
-/** The forward links, in source order. As in the route classifier, a link
- * is forward unless it is a self-loop or its target already reaches its
- * source through the forward links before it; a link from or to a container
- * stands for every member of it (mermaid#2793's `t --> Rollback` comes
+/** The forward links, in source order, by the route classifier's rule
+ * (forwardLinkFlags), so the terminal and the SVG agree on which links run
+ * back (mermaid#3856's choices follow their states on both). A link from or
+ * to a container stands for every member of it, and is forward only when
+ * every one of its member links is (mermaid#2793's `t --> Rollback` comes
  * before `Rollback -.-> DB`, so it is the forward one; mermaid#5094's
- * `smartdns --> client` comes after `client --> smartdns`, so it is not). */
-function forwardLinks(links: readonly PlacementLink[]): PlacementLink[] {
-  const outgoing = new Map<AsciiNode, Set<AsciiNode>>(), out: PlacementLink[] = []
-  const reachable = (from: readonly AsciiNode[]): Set<AsciiNode> => {
-    const seen = new Set<AsciiNode>(), stack = [...from]
-    while (stack.length) {
-      const node = stack.pop()!
-      if (seen.has(node)) continue
-      seen.add(node)
-      stack.push(...outgoing.get(node) ?? [])
+ * `smartdns --> client` comes after `client --> smartdns`, so it is not). A
+ * container link that runs back is read again as absent, the first one
+ * first, so none of its member links decides another link: mermaid#5094's
+ * `router --> ipset` holds ipset itself, so its `tproxy --> ipset` does not
+ * turn `ipset --> tproxy` back. */
+export function forwardLinks(links: readonly PlacementLink[]): PlacementLink[] {
+  const ids = new Map<AsciiNode, string>()
+  const id = (node: AsciiNode): string => {
+    let known = ids.get(node)
+    if (known === undefined) ids.set(node, known = String(ids.size))
+    return known
+  }
+  const pairs: { source: string; target: string; link: number }[] = []
+  links.forEach((link, index) => {
+    if (link.from === link.to) return
+    for (const source of link.fromSubgraph?.nodes ?? [link.from]) for (const target of link.toSubgraph?.nodes ?? [link.to]) {
+      pairs.push({ source: id(source), target: id(target), link: index })
     }
-    return seen
+  })
+  const dropped = new Set<number>()
+  for (;;) {
+    const read = pairs.filter(pair => !dropped.has(pair.link)), flags = forwardLinkFlags(read)
+    const back = new Set(read.flatMap((pair, at) => flags[at] ? [] : [pair.link]))
+    const first = [...back].sort((a, b) => a - b).find(index => links[index]!.fromSubgraph || links[index]!.toSubgraph)
+    if (first === undefined) return links.filter((link, index) => link.from !== link.to && !back.has(index) && !dropped.has(index))
+    dropped.add(first)
   }
-  for (const link of links) {
-    if (link.from === link.to) continue
-    const sources = link.fromSubgraph?.nodes ?? [link.from], targets = link.toSubgraph?.nodes ?? [link.to]
-    const reached = reachable(targets)
-    if (sources.some(node => reached.has(node))) continue
-    for (const source of sources) for (const target of targets) outgoing.set(source, (outgoing.get(source) ?? new Set()).add(target))
-    out.push(link)
-  }
-  return out
 }
 
 /**
