@@ -76,8 +76,8 @@
     "gantt": {
       "requests": 32,
       "raw": 728000,
-      "gzip": 234000,
-      "brotli": 200000
+      "gzip": 248000,
+      "brotli": 211000
     },
     "mindmap": {
       "requests": 32,
@@ -87,9 +87,9 @@
     },
     "gitgraph": {
       "requests": 33,
-      "raw": 719000,
+      "raw": 756000,
       "gzip": 247000,
-      "brotli": 200000
+      "brotli": 212000
     },
     "radar": {
       "requests": 35,
@@ -147,7 +147,7 @@
     },
     "eventmodeling": {
       "requests": 30,
-      "raw": 695000,
+      "raw": 736000,
       "gzip": 236000,
       "brotli": 200000
     },
