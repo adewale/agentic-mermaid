@@ -133,6 +133,9 @@ describe('bundle complete foreign ink admission', () => {
       { id: 'C', label: 'C', shape: 'rectangle', x: 140, y: 100, width: 40, height: 40 },
       { id: 'P', label: '', shape: 'rectangle', x: 57.51, y: 92.01, width: 0.05, height: 0.02 },
     ]
+    // Extra application metadata on caller-owned nodes is not trusted
+    // paint evidence. Only the current tiny rectangle can veto this path.
+    Object.assign(nodes[3]!, { box: { x0: 500, x1: 501, y0: 500, y1: 501 }, node: { id: 'B' } })
     const edges: PositionedEdge[] = ['B', 'C'].map(target => ({ source: 'A', target, points: [{ x: 80, y: 20 }, { x: 110, y: 20 }, { x: 110, y: 120 }, { x: target === 'B' ? 80 : 140, y: 120 }], style: 'solid', hasArrowStart: false, hasArrowEnd: marked }))
     const before = edges.map(edge => edge.points)
     const bundled = bundleEdgePaths(edges, nodes, [], 'TB', resolveRenderStyle())

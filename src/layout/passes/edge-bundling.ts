@@ -104,9 +104,10 @@ function bundlePathClear(
   if (!markers || markers.length !== Number(Boolean(edge.hasArrowStart)) + Number(Boolean(edge.hasArrowEnd))) return false
   const rows = obstacles?.([...shafts, ...markers.map(marker => marker.bounds!)])
   if (obstacles && !rows) return false
-  for (const item of rows ?? nodes) {
-    const node = 'node' in item ? item.node : item
-    const box = 'box' in item ? item.box : nodeSupport(node, style)
+  for (let i = 0; i < (rows ?? nodes).length; i++) {
+    const retained = rows?.[i]
+    const node = retained ? retained.node : nodes[i]!
+    const box = retained ? retained.box : nodeSupport(node, style)
     if (!box) return false
     if (node.id !== edge.source && node.id !== edge.target && shafts.some(shaft => overlap(shaft, box))) return false
     for (const marker of markers) {
