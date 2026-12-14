@@ -1147,6 +1147,12 @@ function subgraphToElk(
     layoutOptions['elk.separateConnectedComponents'] = 'false'
     layoutOptions['elk.layered.crossingMinimization.forceNodeModelOrder'] = 'true'
   }
+  // A separate scope would pack unconnected concurrency regions into rows by
+  // aspect ratio; kept as one component they share a layer, one line across
+  // the flow, which orderConcurrencyRegions reads in authored order.
+  if (separateHierarchy && sg.children.filter(child => child.concurrencyRegion).length >= 2) {
+    layoutOptions['elk.separateConnectedComponents'] = 'false'
+  }
 
   // The header title is drawn from the group's left edge, so a group narrower
   // than its title would push the title past the frame (and off the canvas).
@@ -2473,6 +2479,62 @@ export function translatePositionedGraph(positioned: PositionedGraph, dy: number
   for (const note of positioned.notes ?? []) note.y += dy
 }
 
+/**
+ * A composite's concurrency regions read in authored order across its flow:
+ * left to right in a TB or BT composite, top to bottom in an LR or RL one, as
+ * the terminal draws them. ELK does not keep that order. The regions share
+ * one layer with no edge between them, so only crossing minimisation places
+ * them, and inside an INCLUDE_CHILDREN hierarchy a nested scope cannot take
+ * a model order (ELK's importer gives it no model-order count, so the option
+ * throws): the regions fall in the order of random barycentres (official
+ * State #16 drew ScrollLock, NumLock, CapsLock). A region moves with its
+ * ELK subtree, whose positions and edge sections are relative to it, so the
+ * regions are put back in authored order in the slots ELK left, keeping its
+ * gaps. Regions an edge from outside reaches into, or that do not lie apart
+ * across the flow, keep ELK's placement: moving them would detach that edge.
+ */
+function orderConcurrencyRegions(elkResult: ElkNode, graph: MermaidGraph): void {
+  const elkNodes = new Map<string, ElkNode>()
+  const index = (node: ElkNode): void => { elkNodes.set(node.id, node); for (const child of node.children ?? []) index(child) }
+  index(elkResult)
+  const directions = resolvedSubgraphDirections(graph)
+  // Whether an edge held outside the subtree reaches a node or port in it, or
+  // one held inside reports its sections relative to a container outside it.
+  const reachedFromOutside = (region: ElkNode): boolean => {
+    const inside = new Set<string>()
+    const claim = (node: ElkNode): void => {
+      inside.add(node.id)
+      for (const port of node.ports ?? []) inside.add(port.id)
+      for (const child of node.children ?? []) claim(child)
+    }
+    claim(region)
+    const crosses = (node: ElkNode, held: boolean): boolean =>
+      (node.edges ?? []).some(edge => held
+        ? edge.container !== undefined && !inside.has(edge.container)
+        : [...edge.sources, ...edge.targets].some(end => inside.has(end)))
+      || (node.children ?? []).some(child => crosses(child, held || child === region))
+    return crosses(elkResult, false)
+  }
+  const visit = (sg: MermaidSubgraph): void => {
+    for (const child of sg.children) visit(child)
+    const regions = sg.children.filter(child => child.concurrencyRegion).map(child => elkNodes.get(child.id))
+    if (regions.length < 2 || regions.some(region => region === undefined)) return
+    const authored = regions as ElkNode[]
+    const direction = directions.get(sg.id) ?? graph.direction
+    const [at, size] = direction === 'LR' || direction === 'RL' ? ['y', 'height'] as const : ['x', 'width'] as const
+    const placed = [...authored].sort((a, b) => (a[at] ?? 0) - (b[at] ?? 0))
+    if (placed.every((region, i) => region === authored[i])) return
+    const gaps = placed.slice(1).map((region, i) => (region[at] ?? 0) - (placed[i]![at] ?? 0) - (placed[i]![size] ?? 0))
+    if (gaps.some(gap => gap < -1e-6) || authored.some(reachedFromOutside)) return
+    let cursor = placed[0]![at] ?? 0
+    authored.forEach((region, i) => {
+      region[at] = cursor
+      cursor += (region[size] ?? 0) + (gaps[i] ?? 0)
+    })
+  }
+  for (const sg of graph.subgraphs) visit(sg)
+}
+
 function layoutCandidate(
   graph: MermaidGraph,
   options: LayoutEngineOptions,
@@ -2548,6 +2610,7 @@ function layoutCandidate(
   }
   if (!result) throw lastError
   const elkResult = result
+  orderConcurrencyRegions(elkResult, graph)
   return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual)
 }
 

@@ -105,7 +105,15 @@ that same state.
   draws dashed separators (`class="region-separator"`) centered in the gap
   between adjacent region boxes. The separator axis is derived from the
   region boxes themselves, so the "separator sits between the regions"
-  invariant holds whatever the compound packing chose.
+  invariant holds whatever the compound packing chose. Regions lie in one
+  line across the composite's flow, in authored order: left to right in a
+  TB or BT composite, top to bottom in an LR or RL one, as the terminal
+  draws them. ELK places the unconnected regions only by crossing
+  minimisation, which in a nested scope cannot take a model order, so
+  `orderConcurrencyRegions` (`src/layout-engine.ts`) moves each region's
+  ELK subtree back into authored order within the slots ELK left. Regions
+  that a transition from outside reaches into keep ELK's order: moving one
+  would detach that transition's route.
 - **Notes**: an annotation sheet with its top right corner folded
   (`class="state-note"`, `data-target`, `data-side`), the group-header fill
   and the one note outline every family draws (`noteOutline` in

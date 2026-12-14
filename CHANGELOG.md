@@ -465,6 +465,13 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- SVG State: concurrency regions keep their authored order across the
+  composite (left to right in a top-to-bottom diagram, top to bottom in a
+  left-to-right one), as the terminal draws them. The official example with
+  NumLock, CapsLock and ScrollLock regions drew ScrollLock first. A composite
+  with its own `direction` lays its regions in one line instead of packing
+  them into rows. Regions a transition from outside the composite reaches
+  into keep the layout's order.
 - Terminal `targetWidth`: `AsciiWidthError.requiredWidth` is a width the same request renders at. It used to report the width the failed render measured, and rendering at that width often failed again with a larger one (nullean/mermaider#49 at 60 cells said 63, then 68; 69 fits): over the real diagrams at 40, 60 and 80 cells, 186 of 493 width errors reported a width that failed, in Flowchart, Swimlane, Architecture, C4, Event Modeling, State and 14 other families. The renderer now renders again at each measured width until one fits (at most 64 renders; 34 at most on the real diagrams) and reports that width; it need not be the narrowest. A width error costs more: 78 ms on average instead of 26 ms on the real diagrams, 2.1 s for the largest (mermaid#6519).
 - Sketch looks: the drawn ink of every shape and connector carries the same
   `class` and `data-*` hooks as the crisp look, so stylesheet selectors such
