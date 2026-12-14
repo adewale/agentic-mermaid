@@ -156,7 +156,7 @@ const RESPELLED_C4_EXTENSIONS = new Set([
  * their original place. Header and dynamic variant are independent of layout.
  * `portable` writes each reader extension with a Mermaid spelling instead
  * (RESPELLED_C4_EXTENSIONS, `;` as a line break, a line break after a
- * statement that shares its line, global metadata outside boundaries), unless a statement has no native
+ * statement that shares its line, global metadata outside boundaries), unless a statement has no built-in
  * interpretation: Mermaid cannot read that source anyway, so it is kept. */
 function renderC4Unchecked(body: C4Body, portable = false): string {
   const respell = portable && !body.diagnostics.some(item => item.severity === 'error')

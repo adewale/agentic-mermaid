@@ -3,7 +3,7 @@ import type { PositionedSequenceDiagram } from '../sequence/types.ts'
 import type { FamilyEdgeRouteCertificate, Point } from '../types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { Finite, RenderedLayoutNode } from '../agent/types.ts'
-import { f, routeOrthogonal, bendCount, labelRect, retainedLabelGeometry } from './geometry.ts'
+import { f, routeOrthogonal, bendCount, labelContainerBounds, retainedLabelGeometry } from './geometry.ts'
 
 export function projectSequencePositioned({ positioned, options }: FamilyPositionedProjectionContext<PositionedSequenceDiagram>): FamilyPositionedView {
   const lifelineByActor = new Map(positioned.lifelines.map(l => [l.actorId, l.x]))
@@ -24,8 +24,8 @@ export function projectSequencePositioned({ positioned, options }: FamilyPositio
       h: f(a.external ? 0 : a.bounds.height),
       shape: a.external ? 'external-anchor' : 'rectangle',
       label: a.label,
-      labelBounds: labelRect(a.labelPosition.bounds),
-      labelContainer: labelRect(a.bounds),
+      labelBounds: labelContainerBounds(a.labelPosition.bounds),
+      labelContainer: labelContainerBounds(a.bounds),
       ...(a.external ? { labelVisibility: 'semantic' as const } : {}),
       role: a.external ? 'mark' as const : 'box' as const,
     })),
@@ -51,7 +51,7 @@ export function projectSequencePositioned({ positioned, options }: FamilyPositio
       from: m.from,
       to: m.to,
       path: m.points.map(p => [f(p.x), f(p.y)] as [Finite, Finite]),
-      label: m.label ? { x: f(m.labelPosition.x), y: f(m.labelPosition.y), text: m.label, bounds: labelRect(m.labelPosition.bounds) } : undefined,
+      label: m.label ? { x: f(m.labelPosition.x), y: f(m.labelPosition.y), text: m.label, bounds: labelContainerBounds(m.labelPosition.bounds) } : undefined,
       route: options.debug ? sequenceRouteCertificate(i, m, m.points, lifelineByActor) : undefined,
     })),
     groups: positioned.blocks.map((b, i) => ({

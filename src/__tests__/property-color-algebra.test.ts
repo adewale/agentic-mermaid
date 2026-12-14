@@ -11,7 +11,7 @@ import {
 } from '../theme.ts'
 import { BUILTIN_PALETTE_DEFINITIONS } from '../palette-catalog.ts'
 import { diagramColorsToAsciiTheme } from '../ascii/ansi.ts'
-import { getSeriesColor } from '../xychart/colors.ts'
+import { getSeriesColor } from '../shared/series-colors.ts'
 import { resolveArchitectureVisualConfig } from '../architecture/config.ts'
 import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
 

@@ -6,7 +6,7 @@ and [domain reference](https://en.wikipedia.org/wiki/Requirement_diagram) define
 
 ## Semantics and editing
 
-The native model keeps six requirement kinds, evidence elements and all seven relation kinds. Both arrow spellings preserve effective source/target orientation. Inline styles, class definitions, multi-class assignments and the four directions survive canonical serialization. The circled containment mark belongs to the container endpoint; other relationships use labelled dashed connectors.
+The built-in model keeps six requirement kinds, evidence elements and all seven relation kinds. Both arrow spellings preserve effective source/target orientation. Inline styles, class definitions, multi-class assignments and the four directions survive canonical serialization. The circled containment mark belongs to the container endpoint; other relationships use labelled dashed connectors.
 
 Use `asRequirement` after parsing and `describeOps('requirement')` for the live operation schema.
 Unknown syntax stays preserved as an opaque body and does not pretend to support structured mutation.
@@ -24,7 +24,7 @@ Requirement and element names and field values display their markdown emphasis, 
 
 ## Executable evidence
 
-The first official example is retained in requirement-demo.mmd. The pin-oracle bench runs original grammar/database assertions and all nine documentation inputs against independent Mermaid model snapshots. Generated relationship-ID spelling is an implementation-owned exclusion; unique native identities are tested.
+The first official example is retained in requirement-demo.mmd. The pin-oracle bench runs original grammar/database assertions and all nine documentation inputs against independent Mermaid model snapshots. Generated relationship-ID spelling is an implementation-owned exclusion; unique identities in our model are tested.
 
 Regenerate a review artifact from the retained source:
 

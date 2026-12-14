@@ -1,5 +1,5 @@
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
-import { canvasOf, f, fSpan, labelRect, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
+import { canvasOf, f, fSpan, labelContainerBounds, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
 import type { PositionedTreeview } from './types.ts'
 
 export function projectTreeviewPositioned({ positioned: p }: FamilyPositionedProjectionContext<PositionedTreeview>): FamilyPositionedView {
@@ -21,8 +21,8 @@ export function projectTreeviewPositioned({ positioned: p }: FamilyPositionedPro
     edges: p.guides.map(guide => ({ id: guide.id, from: guide.from, to: guide.to, path: guide.points.map(point => [f(point.x), f(point.y)]) })),
     groups: [],
     labels: [
-      ...(p.title ? [{ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelRect(canvasOf(p)) }] : []),
-      ...p.rows.flatMap(row => (row.description ? [{ id: `description:${row.node.id}`, text: row.description.text, bounds: retainedLabelBounds(row.description, row.descriptionX! + row.description.width / 2, row.y + row.height / 2), container: labelRect(row) }] : [])),
+      ...(p.title ? [{ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelContainerBounds(canvasOf(p)) }] : []),
+      ...p.rows.flatMap(row => (row.description ? [{ id: `description:${row.node.id}`, text: row.description.text, bounds: retainedLabelBounds(row.description, row.descriptionX! + row.description.width / 2, row.y + row.height / 2), container: labelContainerBounds(row) }] : [])),
     ],
   }
 }

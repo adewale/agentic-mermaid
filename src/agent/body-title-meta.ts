@@ -57,7 +57,7 @@ export function withBodyTitleMeta(title: string | undefined, meta: ValidDiagramM
 
 type TitledBody<B = DiagramBody> = B extends DiagramBody ? 'title' extends keyof B ? B : never : never
 
-/** Native title statements keep their body spelling. When a wrapper already
+/** Grammar title statements keep their body spelling. When a wrapper already
  * owns a title scalar, typed edits must update or remove that scalar as well. */
 export function ownExistingBodyTitle<K extends TitledBody['kind']>(kind: K): NonNullable<FamilyOperations['bodyMeta']> {
   return (body, meta, previous) => {

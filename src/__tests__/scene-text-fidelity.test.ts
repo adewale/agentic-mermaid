@@ -24,7 +24,7 @@ function textMark(semantic: { x: number; y: number; anchor: 'start' | 'middle' |
 }
 
 describe('text marks', () => {
-  it('writes retained native line wrappers, RTL shaping, tracking, projected Gantt lines and painted runs faithfully', () => {
+  it('writes retained direct line wrappers, RTL shaping, tracking, projected Gantt lines and painted runs faithfully', () => {
     for (const [source, letterSpacing] of [['A B\nC D', 0], ['אב ג\nש ד', 0], ['界 é\n👩‍💻', 0], ['AB CD\nEF GH', -2], ['A B', 2], ['<i>Italic</i> <b>bold</b>', 0]] as const) {
       const block = preparePixelText(source, { fontSize: 12, fontWeight: 400, letterSpacing })
       for (const retained of [block, pixelTextLine(block, block.lines.length - 1)!]) {

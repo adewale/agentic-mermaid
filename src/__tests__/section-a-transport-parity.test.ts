@@ -102,7 +102,7 @@ describe('Section A transport and backend parity receipts', () => {
       code: `return mermaid.renderMermaidSVGWithReceipt(${JSON.stringify(SOURCE)}, ${JSON.stringify(OPTIONS)})`,
     })))
     const hosted = payloadOf(await handleHostedRequest(
-      call('render_svg', { source: SOURCE, options: OPTIONS }),
+      call('render_svg', { source: SOURCE, options: OPTIONS, receipt: 'full' }),
       hostedContext(),
     ))
     const website = renderWebsiteSVGWithReceipt(SOURCE, OPTIONS)
@@ -185,6 +185,7 @@ describe('Section A transport and backend parity receipts', () => {
       const hosted = payloadOf(await handleHostedRequest(call('render_ascii', {
         source: SOURCE,
         useAscii,
+        receipt: 'full',
         options: OPTIONS,
       }), hostedContext()))
       expect(hosted.receipt).toEqual(library.receipt)
@@ -246,20 +247,17 @@ architecture-beta
   test('local and hosted PNG tools preserve the library receipt', async () => {
     const pngOptions = { ...OPTIONS, scale: 0.1, background: '#ffffff', fitTo: { width: 64 } }
     const library = renderMermaidPNGWithReceipt(SOURCE, pngOptions)
-    const local = payloadOf(await handleRequest(call('render_png', {
+    const pngArgs = {
       source: SOURCE,
       scale: pngOptions.scale,
       background: pngOptions.background,
       fitTo: pngOptions.fitTo,
       options: OPTIONS,
-    })))
-    const hosted = payloadOf(await handleHostedRequest(call('render_png', {
-      source: SOURCE,
-      scale: pngOptions.scale,
-      background: pngOptions.background,
-      fitTo: pngOptions.fitTo,
-      options: OPTIONS,
-    }), hostedContext()))
+      output: 'base64',
+      receipt: 'full',
+    }
+    const local = payloadOf(await handleRequest(call('render_png', pngArgs)))
+    const hosted = payloadOf(await handleHostedRequest(call('render_png', pngArgs), hostedContext()))
 
     expect(local.receipt).toEqual(library.receipt)
     expect(hosted.receipt).toEqual(library.receipt)
@@ -285,6 +283,7 @@ architecture-beta
       source: SOURCE,
       scale: 0.1,
       fitTo: { width: 64 },
+      receipt: 'full',
       options: { style },
     }), hostedContext()))
     const dir = temp.dir('am-section-a-png-')

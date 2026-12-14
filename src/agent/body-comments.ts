@@ -4,7 +4,7 @@ import { scanStateComments } from '../state/comment.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { splitHeaderStatement } from '../mermaid-source-wrapper.ts'
 import { maskAccessibilityDirectivesForSourceMap, sourcePreservationSpans } from '../family-detection.ts'
-import { getFamily } from './families.ts'
+import { getFamily } from './family-registry.ts'
 import { writeMermaidComment } from '../shared/trailing-comment.ts'
 import { edgeSourceMapKey, findEdgeIndexById } from './flowchart-body.ts'
 

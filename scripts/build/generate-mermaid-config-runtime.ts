@@ -22,24 +22,7 @@ const khromaVersion = JSON.parse(await readFile(join(reference, 'node_modules/kh
 const mergeVersion = JSON.parse(await readFile(join(reference, 'node_modules/es-toolkit/package.json'), 'utf8')).version
 if (khromaVersion !== '2.1.0' || mergeVersion !== '1.53.0') throw new Error('Config program dependency revision changed; audit before regenerating')
 
-const capture = `
-import {createRequire} from 'node:module';import {pathToFileURL} from 'node:url';
-const require=createRequire(${JSON.stringify(join(reference, 'package.json'))});
-const {JSDOM}=require('jsdom');const dom=new JSDOM('<html><body></body></html>');
-for(const key of ['window','document','navigator','HTMLElement','SVGElement','Element','Node','Option'])Object.defineProperty(globalThis,key,{configurable:true,value:dom.window[key]});
-const {default:mermaid}=await import(pathToFileURL(require.resolve('mermaid')).href);
-const cfg=mermaid.mermaidAPI.defaultConfig;
-function literal(value){
- if(value===undefined)return 'undefined';
- if(typeof value==='function')return '('+value.toString()+')';
- if(Array.isArray(value))return '['+value.map(literal).join(',')+']';
- if(value&&typeof value==='object')return '{'+Object.entries(value).map(([key,entry])=>JSON.stringify(key)+':'+literal(entry)).join(',')+'}';
- return JSON.stringify(value);
-}
-const keyify=obj=>Object.keys(obj).flatMap(key=>Array.isArray(obj[key])?[]:typeof obj[key]==='object'&&obj[key]!==null?[key,...keyify(obj[key])]:[key]);
-process.stdout.write('const config='+literal(cfg)+';export default config;export const configKeys=new Set('+JSON.stringify([...new Set(keyify(cfg))])+');');
-`
-const captured = Bun.spawn(['node', '--input-type=module', '-e', capture], { stdout: 'pipe', stderr: 'inherit' })
+const captured = Bun.spawn(['node', join(import.meta.dir, 'mermaid-config-defaults.mjs'), join(reference, 'package.json')], { stdout: 'pipe', stderr: 'inherit' })
 const defaults = await new Response(captured.stdout).text()
 if (await captured.exited !== 0) throw new Error('Could not read reference defaults')
 const src = join(upstream, 'packages/mermaid/src')

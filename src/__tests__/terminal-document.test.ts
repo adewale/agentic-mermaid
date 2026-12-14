@@ -21,7 +21,7 @@ describe('owned terminal composition', () => {
     const valid = make()
     valid.marker(2, 1, { shape: 'arrow', direction: 'R', ascii }, { owner: edge })
     expect(() => valid.serialize()).not.toThrow()
-    for (const marker of [{ shape: 'arrow', direction: 'L', ascii }, { shape: 'triangle', direction: 'R', ascii }] as const) {
+    for (const marker of [{ shape: 'arrow', direction: 'L', ascii }, { shape: 'open-arrow', direction: 'R', ascii }] as const) {
       const wrong = make()
       wrong.marker(2, 1, marker, { owner: edge })
       expect(() => wrong.serialize()).toThrow('Terminal marker contract failed')

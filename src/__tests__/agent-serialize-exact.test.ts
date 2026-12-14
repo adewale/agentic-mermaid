@@ -5,7 +5,8 @@
 import { describe, test, expect } from 'bun:test'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { verifyMermaid } from '../agent/core.ts'
-import { serializeMermaid, synthesizeFromGraph } from '../agent/serialize.ts'
+import { serializeMermaid } from '../agent/serialize.ts'
+import { synthesizeFromGraph } from '../agent/synthesize.ts'
 
 function ser(src: string): string {
   const r = parseMermaid(src); if (!r.ok) throw new Error('parse')

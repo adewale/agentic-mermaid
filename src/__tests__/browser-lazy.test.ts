@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { join } from 'node:path'
 import { getFamily, knownBuiltinFamilies } from '../agent/families.ts'
 import type { FamilyDescriptor } from '../agent/families.ts'
 import { BrowserFamilyDetectionError, renderMermaidSVGAsync, renderMermaidSVGWithReceiptAsync } from '../browser-lazy.ts'
@@ -14,6 +15,8 @@ import { sequenceFamilySource, sequenceGrammarTrace } from '../sequence/family-s
 import type { ConfigDiagnostic, RenderOptions } from '../types.ts'
 import { RenderConfigError, resolveRenderRequestForExecution } from '../render-contract.ts'
 import type { MermaidRuntimeConfig } from '../mermaid-source.ts'
+
+const program = (name: string): string => join(import.meta.dir, 'children', 'browser-lazy', name)
 
 describe('async browser SVG entry', () => {
   test.each([renderMermaidSVGAsync, renderMermaidSVGWithReceiptAsync])('public lazy rendering captures caller options and callbacks before loading', async render => {
@@ -59,30 +62,14 @@ describe('async browser SVG entry', () => {
   })
 
   test('cold public lazy rendering captures options before its first family import', async () => {
-    const child = Bun.spawn([process.execPath, '-e', `
-      import { renderMermaidSVGWithReceiptAsync } from ${JSON.stringify(new URL('../browser-lazy.ts', import.meta.url).pathname)};
-      const source = 'pie\\n "One" : 1';
-      const options = { bg: '#ffffff', mermaidConfig: { pie: { textPosition: 0.5 } } };
-      const pending = renderMermaidSVGWithReceiptAsync(source, options);
-      options.bg = '#ff0000';
-      options.mermaidConfig.pie.textPosition = 0.1;
-      const actual = await pending;
-      const expected = await renderMermaidSVGWithReceiptAsync(source, { bg: '#ffffff', mermaidConfig: { pie: { textPosition: 0.5 } } });
-      console.log(JSON.stringify({ retained: actual.svg === expected.svg }));
-    `], { stdout: 'pipe', stderr: 'pipe' })
+    const child = Bun.spawn([process.execPath, program('cold-render-captures-options.ts')], { stdout: 'pipe', stderr: 'pipe' })
     const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     expect(exitCode, stderr).toBe(0)
     expect(JSON.parse(stdout)).toEqual({ retained: true })
   })
 
   test('cold lazy requests cannot acquire a palette registered after invocation', async () => {
-    const child = Bun.spawn([process.execPath, '-e', `
-      import { renderMermaidSVGWithReceiptAsync } from ${JSON.stringify(new URL('../browser-lazy.ts', import.meta.url).pathname)};
-      const pending = renderMermaidSVGWithReceiptAsync('pie\\n "One" : 1', { style: 'palette:test/late-registration' }).then(() => 'accepted', error => error.name);
-      const { registerStyle } = await import(${JSON.stringify(new URL('../scene/style-registry.ts', import.meta.url).pathname)});
-      const dispose = registerStyle({ formatVersion: 1, name: 'palette:test/late-registration', colors: { fg: '#ff0000' } });
-      try { console.log(JSON.stringify({ outcome: await pending })); } finally { dispose(); }
-    `], { stdout: 'pipe', stderr: 'pipe' })
+    const child = Bun.spawn([process.execPath, program('late-palette-registration-refused.ts')], { stdout: 'pipe', stderr: 'pipe' })
     const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     expect(exitCode, stderr).toBe(0)
     expect(JSON.parse(stdout)).toEqual({ outcome: 'StyleSpecError' })
@@ -215,18 +202,7 @@ describe('async browser SVG entry', () => {
     ['state', 'stateDiagram-v2\n  state "x\naccTitle: y" as A\n  A --> B'],
     ['flowchart', 'flowchart TD\n  A["x\naccTitle: y"] --> B'],
   ])('%s preserves quoted accessibility-shaped text on the first family load and when warm', async (family, source) => {
-    const child = Bun.spawn([process.execPath, '-e', `
-      import { getInstalledFamilyDescriptor } from ${JSON.stringify(new URL('../agent/family-router.ts', import.meta.url).pathname)};
-      import { normalizeMermaidSource } from ${JSON.stringify(new URL('../mermaid-source.ts', import.meta.url).pathname)};
-      import { renderMermaidSVGWithReceiptAsync } from ${JSON.stringify(new URL('../browser-lazy.ts', import.meta.url).pathname)};
-      const unloaded = getInstalledFamilyDescriptor(${JSON.stringify(family)}) === undefined;
-      const source = ${JSON.stringify(source)};
-      const options = { security: 'strict', embedFontImport: false };
-      const cold = await renderMermaidSVGWithReceiptAsync(source, options);
-      const warm = await renderMermaidSVGWithReceiptAsync(source, options);
-      const normalized = normalizeMermaidSource(source, {}, 'render');
-      console.log(JSON.stringify({ unloaded, accessibility: normalized.accessibility, body: normalized.familyBody, cold, warm }));
-    `], { stdout: 'pipe', stderr: 'pipe' })
+    const child = Bun.spawn([process.execPath, program('accessibility-shaped-text-cold-and-warm.ts'), family, source], { stdout: 'pipe', stderr: 'pipe' })
     const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     expect(exitCode, stderr).toBe(0)
     const actual = JSON.parse(stdout)
@@ -297,12 +273,7 @@ describe('async browser SVG entry', () => {
     } finally { release(); replacement?.(); dispose() }
   })
   test('palette-only styles keep optional sketch backends unloaded', async () => {
-    const child = Bun.spawn([process.execPath, '-e', `
-      import { renderMermaidSVGAsync } from ${JSON.stringify(new URL('../browser-lazy.ts', import.meta.url).pathname)};
-      import { knownBackendDescriptors } from ${JSON.stringify(new URL('../scene/backend.ts', import.meta.url).pathname)};
-      await renderMermaidSVGAsync('pie\\n "One" : 1', { style: ['crisp', 'paper'], security: 'strict' });
-      console.log(JSON.stringify(knownBackendDescriptors().map(value => value.inputName)));
-    `], { stdout: 'pipe', stderr: 'pipe' })
+    const child = Bun.spawn([process.execPath, program('palette-styles-keep-sketch-unloaded.ts')], { stdout: 'pipe', stderr: 'pipe' })
     const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     expect(exitCode, stderr).toBe(0)
     expect(JSON.parse(stdout)).toEqual(['default'])
@@ -324,16 +295,7 @@ describe('async browser SVG entry', () => {
       { id: 'sankey', config: { sankey: { width: 0.5, nodeWidth: 0.5 } }, fields: ['sankey.nodeWidth', 'sankey.width'] },
       { id: 'c4', config: { c4: { c4ShapeInRow: 1.5, systemFontWeight: '1001', messageFontSize: 48 } }, fields: ['c4.c4ShapeInRow', 'c4.messageFontSize', 'c4.systemFontWeight'] },
     ].map(entry => ({ ...entry, source: getFamily(entry.id)!.example }))
-    const child = Bun.spawn([process.execPath, '-e', `
-      import { renderMermaidSVGAsync } from ${JSON.stringify(new URL('../browser-lazy.ts', import.meta.url).pathname)};
-      const results = [];
-      for (const entry of ${JSON.stringify(cases)}) {
-        const diagnostics = [];
-        const svg = await renderMermaidSVGAsync(entry.source, { mermaidConfig: entry.config, onConfigDiagnostic: item => diagnostics.push(item) });
-        results.push({ svg, diagnostics });
-      }
-      console.log(JSON.stringify(results));
-    `], { stdout: 'pipe', stderr: 'pipe' })
+    const child = Bun.spawn([process.execPath, program('descriptor-diagnostics-without-registry.ts'), JSON.stringify(cases)], { stdout: 'pipe', stderr: 'pipe' })
     const [text, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     expect(exitCode, stderr).toBe(0)
     const results = JSON.parse(text) as Array<{ svg: string; diagnostics: ConfigDiagnostic[] }>

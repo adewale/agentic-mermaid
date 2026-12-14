@@ -3,8 +3,9 @@
 
 import { measureQuality, parseRegisteredMermaid } from '../../src/agent/index.ts'
 import type { RenderedLayout } from '../../src/agent/types.ts'
-import { onShapeOutline } from '../../src/layout-rubric.ts'
 import { compactnessFindings } from '../../src/layout/compactness.ts'
+import { forwardLinkFlags } from '../../src/layout/forward-links.ts'
+import { runsAlongOwnBorder, type OwnBorderBox } from '../../src/layout/own-border-runs.ts'
 import { sharedInkMisleads } from '../../src/layout/passes/edge-bundling.ts'
 import { positionedEdgeFromAuthored } from '../../src/layout/passes/elk-edges.ts'
 import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../../src/shared/edge-crossings.ts'
@@ -16,7 +17,7 @@ import { textCollisions, type Painting } from '../shared/painted-text.ts'
 /** Misleading-route classes, caption conflicts and hidden label text: each
  * makes a reader believe something false or lose content
  * (docs/contributing/diagram-quality.md, "What we detect"). */
-export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'clippedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
+export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'ambiguousCaptions', 'clippedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
 /** Placement defects: every route and label is still truthful, but the
  * drawing is harder to read than its structure allows (a subgraph drawn
  * against its authored direction, a cycle broken at another link than the
@@ -287,46 +288,14 @@ function arrivalTail(a: readonly XY[], b: readonly XY[]): { length: number; reac
   return { length, reaches: [reachA, reachB], junction: at }
 }
 
-/** Route clearance and the shortest run beside a border that counts, as in
- * routeClearanceFindings (src/layout-rubric.ts). */
-const BORDER_CLEARANCE = 4, BORDER_RUN = 6
-
 /** Routes with a run along one of their own ends' borders, other than the
- * shaft that enters or leaves it: routeClearanceFindings judges the borders
- * a route does not attach to and its terminal shafts, so a route that
- * arrives on its target's top, runs along it, wraps the corner and enters
- * the side (official block.md#0 in accessible-high-contrast: C --> D along
- * D's top for 276px) reads as part of D's outline unseen. Outside a node, or
- * on either side of a group frame; each route counts once. A node's side
- * counts only where its outline is drawn (official stateDiagram.md#13's
- * routes run just below a choice diamond's box, far from its sloped faces). */
+ * shaft that enters or leaves it (runsAlongOwnBorder); each route counts once. */
 export function ownBorderRuns(layout: RenderedLayout): RenderedLayout['edges'] {
-  const boxes = new Map<string, { x: number; y: number; w: number; h: number; shape?: string; group?: true }>()
-  for (const group of layout.groups) boxes.set(group.id, { ...group, group: true })
-  for (const node of layout.nodes) boxes.set(node.id, node)
-  return layout.edges.filter(edge => {
-    if (edge.visibility === 'hidden' || edge.from === edge.to || edge.path.length < 3) return false
-    const last = edge.path.length - 1
-    return ([[edge.from, 1], [edge.to, last]] as const).some(([id, shaft]) => {
-      const box = boxes.get(id)
-      return box && edge.path.some((b, i) => {
-        if (i === 0 || i === shaft) return false
-        const a = edge.path[i - 1]!, horizontal = Math.abs(a[1] - b[1]) <= 0.01
-        if (horizontal === (Math.abs(a[0] - b[0]) <= 0.01)) return false
-        const [along, across] = horizontal ? [0, 1] : [1, 0]
-        const from = horizontal ? box.x : box.y, to = from + (horizontal ? box.w : box.h)
-        const lo = horizontal ? box.y : box.x, hi = lo + (horizontal ? box.h : box.w), at = a[across]!
-        const run = Math.min(Math.max(a[along]!, b[along]!), to) - Math.max(Math.min(a[along]!, b[along]!), from)
-        const gap = at <= lo ? lo - at : at >= hi ? at - hi : box.group ? Math.min(at - lo, hi - at) : Infinity
-        if (!(run > BORDER_RUN && gap < BORDER_CLEARANCE)) return false
-        if (box.group || !box.shape) return true
-        const middle = (Math.max(Math.min(a[along]!, b[along]!), from) + Math.min(Math.max(a[along]!, b[along]!), to)) / 2
-        const side = at - lo < hi - at ? lo : hi
-        const node = { id, label: id, shape: box.shape as PositionedNode['shape'], x: box.x, y: box.y, width: box.w, height: box.h }
-        return onShapeOutline(node, horizontal ? { x: middle, y: side } : { x: side, y: middle })
-      })
-    })
-  })
+  const boxes = new Map<string, OwnBorderBox>()
+  for (const group of layout.groups) boxes.set(group.id, { id: group.id, x: group.x, y: group.y, width: group.w, height: group.h, group: true })
+  for (const node of layout.nodes) boxes.set(node.id, { id: node.id, x: node.x, y: node.y, width: node.w, height: node.h, ...(node.shape ? { shape: node.shape as PositionedNode['shape'] } : {}) })
+  return layout.edges.filter(edge => edge.visibility !== 'hidden' && edge.from !== edge.to
+    && runsAlongOwnBorder(edge.path.map(([x, y]) => ({ x, y })), boxes.get(edge.from), boxes.get(edge.to)))
 }
 
 /** Route pairs into one target, from different sources, whose shared run
@@ -382,18 +351,40 @@ const BESIDE_REACH = 2
 const boxGap = (box: Box, [ax, ay]: readonly [number, number], [bx, by]: readonly [number, number]): number =>
   Math.hypot(Math.max(box.x - Math.max(ax, bx), 0, Math.min(ax, bx) - (box.x + box.w)), Math.max(box.y - Math.max(ay, by), 0, Math.min(ay, by) - (box.y + box.h)))
 
+/** Gap from a caption's text box to the nearest run of a route. */
+const routeGap = (box: Box, path: readonly XY[]): number => Math.min(...path.slice(1).map((b, i) => boxGap(box, path[i]!, b)))
+
 /** Flowchart and State captions whose halo does not reach their own route, so
  * a reader cannot tell which route they name. A caption seated beside its
- * line, its halo against it, is attached. Self-loop captions sit beside
- * their loop by design and are not counted. */
+ * line, its halo against it, is attached; a self-loop's caption is judged
+ * against its loop like any other (mermaid#5060's caption 14.4px off B's
+ * loop). */
 export function detachedCaptions(layout: RenderedLayout): number {
   if (layout.kind !== 'flowchart' && layout.kind !== 'state') return 0
   let count = 0
   for (const e of layout.edges) {
     const box = e.label?.bounds
-    if (!box || e.from === e.to || e.visibility === 'hidden' || e.path.length < 2) continue
-    const nearest = Math.min(...e.path.slice(1).map((b, i) => boxGap(box, e.path[i]!, b)))
-    if (nearest > PILL_PADDING + HALO + BESIDE_REACH) count++
+    if (!box || e.visibility === 'hidden' || e.path.length < 2) continue
+    if (routeGap(box, e.path) > PILL_PADDING + HALO + BESIDE_REACH) count++
+  }
+  return count
+}
+
+/** Captions seated off their own line and no nearer it than to another
+ * visible route, in any routed family: the reader cannot tell which line they
+ * label, even when the halo reaches their own (nullean/mermaider#49's nested
+ * self-loop captions beside a sibling loop at 5b530cc4b). It compares
+ * distances only, so no family's pill or halo enters it. A caption whose own
+ * line passes under its text is on that line; another line through it is
+ * captionConflicts'. */
+export function ambiguousCaptions(layout: RenderedLayout): number {
+  const routes = layout.edges.filter(e => e.visibility !== 'hidden' && e.path.length >= 2)
+  let count = 0
+  for (const e of routes) {
+    const box = e.label?.bounds
+    if (!box) continue
+    const own = routeGap(box, e.path)
+    if (own > 0 && routes.some(other => other !== e && routeGap(box, other.path) <= own)) count++
   }
   return count
 }
@@ -629,10 +620,13 @@ function ownDirectionGroups(source: string): Map<string, Direction> {
  * ran forward). A link is read in the innermost group holding both its ends,
  * where an end inside a nested group stands for that group, as both layouts
  * read it (the CI/CD Pipeline sample's `F --> D` into its `ci` group is the
- * link back from F to the group). Links are read in source order: a link is
- * the author's link back when its target already reaches its source through
- * the forward links written before it in that group, and every other link is
- * forward (a self-loop is neither). Only forward links on a cycle are judged;
+ * link back from F to the group). Links are read in source order as the
+ * layout reads them (forwardLinkFlags): a link is the author's link back when
+ * its target already reaches its source through the forward links read before
+ * it in that group, and every other link is forward (a self-loop is neither);
+ * a link from a node not yet reached into one that is, whose source has at
+ * least as many links in as out, is read after the links that reach it
+ * (mermaid#3856's choices). Only forward links on a cycle are judged;
  * one outside every cycle that runs backward is `directionMismatch`'s. A link
  * runs backward when the box its target stands for ends before the box its
  * source stands for starts, along the group's flow: its own direction, else
@@ -658,25 +652,10 @@ export function authoredOrderReversed(layout: RenderedLayout, source = ''): numb
     const stand = (ids: string[]) => group === undefined ? ids[ids.length - 1]! : ids[ids.indexOf(group) - 1]!
     links.push({ from: stand(from), to: stand(to), group, visible: edge.style !== 'invisible' })
   }
-  const out = new Map<string, Set<string>>()
-  const reaches = (from: string, to: string): boolean => {
-    const seen = new Set<string>(), stack = [from]
-    while (stack.length) {
-      const id = stack.pop()!
-      if (id === to) return true
-      if (seen.has(id)) continue
-      seen.add(id)
-      stack.push(...out.get(id) ?? [])
-    }
-    return false
-  }
-  // A box takes part only in links of its parent group, so one graph holds them all.
-  const forward: Link[] = []
-  for (const link of links) {
-    if (link.from === link.to || reaches(link.to, link.from)) continue
-    out.set(link.from, (out.get(link.from) ?? new Set()).add(link.to))
-    forward.push(link)
-  }
+  // A box takes part only in links of its parent group, so one reading holds
+  // them all; the layout reads its links forward by the same rule.
+  const flags = forwardLinkFlags(links.map(link => ({ source: link.from, target: link.to })))
+  const forward = links.filter((_, index) => flags[index])
   const component = components(layout, links.map(link => ({ from: link.from, to: link.to }) as LayoutEdge))
   return forward.filter(link => {
     if (!link.visible || component.get(link.from) !== component.get(link.to)) return false
@@ -838,6 +817,7 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
     sharedRuns: (q.routeContacts?.overlaps ?? 0) - exempt.overlaps + sameTargetRuns(layout),
     nearRuns: nearRuns(layout, bus),
     detachedCaptions: detachedCaptions(layout),
+    ambiguousCaptions: ambiguousCaptions(layout),
     clippedCaptions: clippedCaptions(layout),
     borderRuns: (q.routeClearance?.borderRuns ?? 0) + ownBorderRuns(layout).length,
     shortShafts: q.routeClearance?.terminalShafts ?? 0,

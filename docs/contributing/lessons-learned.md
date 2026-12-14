@@ -1,5 +1,15 @@
 # Lessons learned
 
+Process lessons this repo has paid for, so they only have to be paid for once.
+Each entry names the incident that taught it. Add new lessons at the top with a
+date; do not delete old ones — supersede them in place.
+
+> **Scope.** This is the dated incident log. The evergreen engineering lessons
+> distilled from it are in [`../project/lessons-learned.md`](../project/lessons-learned.md);
+> the working rules they justify are in [`CLAUDE.md`](../../CLAUDE.md). The
+> long-form fork narrative through PR #149 is archived at
+> [`../project/archive/fork-lessons-through-pr-149.md`](../project/archive/fork-lessons-through-pr-149.md).
+
 ## 2026-09 — landing a cross-cutting PR beside a fast merge stream (#281, #354)
 
 #281 changed rendering in every family: scoped SVG styles, a separated palette,
@@ -135,14 +145,6 @@ When adding a family, ask: what is this family's *domain-defining* invariant
 number (crossings → `sankeyCrossings`), and wire both before calling
 enrollment done. The property harness immediately repaid this: it found a real
 1px-visibility-floor overstack defect the fixture tests never reached.
-
-Process lessons this repo has paid for, so they only have to be paid for once.
-Each entry names the incident that taught it. Add new lessons at the top with a
-date; do not delete old ones — supersede them in place.
-
-> **Scope.** This is the short, dated contributor process log. For the
-> long-form fork narrative and major-PR retrospectives, see
-> [`../project/lessons-learned.md`](../project/lessons-learned.md).
 
 ## 2026-07 — MCP scope honesty and conformance
 

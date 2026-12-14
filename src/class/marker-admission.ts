@@ -1,42 +1,24 @@
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { connectorMarkerPaintRegions } from '../scene/bounds.ts'
 import { connector } from '../scene/marks.ts'
-import { compareMarkerStrokeInk, MAX_OCCLUSION_OPERATIONS, MAX_OCCLUSION_PAIRS, type MarkerPolygonProof, prepareMarkerPolygonInk } from '../scene/paint-certification.ts'
+import { compareMarkerStrokeInk, MAX_OCCLUSION_PAIRS, type MarkerPolygonProof, prepareMarkerPolygonInk } from '../scene/paint-certification.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
-import type { AxisAlignedBox } from '../shared/transformed-bounds.ts'
+import { rectangleFromEdges, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import { createInlineColorAttributeResolver, type DiagramColors } from '../theme.ts'
 import type { Point } from '../types.ts'
+import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from './marker-admission-work.ts'
 import { classRelationshipPaintBoxes } from './owned-surfaces.ts'
 import { classMarkerResources, getMarkerDefId } from './relationship-paint.ts'
 import type { PositionedClassDiagram } from './types.ts'
 
-export interface ClassMarkerAdmissionWork {
-  operations: number
-  pairs: number
-  exhausted: boolean
-}
-export function createClassMarkerAdmissionWork(): ClassMarkerAdmissionWork {
-  return { operations: 0, pairs: 0, exhausted: false }
-}
-
-/** Shared by reservation and final proof; a backend retry never restores work. */
-export function chargeClassMarkerAdmissionWork(ledger: ClassMarkerAdmissionWork): boolean {
-  if (ledger.exhausted || ledger.operations >= MAX_OCCLUSION_OPERATIONS) {
-    ledger.exhausted = true
-    return false
-  }
-  ledger.operations++
-  return true
-}
-
 interface MarkerInk {
   readonly owner: string
-  readonly bounds: AxisAlignedBox
+  readonly bounds: Rectangle
   readonly proof: MarkerPolygonProof | undefined
 }
-const contains = (bounds: AxisAlignedBox, point: Readonly<Point>): boolean => bounds.x0 <= point.x && point.x <= bounds.x1 && bounds.y0 <= point.y && point.y <= bounds.y1
-const overlaps = (a: AxisAlignedBox, b: AxisAlignedBox): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+const contains = (bounds: Rectangle, point: Readonly<Point>): boolean => bounds.x <= point.x && point.x <= bounds.right && bounds.y <= point.y && point.y <= bounds.bottom
+const overlaps = rectanglesOverlap
 
 /** Reject only a final, actual contrasting stroke-cover witness. Unsupported
  * geometry or exhausted proof work is left to final consumer uncertainty. */
@@ -109,14 +91,14 @@ export function assertClassMarkerMeaning(diagram: PositionedClassDiagram, style:
   // Every note and endpoint/central label is painted after the marker overlays.
   // Their envelopes can prevent a hard conclusion, never establish painted ink.
   if (diagram.relationships.some(rel => !!rel.label && !rel.labelPosition)) return
-  const laterArtwork: AxisAlignedBox[] = classRelationshipPaintBoxes(diagram, style, false).map(item => ({ x0: item.box.x, y0: item.box.y, x1: item.box.x + item.box.width, y1: item.box.y + item.box.height }))
+  const laterArtwork: Rectangle[] = classRelationshipPaintBoxes(diagram, style, false).map(item => rectangleFromEdges(item.box.x, item.box.y, item.box.x + item.box.width, item.box.y + item.box.height))
   for (const note of diagram.notes) {
     if (!work()) return
-    laterArtwork.push({ x0: note.x - 1, y0: note.y - 1, x1: note.x + note.width + 1, y1: note.y + note.height + 1 })
+    laterArtwork.push(rectangleFromEdges(note.x - 1, note.y - 1, note.x + note.width + 1, note.y + note.height + 1))
     if (note.targetX !== undefined && note.targetY !== undefined) {
       const x = note.noteX ?? note.x,
         y = note.noteY ?? note.y + note.height / 2
-      laterArtwork.push({ x0: Math.min(note.targetX, x) - 1, y0: Math.min(note.targetY, y) - 1, x1: Math.max(note.targetX, x) + 1, y1: Math.max(note.targetY, y) + 1 })
+      laterArtwork.push(rectangleFromEdges(Math.min(note.targetX, x) - 1, Math.min(note.targetY, y) - 1, Math.max(note.targetX, x) + 1, Math.max(note.targetY, y) + 1))
     }
   }
   for (let earlier = 0; earlier < markers.length; earlier++)

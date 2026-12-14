@@ -74,7 +74,7 @@ const report = {
   agenticDirty: execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim().length > 0,
   seed, mutationsPerFamily, counts, untrackedDefectInputs: untracked.length,
   unreviewedDisagreements: results.filter(row => !row.reviewed && !row.referenceAccepted && row.disposition === 'reader-extension').length,
-  limits: 'Retained witnesses, not all mutations. Native meaning comparison covers the declared selected fields, not full visual or semantic fidelity. Default verbatim wrapper preservation is not a portable-write guarantee.',
+  limits: 'Retained witnesses, not all mutations. Agentic meaning comparison covers the declared selected fields, not full visual or semantic fidelity. Default verbatim wrapper preservation is not a portable-write guarantee.',
   results,
 }
 writeFileSync(join(output, 'triage.json'), JSON.stringify(report, null, 2) + '\n')

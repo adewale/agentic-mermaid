@@ -5,7 +5,7 @@ import { parseArchitectureDiagram } from '../architecture/parser.ts'
 import type { PositionedArchitectureJunction } from '../architecture/types.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 
-const elkOptions = { graphLayout: { backend: 'elk' as const, fallback: 'none' as const } }
+const elkOptions = { graphLayout: {} }
 
 describe('Architecture positioned lookup ownership', () => {
   test('caller mutations and changed measured keys do not contaminate cached family geometry', () => {
@@ -59,14 +59,14 @@ align row a b`))
 })
 
 
-test.each(['elk'] as const)('propagates a cross-axis gap through its complete %s component', backend => {
+test('propagates a cross-axis gap through its complete ELK component', () => {
   const source = 'architecture-beta\nservice a(server)[Same]\nservice b(server)[Same]\nservice c(server)[Same]\nservice d(server)[Same]\nalign row a b\nalign row c d\nalign column a d'
   const model = parseArchitectureDiagram(toMermaidLines(source)), original = structuredClone(model)
   const elk = graphLayout.layoutElkGraphPlacementSync
   const stack = (placed: ReturnType<typeof elk>) => ({ ...placed, nodes: placed.nodes.map((node, index) => ({ ...node, x: 40, y: 40 + index * (node.height + 20) })) })
   const elkProducer = spyOn(graphLayout, 'layoutElkGraphPlacementSync').mockImplementation((graph, options) => stack(elk(graph, options)))
   try {
-    const placed = layoutArchitectureDiagram(model, { graphLayout: { backend, fallback: 'none' }, nodeSpacing: 20 })
+    const placed = layoutArchitectureDiagram(model, { graphLayout: {}, nodeSpacing: 20 })
     const byId = new Map(placed.services.map(item => [item.id, item]))
     const cy = (id: string) => { const item = byId.get(id)!; return item.y + item.height / 2 }
     const cx = (id: string) => { const item = byId.get(id)!; return item.x + item.width / 2 }

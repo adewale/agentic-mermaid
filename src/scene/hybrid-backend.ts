@@ -1,10 +1,10 @@
 // ============================================================================
 // HybridBackend (SPEC §3.2/§11 phase 4) — rough.js composition plus the
-// native marks rough.js does not provide: pressure-sensitive perfect-freehand
+// marks of its own that rough.js does not provide: pressure-sensitive perfect-freehand
 // ribbons (variable-width filled outlines from a jittered centerline) and
 // watercolor washes (translucent glaze + edge darkening, Curtis '97 in cheap
 // form). Everything else — role policy, halos, marker carriers, defs — is the
-// shared sketch walker from rough-backend.ts; geometries the native marks
+// shared sketch walker from rough-backend.ts; geometries its own marks
 // can't express (arbitrary paths) fall back to rough.js.
 //
 // Deterministic per the §8 substream contract: the centerline sampler and
@@ -14,9 +14,8 @@
 import { getStroke } from 'perfect-freehand'
 import type { Geometry } from './ir.ts'
 import { createSketchBackend, sketchGeometryRough } from './rough-backend.ts'
-import type { GeometrySketcher } from './rough-backend.ts'
+import type { GeometrySketcher, SketchInk } from './rough-backend.ts'
 import { makeRng } from './seed.ts'
-import { escapeAttr } from '../multiline-utils.ts'
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -166,13 +165,13 @@ function freehandStroke(pts: Pt[], rng: () => number, o: { width: number; closed
 }
 
 /** Watercolor wash: wobbled translucent fill + edge-darkening stroke. */
-function watercolorWash(poly: Pt[], rng: () => number, fill: string, opacity: number, edge: number): string {
+function watercolorWash(poly: Pt[], rng: () => number, fill: string, opacity: number, edge: number): SketchInk[] {
   const wob = poly.map(p => ({ x: p.x + (rng() - 0.5) * 3, y: p.y + (rng() - 0.5) * 3 }))
   const d = wob.map((p, i) => `${i ? 'L' : 'M'}${r3(p.x)},${r3(p.y)}`).join(' ') + ' Z'
-  return (
-    `<path d="${d}" fill="${fill}" fill-opacity="${opacity}" stroke="none" />` +
-    `\n<path d="${d}" fill="none" stroke="${fill}" stroke-width="1.4" stroke-opacity="${edge}" />`
-  )
+  return [
+    { form: 'fill', d, fill, fillOpacity: String(opacity), stroke: 'none' },
+    { form: 'line', d, fill: 'none', stroke: fill, strokeWidth: '1.4', strokeOpacity: String(edge) },
+  ]
 }
 
 /** The hybrid sketcher: freehand ribbons when the style asks for them, wash
@@ -186,15 +185,15 @@ const hybridSketcher: GeometrySketcher = (geom, opts) => {
   const strokeOpacity = opts.opacity?.stroke === undefined ? undefined : Number(opts.opacity.stroke)
   if (!wantsWash && !wantsFreehand) return null
 
-  const parts: string[] = []
+  const parts: SketchInk[] = []
   if (wantsWash) {
     const rng = makeRng((opts.seed ^ 0x9e3779b9) >>> 0)
     const poly = geom.kind === 'path' ? null : polygonize(geom)
     if (poly) {
-      parts.push(watercolorWash(poly, rng, opts.fill!, fillOpacity ?? opts.style?.washOpacity ?? 0.3, opts.style?.washEdge ?? 0.34))
+      parts.push(...watercolorWash(poly, rng, opts.fill!, fillOpacity ?? opts.style?.washOpacity ?? 0.3, opts.style?.washEdge ?? 0.34))
     } else if (geom.kind === 'path') {
       // Arbitrary paths (pie wedges): translucent glaze on the exact path.
-      parts.push(`<path d="${geom.d}" fill="${opts.fill}" fill-opacity="${fillOpacity ?? opts.style?.washOpacity ?? 0.3}" stroke="${opts.fill}" stroke-width="1.4" stroke-opacity="${opts.style?.washEdge ?? 0.34}" />`)
+      parts.push({ form: 'glaze', d: geom.d, fill: opts.fill!, fillOpacity: String(fillOpacity ?? opts.style?.washOpacity ?? 0.3), stroke: opts.fill!, strokeWidth: '1.4', strokeOpacity: String(opts.style?.washEdge ?? 0.34) })
     }
   }
 
@@ -213,17 +212,18 @@ const hybridSketcher: GeometrySketcher = (geom, opts) => {
       if (poly) ribbon = freehandStroke(poly, rng, { width, closed: true })
     }
     if (ribbon) {
-      const projectionAttrs = opts.strokeProjection
-        ? [
-            ...(opts.strokeProjection.opacity !== undefined ? [`opacity="${escapeAttr(String(opts.strokeProjection.opacity))}"`] : []),
-            ...(opts.strokeProjection.paintOrder !== undefined ? [`paint-order="${escapeAttr(opts.strokeProjection.paintOrder)}"`] : []),
-            ...(opts.strokeProjection.mixBlendMode !== undefined ? [`style="mix-blend-mode:${opts.strokeProjection.mixBlendMode}"`] : []),
-          ].join(' ')
-        : ''
       // The ribbon is the stroke, drawn as a filled outline.
-      const ribbonOpacity = strokeOpacity === undefined ? '' : ` fill-opacity="${escapeAttr(String(strokeOpacity))}"`
-      parts.push(`<path d="${ribbon}" fill="${opts.stroke}" stroke="none"${ribbonOpacity}${projectionAttrs ? ` ${projectionAttrs}` : ''} />`)
-      return parts.join('\n')
+      const projection = opts.strokeProjection
+      parts.push({
+        form: 'ribbon', d: ribbon, fill: opts.stroke, stroke: 'none',
+        ...(strokeOpacity === undefined ? {} : { fillOpacity: String(strokeOpacity) }),
+        ...(projection ? { projection: {
+          ...(projection.opacity !== undefined ? { opacity: projection.opacity } : {}),
+          ...(projection.paintOrder !== undefined ? { paintOrder: projection.paintOrder } : {}),
+          ...(projection.mixBlendMode !== undefined ? { mixBlendMode: projection.mixBlendMode } : {}),
+        } } : {}),
+      })
+      return parts
     }
   }
 
@@ -239,8 +239,8 @@ const hybridSketcher: GeometrySketcher = (geom, opts) => {
     opts.strokeProjection,
     opts.opacity,
   )
-  if (outline) parts.push(outline)
-  return parts.length > 0 ? parts.join('\n') : null
+  parts.push(...outline)
+  return parts.length > 0 ? parts : null
 }
 
 export const HybridBackend = createSketchBackend('hybrid', hybridSketcher)

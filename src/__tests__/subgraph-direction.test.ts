@@ -179,7 +179,7 @@ describe('subgraph direction override (ASCII grid layout)', () => {
       for (const cell of incoming.authoredTextCells!) expect(document.cell(cell.column, cell.row)?.glyph).toBe(cell.glyph)
       expect(incoming.ports!.find(port => port.end === 'end')).toMatchObject({ nodeId: 'Cluster', side: 'L', x: frame.canvasColStart })
       expect(outgoing.ports!.find(port => port.end === 'start')).toMatchObject({ nodeId: 'Cluster', side: 'R', x: frame.canvasColEnd - 1 })
-      for (const [edge, style] of [[incoming, 'dotted'], [outgoing, 'heavy']] as const) {
+      for (const [edge, style] of [[incoming, 'dashed'], [outgoing, 'heavy']] as const) {
         const owned = [...document.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.kind === 'edge' && owner.id === edge.id))
         const shafts = owned.filter(([, , cell]) => cell.kind === 'stroke' && (cell.stroke?.mask === 10 || cell.stroke?.mask === 5))
         expect(shafts.length).toBeGreaterThan(0)
@@ -446,6 +446,21 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       svg: [{ axis: 'y', order: ['c', 'b', 'a'] }],
     },
     {
+      name: 'mermaid#6337\'s LR SessionManager: child subgraphs no link touches form a row',
+      source: () => 'flowchart TB\n  subgraph P\n    direction LR\n    subgraph A\n      a1\n    end\n    subgraph B\n      b1\n    end\n    subgraph C\n      c1\n    end\n  end',
+      svg: [{ axis: 'x', order: ['a1', 'b1', 'c1'] }],
+    },
+    {
+      name: 'mermaid#6337\'s TB ClientUI: members and child subgraphs no link touches form a column, in source order',
+      source: () => 'flowchart LR\n  subgraph P\n    direction TB\n    x\n    subgraph C\n      c1\n    end\n    y\n  end',
+      svg: [{ axis: 'y', order: ['x', 'c1', 'y'] }],
+    },
+    {
+      name: 'child subgraphs no link touches line up against a reversed direction',
+      source: () => 'flowchart LR\n  subgraph P\n    direction BT\n    subgraph A\n      a1\n    end\n    subgraph B\n      b1\n    end\n    c1\n  end',
+      svg: [{ axis: 'y', order: ['c1', 'b1', 'a1'] }],
+    },
+    {
       name: 'mermaid#2793: a node declared before the node linking to it follows it',
       source: () => fixture('mermaid-2793.mmd'),
       svg: [{ axis: 'y', order: ['StartTransaction', 'updateUserProfile', 'Commit'] }],
@@ -514,6 +529,35 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       follows: [{ axis: 'y', groups: ['S', 'a'] }],
     },
     {
+      name: 'a directed subgraph lines up its unlinked child subgraphs along its direction, in source order (TB)',
+      source: () => 'flowchart TB\n  subgraph S\n    direction TB\n    subgraph A\n      a1\n      a2\n    end\n    subgraph B\n      b1\n    end\n  end',
+      // A's unlinked a1 and a2 share a rank in the terminal; the SVG packs
+      // them as separate components, into a column here only because S
+      // states a direction (without one anywhere they form a row).
+      groups: [],
+      follows: [{ axis: 'y', groups: ['A', 'B'] }],
+    },
+    {
+      name: 'a directed subgraph lines up its unlinked child subgraphs along its direction, in source order (LR)',
+      source: () => 'flowchart LR\n  subgraph S\n    direction LR\n    subgraph A\n      a1\n      a2\n    end\n    subgraph B\n      b1\n    end\n  end',
+      follows: [{ axis: 'x', groups: ['A', 'B'] }],
+    },
+    {
+      name: 'mermaid#6337: LR SessionManager, FeatureHandlers and ClientMobX are rows of their composite states, TB Server, Client, ClientUI and WebSocketEvents columns',
+      source: () => fixture('mermaid-6337.mmd'),
+      // Its undirected composites' unlinked leaves are packed into rows by the
+      // SVG's component packing, which the terminal does not follow.
+      groups: [],
+      follows: [
+        { axis: 'x', groups: ['SessionState', 'EventHandlers'] }, { axis: 'x', groups: ['EventHandlers', 'ResponseEvents'] },
+        { axis: 'x', groups: ['ChatHandler', 'FileHandler'] }, { axis: 'x', groups: ['FileHandler', 'AudioHandler'] }, { axis: 'x', groups: ['AudioHandler', 'GraphHandler'] },
+        { axis: 'y', groups: ['SocketServer', 'SessionState'] }, { axis: 'y', groups: ['SessionState', 'ChatHandler'] },
+        { axis: 'y', groups: ['ClientToServer', 'ServerToClient'] }, { axis: 'y', groups: ['Subcomponents', 'GraphSubcomponents'] },
+        // Linked composites follow their links in their group's direction.
+        { axis: 'x', groups: ['WebSocketStore', 'ChatStore'] }, { axis: 'y', groups: ['WebSocketStore', 'Subcomponents'] },
+      ],
+    },
+    {
       name: 'frankenmermaid#14: an LR subgraph in a TB chart is laid out as a unit, in its own direction',
       source: () => fixture('frankenmermaid-14.mmd'),
       groups: ['EDUCATION', 'CHANNELS'],
@@ -527,14 +571,15 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
   test.each(cases)('$name', ({ source: read, groups: only, svg, follows, levelGap }) => {
     const source = read()
     const parsed = parseMermaid(source)
-    if (!parsed.ok || parsed.value.body.kind !== 'flowchart') throw new Error('not a flowchart')
-    const graph = parsed.value.body.graph
+    if (!parsed.ok || (parsed.value.body.kind !== 'flowchart' && parsed.value.body.kind !== 'state')) throw new Error('not a flowchart or state diagram')
+    const flowchart = parsed.value.body.kind === 'flowchart'
+    const graph = parsed.value.body.kind === 'flowchart' ? parsed.value.body.graph : parseGraph(source)
     const layout = layoutMermaid(parsed.value)
     for (const { axis, order } of svg ?? []) {
       const at = order.map(id => centre(node(layout, id), axis))
       expect([axis, order, at.every((value, i) => i === 0 || value > at[i - 1]!)]).toEqual([axis, order, true])
     }
-    const directions = resolvedSubgraphDirections(flowchartLayoutGraph(graph))
+    const directions = resolvedSubgraphDirections(flowchart ? flowchartLayoutGraph(graph) : graph)
     const groups = layout.groups
       .filter(group => !only || only.includes(group.id))
       .map(group => ({ id: group.id, members: group.members, horizontal: /^(?:LR|RL)$/.test(directions.get(group.id) ?? graph.direction) }))

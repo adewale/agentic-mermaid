@@ -14,6 +14,7 @@ import {
   flattenCubicBezier,
 } from '../scene/connector-geometry.ts'
 import type { ConnectorFields } from '../scene/marks.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 const BACKENDS = [DefaultBackend, RoughBackend, HybridBackend] as const
 
@@ -154,7 +155,7 @@ describe('connector named edge-case conformance', () => {
         { markerId: 'subpath-endpoint', point: { x: 130, y: 20 }, contourIndex: 1 },
       ],
     })
-    expect(nodeWorldBounds(node)).toEqual({ x0: -2, y0: 8, x1: 142, y1: 32 })
+    expect(nodeWorldBounds(node)).toEqual(rectangleFromEdges(-2, 8, 142, 32))
     expect(hitTestConnector(node, { x: 30, y: 20 })).toBe(true)
     expect(hitTestConnector(node, { x: 70, y: 20 })).toBe(false)
     expect(draw(node, DefaultBackend)).toContain('M 10 20 L 50 20 M 90 20 L 130 20')
@@ -280,9 +281,9 @@ describe('connector named edge-case conformance', () => {
     })
 
     const bounds = nodeWorldBounds(node)!
-    expect(bounds.x0).toBeLessThanOrEqual(-30)
-    expect(bounds.y0).toBeLessThanOrEqual(-20)
-    expect(bounds.y1).toBeGreaterThanOrEqual(30)
+    expect(bounds.x).toBeLessThanOrEqual(-30)
+    expect(bounds.y).toBeLessThanOrEqual(-20)
+    expect(bounds.bottom).toBeGreaterThanOrEqual(30)
     expect(hitTestConnector(node, { x: 0, y: 5 })).toBe(true)
     expect(hitTestConnector(node, { x: 5, y: 0 })).toBe(false)
     for (const backend of BACKENDS) {

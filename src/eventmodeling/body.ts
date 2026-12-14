@@ -1,6 +1,6 @@
 import { withBodyTitleMeta } from '../agent/body-title-meta.ts'
 import { unknownOpMessage } from '../agent/mutation-ops.ts'
-import { appendNativeAccessibilityLines } from '../shared/accessibility-directives.ts'
+import { appendGrammarAccessibilityLines } from '../shared/accessibility-directives.ts'
 import type { ValidDiagramMeta } from '../agent/types.ts'
 import type { EventData, EventModelingBody, EventModelingMutationOp } from './types.ts'
 import { parseEventModeling, validateEventModeling } from './parser.ts'
@@ -15,7 +15,7 @@ function dataText(data: EventData, block: boolean): string {
 export function serializeEventModeling(body: EventModelingBody, includeTitleWrapper = true): string {
   validateEventModeling(body, true)
   const lines = ['eventmodeling']
-  appendNativeAccessibilityLines(lines, body)
+  appendGrammarAccessibilityLines(lines, body)
   if (body.title !== undefined) {
     if (includeTitleWrapper) lines.unshift(`---\ntitle: ${JSON.stringify(body.title)}\n---`)
   }

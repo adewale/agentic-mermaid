@@ -12,7 +12,6 @@ const api = await import(pathToFileURL(join(input.root, 'dist/agent.js')).href)
 const renderer = api.createMermaidPNGRenderer()
 const importMs = performance.now() - start, afterImport = process.memoryUsage()
 const options = { embedFontImport: false, security: 'strict', ...(input.features.includes('fonts') ? { fontMetrics: 'bundled-inter' } : {}), graphLayout: {
-  backend: input.backend, fallback: 'none',
   ...(input.features.includes('elk-order') ? { quality: 'balanced' } : {}),
   ...(input.features.includes('wrap') ? { viewport: { width: 800, height: 600 } } : {}),
 } }

@@ -15,7 +15,7 @@ import {
   type FamilyCapabilityConformanceResult,
   type FamilyConformanceReport,
   type FamilyDescriptor,
-} from './families.ts'
+} from './family-registry.ts'
 import { parseRegisteredMermaid } from './parse.ts'
 import { serializeMermaid } from './serialize.ts'
 import { positionFamilyArtifact } from './family-layouts.ts'

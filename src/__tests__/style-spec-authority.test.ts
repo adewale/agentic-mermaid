@@ -204,7 +204,7 @@ describe('StyleSpec has one projected field authority', () => {
     // Control: the same command without registration does not mention the probe.
     expect((await cliRows({ ...process.env })).some(row => row.canonicalId.endsWith(':registry-authority-probe'))).toBe(false)
 
-    const hostedTools = JSON.parse(await run(['-e', `const { HOSTED_TOOLS } = await import(${JSON.stringify(join(ROOT, 'src', 'mcp', 'hosted-server.ts'))}); console.log(JSON.stringify(HOSTED_TOOLS))`], probeEnv)) as Array<{ name: string }>
+    const hostedTools = JSON.parse(await run([join(import.meta.dir, 'children', 'style-spec-authority', 'print-hosted-tools.ts')], probeEnv)) as Array<{ name: string }>
     const renderSvg = JSON.stringify(hostedTools.find(tool => tool.name === 'render_svg'))
     expect(renderSvg).toMatch(new RegExp(`registered Look \\([^)]*${PROBE_LOOK}[^)]*\\)`))
     expect(renderSvg).toMatch(new RegExp(`Palette \\([^)]*${PROBE_PALETTE}[^)]*\\)`))

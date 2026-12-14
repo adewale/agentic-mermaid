@@ -1,4 +1,4 @@
-/** Optional synchronous observation at native parser consumption/build boundaries.
+/** Optional synchronous observation at our parsers' consumption/build boundaries.
  * Events describe each parser's own language; their kinds are not Mermaid's
  * lexer token numbers or its yy method protocol.
  */

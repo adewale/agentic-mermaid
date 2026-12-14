@@ -118,8 +118,8 @@ describe('owned source artwork retains its actual primitives', () => {
     expect(hit.paint.fill).toBe('transparent')
     expect(hit.conditionalPaint).toMatchObject({ fill: 'transparent', stroke: 'var(--fg)' })
     const geometry = nodeWorldBounds(hit)!, ink = nodePaintBounds(hit)!
-    expect(ink.x0).toBeLessThan(geometry.x0)
-    expect(ink.x1).toBeGreaterThan(geometry.x1)
+    expect(ink.x).toBeLessThan(geometry.x)
+    expect(ink.right).toBeGreaterThan(geometry.right)
     expect(inspectScenePrimitives(scene).primitives.find(primitive => primitive.id === hit.id)).toMatchObject({ visibility: 'conditional', coverage: 'measured', bounds: ink })
     expect(leaves(scene).some(node => node.kind === 'text' && node.id.endsWith(':body:text'))).toBe(false)
   })

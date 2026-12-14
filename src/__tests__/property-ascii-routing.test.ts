@@ -21,7 +21,7 @@ import {
   type AsciiNode,
   gridKey,
 } from '../ascii/types.ts'
-import { assertNoDiagonals } from '../ascii/validate.ts'
+import { assertNoDiagonals } from './helpers/ascii-diagonals.ts'
 import { TerminalDocument } from '../ascii/terminal-document.ts'
 import type { MermaidGraph, MermaidNode } from '../types.ts'
 

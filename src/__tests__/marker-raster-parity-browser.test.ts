@@ -18,7 +18,7 @@ const available = executablePath ? existsSync(executablePath) : existsSync(chrom
 const describeBrowser = available && process.env.AM_BROWSER_TESTS === '1' ? describe : describe.skip
 let browser: Browser
 
-describeBrowser('native PNG and browser marker contact', () => {
+describeBrowser('Native PNG and browser marker contact', () => {
   beforeAll(async () => { browser = await chromium.launch(executablePath ? { executablePath } : {}) })
   afterAll(async () => { await browser?.close() })
 

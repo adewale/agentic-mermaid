@@ -7,11 +7,13 @@ import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { type RouteChannelGeometry } from '../shared/route-channel-geometry.ts'
 import type { AnyPort, DiamondFacet, Direction, MermaidGraph, MermaidSubgraph, Point, PortSemanticRole, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteClass, RoutePortAssignment } from '../types.ts'
 import { isOutwardShapeApproach } from '../shape-clipping.ts'
-import { pointOnShapeSide, shapeCardinalPorts, shapeRoutingProfile } from '../shape-outline.ts'
+import { pointOnRoutingBoundary, pointOnShapeSide, shapeCardinalPorts, shapeRoutingProfile } from '../shape-outline.ts'
+import { curvedFaceBand } from './curved-face-band.ts'
 import { renderedEndpointContact } from '../rendered-endpoint-diagnostics.ts'
-import { labelRect } from '../shared/edge-label-geometry.ts'
+import { labelRectangle } from '../shared/edge-label-geometry.ts'
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import { PAINT_MARGIN } from '../scene/paint-margin.ts'
+import { forwardLinkFlags } from './forward-links.ts'
 
 // Quality exploration is deterministic and bounded independently of machine
 // speed. Larger graphs keep the existing first-certified fallback behavior.
@@ -172,6 +174,31 @@ export function invalidEndpointApproaches(edge: PositionedEdge, source?: Positio
   return invalid
 }
 
+/** Count marked ends whose orthogonal shaft meets an exact outline outward
+ * but past the arrival angle (MAX_ARRIVAL_ANGLE), so the arrowhead lies
+ * along a curved flank. This is a seating goal, not a contract: the endpoint
+ * repair (repairInwardEndpointApproaches) owns it and moves such an end only
+ * to a seat that adds nothing the rubric counts; where no seat exists the
+ * end stays, which certification and the audits accept. A self-loop's two
+ * ends stand a loop apart on one face, which a small symbol's curve cannot
+ * hold within the angle; its owner (route-self-loops) keeps the outward rule. */
+export function steepArrivals(edge: PositionedEdge, source?: PositionedNode, target?: PositionedNode): number {
+  if (edge.source === edge.target) return 0
+  let steep = 0
+  for (const [node, start] of [
+    [source, true],
+    [target, false],
+  ] as const) {
+    if (!node || !(start ? edge.hasArrowStart : edge.hasArrowEnd)) continue
+    const points = start ? edge.points : [...edge.points].reverse()
+    const end = points[0]
+    const adjacent = end && points.find(point => Math.hypot(point.x - end.x, point.y - end.y) > EPS)
+    if (!end || !adjacent || Math.abs(adjacent.x - end.x) > EPS && Math.abs(adjacent.y - end.y) > EPS) continue
+    if (isOutwardShapeApproach(node, end, adjacent, PORT_TOLERANCE) === true && isOutwardShapeApproach(node, end, adjacent, PORT_TOLERANCE, true) === false) steep++
+  }
+  return steep
+}
+
 /** Remove a shaft that runs along its own node border before leaving it.
  * Keeping the last boundary point preserves the outward segment, while a
  * second clip of the tangent run can reverse it through the node instead. */
@@ -223,8 +250,8 @@ export interface LabelMetricsStyle {
 // ============================================================================
 
 /**
- * Classify every edge of the graph by author-order semantics. Mirrors the
- * cycle-tolerant reachability used by sourceAwareNodeOrder() so the route
+ * Classify every edge of the graph by author-order semantics. Reads the
+ * forward links (forwardLinkFlags) sourceAwareNodeOrder() reads, so the route
  * class always agrees with the model order ELK laid out.
  */
 export function classifyRoutes(graph: MermaidGraph): RouteClass[] {
@@ -239,30 +266,14 @@ export function classifyRoutes(graph: MermaidGraph): RouteClass[] {
   }
   visitScope(graph.subgraphs, '')
 
-  const outgoing = new Map<string, Set<string>>()
-  const reaches = (from: string, to: string): boolean => {
-    const seen = new Set<string>()
-    const stack = [from]
-    while (stack.length > 0) {
-      const id = stack.pop()!
-      if (id === to) return true
-      if (seen.has(id)) continue
-      seen.add(id)
-      for (const next of outgoing.get(id) ?? []) stack.push(next)
-    }
-    return false
-  }
-
-  return graph.edges.map(edge => {
-    if (edge.source === edge.target) return 'self-loop'
-    if (subgraphIds.has(edge.source) || subgraphIds.has(edge.target)) return 'container'
-    const cls: RouteClass = reaches(edge.target, edge.source) ? 'feedback' : (scopeOf.get(edge.source) ?? '') !== (scopeOf.get(edge.target) ?? '') ? 'cross-hierarchy' : 'primary-forward'
-    if (cls !== 'feedback') {
-      if (!outgoing.has(edge.source)) outgoing.set(edge.source, new Set())
-      outgoing.get(edge.source)!.add(edge.target)
-    }
-    return cls
-  })
+  const classes: RouteClass[] = graph.edges.map(edge =>
+    edge.source === edge.target ? 'self-loop'
+      : subgraphIds.has(edge.source) || subgraphIds.has(edge.target) ? 'container'
+        : (scopeOf.get(edge.source) ?? '') !== (scopeOf.get(edge.target) ?? '') ? 'cross-hierarchy' : 'primary-forward')
+  const linked = graph.edges.flatMap((edge, index) => classes[index] === 'self-loop' || classes[index] === 'container' ? [] : [{ edge, index }])
+  const forward = forwardLinkFlags(linked.map(({ edge }) => edge))
+  linked.forEach(({ index }, at) => { if (!forward[at]) classes[index] = 'feedback' })
+  return classes
 }
 
 // ============================================================================
@@ -399,9 +410,31 @@ export interface CrossSpan {
   hi: number
 }
 
-/** Cross-axis range where a straightened lane may attach to this node. */
-export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1): CrossSpan | null {
-  const attachment = shapeRoutingProfile(node).sides[facingSide(axis, facing)]
+/** An authored ellipse (a use case, a Flowchart `(-text-)`) takes a straight
+ * lane anywhere on its face that the approach rule admits, so two ellipses
+ * whose faces overlap across the flow link at one shared cross coordinate. A
+ * marked end stays within the seating angle (curvedFaceBand); an unmarked end
+ * has no angle claim and keeps the 4px a rectangle's face keeps from its
+ * ends. Circles keep their single centred port: a small round glyph is
+ * entered at its middle. */
+function ellipseFaceSpan(node: PositionedNode, side: PortSide, marked = true): CrossSpan | null {
+  const boundary = shapeRoutingProfile(node).boundary
+  if (node.shape !== 'ellipse' || boundary.kind !== 'ellipse') return null
+  if (!marked) {
+    const [centre, radius] = side === 'E' || side === 'W' ? [boundary.cy, boundary.ry] : [boundary.cx, boundary.rx]
+    return radius > 4 ? { lo: centre - radius + 4, hi: centre + radius - 4 } : null
+  }
+  const band = curvedFaceBand(node, side)
+  return band ? { lo: band[0], hi: band[1] } : null
+}
+
+/** Cross-axis range where a straightened lane may attach to this node.
+ * `marked` says whether the end there carries a marker. */
+export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1, marked = true): CrossSpan | null {
+  const side = facingSide(axis, facing)
+  const ellipse = ellipseFaceSpan(node, side, marked)
+  if (ellipse) return ellipse
+  const attachment = shapeRoutingProfile(node).sides[side]
   if (attachment.kind === 'dynamic') return { lo: attachment.lo, hi: attachment.hi }
   if (attachment.kind === 'port') {
     const center = attachment.point[axis.cross]
@@ -416,7 +449,8 @@ export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1): Cr
  * (source side), -1 for the side facing backward (target side).
  */
 export function anchorMain(node: PositionedNode, c: number, axis: Axis, facing: 1 | -1): number | null {
-  const point = pointOnShapeSide(shapeRoutingProfile(node), facingSide(axis, facing), c)
+  const side = facingSide(axis, facing), profile = shapeRoutingProfile(node)
+  const point = ellipseFaceSpan(node, side, false) ? pointOnRoutingBoundary(profile.boundary, side, c) : pointOnShapeSide(profile, side, c)
   return point?.[axis.main] ?? null
 }
 
@@ -680,7 +714,7 @@ export function translateGeometryToNonNegativeOrigin(nodes: PositionedNode[], ed
       minX = Math.min(minX, point.x)
       minY = Math.min(minY, point.y)
     }
-    const pill = style && edge.labelBlock ? labelRect(edge, style) : null
+    const pill = style && edge.labelBlock ? labelRectangle(edge, style) : null
     if (pill) {
       minX = Math.min(minX, pill.x - labelPaintPadding)
       minY = Math.min(minY, pill.y - labelPaintPadding)

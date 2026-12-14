@@ -157,7 +157,7 @@ The system is flat by default. Depth comes from tonal layering, hairline borders
 - **Mobile:** wrap rather than hide core routes; preserve current page state.
 
 ### Signature Component: Agent Prompt Card
-The prompt card is the agent handoff primitive. It must keep copy controls visible, collapse long prompt text behind native disclosure, and preserve the exact chat/Code Mode return contracts.
+The prompt card is the agent handoff primitive. It must keep copy controls visible, collapse long prompt text behind the browser's built-in disclosure element, and preserve the exact chat/Code Mode return contracts.
 
 ## Do's and Don'ts
 

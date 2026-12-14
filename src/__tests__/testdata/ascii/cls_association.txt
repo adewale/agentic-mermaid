@@ -4,11 +4,11 @@ classDiagram
     +---------+
     | Student |
     +---------+
-         |
-         |
-        ++
-        | enrolls
         |
+        |
+        |
+        |
+        | enrolls
         |
         |
         v

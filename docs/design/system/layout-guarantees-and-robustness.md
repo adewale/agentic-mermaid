@@ -19,7 +19,7 @@ Implemented boundary: the Flowchart/State graph engine certifies final retained
 geometry and hard rubric invariants over at most three deterministic strategy
 candidates, then returns a receipt or explicit failure. Per-pass metric budgets
 are enforced in production, alongside pass order and frozen-geometry contracts.
-This does not implement every construction or exact-predicate proposal below. Every native family's final
+This does not implement every construction or exact-predicate proposal below. Every built-in family's final
 projection also passes the family rubric's hard geometry checks at the common
 positioning boundary; specialized layouters have one attempt and fail explicitly.
 They do not inherit the graph route certificate. See
@@ -221,7 +221,7 @@ The implemented boundary above defines the present certification scope.
 | No edge-through-node / no hitch | **Optimize-and-certify** (feasible ⇒ achievable) | straighten then independent checker; on reject keep the ELK route |
 | No node overlap | **Guaranteeable by construction** | separation constraints (VPSC) — when satisfiable |
 | No-label-occlusion | **Target: optimize-and-certify** (NP-hard) | maximize placed, then veto/fallback; current final hard checks do not certify every label occlusion |
-| No-label-on-shared-trunk | **Target: optimize-and-certify** (NP-hard) | duplicate-lane construction plus a future total veto; current final checks do not prove this for every native family |
+| No-label-on-shared-trunk | **Target: optimize-and-certify** (NP-hard) | duplicate-lane construction plus a future total veto; current final checks do not prove this for every built-in family |
 | Min crossings / bends / area | **Provably impossible to guarantee** | NP-hard; certify "no worse than input, count = N", never "minimum" |
 
 ## Candidate sequence (not scheduled)

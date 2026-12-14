@@ -11,6 +11,7 @@ import { parseTimelineDiagram } from '../timeline/parser.ts'
 import { DEFAULT_ASCII_THEME } from './ansi.ts'
 import { TerminalDocument, type TerminalOwner, type TerminalRun } from './terminal-document.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
+import { outlineGuides } from './outline-guides.ts'
 import { wrapText } from './wrap.ts'
 
 type StyledSegment = TerminalRun
@@ -31,10 +32,7 @@ export function renderTimelineTerminal(
   const useAscii = config.useAscii
 
   const marker = useAscii ? 'o' : '○'
-  const vertical = useAscii ? '|' : '│'
-  const branch = useAscii ? '|' : '├'
-  const lastBranch = useAscii ? '`' : '└'
-  const horizontal = useAscii ? '-' : '─'
+  const { through: vertical, branch, last: lastBranch, run: horizontal } = outlineGuides(useAscii)
   const periodContinuation = '  '
 
   const document = new TerminalDocument()

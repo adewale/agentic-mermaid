@@ -2,12 +2,12 @@
  * symbol is deliberately not a render option or a package export. Collect on
  * an untimed replay; ordinary renders allocate no observation records. */
 export type PerformanceCacheOwner = 'elk-layout' | 'positioned-layout' | 'svg-inspection'
-  | 'positioned-scene' | 'native-drawing' | 'paint-certification' | 'backend-registry' | 'capability-decision'
+  | 'positioned-scene' | 'direct-drawing' | 'paint-certification' | 'backend-registry' | 'capability-decision'
 export type PerformanceObservation =
   | { readonly version: 1; readonly kind: 'scope'; readonly owner: 'graphical' }
   | { readonly version: 1; readonly kind: 'cache'; readonly owner: PerformanceCacheOwner
     readonly outcome: 'hit' | 'miss' | 'bypass' | 'store-skipped'; readonly reason?: string; readonly detail?: string }
-  | { readonly version: 1; readonly kind: 'fallback'; readonly owner: 'native-drawing' | 'elk-degradation' | 'layout-candidate'
+  | { readonly version: 1; readonly kind: 'fallback'; readonly owner: 'direct-drawing' | 'elk-degradation' | 'layout-candidate'
     readonly reason: string; readonly attempt?: number }
   /** Deterministic work units, for scale probes that must not time a
    * machine: terminal owner fields snapshotted and revalidated on import,

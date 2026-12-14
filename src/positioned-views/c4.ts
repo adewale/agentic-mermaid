@@ -4,7 +4,7 @@ import type { PositionedGroup, TextTransform } from '../types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import { toFinite } from '../agent/types.ts'
 import type { RenderedLayoutLabel } from '../agent/types.ts'
-import { retainedLabelBounds, retainedLabelGeometry, canvasOf, labelRect } from './geometry.ts'
+import { retainedLabelBounds, retainedLabelGeometry, canvasOf, labelContainerBounds } from './geometry.ts'
 import { c4ElementText, c4BoundaryText, c4RelationshipText } from '../c4/projection.ts'
 import { c4LegendEntries } from '../c4/legend.ts'
 import { c4BoundaryTitleAnchor } from '../c4/routing.ts'
@@ -60,13 +60,13 @@ export function projectC4Positioned({ positioned, options }: FamilyPositionedPro
     const height = frame.headerHeight ?? 36
     labels.push({ id: `boundary-label:${boundary.id}`, text: frame.labelBlock?.text ?? frame.label,
       bounds: retainedLabelBounds(frame.labelBlock, x, frame.y + height / 2, anchor),
-      container: labelRect({ ...frame, height }) })
+      container: labelContainerBounds({ ...frame, height }) })
   }
   if ((textContext.title !== undefined) !== (positioned.title !== undefined)) throw new Error('C4 positioned title does not match the authored title')
   if (positioned.title) {
     const title = positioned.title
     retainedText('title', textContext.title!, title.block, textContext.group)
-    labels.push({ id: 'title', text: title.text, bounds: retainedLabelBounds(title.block, title.x, title.y), container: labelRect(canvasOf(positioned)) })
+    labels.push({ id: 'title', text: title.text, bounds: retainedLabelBounds(title.block, title.x, title.y), container: labelContainerBounds(canvasOf(positioned)) })
   }
   const entries = c4LegendEntries(body, positioned.config)
   if ((entries.length > 0) !== (positioned.legend !== undefined)) throw new Error('C4 positioned legend does not match the authored legend')
@@ -74,7 +74,7 @@ export function projectC4Positioned({ positioned, options }: FamilyPositionedPro
     const legend = positioned.legend
     if (legend.entries.length !== entries.length || legend.entries.some((entry, index) => entry.id !== entries[index]!.id)) throw new Error('C4 positioned legend entries do not match the authored legend')
     retainedText('legend heading', 'Legend', legend.heading, textContext.legendHeading)
-    const container = labelRect(legend)
+    const container = labelContainerBounds(legend)
     labels.push({ id: 'legend:heading', text: legend.heading.text, bounds: retainedLabelBounds(legend.heading, legend.x + 12, legend.y + 8 + legend.heading.height / 2, 'start'), container })
     let y = legend.y + 20 + legend.heading.height
     for (const [index, entry] of legend.entries.entries()) {

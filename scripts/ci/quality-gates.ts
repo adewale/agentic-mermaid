@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { join } from 'node:path'
 
 export interface QualityCheck {
   id: string
@@ -39,7 +40,7 @@ export const PRE_PUSH_CHECKS: readonly QualityCheck[] = [
 
 const TOOL_PROBES: Record<NonNullable<QualityCheck['requires']>, { command: string[]; install: string }> = {
   docker: { command: ['docker', 'info'], install: 'start Docker' },
-  chromium: { command: ['bun', '-e', 'import { chromium } from "playwright"; await (await chromium.launch()).close()'], install: 'run `bunx playwright install chromium`' },
+  chromium: { command: ['bun', join(import.meta.dir, 'chromium-probe.ts')], install: 'run `bunx playwright install chromium`' },
 }
 
 function toolAvailable(tool: NonNullable<QualityCheck['requires']>): boolean {

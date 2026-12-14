@@ -7,7 +7,7 @@ visible causal connections. Labels and payloads get measured space before drawin
 Lanes stack by band, as Event Modeling reads: UI / Automation, then Command /
 Read Model, then Events, in first-appearance order within a band.
 
-This is a native consumer of the composition delivered by [#409](https://github.com/adewale/agentic-mermaid/issues/409).
+This is a built-in consumer of the composition delivered by [#409](https://github.com/adewale/agentic-mermaid/issues/409).
 It introduces no general layout framework or second rendering registry.
 
 | Contract | Existing authority reused | Event Modeling's responsibility |
@@ -21,8 +21,8 @@ It introduces no general layout framework or second rendering registry.
 | Retain enforcement and delivery | Existing positioned view, graphical pipeline, registry and lazy loader | Expose measured bounds/parents/paths and exercise shared security, certification, determinism and payload checks |
 
 The document shell is also used by Packet, Kanban, Treemap and Ishikawa.
-Prepared text is used throughout the native families. Rounded connector projection
-is the existing Requirement/graph mechanism. The native additions are domain
+Prepared text is used throughout the built-in families. Rounded connector projection
+is the existing Requirement/graph mechanism. Event Modeling's additions are domain
 semantics and placement, not copies of those lower-level implementations.
 
 ## Style and palette consumption
@@ -77,19 +77,19 @@ text, namespace lane membership and both reset inputs after a checked data edit.
 
 The original pinned Event inventory collects both files: fifteen parser cases
 and twenty-five source-type rule cases pass against their actual pinned
-controls. The rule adapter calls the production authority used by native
+controls. The rule adapter calls the production authority used by
 verification; its receipts retain actual target/source types and no invented
 parser inputs. The reference executes the unchanged pinned validator itself.
 Only the private Langium validation-registry wiring case remains unavailable
-on the native side; its reference control passes. The parser adapter projects
-actual native frames, reset flags, source references and owned record counts,
-retaining an authored type spelling only when it denotes the native type. It
+on our side; its reference control passes. The parser adapter projects
+actual frames from our parser, reset flags, source references and owned record counts,
+retaining an authored type spelling only when it denotes the same type in our model. It
 supplies no DOM geometry or text measurements.
 
 Source-type lint follows explicit authored inputs: commands receive UI or
 processor inputs, events receive commands, read models receive events, and
 processors/UI receive read models. Each invalid input produces an advisory
-`EVENT_SOURCE_TYPE` warning identifying source and target. Native parsing and
+`EVENT_SOURCE_TYPE` warning identifying source and target. Our parsing and
 rendering retain the connection; inferred chronological relations do not claim
 an explicit source type and do not receive this lint.
 
@@ -106,18 +106,18 @@ contract; timing campaigns remain in Trident and outside CI.
 
 ## ZenUML and its separate upstream control
 
-Native ZenUML retains its own authored call/return/branch model and checked edits,
+Built-in ZenUML retains its own authored call/return/branch model and checked edits,
 then projects directly to existing Sequence geometry, Scene and terminal owners.
 It has no vendor DOM dependency. The explicit upstream browser renderer remains
 a separate control using pinned core and its own paint mapping. That upstream
 path consumes shared palettes and supported paint colors while retaining vendor
-geometry and typography; it does not supply the native editing or Scene
-contract. Report its capability limits separately from native ZenUML evidence.
+geometry and typography; it does not supply the built-in editing or Scene
+contract. Report its capability limits separately from built-in ZenUML evidence.
 
 ## Limits
 
 The selected fixtures do not establish readability at arbitrary density or every
-authored stroke-width/Look interaction. Native shape geometry and sketch
+authored stroke-width/Look interaction. Crisp shape geometry and sketch
 backends have different paint realization limits; named-look goldens and crisp
 stroke-boundary raster checks qualify their stated finite inputs separately.
 They do not create a family-specific exemption from shared paint certification.

@@ -24,7 +24,7 @@ import { hashId } from '../scene/seed.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { resolveArchitectureIcon } from './icons.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
-import { ARCHITECTURE_MARKERS, architectureMarkerTerminal } from './markers.ts'
+import { architectureMarkers, architectureMarkerTerminal } from './markers.ts'
 import { projectRoundedConnectorPath } from '../scene/connector-geometry.ts'
 import { arrowheadDirection } from '../shared/relation-direction.ts'
 
@@ -61,18 +61,7 @@ export function lowerArchitectureDrawing<T>(
       ?? options.architecture?.visual),
   }
   const parts: T[] = []
-  const archVars = [
-    visual.groupSurface ? `--arch-group-fill:${visual.groupSurface}` : '',
-    visual.groupHeaderSurface ? `--arch-group-band:${visual.groupHeaderSurface}` : '',
-    visual.groupBorder ? `--arch-group-stroke:${visual.groupBorder}` : '',
-    visual.groupText ? `--arch-group-label:${visual.groupText}` : '',
-    visual.serviceSurface ? `--arch-service-fill:${visual.serviceSurface}` : '',
-    visual.serviceBorder ? `--arch-service-stroke:${visual.serviceBorder}` : '',
-    visual.serviceText ? `--arch-service-label:${visual.serviceText}` : '',
-    visual.edgeStroke ? `--arch-edge-stroke:${visual.edgeStroke}` : '',
-    visual.edgeText ? `--arch-edge-label:${visual.edgeText}` : '',
-  ].filter(Boolean).join(';')
-  const labels = labelPaints(visual, colors)
+  const paints = architecturePaints(visual, colors)
 
   const accessibleTitle = diagram.accessibilityTitle ?? diagram.title?.text
   const hasTitle = Boolean(accessibleTitle)
@@ -91,10 +80,7 @@ export function lowerArchitectureDrawing<T>(
   // Document shell: SVG open tag, accessibility elements and the shared style
   // block. Every mark is painted from its typed fields.
   const preludeParts: string[] = []
-  preludeParts.push(svgOpenTag(diagram.width, diagram.height, colors, transparent, {
-    style: archVars,
-    attrs: a11yAttrs,
-  }))
+  preludeParts.push(svgOpenTag(diagram.width, diagram.height, colors, transparent, { attrs: a11yAttrs }))
   if (hasTitle) preludeParts.push(`<title id="${titleId}">${escapeXml(accessibleTitle!)}</title>`)
   if (hasDesc) preludeParts.push(`<desc id="${descId}">${escapeXml(diagram.accessibilityDescription!)}</desc>`)
   preludeParts.push(buildStyleBlock(font, false, undefined, colors.embedFontImport))
@@ -109,8 +95,8 @@ export function lowerArchitectureDrawing<T>(
   }, preludeParts.join('\n')))
 
   parts.push(marks.definitions(
-    { id: 'defs', markerResources: ARCHITECTURE_MARKERS },
-    ['<defs>', serializeMarkerResources(ARCHITECTURE_MARKERS), '</defs>'].join('\n'),
+    { id: 'defs', markerResources: paints.markers },
+    ['<defs>', serializeMarkerResources(paints.markers), '</defs>'].join('\n'),
   ))
 
   if (diagram.title) {
@@ -124,13 +110,13 @@ export function lowerArchitectureDrawing<T>(
       block: diagram.title.block,
       anchor: 'middle',
       fontWeight: ARCHITECTURE_TITLE_FONT_WEIGHT,
-      paint: { fill: 'var(--arch-service-label, var(--_text))' },
+      paint: { fill: paints.title },
       attributes: { className: 'architecture-title' },
     }))
   }
 
   for (const group of diagram.groups) {
-    parts.push(lowerGroup(marks, group, visual, labels))
+    parts.push(lowerGroup(marks, group, visual, paints))
   }
 
   const edgeOccurrence = new Map<string, number>()
@@ -138,7 +124,7 @@ export function lowerArchitectureDrawing<T>(
     const pairKey = `${edge.source.id}->${edge.target.id}`
     const k = edgeOccurrence.get(pairKey) ?? 0
     edgeOccurrence.set(pairKey, k + 1)
-    parts.push(lowerEdge(marks, edge, visual, `edge:${pairKey}#${k}`))
+    parts.push(lowerEdge(marks, edge, visual, paints, `edge:${pairKey}#${k}`))
   }
 
   const labelOccurrence = new Map<string, number>()
@@ -149,17 +135,17 @@ export function lowerArchitectureDrawing<T>(
     labelOccurrence.set(pairKey, k + 1)
     // The string renderer emitted "<rect bg>\n<text>" as one part; two flat
     // marks joined with '\n' by the backend produce the same bytes.
-    for (const mark of lowerEdgeLabel(marks, edge, visual, `edge-label:${pairKey}#${k}`)) {
+    for (const mark of lowerEdgeLabel(marks, edge, visual, paints, `edge-label:${pairKey}#${k}`)) {
       parts.push(mark)
     }
   }
 
   for (const junction of diagram.junctions) {
-    parts.push(lowerJunction(marks, junction, visual))
+    parts.push(lowerJunction(marks, junction, visual, paints))
   }
 
   for (const service of diagram.services) {
-    parts.push(lowerService(marks, service, visual, labels))
+    parts.push(lowerService(marks, service, visual, paints))
   }
 
   parts.push(marks.documentClose())
@@ -167,28 +153,41 @@ export function lowerArchitectureDrawing<T>(
   return { family: 'architecture', width: diagram.width, height: diagram.height, colors, transparent, parts }
 }
 
-interface ArchitectureLabelPaints { group: string; service: string }
-
-/** Paints for group and service labels. A label color set through the
- *  visual config (`--arch-group-label`, `--arch-service-label`) wins; the
- *  theme tone it falls back to is inked against the band or card the label
- *  sits on, whose fill a custom surface can put far from the page the tones
- *  are repaired against. The fills mirror the group band and service card
- *  marks' paint. */
-function labelPaints(visual: ArchitectureVisualConfig, colors: DiagramColors): ArchitectureLabelPaints {
+/** Every mark's paint, written on the mark itself. A visual-config color (an
+ *  empty one is unset) replaces the theme paint it overrides; nothing reaches
+ *  a mark through a document custom property, which color inlining resolves
+ *  only for plain colors and paint certification cannot see. Label colors set
+ *  through the visual config win; the theme tone a label falls back to is
+ *  inked against the band or card it sits on, whose fill a custom surface can
+ *  put far from the page the tones are repaired against. */
+function architecturePaints(visual: ArchitectureVisualConfig, colors: DiagramColors) {
   const page = resolvedColorValue('var(--bg)', colors)
   const nodeFill = resolvedColorValue('var(--_node-fill)', colors)
   const groupFill = page ? resolvedColorValue(visual.groupSurface ?? page, colors) : undefined
   const edge = resolvedColorValue(visual.edgeStroke ?? 'var(--_arrow)', colors)
   const band = visual.groupHeaderSurface ?? (groupFill && edge ? mixHex(edge, groupFill, 5) : undefined)
   const card = visual.serviceSurface ?? (page && nodeFill ? mixHex(nodeFill, page, 92) : undefined)
+  const ink = visual.edgeStroke || 'var(--_arrow)'
   return {
-    group: `var(--arch-group-label, ${band ? toneOnFill('var(--_text-sec)', band, colors) : 'var(--_text-sec)'})`,
-    service: `var(--arch-service-label, ${card ? toneOnFill('var(--_text)', card, colors) : 'var(--_text)'})`,
+    title: visual.serviceText || 'var(--_text)',
+    groupLabel: visual.groupText || (band ? toneOnFill('var(--_text-sec)', band, colors) : 'var(--_text-sec)'),
+    serviceLabel: visual.serviceText || (card ? toneOnFill('var(--_text)', card, colors) : 'var(--_text)'),
+    groupFill: visual.groupSurface || 'color-mix(in srgb, var(--_node-fill) 82%, var(--bg))',
+    groupBand: visual.groupHeaderSurface || `color-mix(in srgb, ${ink} 5%, ${visual.groupSurface || 'var(--bg)'})`,
+    groupStroke: visual.groupBorder || 'var(--_node-stroke)',
+    serviceFill: visual.serviceSurface || 'color-mix(in srgb, var(--_node-fill) 92%, var(--bg))',
+    serviceStroke: visual.serviceBorder || 'var(--_node-stroke)',
+    /** Icons, junctions and arrowheads. */
+    ink,
+    edge: visual.edgeStroke || 'var(--_line)',
+    edgeLabel: visual.edgeText || 'var(--_text-muted)',
+    markers: architectureMarkers(ink),
   }
 }
 
-function lowerGroup<T>(marks: DrawingFactory<T>, group: PositionedArchitectureGroup, visual: ArchitectureVisualConfig, labels: ArchitectureLabelPaints): T {
+type ArchitecturePaints = ReturnType<typeof architecturePaints>
+
+function lowerGroup<T>(marks: DrawingFactory<T>, group: PositionedArchitectureGroup, visual: ArchitectureVisualConfig, paints: ArchitecturePaints): T {
   const children: Array<{ node: T; indent: number }> = []
   const open =
     `<g class="architecture-group" data-id="${escapeAttr(group.id)}" data-label="${escapeDisplayAttr(group.label)}">`
@@ -199,7 +198,7 @@ function lowerGroup<T>(marks: DrawingFactory<T>, group: PositionedArchitectureGr
       id: `group-frame:${group.id}`,
       role: 'group',
       geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: visual.groupCornerRadius, ry: visual.groupCornerRadius },
-      paint: { fill: 'var(--arch-group-fill, color-mix(in srgb, var(--_node-fill) 82%, var(--bg)))', stroke: 'none' },
+      paint: { fill: paints.groupFill, stroke: 'none' },
       attributes: { className: 'architecture-group-frame' },
     }),
   })
@@ -211,7 +210,7 @@ function lowerGroup<T>(marks: DrawingFactory<T>, group: PositionedArchitectureGr
       id: `group-band:${group.id}`,
       role: 'group-header',
       geometry: { kind: 'path', d: bandPath },
-      paint: { fill: 'var(--arch-group-band, color-mix(in srgb, var(--arch-edge-stroke, var(--_arrow)) 5%, var(--arch-group-fill, var(--bg))))', stroke: 'none' },
+      paint: { fill: paints.groupBand, stroke: 'none' },
       attributes: { className: 'architecture-group-band' },
     }),
   })
@@ -222,7 +221,7 @@ function lowerGroup<T>(marks: DrawingFactory<T>, group: PositionedArchitectureGr
       id: `group-outline:${group.id}`,
       role: 'group',
       geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: visual.groupCornerRadius, ry: visual.groupCornerRadius },
-      paint: { fill: 'none', stroke: 'var(--arch-group-stroke, var(--_node-stroke))', strokeWidth: String(visual.groupLineWidth) },
+      paint: { fill: 'none', stroke: paints.groupStroke, strokeWidth: String(visual.groupLineWidth) },
       attributes: { className: 'architecture-group-outline' },
     }),
   })
@@ -234,7 +233,7 @@ function lowerGroup<T>(marks: DrawingFactory<T>, group: PositionedArchitectureGr
     // (which indents every line).
     children.push({
       indent: 0,
-      node: renderIcon(marks, group.x + 10, group.y + 6, visual.iconSize, group.icon, true, `icon:${group.id}`, { id: group.id, role: 'group' }, group.iconFallbackBlock),
+      node: renderIcon(marks, group.x + 10, group.y + 6, visual.iconSize, group.icon, true, `icon:${group.id}`, { id: group.id, role: 'group' }, paints.ink, group.iconFallbackBlock),
     })
   }
 
@@ -253,13 +252,13 @@ function lowerGroup<T>(marks: DrawingFactory<T>, group: PositionedArchitectureGr
       fontSize: visual.groupFontSize,
       block,
       anchor: 'start',
-      paint: { fill: labels.group },
+      paint: { fill: paints.groupLabel },
       attributes: { className: 'architecture-group-label' },
     }),
   })
 
   for (const child of group.children) {
-    children.push({ indent: 0, node: lowerGroup(marks, child, visual, labels) })
+    children.push({ indent: 0, node: lowerGroup(marks, child, visual, paints) })
   }
 
   return marks.group({
@@ -271,7 +270,7 @@ function lowerGroup<T>(marks: DrawingFactory<T>, group: PositionedArchitectureGr
   })
 }
 
-function lowerService<T>(marks: DrawingFactory<T>, service: PositionedArchitectureService, visual: ArchitectureVisualConfig, labels: ArchitectureLabelPaints): T {
+function lowerService<T>(marks: DrawingFactory<T>, service: PositionedArchitectureService, visual: ArchitectureVisualConfig, paints: ArchitecturePaints): T {
   const children: Array<{ node: T; indent: number }> = []
   const hasIcon = Boolean(service.icon)
   const textIconBlock = service.iconText === undefined ? undefined : service.iconTextBlock ?? preparePixelText(service.iconText, { display: 'literal', fontSize: visual.serviceFontSize, fontWeight: 700 })
@@ -292,7 +291,7 @@ function lowerService<T>(marks: DrawingFactory<T>, service: PositionedArchitectu
       id: `service-card:${service.id}`,
       role: 'service',
       geometry: { kind: 'rect', x: service.x, y: service.y, width: service.width, height: service.height, rx: visual.serviceCornerRadius, ry: visual.serviceCornerRadius },
-      paint: { fill: 'var(--arch-service-fill, color-mix(in srgb, var(--_node-fill) 92%, var(--bg)))', stroke: 'none' },
+      paint: { fill: paints.serviceFill, stroke: 'none' },
       attributes: { className: 'architecture-service-card' },
     }),
   })
@@ -303,7 +302,7 @@ function lowerService<T>(marks: DrawingFactory<T>, service: PositionedArchitectu
       id: `service-outline:${service.id}`,
       role: 'service',
       geometry: { kind: 'rect', x: service.x, y: service.y, width: service.width, height: service.height, rx: visual.serviceCornerRadius, ry: visual.serviceCornerRadius },
-      paint: { fill: 'none', stroke: 'var(--arch-service-stroke, var(--_node-stroke))', strokeWidth: String(visual.serviceLineWidth) },
+      paint: { fill: 'none', stroke: paints.serviceStroke, strokeWidth: String(visual.serviceLineWidth) },
       attributes: { className: 'architecture-service-outline' },
     }),
   })
@@ -312,7 +311,7 @@ function lowerService<T>(marks: DrawingFactory<T>, service: PositionedArchitectu
     // Same first-line-only indent as group icons (see lowerGroup).
     children.push({
       indent: 0,
-      node: renderIcon(marks, iconX, iconY, visual.serviceIconSize, service.icon, false, `icon:${service.id}`, { id: service.id, role: 'service' }, service.iconFallbackBlock),
+      node: renderIcon(marks, iconX, iconY, visual.serviceIconSize, service.icon, false, `icon:${service.id}`, { id: service.id, role: 'service' }, paints.ink, service.iconFallbackBlock),
     })
   }
 
@@ -322,7 +321,7 @@ function lowerService<T>(marks: DrawingFactory<T>, service: PositionedArchitectu
       id: `icon-text:${service.id}`, role: 'icon', text: block.text, block,
       x: iconX, y: service.y + service.height / 2, anchor: 'start',
       fontSize: visual.serviceFontSize, fontWeight: 700,
-      paint: { fill: labels.service }, attributes: { className: 'architecture-icon-text' },
+      paint: { fill: paints.serviceLabel }, attributes: { className: 'architecture-icon-text' },
     }) })
   }
 
@@ -340,7 +339,7 @@ function lowerService<T>(marks: DrawingFactory<T>, service: PositionedArchitectu
       fontSize: visual.serviceFontSize,
       block,
       anchor: 'start',
-      paint: { fill: labels.service },
+      paint: { fill: paints.serviceLabel },
       attributes: { className: 'architecture-service-label' },
     }),
   })
@@ -354,7 +353,7 @@ function lowerService<T>(marks: DrawingFactory<T>, service: PositionedArchitectu
   })
 }
 
-function lowerJunction<T>(marks: DrawingFactory<T>, junction: PositionedArchitectureJunction, visual: ArchitectureVisualConfig): T {
+function lowerJunction<T>(marks: DrawingFactory<T>, junction: PositionedArchitectureJunction, visual: ArchitectureVisualConfig, paints: ArchitecturePaints): T {
   const cx = junction.x + junction.width / 2
   const cy = junction.y + junction.height / 2
 
@@ -362,14 +361,14 @@ function lowerJunction<T>(marks: DrawingFactory<T>, junction: PositionedArchitec
     id: `junction-ring:${junction.id}`,
     role: 'junction',
     geometry: { kind: 'circle', cx, cy, r: junction.width / 2 },
-    paint: { fill: 'var(--bg)', stroke: 'var(--arch-edge-stroke, var(--_arrow))', strokeWidth: '1.25' },
+    paint: { fill: 'var(--bg)', stroke: paints.ink, strokeWidth: '1.25' },
     attributes: { className: 'architecture-junction-ring' },
   })
   const core = marks.shape({
     id: `junction-core:${junction.id}`,
     role: 'junction',
     geometry: { kind: 'circle', cx, cy, r: visual.junctionInnerRadius },
-    paint: { fill: 'color-mix(in srgb, var(--arch-edge-stroke, var(--_arrow)) 24%, var(--bg))', stroke: 'var(--arch-edge-stroke, var(--_arrow))', strokeWidth: '0.75' },
+    paint: { fill: `color-mix(in srgb, ${paints.ink} 24%, var(--bg))`, stroke: paints.ink, strokeWidth: '0.75' },
     attributes: { className: 'architecture-junction-core' },
   })
   return marks.group({
@@ -384,9 +383,9 @@ function lowerJunction<T>(marks: DrawingFactory<T>, junction: PositionedArchitec
   })
 }
 
-function lowerEdge<T>(marks: DrawingFactory<T>, edge: PositionedArchitectureEdge, visual: ArchitectureVisualConfig, sceneId: string): T {
-  const startMarker = edge.hasArrowStart ? ARCHITECTURE_MARKERS[1] : undefined
-  const endMarker = edge.hasArrowEnd ? ARCHITECTURE_MARKERS[0] : undefined
+function lowerEdge<T>(marks: DrawingFactory<T>, edge: PositionedArchitectureEdge, visual: ArchitectureVisualConfig, paints: ArchitecturePaints, sceneId: string): T {
+  const startMarker = edge.hasArrowStart ? paints.markers[1] : undefined
+  const endMarker = edge.hasArrowEnd ? paints.markers[0] : undefined
   const attributes: MarkAttributes = {
     className: 'architecture-edge',
     data: {
@@ -398,7 +397,7 @@ function lowerEdge<T>(marks: DrawingFactory<T>, edge: PositionedArchitectureEdge
     },
   }
 
-  const paint: MarkPaint = { stroke: 'var(--arch-edge-stroke, var(--_line))', strokeWidth: String(visual.edgeLineWidth), strokeLinejoin: 'round' }
+  const paint: MarkPaint = { stroke: paints.edge, strokeWidth: String(visual.edgeLineWidth), strokeLinejoin: 'round' }
   const connectorSemantics = {
     endpoints: { from: edge.source.id, to: edge.target.id },
     relationship: { kind: 'architecture-edge', direction: edge.source.id === edge.target.id ? 'self' : arrowheadDirection(edge.hasArrowStart, edge.hasArrowEnd) },
@@ -438,7 +437,7 @@ function lowerEdge<T>(marks: DrawingFactory<T>, edge: PositionedArchitectureEdge
   })
 }
 
-function lowerEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedArchitectureEdge, visual: ArchitectureVisualConfig, sceneId: string): T[] {
+function lowerEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedArchitectureEdge, visual: ArchitectureVisualConfig, paints: ArchitecturePaints, sceneId: string): T[] {
   const block = edge.labelBlock ?? preparePixelText(edge.label!, { display: 'formatted', transform: visual.edgeTextTransform, fontSize: visual.edgeFontSize, fontWeight: visual.edgeFontWeight, letterSpacing: visual.edgeLetterSpacing })
   const label = block.text
   const mid = edge.labelPosition ?? edgeMidpoint(edge.points)
@@ -451,7 +450,7 @@ function lowerEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedArchitectur
       geometry: { kind: 'rect', x: mid.x - bgWidth / 2, y: mid.y - bgHeight / 2, width: bgWidth, height: bgHeight, rx: 0, ry: 0 },
       paint: {
         fill: 'color-mix(in srgb, var(--bg) 90%, var(--_group-hdr))',
-        stroke: 'color-mix(in srgb, var(--arch-edge-stroke, var(--_line)) 18%, var(--bg))',
+        stroke: `color-mix(in srgb, ${paints.edge} 18%, var(--bg))`,
         strokeWidth: '0.75',
       },
       attributes: { className: 'architecture-edge-label-bg' },
@@ -465,21 +464,20 @@ function lowerEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedArchitectur
       fontSize: visual.edgeFontSize,
       block,
       anchor: 'middle',
-      paint: { fill: 'var(--arch-edge-label, var(--_text-muted))' },
+      paint: { fill: paints.edgeLabel },
       attributes: { className: 'architecture-edge-label-text' },
     }),
   ]
 }
 
-function renderIcon<T>(marks: DrawingFactory<T>, x: number, y: number, size: number, icon: string, compact: boolean, id: string, owner: SceneOwner, fallbackBlock?: PixelTextBlock): T {
+function renderIcon<T>(marks: DrawingFactory<T>, x: number, y: number, size: number, icon: string, compact: boolean, id: string, owner: SceneOwner, ink: string, fallbackBlock?: PixelTextBlock): T {
   const rawName = icon.trim().toLowerCase()
-  const native = !rawName.includes(':') && !rawName.includes('/')
+  const builtin = !rawName.includes(':') && !rawName.includes('/')
     && ['cloud', 'database', 'disk', 'internet', 'server'].includes(rawName)
-  const resolved = native ? null : resolveArchitectureIcon(icon)
+  const resolved = builtin ? null : resolveArchitectureIcon(icon)
   const metadata = resolved
     ? ` data-icon-source="${resolved.source}" data-icon-license="${resolved.license}"`
     : ''
-  const ink = 'var(--arch-edge-stroke, var(--_arrow))'
   const stroke: MarkPaint = { fill: 'none', stroke: ink, strokeWidth: '1.25', strokeLinecap: 'round', strokeLinejoin: 'round' }
   const children: T[] = []
   const add = (geometry: Geometry, className = 'architecture-icon-mark', paint = stroke, transform?: SceneTransform): void => {

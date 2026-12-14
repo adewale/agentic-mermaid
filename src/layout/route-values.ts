@@ -47,7 +47,7 @@ export function captionRidesRun(edge: PositionedEdge, route: readonly Point[], f
   return true
 }
 
-function segmentDistance(p: Point, a: Point, b: Point): number {
+export function segmentDistance(p: Point, a: Point, b: Point): number {
   const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
   const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length))
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))

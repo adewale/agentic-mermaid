@@ -25,7 +25,7 @@ const parse = (s: string) => {
 }
 
 describe('class — explicit source-preserving member edits', () => {
-  const native = (source: string) => {
+  const familyModel = (source: string) => {
     const normalized = normalizeMermaidSource(source, {}, 'render')
     return withFrontmatterTitle(withAccessibilityFields(parseClassDiagram(normalized.familyLines, normalized.authoredFamilyLines ?? normalized.familyLines), normalized.accessibility), normalized.frontmatter)
   }
@@ -37,28 +37,28 @@ describe('class — explicit source-preserving member edits', () => {
     ['classDia&#103;ram\nnamespace `~` {\nclass P["Keep &amp;amp; label"]\n}', 'P'],
     ['classDiagram\nnamespace `~` {\nclass P\n}\nclick P href "https://example.com" "Keep &quot;tooltip&quot;"', 'P'],
     ['---\r\ntitle: Delivery\r\n---\r\n%% keep wrapper\r\nclassDiagram\r\naccTitle: Classes\r\ndirection LR\r\nnamespace `~`["Keep group"] {\r\nclass P["Keep label"] {\r\n+String name\r\n}\r\n}\r\nclass Q\r\nP --> Q : Keep relation\r\nnote for P "Keep note"\r\nclass P:::hot\r\nclassDef hot fill:#f96\r\nstyle P stroke:#333\r\nclick P href "https://example.com" "Keep tooltip"\r\n', 'P'],
-  ] as const)('preserves original bytes and every unrelated native field in %s', (source, id) => {
+  ] as const)('preserves original bytes and every unrelated parsed field in %s', (source, id) => {
     const original = parse(source)
     expect(original.body.kind).toBe('opaque')
     const originalJson = JSON.stringify(original)
-    const before = native(source)
+    const before = familyModel(source)
     const first = mutatePreservingSource(original, { kind: 'add_member', class: id, text: '+read()' })
     if (!first.ok) throw new Error(first.error.message)
     expect(first.value.source.startsWith(source)).toBe(true)
     expect(first.value.diagram.body.kind).toBe('opaque')
     expect(serializeMermaid(first.value.diagram)).toBe(first.value.source)
     const expected = { ...before, classes: before.classes.map(node => node.id === id ? { ...node, methods: [...node.methods, { visibility: '+' as const, name: 'read', type: undefined, isStatic: false, isAbstract: false, isMethod: true, params: undefined }] } : node) }
-    expect(native(first.value.source)).toEqual(expected)
+    expect(familyModel(first.value.source)).toEqual(expected)
     const second = mutatePreservingSource(first.value.diagram, { kind: 'add_member', class: id, text: '+ready()' })
     if (!second.ok) throw new Error(second.error.message)
     expect(second.value.source.startsWith(first.value.source)).toBe(true)
     expect(serializeMermaid(parse(second.value.source))).toBe(second.value.source)
-    expect(native(second.value.source).classes.find(node => node.id === id)?.methods.map(member => member.name)).toEqual(['read', 'ready'])
+    expect(familyModel(second.value.source).classes.find(node => node.id === id)?.methods.map(member => member.name)).toEqual(['read', 'ready'])
     const third = mutatePreservingSource(second.value.diagram, { kind: 'add_member', class: id, text: '+int count' })
     if (!third.ok) throw new Error(third.error.message)
     expect(third.value.source.startsWith(second.value.source)).toBe(true)
-    const secondMeaning = native(second.value.source)
-    expect(native(third.value.source)).toEqual({ ...secondMeaning, classes: secondMeaning.classes.map(node => node.id === id ? { ...node, attributes: [...node.attributes, { visibility: '+' as const, name: 'count', sourceText: '+int count', type: 'int', isStatic: false, isAbstract: false, isMethod: false }] } : node) })
+    const secondMeaning = familyModel(second.value.source)
+    expect(familyModel(third.value.source)).toEqual({ ...secondMeaning, classes: secondMeaning.classes.map(node => node.id === id ? { ...node, attributes: [...node.attributes, { visibility: '+' as const, name: 'count', sourceText: '+int count', type: 'int', isStatic: false, isAbstract: false, isMethod: false }] } : node) })
     const syntaxes = (diagram: typeof original) => verifyMermaid(diagram).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX').map(warning => warning.syntax)
     expect(syntaxes(second.value.diagram)).toEqual(syntaxes(original))
     expect(renderSourceSVG(second.value.source)).toContain('ready()')
@@ -88,21 +88,21 @@ describe('class — explicit source-preserving member edits', () => {
 
   test('removes the addressed whole-line member in authored order across attributes, methods, annotations and reopened classes', () => {
     const source = '---\r\ntitle: Keep\r\n---\r\nclassDiagram\r\nnamespace `~` {\r\nclass P {\r\n<<service>>\r\n  +int first\r\n  +read()\r\n  +int second\r\n}\r\n}\r\n%% Keep this comment\r\nclass P {\r\n  +read()\r\n}\r\n'
-    const original = parse(source), before = native(source)
+    const original = parse(source), before = familyModel(source)
     const removed = mutatePreservingSource(original, { kind: 'remove_member', class: 'P', index: 3 })
     if (!removed.ok) throw new Error(removed.error.message)
     expect(removed.value.source).toBe(source.replace('  +int second\r\n', ''))
     const target = before.classes.find(node => node.id === 'P')!
-    expect(native(removed.value.source)).toEqual({ ...before, classes: before.classes.map(node => node === target ? { ...node, attributes: node.attributes.slice(0, 1) } : node) })
+    expect(familyModel(removed.value.source)).toEqual({ ...before, classes: before.classes.map(node => node === target ? { ...node, attributes: node.attributes.slice(0, 1) } : node) })
     const repeated = mutatePreservingSource(removed.value.diagram, { kind: 'remove_member', class: 'P', index: 3 })
     if (!repeated.ok) throw new Error(repeated.error.message)
     expect(repeated.value.source).toBe(removed.value.source.replace('class P {\r\n  +read()\r\n}', 'class P {\r\n}'))
-    expect(native(repeated.value.source).classes.find(node => node.id === 'P')?.methods.map(member => member.name)).toEqual(['read'])
+    expect(familyModel(repeated.value.source).classes.find(node => node.id === 'P')?.methods.map(member => member.name)).toEqual(['read'])
     const appended = mutatePreservingSource(repeated.value.diagram, { kind: 'add_member', class: 'P', text: '+ready()' })
     if (!appended.ok) throw new Error(appended.error.message)
     const reverted = mutatePreservingSource(appended.value.diagram, { kind: 'remove_member', class: 'P', index: 3 })
     if (!reverted.ok) throw new Error(reverted.error.message)
-    expect(native(reverted.value.source)).toEqual(native(repeated.value.source))
+    expect(familyModel(reverted.value.source)).toEqual(familyModel(repeated.value.source))
     expect(reverted.value.source).toContain('%% Keep this comment\r\n')
     expect(renderMermaidSVG(reverted.value.diagram)).toBe(renderSourceSVG(reverted.value.source))
     expect(renderMermaidASCII(reverted.value.diagram)).toBe(renderSourceASCII(reverted.value.source))
@@ -124,7 +124,7 @@ describe('class — explicit source-preserving member edits', () => {
 })
 
 describe('class — parse', () => {
-  test('classDiagram-v2 uses the native Class reader, editing and output paths', async () => {
+  test('classDiagram-v2 uses the built-in Class reader, editing and output paths', async () => {
     const body = '\nclass Account {\n+int balance\n}\nAccount --> Ledger : records\n'
     const ordinary = parse('classDiagram' + body)
     const source = 'classDiagram-v2' + body
@@ -242,7 +242,7 @@ describe('class — parse', () => {
     } finally { upstream.close() }
   })
 
-  test('deep namespaces retain editable source identity while native work obeys the host limit', () => {
+  test('deep namespaces retain editable source identity while family work obeys the host limit', () => {
     const depth = 15000
     const lines = [...Array<string>(depth).fill('namespace N {'), 'class A', ...Array<string>(depth).fill('}')]
     const source = `classDiagram\n${lines.join('\n')}`

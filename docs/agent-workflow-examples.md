@@ -13,7 +13,7 @@ bun run examples/mcp-vs-cli-complex-diagrams.ts
 What it demonstrates:
 
 - MCP Code Mode path: `tools/call execute` runs `parseRegisteredMermaid → asFlowchart → mutate[] → verifyMermaid → serializeMermaid` in one sandboxed call.
-- CLI path: `am mutate auth-flow.mmd --ops ops.json --json` applies the same mutation batch and verifies before emitting source.
+- CLI path: `am mutate auth-flow.mmd --ops ops.json --canonical --json` applies the same mutation batch, verifies before emitting source and serializes canonically like Code Mode (without `--canonical` it keeps the authored lines).
 - The example asserts both channels produce byte-identical Mermaid source for multiple non-trivial cases: an Auth Flow with decisions/feedback loops and an Order Domain ER diagram.
 
 This is the intended local equivalence story: MCP Code Mode and CLI/library can create the same diagram. Local MCP also exposes declarative `mutate`/`build` and the pure helpers `describe_sdk`, `render_png`, and `describe`; `describe_sdk` returns one family's version-matched mutation schema on demand. The hosted `/mcp` endpoint additionally offers direct pure render/verify tools; its declarative edits share the local implementation with a 64 KB input limit.

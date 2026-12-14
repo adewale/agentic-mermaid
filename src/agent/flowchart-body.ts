@@ -10,7 +10,7 @@
 // Contract differences from the narrow structured families, kept on purpose:
 //   - parse ERRORS on bad syntax. Readable keyword vertex identities that
 //     cannot be serialized portably keep an opaque source-preserved body;
-//     native rendering still reads their authored identities.
+//     our rendering still reads their authored identities.
 //   - parse consumes the full canonical source (the legacy parser needs the
 //     header) and contributes a SourceMap via the buildSourceMap hook.
 // ============================================================================
@@ -78,7 +78,7 @@ interface SourceStatementSegment {
 const NONPORTABLE_NODE_ID = /^\d*(?:classDef|class|style|linkStyle|graph|flowchart|subgraph|end|interpolate)\b/
 
 // Property-name diagnostics belong to the lexer before value spellability is
-// considered. Native CSS reading remains generous; preserve unspellable source.
+// considered. CSS reading remains generous; preserve unspellable source.
 function portableStyle(props: Record<string, string>, classDefinition = false): boolean {
   checkedFlowchartStyleProps(props)
   return Object.values(props).every(value => flowchartStyleValueCanSerialize(value, classDefinition))
@@ -138,7 +138,7 @@ export function parseFlowchartBody(canonicalSource: string, opaqueSource = canon
     return ok({ kind: 'flowchart', graph })
   } catch (e) {
     if (e instanceof DiagramWorkLimitError && e.resource === 'sourceCharacters') throw e
-    return err([{ code: 'PARSE_FAILED', message: e instanceof Error ? e.message : String(e), ...(e instanceof MermaidSyntaxError ? { line: e.line, column: e.column, col: e.column, diagramType: e.diagramType } : {}) }])
+    return err([{ code: 'PARSE_FAILED', message: e instanceof Error ? e.message : String(e), ...(e instanceof MermaidSyntaxError ? { line: e.line, column: e.column, diagramType: e.diagramType } : {}) }])
   }
 }
 
@@ -540,6 +540,13 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
   const lines: string[] = [headerKind === 'state' ? 'stateDiagram-v2' : `flowchart ${graph.direction}`]
   const declaredInline = new Set<string>()
 
+  // The reader orders the node table by first mention, and the layout places
+  // nodes in that order, so the text reads back in the model's order: the
+  // nodes before the first one the statements below would mention out of
+  // order are named first, in order, each declared where it would be anyway.
+  const predeclared = new Set(nodesDeclaredFirst(graph))
+  for (const id of predeclared) lines.push(`  ${id}`)
+
   // Publish the resolved membership tree before its links. Edge endpoints
   // must not claim a node for another block before its owning block closes.
   const membersDeclared = new Set<string>()
@@ -577,7 +584,7 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
   }
 
   for (const [id, node] of graph.nodes) {
-    if (declaredInline.has(id) || membersDeclared.has(id)) continue
+    if (declaredInline.has(id) || membersDeclared.has(id) || (predeclared.has(id) && !needsExplicitDeclaration(node))) continue
     const orphan = graph.edges.every(e => e.source !== id && e.target !== id)
     // An orphan labelled by an id that holds a `"` is written bare: in shape
     // text the `"` would be `#quot;`, which upstream keeps in its raw label.
@@ -602,6 +609,24 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
   }
 
   return lines.join('\n') + '\n'
+}
+
+/** The nodes renderFlowchart declares before its subgraphs: the shortest
+ * prefix of the node table after which the order its statements first
+ * mention nodes in (subgraph members, inner blocks first, then link
+ * endpoints, then the rest in table order) is the table's own. Empty for
+ * a graph the statements already mention in order. */
+function nodesDeclaredFirst(graph: MermaidGraph): string[] {
+  const mentioned = new Map<string, number>()
+  const mention = (id: string) => { if (!mentioned.has(id)) mentioned.set(id, mentioned.size) }
+  const visit = (sg: MermaidSubgraph) => { sg.children.forEach(visit); sg.nodeIds.forEach(mention) }
+  graph.subgraphs.forEach(visit)
+  for (const edge of graph.edges) { mention(edge.source); mention(edge.target) }
+  const table = [...graph.nodes.keys()]
+  table.forEach(mention)
+  let first = 0
+  for (let index = 0; index + 1 < table.length; index++) if (mentioned.get(table[index]!)! > mentioned.get(table[index + 1]!)!) first = index + 1
+  return table.slice(0, first)
 }
 
 function needsExplicitDeclaration(node: MermaidNode): boolean {
@@ -834,13 +859,13 @@ function renameFlowchartSource(source: string, op: Extract<FlowchartMutationOp, 
   return ok(plan)
 }
 
-/** Edit a label or fully owned identity, preserving both native graph frames. */
+/** Edit a label or fully owned identity, preserving both parser graph frames. */
 export function mutateFlowchartSource(source: string, op: FlowchartMutationOp): Result<readonly SourceEdit[], MutationError> {
   if (op.kind !== 'set_label' && op.kind !== 'rename_node') return err({ code: 'INVALID_OP', message: 'Source-preserving Flowchart edits support set_label and owned rename_node only' })
   try {
     const before = readFlowchartSourceViews(source)
     if (op.kind === 'rename_node') return renameFlowchartSource(source, op, before)
-    if (before.some(graph => !graph.nodes.has(op.target))) return err({ code: 'NODE_NOT_FOUND', message: `Source-preserving Flowchart label target "${op.target}" must name an existing native node in both source views` })
+    if (before.some(graph => !graph.nodes.has(op.target))) return err({ code: 'NODE_NOT_FOUND', message: `Source-preserving Flowchart label target "${op.target}" must name an existing parsed node in both source views` })
     const label = op.label.trim()
     if (before.every(graph => graph.nodes.get(op.target)!.label === label)) return ok([])
     const first = mutateFlowchart({ kind: 'flowchart', graph: before[0] }, op)
@@ -852,7 +877,7 @@ export function mutateFlowchartSource(source: string, op: FlowchartMutationOp): 
       if (index === 1 && before[1] === before[0] && after[1] === after[0]) continue
       const result = expected[index]!
       if (!result.ok) return result
-      if (!sameSourceMeaning(result.value.graph, after[index])) return err({ code: 'INVALID_OP', message: 'Source-preserving Flowchart label cannot be written without changing the requested value or another native graph field' })
+      if (!sameSourceMeaning(result.value.graph, after[index])) return err({ code: 'INVALID_OP', message: 'Source-preserving Flowchart label cannot be written without changing the requested value or another parsed graph field' })
     }
     return ok(edits)
   } catch (error) {
@@ -903,9 +928,10 @@ function mutateFlowchartGraph(graph: MermaidGraph, op: FlowchartMutationOp): Res
       if (!graph.nodes.has(op.from)) return err({ code: 'NODE_NOT_FOUND', message: `Node "${op.from}" not found` })
       if (graph.nodes.has(op.to)) return err({ code: 'DUPLICATE_NODE', message: `Cannot rename to "${op.to}" — already exists` })
       if (findSubgraph(graph, op.to)) return err({ code: 'INVALID_OP', message: `Identifier "${op.to}" is already a subgraph — subgraph ids and node ids share one namespace` })
-      const node = graph.nodes.get(op.from)!
-      graph.nodes.delete(op.from)
-      graph.nodes.set(op.to, { ...node, id: op.to, label: node.label === op.from ? op.to : node.label })
+      // The renamed node keeps its place: the layout reads nodes in order.
+      const nodes = [...graph.nodes].map(([id, node]): [string, typeof node] => id === op.from ? [op.to, { ...node, id: op.to, label: node.label === op.from ? op.to : node.label }] : [id, node])
+      graph.nodes.clear()
+      for (const [id, node] of nodes) graph.nodes.set(id, node)
       for (const e of graph.edges) {
         if (e.source === op.from) e.source = op.to
         if (e.target === op.from) e.target = op.to

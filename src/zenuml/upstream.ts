@@ -17,7 +17,7 @@ export class ZenUMLBackendError extends Error {
 export const UPSTREAM_ZENUML_CAPABILITIES = Object.freeze({
   maturity: 'experimental',
   sourcePreservation: true,
-  nativeParse: false,
+  builtinParse: false,
   typedEditing: false,
   rendering: 'optional-browser-iframe',
   asynchronous: true,
@@ -26,7 +26,7 @@ export const UPSTREAM_ZENUML_CAPABILITIES = Object.freeze({
   cli: false,
   mcp: false,
   backend: '@zenuml/core@3.47.9',
-  nativeScene: false,
+  builtinScene: false,
   styles: false,
   palettes: true,
   rolePaints: true,
@@ -34,7 +34,7 @@ export const UPSTREAM_ZENUML_CAPABILITIES = Object.freeze({
 })
 export interface UpstreamZenUMLRenderOptions {
   timeoutMs?: number
-  /** Named palettes or paint-only node/edge/group/label fragments. Native Look
+  /** Named palettes or paint-only node/edge/group/label fragments. Built-in Look
    * geometry, fonts and sketch effects are rejected, never silently ignored. */
   style?: StyleInput | StyleInput[]
 }
@@ -53,7 +53,7 @@ function captureStyle(style: StyleInput | StyleInput[]): StyleInput | StyleInput
   try {
     return withStyleAdmission(() => {
       const captured = snapshotDeclarativeStyleValue(style)
-      // Native style resolution immediately rejects non-declarative values;
+      // Built-in style resolution immediately rejects non-declarative values;
       // this async consumer must do so before caller-owned objects can change.
       assertJsonConfigAdmission(captured, 'ZenUML style', { allowUndefinedObjectProperties: true })
       return captured as StyleInput | StyleInput[]

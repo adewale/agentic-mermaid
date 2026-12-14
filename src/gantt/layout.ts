@@ -1,5 +1,6 @@
 import { dependencyTerminalLead, dependencyStrokeWidth } from './dependency-paint.ts'
 import { routeOrthogonal, type RouterDirection } from '../layout/orthogonal-router.ts'
+import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 // ============================================================================
 // Gantt layout — schedule → deterministic geometry (docs/design/families/gantt.md §4).
 //
@@ -336,20 +337,8 @@ interface DepPoint {
   x: number
   y: number
 }
-interface DepRect {
-  x: number
-  y: number
-  w: number
-  h: number
-}
-interface DepPlot {
-  x: number
-  y: number
-  w: number
-  h: number
-}
 interface DepAnchor {
-  rect: DepRect
+  rect: Rectangle
   /** Milestone diamond center — top/bottom exits/entries aim at the tip. */
   tipX?: number
 }
@@ -357,60 +346,59 @@ interface DepAnchor {
 /** What a bar draws: a milestone's diamond around its center, otherwise its
  *  bar. Labels and dependency routes keep clear of this, not of the task's
  *  time span, which a milestone's diamond can overhang. */
-function drawnBarRect(bar: GanttBarLayout): DepRect {
-  if (bar.milestoneX !== undefined) return { x: bar.milestoneX - bar.h / 2, y: bar.y, w: bar.h, h: bar.h }
-  return { x: bar.x, y: bar.y, w: bar.w, h: bar.h }
+function drawnBarRect(bar: GanttBarLayout): Rectangle {
+  if (bar.milestoneX !== undefined) return rectangleFromSize(bar.milestoneX - bar.h / 2, bar.y, bar.h, bar.h)
+  return rectangleFromSize(bar.x, bar.y, bar.w, bar.h)
 }
 
 /** The corridors: gutter midlines between consecutive row bands (and between
  *  the plot edges and the outer bands), the columns a stub beside each bar,
  *  and the escape corridor, all inside the plot band. */
-function depCorridors(rows: GanttRowLayout[], obstacles: DepRect[], plot: DepPlot, stub: number): { x: number[]; y: number[] } {
+function depCorridors(rows: GanttRowLayout[], obstacles: Rectangle[], plot: Rectangle, stub: number): { x: number[]; y: number[] } {
   const bands = rows.map(r => ({ y: r.y, h: r.h })).sort((a, b) => a.y - b.y)
   const y = bands.map((band, i) => ((i > 0 ? bands[i - 1]!.y + bands[i - 1]!.h : plot.y) + band.y) / 2)
-  if (bands.length) y.push((bands.at(-1)!.y + bands.at(-1)!.h + plot.y + plot.h) / 2)
-  const lo = plot.x - GANTT_DEP_STUB, hi = plot.x + plot.w + GANTT_DEP_STUB
-  const x = [lo, ...obstacles.flatMap(r => [r.x - stub, r.x + r.w + stub]).map(value => Math.max(lo, Math.min(hi, value)))]
+  if (bands.length) y.push((bands.at(-1)!.y + bands.at(-1)!.h + plot.y + plot.height) / 2)
+  const lo = plot.x - GANTT_DEP_STUB, hi = plot.right + GANTT_DEP_STUB
+  const x = [lo, ...obstacles.flatMap(r => [r.x - stub, r.right + stub]).map(value => Math.max(lo, Math.min(hi, value)))]
   return { x, y }
 }
 
 const DEP_ARROW: Record<RouterDirection, 'right' | 'down' | 'up' | undefined> = { E: 'right', S: 'down', N: 'up', W: undefined }
 
-function routeDependency(from: DepAnchor, to: DepAnchor, obstacles: DepRect[], corridors: { x: number[]; y: number[] }, stub = GANTT_DEP_STUB): { points: DepPoint[]; arrowDir: 'right' | 'down' | 'up' } | null {
+function routeDependency(from: DepAnchor, to: DepAnchor, obstacles: Rectangle[], corridors: { x: number[]; y: number[] }, stub = GANTT_DEP_STUB): { points: DepPoint[]; arrowDir: 'right' | 'down' | 'up' } | null {
   const S = stub
   const fr = from.rect
   const tr = to.rect
   // Ports in order of preference: off the bar end at row center, else
   // straight down or up from the bar's own bottom or top; into the
   // successor's start at row center, else through its own top or bottom.
-  const exitX = from.tipX ?? (fr.w >= 2 * S ? fr.x + fr.w - S : fr.x + fr.w / 2)
-  const enterX = to.tipX ?? (tr.w >= 2 * S ? tr.x + S : tr.x + tr.w / 2)
+  const exitX = from.tipX ?? (fr.width >= 2 * S ? fr.right - S : fr.x + fr.width / 2)
+  const enterX = to.tipX ?? (tr.width >= 2 * S ? tr.x + S : tr.x + tr.width / 2)
   const starts = [
-    { start: { x: fr.x + fr.w, y: fr.y + fr.h / 2 }, exit: 'E' as const, stub: S },
-    { start: { x: exitX, y: fr.y + fr.h }, exit: 'S' as const, stub: 0 },
+    { start: { x: fr.right, y: fr.y + fr.height / 2 }, exit: 'E' as const, stub: S },
+    { start: { x: exitX, y: fr.bottom }, exit: 'S' as const, stub: 0 },
     { start: { x: exitX, y: fr.y }, exit: 'N' as const, stub: 0 },
   ]
   const ends = [
-    { end: { x: tr.x, y: tr.y + tr.h / 2 }, entry: 'E' as const, stub: S },
+    { end: { x: tr.x, y: tr.y + tr.height / 2 }, entry: 'E' as const, stub: S },
     { end: { x: enterX, y: tr.y }, entry: 'S' as const, stub: 0 },
-    { end: { x: enterX, y: tr.y + tr.h }, entry: 'N' as const, stub: 0 },
+    { end: { x: enterX, y: tr.bottom }, entry: 'N' as const, stub: 0 },
   ]
   // The pairing whose route has the fewest bends, then the shortest, wins;
   // ties keep the earlier preference. A route with at most one bend ends the
   // search: a later pairing could save at most that bend. A later pairing's
   // search gives up once it cannot beat the best so far (the router's cost
   // leaves out the stubs).
-  const boxes = obstacles.map(r => ({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }))
   // A port inside another bar (bars drawn wider than their time overlap in
   // compact mode) would start or end the connector in that bar's interior.
-  const buried = (p: DepPoint) => boxes.some(b => p.x > b.x0 + DEP_EPS && p.x < b.x1 - DEP_EPS && p.y > b.y0 + DEP_EPS && p.y < b.y1 - DEP_EPS)
+  const buried = (p: DepPoint) => obstacles.some(b => p.x > b.x + DEP_EPS && p.x < b.right - DEP_EPS && p.y > b.y + DEP_EPS && p.y < b.bottom - DEP_EPS)
   let best: { points: DepPoint[]; arrowDir: 'right' | 'down' | 'up'; cost: number } | null = null
   search: for (const start of starts) for (const end of ends) {
     if (best && best.cost < 2e4) break search
     if (buried(start.start) || buried(end.end)) continue
     const route = routeOrthogonal({
       start: start.start, end: end.end, exit: start.exit, entry: end.entry, stub: [start.stub, end.stub],
-      obstacles: boxes, clearance: 0, channels: corridors, channelsOnly: true,
+      obstacles, clearance: 0, channels: corridors, channelsOnly: true,
       ...(best ? { costLimit: best.cost - start.stub - end.stub } : {}),
     })
     if (!route) continue
@@ -421,7 +409,7 @@ function routeDependency(from: DepAnchor, to: DepAnchor, obstacles: DepRect[], c
   return best && { points: best.points, arrowDir: best.arrowDir }
 }
 
-function routeGanttDependencies(model: GanttModel, schedule: GanttSchedule, bars: GanttBarLayout[], rows: GanttRowLayout[], plot: DepPlot, style: ResolvedRenderStyle, options: RenderOptions = {}): GanttDependencyLayout[] {
+function routeGanttDependencies(model: GanttModel, schedule: GanttSchedule, bars: GanttBarLayout[], rows: GanttRowLayout[], plot: Rectangle, style: ResolvedRenderStyle, options: RenderOptions = {}): GanttDependencyLayout[] {
   const edges = ganttDependencyEdges(model)
   if (edges.length === 0) return []
   const barByTask = new Map(bars.map(b => [b.taskIndex, b]))
@@ -731,7 +719,7 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
 
   const critIds = new Set(schedule.analysis?.criticalPathTaskIds ?? [])
   const criticalTaskIndexes = schedule.tasks.filter(t => t.id !== undefined && critIds.has(t.id)).map(t => t.index)
-  const dependencies = routeGanttDependencies(model, schedule, bars, rows, { x: plotX, y: plotY, w: plotW, h: plotH }, style, options.renderOptions)
+  const dependencies = routeGanttDependencies(model, schedule, bars, rows, rectangleFromSize(plotX, plotY, plotW, plotH), style, options.renderOptions)
   const taskIndexById = new Map(model.tasks.flatMap(task => (task.id ? [[task.id, task.index] as const] : [])))
   const links = model.clicks.flatMap(click => {
     if (click.action !== 'href') return [] // callbacks are deliberately never executable

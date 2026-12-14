@@ -235,8 +235,8 @@ export function renderMultilineText(
   // `data-text-anchor`, which is not the anchor.
   const anchor = attrs.match(/(?:^|\s)text-anchor="([^"]*)"/)?.[1] ?? 'start'
   const hasAttribute = (name: string): boolean => new RegExp(`(?:^|\\s)${name}=`).test(attrs)
-  const nativeShaping = block && /[^\x20-\x7e]/u.test(block.lineBlocks.map(line => line.runs.map(run => run.text).join('')).join(''))
-  const fragmented = block && (block.letterSpacing !== 0 || nativeShaping)
+  const viewerShaping = block && /[^\x20-\x7e]/u.test(block.lineBlocks.map(line => line.runs.map(run => run.text).join('')).join(''))
+  const fragmented = block && (block.letterSpacing !== 0 || viewerShaping)
   // Formatting tags are read across the whole label, so a style opened on one
   // line stays open on the next until its closing tag.
   const formattedLines = !block && display !== 'literal' && HAS_FORMAT_TAGS.test(value) ? prepareDisplayText(value, display).lines : undefined
@@ -254,7 +254,7 @@ export function renderMultilineText(
   // Single line — simple text element
   if (lines.length === 1) {
     const dy = fontSize * baselineShift
-    if (nativeShaping) return `<text x="${formatSvgNumber(cx)}" y="${formatSvgNumber(cy)}" ${attrs}>${renderPreparedLine(block, 0, cx, anchor, cy + dy)}</text>`
+    if (viewerShaping) return `<text x="${formatSvgNumber(cx)}" y="${formatSvgNumber(cy)}" ${attrs}>${renderPreparedLine(block, 0, cx, anchor, cy + dy)}</text>`
     return `<text x="${formatSvgNumber(cx)}" y="${formatSvgNumber(cy)}" ${attrs} dy="${formatSvgNumber(dy)}"${advanceAttrs(0)}>${renderLine(value, 0)}</text>`
   }
 
@@ -265,9 +265,9 @@ export function renderMultilineText(
 
   const tspans = lines.map((line, i) => {
     const dy = i === 0 ? firstDy : lineHeight
-    // Native RTL fragments can consume relative advances in visual order.
+    // Viewer-shaped RTL fragments can consume relative advances in visual order.
     // Pin every baseline independently of the fragments' visual order.
-    const position = nativeShaping ? `y="${formatSvgNumber(cy + firstDy + i * lineHeight)}"` : `dy="${formatSvgNumber(dy)}"`
+    const position = viewerShaping ? `y="${formatSvgNumber(cy + firstDy + i * lineHeight)}"` : `dy="${formatSvgNumber(dy)}"`
     return `<tspan x="${formatSvgNumber(cx)}" ${position}${advanceAttrs(i)}>${renderLine(line, i)}</tspan>`
   }).join('')
 

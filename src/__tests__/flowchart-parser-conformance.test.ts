@@ -52,7 +52,7 @@ describe('flowchart parser conformance safety floor (issue #36)', () => {
     'graph TD\nA-->B\nlinkStyle==>t',
     'flowchart TD\nclass-name[Task] --> B',
     'flowchart TD\nsubgraph class[Phase]\nA\nend\nclass --> B',
-  ])('keyword vertex identities stay native and source-preserved: %s', async source => {
+  ])('keyword vertex identities stay typed and source-preserved: %s', async source => {
     const upstream = startUpstreamMermaid()
     try {
       expect(await upstream.accepts(source)).toBe(false)
@@ -591,7 +591,7 @@ describe('flowchart parser conformance safety floor (issue #36)', () => {
     expect(edgeMeta).not.toContain('flowchart_node_metadata')
 
     // The multiline block (the form Mermaid's docs use) behaves like the
-    // single-line form: documented shapes are modeled with native semantic geometry.
+    // single-line form: documented shapes are modeled with their own semantic geometry.
     const multiline = verifyMermaid('flowchart TD\n  C@{\n    shape: delay\n    label: "Wait"\n  }\n  C --> D\n')
     expect(multiline.ok).toBe(true)
     expect(multiline.warnings).not.toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'flowchart_node_metadata' }))

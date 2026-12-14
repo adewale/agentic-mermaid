@@ -3,7 +3,7 @@ import type { ParsedDiagram } from './agent/types.ts'
 import type { RenderOptions } from './types.ts'
 import { prepareRenderInput } from './agent/render-input.ts'
 import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from './render-contract.ts'
-import { positionFamilyForNativeRender } from './positioning.ts'
+import { positionFamilyForDirectRender } from './positioning.ts'
 import { renderPositionedMermaidSVG } from './graphical-render.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
 import { withSvgInspectionCache } from './svg-inspection-cache.ts'
@@ -24,7 +24,7 @@ export function renderResolvedScene(text: ParsedDiagram | string, options: Rende
     const plan = resolvedRenderExecutionPlanOf(request)
     if (plan.mode !== 'scene') throw new ResolvedSceneError('RESOLVED_SCENE_UNAVAILABLE', 'frame', 'scene-lowering', 'Resolved Scene requires a family with Scene lowering')
     emitResolvedConfigDiagnostics(request)
-    const layout = positionFamilyForNativeRender(request)
+    const layout = positionFamilyForDirectRender(request)
     const capture = createScenePartCapture()
     const { svg, layoutCertification } = renderPositionedMermaidSVG(request, layout, [], capture)
     if (!capture.scene || !capture.owners) throw new ResolvedSceneError('RESOLVED_SCENE_UNAVAILABLE', 'frame', 'ownership', 'Backend did not provide resolved Scene ownership')

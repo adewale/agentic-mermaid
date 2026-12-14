@@ -55,9 +55,9 @@ export function reserveRankCorridors(elk: ElkNode, graph: MermaidGraph, style: R
     if (!markers) return undefined
     for (const marker of markers) {
       const box = marker.bounds!
-      head = Math.max(head, Math.abs(box.y0), Math.abs(box.y1))
-      if (marker.position === 'start') lead = Math.max(lead, box.x1 + VISIBLE_SHAFT)
-      else tail = Math.max(tail, 100 - box.x0 + VISIBLE_SHAFT)
+      head = Math.max(head, Math.abs(box.y), Math.abs(box.bottom))
+      if (marker.position === 'start') lead = Math.max(lead, box.right + VISIBLE_SHAFT)
+      else tail = Math.max(tail, 100 - box.x + VISIBLE_SHAFT)
     }
     const metrics = graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)
     const padding = 2 * (LABEL_PILL_PADDING + labelHaloExtension(drawn, style.lineWidth))

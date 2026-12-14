@@ -5,11 +5,11 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { getFamily } from '../../src/agent/core.ts'
 import type { DiagramKind } from '../../src/agent/types.ts'
-import { inspectAgenticGrammar, parseNativeModel } from './grammar-agentic.ts'
-import { projectReferenceSemantic } from './grammar-native-semantics.ts'
+import { inspectAgenticGrammar, parseAgenticModel } from './grammar-agentic.ts'
+import { projectReferenceSemantic } from './grammar-semantics.ts'
 import { startGrammarReference } from './grammar-reference.ts'
 import { admitCurrentReference, startModernReference } from './reference.ts'
-import { nativeMeaningChanged, triageGrammarWitness, type ReviewedGrammarWitness } from './grammar-triage.ts'
+import { agenticMeaningChanged, triageGrammarWitness, type ReviewedGrammarWitness } from './grammar-triage.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '../..')
@@ -74,16 +74,16 @@ test('grammar triage separates wrapper preservation and diagnosed source-only re
   }
 })
 
-test('native meaning comparison retains authored values while resolving private representation and renderer context', () => {
-  const observed = (family: string, source: string) => inspectAgenticGrammar(family, source).native.observation
-  expect(nativeMeaningChanged('class', observed('class', 'classDiagram\nclass A["A"]'), observed('class', 'classDiagram\nclass A["B"]'))).toBe(true)
+test('Agentic meaning comparison retains authored values while resolving private representation and renderer context', () => {
+  const observed = (family: string, source: string) => inspectAgenticGrammar(family, source).parser.observation
+  expect(agenticMeaningChanged('class', observed('class', 'classDiagram\nclass A["A"]'), observed('class', 'classDiagram\nclass A["B"]'))).toBe(true)
   const implicit = 'block\nblock%%:\nblock_generated_2\nend'
   const parsed = am.parseRegisteredMermaid(implicit)
   if (!parsed.ok) throw new Error('Block control must parse')
   const written = am.serializeMermaid(parsed.value, { wrapper: 'canonical' })
-  expect(nativeMeaningChanged('block', observed('block', implicit), observed('block', written))).toBe(false)
-  expect(nativeMeaningChanged('block', observed('block', 'block\nA'), observed('block', 'block\nA(("A"))'))).toBe(true)
-  expect(nativeMeaningChanged('block', observed('block', 'block\nblock_generated_2'), observed('block', 'block\nblock_generated_3'))).toBe(true)
+  expect(agenticMeaningChanged('block', observed('block', implicit), observed('block', written))).toBe(false)
+  expect(agenticMeaningChanged('block', observed('block', 'block\nA'), observed('block', 'block\nA(("A"))'))).toBe(true)
+  expect(agenticMeaningChanged('block', observed('block', 'block\nblock_generated_2'), observed('block', 'block\nblock_generated_3'))).toBe(true)
   for (const [family, source] of [
     ['block', 'block\nspace:3 idb id'],
     ['quadrant', 'quadrantChart\nM:[1,0]stroke-color:#fff,stroke-width:0'],
@@ -93,35 +93,35 @@ test('native meaning comparison retains authored values while resolving private 
     const parsed = am.parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error(`${family} control must parse`)
     const written = am.serializeMermaid(parsed.value, { wrapper: 'canonical' })
-    expect(nativeMeaningChanged(family, observed(family, source), observed(family, written))).toBe(false)
+    expect(agenticMeaningChanged(family, observed(family, source), observed(family, written))).toBe(false)
   }
-  expect(nativeMeaningChanged('block', observed('block', 'block\nspace:3 A'), observed('block', 'block\nspace:2 A'))).toBe(true)
-  expect(nativeMeaningChanged('quadrant', observed('quadrant', 'quadrantChart\nM:[1,0]stroke-width:1'), observed('quadrant', 'quadrantChart\nM:[1,0]stroke-width:2'))).toBe(true)
-  expect(nativeMeaningChanged('quadrant', observed('quadrant', 'quadrantChart\nx-axis "< Urgent"'), observed('quadrant', 'quadrantChart\nx-axis "<Urgent"'))).toBe(true)
-  expect(nativeMeaningChanged('kanban', observed('kanban', 'kanban\nroot[One]'), observed('kanban', 'kanban\nrenamed[One]'))).toBe(true)
+  expect(agenticMeaningChanged('block', observed('block', 'block\nspace:3 A'), observed('block', 'block\nspace:2 A'))).toBe(true)
+  expect(agenticMeaningChanged('quadrant', observed('quadrant', 'quadrantChart\nM:[1,0]stroke-width:1'), observed('quadrant', 'quadrantChart\nM:[1,0]stroke-width:2'))).toBe(true)
+  expect(agenticMeaningChanged('quadrant', observed('quadrant', 'quadrantChart\nx-axis "< Urgent"'), observed('quadrant', 'quadrantChart\nx-axis "<Urgent"'))).toBe(true)
+  expect(agenticMeaningChanged('kanban', observed('kanban', 'kanban\nroot[One]'), observed('kanban', 'kanban\nrenamed[One]'))).toBe(true)
   expect(observed('sequence', 'sequenceDiagram\nparticipant A as Databa&#35;se').model).toMatchObject({ actors: [{ id: 'A', label: 'Databa#se' }] })
   expect(observed('gantt', '---\nconfig:\n  gantt:\n    axisFormat: "%Y"\n---\ngantt\ndateFormat YYYY-MM-DD\nA :2026-01-01, 1d').model).toMatchObject({ axisFormat: '%Y' })
 })
 
-test('grammar triage agrees with public source rendering on typed/native admission', async () => {
-  const native = await import(pathToFileURL(join(target, 'src/index.ts')).href) as typeof import('../../src/index.ts')
+test('grammar triage agrees with public source rendering on typed/Agentic admission', async () => {
+  const entry = await import(pathToFileURL(join(target, 'src/index.ts')).href) as typeof import('../../src/index.ts')
   for (const [family, source] of [['ishikawa', 'ishikawa%%{\nm'], ['sankey', 'sankey\nsankey\nd,n,2']] as const) {
     await grammar.prepare(family, getFamily(family)!.example)
     let renders = false
-    try { renders = native.renderMermaidSVG(source).includes('<svg') } catch { /* Public admission is the independent expectation. */ }
+    try { renders = entry.renderMermaidSVG(source).includes('<svg') } catch { /* Public admission is the independent expectation. */ }
     const result = await triageGrammarWitness({ family, source }, (selected, text) => grammar.parse(selected, text))
-    expect(result.defects.some(item => item.kind === 'native-admission')).toBe(!renders)
+    expect(result.defects.some(item => item.kind === 'agentic-admission')).toBe(!renders)
   }
 })
 
-test('native chart observations retain the renderer input inside multiline labels', async () => {
+test('Agentic chart observations retain the renderer input inside multiline labels', async () => {
   const label = 'First\n  Indented\n\nLast'
   for (const [family, source, expected] of [
     ['radar', `---\ntitle: Skills\n---\nradar-beta\naxis a["${label}"],b\ncurve x["${label}"]{1,2}`, { title: 'Skills', axes: [{ id: 'a', label }, { id: 'b', label: 'b' }], curves: [{ id: 'x', label, values: [1, 2] }] }],
     ['xychart', `xychart-beta\nx-axis ["${label}", second]\nbar [1,2]`, { xAxis: { categories: [label, 'second'] } }],
     ['quadrant', `quadrantChart\n"${label}": [0.2,0.3]`, { points: [{ label, x: 0.2, y: 0.3 }] }],
   ] as const) {
-    const before = inspectAgenticGrammar(family, source).native.observation
+    const before = inspectAgenticGrammar(family, source).parser.observation
     expect(before.semantic?.value).toMatchObject(expected)
     const parsed = am.parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error(`${family} must retain structured labels`)
@@ -130,24 +130,24 @@ test('native chart observations retain the renderer input inside multiline label
     const written = await grammar.parse(family, canonical)
     expect(written.accepted).toBe(true)
     expect(projectReferenceSemantic(family, written)?.value).toMatchObject(expected)
-    const after = inspectAgenticGrammar(family, canonical).native.observation
+    const after = inspectAgenticGrammar(family, canonical).parser.observation
     expect(after.semantic?.value).toMatchObject(expected)
-    expect(nativeMeaningChanged(family, before, after)).toBe(false)
+    expect(agenticMeaningChanged(family, before, after)).toBe(false)
   }
 })
 
-test('native chart observations carry the renderer envelope fields', () => {
+test('Agentic chart observations carry the renderer envelope fields', () => {
   for (const [family, body, expected] of [
     ['pie', 'pie\n"Slice": 1', { title: 'Envelope' }],
     ['xychart', 'xychart-beta\naccTitle: Accessible\naccDescr: Description\nbar [1]', { title: 'Envelope', accessibility: { title: 'Accessible', description: 'Description' } }],
     ['quadrant', 'quadrantChart\naccTitle: Accessible\naccDescr: Description\nA: [0.2,0.3]', { title: 'Envelope', accessibility: { title: 'Accessible', description: 'Description' } }],
   ] as const) {
-    expect(parseNativeModel(family, `---\ntitle: Envelope\n---\n${body}`)).toMatchObject(expected)
+    expect(parseAgenticModel(family, `---\ntitle: Envelope\n---\n${body}`)).toMatchObject(expected)
   }
 })
 
 test('Class preserves authored method strings that Mermaid HTML sanitization consumes', async () => {
-  const native = await import(pathToFileURL(join(target, 'src/index.ts')).href) as typeof import('../../src/index.ts')
+  const entry = await import(pathToFileURL(join(target, 'src/index.ts')).href) as typeof import('../../src/index.ts')
   const agent = await import(pathToFileURL(join(target, 'src/agent/index.ts')).href) as typeof import('../../src/agent/index.ts')
   const members = ['<e()', '<m()', '+assM <swim()', '<<interface    +authorise() bool', '<e>()', '<!e()', '</e()', '<?e()']
   for (const member of members) {
@@ -158,8 +158,8 @@ test('Class preserves authored method strings that Mermaid HTML sanitization con
     if (!parsed.ok) continue
     expect(parsed.value.body.kind).toBe('opaque')
     expect(am.serializeMermaid(parsed.value)).toBe(source)
-    expect(agent.renderMermaidSVG(parsed.value)).toBe(native.renderMermaidSVG(source))
-    expect(agent.renderMermaidASCII(parsed.value)).toBe(native.renderMermaidASCII(source))
+    expect(agent.renderMermaidSVG(parsed.value)).toBe(entry.renderMermaidSVG(source))
+    expect(agent.renderMermaidASCII(parsed.value)).toBe(entry.renderMermaidASCII(source))
     expect(am.verifyMermaid(parsed.value).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'class_member_html' }))
     expect(am.mutate(parsed.value, { kind: 'add_class', id: 'Other' }).ok).toBe(false)
     const safe = am.parseRegisteredMermaid('classDiagram\nclass C')
@@ -239,16 +239,16 @@ for (const witness of regressions)
       const written = await grammar.parse(witness.family, serialized)
       const expected = projectReferenceSemantic(witness.family, original)?.value as Record<string, unknown> | undefined
       const actual = projectReferenceSemantic(witness.family, written)?.value as Record<string, unknown> | undefined
-      const native = inspectAgenticGrammar(witness.family, witness.source).native.observation.semantic?.value as Record<string, unknown> | undefined
+      const ours = inspectAgenticGrammar(witness.family, witness.source).parser.observation.semantic?.value as Record<string, unknown> | undefined
       expect(expected).toBeDefined()
       expect(actual).toBeDefined()
-      if (target === root) expect(native).toBeDefined()
+      if (target === root) expect(ours).toBeDefined()
       for (const field of witness.fields) {
         expect(actual?.[field]).toEqual(expected?.[field])
-        if (target === root) expect(native?.[field]).toEqual(expected?.[field])
+        if (target === root) expect(ours?.[field]).toEqual(expected?.[field])
       }
       if (witness.groups) {
-        for (const value of [actual!, ...(target === root ? [native!] : [])]) expect(groupMeaning(value)).toEqual(groupMeaning(expected!))
+        for (const value of [actual!, ...(target === root ? [ours!] : [])]) expect(groupMeaning(value)).toEqual(groupMeaning(expected!))
       }
     }
   })
@@ -286,9 +286,9 @@ Unicode works too: 🤓\`"]
   const actual = projectReferenceSemantic('mindmap', written)!.value as Record<string, unknown>
   expect(actual.root).toEqual(expected.root)
   if (target === root) {
-    const native = inspectAgenticGrammar('mindmap', source).native.observation.semantic!.value as Record<string, unknown>
-    const reparsed = inspectAgenticGrammar('mindmap', serialized).native.observation.semantic!.value as Record<string, unknown>
-    expect(reparsed.root).toEqual(native.root)
+    const ours = inspectAgenticGrammar('mindmap', source).parser.observation.semantic!.value as Record<string, unknown>
+    const reparsed = inspectAgenticGrammar('mindmap', serialized).parser.observation.semantic!.value as Record<string, unknown>
+    expect(reparsed.root).toEqual(ours.root)
     // Mermaid retains formatting in an anonymous identity; ours uses its
     // plain label. Each parser must keep its identities and parents,
     // while both retain the same labelled tree and explicit child identities.
@@ -304,7 +304,7 @@ Unicode works too: 🤓\`"]
         children: node.children.map(child => meaning(child, node.id, ids)),
       }
     }
-    expect(meaning(native.root)).toEqual(meaning(expected.root))
+    expect(meaning(ours.root)).toEqual(meaning(expected.root))
   }
   results.push({ name: 'Mindmap anonymous multiline Markdown', family: 'mindmap', source, serialized, before, after, original, written })
 })
@@ -330,9 +330,9 @@ test.each([
   expect(groupMeaning(actual)).toEqual(groupMeaning(expected))
   expect(actual.nodes).toEqual(expected.nodes)
   if (source.includes('subgraph A_B[')) expect(actual.groups).toContainEqual(expect.objectContaining({ id: 'A_B', label: 'Explicit', members: ['C'] }))
-  const native = inspectAgenticGrammar('flowchart', source).native.observation.semantic!.value as Record<string, unknown>
-  expect(groupMeaning(native)).toEqual(groupMeaning(expected))
-  expect(native.nodes).toEqual(expected.nodes)
+  const ours = inspectAgenticGrammar('flowchart', source).parser.observation.semantic!.value as Record<string, unknown>
+  expect(groupMeaning(ours)).toEqual(groupMeaning(expected))
+  expect(ours.nodes).toEqual(expected.nodes)
   results.push({ name: 'Flowchart derived identity collisions', family: 'flowchart', source, serialized, original, written })
 })
 
@@ -453,5 +453,5 @@ afterAll(() => {
   grammar.close()
   const output = process.env.AM_MODERN_REGRESSION_REPORT ?? join(here, 'output/grammar-regressions-gate.json')
   mkdirSync(dirname(output), { recursive: true })
-  writeFileSync(output, JSON.stringify({ reference: admitted, target, method: 'Reviewed seeded failures must remain accepted by actual default Mermaid detection after public serialization; named reference semantic fields and actual native fields also agree where selected.', cases: results }, null, 2) + '\n')
+  writeFileSync(output, JSON.stringify({ reference: admitted, target, method: 'Reviewed seeded failures must remain accepted by actual default Mermaid detection after public serialization; named reference semantic fields and actual Agentic fields also agree where selected.', cases: results }, null, 2) + '\n')
 })

@@ -2,13 +2,17 @@ import { blockDisplayText } from '../block/text.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { layout as layoutGrid, type Cell } from '../block/grid.ts'
 import type { Block } from '../block/types.ts'
+import { joinUnmarkedEnds } from './draw.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
-import { TerminalDocument, type TerminalOwner, type TerminalMarker } from './terminal-document.ts'
+import { paintContainerTitle } from './container-title.ts'
+import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
 import { displayText } from '../multiline-utils.ts'
-import { paintTerminalFrame } from './terminal-geometry.ts'
+import { paintTerminalFrame, paintTerminalShapeCue } from './terminal-geometry.ts'
+import { terminalShapeCue } from './shapes/corners.ts'
+import { BLOCK_SHAPES } from '../block/layout.ts'
 import { allocateChannelledBoxRoutes, bipartiteBuses, BOX_ROUTE_APPROACH_DISTANCE, boxFaceSizes, type BusChoice, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, type BoxRelation } from './class-like-layout.ts'
 import { frontmatterTitle, type MermaidFrontmatterMap } from '../mermaid-source.ts'
 
@@ -31,8 +35,9 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
   const make = (block: Block, parentId?: string): BlockCell => {
     const text = block.label ?? (block.type === 'composite' ? '' : block.id),
       rows = wrapText(blockDisplayText(text), width ? Math.max(1, Math.floor((width - 8) / cols) - 6) : undefined),
-      head = block.type === 'composite' && text ? rows.length + 2 : 0
-    return { block, lines: rows, parentId, children: [], columns: block.columns ?? -1, span: block.widthInColumns ?? 1, space: block.type === 'space', head, nw: Math.max(6, ...rows.map(s => visualWidth(s) + 4)), nh: Math.max(5, rows.length + 2), col: 0, row: 0, cols: 0, heights: [], x: 0, y: 0, w: 0, h: 0 }
+      head = block.type === 'composite' && text ? rows.length + 2 : 0,
+      rims = block.type === 'cylinder' ? 2 : 0
+    return { block, lines: rows, parentId, children: [], columns: block.columns ?? -1, span: block.widthInColumns ?? 1, space: block.type === 'space', head, nw: Math.max(6, ...rows.map(s => visualWidth(s) + 4)), nh: Math.max(5, rows.length + 2 + rims), col: 0, row: 0, cols: 0, heights: [], x: 0, y: 0, w: 0, h: 0 }
   }
   const root = make(model.root),
     all = [root]
@@ -96,7 +101,7 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
     // Registered once: the frame paints every perimeter cell with this owner.
     const owner = doc.element({ id: box.id, kind: 'cluster', parent: box.parentId ? { id: box.parentId, kind: 'cluster' } : undefined, members: members.get(box.id) ?? [] })
     paintTerminalFrame(doc, box, owner, config.useAscii)
-    if (box.block.label) doc.textBlock(box.x + 2, box.y + 1, box.lines, { owner })
+    if (box.block.label) paintContainerTitle(doc, 'group', box, box.lines, owner)
   }
   // A bus's members are painted together, at its first member, each keeping
   // its own connected route through the shared ink.
@@ -105,37 +110,44 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
     const edge = edges.get(route.relation.id)!, bus = busOf.get(index)
     return doc.element({ id: edge.id, kind: 'edge', from: edge.start!, to: edge.end!, ...(bus ? { route: 'connected' as const, bundle: bus.id } : {}) })
   })
+  const joins: Array<{ owner: TerminalOwner; port: (typeof routes)[number]['source'] }> = []
   for (const [index, route] of routes.entries()) {
     const edge = edges.get(route.relation.id)!,
       owner = owners[index]!,
       bus = busOf.get(index)
-    if (!bus) paintBoxRoute(doc, route, owner, config.useAscii, edge.pattern === 'dotted')
+    if (!bus) paintBoxRoute(doc, route, owner, config.useAscii, terminalEdgeLineStyle(edge.thickness === 'thick' ? 'thick' : edge.pattern))
     else if (bus.members[0] === index) {
       const members = bus.members.map(member => routes[member]!)
-      paintBoxBus(doc, members, bus.members.map(member => owners[member]!), config.useAscii, edge.pattern === 'dotted')
+      paintBoxBus(doc, members, bus.members.map(member => owners[member]!), config.useAscii, terminalEdgeLineStyle(edge.thickness === 'thick' ? 'thick' : edge.pattern))
       paintBoxBusText(doc, members, member => owners[bus.members[member]!]!)
     }
     for (const [end, port, type] of [
       ['start', route.source, edge.arrowTypeStart],
       ['end', route.target, edge.arrowTypeEnd],
     ] as const) {
-      const shape: TerminalMarker['shape'] | undefined = type === 'arrow_point' ? 'arrow' : type === 'arrow_circle' ? 'circle' : type === 'arrow_cross' ? 'cross' : undefined,
-        marker = shape ? { shape, direction: ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side], ascii: config.useAscii } : undefined
+      const meaning = type === 'arrow_point' ? 'arrow' as const : type === 'arrow_circle' ? 'circle' as const : type === 'arrow_cross' ? 'cross' as const : undefined,
+        marker = meaning ? terminalEdgeMarker(meaning, oppositeTerminalSide(port.side), config.useAscii) : undefined
       doc.expectMarkers(owner, end, marker ? [marker] : [])
       if (marker) doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
+      else joins.push({ owner, port })
     }
     if (!bus) paintBoxText(doc, route.label, owner)
   }
   for (const box of boxes.filter(b => !b.container)) {
     const owner: TerminalOwner = { id: box.id, kind: 'node', parent: box.parentId ? { id: box.parentId, kind: 'cluster' } : undefined }
     paintTerminalFrame(doc, box, owner, config.useAscii, true)
-    doc.textBlock(box.x + 2, box.y + 1, box.lines, { owner })
-    if (!['na', 'square'].includes(box.block.type ?? 'na')) doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `block.${box.id}.shape`, message: `Block shape ${box.block.type} is represented by a terminal frame.` })
+    // Each authored shape carries the cue a Flowchart node of the same shape
+    // draws (terminalShapeCue); the label sits inside its border and bands.
+    const shape = BLOCK_SHAPES[box.block.type ?? 'na']
+    const inside = shape ? paintTerminalShapeCue(doc, box, terminalShapeCue(shape), owner, config.useAscii) : { x: box.x + 1, y: box.y + 1 }
+    doc.textBlock(inside.x + 1, inside.y, box.lines, { owner })
     if (box.block.type === 'block_arrow') {
+      doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `block.${box.id}.shape`, message: 'Block shape block_arrow is represented by a terminal frame.' })
       doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `block.${box.id}.directions`, message: `Block arrow directions ${(box.block.directions ?? []).join(', ')} are written beside its terminal frame.` })
       doc.text(box.x + 1, box.y + box.height - 2, (box.block.directions ?? []).join(','), { owner, role: 'text' })
     }
   }
+  joinUnmarkedEnds(doc, joins, config.useAscii)
   const title = frontmatterTitle(frontmatter) ?? config.title
   if (title) {
     const rows = wrapText(displayText(title), width),

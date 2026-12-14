@@ -75,7 +75,7 @@ describe('public Group data compatibility', () => {
 
 })
 
-describe('public native leaf mutations', () => {
+describe('public built-in leaf mutations', () => {
   test.each(['default', 'rough', 'hybrid'])('%s projects Sequence text paint, transforms and inert hooks', backendId => {
     for (const change of ['paint', 'transform', 'hook'] as const) {
       const scene = fixture('sequence', 'sequenceDiagram\nA->>B: Hello')

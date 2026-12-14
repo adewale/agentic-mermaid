@@ -258,7 +258,7 @@ describe('Mindmap typed operations — discriminating mutation contract', () => 
 })
 
 
-describe('Mindmap grammar escapes keep identity and native drawing', () => {
+describe('Mindmap grammar escapes keep identity and direct drawing', () => {
   let upstream: ReturnType<typeof startUpstreamMermaid>
   beforeAll(() => { upstream = startUpstreamMermaid() })
   afterAll(() => upstream.close())
@@ -430,7 +430,7 @@ describe('Mindmap grammar escapes keep identity and native drawing', () => {
       const exported = renderMindmapBody(next)
       expect(await upstream.publicAccepts(exported)).toBe(true)
       expect(parseMindmapBody(exported)).toEqual(next)
-      // Accessibility is a documented native extension in this family.
+      // Accessibility is a documented Agentic extension in this family.
       const titled = apply({ kind: 'set_accessibility_title', title: 'Formatted tree' }, next)
       expect(titled.root).toEqual(next.root)
       expect(titled.accessibilityTitle).toBe('Formatted tree')

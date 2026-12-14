@@ -469,7 +469,7 @@ describe('deterministic-response caching', () => {
         },
       },
     })
-    const request = call('render_png', { source: FLOW })
+    const request = call('render_png', { source: FLOW, output: 'base64' })
     const first = ((await (await handler(post(request))).json()) as any).result.isError
     const storedAfterError = cache.store.size
     const second = ((await (await handler(post(request))).json()) as any).result.isError
@@ -540,8 +540,8 @@ describe('cache eligibility and validation isolation', () => {
       cache,
       context: { renderPng: async (_s, opts) => { pngCalls.push(opts.scale ?? -1); return { png: new Uint8Array([1]), warnings: [], receipt: TEST_PNG_RECEIPT, runtime: PNG_WASM_RUNTIME } } },
     })
-    await handler(post(call('render_png', { source: FLOW, scale: 100 })))
-    await handler(post(call('render_png', { source: FLOW, scale: 999 })))
+    await handler(post(call('render_png', { source: FLOW, scale: 100, output: 'base64' })))
+    await handler(post(call('render_png', { source: FLOW, scale: 999, output: 'base64' })))
     expect(pngCalls).toEqual([100, 999])
     expect(cache.store.size).toBe(2)
   })

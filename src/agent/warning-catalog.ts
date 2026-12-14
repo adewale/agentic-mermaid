@@ -363,6 +363,16 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
     fix: 'The source is not wrong: this reports a route the layout could tighten. Suppress it when the route is acceptable, or report the source as a layout-quality case; the warning never flips <code>verify.ok</code>.',
     origins: ['engine'],
   },
+  NOTE_NEAR_OTHER_STATE: {
+    summary:
+      'State: a note sits level with and within the note gap plus 22px of another state’s or frame’s facing side but not of its own state’s, or farther than that from its own state with another state or frame nearer, so it can read as that state’s note. Payload carries `note` (the note id), `state` (the state it annotates), `other` (the state or frame it reads as belonging to) and `message`. The drawing keeps the seat, its connector and its certification.',
+    what: 'a State note is drawn beside, or nearer to, another state than the one it annotates, so a reader can take it for that state’s note.',
+    triggers:
+      'Placement seats each note beside its own state within a bounded search. A crowded layout can still leave a note level with a neighbour’s side (a tall note between transitions) or above its composite nearer another concurrency region. Frames that enclose the note’s state are not another state, and a tall note level with its own state as well as a neighbour reads as its own.',
+    fix: 'The source is not wrong: this reports a seat the layout could improve. Put the note on the other side of its state, shorten it, or suppress the warning; it never flips <code>verify.ok</code>, and typed edits are accepted.',
+    example: 'stateDiagram-v2\n  state P {\n    a --> b\n    --\n    c --> d\n  }\n  note right of a : region a\n  note left of d : region d',
+    origins: ['engine'],
+  },
   NODE_OUTSIDE_LANE: {
     summary: 'Swimlane: a node is written outside every lane (top-level subgraph), so no participant owns it. It is drawn in an untitled lane placed where its first such node is written among the lanes. Payload carries `node` and `message`.',
     what: 'a Swimlane node belongs to no lane, so the drawing cannot say who does that step.',

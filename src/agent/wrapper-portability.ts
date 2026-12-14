@@ -3,7 +3,7 @@ import { validateConfig, validateConfigSource } from '../shared/pinned-mermaid-c
 import { mergeConfigSource, configDirective } from '../shared/pinned-mermaid-config/merge.js'
 import { pinnedMermaidDiagramType } from '../shared/pinned-mermaid-diagram-type.ts'
 import { isOwnedFamily } from '../experimental/owned-family.ts'
-import { getInstalledFamilyDescriptor } from './family-router.ts'
+import { getInstalledFamilyDescriptor } from '../shared/family-router.ts'
 import type { ValidDiagramMeta } from './types.ts'
 
 interface CanonicalWrapper {

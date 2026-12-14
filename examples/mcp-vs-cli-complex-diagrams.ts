@@ -1,5 +1,7 @@
 // Runnable parity example: build complicated diagrams via MCP Code Mode and
 // via the `am` CLI, then assert the serialized Mermaid source is identical.
+// Code Mode serializes canonically, so the CLI passes --canonical (its default
+// edit keeps the authored lines instead).
 //   bun run examples/mcp-vs-cli-complex-diagrams.ts
 //
 // This intentionally uses MCP `execute` for composition. The non-Code-Mode
@@ -100,7 +102,7 @@ function buildViaCli(c: typeof CASES[number]): string {
     const ops = join(dir, 'ops.json')
     writeFileSync(input, c.initialSource)
     writeFileSync(ops, JSON.stringify(c.ops, null, 2))
-    const r = spawnSync('bun', ['run', join(REPO, 'bin/am.ts'), 'mutate', input, '--ops', ops, '--json'], {
+    const r = spawnSync('bun', ['run', join(REPO, 'bin/am.ts'), 'mutate', input, '--ops', ops, '--canonical', '--json'], {
       cwd: REPO,
       encoding: 'utf8',
     })
@@ -130,4 +132,4 @@ for (const c of CASES) {
   sources[c.id] = mcpSource
 }
 
-console.log(JSON.stringify({ ok: true, channelA: 'mcp.execute', channelB: 'am mutate --ops', cases: Object.keys(sources), sources }, null, 2))
+console.log(JSON.stringify({ ok: true, channelA: 'mcp.execute', channelB: 'am mutate --ops --canonical', cases: Object.keys(sources), sources }, null, 2))

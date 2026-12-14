@@ -4,7 +4,7 @@ import { parseRegisteredMermaid, asEr, mutate, serializeMermaid } from '../agent
 import { parseErDiagram, parseErRelationshipSyntax } from '../er/parser.ts'
 import { renderMermaidSVG } from '../index.ts'
 
-const parseNative = (statement: string) => parseErDiagram(['erDiagram', statement])
+const parseStatement = (statement: string) => parseErDiagram(['erDiagram', statement])
 
 const aliases = [
   ['one or zero', 'zero-one', 'zero-or-one'],
@@ -25,15 +25,15 @@ const aliases = [
 
 describe('ER word-form relationship aliases (Mermaid 11.16.0)', () => {
   test('both projections recognize every pinned cardinality alias on either side', () => {
-    for (const [alias, nativeCard, agentCard] of aliases) {
+    for (const [alias, familyCard, agentCard] of aliases) {
       for (const side of ['left', 'right'] as const) {
         const statement = side === 'left'
           ? `CAR ${alias} to 1 DRIVER : allows`
           : `CAR 1 to ${alias} DRIVER : allows`
-        const native = parseNative(statement)
-        expect({ alias, side, count: native.relationships.length }).toEqual({ alias, side, count: 1 })
-        expect(side === 'left' ? native.relationships[0]!.cardinality1 : native.relationships[0]!.cardinality2).toBe(nativeCard)
-        expect(native.entities.map(entity => entity.id)).toEqual(['CAR', 'DRIVER'])
+        const model = parseStatement(statement)
+        expect({ alias, side, count: model.relationships.length }).toEqual({ alias, side, count: 1 })
+        expect(side === 'left' ? model.relationships[0]!.cardinality1 : model.relationships[0]!.cardinality2).toBe(familyCard)
+        expect(model.entities.map(entity => entity.id)).toEqual(['CAR', 'DRIVER'])
 
         const parsed = parseRegisteredMermaid(`erDiagram\n  ${statement}`)
         expect(parsed.ok).toBe(true)
@@ -56,9 +56,9 @@ describe('ER word-form relationship aliases (Mermaid 11.16.0)', () => {
       ['A one or many optionally to zero or one B : has', false, 'many', 'zero-one', 'A', 'B', 'has'],
     ] as const
     for (const [statement, identifying, left, right, from, to, label] of cases) {
-      const native = parseNative(statement)
-      expect(native.relationships).toHaveLength(1)
-      expect(native.relationships[0]).toMatchObject({ identifying, cardinality1: left, cardinality2: right })
+      const model = parseStatement(statement)
+      expect(model.relationships).toHaveLength(1)
+      expect(model.relationships[0]).toMatchObject({ identifying, cardinality1: left, cardinality2: right })
       const parsed = parseRegisteredMermaid(`erDiagram\n  ${statement}`)
       expect(parsed.ok).toBe(true)
       if (!parsed.ok) continue
@@ -86,7 +86,7 @@ describe('ER word-form relationship aliases (Mermaid 11.16.0)', () => {
     const upstreamCard = {
       one: 'ONLY_ONE', 'zero-one': 'ZERO_OR_ONE', many: 'ONE_OR_MORE', 'zero-many': 'ZERO_OR_MORE',
     } as const
-    for (const [alias, nativeCard] of aliases) {
+    for (const [alias, familyCard] of aliases) {
       for (const side of ['left', 'right'] as const) {
         const statement = side === 'left'
           ? `CAR ${alias} to 1 DRIVER : allows`
@@ -94,7 +94,7 @@ describe('ER word-form relationship aliases (Mermaid 11.16.0)', () => {
         const upstream = await mermaid.mermaidAPI.getDiagramFromText(`erDiagram\n${statement}\n`)
         const db = upstream.db as unknown as { getRelationships(): Array<{ relSpec: { cardA: string; cardB: string } }> }
         expect(db.getRelationships()).toHaveLength(1)
-        expect(side === 'left' ? db.getRelationships()[0]!.relSpec.cardB : db.getRelationships()[0]!.relSpec.cardA).toBe(upstreamCard[nativeCard])
+        expect(side === 'left' ? db.getRelationships()[0]!.relSpec.cardB : db.getRelationships()[0]!.relSpec.cardA).toBe(upstreamCard[familyCard])
       }
     }
     for (const [statement, cardA, cardB, relType] of [
@@ -123,9 +123,9 @@ describe('ER word-form relationship aliases (Mermaid 11.16.0)', () => {
   test('numeric right-hand entity IDs remain endpoints, not cardinality fragments', () => {
     for (const id of ['1', '12']) {
       const statement = `a many to 1 ${id}: label`
-      const native = parseNative(statement)
-      expect(native.entities.map(entity => entity.id)).toEqual(['a', id])
-      expect(native.relationships).toMatchObject([{
+      const model = parseStatement(statement)
+      expect(model.entities.map(entity => entity.id)).toEqual(['a', id])
+      expect(model.relationships).toMatchObject([{
         entity1: 'a', entity2: id, cardinality1: 'zero-many', cardinality2: 'one', identifying: true,
       }])
       const parsed = parseRegisteredMermaid(`erDiagram\n${statement}`)
@@ -170,8 +170,8 @@ describe('ER word-form relationship aliases (Mermaid 11.16.0)', () => {
     expect(changed.ok).toBe(true)
     if (!changed.ok) return
     const source = serializeMermaid(changed.value)
-    const native = parseErDiagram(source.split('\n').map(line => line.trim()).filter(Boolean))
-    expect(native.relationships.map(relation => ({ from: relation.entity1, to: relation.entity2, left: relation.cardinality1, right: relation.cardinality2, identifying: relation.identifying }))).toEqual([
+    const model = parseErDiagram(source.split('\n').map(line => line.trim()).filter(Boolean))
+    expect(model.relationships.map(relation => ({ from: relation.entity1, to: relation.entity2, left: relation.cardinality1, right: relation.cardinality2, identifying: relation.identifying }))).toEqual([
       { from: 'CAR', to: 'OPERATOR', left: 'one', right: 'zero-many', identifying: true },
       { from: 'OPERATOR', to: 'LICENSE', left: 'zero-many', right: 'zero-many', identifying: false },
     ])

@@ -2,12 +2,13 @@ import type { AsciiContext } from '../agent/families.ts'
 import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
 import { parseSwimlaneRenderSource } from '../swimlane/parser.ts'
 import { convertToAsciiGraph } from './converter.ts'
-import { drawNode } from './draw.ts'
+import { drawNode, joinUnmarkedEnds } from './draw.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
-import { TerminalDocument, type TerminalOwner } from './terminal-document.ts'
-import { paintTerminalFrame } from './terminal-geometry.ts'
+import { paintContainerTitle } from './container-title.ts'
+import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
+import { facePortExtent, paintTerminalFrame } from './terminal-geometry.ts'
 import { prepareCellText } from './prepared-text.ts'
-import { allocateChannelledBoxRoutes, paintBoxRoute, paintBoxText, type TerminalBox } from './class-like-layout.ts'
+import { BOX_ROUTE_APPROACH_DISTANCE, allocateChannelledBoxRoutes, paintBoxRoute, paintBoxText, type TerminalBox } from './class-like-layout.ts'
 import { swimlanePartitions } from '../swimlane/model.ts'
 import { swimlaneGrid, type LaneCell } from '../swimlane/grid.ts'
 import type { MermaidSubgraph } from '../types.ts'
@@ -32,7 +33,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
   const parsed = parseSwimlaneRenderSource(context.source.authoredFamilyBody ?? context.source.familyBody, context.source.familyBody)
   checkAllGraphAuthoredStyles(parsed)
   const config = { ...context.config, graphDirection: parsed.direction === 'LR' || parsed.direction === 'RL' ? 'LR' as const : 'TD' as const,
-    reverseDirection: parsed.direction === 'RL' }
+    reverseDirection: parsed.direction === 'RL', flippedVertically: false }
   const graph = convertToAsciiGraph(parsed, config)
   const horizontal = parsed.direction === 'LR' || parsed.direction === 'RL'
   const reversed = parsed.direction === 'RL' || parsed.direction === 'BT'
@@ -95,13 +96,34 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
   // A card is as large as its text and the ports its hand-offs need.
   const cardSize = (cell: LaneCell): { width: number; height: number } => {
     if (cell.group) { const block = title(cell.id, cell.group.label); return { width: Math.max(10, block.width + 4), height: block.lines.length + 4 } }
-    const block = leafText.get(cell.id)!, capacity = (degree.get(cell.id) ?? 0) * 3 + 2, spread = faceSpread.get(cell.id) ?? 0
+    const block = leafText.get(cell.id)!, capacity = facePortExtent(degree.get(cell.id) ?? 0), spread = faceSpread.get(cell.id) ?? 0
     return { width: Math.max(6, block.width + 4, capacity, horizontal ? spread : 0), height: Math.max(block.lines.length + 2, capacity, horizontal ? 0 : spread) }
   }
   // A nested group's frame: its border and title rows above its members, a
   // blank row below them and room at its sides. Members at a frame's edge
   // keep that room, for every frame whose edge they lie on.
   const frameRoom = (group: MermaidSubgraph) => { const block = title(group.id, group.label); return { top: block.lines.length + 5, bottom: 2, side: 3 } }
+  // A task's self-loops nest round its right-bottom corner (the box router's
+  // loop slots, three cells past its ports): out of the right side, past the
+  // bottom and up into the bottom face, the n-th loop's port 2n + 2 cells or
+  // more in from the corner, its caption under its bottom run, each loop two
+  // cells or a caption past the last. They stay inside the group frame that
+  // holds the task, a blank cell clear of it: how far past the card's right
+  // side and bottom they reach, and the room that needs beyond the frame's
+  // own. A lane's pads widen with the routing channel instead.
+  const loopRoom = new Map<string, { right: number; bottom: number }>()
+  const nestedIn = new Set(grid.nested.flatMap(nest => nest.cells.map(cell => cell.id)))
+  for (const id of new Set(parsed.edges.filter(edge => edge.source === edge.target && edge.style !== 'invisible').map(edge => edge.source))) {
+    if (!nestedIn.has(id)) continue
+    let right = 0, bottom = 0, x = BOX_ROUTE_APPROACH_DISTANCE + 2, y = BOX_ROUTE_APPROACH_DISTANCE + 2, n = 0
+    for (const edge of parsed.edges) if (edge.source === id && edge.target === id && edge.style !== 'invisible') {
+      const block = edge.label ? text(edge.label) : undefined, width = block?.width ?? 0, height = block?.lines.length ?? 0
+      right = Math.max(x, width - 2 - 2 * n); bottom = y + height
+      x = Math.max(x + 2, width - 2 * n); y = block ? y + height + 2 : y + 2; n++
+    }
+    loopRoom.set(id, { right: Math.max(0, right + 2 - 3), bottom: Math.max(0, bottom + 2 - 2) })
+  }
+  const loopRoomOf = (id: string) => loopRoom.get(id) ?? { right: 0, bottom: 0 }
   const margins = new Map<LaneCell, { alongBefore: number; alongAfter: number; acrossBefore: number; acrossAfter: number }>()
   for (const nest of grid.nested) {
     const room = frameRoom(nest.group), ranks = nest.cells.map(cell => grid.rank.get(cell)!), from = Math.min(...ranks), to = Math.max(...ranks)
@@ -114,6 +136,13 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
       if (track === nest.track + nest.tracks - 1) margin.acrossAfter += frame.acrossAfter
       margins.set(cell, margin)
     }
+  }
+  for (const cell of grid.cells) {
+    const room = loopRoom.get(cell.id)
+    if (!room) continue
+    const margin = margins.get(cell) ?? { alongBefore: 0, alongAfter: 0, acrossBefore: 0, acrossAfter: 0 }
+    if (horizontal) { margin.alongAfter += room.right; margin.acrossAfter += room.bottom } else { margin.acrossAfter += room.right; margin.alongAfter += room.bottom }
+    margins.set(cell, margin)
   }
   const none = { alongBefore: 0, alongAfter: 0, acrossBefore: 0, acrossAfter: 0 }
   const captionRoom: number[] = []
@@ -219,7 +248,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
       const offset = laneStart + lead + leading + extent
       const thickness = Math.max(offset - trackGap + pad + 1 - laneStart, horizontal ? 0 : block.width + 6)
       const box: Item = { id: lane.id, x: horizontal ? origin : laneStart, y: horizontal ? laneStart : origin, width: horizontal ? length : thickness, height: horizontal ? thickness : length,
-        container: true, crossedOnly: true, headerHeight: block.lines.length + 2, children: [], lines: block.lines, labelWidth: block.width }
+        container: true, headerHeight: block.lines.length + 2, children: [], lines: block.lines, labelWidth: block.width }
       lanes.push(box); items.set(lane.id, box)
       for (const cell of grid.cells) if (cell.lane === index) {
         const size = cardSize(cell), a = centre[grid.rank.get(cell)!]! - Math.floor((along(size) - 1) / 2), c = centres[grid.track.get(cell)!]! - Math.floor((across(size) - 1) / 2)
@@ -234,10 +263,10 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     for (const nest of [...grid.nested].reverse()) {
       const room = frameRoom(nest.group), block = title(nest.group.id, nest.group.label)
       const inner = [...nest.cells.map(cell => items.get(cell.id)!), ...nest.group.children.flatMap(child => items.get(child.id) ?? [])]
-      let x0 = Math.min(...inner.map(box => box.x)) - room.side, x1 = Math.max(...inner.map(box => box.x + box.width)) + room.side
-      const y0 = Math.min(...inner.map(box => box.y)) - room.top, y1 = Math.max(...inner.map(box => box.y + box.height)) + room.bottom
+      let x0 = Math.min(...inner.map(box => box.x)) - room.side, x1 = Math.max(...inner.map(box => box.x + box.width + loopRoomOf(box.id).right)) + room.side
+      const y0 = Math.min(...inner.map(box => box.y)) - room.top, y1 = Math.max(...inner.map(box => box.y + box.height + loopRoomOf(box.id).bottom)) + room.bottom
       if (x1 - x0 < block.width + 4) { const grow = block.width + 4 - (x1 - x0); x0 -= Math.floor(grow / 2); x1 += Math.ceil(grow / 2) }
-      const frame: Item = { id: nest.group.id, parent: parentOf.get(nest.group.id), x: x0, y: y0, width: x1 - x0, height: y1 - y0, container: true, crossedOnly: true, headerHeight: block.lines.length + 1, children: [], lines: block.lines, labelWidth: block.width }
+      const frame: Item = { id: nest.group.id, parent: parentOf.get(nest.group.id), x: x0, y: y0, width: x1 - x0, height: y1 - y0, container: true, headerHeight: block.lines.length + 1, children: [], lines: block.lines, labelWidth: block.width }
       items.set(frame.id, frame); frames.unshift(frame)
     }
     const boxes = [...lanes, ...frames, ...[...items.values()].filter(item => !lanes.includes(item) && !frames.includes(item))]
@@ -268,21 +297,21 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
   for (const box of boxes.filter(box => box.container)) {
     const owner: TerminalOwner = { id: box.id, kind: 'subgraph', ...(box.parent ? { parent: { id: box.parent, kind: 'subgraph' } } : {}), members: box.children.map(child => child.id) }
     paintTerminalFrame(document, box, owner, config.useAscii)
-    document.textBlock(box.x + 2, box.y + 1, box.lines, { owner, role: 'text' })
+    paintContainerTitle(document, 'lane', box, box.lines, owner)
   }
+  const joins: Array<{ owner: TerminalOwner; port: (typeof routes)[number]['source'] }> = []
   for (const [index, route] of routes.entries()) {
     const edge = parsed.edges[index]!
     if (edge.style === 'invisible') continue
     const owner: TerminalOwner = { id: route.relation.id, kind: 'edge', from: edge.source, to: edge.target, route: 'connected' }
-    paintBoxRoute(document, route, owner, config.useAscii, edge.style === 'dotted')
+    paintBoxRoute(document, route, owner, config.useAscii, terminalEdgeLineStyle(edge.style))
     for (const end of ['start', 'end'] as const) {
       const enabled = end === 'start' ? edge.hasArrowStart : edge.hasArrowEnd
       const port = end === 'start' ? route.source : route.target
-      const shape = (end === 'start' ? edge.startMarker : edge.endMarker) ?? 'arrow'
-      const marker = { shape: shape === 'arrow' ? 'open-arrow' as const : shape,
-        direction: ({ T: 'B', B: 'T', L: 'R', R: 'L' } as const)[port.side], ascii: config.useAscii }
+      const marker = terminalEdgeMarker(end === 'start' ? edge.startMarker : edge.endMarker, oppositeTerminalSide(port.side), config.useAscii)
       document.expectMarkers(owner, end, enabled ? [marker] : [])
       if (enabled) document.marker(port.x, port.y, marker, { owner, role: 'arrow' })
+      else joins.push({ owner, port })
     }
     paintBoxText(document, route.label, owner)
   }
@@ -295,6 +324,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     document.region({ id: box.id, kind: 'node', parent: { id: box.parent!, kind: 'subgraph' } }, box)
     document.overlay(drawing, box.x, box.y)
   }
+  joinUnmarkedEnds(document, joins, config.useAscii)
   if (maxWidth && document.width > maxWidth) throw new AsciiWidthError(maxWidth, document.width, 'swimlane', 'MINIMUM_GEOMETRY')
   const diagramTitle = frontmatterTitle(context.source.frontmatter)
   if (diagramTitle) {

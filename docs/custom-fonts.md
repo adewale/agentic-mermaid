@@ -386,8 +386,7 @@ As a result:
 - When a system file is loaded, the PNG runtime provenance lists
   `'system-fonts'` in `fontSources` and reports `reproducibility:
   'host-dependent'`. The request receipt records the policy, not the fonts
-  found: `fonts.systemFonts` is `'fallback'`, `'all'` or `'none'`, and
-  `fonts.loadSystemFonts` is `true` unless it is `'none'`. Portable
+  found: `fonts.systemFonts` is `'fallback'`, `'all'` or `'none'`. Portable
   substrates record `'fallback'`, so every substrate shares one receipt for
   one request.
 - The bytes for characters outside the bundled set depend on the host's fonts.
@@ -408,6 +407,26 @@ As a result:
   small CJK flowchart in 13 to 20 ms with fallback against 7 to 9 ms without.
   Asking resvg to load every system font instead cost 35 to 80 ms per render
   there. Hosts with many more installed fonts pay a longer first scan.
+
+#### Font files on disk
+
+The native rasterizer loads fonts only from files, so the PNG renderer writes
+the bundled faces, and the fallback copies it makes of `fontDirs` and
+installed faces, to a cache in the user's cache directory, which all of the
+user's processes share:
+
+| OS | Cache directory |
+|---|---|
+| Linux and BSD | `$XDG_CACHE_HOME/agentic-mermaid/fonts`, or `~/.cache/agentic-mermaid/fonts` |
+| macOS | `~/Library/Caches/agentic-mermaid/fonts` |
+| Windows | `%LOCALAPPDATA%\agentic-mermaid\fonts` |
+
+Entries unused for a week, copies whose source font file has changed or gone,
+and the least recently used entries beyond 512 MiB are removed. The directory
+can be deleted at any time; a render that was using it draws again. Where the
+cache directory cannot be created, or is not the user's alone to write (owned
+by another user, or writable by everyone), each process keeps a private
+directory under the OS temp directory instead and removes it at exit.
 
 #### Why these fonts
 
@@ -487,13 +506,13 @@ style and decorations so native and browser PNG can consume the same secured
 SVG without relying on nested-span fitting behavior. Unusually wide or narrow
 glyphs may be horizontally fitted rather than changing deterministic layout.
 
-Non-ASCII text keeps native shaping for joining scripts and combining clusters.
+Non-ASCII text keeps font shaping for joining scripts and combining clusters.
 Its conservative measured band does not prove exact glyph pixels for arbitrary
 installed fonts or host CSS. An emoji sequence (a keycap, flag, ZWJ, skin-tone
 or tag sequence, by the Unicode emoji sequence rules: a keycap needs U+FE0F) is
 measured as one emoji, as the PNG output and colour emoji fonts draw it, and
 takes two terminal cells; a host font that draws one as separate components, such as a
-flag as two letters where it has no flag glyphs, draws it wider than its band. Final certificates state their native Scene scope;
+flag as two letters where it has no flag glyphs, draws it wider than its band. Final certificates state their Scene scope (`'builtin-scene'`);
 they are not post-raster glyph checks. Test long and formatted labels across
 target families and output formats for visual quality.
 

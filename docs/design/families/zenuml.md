@@ -9,7 +9,7 @@ that give each message its meaning.
 
 ## Semantics and editing
 
-The native body retains participant aliases and annotations, calls, messages,
+The built-in body retains participant aliases and annotations, calls, messages,
 assignments, returns, object creation, notes and nested control branches. Calls
 and returns are projected together rather than reconstructed from message text.
 A creation draws `«create»`, followed by its constructor arguments when it has
@@ -22,23 +22,23 @@ Narrow with `asZenUML` and use `describeOps('zenuml')` for the current operation
 schema. Returned statement identities should be read before a later edit.
 
 Unsupported statements preserve the complete source. They do not authorize a
-partial native drawing or typed rewrite that would discard an unknown scope.
+partial drawing or typed rewrite that would discard an unknown scope.
 The explicit asynchronous browser backend remains a separate opt-in iframe path;
-native rendering and editing do not require it.
+built-in rendering and editing do not require it.
 
 ## Executable evidence
 
-The [checkout scenario](../../../eval/layout-compare/fixtures/zenuml-native-checkout.mmd)
+The [checkout scenario](../../../eval/layout-compare/fixtures/zenuml-checkout.mmd)
 combines a starter, an alias, an assigned nested call, conditional returns and
 object creation. Its [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert participant identities, ordered directed interactions and branch ownership
 before and after a participant rename.
 
-[Native parser/model tests](../../../src/__tests__/zenuml-native.test.ts) protect
+[Parser and model tests](../../../src/__tests__/zenuml-model.test.ts) protect
 actual callers and return destinations, lexical scope order, empty branches,
-assignments, object creation and canonical read-back. [Native rendering tests](../../../src/__tests__/zenuml-native-render.test.ts)
+assignments, object creation and canonical read-back. [Rendering tests](../../../src/__tests__/zenuml-render.test.ts)
 check the resulting graphical and terminal paths. The
-[hand-drawn Dracula golden](../../../src/__tests__/testdata/styled/zenuml-native-checkout.hand-drawn.dracula.svg)
+[hand-drawn Dracula golden](../../../src/__tests__/testdata/styled/zenuml-checkout.hand-drawn.dracula.svg)
 shows the representative scenario with a composed look and palette.
 
 For shared style/configuration rules and cross-output checks, see the

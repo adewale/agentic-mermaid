@@ -74,7 +74,7 @@ describe('terminal outline and chart ownership', () => {
     expect(rendered.regions.find(region => region.id === 'curve:same:axis:same')?.parentId).toBe('curve:same')
   })
 
-  test('repeated outline text keeps native event/task identities and opaque authored spaces', () => {
+  test('repeated outline text keeps typed event/task identities and opaque authored spaces', () => {
     const timeline = capture(config => renderTimelineAscii('timeline\n2026 : Same name\n2027 : Same name'.split('\n'), config))
     const journey = capture(config => renderJourneyAscii('journey\nSame name: 3: Person\nSame name: 4: Person', config))
     for (const [document, first, second] of [[timeline, 'event-0', 'event-1'], [journey, 'task-0', 'task-1']] as const) {
@@ -263,7 +263,7 @@ describe('terminal outline and chart ownership', () => {
     expect(off.diagnostics).toEqual([])
   })
 
-  test('native literal frontmatter titles wrap owned display cells and yield to inline titles', () => {
+  test('built-in literal frontmatter titles wrap owned display cells and yield to inline titles', () => {
     const title = '<b>日本語 title that stays literal across a narrow terminal and wraps once</b>'
     const fixtures = [
       { header: 'timeline', body: '2026 : Event', inline: '<i>Inline title</i>' },
@@ -286,7 +286,7 @@ describe('terminal outline and chart ownership', () => {
     expect(terminalDocumentOf(empty)!.regions().find(region => region.id === 'title')?.projectedText).toBe('<b>Empty literal title</b>')
   })
 
-  test('native and common title policies prepare display text exactly once before ownership and width', () => {
+  test('built-in and common title policies prepare display text exactly once before ownership and width', () => {
     const source = (title: string, body: string) => `---\ntitle: ${JSON.stringify(title)}\n---\n${body}`
     for (const body of ['graph TD\nA --> B', 'sankey-beta\nA,B,1']) {
       const result = renderMermaidASCIIWithReceipt(source('<b>日本</b> <i>small title</i>', body), { targetWidth: 45, colorMode: 'none' })
@@ -324,7 +324,7 @@ describe('terminal outline and chart ownership', () => {
         expect(result.text).not.toContain('Frontmatter title')
         expect(regions.some(region => region.id === 'series-0')).toBe(true)
       }
-      // The fallback bridge must not resurrect a title when no native title
+      // The fallback bridge must not resurrect a title when no family-owned title
       // cell exists, whether the chart has a series or is intentionally empty.
       for (const body of ['', '\nx-axis [A,B]\nbar [1,2]']) {
         const source = `---\ntitle: "<b>Hidden frontmatter</b>"\nconfig:\n  xyChart:\n    showTitle: false\n---\nxychart-beta${orientation}${body}`

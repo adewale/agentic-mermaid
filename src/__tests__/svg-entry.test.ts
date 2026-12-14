@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { join } from 'node:path'
 import { knownBuiltinFamilies, getFamily } from '../agent/families.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt as complete } from '../index.ts'
 import { renderMermaidSVGWithReceipt as focused } from '../svg.ts'
@@ -65,7 +66,7 @@ describe('focused SVG entry', () => {
     expect(artifact.receipt).toBe(actual)
   })
 
-  test('preserves full receipts and ownership for simple and rich inputs in every native family', () => {
+  test('preserves full receipts and ownership for simple and rich inputs in every built-in family', () => {
     for (const id of knownBuiltinFamilies()) {
       const witness = FAMILY_CONFORMANCE_PROFILES[id].citizenship
       for (const source of [getFamily(id)!.example, witness.source]) {
@@ -94,16 +95,7 @@ describe('focused SVG entry', () => {
   }, 30_000)
 
   test('loads optional sketch support explicitly in an isolated consumer', async () => {
-    const child = Bun.spawn([process.execPath, '-e', `
-      import { renderMermaidSVG } from ${JSON.stringify(new URL('../svg.ts', import.meta.url).pathname)};
-      const source = 'flowchart LR\\n A --> B';
-      if (!renderMermaidSVG(source).includes('<svg')) throw new Error('no SVG');
-      let rejected = false;
-      try { renderMermaidSVG(source, { style: 'hand-drawn' }) } catch (e) { rejected = /unavailable/.test(String(e)) }
-      if (!rejected) throw new Error('sketch backend loaded eagerly');
-      await import(${JSON.stringify(new URL('../svg-styles.ts', import.meta.url).pathname)});
-      if (!renderMermaidSVG(source, { style: 'hand-drawn' }).includes('<svg')) throw new Error('no styled SVG');
-    `], { stdout: 'pipe', stderr: 'pipe' })
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'children', 'svg-entry', 'sketch-support-loads-explicitly.ts')], { stdout: 'pipe', stderr: 'pipe' })
     const [stderr, exitCode] = await Promise.all([new Response(child.stderr).text(), child.exited])
     expect(exitCode, stderr).toBe(0)
   })

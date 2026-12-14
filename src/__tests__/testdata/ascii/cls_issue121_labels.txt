@@ -16,11 +16,11 @@ classDiagram
     +--------------------------------+
     | + placeOrder(orderId): Receipt |
     +--------------------------------+
-                    |
-                    | 1
-                  +-+
-                  | places labeled orders
                   |
+                  | 1
+                  |
+                  |
+                  | places labeled orders
                   |
                   | *
                   v

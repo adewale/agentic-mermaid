@@ -19,7 +19,7 @@ function nodes(scene: SceneDoc): SceneNode[] {
 }
 
 // Literal public MarkPaint inputs and SVG observations. These are independent
-// of the private emission vocabulary and match the existing native writer.
+// of the private emission vocabulary and match the existing direct writer.
 const paint: MarkPaint = {
   fill: '#123456', fillOpacity: '0.4', stroke: '#abcdef', strokeOpacity: '0.6', strokeWidth: '2',
   strokeDasharray: '4 2', strokeDashoffset: '1', strokeLinecap: 'round', strokeLinejoin: 'bevel',
@@ -70,7 +70,7 @@ describe('public ER Scene paint projection', () => {
     expect(() => DefaultBackend.render(scene, { seed: 0 })).not.toThrow()
   })
 
-  test('keeps caller-authored inert hooks on native shape and text marks', () => {
+  test('keeps caller-authored inert hooks on built-in shape and text marks', () => {
     const scene = fixture()
     const selected = ['entity-rect:A', 'entity-name:A']
       .map(id => nodes(scene).find(node => node.id === id) as ShapeMark | TextMark)

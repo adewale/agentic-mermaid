@@ -6,10 +6,11 @@ import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { layoutRequirementDiagram } from '../requirement/layout.ts'
 import { parseRequirementDiagram } from '../requirement/parser.ts'
-import { segmentEntersLabelRect } from '../shared/edge-label-geometry.ts'
+import { segmentEntersLabelRectangle } from '../shared/edge-label-geometry.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 
-const elkOptions = { graphLayout: { backend: 'elk' as const } }
+const elkOptions = { graphLayout: {} }
 const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/requirement-backends.mmd', import.meta.url), 'utf8')
 const source = (direction: string) => fixture.replace('direction TB', `direction ${direction}`)
 
@@ -17,7 +18,7 @@ describe('Requirement layout backends', () => {
   test.each(['TB', 'BT', 'LR', 'RL'])('reserves the painted containment marker before the first ELK bend in %s', direction => {
     const input = `requirementDiagram\ndirection ${direction}\nelement root {\n type: software\n}\nrequirement leaf {\n id: R1\n text: Dispatch\n}\nelement side {\n type: service\n}\n${Array(4).fill('root - contains -> leaf').join('\n')}\nroot - contains -> side`
     for (const bendRadius of [0, 12]) {
-      const result = renderMermaidSVGWithReceipt(input, { graphLayout: { backend: 'elk', fallback: 'none' }, style: { roles: { relationship: { bendRadius } } } })
+      const result = renderMermaidSVGWithReceipt(input, { graphLayout: {}, style: { roles: { relationship: { bendRadius } } } })
       const attrs = (tag: ReturnType<typeof scanSvgStartTags>[number]) => Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value]))
       const marker = result.svg.match(/<marker\b[^>]*id="requirement-contains"[\s\S]*?<\/marker>/)![0]
       const resource = scanSvgStartTags(marker), reference = attrs(resource[0]!), circle = attrs(resource.find(tag => tag.name === 'circle')!)
@@ -42,15 +43,15 @@ describe('Requirement layout backends', () => {
     expect(layoutRequirementDiagram(model, elkOptions)).toEqual(placed)
     expect(placed.nodes).toHaveLength(3)
     expect(placed.edges.map(edge => [edge.src, edge.dst, edge.type])).toEqual(model.relations.map(edge => [edge.src, edge.dst, edge.type]))
-    const rects = placed.edges.map(edge => ({ x: edge.labelPosition.x - edge.label.width / 2 - 6, y: edge.labelPosition.y - edge.label.height / 2 - 4, w: edge.label.width + 12, h: edge.label.height + 8 }))
+    const rects = placed.edges.map(edge => rectangleFromSize(edge.labelPosition.x - edge.label.width / 2 - 6, edge.labelPosition.y - edge.label.height / 2 - 4, edge.label.width + 12, edge.label.height + 8))
     for (const [index, edge] of placed.edges.entries()) {
       expect(edge.points.length).toBeGreaterThanOrEqual(2)
       expect(edge.labelPosition).not.toBe(edge.points.find(point => point.x === edge.labelPosition.x && point.y === edge.labelPosition.y))
-      for (const node of placed.nodes) expect(rects[index]!.x >= node.x + node.width || rects[index]!.x + rects[index]!.w <= node.x || rects[index]!.y >= node.y + node.height || rects[index]!.y + rects[index]!.h <= node.y).toBe(true)
+      for (const node of placed.nodes) expect(rects[index]!.x >= node.x + node.width || rects[index]!.x + rects[index]!.width <= node.x || rects[index]!.y >= node.y + node.height || rects[index]!.y + rects[index]!.height <= node.y).toBe(true)
       for (let cursor = 1; cursor < edge.points.length; cursor++) {
         const a = edge.points[cursor - 1]!, b = edge.points[cursor]!
         expect(a.x === b.x || a.y === b.y).toBe(true)
-        for (const [other, rect] of rects.entries()) if (other !== index) expect(segmentEntersLabelRect(a, b, rect)).toBe(false)
+        for (const [other, rect] of rects.entries()) if (other !== index) expect(segmentEntersLabelRectangle(a, b, rect)).toBe(false)
       }
     }
     const rendered = renderMermaidSVGWithReceipt(source(direction), elkOptions)
@@ -62,7 +63,7 @@ describe('Requirement layout backends', () => {
   test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['elk'] as const).map(backend => ({ direction, backend }))))('keeps emitted rounded self-loop contacts normal with fractional padding in $direction using $backend', ({ direction, backend }) => {
     const input = `requirementDiagram\ndirection ${direction}\nrequirement r {\ntext: Card\n}\nr - traces -> r`
     for (const bendRadius of [0, 12]) {
-      const result = renderMermaidSVGWithReceipt(input, { padding: 32.123456789, graphLayout: { backend, fallback: 'none' }, style: { roles: { relationship: { bendRadius } } } })
+      const result = renderMermaidSVGWithReceipt(input, { padding: 32.123456789, graphLayout: {}, style: { roles: { relationship: { bendRadius } } } })
       expect(result.receipt.layoutCertification?.status).toBe('passed')
       expect(result.receipt.layoutDecisions?.[0]?.selected).toBe(backend)
       const tags = scanSvgStartTags(result.svg).map(tag => ({ name: tag.name, attrs: Object.fromEntries(tag.attributes.map(attribute => [attribute.name, attribute.value])) }))
@@ -103,10 +104,10 @@ describe('Requirement layout backends', () => {
     }
   })
 
-  test.each(['elk'] as const)('paints authored dashed relationships and solid containment with %s', backend => {
+  test('paints authored dashed relationships and solid containment with ELK', () => {
     for (const type of ['contains', 'copies', 'derives', 'satisfies', 'verifies', 'refines', 'traces']) for (const bendRadius of [0, 12]) {
       const input = `requirementDiagram\nrequirement r {\ntext: Card\n}\nelement proof {\ntype: evidence\n}\nproof - ${type} -> r`
-      const result = renderMermaidSVGWithReceipt(input, { graphLayout: { backend, fallback: 'none' }, style: { roles: { relationship: { bendRadius } } } })
+      const result = renderMermaidSVGWithReceipt(input, { graphLayout: {}, style: { roles: { relationship: { bendRadius } } } })
       expect(result.receipt.layoutCertification?.status).toBe('passed')
       const relationships = scanSvgStartTags(result.svg).filter(tag => tag.attributes.some(attribute => attribute.name === 'data-role' && attribute.value === 'relationship'))
       expect(relationships).toHaveLength(1)
@@ -138,11 +139,11 @@ describe('Requirement layout backends', () => {
     const png = renderMermaidPNGWithReceipt(input, options)
     expect(png.png.length).toBeGreaterThan(0)
     expect(png.receipt.layoutDecisions).toEqual(rendered.receipt.layoutDecisions)
-    const legacy = renderMermaidSVGWithReceipt(input), elk = renderMermaidSVGWithReceipt(input, { graphLayout: { backend: 'elk' } })
+    const legacy = renderMermaidSVGWithReceipt(input), elk = renderMermaidSVGWithReceipt(input, { graphLayout: {} })
     expect(elk.svg).toBe(legacy.svg)
     expect(legacy.receipt.layoutDecisions).toBeUndefined()
     expect(elk.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
-    expect(renderMermaidSVGWithReceipt(input, { graphLayout: { backend: 'elk', fallback: 'none' } }).receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', attempts: [{ backend: 'elk', outcome: 'selected' }] })])
+    expect(renderMermaidSVGWithReceipt(input, { graphLayout: {} }).receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', attempts: [{ backend: 'elk', outcome: 'selected' }] })])
     JSON.stringify(rendered.receipt)
     JSON.stringify(png.receipt)
   })

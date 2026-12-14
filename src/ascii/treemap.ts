@@ -4,6 +4,7 @@ import { compileTreemapValueFormat, resolveTreemapConfig } from '../treemap/layo
 import { hierarchyChildren } from '../shared/hierarchy-model.ts'
 import { TerminalDocument } from './terminal-document.ts'
 import { terminalArtifact } from './terminal-artifact.ts'
+import { outlinePrefixes } from './outline-guides.ts'
 import { wrapText } from './wrap.ts'
 
 /** A hierarchy/value projection preserves exact quantities in cell geometry. */
@@ -17,17 +18,15 @@ export function renderTreemapTerminal(ctx: AsciiContext) {
   const children = hierarchyChildren(body.nodes)
   const totals = new Map<string, number>()
   for (const node of [...body.nodes].reverse()) totals.set(node.id, node.value ?? (children.get(node.id) ?? []).reduce((sum, child) => sum + (totals.get(child.id) ?? 0), 0))
-  const depths = new Map<string, number>()
+  const prefixes = outlinePrefixes(body.nodes, ctx.config.useAscii, 1, { branchRoots: true })
   let formatValue: ((value: number) => string) | undefined
   for (const node of body.nodes) {
-    const depth = node.parentId ? (depths.get(node.parentId) ?? 0) + 1 : 0
-    depths.set(node.id, depth)
-    const prefix = `${'  '.repeat(depth)}${ctx.config.useAscii ? '+-' : '├─'} `
+    const { first: prefix, rest } = prefixes.get(node.id)!
     const label = `${node.label}${config.showValues ? `: ${(formatValue ??= compileTreemapValueFormat(config.valueFormat))(totals.get(node.id) ?? 0)}` : ''}`
     const lines = wrapText(label, ctx.options.targetWidth ? Math.max(1, ctx.options.targetWidth - prefix.length) : undefined)
     for (const [index, line] of lines.entries())
       document.line([
-        { text: index === 0 ? prefix : ' '.repeat(prefix.length), kind: 'surface', owner: { id: node.id, kind: 'node' } },
+        { text: index === 0 ? prefix : rest, kind: 'surface', owner: { id: node.id, kind: 'node' } },
         { text: line, role: 'text', owner: { id: node.id, kind: 'node' } },
       ])
   }

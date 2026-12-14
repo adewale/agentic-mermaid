@@ -32,7 +32,7 @@ import { resizeNode, resizeImportedNode } from './node-geometry.ts'
 import { getExternalPortPosition, importIndependentPorts } from './external-ports.ts'
 import { transformGraph } from './transform.ts'
 import { routeOrthogonal, measureLayers } from './routing.ts'
-import { importGraph, initializePort, reverseEdge, type LayoutGraph, type LayerReuse, type GraphGeometry, type LayoutLabel, type LayoutNode, type LayoutEdge } from './graph.ts'
+import { importGraph, initializePort, reverseEdge, type LayoutGraph, type LayerReuse, type GraphGeometry, type LayoutLabel, type LayoutNode, type LayoutEdge, type LayoutPort } from './graph.ts'
 import { writeMember, elementKey } from './json.ts'
 import { booleanOption, enumOption, numberOption, integerOption, setOption, stringOption, vectorOption, type Options } from './options.ts'
 import type { ElkNode } from './types.ts'
@@ -275,6 +275,7 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   const loops = preprocessSelfLoops(nodes, state.options)
   const feedback = booleanOption(state.options, 'layered.feedbackEdges', false)
   if (feedback) assignPortSides(nodes)
+  const betweenLayers = feedback ? releaseBetweenLayerPorts(nodes) : []
   const cycleGraph = { nodes, random, cyclic: false, reverseEdge: (edge: LayoutEdge) => reverseEdge(edge, true), maxModelOrderNodes: graph.maxModelOrderNodes!, modelOrderGroupCount: graph.modelOrderGroupCount!, enforceGroupModelOrder: enumOption(state.options, 'layered.considerModelOrder.groupModelOrder.cbGroupOrderStrategy', ['ONLY_WITHIN_GROUP', 'MODEL_ORDER', 'ENFORCED'] as const, 'ONLY_WITHIN_GROUP') === 'ENFORCED' }
   const cycle = enumOption(state.options, 'layered.cycleBreaking.strategy', ['GREEDY', 'DEPTH_FIRST', 'INTERACTIVE', 'MODEL_ORDER', 'GREEDY_MODEL_ORDER', 'SCC_CONNECTIVITY', 'SCC_NODE_TYPE', 'DFS_NODE_ORDER', 'BFS_NODE_ORDER'] as const, 'GREEDY')
   if (cycle === 'GREEDY') breakGreedyCycles(cycleGraph)
@@ -293,6 +294,10 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   const hierarchyPorts = constrainHierarchyPorts(graph, layers)
   splitLongEdges(layers)
   if (!feedback) assignPortSides(layers.flat())
+  else for (const port of betweenLayers) {
+    port.side = port.incoming.length - port.outgoing.length < 0 ? 'EAST' : 'WEST'
+    if (!port.explicitAnchor) { port.anchorX = port.side === 'EAST' ? port.width : 0; port.anchorY = port.height / 2 }
+  }
   insertInvertedPortDummies(layers, graph)
   if (booleanOption(state.options, 'agentic.layered.placement.feedbackBelowContent', false) && (direction === 'RIGHT' || direction === 'LEFT')) seatFeedbackBelowContent(layers)
   sortPortLists(layers.flat(), state.options)
@@ -301,6 +306,22 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   const northSouthPorts = preprocessNorthSouthPorts(layers, state.options)
   const phaseNodes = layers.flat()
   return { compound, hierarchyPorts, northSouthPorts, nodes, graph, random, direction, state, loops, centerLabels, layers, phaseNodes }
+}
+/** Agentic Mermaid: with feedback edges routed around the nodes, an edge
+ * marked `agentic.layered.feedbackEdges.betweenLayers` takes its implicit
+ * ports' sides after cycle breaking and layering, as without the option: a
+ * reversed one runs back between the layers of its ends, its label in the
+ * label layer between them, not around through an outer channel. Returns the
+ * released ports, whose sides are set once the layers are known. */
+function releaseBetweenLayerPorts(nodes: LayoutNode[]): LayoutPort[] {
+  const released: LayoutPort[] = []
+  for (const node of nodes) for (const port of node.ports) {
+    const edges = [...port.incoming, ...port.outgoing]
+    if (port.key !== null || edges.length === 0 || !edges.every(edge => booleanOption(edge.options, 'agentic.layered.feedbackEdges.betweenLayers', false))) continue
+    port.side = 'UNDEFINED'
+    released.push(port)
+  }
+  return released
 }
 /** Agentic Mermaid: in a left-to-right compound whose top padding holds a
  * title band, a feedback edge between two of its nodes takes the channel

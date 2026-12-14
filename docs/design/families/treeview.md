@@ -7,7 +7,7 @@ family hallmark: Indented file and directory rows have an ordered parent hierarc
 
 ## Semantics and editing
 
-The native body preserves file/directory type, ordered parentage, descriptions,
+The built-in body preserves file/directory type, ordered parentage, descriptions,
 class annotations, icon references, title and accessibility text. Indented and
 box-drawing source forms share the same hierarchy model.
 
@@ -27,13 +27,13 @@ installed caller font.
 
 ## Executable evidence
 
-The [project-tree scenario](../../../eval/layout-compare/fixtures/treeview-native.mmd)
+The [project-tree scenario](../../../eval/layout-compare/fixtures/treeview-basic.mmd)
 combines nested directories, multiple roots, a description, a highlight and an
 icon. The [independent citizenship expectations](../../../src/__tests__/helpers/family-conformance-profiles.ts)
 assert each row's type and parent, exact branch endpoints and retained annotation
 facts before and after a filename edit.
 
-[TreeView tests](../../../src/__tests__/treeview-native.test.ts) protect
+[TreeView tests](../../../src/__tests__/treeview.test.ts) protect
 cycle rejection, subtree movement with canonical returned IDs, description
 bounds, source locations, terminal continuation guides and offline icon/fallback
 artwork. The [pen-and-ink golden](../../../src/__tests__/testdata/styled/treeview-basic.pen-and-ink.svg)

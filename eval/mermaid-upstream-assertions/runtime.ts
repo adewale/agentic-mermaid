@@ -4,9 +4,9 @@ import { resolve, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { knownBuiltinFamilies, getFamily } from '../../src/agent/core.ts'
 import { normalizeMermaidSource } from '../../src/mermaid-source.ts'
-import { parseNativeModel } from '../mermaid-modern-compat/grammar-agentic.ts'
+import { parseAgenticModel } from '../mermaid-modern-compat/grammar-agentic.ts'
 import { withParserObservation, type ParserObservation } from '../../src/shared/parser-observation.ts'
-import { nativeGetters, nativeAst } from './views.ts'
+import { agenticGetters, agenticAst } from './views.ts'
 import * as candidateEventParser from '../../src/eventmodeling/parser.ts'
 
 export const referenceMode = process.env.AM_ASSERT_MODE === 'reference'
@@ -122,7 +122,7 @@ export function beginCase(task: any): void {
 export function finishCase(_task: any): void {
   if (!active) return
   const record = { file: active.file, name: active.name, path: active.path, inputs: active.inputs, checks: active.checks, unavailable: [...active.missing] }
-  if (!record.inputs.length && !record.checks.length && !record.unavailable.length) record.unavailable.push('No native parse or production domain check executed: direct database/helper or renderer-only API case')
+  if (!record.inputs.length && !record.checks.length && !record.unavailable.length) record.unavailable.push('No Agentic parse or production domain check executed: direct database/helper or renderer-only API case')
   const audit = process.env.AM_ASSERT_AUDIT
   if (audit) appendFileSync(audit, JSON.stringify(record) + '\n')
   active = undefined
@@ -139,7 +139,7 @@ function recordEventSourceCheck(frame: any): void {
   active?.checks.push({ family: 'eventmodeling', operation: 'eventmodeling.source-types', targetType: frame.modelEntityType, sourceTypes: frame.sourceFrames.map((source: any) => source.ref?.modelEntityType ?? null) })
 }
 
-class NativeDatabase {
+class AgenticDatabase {
   model: any
   events: ParserObservation[] = []
   source = ''
@@ -157,7 +157,7 @@ class NativeDatabase {
     if (['eventmodeling', 'usecase'].includes(this.context.family)) this.model = undefined
     const configured = this.context.configured(source)
     try {
-      this.model = withParserObservation(this.context.family, event => this.events.push(event), () => parseNativeModel(this.context.family, configured))
+      this.model = withParserObservation(this.context.family, event => this.events.push(event), () => parseAgenticModel(this.context.family, configured))
       if (input) input.accepted = true
     } catch (error) {
       if (input) { input.accepted = false; input.error = String(error) }
@@ -172,19 +172,19 @@ class NativeDatabase {
       }
       if (['then', 'toJSON', 'asymmetricMatch'].includes(key)) return undefined
       if (/^get[A-Z]|^showSequenceNumbers$/.test(key)) return (...args: any[]) => {
-        const current = nativeGetters(target, key)
+        const current = agenticGetters(target, key)
         if (typeof current !== 'function') return unavailable(`${this.context.family}.db.${key}`)
-        if (target.resetAfterParse) return unavailable(`${this.context.family}.db.clear result: the native API exposes parsed models, not a mutable database reset operation`)
+        if (target.resetAfterParse) return unavailable(`${this.context.family}.db.clear result: the Agentic API exposes parsed models, not a mutable database reset operation`)
         return current(...args)
       }
-      const value = nativeGetters(target, key)
+      const value = agenticGetters(target, key)
       if (value !== undefined) return value
       noteUnavailable(`${this.context.family}.db.${key}`)
       return deferred(`${this.context.family}.db.${key}`)
     } })
   }
 }
-export type NativeDb = NativeDatabase
+export type AgenticDb = AgenticDatabase
 
 class AdapterContext {
   config: Record<string, any> = { securityLevel: 'strict' }
@@ -203,7 +203,7 @@ class AdapterContext {
         return parser.parse(source)
       }
       // This pinned family exposes an asynchronous parser. Adapt completion,
-      // never acceptance or error wording, around the actual synchronous native parse.
+      // never acceptance or error wording, around the actual synchronous Agentic parse.
       if (family === 'eventmodeling' || family === 'usecase') return Promise.resolve().then(() => context.parser.yy.parse(source))
       return context.parser.yy.parse(source)
     } }
@@ -215,7 +215,7 @@ class AdapterContext {
     return definition
   }
   database(...args: any[]): any {
-    if (!referenceMode) return new NativeDatabase(this).proxy()
+    if (!referenceMode) return new AgenticDatabase(this).proxy()
     const db = this.referenceDefinition().db
     return typeof db.constructor !== 'function' || db.constructor.name === 'Object' ? db : new db.constructor(...args)
   }
@@ -239,7 +239,7 @@ class AdapterContext {
           recordInput(context.family, source)
           return reference.parse(source)
         }
-        const db = new NativeDatabase(context)
+        const db = new AgenticDatabase(context)
         db.parse(source)
         return { diagramType: context.family }
       },
@@ -249,10 +249,10 @@ class AdapterContext {
         recordInput(context.family, source)
         return context.referenceDefinition().constructor.fromText(source)
       }
-      const db = ['usecase', 'treeview', 'wardley', 'cynefin', 'venn', 'railroad'].includes(context.family) ? context.singleton : new NativeDatabase(context)
+      const db = ['usecase', 'treeview', 'wardley', 'cynefin', 'venn', 'railroad'].includes(context.family) ? context.singleton : new AgenticDatabase(context)
       db.parse(source)
       const renderer = { draw() {
-        return unavailable('Mermaid renderer.draw: pixel geometry and renderer bookkeeping are outside the native model adapter')
+        return unavailable('Mermaid renderer.draw: pixel geometry and renderer bookkeeping are outside the Agentic model adapter')
       }, bounds: deferred('Mermaid renderer.bounds pixel bookkeeping') }
       return { db: db.proxy(), renderer, type: context.family }
     } }
@@ -294,13 +294,13 @@ class AdapterContext {
             if (typeof candidateEventParser.eventSourceTypeProblems !== 'function') return unavailable('EventModelingValidator.checkSourceFrameTypes: candidate revision has no production source-type rule authority')
             recordEventSourceCheck(frame)
             // Project only the actual rule inputs supplied by the unchanged
-            // assertion. This is the same production authority native verify
+            // assertion. This is the same production authority Agentic verify
             // calls; no synthetic frame IDs, parser result or expected state.
             const problems = candidateEventParser.eventSourceTypeProblems(candidateEventParser.eventType(frame.modelEntityType), frame.sourceFrames.map((source: any) => source.ref === undefined ? undefined : candidateEventParser.eventType(source.ref.modelEntityType)))
             for (const problem of problems) accept('warning', problem.message, { node: frame, property: 'sourceFrames' })
           }
         },
-        registerValidationChecks() { return unavailable('EventModelingValidator.registerValidationChecks: private Langium service registry has no native equivalent') },
+        registerValidationChecks() { return unavailable('EventModelingValidator.registerValidationChecks: private Langium service registry has no Agentic equivalent') },
       }
     }
     if (/language\/index|language\/generated|language\/\w+\/module\.js$/.test(specifier)) {
@@ -328,8 +328,8 @@ class AdapterContext {
       return new Proxy({}, { get(_target, key) {
         if (typeof key !== 'string') return undefined
         const service = /^create(\w+)Services$/.exec(key)
-        if (service) return () => ({ [service[1] === 'EventModeling' ? 'EventModel' : service[1]!]: { parser: { LangiumParser: { parse: (source: string) => nativeAst(service[1]!, source) } } } })
-        if (key === 'parse') return async (family: string, source: string) => nativeAst(family, source).value
+        if (service) return () => ({ [service[1] === 'EventModeling' ? 'EventModel' : service[1]!]: { parser: { LangiumParser: { parse: (source: string) => agenticAst(service[1]!, source) } } } })
+        if (key === 'parse') return async (family: string, source: string) => agenticAst(family, source).value
         return { $type: key }
       } })
     }
@@ -363,7 +363,7 @@ export function moduleFor(family: string, specifier: string, file: string): any 
 export function parseForAst(family: string, source: string): any {
   const input = recordInput(family, source)
   try {
-    const model = parseNativeModel(family, source)
+    const model = parseAgenticModel(family, source)
     if (input) input.accepted = true
     return model
   } catch (error) {

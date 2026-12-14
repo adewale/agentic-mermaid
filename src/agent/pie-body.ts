@@ -69,7 +69,7 @@ export function parsePieBody(lines: string[], header: { showData: boolean; title
   const tail = `${header.showData ? ' showData' : ''}${header.title === undefined ? '' : ` title ${header.title}`}`
   try {
     const parsed = parsePieChart([`pie${tail}`, ...lines])
-    // The native picture follows Mermaid's first-wins duplicate-label rule,
+    // Our picture follows Mermaid's first-wins duplicate-label rule,
     // but typed label-based mutation cannot address a later occurrence and
     // canonical serialization would silently erase it. Preserve the source
     // as opaque until Pie has an occurrence-aware mutation model.

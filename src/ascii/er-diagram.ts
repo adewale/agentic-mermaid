@@ -1,4 +1,5 @@
 import { resolveLabelContent, type DisplayTextInput } from '../shared/display-text.ts'
+import { joinUnmarkedEnds } from './draw.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 // ER cards and relationship ports are allocated in integer terminal cells.
 // Source semantics, complete labels and family cardinalities stay distinct.
@@ -263,6 +264,7 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
     const rel = relationshipById.get(route.relation.id)!, bus = busOf.get(index)
     return doc.element({ id: route.relation.id, kind: 'edge', from: rel.entity1, to: rel.entity2, ...(bus ? { route: 'connected' as const, bundle: bus.id } : {}) })
   })
+  const joins: Array<{ owner: TerminalOwner; port: (typeof routes)[number]['source'] }> = []
   for (const [index, route] of routes.entries()) {
     const rel = relationshipById.get(route.relation.id)!, owner = owners[index]!, bus = busOf.get(index)
     if (!bus) paintBoxRoute(doc, route, owner, config.useAscii, !rel.identifying)
@@ -275,6 +277,7 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
       const dx = port.side === 'L' ? -1 : port.side === 'R' ? 1 : 0, dy = port.side === 'T' ? -1 : port.side === 'B' ? 1 : 0
       const markers = cardinalityMarkers(card, port, config.useAscii, !!bus)
       doc.expectMarkers(owner, end, markers)
+      if (!markers.length) joins.push({ owner, port })
       markers.forEach((marker, index) => doc.marker(port.x + dx * index, port.y + dy * index, marker, { owner, role: 'arrow' }))
     }
     if (!bus) paintBoxText(doc, route.label, owner)
@@ -283,6 +286,7 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
     const owner = doc.element({ id: box.id, kind: 'node', parent: box.entity.groupId === undefined ? undefined : { id: box.entity.groupId, kind: 'cluster' } })
     paintClassLikeCard(doc, box, owner, 'er', config.useAscii, diagram.classDefs, box.entity, generated)
   }
+  joinUnmarkedEnds(doc, joins, config.useAscii)
   return finish(doc)
 }
 

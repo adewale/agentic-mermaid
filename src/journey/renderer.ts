@@ -28,7 +28,7 @@ import { resolveRoleStyle } from '../scene/style-registry.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
 import { apcaContrast, minPairwiseDeltaEOK } from '../shared/perceptual-color.ts'
-import { hexToHsl, hslToHex, isDarkBackground } from '../xychart/colors.ts'
+import { hexToHsl, hslToHex, isDarkBackground } from '../shared/series-colors.ts'
 import { isHexColor, legibleInk, mixHex, tryParseCssColor, wcagCssContrastRatio } from '../shared/color-math.ts'
 import { serializeMarkerResource } from '../scene/marker-resources.ts'
 import {
@@ -134,6 +134,7 @@ export function lowerJourneyDrawing<T>(
       font,
       hasMonoFont: false,
       ...(journeyCss ? { extraCss: journeyCss } : {}),
+      ...(appearance.useMaxWidth ? { maxWidth: diagram.width } : {}),
     },
     openJourneySvgTag(diagram, colors, transparent, accessibility, titleId, descId, appearance.useMaxWidth),
   ))
@@ -242,7 +243,7 @@ function openJourneySvgTag(
   // Mermaid's useMaxWidth contract (same shape as the xychart renderer):
   // a responsive width capped at the natural size, viewBox preserving aspect.
   return svgOpenTag(diagram.width, diagram.height, colors, transparent, {
-    ...(useMaxWidth ? { width: '100%', height: '100%', style: `max-width:${diagram.width}px` } : {}),
+    ...(useMaxWidth ? { width: '100%', height: '100%', maxWidth: diagram.width } : {}),
     attrs: buildAccessibilityAttrs(accessibility.title, accessibility.description, titleId, descId, 'user journey'),
   })
 }
@@ -411,6 +412,7 @@ function renderActorLegend<T>(marks: DrawingFactory<T>, actors: PositionedJourne
         role: 'actor',
         geometry: { kind: 'circle', cx: actor.x, cy: actor.y, r: JY.legendDotRadius },
         paint: { fill: actorFill(actor.colorIndex, paints), stroke: 'var(--bg)', strokeWidth: '1' },
+        solidFill: true,
         channels: { category: actor.category },
         attributes: { className: `journey-actor-dot ${actorClass(actor.colorIndex, paints)}`, data: { actor: actor.category } },
       }),
@@ -651,6 +653,7 @@ function renderActorDot<T>(marks: DrawingFactory<T>, dot: PositionedJourneyActor
     role: 'actor',
     geometry: { kind: 'circle', cx: dot.x, cy: dot.y, r: dot.r },
     paint: { fill: actorFill(dot.colorIndex, paints), stroke: 'var(--bg)', strokeWidth: '1' },
+    solidFill: true,
     channels: { category: dot.label },
     attributes: { className: `journey-actor-dot ${actorClass(dot.colorIndex, paints)}`, data: { actor: dot.label } },
   })

@@ -109,7 +109,7 @@ describe('family diagnostic transport parity', () => {
     }
   })
 
-  test('local Code Mode render calls and native PNG retain the canonical diagnostic', async () => {
+  test('local Code Mode render calls and Native PNG retain the canonical diagnostic', async () => {
     for (const fixture of FIXTURES) {
       const codeMode = payloadOf(
         await handleRequest(

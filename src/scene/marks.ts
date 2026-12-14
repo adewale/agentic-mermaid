@@ -46,7 +46,121 @@ import {
 } from './serialization.ts'
 import { MARK_CLASS_TOKENS, MARK_DATA_KEY, WRITER_OWNED_DATA_KEYS } from './svg-writer.ts'
 import { LINE_HEIGHT_RATIO } from '../text-metrics.ts'
+import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { FLOWCHART_DOTTED_DASH } from '../styles.ts'
+
+// A drawn shape or connector holds the numbers its element is written with.
+// The writer spells a long decimal tail at twelve significant digits; the
+// drawing factories (`writtenMarks`, and the direct writer through the same
+// field functions) hand the constructors that same value, so every proof
+// over a family's Scene geometry is a proof over the written SVG and no
+// reader compares a raw number with its spelling. Spelling a written value
+// again changes nothing, so the SVG bytes are those it always had. Text
+// keeps its raw anchor: the writer derives each fragment's position from it,
+// and paint certification reads text through padded glyph boxes. The
+// constructors themselves keep what they are given: an external Scene or a
+// hand-built mark may still hold a raw value, and certification reads it as
+// such.
+const writtenNumber = (value: number): number => {
+  const spelled = formatSvgNumber(value)
+  return spelled === String(value) ? value : Number(spelled)
+}
+function writtenPoint<P extends { x: number; y: number }>(point: P): P {
+  const x = writtenNumber(point.x), y = writtenNumber(point.y)
+  return x === point.x && y === point.y ? point : { ...point, x, y }
+}
+function writtenPoints<P extends { x: number; y: number }>(points: P[]): P[] {
+  const out = points.map(writtenPoint)
+  return out.every((point, index) => point === points[index]) ? points : out
+}
+function writtenGeometry(geometry: Geometry): Geometry {
+  switch (geometry.kind) {
+    case 'rect': {
+      const { x, y, width, height, rx, ry } = geometry
+      const next = { ...geometry, x: writtenNumber(x), y: writtenNumber(y), width: writtenNumber(width), height: writtenNumber(height),
+        ...(rx !== undefined ? { rx: writtenNumber(rx) } : {}), ...(ry !== undefined ? { ry: writtenNumber(ry) } : {}) }
+      return next.x === x && next.y === y && next.width === width && next.height === height && next.rx === rx && next.ry === ry ? geometry : next
+    }
+    case 'circle': {
+      const next = { ...geometry, cx: writtenNumber(geometry.cx), cy: writtenNumber(geometry.cy), r: writtenNumber(geometry.r) }
+      return next.cx === geometry.cx && next.cy === geometry.cy && next.r === geometry.r ? geometry : next
+    }
+    case 'ellipse': {
+      const next = { ...geometry, cx: writtenNumber(geometry.cx), cy: writtenNumber(geometry.cy), rx: writtenNumber(geometry.rx), ry: writtenNumber(geometry.ry) }
+      return next.cx === geometry.cx && next.cy === geometry.cy && next.rx === geometry.rx && next.ry === geometry.ry ? geometry : next
+    }
+    case 'line': return writtenLine(geometry)
+    case 'polygon': case 'polyline': {
+      const points = writtenPoints(geometry.points)
+      return points === geometry.points ? geometry : { ...geometry, points }
+    }
+    case 'path': {
+      const d = formatSvgNumericAttribute('d', geometry.d)
+      return d === geometry.d ? geometry : { ...geometry, d }
+    }
+    case 'compound': {
+      const children = geometry.children.map(writtenGeometry)
+      return children.every((child, index) => child === geometry.children[index]) ? geometry : { ...geometry, children }
+    }
+  }
+}
+function writtenLine<L extends { x1: number; y1: number; x2: number; y2: number }>(line: L): L {
+  const next = { ...line, x1: writtenNumber(line.x1), y1: writtenNumber(line.y1), x2: writtenNumber(line.x2), y2: writtenNumber(line.y2) }
+  return next.x1 === line.x1 && next.y1 === line.y1 && next.x2 === line.x2 && next.y2 === line.y2 ? line : next
+}
+function writtenConnectorGeometry(geometry: ConnectorGeometry): ConnectorGeometry {
+  if (geometry.kind === 'line') return writtenLine(geometry)
+  if (geometry.kind === 'polyline') {
+    const points = writtenPoints(geometry.points)
+    return points === geometry.points ? geometry : { ...geometry, points }
+  }
+  const d = formatSvgNumericAttribute('d', geometry.d)
+  const points = writtenPoints(geometry.points)
+  const subpaths = geometry.subpaths?.map(subpath => {
+    const sub = writtenPoints(subpath.points)
+    return sub === subpath.points ? subpath : { ...subpath, points: sub }
+  })
+  const markerMidpoints = geometry.markerMidpoints && writtenPoints(geometry.markerMidpoints)
+  return d === geometry.d && points === geometry.points && markerMidpoints === geometry.markerMidpoints
+    && (subpaths ?? []).every((subpath, index) => subpath === geometry.subpaths![index])
+    ? geometry
+    : { ...geometry, d, points, ...(subpaths ? { subpaths } : {}), ...(markerMidpoints ? { markerMidpoints } : {}) }
+}
+function writtenTransform(transform: SceneTransform | undefined): SceneTransform | undefined {
+  if (!transform) return transform
+  if (transform.kind === 'rotate') {
+    const next = { ...transform, angle: writtenNumber(transform.angle), cx: writtenNumber(transform.cx), cy: writtenNumber(transform.cy) }
+    return next.angle === transform.angle && next.cx === transform.cx && next.cy === transform.cy ? transform : next
+  }
+  const next = { ...transform, a: writtenNumber(transform.a), b: writtenNumber(transform.b), c: writtenNumber(transform.c), d: writtenNumber(transform.d), e: writtenNumber(transform.e), f: writtenNumber(transform.f) }
+  return (['a', 'b', 'c', 'd', 'e', 'f'] as const).every(key => next[key] === transform[key]) ? transform : next
+}
+function writtenEndpoints(endpoints: ConnectorEndpoints | undefined): ConnectorEndpoints | undefined {
+  if (!endpoints) return endpoints
+  const at = (anchor: ConnectorEndpointAnchor | undefined) => {
+    const point = anchor?.point && writtenPoint(anchor.point)
+    return point === anchor?.point ? anchor : { ...anchor, point }
+  }
+  const start = at(endpoints.start), end = at(endpoints.end)
+  return start === endpoints.start && end === endpoints.end ? endpoints : { ...endpoints, ...(start ? { start } : {}), ...(end ? { end } : {}) }
+}
+
+export function writtenShapeFields<F extends { geometry: Geometry; transform?: SceneTransform }>(fields: F): F {
+  const geometry = writtenGeometry(fields.geometry), transform = writtenTransform(fields.transform)
+  return geometry === fields.geometry && transform === fields.transform ? fields : { ...fields, geometry, ...(transform ? { transform } : {}) }
+}
+export function writtenConnectorFields(fields: ConnectorFields): ConnectorFields {
+  const geometry = writtenConnectorGeometry(fields.geometry), transform = writtenTransform(fields.transform)
+  const endpoints = writtenEndpoints(fields.endpoints)
+  const contours = fields.route?.contours?.map(contour => {
+    const start = writtenPoint(contour.start), end = writtenPoint(contour.end)
+    return start === contour.start && end === contour.end ? contour : { ...contour, start, end }
+  })
+  if (geometry === fields.geometry && transform === fields.transform && endpoints === fields.endpoints
+    && (contours ?? []).every((contour, index) => contour === fields.route!.contours![index])) return fields
+  return { ...fields, geometry, ...(endpoints ? { endpoints } : {}), ...(transform ? { transform } : {}),
+    ...(contours ? { route: { ...fields.route, contours } } : {}) }
+}
 
 /** Hooks are inert by construction: class tokens and data-* values only, with
  * the keys the writer derives from typed fields reserved. */
@@ -89,6 +203,8 @@ export function shape(fields: {
   paint: MarkPaint
   conditionalPaint?: MarkPaint
   surfaceFragment?: boolean
+  solidFill?: boolean
+  overlapGroup?: string
   channels?: SemanticChannels
   transform?: SceneTransform
   attributes?: MarkAttributes
@@ -115,6 +231,8 @@ export function shape(fields: {
     ...(fields.childPaints ? { childPaints: fields.childPaints } : {}),
     ...(fields.conditionalPaint ? { conditionalPaint: fields.conditionalPaint } : {}),
     ...(fields.surfaceFragment !== undefined ? { surfaceFragment: fields.surfaceFragment } : {}),
+    ...(fields.solidFill ? { solidFill: true } : {}),
+    ...(fields.overlapGroup !== undefined ? { overlapGroup: fields.overlapGroup } : {}),
     ...(fields.channels ? { channels: fields.channels } : {}),
     ...(fields.transform ? { transform: fields.transform } : {}),
     ...(fields.attributes ? { attributes: fields.attributes } : {}),
@@ -647,6 +765,8 @@ export function documentOpen(fields: {
   font: string
   hasMonoFont: boolean
   extraCss?: string
+  /** The root's `max-width` cap (`SvgOpenTagOverrides.maxWidth`), if written. */
+  maxWidth?: number
 }, svg: string): DocumentMark {
   return attachSceneNodeSerialization({
     kind: 'document',
@@ -675,7 +795,17 @@ export function pathArtwork(fields: PathArtworkFields): GroupMark {
   return drawPathArtwork({ shape, group }, fields)
 }
 
-/** Share icon lowering with the immediate native writer. */
+/** The mark constructors as a family's drawing factory: each drawn mark
+ * holds its written numbers (see writtenShapeFields). */
+export const writtenMarks = {
+  ...{ documentOpen, documentContent, documentText, definitions, documentClose, group },
+  shape: (fields: Parameters<typeof shape>[0]) => shape(writtenShapeFields(fields)),
+  text,
+  connector: (fields: ConnectorFields) => connector(writtenConnectorFields(fields)),
+  pathArtwork: (fields: PathArtworkFields): GroupMark => drawPathArtwork({ shape: writtenMarks.shape, group }, fields),
+}
+
+/** Share icon lowering with the immediate direct-drawing writer. */
 export function drawPathArtwork<T, G>(factory: {
   shape(fields: Parameters<typeof shape>[0]): T
   group(fields: Omit<Parameters<typeof group>[0], 'children'> & { children: Array<{ node: T; indent: number }> }): G

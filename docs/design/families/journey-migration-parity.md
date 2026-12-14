@@ -22,7 +22,7 @@ Journey diagrams had two different gaps that were easy to conflate:
 1. Some Mermaid Journey syntax was parsed by the renderer path but still caused
    the agent structured parser to fall back to opaque source preservation.
 2. Agentic Mermaid's previous Journey SVG used a card-based visual language,
-   while Mermaid's native Journey renderer uses a timeline-like experience curve.
+   while Mermaid's own Journey renderer uses a timeline-like experience curve.
 
 The first gap was a correctness and migration-support issue. The second is a
 visual parity issue. Pre-launch, we do not need to preserve the previous
@@ -193,7 +193,7 @@ Structured Journey output still has room to become richer:
 ### Visual expectation mismatch
 
 Before this migration, Agentic Mermaid's Journey renderer presented the diagram
-as section columns containing stacked task cards. Native Mermaid Journey diagrams present
+as section columns containing stacked task cards. Upstream Mermaid Journey diagrams present
 the same syntax as a left-to-right journey, where each task is a point in a
 progression and its score controls vertical placement.
 
@@ -205,7 +205,7 @@ read of the diagram:
 
 ## Mermaid Journey Visual Model
 
-Mermaid's native Journey renderer treats tasks as ordered points in a horizontal
+Mermaid's own Journey renderer treats tasks as ordered points in a horizontal
 progression:
 
 - tasks are laid out left to right in source order,

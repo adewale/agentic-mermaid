@@ -22,7 +22,7 @@ Authored fill, stroke, text color, stroke width and dash arrays reach the shape'
 
 ## Executable evidence
 
-All thirty documentation fences have independently captured pinned model expectations and exercise parse, canonical round-trip, native SVG, terminal and positioned JSON. The upstream bench runs portable assertions unchanged and lists DOMPurify/global-config/generated-CSS implementation exclusions.
+All thirty documentation fences have independently captured pinned model expectations and exercise parse, canonical round-trip, SVG, terminal and positioned JSON. The upstream bench runs portable assertions unchanged and lists DOMPurify/global-config/generated-CSS implementation exclusions.
 
 Regenerate a review artifact from the retained source:
 

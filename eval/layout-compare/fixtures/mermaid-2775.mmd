@@ -1,0 +1,21 @@
+%% Real diagram from a user issue: https://github.com/mermaid-js/mermaid/issues/2775
+stateDiagram-v2
+    direction LR
+    Start --> Middle
+    Middle --> End
+
+    note left of Start
+        Lowercase "left" works correctly
+    end note
+
+    note Left of Start
+        Uppercase "Left" is treated as "right".
+    end note
+
+    note right of Middle
+        Lowercase "right" works correctly
+    end note
+
+    note Right of Middle
+        Uppercase "Right" is treated as "right"
+    end note

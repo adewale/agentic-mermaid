@@ -3,7 +3,7 @@ export { sourceLineStarts, sourcePointAt, sourceSpan } from './shared/source-spa
 import { isMermaidConfigDirective } from './shared/pinned-mermaid-config/directive-types.ts'
 import { decodeXML } from 'entities'
 import type { FamilyDescriptor } from './agent/families.ts'
-import { detectInstalledFamilyDescriptorFromFirstLine, installedFamilyStatementEnds } from './agent/family-router.ts'
+import { detectInstalledFamilyDescriptorFromFirstLine, installedFamilyStatementEnds } from './shared/family-router.ts'
 import type {
   FamilyId,
   PreservedDiagramBody,
@@ -17,7 +17,7 @@ import {
   type UpstreamHeaderMatch,
 } from './upstream-family-index.ts'
 import { INIT_DIRECTIVE_REGEX, matchMermaidFrontmatter, mermaidFirstLine, normalizeFamilyDetectionLine, splitHeaderStatement } from './mermaid-source-wrapper.ts'
-import { classifyNativeAccessibilityRegions, maskMermaidConfigForGrammar, parseAccessibilityDirective, statementEndAt } from './shared/accessibility-directives.ts'
+import { classifyGrammarAccessibilityRegions, maskMermaidConfigForGrammar, parseAccessibilityDirective, statementEndAt } from './shared/accessibility-directives.ts'
 
 export type MermaidFamilyClassification =
   | { kind: 'registered'; familyId: FamilyId }
@@ -78,7 +78,7 @@ function accessibilityDirectiveSpans(
   const physicalLines = physical.map(match => match[0])
   const authored = source.slice(bodyStart)
   const quoted = installedFamilyStatementEnds(decodeXML(header), maskMermaidConfigForGrammar(authored).split(/\r\n?|\n/), capturedFamily)
-  const regions = classifyNativeAccessibilityRegions(authored, quoted)
+  const regions = classifyGrammarAccessibilityRegions(authored, quoted)
   const grammar = authored.split('')
   for (const region of regions.directives) for (let offset = region.start; offset < region.end; offset++) if (grammar[offset] !== '\r' && grammar[offset] !== '\n') grammar[offset] = ' '
   const lines = grammar.join('').split(/\r\n?|\n/)
@@ -259,11 +259,11 @@ export function familyDetectionDiagnostic(
 
   const { family, header } = classification.match
   const preservationClass = header.agenticStatus === 'inventory-only' ? 'inventory-only' : 'unsupported'
-  const nativeMismatch = header.agenticStatus === 'native'
+  const builtinMismatch = header.agenticStatus === 'builtin'
   return {
-    code: nativeMismatch ? 'FAMILY_DESCRIPTOR_MISMATCH' : 'UNSUPPORTED_FAMILY',
-    message: nativeMismatch
-      ? `Mermaid ${mermaidVersion} header "${header.value}" is marked native but no installed family descriptor claimed it`
+    code: builtinMismatch ? 'FAMILY_DESCRIPTOR_MISMATCH' : 'UNSUPPORTED_FAMILY',
+    message: builtinMismatch
+      ? `Mermaid ${mermaidVersion} header "${header.value}" is marked built-in but no installed family descriptor claimed it`
       : `Mermaid ${mermaidVersion} family "${family.id}" is ${preservationClass} in Agentic Mermaid`,
     line: 1,
     preservation: {
@@ -275,9 +275,9 @@ export function familyDetectionDiagnostic(
       mermaidVersion,
       spans: sourcePreservationSpans(source, authoredHeader ?? header.value, familyLineBoundary, capturedFamily),
     },
-    help: nativeMismatch
+    help: builtinMismatch
       ? 'Report a descriptor/manifest mismatch; the source was preserved unchanged.'
-      : `Install a family descriptor for "${header.value}" or use a currently native family; the source was preserved unchanged.`,
+      : `Install a family descriptor for "${header.value}" or use a currently built-in family; the source was preserved unchanged.`,
   }
 }
 

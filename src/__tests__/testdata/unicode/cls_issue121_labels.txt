@@ -15,12 +15,12 @@ classDiagram
     │ +String emailAddress           │
     ├────────────────────────────────┤
     │ + placeOrder(orderId): Receipt │
-    └────────────────────────────────┘
-                    │
-                    │ 1
-                  ┌─┘
-                  │ places labeled orders
+    └─────────────┬──────────────────┘
                   │
+                  │ 1
+                  │
+                  │
+                  │ places labeled orders
                   │
                   │ *
                   ▼

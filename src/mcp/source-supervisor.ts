@@ -32,7 +32,7 @@ export function runSourceSupervisor(): void {
       try { if (process.memoryUsage.rss() > budget) stop(SOURCE_TOOL_EXIT_MEMORY) }
       catch { stop(SOURCE_TOOL_EXIT_LIMIT_UNAVAILABLE) }
     }
-    // Sampling observes the whole process, including native buffers. It is a
+    // Sampling observes the whole process, including off-heap buffers. It is a
     // best-effort budget; a busy event loop or an allocation can overshoot it.
     checkMemory()
     monitor = setInterval(checkMemory, SOURCE_TOOL_MEMORY_POLL_MS)

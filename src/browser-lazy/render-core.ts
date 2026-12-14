@@ -1,5 +1,5 @@
 import type { FamilyDescriptor } from '../agent/families.ts'
-import { installLoadedFamilyDescriptor } from '../agent/family-router.ts'
+import { installLoadedFamilyDescriptor } from '../shared/family-router.ts'
 import { executeResolvedGraphicalRequest } from '../graphical-render.ts'
 import type { HtmlEntityTableNotLoadedError } from '../shared/html-entity-table.ts'
 import type { RenderOptions } from '../types.ts'

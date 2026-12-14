@@ -5,13 +5,13 @@ import type { MermaidGraph } from '../types.ts'
 import type { FamilyDescriptor } from './family-registry.ts'
 import type { ParsedDiagram } from './types.ts'
 
-interface NativeModel {
+interface ParserModel {
   readonly parserSource: string
   readonly graph: MermaidGraph
 }
 
 interface ParsedModel {
-  readonly native: NativeModel
+  readonly parserModel: ParserModel
   readonly publicBody: object
   readonly canonicalSource: string
   readonly sourceText: string
@@ -23,12 +23,12 @@ interface ParsedModel {
 /** Opaque custody, never a caller's assertion that a model has been validated. */
 export interface ParsedRenderModelHandoff { readonly parsedRenderModel?: never }
 
-const unpublished = new WeakMap<object, NativeModel>()
+const unpublished = new WeakMap<object, ParserModel>()
 const publications = new WeakMap<ParsedDiagram, ParsedModel>()
 const handoffs = new WeakMap<ParsedRenderModelHandoff, { readonly parsed: ParsedModel; readonly source: string }>()
-const requestModels = new WeakMap<Readonly<NormalizedMermaidSource>, NativeModel>()
+const requestModels = new WeakMap<Readonly<NormalizedMermaidSource>, ParserModel>()
 
-/** Called only by the native parser with the shared projector's fresh graph
+/** Called only by our parser with the shared projector's fresh graph
  * before the mutable public body escapes. Retain the rendering model, not a
  * second copy of arbitrary YAML, source mappings or layout/render output. */
 export function retainParsedAgentflowModel(body: AgentflowBody, parserSource: string, graph: MermaidGraph): void {
@@ -42,11 +42,11 @@ export function publishParsedRenderModel(
   authoredBody: string,
   sourceText: string,
 ): void {
-  const native = unpublished.get(diagram.body)
+  const parserModel = unpublished.get(diagram.body)
   unpublished.delete(diagram.body)
-  if (!native || native.parserSource !== parserSource || diagram.kind !== 'agentflow' || diagram.body.kind !== 'agentflow') return
+  if (!parserModel || parserModel.parserSource !== parserSource || diagram.kind !== 'agentflow' || diagram.body.kind !== 'agentflow') return
   publications.set(diagram, {
-    native,
+    parserModel,
     publicBody: diagram.body,
     canonicalSource: diagram.canonicalSource,
     sourceText,
@@ -100,7 +100,7 @@ export function prepareParsedModelHandoff(
 }
 
 /** Full source/config/appearance admission still runs. Bind only the exact
- * native producer input to the resulting immutable source, never a family
+ * parser input to the resulting immutable source, never a family
  * name or a public object's identity alone. */
 export function admitParsedModelHandoff(
   handoff: ParsedRenderModelHandoff | undefined,
@@ -110,8 +110,8 @@ export function admitParsedModelHandoff(
   const captured = handoff && handoffs.get(handoff)
   if (!captured || family !== captured.parsed.owner
     || source.originalText !== captured.source
-    || (source.authoredFamilyBody ?? source.familyBody) !== captured.parsed.native.parserSource) return
-  requestModels.set(source, captured.parsed.native)
+    || (source.authoredFamilyBody ?? source.familyBody) !== captured.parsed.parserModel.parserSource) return
+  requestModels.set(source, captured.parsed.parserModel)
 }
 
 /** Each layout owns its draft: wrapping and layout cannot mutate the retained

@@ -30,7 +30,7 @@ Rel(region, api, "Deploys")
 Rel(api, empty, "Failover")
 BiRel(host, external, "Connects", "TLS")`
 
-describe('native C4 geometry and display', () => {
+describe('built-in C4 geometry and display', () => {
   test('person silhouettes stay clear of measured text when node padding is reduced and retain an outline for hatch styles', async () => {
     const source = 'C4Context\nPerson(a,"Customer","Uses the shop")'
     const svg = renderMermaidSVG(source, { style: { roles: { node: { paddingY: 0 } } } })
@@ -67,7 +67,7 @@ describe('native C4 geometry and display', () => {
     expect(hub(repeated).height).toBeGreaterThan(hub(base).height)
   })
 
-  for (const variant of ['C4Context', 'C4Container', 'C4Component', 'C4Dynamic', 'C4Deployment']) test(`${variant} exposes native cards and routed relations in SVG and plain text`, () => {
+  for (const variant of ['C4Context', 'C4Container', 'C4Component', 'C4Dynamic', 'C4Deployment']) test(`${variant} exposes built-in cards and routed relations in SVG and plain text`, () => {
     const source = `${variant}\nPerson(user, "Customer")\nComponentQueue_Ext(queue, "Inbox", "AMQP", "Durable events")\nRel(user, queue, "Sends", "TLS")`
     const svg = renderMermaidSVG(source), text = renderMermaidASCII(source, { colorMode: 'none' })
     for (const label of ['Customer', 'Inbox', 'AMQP', 'Durable events', 'External Component', 'Queue', 'TLS']) { expect(svg).toContain(label); expect(text).toContain(label) }
@@ -225,7 +225,7 @@ SHOW_LEGEND()`
     expect(renderMermaidSVG(source)).toContain('Calls')
   })
 
-  test('frontmatter title is drawn once by the native terminal document', () => {
+  test('frontmatter title is drawn once by the built-in terminal document', () => {
     const source = '---\ntitle: Heading\n---\nC4Context\nSystem(a,"A")'
     expect(renderMermaidASCII(source).match(/Heading/g)).toHaveLength(1)
   })

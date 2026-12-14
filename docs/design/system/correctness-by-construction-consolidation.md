@@ -106,7 +106,9 @@ or polygons. Open and complex decorated Bézier symbols declare a conservative
 layout envelope with a reason; they do not pretend that the envelope is the
 painted path. This gives every v11 shape a bounded policy without adding a
 general SVG path intersection engine. If user evidence later promotes an exact
-path, the outline module is the single place to add it.
+path, the outline module is the single place to add it. Contact is still made
+with the paint: an envelope carries its painted pieces flattened to lines, and
+an edge ends on that ink, or at the box on a side the symbol leaves open.
 
 ### Automatic ports versus explicit attachment semantics
 

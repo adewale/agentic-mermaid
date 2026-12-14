@@ -314,7 +314,7 @@ at layout time, and no width budget for CJK/long words.
 
 The meta-complaint: Mermaid's default engine is dagre — widely described as
 abandoned — and the community's fix (ELK) is opt-in, a separate package,
-unavailable in GitHub's native rendering, and not itself a cure-all.
+unavailable in GitHub's built-in rendering, and not itself a cure-all.
 
 - Evidence: "Dagre is pretty good but I think ELK is better and Dagre has
   been abandoned"
@@ -333,7 +333,7 @@ unavailable in GitHub's native rendering, and not itself a cure-all.
   engine uses by default. Two honest caveats: (1) ELK is not a panacea — upstream
   #83 (TD flowcharts flipping horizontal) was *ELK cycle-breaking* behavior,
   countered here by model-order options; (2) none of this changes what
-  GitHub/GitLab render natively (see Part 4).
+  GitHub/GitLab render with their built-in Mermaid (see Part 4).
 
 ### C10. Self-loops and back-edges render awkwardly
 
@@ -344,7 +344,7 @@ take long unexplained detours.
   (31R; the issue contrasts Graphviz doing it "So much more natural"),
   [mermaid#6049](https://github.com/mermaid-js/mermaid/issues/6049) (11R —
   also a version regression: "pretty" in 11.0.2, "Ugly since 11.1.1").
-- Root cause: R1/R4 (layered frameworks have no native self-loop concept;
+- Root cause: R1/R4 (layered frameworks have no built-in self-loop concept;
   the route is synthesized late).
 - Fixture/test: ASCII self-loops currently render compactly (verified June
   2026: `B --> B` draws a tight two-cell side loop). `ROUTE_SELF_CROSS`
@@ -634,7 +634,7 @@ docs) — selected via frontmatter `config.layout`, and per the
 "currently … supported for flowcharts and state diagrams" only. The
 edge-overlap ask
 [mermaid#1006](https://github.com/mermaid-js/mermaid/issues/1006) was
-closed *Wont Fix*. GitHub's native rendering still runs the dagre default —
+closed *Wont Fix*. GitHub's built-in rendering still runs the dagre default —
 so most readers see the unfixed engine (complaint categories C2, C3, C4, C9),
 and even opted-in users get the better engine for two of ~25 families. PlantUML made the
 opposite bet decades earlier: it
@@ -753,7 +753,7 @@ Stated plainly so the scorecard cannot oversell:
    decomposition idea noted in C2, which sidesteps compaction rather than
    solving it.
 3. **Reach.** Most complainers experience Mermaid through GitHub/GitLab/
-   Notion native rendering, which no fork renderer can change. Work here
+   Notion built-in rendering, which no fork renderer can change. Work here
    applies to diagrams rendered through this stack (agent pipelines, CI,
    terminals, the editor) plus whatever is upstreamed per the
    [upstreaming strategy](./fork-differences.md#upstreaming-strategy).

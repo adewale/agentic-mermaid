@@ -12,7 +12,7 @@ The policy order and its explicit conflicts are described in
 The Flowchart/State graph engine now runs this independent hard checker before
 returning a layout. It tries at most three deterministic placement candidates and
 returns a certification receipt. The common positioning boundary additionally
-checks every native family's final projection against the family rubric's hard
+checks every built-in family's final projection against the family rubric's hard
 rules; specialized layouters have one deterministic attempt. When nothing
 certifies, report layout safety draws the best drawable candidate with an
 uncertified receipt and verify fails with `LAYOUT_UNCERTIFIED`; strict safety,

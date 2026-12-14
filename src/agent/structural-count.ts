@@ -1,4 +1,4 @@
-import { projectZenUMLSequence } from '../zenuml/native-sequence.ts'
+import { projectZenUMLSequence } from '../zenuml/sequence.ts'
 import { eventRelations, eventLanes } from '../eventmodeling/parser.ts'
 import { stableFamilyCount } from './stable-family-source-hooks.ts'
 // ============================================================================

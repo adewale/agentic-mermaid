@@ -1,5 +1,5 @@
-/** Full public Scene admission; native browser builds select the private
- * built-in-only twin while sharing snapshot ownership and validation rules. */
+/** Full public Scene admission; built-in-only browser builds select the
+ * private twin while sharing snapshot ownership and validation rules. */
 import type { SceneDoc } from './ir.ts'
 import { assertAdmissibleSceneDoc } from './scene-validation.ts'
 import { sceneAssertionsEnabled } from './assertions.ts'

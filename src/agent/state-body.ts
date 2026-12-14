@@ -1907,7 +1907,7 @@ function stateReadOtherwiseWarnings(statements: readonly StateStatement[], heade
     if (paint !== undefined) {
       const props = parseStyleProps(paint)
       if (classLikeStyleHasValueCommas(paint)) warn(statement, 'state_style_commas', portableClassLikeStyleProps(props)
-        ? 'Native CSS commas remain inside their property values. Pinned Mermaid splits raw commas into separate styles; the writer protects value delimiters with entity codes.'
+        ? 'CSS commas remain inside their property values. Pinned Mermaid splits raw commas into separate styles; the writer protects value delimiters with entity codes.'
         : 'This style contains text outside the supported SVG attribute domain. Source is preserved, but typed editing is unavailable.')
     }
     if (style && style[1]!.split(',').some(id => !portableStyleTarget(id.trim()))) {

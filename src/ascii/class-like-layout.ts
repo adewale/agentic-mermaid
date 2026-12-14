@@ -5,10 +5,10 @@ import { getClearAxisPath, getPath, type RouteSearchWork, type RouteStep } from 
 import { OccupancyMap } from './occupancy.ts'
 import { allocateFacePort, countFaceDemand, faceSize } from './terminal-geometry.ts'
 import { tryParseCssColor, toHex } from '../shared/color-math.ts'
-import { endAlignedText, measuredText, type MeasuredTerminalText, type TerminalBounds, type TerminalDocument, type TerminalOwner } from './terminal-document.ts'
+import { endAlignedText, measuredText, type MeasuredTerminalText, type TerminalBounds, type TerminalDocument, type TerminalLineStyle, type TerminalOwner } from './terminal-document.ts'
 import { allocateTerminalRoute, paintTerminalBus, paintTerminalRoute, type TerminalRoute } from './terminal-route.ts'
-import { drawMultiBox } from './draw.ts'
-import { TERMINAL_ROUTE_CHANNEL_LIMIT, TERMINAL_ROUTE_SEARCH_LIMIT, TerminalWorkLimitError } from './terminal-limits.ts'
+import { drawMultiBox, multiBoxDividerRows } from './draw.ts'
+import { TERMINAL_ROUTE_CHANNEL_LIMIT, TERMINAL_ROUTE_REFINE_LIMIT, TERMINAL_ROUTE_SEARCH_LIMIT, TerminalWorkLimitError } from './terminal-limits.ts'
 
 export type BoxSide = 'T' | 'B' | 'L' | 'R'
 /** Distance from the exterior port to the first freely routed cell. The
@@ -24,14 +24,14 @@ export interface TerminalBox extends TerminalBounds {
    * Captions still keep out of the band. */
   headerLabel?: TerminalBounds
   /** The cards an enclosing container (a class namespace) holds, at any
-   * depth. Given them, a route crosses the container's border only straight
-   * through, perpendicular to it and never at a corner, and only when one of
-   * the route's endpoints lies inside; every other route keeps out of it. */
+   * depth. Given them, only a route with an endpoint inside may cross the
+   * container's border; every other route keeps out of it. Every container's
+   * border is crossed only straight through, perpendicular to it and never
+   * at a corner, so no route runs along it and reads as the border. */
   encloses?: ReadonlySet<string>
-  /** A container whose border is a divider (a Swimlane lane): every route
-   * crosses it only straight through, perpendicular to it and never at a
-   * corner, so no route runs along it and reads as the border. */
-  crossedOnly?: boolean
+  /** A compartment card's sections, as drawMultiBox draws them: their
+   * dividers meet its left and right borders. */
+  sections?: readonly (readonly string[])[]
 }
 /** The route cell a relation's caption is first sought beside, in place of
  * its route's middle cell; undefined keeps the middle. */
@@ -43,6 +43,9 @@ export interface BoxRelation {
   lines?: readonly string[]
   fromLines?: readonly string[]
   toLines?: readonly string[]
+  /** The ends drawn unmarked, which join their card's border: their ports
+   * keep off the card's divider rows where they can. */
+  joins?: readonly ('start' | 'end')[]
 }
 export interface BoxPort extends Readonly<GridCoord> { readonly side: BoxSide }
 /**
@@ -85,9 +88,50 @@ export interface BoxRoute {
 
 const delta: Record<BoxSide, GridCoord> = { T: { x: 0, y: -1 }, B: { x: 0, y: 1 }, L: { x: -1, y: 0 }, R: { x: 1, y: 0 } }
 const preferred: Record<BoxSide, Direction> = { T: Up, B: Down, L: Left, R: Right }
+const opposite = { T: 'B', B: 'T', L: 'R', R: 'L' } as const
+
+/** The rows a container's header band takes from its top border down. */
+const headerRows = (box: TerminalBox) => Math.max(1, box.headerHeight ?? 1)
+/** The container end of a relation between a container and a card its frame
+ * holds (a box strictly inside the container's). */
+function holder(relation: BoxRelation, boxes?: ReadonlyMap<string, TerminalBox>): TerminalBox | undefined {
+  const from = boxes?.get(relation.from), to = boxes?.get(relation.to)
+  const holds = (outer: TerminalBox | undefined, inner: TerminalBox | undefined) => !!outer?.container && !!inner && outer !== inner
+    && inner.x > outer.x && inner.y >= outer.y + headerRows(outer) && inner.x + inner.width < outer.x + outer.width && inner.y + inner.height < outer.y + outer.height
+  return holds(from, to) ? from : holds(to, from) ? to : undefined
+}
+/** The rectangle whose exterior faces are a container's inner faces: one
+ * cell inside its frame, below its header band. */
+const innerFaces = (box: TerminalBox): TerminalBox => ({ id: box.id, x: box.x + 2, y: box.y + headerRows(box) + 1, width: box.width - 4, height: box.height - headerRows(box) - 3 })
+/**
+ * The container faces (`id\0side`) with a port inside the frame, for a link
+ * to a card the container holds. Every port of such a face, inside or out,
+ * takes its own slot along the inner face, so no two stand either side of
+ * one border cell, where their joins would read as one line through it.
+ */
+function heldFaces(relations: readonly BoxRelation[], direction: DiagramDirection, boxes?: ReadonlyMap<string, TerminalBox>): Set<string> {
+  const faces = new Set<string>()
+  for (const relation of relations) {
+    const outer = holder(relation, boxes)
+    if (outer) faces.add(`${outer.id}\0${sides(relation, direction, boxes)[0]}`)
+  }
+  return faces
+}
+
 function sides(relation: BoxRelation, direction: DiagramDirection, boxes?: ReadonlyMap<string, TerminalBox>): readonly [BoxSide, BoxSide] {
   if (relation.from === relation.to) return ['R', 'B']
   const from = boxes?.get(relation.from), to = boxes?.get(relation.to)
+  // A link between a container and a card it holds stays inside the frame:
+  // both ends take the frame side nearest the card (the container on its
+  // inner face there, the card on its own face toward it); never a top
+  // whose header band stands between the frame and the face.
+  const outer = holder(relation, boxes)
+  if (outer) {
+    const inner = outer === from ? to! : from!
+    const gaps: Array<[BoxSide, number]> = [['T', headerRows(outer) > 1 ? Infinity : inner.y - outer.y - 1], ['B', outer.y + outer.height - 1 - inner.y - inner.height], ['L', inner.x - outer.x - 1], ['R', outer.x + outer.width - 1 - inner.x - inner.width]]
+    const [side] = gaps.reduce((best, gap) => gap[1] < best[1] ? gap : best)
+    return [side, side]
+  }
   if (from && to) {
     const vertical = direction !== 'LR' && direction !== 'RL'
     if (vertical && from.y + from.height <= to.y) return ['B', 'T']
@@ -198,8 +242,12 @@ export function renderWithBuses<T>(render: (choose: BusChoice) => T, denseSide: 
 
 /** Face capacity belongs to allocation, before any node or connector is painted. */
 export function boxFaceSizes(relations: readonly BoxRelation[], direction: DiagramDirection, boxes?: readonly TerminalBox[], buses: readonly BoxBus[] = []): Map<string, { width: number; height: number }> {
-  const counts = faceCounts(relations, direction, boxes ? new Map(boxes.map(box => [box.id, box])) : undefined, buses)
-  return new Map([...counts].map(([id, count]) => [id, faceSize(count)]))
+  const byId = boxes ? new Map(boxes.map(box => [box.id, box])) : undefined, held = heldFaces(relations, direction, byId)
+  return new Map([...faceCounts(relations, direction, byId, buses)].map(([id, count]) => {
+    // A face seated along its inner face needs the frame's inset beside it.
+    const size = faceSize(count), box = byId?.get(id), has = (side: BoxSide) => held.has(`${id}\0${side}`)
+    return [id, box && (has('T') || has('B') || has('L') || has('R')) ? { width: size.width + (has('T') || has('B') ? 4 : 0), height: size.height + (has('L') || has('R') ? headerRows(box) + 3 : 0) } : size]
+  }))
 }
 
 /** The bus each relation index belongs to. */
@@ -261,6 +309,42 @@ function rowsBeside(bounds: Readonly<GridCoord>, text: MeasuredTerminalText, lin
   })
 }
 
+/** The faces each cell lies beside, out to the end of a port's approach and
+ * along the face: card index and side per cell (keys x * 0x4000000 + y). */
+function besideFaces(cards: readonly TerminalBounds[]): Map<number, Array<readonly [number, BoxSide]>> {
+  const cells = new Map<number, Array<readonly [number, BoxSide]>>()
+  cards.forEach((box, card) => {
+    for (const side of ['T', 'B', 'L', 'R'] as const) {
+      const vertical = side === 'L' || side === 'R'
+      for (let distance = 1; distance <= BOX_ROUTE_APPROACH_DISTANCE + 1; distance++)
+        for (let along = 0; along < (vertical ? box.height : box.width); along++) {
+          const x = vertical ? (side === 'L' ? box.x - distance : box.x + box.width - 1 + distance) : box.x + along
+          const y = vertical ? box.y + along : side === 'T' ? box.y - distance : box.y + box.height - 1 + distance
+          if (x < 0 || y < 0) continue
+          const key = x * 0x4000000 + y, list = cells.get(key) ?? []
+          list.push([card, side]); cells.set(key, list)
+        }
+    }
+  })
+  return cells
+}
+
+/**
+ * Whether a route's `points` circle a card: run beside three of its sides
+ * (`beside` from besideFaces). A face where the route has a port counts
+ * toward the three already (`ports`: card index and side of each end).
+ */
+function circlesCard(points: readonly Readonly<GridCoord>[], beside: ReadonlyMap<number, ReadonlyArray<readonly [number, BoxSide]>>, ports: ReadonlyArray<readonly [number, BoxSide]>): boolean {
+  const faces = new Map<number, Set<BoxSide>>()
+  for (const [card, side] of ports) { const set = faces.get(card) ?? new Set<BoxSide>(); set.add(side); faces.set(card, set) }
+  for (const point of points) for (const [card, side] of beside.get(point.x * 0x4000000 + point.y) ?? []) {
+    const set = faces.get(card) ?? new Set<BoxSide>()
+    set.add(side); faces.set(card, set)
+    if (set.size >= 3) return true
+  }
+  return false
+}
+
 /** Reflect model rectangles in cell space. Their text is laid out afterwards. */
 export function reverseBoxes(boxes: Iterable<TerminalBox>, direction: DiagramDirection, minimumMargin = 4): void {
   const items = [...boxes]
@@ -281,7 +365,7 @@ const overlaps = (a: TerminalBounds, b: TerminalBounds): boolean => a.x < b.x + 
  * marker exits, all text rectangles and earlier routes are allocated here.
  * Family code supplies its own boxes, labels and endpoint marker semantics.
  */
-export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: readonly BoxRelation[], direction: DiagramDirection, additionalObstacles: readonly TerminalBox[] = [], work?: RouteSearchWork, first: readonly number[] = [], fanning?: (relation: BoxRelation) => boolean, buses: readonly BoxBus[] = [], captionAnchor?: CaptionAnchor, clearOfCards = false): BoxRoute[] {
+export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: readonly BoxRelation[], direction: DiagramDirection, additionalObstacles: readonly TerminalBox[] = [], work?: RouteSearchWork, first: readonly number[] = [], fanning?: (relation: BoxRelation) => boolean, buses: readonly BoxBus[] = [], captionAnchor?: CaptionAnchor, clearOfCards = false, refine = false): BoxRoute[] {
   const byId = new Map(boxes.map(box => [box.id, box]))
   const member = busOf(buses)
   const counts = faceCounts(relations, direction, byId, buses), cursors = new Map<string, number>()
@@ -321,22 +405,32 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   }
   // A bus's relations at one face take the one port its first member takes.
   const sharedPorts = new Map<string, BoxPort>()
-  const port = (id: string, side: BoxSide, end: string, loop?: number, shared?: string): BoxPort => {
+  // An unmarked end joins its card's border; on a divider row that join
+  // reads as the divider running on into the route, so its port keeps off
+  // the card's divider rows where its face has room (allocateFacePort).
+  const dividers = new Map(boxes.flatMap(box => refine && box.sections ? [[box.id, new Set(multiBoxDividerRows(box.sections))] as const] : []))
+  // A container holding the other end's card is seated one cell inside its
+  // frame (`inside`), its approach running inward; every port of that face
+  // takes its slot along the inner face (heldFaces).
+  const held = heldFaces(relations, direction, byId)
+  const port = (id: string, side: BoxSide, end: string, loop?: number, shared?: string, joins = false, inside = false): BoxPort => {
     const known = shared === undefined ? undefined : sharedPorts.get(shared)
     if (known) return known
-    const box = byId.get(id)!, count = counts.get(id)![side]
-    if (loop !== undefined) return allocateFacePort(box, side, count - 1 - loop, count)
-    const key = `${id}\0${side}`, index = slots.get(end) ?? cursors.get(key) ?? 0
-    cursors.set(key, (cursors.get(key) ?? 0) + 1)
-    const allocated = allocateFacePort(box, side, index, count)
+    const box = byId.get(id)!, count = counts.get(id)![side], lined = held.has(`${id}\0${side}`)
+    const key = `${id}\0${side}`, index = loop !== undefined ? count - 1 - loop : slots.get(end) ?? cursors.get(key) ?? 0
+    if (loop === undefined) cursors.set(key, (cursors.get(key) ?? 0) + 1)
+    const seated = allocateFacePort(lined ? innerFaces(box) : box, side, index, count, loop === undefined && joins && (side === 'L' || side === 'R') ? dividers.get(id) : undefined)
+    const allocated = !lined ? seated : Object.freeze(inside ? { x: seated.x, y: seated.y, side: opposite[side] }
+      : side === 'T' ? { x: seated.x, y: box.y - 1, side } : side === 'B' ? { x: seated.x, y: box.y + box.height, side }
+      : side === 'L' ? { x: box.x - 1, y: seated.y, side } : { x: box.x + box.width, y: seated.y, side })
     if (shared !== undefined) sharedPorts.set(shared, allocated)
     return allocated
   }
   const plans = relations.map((relation, index) => {
     if (!byId.has(relation.from) || !byId.has(relation.to)) throw new Error(`Terminal route ${relation.id} has no allocated endpoint box`)
-    const [from, to] = sides(relation, direction, byId)
+    const [from, to] = sides(relation, direction, byId), outer = holder(relation, byId)?.id
     const loop = selfRank.get(relation), bus = member.get(index)
-    return { relation, index, source: port(relation.from, from, `${index}\0start`, loop, bus && `${bus.id}\0start\0${relation.from}\0${from}`), target: port(relation.to, to, `${index}\0end`, loop, bus && `${bus.id}\0end\0${relation.to}\0${to}`), ...(loop === undefined ? {} : { loop }) }
+    return { relation, index, source: port(relation.from, from, `${index}\0start`, loop, bus && `${bus.id}\0start\0${relation.from}\0${from}`, relation.joins?.includes('start'), outer === relation.from), target: port(relation.to, to, `${index}\0end`, loop, bus && `${bus.id}\0end\0${relation.to}\0${to}`, relation.joins?.includes('end'), outer === relation.to), ...(loop === undefined ? {} : { loop }), ...(outer === undefined ? {} : { outer }) }
   })
   // The map is a search adapter over cell rectangles; its payload is unused by
   // getPath. No family-specific node store or dense output canvas is copied.
@@ -365,6 +459,9 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     { x: box.x, y: box.y + box.height - 1, width: box.width, height: 1 },
   ] : [box])
   obstacles.forEach(occupy)
+  alignFacingPorts(plans, byId, member, held, dividers, obstacles)
+  const cards = refine ? boxes.filter(box => !box.container) : [], cardIndex = new Map(cards.map((box, index) => [box.id, index]))
+  const besideCards = besideFaces(cards)
   // A header band whose text cells are named is crossed, never travelled:
   // no horizontal step may enter, leave or run inside it.
   const bandCells = new Set<number>()
@@ -377,16 +474,21 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   const acrossBands = bandCells.size ? (fromX: number, fromY: number, toX: number, toY: number): boolean => fromX === toX || (!bandCells.has(fromX * 0x4000000 + fromY) && !bandCells.has(toX * 0x4000000 + toY)) : undefined
   // Enclosing borders: the container's index and the step axis that may
   // cross each border cell (1 horizontal, 2 vertical, 0 none at a corner).
-  const enclosures = geometry.filter(box => box.container && (box.encloses || box.crossedOnly))
+  // Every container frame is crossed only: a route that ran along a border
+  // would read as part of the frame (C4 boundaries, ER and Block groups as
+  // much as Swimlane lanes and class namespaces).
+  const enclosures = geometry.filter(box => box.container)
   const borderCells = new Map<number, { frame: number; axis: number }>()
   enclosures.forEach((box, frame) => {
     const right = box.x + box.width - 1, bottom = box.y + box.height - 1
     for (let x = box.x; x <= right; x++) for (const y of [box.y, bottom]) borderCells.set(x * 0x4000000 + y, { frame, axis: x === box.x || x === right ? 0 : 2 })
     for (let y = box.y + 1; y < bottom; y++) for (const x of [box.x, right]) borderCells.set(x * 0x4000000 + y, { frame, axis: 1 })
   })
-  const stepPolicy = (relation: BoxRelation): RouteStep | undefined => {
+  const stepPolicy = (relation: BoxRelation, outer?: string): RouteStep | undefined => {
     if (!borderCells.size) return acrossBands
-    const entered = enclosures.map(box => !box.encloses || box.encloses.has(relation.from) || box.encloses.has(relation.to))
+    // A link between a container and a card it holds never crosses that
+    // container's frame: both its ports are inside it.
+    const entered = enclosures.map(box => box.id !== outer && (!box.encloses || box.encloses.has(relation.from) || box.encloses.has(relation.to)))
     const crosses = (key: number, axis: number): boolean => {
       const border = borderCells.get(key)
       return !border || (entered[border.frame]! && border.axis === axis)
@@ -500,7 +602,8 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
    * face. Its label sits just inside the slot, under the loop's bottom leg and
    * beside its rising leg; the next loop of the card passes outside that
    * label with a blank cell between. Undefined when the slot would touch a
-   * card, another endpoint approach, text or an earlier route.
+   * card, another endpoint approach, text or an earlier route, or step on a
+   * container border its route policy does not let it cross.
    */
   const constructLoop = (plan: (typeof plans)[number]): { points: GridCoord[]; label?: BoxText } | undefined => {
     const { relation, source, target } = plan
@@ -513,12 +616,17 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     }
     points.push({ x: source.x, y: source.y })
     run({ x: slot.x, y: source.y }); run({ x: slot.x, y: slot.y }); run({ x: target.x, y: slot.y }); run({ x: target.x, y: target.y })
-    // Its own approaches and caption escape cells belong to this loop.
+    // Its own approaches and caption escape cells belong to this loop; an
+    // escape cell that is another port's approach does not.
     const own = new Set([...approachCells(source, BOX_ROUTE_APPROACH_DISTANCE + 1), ...approachCells(target, BOX_ROUTE_APPROACH_DISTANCE + 1)])
+    const ownApproach = new Set([...approachCells(source), ...approachCells(target)])
     const nearLabel = new Set(loopLabels.flatMap(ring).map(gridKey))
-    if (points.some(point => {
+    // Nor may it run along or cross a container border other than straight through.
+    const policy = stepPolicy(relation)
+    if (points.some((point, index) => {
       const key = gridKey(point)
-      return cardCells.has(key) || routeCells.has(key) || nearLabel.has(key) || (physicalMarker(key) && !own.has(key)) || textBounds.some(bounds => overlaps(bounds, { ...point, width: 1, height: 1 }))
+      return cardCells.has(key) || routeCells.has(key) || nearLabel.has(key) || (physicalMarker(key) && !ownApproach.has(key)) || textBounds.some(bounds => overlaps(bounds, { ...point, width: 1, height: 1 }))
+        || (index > 0 && policy !== undefined && !policy(points[index - 1]!.x, points[index - 1]!.y, point.x, point.y))
     })) return undefined
     let label: BoxText | undefined
     let next = { x: slot.x + 2, y: slot.y + 2 }
@@ -639,7 +747,6 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
    */
   function constructBuses(): Set<number> {
     const done = new Set<number>(), planAt = new Map(plans.map(plan => [plan.index, plan]))
-    const opposite = { T: 'B', B: 'T', L: 'R', R: 'L' } as const
     for (const bus of buses) {
       const members = bus.members.map(index => planAt.get(index)!), side = members[0]!.source.side
       const unavailable = () => new TerminalBoxRouteUnavailable(`No feasible terminal bus for ${bus.id}; move its cards apart`, bus.members[0]!)
@@ -711,7 +818,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
         if (measured && !label) continue
         if (policyChecks++ >= 4) break search
         for (const plan of members) {
-          const policy = stepPolicy(plan.relation), points = path(plan.source, plan.target, collector, junction)
+          const policy = stepPolicy(plan.relation, plan.outer), points = path(plan.source, plan.target, collector, junction)
           if (policy && points.some((point, index) => index > 0 && !policy(points[index - 1]!.x, points[index - 1]!.y, point.x, point.y))) continue search
         }
         chosen = { collector, junction, ...(label ? { label } : {}) }
@@ -803,7 +910,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       return Array.from({ length: BOX_ROUTE_APPROACH_DISTANCE + 1 }, (_, step) => step).every(step => !cardCells.has(`${point.x + d.x * step},${point.y + d.y * step}`))
     }
     const exitsClear = sourceExit.x >= 0 && sourceExit.y >= 0 && targetExit.x >= 0 && targetExit.y >= 0 && clearExit(source) && clearExit(target)
-    const policy = stepPolicy(relation)
+    const policy = stepPolicy(relation, plan.outer)
     const clearAxis = () => {
       const straight = getClearAxisPath(occupied, sourceExit, targetExit)
       return straight && policy && straight.some((point, index) => index > 0 && !policy(straight[index - 1]!.x, straight[index - 1]!.y, point.x, point.y)) ? null : straight
@@ -839,23 +946,44 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     // label.
     const exits = new Set([gridKey(sourceExit), gridKey(targetExit)])
     const halo = (plan.loop !== undefined ? loopLabels.flatMap(ring).map(gridKey) : cardRings.filter(card => card.id !== relation.from && card.id !== relation.to).flatMap(card => card.ring)).filter(key => !occupied.has(key) && !exits.has(key))
-    for (const key of halo) occupied.set(key, blocker)
-    let middle = exitsClear ? path() : null
-    for (const key of halo) occupied.delete(key)
-    if (!middle && halo.length) middle = exitsClear ? path() : null
-    if (!middle) {
-      // Cross line ink only; endpoint markers and their approaches stay
-      // protected even where an earlier route also owns those cells.
-      // A crossing must enter and leave straight prior ink perpendicularly.
-      // Removing occupancy alone admits shared runs and turns, which are not
-      // crossings and cannot retain two independently connected route owners.
-      const canCross = (fromX: number, fromY: number, toX: number, toY: number): boolean => {
-        const axis = fromX === toX ? 2 : 1
-        const fromAxis = routeAxes.get(fromX * 0x4000000 + fromY), toAxis = routeAxes.get(toX * 0x4000000 + toY)
-        return (fromAxis === undefined || fromAxis === (axis === 1 ? 2 : 1))
-          && (toAxis === undefined || toAxis === (axis === 1 ? 2 : 1))
+    // Cross line ink only; endpoint markers and their approaches stay
+    // protected even where an earlier route also owns those cells.
+    // A crossing must enter and leave straight prior ink perpendicularly.
+    // Removing occupancy alone admits shared runs and turns, which are not
+    // crossings and cannot retain two independently connected route owners.
+    const canCross = (fromX: number, fromY: number, toX: number, toY: number): boolean => {
+      const axis = fromX === toX ? 2 : 1
+      const fromAxis = routeAxes.get(fromX * 0x4000000 + fromY), toAxis = routeAxes.get(toX * 0x4000000 + toY)
+      return (fromAxis === undefined || fromAxis === (axis === 1 ? 2 : 1))
+        && (toAxis === undefined || toAxis === (axis === 1 ? 2 : 1))
+    }
+    const crossing = (policy: RouteStep | undefined) => getPath(solid, sourceExit, targetExit, preferred[source.side], policy ? (fromX, fromY, toX, toY) => canCross(fromX, fromY, toX, toY) && policy(fromX, fromY, toX, toY) : canCross, work)
+    const search = (): GridCoord[] | null => {
+      for (const key of halo) occupied.set(key, blocker)
+      let middle = path()
+      for (const key of halo) occupied.delete(key)
+      if (!middle && halo.length) middle = path()
+      return middle ?? crossing(policy)
+    }
+    // A route beside three sides of a card reads as circling it (its own
+    // endpoint's port face counts as one), a detour round earlier routes it
+    // could have crossed. Such a route takes the crossing search's route
+    // instead when that one does not circle; otherwise it keeps its own.
+    const ends = [[cardIndex.get(relation.from) ?? -1, source.side], [cardIndex.get(relation.to) ?? -1, target.side]] as const
+    let middle = exitsClear ? search() : null
+    if (refine && middle && plan.loop === undefined && circlesCard(middle, besideCards, ends)) {
+      // Then, crossings included, without the cells beside its endpoints'
+      // other faces; then also without those beside any other card.
+      const off = (anyCard: boolean) => (fromX: number, fromY: number, toX: number, toY: number) => {
+        const key = toX * 0x4000000 + toY
+        return exits.has(gridKey({ x: toX, y: toY })) || !(besideCards.get(key) ?? []).some(([card, side]) => ends.some(([end, port]) => end === card ? port !== side : anyCard))
       }
-      middle = exitsClear ? getPath(solid, sourceExit, targetExit, preferred[source.side], policy ? (fromX, fromY, toX, toY) => canCross(fromX, fromY, toX, toY) && policy(fromX, fromY, toX, toY) : canCross, work) : null
+      const within = (rule: RouteStep): RouteStep => policy ? (fromX, fromY, toX, toY) => rule(fromX, fromY, toX, toY) && policy(fromX, fromY, toX, toY) : rule
+      const better = [() => crossing(policy), () => crossing(within(off(false))), () => crossing(within(off(true)))]
+      for (const attempt of better) {
+        const candidate = attempt()
+        if (candidate && !circlesCard(candidate, besideCards, ends)) { middle = candidate; break }
+      }
     }
     if (!middle && work && work.pops >= work.limit) throw new TerminalWorkLimitError('route-search', work.limit)
     for (const [key, previous, wasSolid] of removed) { occupied.set(key, previous); if (wasSolid) solid.set(key, previous) }
@@ -884,17 +1012,37 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
  * instead of an unroutable edge. `accept` may refuse a complete attempt's
  * routes with TerminalBoxRouteUnavailable, which widens them as a failed
  * search does; `fanning` names the relations whose faces may form fans.
+ *
+ * At each width a refined attempt goes first (`refine`: unmarked ends seated
+ * off divider rows, circling routes searched again). It spends a ceiling of
+ * its own and changes nothing the plain attempt uses, so when it fails or
+ * runs out the plain attempt runs exactly as it would without it, with the
+ * shared ceiling and order.
  */
 export function allocateChannelledBoxRoutes(layout: (channel: number) => { boxes: readonly TerminalBox[]; obstacles?: readonly TerminalBox[] }, relations: readonly BoxRelation[], direction: DiagramDirection, options: { accept?: (routes: BoxRoute[]) => void; fanning?: (relation: BoxRelation) => boolean; buses?: readonly BoxBus[]; captionAnchor?: CaptionAnchor; clearOfCards?: boolean } = {}): BoxRoute[] {
   const work: RouteSearchWork = { pops: 0, limit: TERMINAL_ROUTE_SEARCH_LIMIT }
+  let refining = 0
   const first: number[] = []
   for (let channel = 0; ; channel = channel ? channel * 2 : 4) {
     const { boxes, obstacles } = layout(channel)
-    work.margin = channel
-    try {
-      const routes = allocateBoxRoutes(boxes, relations, direction, obstacles, work, first, options.fanning, options.buses, options.captionAnchor, options.clearOfCards)
+    const attempt = (budget: RouteSearchWork, refine: boolean) => {
+      const routes = allocateBoxRoutes(boxes, relations, direction, obstacles, budget, first, options.fanning, options.buses, options.captionAnchor, options.clearOfCards, refine)
       options.accept?.(routes)
       return routes
+    }
+    if (refining < TERMINAL_ROUTE_REFINE_LIMIT) {
+      const trial: RouteSearchWork = { pops: 0, limit: TERMINAL_ROUTE_REFINE_LIMIT - refining, margin: channel }
+      try {
+        return attempt(trial, true)
+      } catch (error) {
+        if (!(error instanceof TerminalBoxRouteUnavailable) && !(error instanceof TerminalWorkLimitError)) throw error
+      } finally {
+        refining += trial.pops
+      }
+    }
+    work.margin = channel
+    try {
+      return attempt(work, false)
     } catch (error) {
       if (!(error instanceof TerminalBoxRouteUnavailable)) throw error
       if (channel >= TERMINAL_ROUTE_CHANNEL_LIMIT) throw new TerminalWorkLimitError('route-channel', TERMINAL_ROUTE_CHANNEL_LIMIT)
@@ -904,20 +1052,21 @@ export function allocateChannelledBoxRoutes(layout: (channel: number) => { boxes
 }
 
 /** Paint each route's own ports; the compositor owns compatible intersections. */
-export function paintBoxRoute(doc: TerminalDocument, route: BoxRoute, owner: TerminalOwner, ascii: boolean, dashed = false): void {
+/** `dashed` is a relationship's dashed flag, or an explicit line style. */
+export function paintBoxRoute(doc: TerminalDocument, route: BoxRoute, owner: TerminalOwner, ascii: boolean, dashed: boolean | TerminalLineStyle = false): void {
   if (!allocatedRoutes.has(route)) throw new TypeError('Terminal routes must come from box allocation')
   if (owner.kind !== 'edge' || owner.id !== route.relation.id || owner.from !== route.relation.from || owner.to !== route.relation.to) throw new TypeError('Terminal route identity must match its allocated endpoints')
-  if (!paintTerminalRoute(doc, route.path, owner, ascii, dashed ? 'dashed' : 'solid')) throw new Error(`Allocated terminal route ${owner.id} conflicts with admitted geometry`)
+  if (!paintTerminalRoute(doc, route.path, owner, ascii, typeof dashed === 'string' ? dashed : dashed ? 'dashed' : 'solid')) throw new Error(`Allocated terminal route ${owner.id} conflicts with admitted geometry`)
 }
 
 /** Paint a bus's member routes together; each keeps its own identity. */
-export function paintBoxBus(doc: TerminalDocument, routes: readonly BoxRoute[], owners: readonly TerminalOwner[], ascii: boolean, dashed = false): void {
+export function paintBoxBus(doc: TerminalDocument, routes: readonly BoxRoute[], owners: readonly TerminalOwner[], ascii: boolean, dashed: boolean | TerminalLineStyle = false): void {
   routes.forEach((route, index) => {
     const owner = owners[index]
     if (!allocatedRoutes.has(route)) throw new TypeError('Terminal routes must come from box allocation')
     if (owner?.kind !== 'edge' || owner.id !== route.relation.id || owner.from !== route.relation.from || owner.to !== route.relation.to) throw new TypeError('Terminal route identity must match its allocated endpoints')
   })
-  if (!paintTerminalBus(doc, routes.map((route, index) => ({ route: route.path, owner: owners[index]! })), ascii, dashed ? 'dashed' : 'solid')) throw new Error(`Allocated terminal bus ${owners[0]?.bundle} conflicts with admitted geometry`)
+  if (!paintTerminalBus(doc, routes.map((route, index) => ({ route: route.path, owner: owners[index]! })), ascii, typeof dashed === 'string' ? dashed : dashed ? 'dashed' : 'solid')) throw new Error(`Allocated terminal bus ${owners[0]?.bundle} conflicts with admitted geometry`)
 }
 
 /** Paint each text a bus's members share once, owned by each member's own
@@ -974,6 +1123,7 @@ export function paintClassLikeCard(
     y += bounds.height + 1
   })
   doc.scope(owner, () => doc.overlay(card, box.x, box.y))
+  doc.frame(owner, { x: box.x, y: box.y, width: card.width, height: card.height })
 }
 
 /** Report only authored style properties whose terminal realization is lossy. */
@@ -995,4 +1145,79 @@ export function classLikePaint(doc: TerminalDocument, family: 'class' | 'er', id
     doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `${family}.${id}.style.${property}`, message: `Authored ${family} style ${property}:${value} on ${id} projects to ${realization}.` })
   }
   return paint
+}
+
+/** Ports of one link on two faces that face each other (a right face left
+ * of a left face, a bottom face above a top face) sit on one row (column)
+ * where both faces have room: the link runs straight instead of jogging
+ * between two independently spaced slots (official Class #22, ER #0). A
+ * port moves only along its own face, keeps one cell off its corners, keeps
+ * its distance from the face's other port (three cells, or what it has now
+ * if less), and moves onto none of its card's divider rows, where its route
+ * would read as the divider running on (allocateFacePort). The common
+ * line nearest both slots is taken, provided no card (or container header)
+ * lies across it between the ports. Ports on a face of three or more keep their even spacing (a
+ * hub's moved ports once sent a dense namespace past the route-search
+ * ceiling); self-loops, bus ports and faces seated inside a container are
+ * left alone. */
+function alignFacingPorts(
+  plans: Array<{ relation: BoxRelation; index: number; source: BoxPort; target: BoxPort; loop?: number; outer?: string }>,
+  byId: ReadonlyMap<string, TerminalBox>,
+  member: ReadonlyMap<number, BoxBus>,
+  held: ReadonlySet<string>,
+  dividers: ReadonlyMap<string, ReadonlySet<number>>,
+  obstacles: readonly TerminalBounds[],
+): void {
+  type End = 'source' | 'target'
+  const eligible = (plan: (typeof plans)[number]) => plan.loop === undefined && plan.outer === undefined && !member.has(plan.index)
+  const faces = new Map<string, Array<{ plan: (typeof plans)[number]; end: End }>>()
+  for (const plan of plans) for (const end of ['source', 'target'] as const) {
+    const id = end === 'source' ? plan.relation.from : plan.relation.to, key = `${id}\0${plan[end].side}`
+    const list = faces.get(key) ?? []; list.push({ plan, end }); faces.set(key, list)
+  }
+  for (const plan of plans) {
+    if (!eligible(plan)) continue
+    const { source, target } = plan
+    const horizontal = source.side === 'L' || source.side === 'R'
+    const facing = horizontal
+      ? (source.side === 'R' && target.side === 'L' && source.x < target.x) || (source.side === 'L' && target.side === 'R' && source.x > target.x)
+      : (source.side === 'B' && target.side === 'T' && source.y < target.y) || (source.side === 'T' && target.side === 'B' && source.y > target.y)
+    const along = (port: BoxPort) => horizontal ? port.y : port.x
+    if (!facing || along(source) === along(target)) continue
+    // The offsets along its face a port may take, and those it avoids.
+    const room = (end: End): { lo: number; hi: number; avoid: (at: number) => boolean } | undefined => {
+      const id = end === 'source' ? plan.relation.from : plan.relation.to, box = byId.get(id)!, port = plan[end]
+      if (held.has(`${id}\0${port.side}`)) return undefined
+      const start = horizontal ? box.y : box.x, extent = horizontal ? box.height : box.width, at = along(port)
+      const face = faces.get(`${id}\0${port.side}`) ?? []
+      // A crowded face's ports keep their even spacing.
+      if (face.length > 2) return { lo: at, hi: at, avoid: () => false }
+      let lo = start + 1, hi = start + extent - 2
+      for (const other of face) {
+        const there = other.plan[other.end]
+        if (there === port) continue
+        const gap = Math.min(3, Math.abs(along(there) - at))
+        if (along(there) <= at) lo = Math.max(lo, along(there) + gap)
+        else hi = Math.min(hi, along(there) - gap)
+      }
+      const avoided = horizontal ? dividers.get(id) : undefined
+      return { lo, hi, avoid: offset => offset !== at && !!avoided?.has(offset - start) }
+    }
+    const a = room('source'), b = room('target')
+    if (!a || !b) continue
+    let best: number | undefined, cost = Infinity
+    for (let line = Math.max(a.lo, b.lo); line <= Math.min(a.hi, b.hi); line++) {
+      if (a.avoid(line) || b.avoid(line)) continue
+      const moved = Math.abs(line - along(source)) + Math.abs(line - along(target))
+      if (moved >= cost) continue
+      const from = horizontal ? Math.min(source.x, target.x) : Math.min(source.y, target.y), to = horizontal ? Math.max(source.x, target.x) : Math.max(source.y, target.y)
+      const blocked = obstacles.some(card => horizontal
+        ? line >= card.y && line < card.y + card.height && card.x <= to && card.x + card.width - 1 >= from
+        : line >= card.x && line < card.x + card.width && card.y <= to && card.y + card.height - 1 >= from)
+      if (!blocked) { best = line; cost = moved }
+    }
+    if (best === undefined) continue
+    const seat = (port: BoxPort): BoxPort => Object.freeze(horizontal ? { x: port.x, y: best!, side: port.side } : { x: best!, y: port.y, side: port.side })
+    plan.source = seat(source); plan.target = seat(target)
+  }
 }

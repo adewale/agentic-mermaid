@@ -16,7 +16,7 @@ import type {
 } from './types.ts'
 import { Up, Down, Left, Right, Middle, gridKey, gridCoordEquals } from './types.ts'
 import { getPath, mergePath } from './pathfinder.ts'
-import { getNodeSubgraph } from './grid.ts'
+import { getNodeSubgraph } from './subgraph-membership.ts'
 
 // ============================================================================
 // Bundle analysis

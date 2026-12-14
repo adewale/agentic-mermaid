@@ -40,7 +40,7 @@ function flowchartSubgraphs(groups: number, perGroup: number): string {
   return out.join('\n')
 }
 
-// A new native family must supply a real scaling workload at this owning
+// A new built-in family must supply a real scaling workload at this owning
 // boundary. The type closes enrollment without a second family inventory.
 const WORKLOADS = {
   swimlane: [{ id: '4-lanes-40-tasks', source: ['swimlane-beta LR', ...Array.from({ length: 4 }, (_, lane) => [`subgraph lane${lane}[Team ${lane}]`, ...Array.from({ length: 10 }, (_, item) => `n${lane}_${item}[Task ${lane}.${item}]`), 'end']), ...Array.from({ length: 10 }, (_, item) => Array.from({ length: 3 }, (_, lane) => `n${lane}_${item} --> n${lane + 1}_${item}`))].flat(2).join('\n') }],

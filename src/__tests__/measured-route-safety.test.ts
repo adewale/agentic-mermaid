@@ -380,7 +380,7 @@ describe('shared route crossing boundaries', () => {
 })
 
 
-// These witnesses came from the retired Native marker seater. Their surviving
+// These witnesses came from the retired Agentic backend's marker seater. Their surviving
 // owner is the shared contact scorer used by final Class physical admission.
 describe('written parallel support witnesses', () => {
   const point = (x: number, y: number) => ({ x, y })

@@ -1,3 +1,4 @@
+import { containerTitleCells } from './container-title.ts'
 import type { TerminalBounds } from './terminal-document.ts'
 import { TERMINAL_CERTIFICATION_LIMITS as LIMITS } from './terminal-limits.ts'
 import { visualWidth } from './width.ts'
@@ -7,15 +8,12 @@ interface Frame extends TerminalBox {
   parentId?: string
 }
 export const classLinkFooterText = (id: string, href: string): string => `link ${id}: ${href}`
-/** The cells of a namespace's header text, each line centred on its top rows
- * as ` line `, exactly as the class renderer paints it. */
+/** The cells of a namespace's header text, where the class renderer paints
+ * a plain group's title (container-title.ts). */
 export function namespaceHeaderLabel(frame: Frame): TerminalBounds {
-  const spans = frame.labelLines.map(line => {
-    const x = frame.x + Math.max(1, Math.floor((frame.width - visualWidth(line) - 2) / 2))
-    return { x, end: x + visualWidth(line) + 2 }
-  })
-  const x = Math.min(...spans.map(span => span.x))
-  return { x, y: frame.y, width: Math.max(...spans.map(span => span.end)) - x, height: frame.labelLines.length }
+  const cells = containerTitleCells('group', frame, frame.labelLines)
+  const x = Math.min(...cells.map(cell => cell.x)), y = Math.min(...cells.map(cell => cell.y))
+  return { x, y, width: Math.max(...cells.map(cell => cell.x + visualWidth(cell.line))) - x, height: cells.length }
 }
 const overlap = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
 /** Validate actual class route geometry before any paint. Only strict

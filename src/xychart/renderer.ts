@@ -6,7 +6,7 @@ import { TEXT_BASELINE_SHIFT, applyTextTransform, estimateTextWidth, STROKE_WIDT
 import type { RenderStyleDefaults } from '../styles.ts'
 import { LEGEND_SWATCH_GAP, LEGEND_SWATCH_SIZE, XY_DOT_RADIUS, XY_STYLE_DEFAULTS } from './layout.ts'
 import { escapeXml } from '../multiline-utils.ts'
-import { CHART_ACCENT_FALLBACK } from './colors.ts'
+import { CHART_ACCENT_FALLBACK } from '../shared/series-colors.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
 import { contrastTextColor } from '../color-resolver.ts'
 import { toHex, tryParseCssColor } from '../shared/color-math.ts'
@@ -83,6 +83,7 @@ export function lowerXYChartDrawing<T>(
       font,
       hasMonoFont: false,
       extraCss: chartStyle,
+      ...(svgMeta.maxWidth !== undefined ? { maxWidth: svgMeta.maxWidth } : {}),
     },
     svgTag + '\n' +
     buildStyleBlock(font, false, colors.shadow, colors.embedFontImport) + '\n' +
@@ -658,6 +659,7 @@ function r(value: number): string {
 
 
 function buildSvgMetadata(chart: PositionedXYChart): {
+  maxWidth?: number
   openTag: Parameters<typeof svgOpenTag>[4]
   title?: string
   description?: string
@@ -670,13 +672,14 @@ function buildSvgMetadata(chart: PositionedXYChart): {
   const height = chart.config.useMaxWidth
     ? '100%'
     : String(Math.round(chart.height * (responsiveWidth / Math.max(1, chart.width))))
-  const style = chart.config.useMaxWidth ? `max-width:${responsiveWidth}px` : undefined
+  const maxWidth = chart.config.useMaxWidth ? responsiveWidth : undefined
 
   return {
+    maxWidth,
     openTag: {
       width,
       height,
-      style,
+      maxWidth,
       attrs: {
         id: svgId,
         class: 'xychart',

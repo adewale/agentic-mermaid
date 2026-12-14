@@ -19,6 +19,7 @@ import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { asState } from '../agent/types.ts'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 const FORK_SRC = `stateDiagram-v2
   state fork1 <<fork>>
@@ -208,6 +209,29 @@ describe('concurrency regions (--) — split, contain, and separate', () => {
       expect(r.x + r.width).toBeLessThanOrEqual(active.x + active.width + 0.5)
       expect(r.y + r.height).toBeLessThanOrEqual(active.y + active.height + 0.5)
     }
+  })
+
+  // Regions read in authored order across the flow (left to right beside each
+  // other, top to bottom stacked), as the terminal draws them, under either
+  // hierarchy handling a certified candidate may use. ELK alone ordered the
+  // unconnected regions by random barycentres: official State #16 drew
+  // ScrollLock, NumLock, CapsLock.
+  const official16 = officialDiagrams().find(d => d.id === 'official/state:stateDiagram.md#16')!.source
+  const official16LR = official16.replace('stateDiagram-v2', 'stateDiagram-v2\n    direction LR')
+  test.each([
+    ['official State #16', official16, 'x', false],
+    ['official State #16, separate hierarchy', official16, 'x', true],
+    ['official State #16 drawn LR', official16LR, 'y', false],
+    ['official State #16 drawn LR, separate hierarchy', official16LR, 'y', true],
+  ] as const)('%s: regions keep their authored order', (_name, source, across, separateHierarchy) => {
+    const graph = parseLegacy(source)
+    const active = layoutGraphSync(graph, { separateHierarchy }).groups.find(g => g.id === 'Active')!
+    const memberOf = new Map(graph.subgraphs.find(sg => sg.id === 'Active')!.children.map(region => [region.id, region.nodeIds.find(id => id.endsWith('Off'))]))
+    const size = across === 'x' ? 'width' : 'height'
+    const placed = [...active.children].sort((a, b) => a[across] - b[across])
+    expect(placed.map(region => memberOf.get(region.id))).toEqual(['NumLockOff', 'CapsLockOff', 'ScrollLockOff'])
+    // One line: each region ends before the next begins.
+    for (let i = 1; i < placed.length; i++) expect(placed[i - 1]![across] + placed[i - 1]![size]).toBeLessThanOrEqual(placed[i]![across])
   })
 
   test('SVG: a dashed separator is drawn between regions, no region boxes', () => {

@@ -6,11 +6,11 @@ import { knownBuiltinFamilies } from '../../src/agent/core.ts'
 import { canonical, harvestModernCorpus, type Sample } from './corpus.ts'
 import { type AgenticGrammarResult, inspectAgenticGrammar } from './grammar-agentic.ts'
 import { curatedFragments } from './grammar-fragments.ts'
-import { projectNativeOperations, projectReferenceOperations } from './grammar-native-operations.ts'
-import { projectReferenceSemantic } from './grammar-native-semantics.ts'
+import { projectAgenticOperations, projectReferenceOperations } from './grammar-operations.ts'
+import { projectReferenceSemantic } from './grammar-semantics.ts'
 import { startGrammarReference } from './grammar-reference.ts'
 import { announces, ourReading, readsAsFamily, reduceGrammarWitness, reduceSilentRead, SILENT_READ_DEFINITION, type SilentReadExample, spellSource, verifyCodes } from './grammar-silent-reads.ts'
-import { nativeMeaningChanged, triageGrammarWitness, type GrammarDefectKind, type GrammarTriageResult } from './grammar-triage.ts'
+import { agenticMeaningChanged, triageGrammarWitness, type GrammarDefectKind, type GrammarTriageResult } from './grammar-triage.ts'
 import type { GrammarObservation, GrammarReferenceReply } from './grammar-types.ts'
 import { admitModernReference } from './reference.ts'
 
@@ -27,7 +27,7 @@ function option(name: string, fallback: string): string {
   return value
 }
 if (args.includes('--help')) {
-  console.log('bun run eval/mermaid-modern-compat/grammar-run.ts [--mermaid-dir PATH] [--reference-dir PATH] [--fuzz 5000] [--seed 7] [--workers 4] [--families flowchart,sequence | --native-only] [--docs-only] [--corpus-limit 0] [--candidates-per-family 0] [--reduce-checks 150] [--output PATH]')
+  console.log('bun run eval/mermaid-modern-compat/grammar-run.ts [--mermaid-dir PATH] [--reference-dir PATH] [--fuzz 5000] [--seed 7] [--workers 4] [--families flowchart,sequence | --builtin-only] [--docs-only] [--corpus-limit 0] [--candidates-per-family 0] [--reduce-checks 150] [--output PATH]')
   process.exit(0)
 }
 const upstream = resolve(option('--mermaid-dir', process.env.MERMAID_UPSTREAM_DIR ?? join(HERE, '../../../mermaid')))
@@ -47,8 +47,8 @@ for (const [name, value, maximum] of [['corpus-limit', corpusLimit, 100_000], ['
 const reference = admitModernReference(upstream, referenceDir)
 const harvested = harvestModernCorpus(upstream, !args.includes('--docs-only'))
 const allFamilies = [...harvested.expectedFamilies].sort()
-const native = new Set<string>(knownBuiltinFamilies())
-const families = option('--families', allFamilies.filter(family => !args.includes('--native-only') || native.has(family)).join(','))
+const builtinFamilies = new Set<string>(knownBuiltinFamilies())
+const families = option('--families', allFamilies.filter(family => !args.includes('--builtin-only') || builtinFamilies.has(family)).join(','))
   .split(',')
   .filter(Boolean)
 for (const family of families) if (!harvested.expectedFamilies.has(family)) throw new Error(`Unknown core family: ${family}`)
@@ -58,9 +58,9 @@ interface Counters {
   inputs: number
   referenceAccepted: number
   referenceRejected: number
-  nativeAccepted: number
-  nativeRejected: number
-  nativeUnsupported: number
+  agenticAccepted: number
+  agenticRejected: number
+  agenticUnsupported: number
   acceptanceSame: number
   referenceOnly: number
   agenticOnly: number
@@ -83,21 +83,21 @@ interface Counters {
   modelCompared: number
   modelDriftCandidates: number
   unstableObservations: number
-  nativeStatementStreamsObserved: number
-  nativeStatementEvents: number
-  nativeTokenStreamsObserved: number
-  nativeTokenEvents: number
-  nativeMutationStreamsObserved: number
-  nativeMutationEvents: number
-  nativeControlsCompared: number
-  nativeControlsChanged: number
-  nativeSemanticsCompared: number
-  nativeSemanticsChanged: number
-  nativeSemanticsUnavailable: number
-  nativeOperationsCompared: number
-  nativeOperationsChanged: number
-  nativeOperationsUnavailable: number
-  nativeOperationItemsCompared: number
+  agenticStatementStreamsObserved: number
+  agenticStatementEvents: number
+  agenticTokenStreamsObserved: number
+  agenticTokenEvents: number
+  agenticMutationStreamsObserved: number
+  agenticMutationEvents: number
+  agenticControlsCompared: number
+  agenticControlsChanged: number
+  agenticSemanticsCompared: number
+  agenticSemanticsChanged: number
+  agenticSemanticsUnavailable: number
+  agenticOperationsCompared: number
+  agenticOperationsChanged: number
+  agenticOperationsUnavailable: number
+  agenticOperationItemsCompared: number
   referenceOperationItemsCompared: number
   /** Pinned Mermaid rejects and ours reads the family; verify was asked. */
   readsMermaidRejects: number
@@ -107,9 +107,9 @@ const counters = (): Counters => ({
   inputs: 0,
   referenceAccepted: 0,
   referenceRejected: 0,
-  nativeAccepted: 0,
-  nativeRejected: 0,
-  nativeUnsupported: 0,
+  agenticAccepted: 0,
+  agenticRejected: 0,
+  agenticUnsupported: 0,
   acceptanceSame: 0,
   referenceOnly: 0,
   agenticOnly: 0,
@@ -132,21 +132,21 @@ const counters = (): Counters => ({
   modelCompared: 0,
   modelDriftCandidates: 0,
   unstableObservations: 0,
-  nativeStatementStreamsObserved: 0,
-  nativeStatementEvents: 0,
-  nativeTokenStreamsObserved: 0,
-  nativeTokenEvents: 0,
-  nativeMutationStreamsObserved: 0,
-  nativeMutationEvents: 0,
-  nativeControlsCompared: 0,
-  nativeControlsChanged: 0,
-  nativeSemanticsCompared: 0,
-  nativeSemanticsChanged: 0,
-  nativeSemanticsUnavailable: 0,
-  nativeOperationsCompared: 0,
-  nativeOperationsChanged: 0,
-  nativeOperationsUnavailable: 0,
-  nativeOperationItemsCompared: 0,
+  agenticStatementStreamsObserved: 0,
+  agenticStatementEvents: 0,
+  agenticTokenStreamsObserved: 0,
+  agenticTokenEvents: 0,
+  agenticMutationStreamsObserved: 0,
+  agenticMutationEvents: 0,
+  agenticControlsCompared: 0,
+  agenticControlsChanged: 0,
+  agenticSemanticsCompared: 0,
+  agenticSemanticsChanged: 0,
+  agenticSemanticsUnavailable: 0,
+  agenticOperationsCompared: 0,
+  agenticOperationsChanged: 0,
+  agenticOperationsUnavailable: 0,
+  agenticOperationItemsCompared: 0,
   referenceOperationItemsCompared: 0,
   readsMermaidRejects: 0,
   silentReads: 0,
@@ -155,10 +155,10 @@ const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.st
 function assertReferenceInstrumentation(reply: GrammarReferenceReply, context: string): void {
   if (reply.instrumentationErrors?.length) throw new Error(`Reference instrumentation error in ${context}: ${reply.instrumentationErrors.join('; ')}`)
 }
-function assertNativeInstrumentation(result: AgenticGrammarResult, context: string): void {
-  const observation = result.native.observation
-  if (observation.instrumentationErrors?.length) throw new Error(`Native instrumentation error in ${context}: ${observation.instrumentationErrors.join('; ')}`)
-  if (observation.control && !observation.control.same) throw new Error(`Observation changed the native parser result in ${context}: ${JSON.stringify(observation.control)}`)
+function assertParserInstrumentation(result: AgenticGrammarResult, context: string): void {
+  const observation = result.parser.observation
+  if (observation.instrumentationErrors?.length) throw new Error(`Agentic parser instrumentation error in ${context}: ${observation.instrumentationErrors.join('; ')}`)
+  if (observation.control && !observation.control.same) throw new Error(`Observation changed the Agentic parser result in ${context}: ${JSON.stringify(observation.control)}`)
 }
 /** Sort object keys only. Ordered events, edges, declarations and parent links
  * remain in the independently selected family semantics. */
@@ -172,17 +172,17 @@ function orderedValue(value: unknown): unknown {
     )
   return value
 }
-function compareNativeSemantic(before: GrammarReferenceReply, agentic: AgenticGrammarResult) {
+function compareAgenticSemantic(before: GrammarReferenceReply, agentic: AgenticGrammarResult) {
   if (!before.accepted) return { status: 'unavailable' as const, reason: 'Reference grammar rejected this input' }
-  if (agentic.native.status !== 'accepted') return { status: 'unavailable' as const, reason: `Native parser ${agentic.native.status}` }
-  const native = agentic.native.observation.semantic
+  if (agentic.parser.status !== 'accepted') return { status: 'unavailable' as const, reason: `Agentic parser ${agentic.parser.status}` }
+  const ours = agentic.parser.observation.semantic
   const reference = projectReferenceSemantic(before.requestedFamily, before)
-  if (!native || !reference) return { status: 'unavailable' as const, reason: 'No independent selected-field adapter for this family/model' }
-  if (!equal([...native.fields].sort(), [...reference.fields].sort())) throw new Error(`Native/reference semantic field scopes differ for ${before.requestedFamily}`)
+  if (!ours || !reference) return { status: 'unavailable' as const, reason: 'No independent selected-field adapter for this family/model' }
+  if (!equal([...ours.fields].sort(), [...reference.fields].sort())) throw new Error(`Agentic/reference semantic field scopes differ for ${before.requestedFamily}`)
   const left = orderedValue(reference.value),
-    right = orderedValue(native.value)
+    right = orderedValue(ours.value)
   const same = equal(left, right)
-  return { status: 'compared' as const, same, fields: native.fields, reference: reference.value, ...(same ? {} : { firstDifference: firstDifference(left, right) }) }
+  return { status: 'compared' as const, same, fields: ours.fields, reference: reference.value, ...(same ? {} : { firstDifference: firstDifference(left, right) }) }
 }
 function firstDifference(a: unknown, b: unknown, path = '$'): unknown {
   if (equal(a, b)) return undefined
@@ -213,18 +213,18 @@ function compareModels(before: GrammarReferenceReply, after: GrammarReferenceRep
   return { status: 'compared' as const, same: changed.length === 0, changed, excluded, ...(changed.length ? { firstDifference: firstDifference(original[changed[0]!], serialized[changed[0]!], `$.${changed[0]}`) } : {}) }
 }
 
-function compareNativeOperations(before: GrammarReferenceReply, agentic: AgenticGrammarResult) {
-  const mutations = agentic.native.observation.mutations
+function compareAgenticOperations(before: GrammarReferenceReply, agentic: AgenticGrammarResult) {
+  const mutations = agentic.parser.observation.mutations
   if (mutations.status !== 'available') return { status: 'unavailable' as const, reason: mutations.reason }
-  const native = projectNativeOperations(before.requestedFamily, mutations.value),
+  const ours = projectAgenticOperations(before.requestedFamily, mutations.value),
     reference = projectReferenceOperations(before.requestedFamily, before)
-  if (!native || !reference) return { status: 'unavailable' as const, reason: 'Recorded native mutation/reference action operands are not available for this family' }
-  if (!before.accepted || agentic.native.status !== 'accepted') return { status: 'unavailable' as const, reason: 'Both engines must accept before ordered operations are compared', native, reference }
-  if (!native.operations.length && !reference.operations.length) return { status: 'unavailable' as const, reason: 'Neither trace contains an operation in the declared scope', native, reference }
+  if (!ours || !reference) return { status: 'unavailable' as const, reason: 'Recorded Agentic mutation/reference action operands are not available for this family' }
+  if (!before.accepted || agentic.parser.status !== 'accepted') return { status: 'unavailable' as const, reason: 'Both engines must accept before ordered operations are compared', ours, reference }
+  if (!ours.operations.length && !reference.operations.length) return { status: 'unavailable' as const, reason: 'Neither trace contains an operation in the declared scope', ours, reference }
   const left = orderedValue(reference.operations),
-    right = orderedValue(native.operations),
+    right = orderedValue(ours.operations),
     same = equal(left, right)
-  return { status: 'compared' as const, same, native, reference, ...(same ? {} : { firstDifference: firstDifference(left, right) }) }
+  return { status: 'compared' as const, same, ours, reference, ...(same ? {} : { firstDifference: firstDifference(left, right) }) }
 }
 
 interface Comparison {
@@ -236,19 +236,19 @@ interface Comparison {
   actions?: ReturnType<typeof compareObservation>
   ast?: ReturnType<typeof compareObservation>
   model?: ReturnType<typeof compareModels>
-  nativeSemantic: ReturnType<typeof compareNativeSemantic>
-  nativeOperations: ReturnType<typeof compareNativeOperations>
+  agenticSemantic: ReturnType<typeof compareAgenticSemantic>
+  agenticOperations: ReturnType<typeof compareAgenticOperations>
 }
 function compareCase(before: GrammarReferenceReply, agentic: AgenticGrammarResult, after?: GrammarReferenceReply, control?: GrammarReferenceReply): Comparison {
-  const acceptance = agentic.native.status === 'unsupported' ? 'unavailable' : before.accepted === (agentic.native.status === 'accepted') ? 'same' : before.accepted ? 'reference-only' : 'agentic-only'
-  const nativeSemantic = compareNativeSemantic(before, agentic)
-  const nativeOperations = compareNativeOperations(before, agentic)
-  if (!after) return { acceptance, nativeSemantic, nativeOperations }
+  const acceptance = agentic.parser.status === 'unsupported' ? 'unavailable' : before.accepted === (agentic.parser.status === 'accepted') ? 'same' : before.accepted ? 'reference-only' : 'agentic-only'
+  const agenticSemantic = compareAgenticSemantic(before, agentic)
+  const agenticOperations = compareAgenticOperations(before, agentic)
+  if (!after) return { acceptance, agenticSemantic, agenticOperations }
   const familySame = canonical(before.type) === canonical(after.detectedType ?? after.type)
   return {
     acceptance,
-    nativeSemantic,
-    nativeOperations,
+    agenticSemantic,
+    agenticOperations,
     writerAccepted: after.accepted,
     writerFamilySame: familySame,
     ...(after.error ? { writerError: after.error } : {}),
@@ -266,33 +266,33 @@ function count(c: Counters, before: GrammarReferenceReply, agentic: AgenticGramm
   c.inputs++
   if (before.accepted) c.referenceAccepted++
   else c.referenceRejected++
-  if (agentic.native.status === 'accepted') c.nativeAccepted++
-  else if (agentic.native.status === 'rejected') c.nativeRejected++
-  else c.nativeUnsupported++
-  const native = agentic.native.observation
+  if (agentic.parser.status === 'accepted') c.agenticAccepted++
+  else if (agentic.parser.status === 'rejected') c.agenticRejected++
+  else c.agenticUnsupported++
+  const ours = agentic.parser.observation
   for (const [field, streams, events] of [
-    ['statements', 'nativeStatementStreamsObserved', 'nativeStatementEvents'],
-    ['tokens', 'nativeTokenStreamsObserved', 'nativeTokenEvents'],
-    ['mutations', 'nativeMutationStreamsObserved', 'nativeMutationEvents'],
+    ['statements', 'agenticStatementStreamsObserved', 'agenticStatementEvents'],
+    ['tokens', 'agenticTokenStreamsObserved', 'agenticTokenEvents'],
+    ['mutations', 'agenticMutationStreamsObserved', 'agenticMutationEvents'],
   ] as const)
-    if (native[field].status === 'available') {
+    if (ours[field].status === 'available') {
       c[streams]++
-      c[events] += native[field].value.length
+      c[events] += ours[field].value.length
     }
-  if (native.control) {
-    c.nativeControlsCompared++
-    if (!native.control.same) c.nativeControlsChanged++
+  if (ours.control) {
+    c.agenticControlsCompared++
+    if (!ours.control.same) c.agenticControlsChanged++
   }
-  if (result.nativeSemantic.status === 'compared') {
-    c.nativeSemanticsCompared++
-    if (!result.nativeSemantic.same) c.nativeSemanticsChanged++
-  } else c.nativeSemanticsUnavailable++
-  if (result.nativeOperations.status === 'compared') {
-    c.nativeOperationsCompared++
-    if (!result.nativeOperations.same) c.nativeOperationsChanged++
-    c.nativeOperationItemsCompared += result.nativeOperations.native.operations.length
-    c.referenceOperationItemsCompared += result.nativeOperations.reference.operations.length
-  } else c.nativeOperationsUnavailable++
+  if (result.agenticSemantic.status === 'compared') {
+    c.agenticSemanticsCompared++
+    if (!result.agenticSemantic.same) c.agenticSemanticsChanged++
+  } else c.agenticSemanticsUnavailable++
+  if (result.agenticOperations.status === 'compared') {
+    c.agenticOperationsCompared++
+    if (!result.agenticOperations.same) c.agenticOperationsChanged++
+    c.agenticOperationItemsCompared += result.agenticOperations.ours.operations.length
+    c.referenceOperationItemsCompared += result.agenticOperations.reference.operations.length
+  } else c.agenticOperationsUnavailable++
   if (result.acceptance === 'same') c.acceptanceSame++
   else if (result.acceptance === 'reference-only') c.referenceOnly++
   else if (result.acceptance === 'agentic-only') c.agenticOnly++
@@ -432,7 +432,7 @@ async function worker(): Promise<void> {
             entering(family!, sample.id, 'inspect', sample.source)
             return inspectAgenticGrammar(family!, sample.source)
           })
-          local.forEach((result, i) => assertNativeInstrumentation(result, `${family}/${batch[i]!.id}`))
+          local.forEach((result, i) => assertParserInstrumentation(result, `${family}/${batch[i]!.id}`))
           const extraRequests: Array<{ family: string; source: string }> = []
           const indices = batch.map((sample, i) => {
             const serialized = local[i]!.serialized
@@ -474,15 +474,15 @@ async function worker(): Promise<void> {
             // remain diagnostics and cannot select these witnesses.
             const hints: GrammarDefectKind[] = []
             if (sameFamily && agentic.envelope.representation === 'structured' && after && (!after.accepted || result.writerFamilySame === false)) hints.push('portable-export')
-            if (sameFamily && agentic.envelope.representation === 'structured' && agentic.native.status === 'rejected') hints.push('native-admission')
+            if (sameFamily && agentic.envelope.representation === 'structured' && agentic.parser.status === 'rejected') hints.push('agentic-admission')
             if (sourceOnly && verify && !announces(verify)) hints.push('source-only-admission')
             if (verify?.some(code => code.startsWith('THREW:'))) hints.push('verification-error')
-            if (agentic.native.status === 'accepted' && agentic.envelope.status === 'rejected') hints.push('portable-export')
-            if (candidatesPerFamily && agentic.native.status === 'accepted' && agentic.serialized !== undefined && agentic.serialized !== sample.source) {
+            if (agentic.parser.status === 'accepted' && agentic.envelope.status === 'rejected') hints.push('portable-export')
+            if (candidatesPerFamily && agentic.parser.status === 'accepted' && agentic.serialized !== undefined && agentic.serialized !== sample.source) {
               const reloaded = inspectAgenticGrammar(family!, agentic.serialized)
-              assertNativeInstrumentation(reloaded, `${family}/${sample.id}/native-reload`)
-              if (reloaded.native.status !== 'accepted') hints.push('native-reload')
-              if (nativeMeaningChanged(family!, agentic.native.observation, reloaded.native.observation)) hints.push('meaning-change')
+              assertParserInstrumentation(reloaded, `${family}/${sample.id}/agentic-reload`)
+              if (reloaded.parser.status !== 'accepted') hints.push('agentic-reload')
+              if (agenticMeaningChanged(family!, agentic.parser.observation, reloaded.parser.observation)) hints.push('meaning-change')
             }
             if (hints.some(kind => (contracts.get(kind)?.length ?? 0) < candidatesPerFamily)) {
               entering(family!, sample.id, 'contract-triage', sample.source)
@@ -506,13 +506,13 @@ async function worker(): Promise<void> {
             writeSync(stream, JSON.stringify(compact) + '\n')
             const reason =
               result.acceptance === 'reference-only' || result.acceptance === 'agentic-only'
-                ? 'native-admission'
+                ? 'agentic-admission'
                 : result.writerAccepted === false
                   ? 'writer-rejection'
-                  : result.nativeSemantic.status === 'compared' && !result.nativeSemantic.same
-                    ? 'native-semantic-drift'
-                    : result.nativeOperations.status === 'compared' && !result.nativeOperations.same
-                      ? 'native-operation-drift'
+                  : result.agenticSemantic.status === 'compared' && !result.agenticSemantic.same
+                    ? 'agentic-semantic-drift'
+                    : result.agenticOperations.status === 'compared' && !result.agenticOperations.same
+                      ? 'agentic-operation-drift'
                       : result.model?.status === 'compared' && !result.model.same
                         ? 'model-drift'
                         : result.ast?.status === 'compared' && !result.ast.same
@@ -579,7 +579,7 @@ async function worker(): Promise<void> {
         const contractCandidates = { checked: contractChecks, examples: contractExamples }
         const row = {
           family,
-          nativeAdmissionProfile: 'canonical-renderer-request',
+          agenticAdmissionProfile: 'canonical-renderer-request',
           preparation,
           observationControl,
           corpus: corpusCounts,
@@ -616,7 +616,7 @@ const silentReads = {
   examples: results.flatMap(row => row.silentReads.examples),
 }
 const contractCandidates = {
-  definition: 'Bounded witnesses of actual portable export, native reload/meaning, or source-diagnostic contracts, confirmed by existing triage; independent of raw admission and reference-stream differences.',
+  definition: 'Bounded witnesses of actual portable export, Agentic reload/meaning, or source-diagnostic contracts, confirmed by existing triage; independent of raw admission and reference-stream differences.',
   perFamilyPerContract: candidatesPerFamily,
   reductionChecks: reduceChecks,
   checked: results.reduce((sum, row) => sum + row.contractCandidates.checked, 0),
@@ -633,19 +633,19 @@ const summary = {
   invocation: process.argv.slice(2),
   method: {
     reference: 'Actual selected Mermaid grammar, tokens and semantic actions or AST; forced family also on malformed headers.',
-    acceptance: 'Actual native Agentic renderer parser; opaque/preserved envelopes are separate, unsupported families unavailable.',
+    acceptance: 'Actual Agentic renderer parser; opaque/preserved envelopes are separate, unsupported families unavailable.',
     tokensAndActions: 'Original reference stream versus reference parsing of Agentic structured serialization. This is round-trip observation, NOT direct Agentic lexer/yy parity.',
-    nativeObservations: 'Actual native consumed classified statements, Flowchart compound fragments and builder operations in actual execution order, including deferred and two-phase writes; values copied at call time. Every observed native attempt has an unobserved acceptance/error/model control.',
-    nativeTokenParity: 'unavailable: native statement/fragment kinds are not homologous Mermaid terminal kinds; both actual streams are retained separately',
-    nativeActionParity: 'unavailable: native builder operations are not the Mermaid yy protocol; both actual operation streams are retained separately',
-    nativeSemantics:
-      'Independent family adapters compare declared selected semantic fields from native parser models against actual reference getters/actions/AST. Parents, endpoints, marker sides, logical IDs and ordered authored values are retained where applicable. Differences remain diagnostics pending review, not proof of a bug.',
-    nativeOperations:
-      'Independent scoped adapters compare ordered operands from ACTUAL native mutation events and ACTUAL reference calls, expanding only recorded batch arguments (State/Sequence/Radar). Returned IR, getter snapshots and serialized text are not used to construct operation streams. Operations are never sorted. Every case records scope and selected/unmapped source-event and batch-operand counts; omitted operations and empty traces are not full parity evidence.',
+    agenticObservations: 'Actual Agentic-parser consumed classified statements, Flowchart compound fragments and builder operations in actual execution order, including deferred and two-phase writes; values copied at call time. Every observed Agentic parser attempt has an unobserved acceptance/error/model control.',
+    agenticTokenParity: 'unavailable: Agentic statement/fragment kinds are not homologous Mermaid terminal kinds; both actual streams are retained separately',
+    agenticActionParity: 'unavailable: Agentic builder operations are not the Mermaid yy protocol; both actual operation streams are retained separately',
+    agenticSemantics:
+      'Independent family adapters compare declared selected semantic fields from Agentic parser models against actual reference getters/actions/AST. Parents, endpoints, marker sides, logical IDs and ordered authored values are retained where applicable. Differences remain diagnostics pending review, not proof of a bug.',
+    agenticOperations:
+      'Independent scoped adapters compare ordered operands from ACTUAL Agentic mutation events and ACTUAL reference calls, expanding only recorded batch arguments (State/Sequence/Radar). Returned IR, getter snapshots and serialized text are not used to construct operation streams. Operations are never sorted. Every case records scope and selected/unmapped source-event and batch-operand counts; omitted operations and empty traces are not full parity evidence.',
     interpretation:
-      'Raw stream differences are diagnostics. Whitespace, declaration ordering, normalization and intentional generous input policies may differ. Round-trip model snapshots compare normalized values from stable getters and retain parent fields, with explicit normalization of non-JSON values/cycles; they cannot alone prove full fidelity. Selected-field native semantics have explicit per-family scope. Drift candidates require semantic review.',
+      'Raw stream differences are diagnostics. Whitespace, declaration ordering, normalization and intentional generous input policies may differ. Round-trip model snapshots compare normalized values from stable getters and retain parent fields, with explicit normalization of non-JSON values/cycles; they cannot alone prove full fidelity. Selected-field Agentic semantics have explicit per-family scope. Drift candidates require semantic review.',
     corpus: 'Official documentation plus static upstream spec literals; extracted literals do not port upstream assertions.',
-    unsupported: 'Source-preserved or opaque success is never counted as native grammar or semantic fidelity.',
+    unsupported: 'Source-preserved or opaque success is never counted as Agentic grammar or semantic fidelity.',
     silentReads: `${SILENT_READ_DEFINITION} The first ${SILENT_REDUCTIONS} per family, corpus before mutations, are reduced by line and then code point while they stay silent reads; each distinct reduction is listed once.`,
   },
   coreFamiliesAvailable: allFamilies.length,
@@ -661,5 +661,5 @@ writeFileSync(join(output, 'summary.json'), JSON.stringify(summary, null, 2) + '
 rmSync(inProgress, { force: true })
 console.log(`\nSilent reads, seed ${seed}: ${silentReads.total} (${SILENT_READ_DEFINITION})`)
 for (const [family, counts] of Object.entries(silentReads.byFamily)) console.log(`  ${family}: corpus ${counts.corpus}, mutations ${counts.mutations}`)
-for (const example of silentReads.examples) console.log(`  ${example.family} ${example.id} x${example.occurrences}: ${example.spelled}\n    ours (${example.ours.native} native, ${example.ours.envelope}): ${JSON.stringify(example.ours.read).slice(0, 300)}`)
+for (const example of silentReads.examples) console.log(`  ${example.family} ${example.id} x${example.occurrences}: ${example.spelled}\n    ours (${example.ours.parser} parser, ${example.ours.envelope}): ${JSON.stringify(example.ours.read).slice(0, 300)}`)
 console.log(`Saved ${join(output, 'summary.json')}`)

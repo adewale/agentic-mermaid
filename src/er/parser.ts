@@ -73,7 +73,7 @@ export function parseErEntityReference(value: string, report?: ErQuotedTextRepor
 
 /** The text the renderer draws for an entity: its alias, else its name. A
  * quoted name is text (`"Entity<br>Name"`); a bare name is drawn as written. */
-function erEntityDisplayText(id: string, alias: string | undefined): Pick<ErEntity, 'label' | 'labelContent'> {
+export function erEntityDisplayText(id: string, alias: string | undefined): Pick<ErEntity, 'label' | 'labelContent'> {
   if (alias !== undefined) return erTextLabel(alias, true)
   return ER_ENTITY_ID_RE.test(id) ? { label: id } : erTextLabel(id, true)
 }

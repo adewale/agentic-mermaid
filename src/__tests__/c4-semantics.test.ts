@@ -43,7 +43,7 @@ describe('C4 authored semantics', () => {
         const metadata = await upstream.project(written, diagram => ({ title: diagram.db.getTitle(), accTitle: diagram.db.getAccTitle(), accDescr: diagram.db.getAccDescription() }))
         expect(metadata.ok).toBe(true)
         if (!metadata.ok) throw new Error(metadata.error)
-        // Pinned C4 routes accTitle to setTitle. Our native fields stay distinct.
+        // Pinned C4 routes accTitle to setTitle. Our grammar fields stay distinct.
         expect({ title: projectEntityMarkers(metadata.value.title), accTitle: projectEntityMarkers(metadata.value.accTitle), accDescr: projectEntityMarkers(metadata.value.accDescr) }).toEqual({ title: body.accessibilityTitle ?? body.title ?? '', accTitle: '', accDescr: body.accessibilityDescription ?? '' })
         const reloaded = readC4Source(written)
         expect(reloaded.diagnostics.some(item => item.syntax === 'c4_empty_accessibility_description')).toBe(false)

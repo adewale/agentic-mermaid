@@ -1,22 +1,23 @@
 import type { Point, PositionedEdge } from '../types.ts'
-import type { InkBounds } from '../shared/ink-index.ts'
 import { ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
 import { CLEARANCE } from './route-geometry.ts'
+import { MIN_ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
+import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 // Crossing and contact sweeps already cull by segment extents. The bundle
 // network also projects endpoints onto segments, with t clamped to [0,1].
 // Below 2^32 the rounding in a + t * (b - a) is much less than one pixel.
 // Leave a full pixel beyond every predicate, including the 0.5px projection
 // test. Outside this domain always visit the route, even for NaN/infinity.
-const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS) + 1
-const UNBOUNDED = { x0: -Infinity, x1: Infinity, y0: -Infinity, y1: Infinity }
+const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
+const UNBOUNDED = rectangleFromEdges(-Infinity, -Infinity, Infinity, Infinity)
 
-function checked(x0: number, y0: number, x1: number, y1: number): InkBounds {
+function checked(x0: number, y0: number, x1: number, y1: number): Rectangle {
   if (!(x0 <= x1 && y0 <= y1 && Math.max(Math.abs(x0), Math.abs(y0), Math.abs(x1), Math.abs(y1)) <= 2 ** 32)) return UNBOUNDED
-  return { x0, y0, x1, y1 }
+  return rectangleFromEdges(x0, y0, x1, y1)
 }
 
-function extent(points: readonly Point[]): InkBounds {
+function extent(points: readonly Point[]): Rectangle {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (const { x, y } of points) {
     x0 = Math.min(x0, x); y0 = Math.min(y0, y)
@@ -63,8 +64,8 @@ export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Se
   const order = new Uint32Array(n)
   const leaves = new Map<PositionedEdge, number>()
   let ends: ReturnType<typeof indexEnds> | undefined
-  function write(row: number, b: InkBounds): void {
-    boxes[row] = b.x0; boxes[row + 1] = b.y0; boxes[row + 2] = b.x1; boxes[row + 3] = b.y1
+  function write(row: number, b: Rectangle): void {
+    boxes[row] = b.x; boxes[row + 1] = b.y; boxes[row + 2] = b.right; boxes[row + 3] = b.bottom
   }
   function row(i: number): number {
     return 4 * (i < n ? i : n + order[i - n]!)
@@ -113,11 +114,11 @@ export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Se
     ends(id, hits)
     return hits.map(i => edges[i]!)
   }
-  function near(offset: number, b: InkBounds): boolean {
-    return boxes[offset]! <= b.x1 + PAD && boxes[offset + 2]! + PAD >= b.x0
-      && boxes[offset + 1]! <= b.y1 + PAD && boxes[offset + 3]! + PAD >= b.y0
+  function near(offset: number, b: Rectangle): boolean {
+    return boxes[offset]! <= b.right + PAD && boxes[offset + 2]! + PAD >= b.x
+      && boxes[offset + 1]! <= b.bottom + PAD && boxes[offset + 3]! + PAD >= b.y
   }
-  function query(before: InkBounds, after?: InkBounds, withEnds?: PositionedEdge, required?: readonly number[]): PositionedEdge[] {
+  function query(before: Rectangle, after?: Rectangle, withEnds?: PositionedEdge, required?: readonly number[]): PositionedEdge[] {
     const hits: number[] = []
     function visit(i: number): void {
       const offset = row(i)
@@ -141,7 +142,7 @@ export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Se
     const leaf = leaves.get(edge)
     if (!leaf) return edges.slice()
     const offset = row(leaf)
-    const before = { x0: boxes[offset]!, y0: boxes[offset + 1]!, x1: boxes[offset + 2]!, y1: boxes[offset + 3]! }
+    const before = rectangleFromEdges(boxes[offset]!, boxes[offset + 1]!, boxes[offset + 2]!, boxes[offset + 3]!)
     return query(before, alternative && extent(alternative), withEnds ? edge : undefined)
   }
   const nearRoute = (points: readonly Point[], alternative?: readonly Point[]) => query(extent(points), alternative && extent(alternative))

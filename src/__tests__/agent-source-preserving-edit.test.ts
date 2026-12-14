@@ -10,7 +10,7 @@
 //   4. new and rewritten lines are spelled and indented as in the reference
 //      edit (lines compared as a multiset: placement is checked by 1).
 import { afterAll, describe, expect, test } from 'bun:test'
-import { applyOps, describeMermaidFacts, mutateChecked, parseRegisteredMermaid, serializeMermaid } from '../agent/index.ts'
+import { applyOps, describeMermaidFacts, mutateChecked, mutatePreservingSource, parseRegisteredMermaid, serializeMermaid } from '../agent/index.ts'
 import type { ParsedDiagram } from '../agent/types.ts'
 import { startUpstreamMermaid, type UpstreamDiagram } from './helpers/upstream-mermaid.ts'
 
@@ -430,6 +430,39 @@ const STYLE_CLASS_BEFORE_DEF = `classDiagram
   cssClass "B" hot
 `
 
+// A classDef above the block or entity a new `style` or `class` names:
+// Mermaid builds Blocks and ER entities in statement order, failing a Block
+// `style` above its block and dropping the others, so the new line goes after
+// the block or entity it names, not beside the classDef.
+// Nodes declared alone, then a subgraph, then edges: the writer puts the
+// subgraph first and the nodes on their edges.
+const ISOLATED_AND_GROUPED = `flowchart LR
+  A[Alpha]
+  B[Beta]
+  subgraph G[Group]
+    C --> D
+  end
+  A --> C
+`
+const BLOCK_CLASSDEF_ABOVE = `block
+  classDef k stroke:#222
+  h:3
+  columns 3
+  g{"d"}
+`
+// A composite header's link names `h` before the declaration Mermaid reads:
+// Mermaid loses the header's link, so a new line for `h` goes after `h`.
+const BLOCK_HEADER_LINK_TARGET = `block
+  block:g --> h
+    c
+  end
+  h
+`
+const ER_CLASSDEF_ABOVE = `erDiagram
+  classDef k fill:#f00
+  A ||--o{ B : x
+`
+
 const CLASSDEF_ABOVE_RELATION = `classDiagram
   classDef hot fill:#f96
   A <|-- B
@@ -489,6 +522,10 @@ const CASES: Case[] = [
   { name: 'flowchart move_node into a group', source: FLOWCHART, op: { kind: 'move_node', id: 'D', subgraph: 'grp' }, touched: ['      B -- no --> D[Skip]'], reference: [['B -- no --> D[Skip]', 'B -- no --> D'], ['     G[Gee]\n', '     G[Gee]\n     D[Skip]\n']] },
   { name: 'flowchart set_shape', source: FLOWCHART, op: { kind: 'set_shape', id: 'D', shape: 'stadium' }, touched: ['      B -- no --> D[Skip]'], reference: [['D[Skip]', 'D([Skip])']] },
   { name: 'flowchart set_direction keeps the graph keyword', source: FLOWCHART, op: { kind: 'set_direction', direction: 'LR' }, touched: ['graph TD'], reference: [['graph TD', 'graph LR']] },
+  { name: 'flowchart rename_node of a hyphenated id spelled twice on a line renames it in place', source: 'flowchart LR\n  node-1-->node-2\n  node-3-->node-1\n', op: { kind: 'rename_node', from: 'node-1', to: 'first-1' }, touched: ['  node-1-->node-2', '  node-3-->node-1'], reference: [['node-1-->node-2', 'first-1-->node-2'], ['node-3-->node-1', 'node-3-->first-1']] },
+  // Nodes the canonical writer names bare ahead of a subgraph for their order.
+  { name: 'flowchart remove_node leaves the declarations of nodes it named first', source: 'graph TD\n  DET --> REG["registry"]\n  DET -->|"unknown"| DIAG["diagnostic"]\n  subgraph FAMILY["waist"]\n    REG --> POS["layout"]\n  end\n', op: { kind: 'remove_node', id: 'DET' }, touched: ['  DET --> REG["registry"]', '  DET -->|"unknown"| DIAG["diagnostic"]'], reference: [['  DET --> REG["registry"]\n  DET -->|"unknown"| DIAG["diagnostic"]\n', '  REG[registry]\n  DIAG[diagnostic]\n']] },
+  { name: 'flowchart remove_node does not name a node bare above the line that declares it', source: 'graph TD\n  SRC["source"] --> NORM["normalized"]\n  NORM --> DET{"detect"}\n  subgraph FAMILY["waist"]\n    REG --> POS["layout"]\n  end\n', op: { kind: 'remove_node', id: 'SRC' }, touched: ['  SRC["source"] --> NORM["normalized"]', '  NORM --> DET{"detect"}'], reference: [['  SRC["source"] --> NORM["normalized"]\n  NORM --> DET{"detect"}\n', '  NORM[normalized] --> DET{"detect"}\n']] },
   { name: 'sequence add_message', source: SEQUENCE, op: { kind: 'add_message', from: 'C', to: 'K', text: 'done' }, reference: [['\tNote over K,C: done\n', '\tNote over K,C: done\n\tC->>K: done\n']] },
   { name: 'sequence add_fragment_message inside a verbatim alt branch', source: SEQUENCE, op: { kind: 'add_fragment_message', fragmentIndex: 0, branchIndex: 0, from: 'C', to: 'K', text: 'extra' }, reference: [['\t\tK -->> C: ok\n', '\t\tK -->> C: ok\n\t\tC->>K: extra\n']] },
   { name: 'sequence add_fragment_message appended to a single-branch fragment takes its body indentation', source: FRAGMENT_SEQUENCE, op: { kind: 'add_fragment_message', fragmentIndex: 0, from: 'B', to: 'A', text: 'pong' }, reference: [['      A->>B: ping\n', '      A->>B: ping\n      B->>A: pong\n']] },
@@ -519,9 +556,11 @@ const CASES: Case[] = [
   { name: 'sequence add_activation before a message in a verbatim alt branch', source: PRESERVED_BRANCH_SEQUENCE, op: { kind: 'add_activation', fragmentIndex: 0, actorId: 'A', activate: true, beforeMessage: 0 }, reference: [['\t\tactivate B\n', '\t\tactivate B\n\t\tactivate A\n']] },
   { name: 'sequence remove_activation in a verbatim alt branch', source: PRESERVED_BRANCH_SEQUENCE, op: { kind: 'remove_activation', fragmentIndex: 0, index: 1 }, touched: ['\t\tdeactivate B'], reference: [['\t\tdeactivate B\n', '']] },
   { name: 'sequence set_message_activation rewrites only its message', source: PRESERVED_BRANCH_SEQUENCE, op: { kind: 'set_message_activation', fragmentIndex: 0, branchIndex: 1, index: 0, mark: '+' }, touched: ['\t\tA ->> C: three'], reference: [['\t\tA ->> C: three', '\t\tA->>+C: three']] },
-  { name: 'class add_class', source: CLASS, op: { kind: 'add_class', id: 'Bird' }, reference: [['    %% notes\n', '    %% notes\n    class Bird\n']] },
+  // A new class is declared after the authored ones, as the edit orders it:
+  // written above `class Cat`, it would be laid out before Cat.
+  { name: 'class add_class', source: CLASS, op: { kind: 'add_class', id: 'Bird' }, reference: [['    class Cat:::pet\n', '    class Cat:::pet\n    class Bird\n']] },
   { name: 'class add_member to a block', source: CLASS, op: { kind: 'add_member', class: 'Animal', text: '+int age' }, reference: [['        +eat() void\n', '        +eat() void\n        +int age\n']] },
-  { name: 'class add_class with members opens a block indented like its siblings', source: CLASS, op: { kind: 'add_class', id: 'Bird', members: ['+fly() void'] }, reference: [['    %% notes\n', '    %% notes\n    class Bird {\n        +fly() void\n    }\n']] },
+  { name: 'class add_class with members opens a block indented like its siblings', source: CLASS, op: { kind: 'add_class', id: 'Bird', members: ['+fly() void'] }, reference: [['    class Cat:::pet\n', '    class Cat:::pet\n    class Bird {\n        +fly() void\n    }\n']] },
   { name: 'class add_member to a bare class opens a block', source: CLASS, op: { kind: 'add_member', class: 'Dog', text: '+bark() void' }, touched: ['    class Dog'], reference: [['    class Dog\n', '    class Dog {\n        +bark() void\n    }\n']] },
   { name: 'class add_relation', source: CLASS, op: { kind: 'add_relation', from: 'Animal', to: 'Cat', relKind: 'inheritance' }, reference: [['    Animal <|-- Dog : extends\n', '    Animal <|-- Dog : extends\n    Animal <|-- Cat\n']] },
   { name: 'class rename_class', source: CLASS, op: { kind: 'rename_class', from: 'Dog', to: 'Hound' }, touched: ['    class Dog', '    Animal <|-- Dog : extends', '    note for Dog "Good boy"'], reference: [['class Dog\n', 'class Hound\n'], ['<|-- Dog', '<|-- Hound'], ['note for Dog', 'note for Hound']] },
@@ -566,17 +605,18 @@ const CASES: Case[] = [
   { name: 'sequence set_fragment_message_text keeps the message\'s authored spacing', source: BRANCHED_SEQUENCE, op: { kind: 'set_fragment_message_text', fragmentIndex: 0, index: 0, text: 'yes please' }, touched: ['      A ->> B : yes'], reference: [['B : yes', 'B : yes please']] },
   { name: 'sequence move_message across a difference larger than the diff table', source: MANY_MESSAGES, op: { kind: 'move_message', from: 0, to: 2100 }, touched: ['  A ->> B: first'], reference: [['  A ->> B: first\n', ''], ['  B->>A: m2099\n', '  B->>A: m2099\n  A ->> B: first\n']] },
   { name: 'flowchart remove_node keeps the subgraph member its edge declared', source: EDGE_MEMBERS, op: { kind: 'remove_node', id: 'a1' }, touched: ['    a1-->a2'], reference: [['    a1-->a2\n', '    a2\n']] },
+  { name: 'flowchart add_edge after a subgraph and nodes declared alone is appended', source: ISOLATED_AND_GROUPED, op: { kind: 'add_edge', from: 'B', to: 'D' }, reference: [['  A --> C\n', '  A --> C\n  B --> D\n']] },
   { name: 'flowchart add_node after edges inside a subgraph stays outside it', source: EDGE_MEMBERS, op: { kind: 'add_node', id: 'N', label: 'New' }, reference: [['      b1-->b2\n    end\n', '      b1-->b2\n    end\n    N[New]\n']] },
-  { name: 'flowchart remove_edge from a line with two edges and a class', source: AMPERSAND_CLASSES, op: { kind: 'remove_edge', id: 'A->C' }, touched: ['  A:::hot & B --> C'], reference: [['  A:::hot & B --> C\n', '  B --> C\n  A[A]\n  class A hot\n']] },
+  { name: 'flowchart remove_edge from a line with two edges and a class', source: AMPERSAND_CLASSES, op: { kind: 'remove_edge', id: 'A->C' }, touched: ['  A:::hot & B --> C'], reference: [['  A:::hot & B --> C\n', '  A\n  B --> C\n  class A hot\n']] },
   { name: 'flowchart add_edge from a node declared on its own line keeps its label there', source: DECLARED_FIRST, op: { kind: 'add_edge', from: 'n0', to: 'n1' }, reference: [['  n2 --> n1\n', '  n2 --> n1\n  n0 --> n1\n']] },
   { name: 'class remove_class from a nested namespace', source: NESTED_NAMESPACES, op: { kind: 'remove_class', id: 'UserService' }, touched: ['        namespace Auth {', '            class UserService {', '                +login()', '            }', '        }', '    Gateway --> UserService : delegates'], reference: [['        namespace Auth {\n            class UserService {\n                +login()\n            }\n        }\n', ''], ['    Gateway --> UserService : delegates\n', '']] },
   { name: 'class add_member to a class written with its annotation on one line', source: INLINE_ANNOTATION, op: { kind: 'add_member', class: 'Shape', text: '+int added' }, touched: ['  class Shape <<interface>>'], reference: [['  class Shape <<interface>>\n', '  class Shape {\n    <<interface>>\n    +int added\n  }\n']] },
   { name: 'state remove_transition moves a note past the line that now names its state first', source: NOTED_STATE, op: { kind: 'remove_transition', index: 0 }, touched: ['  [*] --> S', '  note right of S', '    noted', '  end note'], reference: [['  [*] --> S\n  note right of S\n    noted\n  end note\n  S --> T\n', '  S --> T\n  note right of S\n    noted\n  end note\n']] },
   { name: 'state remove_state of a neighbour moves the note on the state it named past a transition between', source: NOTED_NEIGHBOUR, op: { kind: 'remove_state', id: 'X' }, touched: ['    X --> S', '    note left of S', '      waiting', '      here', '    end note'], reference: [['    X --> S\n    note left of S\n      waiting\n      here\n    end note\n', ''], ['    S --> T\n', '    S --> T\n    note left of S\n      waiting\n      here\n    end note\n']] },
   { name: 'state remove_transition moves a note past the composite that now names its state first', source: NOTED_BEFORE_COMPOSITE, op: { kind: 'remove_transition', from: '[*]', to: 'S' }, touched: ['  [*] --> S', '  note right of S : noted'], reference: [['  [*] --> S\n  note right of S : noted\n', ''], ['    S --> T\n  }\n', '    S --> T\n  }\n  note right of S : noted\n']] },
-  { name: 'flowchart remove_edge moves a class past the line that now names its node first', source: CLASSED_NODE, op: { kind: 'remove_edge', id: 'A->B' }, touched: ['  A --> B', '  class B hot'], reference: [['  A --> B\n  class B hot\n  B --> C\n', '  B --> C\n  class B hot\n  A[A]\n']] },
+  { name: 'flowchart remove_edge moves a class past the line that now names its node first', source: CLASSED_NODE, op: { kind: 'remove_edge', id: 'A->B' }, touched: ['  A --> B', '  class B hot'], reference: [['  A --> B\n  class B hot\n  B --> C\n', '  A\n  B --> C\n  class B hot\n']] },
   { name: 'flowchart remove_node moves a click, read after the line before it, past the line that now names its node first', source: LINKED_NODE, op: { kind: 'remove_node', id: 'A' }, touched: ['  A --> B', '  click B "https://example.com"'], reference: [['  A --> B\n  click B "https://example.com"\n  B --> C\n', '  B --> C\n  click B "https://example.com"\n']] },
-  { name: 'flowchart remove_edge moves a class naming two nodes and a click, in order, past the next line naming the node', source: CLASSED_AND_LINKED, op: { kind: 'remove_edge', id: 'A->B' }, touched: ['    A --> B', '  class B,C hot', '    click B href "https://example.com"'], reference: [['    A --> B\n  class B,C hot\n    click B href "https://example.com"\n  B --> C\n', '  B --> C\n  class B,C hot\n    click B href "https://example.com"\n  A[A]\n']] },
+  { name: 'flowchart remove_edge moves a class naming two nodes and a click, in order, past the next line naming the node', source: CLASSED_AND_LINKED, op: { kind: 'remove_edge', id: 'A->B' }, touched: ['    A --> B', '  class B,C hot', '    click B href "https://example.com"'], reference: [['    A --> B\n  class B,C hot\n    click B href "https://example.com"\n  B --> C\n', '    A\n  B --> C\n  class B,C hot\n    click B href "https://example.com"\n']] },
   { name: 'class remove_relation moves a style and cssClass, in order, past the line that now names their class first', source: STYLED_CLASS, op: { kind: 'remove_relation', index: 0 }, touched: ['  A <|-- B', '  style B fill:#f96', '  cssClass "B" hot'], reference: [['  A <|-- B\n  style B fill:#f96\n  cssClass "B" hot\n  B --> C\n', '  class A\n  B --> C\n  style B fill:#f96\n  cssClass "B" hot\n']] },
   { name: 'class remove_class moves a link past the line that now names its class first', source: LINKED_CLASS, op: { kind: 'remove_class', id: 'A' }, touched: ['  A <|-- B', '  link B "https://example.com" "tip"'], reference: [['  A <|-- B\n  link B "https://example.com" "tip"\n  B --> C\n', '  B --> C\n  link B "https://example.com" "tip"\n']] },
   { name: 'flowchart set_node_class beside a classDef above the node is written after the node\'s first mention', source: CLASSDEF_ABOVE_NODES, op: { kind: 'set_node_class', id: 'C', className: 'hot' }, reference: [['  B --> C\n', '  B --> C\n  class C hot\n']] },
@@ -584,6 +624,14 @@ const CASES: Case[] = [
   { name: 'class set_css_class moves the classDef above the class verbatim after the new cssClass', source: CLASSDEF_ABOVE_CLASS, op: { kind: 'set_css_class', class: 'B', className: 'hot' }, touched: ['  classDef hot fill:#f96'], reference: [['  classDef hot fill:#f96\n', ''], ['  B --> C\n', '  B --> C\n  cssClass "B" hot\n  classDef hot fill:#f96\n']] },
   { name: 'class set_css_class is written after its class and before the classDef it uses', source: CLASSDEFS_AROUND_CLASS, op: { kind: 'set_css_class', class: 'B', className: 'hot' }, reference: [['  class B\n', '  class B\n  cssClass "B" hot\n']] },
   { name: 'class define_class is written after the cssClass that gives a class its style class', source: STYLE_CLASS_BEFORE_DEF, op: { kind: 'define_class', name: 'hot', style: 'fill:#f96' }, reference: [['  cssClass "B" hot\n', '  cssClass "B" hot\n  classDef hot fill:#f96\n']] },
+  { name: 'block set_node_style beside a classDef above the block is written after the block', source: BLOCK_CLASSDEF_ABOVE, op: { kind: 'set_node_style', id: 'g', style: 'stroke:#00f' }, reference: [['  g{"d"}\n', '  g{"d"}\n  style g stroke:#00f\n']] },
+  { name: 'agentflow set_shape of a node with inline metadata rewrites the metadata in place', source: 'agentflow-beta LR\n  i[Input]@{ shape: input }\n  t[Task]\n  i --> t\n', op: { kind: 'set_shape', id: 'i', shape: 'double-circle' }, touched: ['  i[Input]@{ shape: input }'], reference: [['shape: input', 'shape: double-circle']] },
+  { name: 'block remove_block of a block declared on a line with another keeps that one', source: 'block\n  columns 2\n  A["API"] B["Database"]\n  A --> B\n', op: { kind: 'remove_block', id: 'A', cascade: true }, touched: ['  A["API"] B["Database"]', '  A --> B'], reference: [['  A["API"] B["Database"]\n  A --> B\n', '  B["Database"]\n']] },
+  { name: 'block set_node_class beside a classDef above the block is written after the block', source: BLOCK_CLASSDEF_ABOVE, op: { kind: 'set_node_class', id: 'g', className: 'k' }, reference: [['  g{"d"}\n', '  g{"d"}\n  class g k\n']] },
+  { name: 'block set_node_style on a header link target is written after the declaration Mermaid reads', source: BLOCK_HEADER_LINK_TARGET, op: { kind: 'set_node_style', id: 'h', style: 'fill:#f00' }, reference: [['  h\n', '  h\n  style h fill:#f00\n']] },
+  { name: 'block set_node_class on a header link target is written after the declaration Mermaid reads', source: BLOCK_HEADER_LINK_TARGET, op: { kind: 'set_node_class', id: 'h', className: 'k' }, reference: [['  h\n', '  h\n  class h k\n']] },
+  { name: 'er set_entity_style beside a classDef above the entity is written after its first mention', source: ER_CLASSDEF_ABOVE, op: { kind: 'set_entity_style', entity: 'A', style: 'fill:#0f0' }, reference: [['  A ||--o{ B : x\n', '  A ||--o{ B : x\n  style A fill:#0f0;\n']] },
+  { name: 'er set_entity_class beside a classDef above the entity, which our reader also drops there, is written after its first mention', source: ER_CLASSDEF_ABOVE, op: { kind: 'set_entity_class', entity: 'A', className: 'k' }, reference: [['  A ||--o{ B : x\n', '  A ||--o{ B : x\n  class A k\n']] },
   { name: 'class set_class_style beside a classDef above the class is written after the class\'s first mention', source: CLASSDEF_ABOVE_RELATION, op: { kind: 'set_class_style', class: 'B', style: 'fill:#0f0' }, reference: [['  A <|-- B\n', '  A <|-- B\n  style B fill:#0f0\n']] },
   { name: 'class set_class_style beside a style above the classDef of the class\'s style class is written after the classDef', source: STYLE_ABOVE_CLASSDEF, op: { kind: 'set_class_style', class: 'B', style: 'fill:#000' }, reference: [['  classDef hot fill:#f96\n', '  classDef hot fill:#f96\n  style B fill:#000\n']] },
   { name: 'class set_class_style adding the property a later classDef sets moves the style after it', source: STROKE_ABOVE_CLASSDEF, op: { kind: 'set_class_style', class: 'B', style: 'fill:#000,stroke:#333' }, touched: ['  style B stroke:#333'], reference: [['  style B stroke:#333\n', ''], ['  classDef hot fill:#f96\n', '  classDef hot fill:#f96\n  style B fill:#000,stroke:#333\n']] },
@@ -639,6 +687,62 @@ const snapshot = (diagram: UpstreamDiagram) => {
   return out
 }
 
+// AgentFlow sources whose node order is not the writer's (it writes flows
+// first and nodes on their edges): a local edit keeps the authored order,
+// which the edited model holds too, the edit applied where the op puts it.
+const AGENTFLOW_AUTHOR_ORDER = 'agentflow-beta LR\n  i[I]\n  t[T]\n  flow box[Box]\n    x[X]\n  end\n  i --> t\n'
+describe('source-preserving AgentFlow edits keep the author\'s node order', () => {
+  test.each([
+    ['add_edge', { kind: 'add_edge', from: 't', to: 'x' }, `${AGENTFLOW_AUTHOR_ORDER}  t --> x\n`, ['i', 't', 'x']],
+    ['add_node', { kind: 'add_node', id: 'N', label: 'New' }, `${AGENTFLOW_AUTHOR_ORDER}  N[New]\n`, ['i', 't', 'x', 'N']],
+    ['rename_node', { kind: 'rename_node', from: 'i', to: 'z' }, 'agentflow-beta LR\n  z[I]\n  t[T]\n  flow box[Box]\n    x[X]\n  end\n  z --> t\n', ['z', 't', 'x']],
+    ['set_shape', { kind: 'set_shape', id: 't', shape: 'double-circle' }, `${AGENTFLOW_AUTHOR_ORDER}  t@{\n    shape: "double-circle"\n  }\n`, ['i', 't', 'x']],
+  ] as const)('%s', (_kind, op, expected, order) => {
+    const result = applyOps({ source: AGENTFLOW_AUTHOR_ORDER, ops: [op], mode: 'source-preserving' })
+    if (!result.ok) throw new Error(JSON.stringify(result.error))
+    expect({ preservation: result.preservation, source: result.source }).toEqual({ preservation: { method: 'local' }, source: expected })
+    const edited = mutateChecked(parse(AGENTFLOW_AUTHOR_ORDER), op)
+    if (!edited.ok || edited.value.body.kind !== 'agentflow') throw new Error('the edit failed')
+    const written = parse(result.source)
+    if (written.body.kind !== 'agentflow') throw new Error('not AgentFlow')
+    expect({ written: [...written.body.graph.nodes.keys()], edited: [...edited.value.body.graph.nodes.keys()] }).toEqual({ written: [...order], edited: [...order] })
+  })
+})
+
+// A batch that does not project whole is projected op by op, each step from
+// the text the step before wrote. A removed statement read from one line
+// only is planned like any other: the batch is applied, never refused as an
+// internal error.
+test('a batch that removes an AgentFlow node and then turns the diagram is applied', () => {
+  const source = 'agentflow-beta LR\ni[Input]@{ shape: input }\nflow box["Box"]\n  x["Inside"]\nend\nt --> llm\n'
+  const ops = [{ kind: 'remove_node', id: 't' }, { kind: 'set_direction', direction: 'TD' }]
+  const result = applyOps({ source, ops, mode: 'source-preserving' })
+  const canonical = applyOps({ source, ops, mode: 'structured' })
+  if (!result.ok || !canonical.ok) throw new Error(JSON.stringify([result, canonical]))
+  expect(describeMermaidFacts(parse(result.source))).toEqual(describeMermaidFacts(parse(canonical.source)))
+})
+
+// An edit written canonically returns the diagram its text reads as, so the
+// next edit is the same whether it starts from the returned diagram or from
+// the returned text.
+test('an edit written canonically returns the diagram its text reads as', () => {
+  const source = 'flowchart TB\n  c[C]\n  Src["Source"]\n  Left["Left"]\n  Right["Right"]\n  Src -->|left*| Left\n  Src -->|right*| Right\n'
+  const first = mutatePreservingSource(parse(source), { kind: 'set_shape', id: 'Src', shape: 'circle' })
+  if (!first.ok) throw new Error(JSON.stringify(first.error))
+  expect(first.value.preservation?.method).toBe('canonical')
+  const nodes = (d: ParsedDiagram) => {
+    if (d.body.kind !== 'flowchart') throw new Error('not a flowchart')
+    return [...d.body.graph.nodes.keys()]
+  }
+  expect(nodes(first.value.diagram)).toEqual(nodes(parse(first.value.source)))
+  const next = [first.value.diagram, parse(first.value.source)].map(d => {
+    const second = mutatePreservingSource(d, { kind: 'remove_node', id: 'Left' })
+    if (!second.ok) throw new Error(JSON.stringify(second.error))
+    return second.value.source
+  })
+  expect(next[0]).toBe(next[1]!)
+})
+
 describe('source-preserving typed edits of structured bodies', () => {
   const upstream = startUpstreamMermaid()
   afterAll(() => upstream.close())
@@ -664,6 +768,29 @@ describe('source-preserving typed edits of structured bodies', () => {
     const [read, expected] = await upstream.projectEach([result.source, patch(source, reference)], snapshot)
     expect(read).toEqual(expected!)
     expect(read!.ok).toBe(true)
+  }, 20_000)
+
+  // Mermaid reads no declaration of a block only a composite header's link or
+  // a chained link names: it rejects any `style` line for it and draws no
+  // block for a `class` line. A style or class for one is written where
+  // Mermaid reads it, declaring the block, and Mermaid draws it with them.
+  test.each([
+    ['block\n  block:g --> h\n    c\n  end\n', { kind: 'set_node_style', id: 'h', style: 'fill:#f00' }],
+    ['block\n  block:g --> h\n    c\n  end\n', { kind: 'set_node_class', id: 'h', className: 'k' }],
+    ['block\n  a --> b --> c\n', { kind: 'set_node_style', id: 'b', style: 'fill:#f00' }],
+    ['block\n  a --> b --> c\n', { kind: 'set_node_class', id: 'b', className: 'k' }],
+  ] as const)('a Block paint edit on a block Mermaid reads no declaration of is written where Mermaid reads it: %j %j', async (source, op) => {
+    const result = applyOps({ source, ops: [op], mode: 'source-preserving' })
+    if (!result.ok) throw new Error(JSON.stringify(result.error))
+    const [read] = await upstream.projectEach([result.source], diagram => {
+      const blocks: Array<{ id: string; classes: string[]; styles: string[] }> = []
+      const walk = (block: { id: string; classes?: string[]; styles?: string[]; children?: unknown[] }) => { blocks.push({ id: block.id, classes: block.classes ?? [], styles: block.styles ?? [] }); for (const child of block.children ?? []) walk(child as typeof block) }
+      walk(diagram.db.getBlocksFlat()[0])
+      return blocks
+    })
+    if (!read!.ok) throw new Error(read!.error)
+    const painted = read!.value.find(block => block.id === op.id)
+    expect(op.kind === 'set_node_class' ? painted?.classes : painted?.styles.map(style => style.replace(/\s/g, ''))).toEqual([op.kind === 'set_node_class' ? op.className : op.style])
   }, 20_000)
 
   // A kept classDef that must follow a new cssClass, but would pass a

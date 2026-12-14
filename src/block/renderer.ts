@@ -3,7 +3,7 @@ import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../sce
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
 import { escapeAttr, escapeXml } from '../multiline-utils.ts'
-import { canvasOf, f, labelRect, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
+import { canvasOf, f, labelContainerBounds, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { projectRoundedConnectorPath } from '../scene/connector-geometry.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
@@ -16,6 +16,7 @@ import { arrowMask, arrowSize, blockArrowPoints } from './arrows.ts'
 import { blockShapeNode } from './layout.ts'
 import type { PositionedBlockDiagram } from './types.ts'
 import { arrowheadDirection } from '../shared/relation-direction.ts'
+import { groupTitleStartX } from '../shared/group-title.ts'
 
 export function lowerBlockDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedBlockDiagram>): DrawingDocument<T> {
   const { positioned: p, colors } = ctx,
@@ -81,10 +82,10 @@ export function lowerBlockDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
                   owner: { id: node.id, role },
                   text: node.label.text,
                   block: node.label,
-                  x: node.x + node.width / 2 + s.dx,
+                  x: composite ? groupTitleStartX(node.x, p.style) : node.x + node.width / 2 + s.dx,
                   y: composite ? node.y + node.label.height / 2 + 8 : node.y + node.height / 2 + s.dy,
                   fontSize: node.label.fontSize,
-                  anchor: 'middle',
+                  anchor: composite ? 'start' : 'middle',
                   paint: { fill: ink },
                 }),
               },
@@ -114,8 +115,9 @@ export function lowerBlockDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
         id: edge.id,
         role: 'edge',
         geometry: projection?.geometry ?? { kind: 'polyline', points: edge.points },
-        lineStyle: edge.pattern === 'dotted' ? 'dotted' : 'solid',
-        paint: { fill: 'none', stroke: p.style.edgeStrokeColor ?? 'var(--_line)', strokeWidth: edge.thickness === 'thick' ? '3' : String(p.style.lineWidth), ...(edge.pattern === 'dotted' ? { strokeDasharray: '2 4' } : {}) },
+        // A thick link (`==>`) is drawn as Flowchart draws one: twice the line width.
+        lineStyle: edge.pattern === 'dotted' ? 'dotted' : edge.thickness === 'thick' ? 'thick' : 'solid',
+        paint: { fill: 'none', stroke: p.style.edgeStrokeColor ?? 'var(--_line)', strokeWidth: String(p.style.lineWidth * (edge.thickness === 'thick' ? 2 : 1)), ...(edge.pattern === 'dotted' ? { strokeDasharray: '2 4' } : {}) },
         endpoints: { from: edge.start, to: edge.end },
         relationship: { kind: 'block-link', direction: edge.start === edge.end ? 'self' : arrowheadDirection(start !== undefined, end !== undefined) },
         markers: { ...(start ? { start } : {}), ...(end ? { end } : {}) },
@@ -152,15 +154,15 @@ export function renderBlockSvg(ctx: RenderContext<PositionedBlockDiagram>): stri
 export function projectBlockPositioned({ positioned: p }: FamilyPositionedProjectionContext<PositionedBlockDiagram>): FamilyPositionedView {
   const textAt = (n: (typeof p.nodes)[number]) => {
     const s = n.block.type === 'block_arrow' ? arrowSize(arrowMask(n.block.directions), n.label.width, n.label.height) : { dx: 0, dy: 0 }
-    return { x: n.x + n.width / 2 + s.dx, y: n.block.type === 'composite' ? n.y + n.label.height / 2 + 8 : n.y + n.height / 2 + s.dy }
+    return n.block.type === 'composite' ? { x: groupTitleStartX(n.x, p.style) + n.label.width / 2, y: n.y + n.label.height / 2 + 8 } : { x: n.x + n.width / 2 + s.dx, y: n.y + n.height / 2 + s.dy }
   }
   const labels = p.nodes
     .filter(n => n.block.type === 'composite' && n.label.text)
     .map(n => {
       const q = textAt(n)
-      return { id: `label:${n.id}`, text: n.label.text, bounds: retainedLabelBounds(n.label, q.x, q.y), container: labelRect(n) }
+      return { id: `label:${n.id}`, text: n.label.text, bounds: retainedLabelBounds(n.label, q.x, q.y), container: labelContainerBounds(n) }
     })
-  if (p.title) labels.push({ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelRect(canvasOf(p)) })
+  if (p.title) labels.push({ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelContainerBounds(canvasOf(p)) })
   return {
     version: 1,
     bounds: { w: f(p.width), h: f(p.height) },

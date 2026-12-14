@@ -14,8 +14,8 @@ import type { SwimlaneBody, SwimlaneMutationOp } from '../swimlane/types.ts'
 import type { TreeviewBody, TreeviewMutationOp } from '../treeview/types.ts'
 export type { SwimlaneBody, SwimlaneMutationOp } from '../swimlane/types.ts'
 export type { TreeviewBody, TreeviewNode, TreeviewMutationOp } from '../treeview/types.ts'
-import type { ZenUMLBody, ZenUMLMutationOp } from '../zenuml/native-types.ts'
-export type { ZenUMLBody, ZenUMLMutationOp, ZenUMLParticipant, ZenUMLStatement, ZenUMLBranch } from '../zenuml/native-types.ts'
+import type { ZenUMLBody, ZenUMLMutationOp } from '../zenuml/types.ts'
+export type { ZenUMLBody, ZenUMLMutationOp, ZenUMLParticipant, ZenUMLStatement, ZenUMLBranch } from '../zenuml/types.ts'
 import type { EventModelingBody, EventModelingMutationOp } from '../eventmodeling/types.ts'
 export type { EventModelingBody, EventModelingMutationOp, EventFrame, EventFrameType, EventData, EventSpecification } from '../eventmodeling/types.ts'
 import type { C4Body, C4MutationOp } from '../c4/types.ts'
@@ -493,7 +493,7 @@ export interface ErRelation {
   labelContent?: LabelContent
 }
 
-export type ErStatement = { kind: 'entity'; id: string } | { kind: 'relation'; ref: number } | { kind: 'direction'; groupId?: string } | { kind: 'group-open'; id: string } | { kind: 'group-close'; id: string } | { kind: 'opaque'; lines: string[] }
+export type ErStatement = { kind: 'entity'; id: string } | { kind: 'relation'; ref: number } | { kind: 'direction'; groupId?: string } | { kind: 'group-open'; id: string } | { kind: 'group-close'; id: string } | { kind: 'opaque-block'; lines: string[] }
 
 export interface ErBody {
   kind: 'er'
@@ -928,7 +928,7 @@ export interface Accessibility {
 }
 
 export interface ValidDiagramMeta {
-  /** Native effective config view. Captured wrapper/init bytes own authored layers.
+  /** Our effective config view. Captured wrapper/init bytes own authored layers.
    * For explicit JSON config changes, omit wrapperSource when synthesizing. */
   frontmatter?: MermaidFrontmatterMap
   initDirectives: InitDirective[]
@@ -1365,8 +1365,7 @@ export interface ParseError {
   code: string
   message: string
   line?: number
-  col?: number
-  /** One-based column; col is retained as a compatibility alias. */
+  /** One-based column. */
   column?: number
   diagramType?: string
   /** Present when parsing cannot proceed but no authored bytes were discarded. */
@@ -1834,6 +1833,7 @@ export type Tier3WarningCode =
   | 'VALUES_OUTSIDE_RANGE'
   | 'EDGE_RANK_SLACK'
   | 'EDGE_UNDER_GROUP_TITLE'
+  | 'NOTE_NEAR_OTHER_STATE'
   | 'NODE_OUTSIDE_LANE'
   | typeof BRAND_CONSTRAINT_WARNING_POLICY.warn.code
 export type WarningCode = Tier1WarningCode | Tier2WarningCode | Tier3WarningCode | BrandConstraintWarningCode
@@ -1965,6 +1965,14 @@ export type LayoutWarning =
    * flips verify.ok.
    */
   | { code: 'EDGE_UNDER_GROUP_TITLE'; edge: EdgeId; group: GroupId; clearancePx: number; message: string }
+  /**
+   * A State note sits level with and close beside another state's or frame's
+   * facing side but not its own state's, or far from its own state with
+   * another state or frame nearer, so it can read as `other`'s note. `note`
+   * is the note's id, `state` the state it annotates. Advisory: the drawing
+   * keeps its seat and its certification; never flips verify.ok.
+   */
+  | { code: 'NOTE_NEAR_OTHER_STATE'; note: string; state: string; other: string; message: string }
   | { code: 'NODE_OUTSIDE_LANE'; node: NodeId; message: string }
   | {
       code: BrandConstraintWarningCode
@@ -2021,6 +2029,7 @@ export const WARNING_SEVERITY: Record<WarningCode, WarningSeverity> = {
   VALUES_OUTSIDE_RANGE: 'warning',
   EDGE_RANK_SLACK: 'warning',
   EDGE_UNDER_GROUP_TITLE: 'warning',
+  NOTE_NEAR_OTHER_STATE: 'warning',
   NODE_OUTSIDE_LANE: 'warning',
   [BRAND_CONSTRAINT_WARNING_POLICY.warn.code]: BRAND_CONSTRAINT_WARNING_POLICY.warn.severity,
 }
@@ -2065,6 +2074,7 @@ export const WARNING_TIER: Record<WarningCode, WarningTier> = {
   VALUES_OUTSIDE_RANGE: 'lint',
   EDGE_RANK_SLACK: 'lint',
   EDGE_UNDER_GROUP_TITLE: 'lint',
+  NOTE_NEAR_OTHER_STATE: 'lint',
   NODE_OUTSIDE_LANE: 'lint',
   [BRAND_CONSTRAINT_WARNING_POLICY.warn.code]: BRAND_CONSTRAINT_WARNING_POLICY.warn.tier,
 }
@@ -2173,7 +2183,7 @@ export interface RenderedLayoutGroup {
   outline?: 'none'
 }
 export interface RenderedLayout {
-  /** Bounded native paint evidence, included by debug layout projection. */
+  /** Bounded built-in paint evidence, included by debug layout projection. */
   paintCertification?: import('../scene/paint-certification.ts').PaintLayoutCertification
   version: 1
   /** Open family id so registered extensions can expose the same layout envelope. */

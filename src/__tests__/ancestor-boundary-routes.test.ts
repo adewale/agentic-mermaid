@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test'
 import type { MeasuredRouteGraph } from '../layout/measured-graph.ts'
 import { scoreMeasuredRouteCrossings, segmentEntersMeasuredBox } from '../layout/measured-route-safety.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
 import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 
 test.each(['G --> A', 'A --> G'])('public ELK retains a real containing-frame contact and leaf contact for %s', relationship => {
   const source = `flowchart TD\nsubgraph G[Group]\nA[Leaf]\nend\n${relationship}`
-  const options = { graphLayout: { backend: 'elk' as const } }
+  const options = { graphLayout: {} }
   const rendered = layoutMermaidWithReceipt(source, options), layout = rendered.layout
   const group = layout.groups!.find(group => group.id === 'G')!, leaf = layout.nodes.find(node => node.id === 'A')!, edge = layout.edges[0]!
   expect([edge.from, edge.to]).toEqual(relationship === 'G --> A' ? ['G', 'A'] : ['A', 'G'])
@@ -24,7 +25,7 @@ test.each(['G --> A', 'A --> G'])('public ELK retains a real containing-frame co
   expect(last[0] === leaf.x && previous[0] < last[0] || last[0] === leaf.x + leaf.w && previous[0] > last[0]
     || last[1] === leaf.y && previous[1] < last[1] || last[1] === leaf.y + leaf.h && previous[1] > last[1]).toBe(true)
   expect(Math.abs(last[0] - previous[0]) + Math.abs(last[1] - previous[1])).toBeGreaterThanOrEqual(8)
-  for (let cursor = 1; cursor < points.length; cursor++) expect(segmentEntersMeasuredBox({ x: points[cursor - 1]![0], y: points[cursor - 1]![1] }, { x: points[cursor]![0], y: points[cursor]![1] }, { x: group.x, y: group.y, width: group.w, height: 28 })).toBe(false)
+  for (let cursor = 1; cursor < points.length; cursor++) expect(segmentEntersMeasuredBox({ x: points[cursor - 1]![0], y: points[cursor - 1]![1] }, { x: points[cursor]![0], y: points[cursor]![1] }, rectangleFromSize(group.x, group.y, group.w, 28))).toBe(false)
   expect(rendered.receipt.layoutDecisions).toContainEqual(expect.objectContaining({ selected: 'elk' }))
   const svg = renderMermaidSVGWithReceipt(source, options)
   expect(svg.svg).toContain('data-from="' + edge.from + '" data-to="' + edge.to + '"')
@@ -40,7 +41,7 @@ C[External]
 G -->|inside| A
 B --> C
 C --> G`
-  const options = { graphLayout: { backend: 'elk' as const } }, output = layoutMermaidWithReceipt(source, options)
+  const options = { graphLayout: {} }, output = layoutMermaidWithReceipt(source, options)
   const { layout } = output, group = layout.groups!.find(group => group.id === 'G')!
   expect(layout.edges.map(edge => [edge.from, edge.to]).sort()).toEqual([['A', 'B'], ['G', 'A'], ['B', 'C'], ['C', 'G']].sort())
   expect([...group.members].sort()).toEqual(['A', 'B'])
@@ -49,7 +50,7 @@ C --> G`
   expect(ancestor.path[1]![0]).toBeGreaterThan(group.x)
   expect(ancestor.label?.text).toBe('inside')
   const points = ancestor.path.map(([x, y]) => ({ x, y }))
-  for (let cursor = 1; cursor < points.length; cursor++) expect(segmentEntersMeasuredBox(points[cursor - 1]!, points[cursor]!, { x: group.x, y: group.y, width: group.w, height: 28 })).toBe(false)
+  for (let cursor = 1; cursor < points.length; cursor++) expect(segmentEntersMeasuredBox(points[cursor - 1]!, points[cursor]!, rectangleFromSize(group.x, group.y, group.w, 28))).toBe(false)
   const subjects = [...layout.nodes, ...layout.groups!], indices = new Map(subjects.map((subject, index) => [subject.id, index]))
   const measured: MeasuredRouteGraph = { edges: layout.edges.map(edge => ({ source: indices.get(edge.from)!, target: indices.get(edge.to)! })) }
   const routes = layout.edges.map(edge => ({ points: edge.path.map(([x, y]) => ({ x, y })), style: 'solid' }))

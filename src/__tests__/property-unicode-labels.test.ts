@@ -17,7 +17,7 @@ import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { parseRegisteredMermaid as parseMermaid, layoutMermaid, renderMermaidSVG, renderMermaidASCII, asFlowchart, serializeMermaid } from '../agent/index.ts'
-import { auditRenderedRoutes } from '../agent/rendered-route-audit.ts'
+import { auditRenderedRoutes } from './helpers/rendered-route-audit.ts'
 
 const SEED = 0x00c0ffee
 
@@ -80,13 +80,11 @@ it.each(['\u200b', '\u00ad', '\u00ad\u200b', '<b>\u00ad\u200b</b>'])('discretion
   if (!parsed.ok) return
   const flowchart = asFlowchart(parsed.value)!
   const before = serializeMermaid(parsed.value)
-  for (const backend of ['elk'] as const) {
-    const options = { graphLayout: { backend, fallback: 'none' as const } }
-    const layout = layoutMermaid(parsed.value, options)
-    expect(layout.edges[0]!.label).toBeUndefined()
-    expect(auditRenderedRoutes(layout)).toEqual([])
-    expect(renderMermaidSVG(source, options)).not.toContain('class="edge-label"')
-  }
+  const options = { graphLayout: {} }
+  const layout = layoutMermaid(parsed.value, options)
+  expect(layout.edges[0]!.label).toBeUndefined()
+  expect(auditRenderedRoutes(layout)).toEqual([])
+  expect(renderMermaidSVG(source, options)).not.toContain('class="edge-label"')
   expect(() => renderMermaidASCII(source)).not.toThrow()
   expect(flowchart.body.graph.edges[0]!.label).toBe(caption)
   expect(serializeMermaid(parsed.value)).toBe(before)
@@ -99,11 +97,9 @@ it('keeps visible edge captions beside unused discretionary hints', () => {
   const parsed = parseMermaid(source)
   expect(parsed.ok).toBe(true)
   if (!parsed.ok) return
-  for (const backend of ['elk'] as const) {
-    const options = { graphLayout: { backend, fallback: 'none' as const } }
-    expect(layoutMermaid(parsed.value, options).edges[0]!.label?.text).toBe(caption)
-    const svg = renderMermaidSVG(source, options)
-    expect(svg).toContain('class="edge-label"')
-    expect(svg).toContain('abcdef')
-  }
+  const options = { graphLayout: {} }
+  expect(layoutMermaid(parsed.value, options).edges[0]!.label?.text).toBe(caption)
+  const svg = renderMermaidSVG(source, options)
+  expect(svg).toContain('class="edge-label"')
+  expect(svg).toContain('abcdef')
 })

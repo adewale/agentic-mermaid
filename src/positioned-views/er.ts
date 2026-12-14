@@ -20,7 +20,7 @@ export function projectErPositioned({ positioned, options }: FamilyPositionedPro
   }))
   const boxById = new Map(positioned.entities.map(e => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]))
   const retained = retainedErRelationshipLabels(positioned)
-  if (positioned.labelPlacement === 'shaft-aware' && !retained) throw new Error('ER_LABEL_LAYOUT_MISSING: project the complete native family layout artifact')
+  if (positioned.labelPlacement === 'shaft-aware' && !retained) throw new Error('ER_LABEL_LAYOUT_MISSING: project the complete built-in family layout artifact')
   const labelPositions = retained ?? separateRelationshipLabels(positioned, resolveRenderStyle({}, ER_STYLE_DEFAULTS))
   const edges: RenderedLayoutEdge[] = positioned.relationships.map((r, i) => {
     const at = labelPositions.get(r)

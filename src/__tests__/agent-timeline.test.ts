@@ -35,7 +35,7 @@ function timelineMeaning(body: TimelineBody) {
 }
 
 describe('timeline parsing — structured', () => {
-  test('native parsing accepts explicitly absent optional accessibility fields', () => {
+  test('family parsing accepts explicitly absent optional accessibility fields', () => {
     const lines = ['timeline', '2024 : Launch']
     expect(parseTimelineDiagram(lines, { title: undefined, descr: undefined })).toEqual(parseTimelineDiagram(lines))
   })
@@ -50,7 +50,7 @@ describe('timeline parsing — structured', () => {
     expect(JSON.stringify(original)).toBe(before)
   })
 
-  test('source continuations retain their native period owner after a section changes', () => {
+  test('source continuations retain their typed period owner after a section changes', () => {
     const source = 'timeline LR %% keep header\nsection Earlier\n2024 : Launch\n% keep bridge\nsection Later : Follow up\n: Review\n2025 : Scale\n'
     const original = timeline(source)
     const edited = mutate(original, { kind: 'set_event_text', sectionIndex: 0, periodIndex: 0, eventIndex: 1, text: 'Revised' })
@@ -88,9 +88,9 @@ describe('timeline parsing — structured', () => {
     '---\nconfig:\n  theme: forest\n---\ntimeline section<br>A : event\naccTitle: Milestones',
   ])('escaped line breaks keep a section-like prefix inside a period: %s', async source => {
     const parsed = timeline(source)
-    const native = parseTimelineDiagram(normalizeMermaidSource(source).lines)
+    const familyBody = parseTimelineDiagram(normalizeMermaidSource(source).lines)
     expect(parsed.body.sections[0]!.periods[0]!.label).toBe('section\nA')
-    expect(native.sections[0]!.periods[0]!.label).toBe('section\nA')
+    expect(familyBody.sections[0]!.periods[0]!.label).toBe('section\nA')
     const serialized = serializeMermaid(parsed)
     const upstream = startUpstreamMermaid()
     try { expect(await upstream.publicAccepts(serialized)).toBe(true) } finally { upstream.close() }
@@ -111,7 +111,7 @@ describe('timeline parsing — structured', () => {
     ['timeline\naccTitle: %%{text\n2025 : Launch', true],
     ['timeline\naccDescr: %%{text\n2025 : Launch', true],
     ['timeline\naccDescr {\n%%{text\n}\n2025 : Launch', false],
-  ] as const)('Timeline text stays editable with portable output and the same native drawing: %s', async (source, accepted) => {
+  ] as const)('Timeline text stays editable with portable output and the same direct drawing: %s', async (source, accepted) => {
     const upstream = startUpstreamMermaid()
     try {
       expect(await upstream.publicAccepts(source)).toBe(accepted)
@@ -139,8 +139,8 @@ describe('timeline parsing — structured', () => {
     const parsed = timeline(source)
     const written = serializeMermaid(parsed)
     expect(written).toContain('#115;ection Phase')
-    const native = parseTimelineDiagram(normalizeMermaidSource(written).lines)
-    expect(native.sections[0]).toMatchObject({ label: 'Plan', periods: [{ label: 'section Phase', events: [{ text: 'Launch' }, { text: 'Follow up' }] }] })
+    const familyBody = parseTimelineDiagram(normalizeMermaidSource(written).lines)
+    expect(familyBody.sections[0]).toMatchObject({ label: 'Plan', periods: [{ label: 'section Phase', events: [{ text: 'Launch' }, { text: 'Follow up' }] }] })
     expect(parseTimelineDiagram(['timeline', 's#101;ction Phase : Launch']).sections[0]!.periods[0]!.label).toBe('section Phase')
     const quoted = parseTimelineDiagram(['timeline', '"section Phase" : Launch'])
     expect(quoted.sections[0]!.periods[0]!.label).toBe('"section Phase"')
@@ -161,8 +161,8 @@ describe('timeline parsing — structured', () => {
             label: task.task.trim(), section: task.section.trim(), events: task.events.map(event => event.trim()),
           })),
         }))).toEqual({ ok: true, value: expected })
-        const native = parseTimelineDiagram(normalizeMermaidSource(source).lines)
-        expect(native.sections.map(section => ({ label: section.label, periods: section.periods.map(period => ({ label: period.label, events: period.events.map(event => event.text) })) }))).toEqual([
+        const familyBody = parseTimelineDiagram(normalizeMermaidSource(source).lines)
+        expect(familyBody.sections.map(section => ({ label: section.label, periods: section.periods.map(period => ({ label: period.label, events: period.events.map(event => event.text) })) }))).toEqual([
           { label: 'Plan', periods: [{ label: '2024', events: expected.tasks[0]!.events }] },
           { label: label.trim(), periods: [] },
         ])
@@ -487,8 +487,8 @@ describe('timeline mutate — all 10 ops', () => {
       expect(reparsed.body.kind, op.kind).toBe('timeline')
       if (reparsed.body.kind !== 'timeline') continue
       expect(project(reparsed.body.sections), `${op.kind} agent reparse`).toEqual(expected)
-      const native = parseTimelineDiagram(normalizeMermaidSource(source).lines)
-      expect(project(native.sections), `${op.kind} native reparse`).toEqual(expected)
+      const familyBody = parseTimelineDiagram(normalizeMermaidSource(source).lines)
+      expect(project(familyBody.sections), `${op.kind} family reparse`).toEqual(expected)
     }
   })
 
@@ -528,7 +528,7 @@ describe('timeline mutate — all 10 ops', () => {
       expect(source, op.kind).toContain(canonical)
       expect(read(result.value.body), `${op.kind} mutation`).toEqual(expected)
       expect(read(timeline(source).body), `${op.kind} agent reparse`).toEqual(expected)
-      expect(read(parseTimelineDiagram(normalizeMermaidSource(source).lines)), `${op.kind} native reparse`).toEqual(expected)
+      expect(read(parseTimelineDiagram(normalizeMermaidSource(source).lines)), `${op.kind} family reparse`).toEqual(expected)
     }
   })
 

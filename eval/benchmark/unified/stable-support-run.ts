@@ -62,7 +62,7 @@ export async function runStableSupportSuite(options: SupportOptions): Promise<Un
         const supportFile = join(directory, 'required-family-support.json')
         writeFileSync(supportFile, JSON.stringify({ project: project.id, ...support }, null, 2) + '\n')
         const failedRequired = support.families.some(family => family.requiredForComparison && family.cells.some(cell => cell.status === 'failed' || cell.status === 'unsupported'))
-        return { id: 'stable-support', status: failedRequired ? 'failed' : support.completeLibraryEligible ? 'passed' : 'blocked', startedAt: begin, finishedAt: new Date().toISOString(), observations, gaps: [...support.gaps, 'This probes public SVG format and authored-label admission, not complete native functionality, all feature combinations or painted fidelity. Beta/experimental probes remain separate supplements.'], artifacts: [supportFile] }
+        return { id: 'stable-support', status: failedRequired ? 'failed' : support.completeLibraryEligible ? 'passed' : 'blocked', startedAt: begin, finishedAt: new Date().toISOString(), observations, gaps: [...support.gaps, 'This probes public SVG format and authored-label admission, not complete built-in family functionality, all feature combinations or painted fidelity. Beta/experimental probes remain separate supplements.'], artifacts: [supportFile] }
       },
     })
     results.push(result)

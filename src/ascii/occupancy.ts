@@ -78,7 +78,7 @@ function maximum(counts: ReadonlyMap<number, number>): number {
   return maximum
 }
 
-/** Legacy callers may supply an ordinary Map; native layouts retain bounds. */
+/** Legacy callers may supply an ordinary Map; built-in layouts retain bounds. */
 export function pathOccupancy(cells: PathOccupancy | ReadonlyMap<string, unknown>): PathOccupancy {
   if ('extent' in cells) return cells
   let maxX = 0, maxY = 0

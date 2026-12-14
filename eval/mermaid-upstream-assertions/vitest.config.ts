@@ -20,14 +20,14 @@ let zenUMLCore: string | undefined
 
 export default defineConfig({
   resolve: { alias: { vitest: resolve(dirname(ownRequire.resolve('vitest/package.json')), 'dist/index.js') } },
-  server: { fs: { allow: [resolve('..'), upstream, referenceRoot, ...(process.env.AM_ASSERT_NATIVE_ENTRY ? [resolve(dirname(process.env.AM_ASSERT_NATIVE_ENTRY), '../..')] : [])] } },
+  server: { fs: { allow: [resolve('..'), upstream, referenceRoot, ...(process.env.AM_ASSERT_AGENTIC_ENTRY ? [resolve(dirname(process.env.AM_ASSERT_AGENTIC_ENTRY), '../..')] : [])] } },
   plugins: [{
-    name: 'native-diagram-import-adapters', enforce: 'pre',
+    name: 'agentic-diagram-import-adapters', enforce: 'pre',
     resolveId(source, importer) {
-      if (process.env.AM_ASSERT_NATIVE_ENTRY && source.endsWith('/mermaid-modern-compat/grammar-agentic.ts')) return resolve(process.env.AM_ASSERT_NATIVE_ENTRY)
-      if (process.env.AM_ASSERT_NATIVE_ENTRY && source.endsWith('/shared/parser-observation.ts')) return resolve(dirname(process.env.AM_ASSERT_NATIVE_ENTRY), '../../src/shared/parser-observation.ts')
-      if (process.env.AM_ASSERT_NATIVE_ENTRY && importer?.split('?')[0] === runtime && source.endsWith('/eventmodeling/parser.ts')) {
-        const candidate = resolve(dirname(process.env.AM_ASSERT_NATIVE_ENTRY), '../../src/eventmodeling/parser.ts')
+      if (process.env.AM_ASSERT_AGENTIC_ENTRY && source.endsWith('/mermaid-modern-compat/grammar-agentic.ts')) return resolve(process.env.AM_ASSERT_AGENTIC_ENTRY)
+      if (process.env.AM_ASSERT_AGENTIC_ENTRY && source.endsWith('/shared/parser-observation.ts')) return resolve(dirname(process.env.AM_ASSERT_AGENTIC_ENTRY), '../../src/shared/parser-observation.ts')
+      if (process.env.AM_ASSERT_AGENTIC_ENTRY && importer?.split('?')[0] === runtime && source.endsWith('/eventmodeling/parser.ts')) {
+        const candidate = resolve(dirname(process.env.AM_ASSERT_AGENTIC_ENTRY), '../../src/eventmodeling/parser.ts')
         return existsSync(candidate) ? candidate : unavailableEventDomain
       }
       if (isBuiltin(source)) return

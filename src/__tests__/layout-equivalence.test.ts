@@ -60,7 +60,7 @@ function geometryOnly(record: Record_ | undefined): Record_ | null {
   if (!record?.ok) return record ?? null
   // These graph projections now retain exact physical evidence for quality.
   // Keep this gate's historical integer-pixel sentinel explicit here, while
-  // native families retain their existing precision (including fractional C4).
+  // other built-in families retain their existing precision (including fractional C4).
   const graph = record.layout.kind === 'flowchart' || record.layout.kind === 'state'
   const coordinate = (n: Finite): Finite => graph ? toFinite(Math.round(n)) : n
   return {

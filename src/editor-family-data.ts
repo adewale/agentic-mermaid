@@ -1,4 +1,4 @@
-import { BUILTIN_FAMILY_METADATA } from './agent/families.ts'
+import { BUILTIN_FAMILY_METADATA } from './agent/family-registry.ts'
 
 const familyLabels = BUILTIN_FAMILY_METADATA.map(family => family.headers.join(' / '))
 export const EDITOR_SUPPORTED_FAMILY_LIST = familyLabels.length < 2

@@ -1,0 +1,37 @@
+{
+  "about": "Reference renderers for `bun run compare:references`, each pinned to one source revision. `bun run reference:renderers` checks each out at its commit and installs it; Mermaid itself is pinned by docs/project/upstream-mermaid-policy.json and installed by `bun run reference:mermaid`. These renderers are examples for judgement calls, not a spec (docs/contributing/diagram-quality.md, section 4).",
+  "references": [
+    {
+      "id": "pele",
+      "label": "Pele",
+      "repository": "https://github.com/obsidianmd/pele",
+      "version": "1.13.0",
+      "commit": "3a2f075ee0c3d914f0fad3545fc0f193693975ac",
+      "directoryEnv": "PELE_DIR",
+      "install": [],
+      "outputs": ["svg"]
+    },
+    {
+      "id": "zombie-mermaid",
+      "label": "zombie-mermaid",
+      "repository": "https://github.com/dfadler/zombie-mermaid",
+      "version": "5.18.0",
+      "commit": "bb5393ae07d7d9eb1f97f71aaf2594f3d6f14a0e",
+      "directoryEnv": "ZOMBIE_MERMAID_DIR",
+      "install": ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"],
+      "installed": "node_modules/elkjs/package.json",
+      "outputs": ["svg", "terminal"]
+    },
+    {
+      "id": "beautiful-mermaid",
+      "label": "Beautiful Mermaid",
+      "repository": "https://github.com/lukilabs/beautiful-mermaid",
+      "version": "1.1.3",
+      "commit": "2ac8bbbb060ca0a65a6a21f3200bd99b1587b488",
+      "directoryEnv": "BEAUTIFUL_MERMAID_DIR",
+      "install": ["bun", "install", "--frozen-lockfile", "--ignore-scripts"],
+      "installed": "node_modules/elkjs/package.json",
+      "outputs": ["svg", "terminal"]
+    }
+  ]
+}

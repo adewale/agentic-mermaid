@@ -17,6 +17,13 @@ Source-authored IDs win. Parts without authored IDs receive semantic IDs derived
 
 `data-id` is source-facing identity and is intentionally **not** changed by `RenderOptions.idPrefix`.
 
+Sketch looks draw a mark as several ink elements. Every ink element carries the
+`class` and `data-*` hooks of the crisp element it replaces, so a selector such
+as `.edge` or `[data-relationship]` reaches the drawn ink in every look. Identity
+(`id`, `data-id`, `data-role`, `role`, `aria-*`) stays on one element so it
+remains unique: the first ink element of a shape, or a connector's invisible
+carrier (which also keeps the exact route).
+
 Sankey prepares one family-owned identity plan before graphical or terminal
 layout. It reserves authored node names before allocating link and title names;
 structured endpoint/occurrence keys distinguish authored punctuation from
@@ -104,17 +111,17 @@ normally. Only existing shaft segments remain, contact stays on the same face,
 and route certificates are refreshed. Larger turns, corners and curved/sloped
 surfaces are not flattened into a universal perpendicular-arrival rule.
 
-### Native terminal endpoints
+### Terminal endpoints
 
 ASCII and Unicode do not reuse SVG coordinates or require graphical layout.
 Architecture, Sequence, Flowchart, State, Class and ER declare endpoint marker
-intent from their parsed family models on their native allocated ports. The
+intent from their parsed family models on their own allocated ports. The
 owned `TerminalDocument` carries that intent separately from painted cells.
 At serialization, it checks the completed drawing for missing, extra,
 displaced, wrong-kind, wrong-direction and wrong-owner markers, including
 cells outside a serialized row. Directional heads must face inward relative
 to their allocated face, and framed ports must lie on or immediately outside
-that face of the actual native card/container bounds. Expectations and semantic markers follow offset
+that face of the actual card/container bounds. Expectations and semantic markers follow offset
 composition and reflection together; half/stick and hollow/filled variants
 remain distinct even when ASCII uses the same character for different kinds.
 
@@ -129,13 +136,13 @@ reports the loss of its geometric axis. Gantt retains dependencies as owned
 Flowchart/State terminal routes use physical endpoints after RL projection,
 clip container relations to the actual frame, and preserve reciprocal lanes.
 Only ordinary one-way arrow relations share a bundled terminal; other marker
-kinds and bidirectional relations retain independent native routes. Sequence
+kinds and bidirectional relations retain independent routes. Sequence
 self-message heads both face their own lifeline. Incompatible Flowchart/State
-heads reserve face capacity and separate native port slots before physical
+heads reserve face capacity and separate port slots before physical
 cards are drawn, including parallel self routes. These are cell-space rules,
 not a claim of SVG/terminal pixel parity or validation of arbitrary externally
 supplied string renderers. Optional Scene projection receipts remain separate
-graphical evidence, not the oracle for the native final-cell check.
+graphical evidence, not the oracle for the terminal final-cell check.
 
 ## Relation accessibility
 

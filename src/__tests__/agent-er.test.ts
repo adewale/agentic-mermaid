@@ -99,7 +99,7 @@ describe('ER — parse', () => {
   test.each([
     ['erDiagram E:::end', 'er_class_name'],
     ['erDiagram\nA ||--|| B:::1 : owns\nclassDef 1 fill:#fff', 'er_class_name'],
-  ])('keeps unspellable typed content as source with unchanged native output: %s', async (source, syntax) => {
+  ])('keeps unspellable typed content as source with unchanged built-in output: %s', async (source, syntax) => {
     const upstream = startUpstreamMermaid()
     try { expect(await upstream.accepts(source)).toBe(false) }
     finally { upstream.close() }
@@ -112,7 +112,7 @@ describe('ER — parse', () => {
     expect(mutate(diagram, { kind: 'add_entity', id: 'Another' }).ok).toBe(false)
   })
 
-  test.each(['erDiagram\nR{}classDef t |:s', 'erDiagram C{}classDef o |:0', 'erDiagram C{}classDef r |:#', 'erDiagram style 2 y:|'])('constructs formerly refused style punctuation without changing the native output: %s', async source => {
+  test.each(['erDiagram\nR{}classDef t |:s', 'erDiagram C{}classDef o |:0', 'erDiagram C{}classDef r |:#', 'erDiagram style 2 y:|'])('constructs formerly refused style punctuation without changing the built-in output: %s', async source => {
     const upstream = startUpstreamMermaid()
     try {
       expect(await upstream.accepts(source)).toBe(false)

@@ -39,29 +39,29 @@ import { parseTreeviewDiagram } from '../../src/treeview/parser.ts'
 import { parseUsecaseDiagram } from '../../src/usecase/parser.ts'
 import { parseVennDiagram } from '../../src/venn/parser.ts'
 import { parseXYChart } from '../../src/xychart/parser.ts'
-import { parseZenUML } from '../../src/zenuml/native-parser.ts'
-import { projectNativeSemantic } from './grammar-native-semantics.ts'
-import type { NativeParserObservation } from './grammar-types.ts'
+import { parseZenUML } from '../../src/zenuml/parser.ts'
+import { projectAgenticSemantic } from './grammar-semantics.ts'
+import type { AgenticParserObservation } from './grammar-types.ts'
 
 export interface AgenticGrammarResult {
-  native: { status: 'accepted' | 'rejected' | 'unsupported'; stage?: 'request' | 'parser'; error?: string; observation: NativeParserObservation }
+  parser: { status: 'accepted' | 'rejected' | 'unsupported'; stage?: 'request' | 'parser'; error?: string; observation: AgenticParserObservation }
   envelope: { status: 'accepted' | 'rejected'; family?: string; representation?: 'structured' | 'opaque' | 'preserved'; error?: string }
   serialized?: string
 }
 
 const message = (error: unknown): string => String(error instanceof Error ? error.message : error).slice(0, 2000)
-const nativeFamilies = new Set<string>(knownBuiltinFamilies())
+const builtinFamilies = new Set<string>(knownBuiltinFamilies())
 
-/** The public renderer's actual normalization and native parser boundary,
+/** The public renderer's actual normalization and Agentic parser boundary,
  * shared by diagnostics and original-assertion adapters. It does no layout. */
-export function parseNativeModel(family: string, source: string): unknown {
+export function parseAgenticModel(family: string, source: string): unknown {
   const request = resolveRenderRequestForExecution(source, {}, 'svg')
   const selected = resolvedRenderExecutionPlanOf(request).family.id
   if (selected !== family) throw new Error(`Source routes to ${selected}, not requested family ${family}`)
-  return nativeParserForRequest(family, request)()
+  return agenticParserForRequest(family, request)()
 }
 
-function nativeParserForRequest(family: string, request: ReturnType<typeof resolveRenderRequestForExecution>): () => unknown {
+function agenticParserForRequest(family: string, request: ReturnType<typeof resolveRenderRequestForExecution>): () => unknown {
   const normalized = request.source
   const context = resolvedFamilyRenderContextOf(request)
   const lines = normalized.familyLines
@@ -160,22 +160,22 @@ function nativeParserForRequest(family: string, request: ReturnType<typeof resol
       case 'ishikawa':
         return parseIshikawaDiagram(normalized.familyBody)
       default:
-        throw new Error(`Missing renderer-parser adapter for native family ${family}`)
+        throw new Error(`Missing renderer-parser adapter for built-in family ${family}`)
     }
   }
 }
 
-function unavailable(reason: string): NativeParserObservation {
+function unavailable(reason: string): AgenticParserObservation {
   return { statements: { status: 'unavailable', reason }, tokens: { status: 'unavailable', reason }, mutations: { status: 'unavailable', reason } }
 }
 
-/** Actual renderer request normalization followed by the selected native parser.
- * Native fragments/statements and builder operations are observed in its own
+/** Actual renderer request normalization followed by the selected Agentic parser.
+ * Its fragments/statements and builder operations are observed in its own
  * implementation, never synthesized by re-lexing canonical Mermaid output.
  */
 export function inspectAgenticGrammar(family: string, source: string, options: { observe?: boolean } = {}): AgenticGrammarResult {
-  if (!nativeFamilies.has(family)) return { native: { status: 'unsupported', observation: unavailable('No native parser for this family') }, envelope: inspectEnvelope(source).envelope }
-  let native: AgenticGrammarResult['native']
+  if (!builtinFamilies.has(family)) return { parser: { status: 'unsupported', observation: unavailable('No Agentic parser for this family') }, envelope: inspectEnvelope(source).envelope }
+  let parser: AgenticGrammarResult['parser']
   let stage: 'request' | 'parser' = 'request'
   try {
     // The same waist as the public renderer: entities decode, the family is
@@ -185,7 +185,7 @@ export function inspectAgenticGrammar(family: string, source: string, options: {
     const request = resolveRenderRequestForExecution(source, {}, 'svg')
     const selected = resolvedRenderExecutionPlanOf(request).family.id
     if (selected !== family) throw new Error(`Source routes to ${selected}, not requested family ${family}`)
-    const parse = nativeParserForRequest(family, request)
+    const parse = agenticParserForRequest(family, request)
     stage = 'parser'
     const events: ParserObservation[] = []
     const attempt = (run: () => unknown): { accepted: boolean; raw?: unknown; model?: ReturnType<typeof snapshotParserObservationValue>; error?: string } => {
@@ -198,44 +198,44 @@ export function inspectAgenticGrammar(family: string, source: string, options: {
     }
     if (options.observe === false) {
       const result = attempt(parse)
-      native = { status: result.accepted ? 'accepted' : 'rejected', stage, ...(result.error ? { error: result.error } : {}), observation: unavailable('Observation was not requested') }
+      parser = { status: result.accepted ? 'accepted' : 'rejected', stage, ...(result.error ? { error: result.error } : {}), observation: unavailable('Observation was not requested') }
     } else {
       const observed = attempt(() => withParserObservation(family, event => events.push(event), parse))
       const control = attempt(parse)
       const same = observed.accepted === control.accepted && observed.error === control.error && JSON.stringify(observed.model) === JSON.stringify(control.model)
-      let semantic: ReturnType<typeof projectNativeSemantic>, projectionError: string | undefined
+      let semantic: ReturnType<typeof projectAgenticSemantic>, projectionError: string | undefined
       if (observed.accepted) {
         try {
-          semantic = projectNativeSemantic(family, observed.raw, events)
+          semantic = projectAgenticSemantic(family, observed.raw, events)
         } catch (error) {
           projectionError = message(error)
         }
       }
-      const observation: NativeParserObservation = {
-        statements: { status: 'available', method: 'Actual native consumed classified statements; positions identify the parser-supplied physical or normalized view', value: events.filter(event => event.unit === 'statement') },
+      const observation: AgenticParserObservation = {
+        statements: { status: 'available', method: 'Actual Agentic-parser consumed classified statements; positions identify the parser-supplied physical or normalized view', value: events.filter(event => event.unit === 'statement') },
         tokens:
           family === 'flowchart' || family === 'c4'
             ? {
                 status: 'available',
-                method: family === 'c4' ? 'Actual forward C4 scanner chunks; physical UTF16 offsets and Unicode-code-point columns, not Mermaid terminals' : 'Actual native consumed compound node/link fragments, not Mermaid terminal kinds; positions unavailable where the consumer has only a remaining suffix',
+                method: family === 'c4' ? 'Actual forward C4 scanner chunks; physical UTF16 offsets and Unicode-code-point columns, not Mermaid terminals' : 'Actual Agentic-parser consumed compound node/link fragments, not Mermaid terminal kinds; positions unavailable where the consumer has only a remaining suffix',
                 value: events.filter(event => event.unit === 'token'),
               }
-            : { status: 'unavailable', reason: 'This native parser exposes classified statements, not a homologous lexer token stream' },
-        mutations: { status: 'available', method: 'Actual native builder writes/operations in execution order; values copied at call time, including parent and membership fields', value: events.filter(event => event.unit === 'mutation') },
+            : { status: 'unavailable', reason: 'This Agentic parser exposes classified statements, not a homologous lexer token stream' },
+        mutations: { status: 'available', method: 'Actual Agentic builder writes/operations in execution order; values copied at call time, including parent and membership fields', value: events.filter(event => event.unit === 'mutation') },
         ...(observed.model !== undefined ? { model: observed.model } : {}),
         ...(semantic ? { semantic } : {}),
-        ...(projectionError ? { instrumentationErrors: [`Native semantic projection: ${projectionError}`] } : {}),
+        ...(projectionError ? { instrumentationErrors: [`Agentic semantic projection: ${projectionError}`] } : {}),
         control: { same, observedAccepted: observed.accepted, unobservedAccepted: control.accepted, ...(observed.error ? { observedError: observed.error } : {}), ...(control.error ? { unobservedError: control.error } : {}) },
       }
-      native = { status: observed.accepted ? 'accepted' : 'rejected', stage, ...(observed.error ? { error: observed.error } : {}), observation }
+      parser = { status: observed.accepted ? 'accepted' : 'rejected', stage, ...(observed.error ? { error: observed.error } : {}), observation }
     }
   } catch (error) {
-    native = { status: 'rejected', stage, error: message(error), observation: unavailable('The public request was refused before this native parser could run') }
+    parser = { status: 'rejected', stage, error: message(error), observation: unavailable('The public request was refused before this Agentic parser could run') }
   }
-  return { native, ...inspectEnvelope(source) }
+  return { parser, ...inspectEnvelope(source) }
 }
 
-function inspectEnvelope(source: string): Omit<AgenticGrammarResult, 'native'> {
+function inspectEnvelope(source: string): Omit<AgenticGrammarResult, 'parser'> {
   try {
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok)
@@ -252,7 +252,7 @@ function inspectEnvelope(source: string): Omit<AgenticGrammarResult, 'native'> {
     const representation = diagram.body.kind === 'preserved' || (diagram.body.kind === 'zenuml' && diagram.body.unsupportedSource !== undefined) ? 'preserved' : diagram.body.kind === 'opaque' ? 'opaque' : 'structured'
     return {
       envelope: { status: 'accepted', family: diagram.kind, representation },
-      // Preserved/opaque bytes are not evidence of native model fidelity.
+      // Preserved/opaque bytes are not evidence of Agentic model fidelity.
       ...(representation === 'structured' ? { serialized: serializeMermaid(diagram) } : {}),
     }
   } catch (error) {

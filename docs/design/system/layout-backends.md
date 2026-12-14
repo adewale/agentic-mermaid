@@ -12,10 +12,11 @@ They describe the retired implementation, not the current runtime contract.
 ## Public preferences and migration
 
 Omitting `graphLayout` uses ELK.ts wherever a general graph placement is needed.
-The optional `backend: 'elk'` and `fallback: 'none'` spellings remain accepted for
-existing ELK callers. There is no alternate backend or graph-backend fallback.
-`backend: 'agentic'` and `fallback: 'elk'` fail option admission rather than
-silently choosing a different implementation.
+There is no alternate backend or graph-backend fallback, so `graphLayout` takes
+only `quality` and `viewport`. The `backend` and `fallback` fields were removed
+in 0.6.0: every value, including the formerly accepted `'elk'` and `'none'`,
+fails option admission with a hint naming the removal. An explicit
+`graphLayout: {}` still records the ELK decision in the receipt.
 
 ```ts
 import { renderMermaidSVGWithReceipt } from 'agentic-mermaid'
@@ -27,7 +28,7 @@ const { svg, receipt } = renderMermaidSVGWithReceipt(
 console.log(receipt.layoutDecisions)
 ```
 
-Native's different coordinates, private capacity limits and optional port-aware
+The removed Native backend's different coordinates, private capacity limits and optional port-aware
 search are not promises of the surviving engine. Flowchart forests, eligible
 Usecase/Agentflow forests and Swimlane lane placement now use ELK. Their default
 geometry and execution/download costs can change. Raw ELK output remains
@@ -50,8 +51,8 @@ separate. Historical receipts remain readable as historical data.
    context requires its ELK result; no Native-owned-edge alternative remains.
 7. Existing ordered geometry passes and independent final certification run.
 8. Scene lowering, painted ownership, SVG/PNG and terminal projection retain
-   their own contracts. The built-in native Scene paint producer is distinct
-   from the retired Native graph-placement algorithm.
+   their own contracts. The built-in Scene paint producer is distinct from the
+   Native graph-placement algorithm removed on 2026-11-17.
 
 No new measured-graph conversion, result cache or phase-wrapper allocation is
 introduced solely to name these stages. Private physical route checks use the
@@ -84,8 +85,8 @@ Class layouts keep the original path.
 
 Authored identities, endpoint references, mutable/getter isolation, Unicode,
 CSS, definitions, producer ownership and final ink certification remain shared
-requirements. No Native deletion makes a geometry pass or defensive copy
-redundant by itself. Custom measurement callbacks and recovery ownership must
+requirements. Removing the Native backend does not make a geometry pass or
+defensive copy redundant by itself. Custom measurement callbacks and recovery ownership must
 still be respected.
 
 `layoutSafety: 'strict'` requires complete passed evidence. Report mode can

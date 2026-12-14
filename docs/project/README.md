@@ -19,8 +19,6 @@ code/tests, not dated inventories.
 | [Correctness policy](correctness-policy.md) | How existing family decisions distinguish product defects from compatibility-only demands, including the eight-family review. |
 | [Lessons learned](lessons-learned.md) | Engineering lessons, not mandatory restoration of historical machinery. |
 | [Benchmark evidence](https://github.com/adewale/trident/blob/main/RESULTS.md) | Current measurement methods, bounded findings, peer gaps and reproduction; raw reports remain review artifacts. |
-| [Conditional forest layout](conditional-forest-layout.md) | Opt-in forest eligibility, fallback boundary and reproducible qualification commands. |
-| [Staged replacement of ELK](layered-layout-proposal.md) | Proposed measured-graph adapter, Pele evaluation, staged scope and acceptance boundary for replacing ELK. |
 
 ## Dated comparisons
 

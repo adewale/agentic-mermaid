@@ -390,7 +390,7 @@ describe('hosted direct-tool isolate', () => {
       return { png: new Uint8Array([137, 80, 78, 71]), warnings: [], receipt: projection.receipt, runtime: PNG_WASM_RUNTIME }
     }
     const { loader, requests } = toolLoader()
-    expect(await callTool({ execute, renderPng, runTool: createLoaderToolRunner(loader, 'H') }, 'render_png', { source })).toMatchObject({ ok: true, png_base64: 'iVBORw==' })
+    expect(await callTool({ execute, renderPng, runTool: createLoaderToolRunner(loader, 'H') }, 'render_png', { source, output: 'base64' })).toMatchObject({ ok: true, png_base64: 'iVBORw==' })
     expect(requests.map(request => request.body.name)).toEqual(['png_projection'])
     expect(JSON.parse(JSON.stringify(projections[0]))).toEqual(JSON.parse(JSON.stringify(renderPortablePngGraphicalProjection(source, HOSTED_RENDER_OPTIONS, { scale: 2 }))))
     const timedOut = toolLoader(() => new Error('Worker exceeded CPU time limit.'))

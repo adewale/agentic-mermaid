@@ -1,63 +1,18 @@
-// The graph producer owns the fixed-point search, temporary route index and
-// draft certificates. Families that only finish labels and markers can load
-// the common helpers independently.
-import { customTextMeasurementActive } from './text-measurement-profile.ts'
-import { seatCaption } from './layout/label-seat.ts'
-import type { MermaidGraph, Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker, RouteCertificate, RouteClass, RouteInvariant } from './types.ts'
-import { trimOccludedShapeEndpoint } from './shape-clipping.ts'
+// Graph route production; common finishing and audit helpers are re-exported.
 import { bundleRouteBeforeRewrite, hasConstructedBundleRoute, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
-import {
-  flattenGroups,
-  onRectPerimeter,
-  EPS,
-  CLEARANCE,
-  PORT_TOLERANCE,
-  PAIR_SEPARATION,
-  HOOK_STUB_MIN,
-  terminalHookLength,
-  shapePorts,
-  portAt,
-  invalidEndpointApproaches,
-  isStraightenable,
-  hasFacetAttachments,
-  type LabelMetricsStyle,
-  classifyRoutes,
-  type Axis,
-  axisPoint,
-  perpendicularAxis,
-  simplifyPolyline,
-  orthogonalizeResidualDiagonals,
-  bendCount,
-  routesCrossOrOverlap,
-  isMonotoneStaircase,
-  type CrossSpan,
-  attachSpan,
-  anchorMain,
-  type LaneContext,
-  setRoutePoints,
-  indexRouteNodes,
-  facingSide,
-  allocateRoutePorts,
-  buildRouteLaneContext,
-} from './layout/route-geometry.ts'
-import {
-  portSharpness,
-  diamondSpreadTargetPortConstraint,
-  edgeId,
-  hasDirectLaneBlocker,
-  findLabelSlot,
-  countRouteCrossings,
-  routeAddsCrossings,
-  routeThroughNodeBBox,
-  dedupeBlockers,
-  tryStraighten,
-} from './layout/route-lanes.ts'
-import { tightenOuterFeedback, feedbackDetourKind, shortenFeedbackRoute } from './layout/route-feedback.ts'
-import { createSelfLoopRouter, routeMeetsSelfLoop } from './layout/route-self-loops.ts'
-import { routeNeighborhood } from './layout/route-neighborhood.ts'
+import { seatCaption } from './layout/label-seat.ts'
+import { feedbackDetourKind, shortenFeedbackRoute, tightenOuterFeedback } from './layout/route-feedback.ts'
+import { CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, allocateRoutePorts, anchorMain, attachSpan, axisPoint, bendCount, buildRouteLaneContext, classifyRoutes, facingSide, flattenGroups, hasFacetAttachments, indexRouteNodes, invalidEndpointApproaches, isMonotoneStaircase, isStraightenable, onRectPerimeter, orthogonalizeResidualDiagonals, perpendicularAxis, portAt, routesCrossOrOverlap, setRoutePoints, shapePorts, simplifyPolyline, terminalHookLength, type Axis, type CrossSpan, type LabelMetricsStyle, type LaneContext } from './layout/route-geometry.ts'
+import { countRouteCrossings, dedupeBlockers, diamondSpreadTargetPortConstraint, edgeId, findLabelSlot, hasDirectLaneBlocker, portSharpness, routeAddsCrossings, routeThroughNodeBBox, tryStraighten } from './layout/route-lanes.ts'
 import { laneMarkerBlocker, ownsLayoutRouteInputs } from './layout/route-marker-clearance.ts'
+import { routeNeighborhood } from './layout/route-neighborhood.ts'
+import { createSelfLoopRouter, routeMeetsSelfLoop } from './layout/route-self-loops.ts'
 import { terminalAssignment, type TerminalAssignment } from './layout/terminal-assignment.ts'
 import { HITCH_JOG } from './route-finishing.ts'
+import { trimOccludedShapeEndpoint } from './shape-clipping.ts'
+import { customTextMeasurementActive } from './text-measurement-profile.ts'
+import type { MermaidGraph, Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker, RouteCertificate, RouteClass, RouteInvariant } from './types.ts'
+
 
 export * from './route-finishing.ts'
 
@@ -166,7 +121,7 @@ export function applyRouteContracts(
       cert.invariant = feedbackDetourKind(edge, cert.routeClass, source, target, ctx.axis) ?? 'unverified-shape'
       return { applied: false, mutated: false }
     }
-    // A valid native contact need not move to a preferred diamond vertex.
+    // A valid contact, as produced, need not move to a preferred diamond vertex.
     // Preserve its straight lane only after checking current obstacles and
     // actual endpoint approaches; blocked or invalid routes still need repair.
     if (options?.preserveStraightRoutes && edge.points.length === 2) {
@@ -789,7 +744,7 @@ export function applyRouteContracts(
         retained = node && first && last && next && previous && Math.hypot(first.x - last.x, first.y - last.y) >= 8
           && outwardSide(first, next) === outwardSide(last, previous) ? outwardSide(first, next) : undefined
       }
-      // Native placement reserves the arc and its label before positioning.
+      // The self-loop router reserves the arc and its label before positioning.
       // Retain that proposal; the same final occupancy/outline auditor still
       // proves it, including distinct contacts and clearance from every loop.
       loopMarkerBlockers.length = 0
@@ -885,6 +840,20 @@ export function applyRouteContracts(
     if (!changed) break
     retry.length = 0
     retry.push(...still)
+  }
+
+  // A link between groups is proved once, in source order, against routes
+  // that may still move: a later straightening can clear its lane or move the
+  // caption that blocked it (mermaid#6337: ChatStore->ClientUI, refused at a
+  // crossing with GraphStore->ClientUI before that link dropped straight).
+  // Prove each one still bent again now that the others have settled.
+  for (const { edge, cert } of drafts) {
+    if (cert.routeClass !== 'container' || cert.straightened) continue
+    const repair = containerRepairGeometry(edge, groupMap, nodeMap)
+    if (!repair || !tryStraighten(edge, repair.source, repair.target, ctx, repair.axis).applied) continue
+    cert.bendCount = bendCount(edge.points)
+    cert.directLaneClear = true
+    cert.straightened = true
   }
 
   // With every other route settled, a feedback loop round the far side, or

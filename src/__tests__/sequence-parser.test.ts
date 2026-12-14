@@ -78,12 +78,12 @@ describe('Sequence text wrapping controls', () => {
   it('keeps controls on aliases, boxes and fragment captions through edits and layout', () => {
     const text = 'A long caption that explains the complete interaction and the people who take part in it'
     const source = `sequenceDiagram\nbox transparent wrap: ${text}\nparticipant A as wrap: ${text}\nend\nparticipant B as nowrap: ${text}\nalt wrap: ${text}\nA->>B: work\nelse nowrap: ${text}\nB->>A: done\nend`
-    const native = parse(source)
-    expect(native.actors.map(actor => [actor.label, actor.wrap])).toEqual([[text, true], [text, false]])
-    expect(native.boxes?.[0]).toMatchObject({ label: text, wrap: true })
+    const model = parse(source)
+    expect(model.actors.map(actor => [actor.label, actor.wrap])).toEqual([[text, true], [text, false]])
+    expect(model.boxes?.[0]).toMatchObject({ label: text, wrap: true })
     expect(parse('sequenceDiagram\nrect wrap: rgb(240, 240, 240)\nA->>B: work\nend').blocks[0]).toMatchObject({ type: 'rect', color: 'rgb(240, 240, 240)' })
-    expect(native.blocks[0]).toMatchObject({ label: text, wrap: true, dividers: [{ label: text, wrap: false }] })
-    const positioned = layoutSequenceDiagram(native)
+    expect(model.blocks[0]).toMatchObject({ label: text, wrap: true, dividers: [{ label: text, wrap: false }] })
+    const positioned = layoutSequenceDiagram(model)
     expect(positioned.actors[0]!.labelPosition.block!.lines.length).toBeGreaterThan(1)
     expect(positioned.actors[1]!.labelPosition.block!.lines).toEqual([text])
     expect(positioned.boxes[0]!.block!.lines.length).toBeGreaterThan(1)
@@ -120,7 +120,7 @@ describe('parseSequenceDiagram – actors', () => {
     ['actor B:start as Named', 'B:start', 'Named', 'actor'],
     ['participant title:C@{ "type": "control", "alias": "Control" }', 'title:C', 'Control', 'control'],
     ['create participant item:0 as Created', 'item:0', 'Created', 'participant'],
-  ] as const)('preserves clear native colon IDs but refuses a typed body that cannot write them: %s', (declaration, id, label, type) => {
+  ] as const)('preserves clear family-parser colon IDs but refuses a typed body that cannot write them: %s', (declaration, id, label, type) => {
     const source = `sequenceDiagram\n${declaration}\nparticipant A as Before\nA->>B: Unchanged`
     // A create no later message reaches binds at the message right after it.
     expect(parse(source).actors[0]).toEqual({ id, label, type, ...(declaration.startsWith('create') ? { createMessageIndex: 0 } : {}) })
@@ -142,7 +142,7 @@ describe('parseSequenceDiagram – actors', () => {
   })
 
   it.each([['create)', true], ['destroy)', true], ['actor)', true], ['loop)', false], ['end)', true], ['right of)', true]] as const)('keeps keyword-prefixed message ID %s source-only', async (id, sender) => {
-    // A leading loop) is already a block opener, not a native message.
+    // A leading loop) is already a block opener, not a message.
     for (const [from, to] of sender ? [['A', id], [id, 'A']] : [['A', id]]) {
       const source = `sequenceDiagram\n${from}<<->>${to}: Message`
       expect(await upstream.publicAccepts(source)).toBe(false)

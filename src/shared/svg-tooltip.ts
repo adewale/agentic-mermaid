@@ -39,7 +39,7 @@ export function tooltipMarkup(prefix: string, cx: number, topY: number, text: st
 
 /** The same owned tooltip geometry, retained as paint rather than opaque SVG. */
 export function tooltipArtwork(prefix: string, plan: TooltipLayout | undefined, id: string, owner: SceneOwner): GroupMark {
-  return drawTooltipArtwork(marks, prefix, plan, id, owner) as GroupMark
+  return drawTooltipArtwork(marks.writtenMarks, prefix, plan, id, owner) as GroupMark
 }
 
 export function drawTooltipArtwork<T>(marks: DrawingFactory<T>, prefix: string, plan: TooltipLayout | undefined, id: string, owner: SceneOwner): T {

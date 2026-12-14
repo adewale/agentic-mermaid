@@ -51,10 +51,10 @@ describe('MCP — render_png tool', () => {
     expect(payload.warnings).toContainEqual(expect.objectContaining({ code: 'BELOW_READABLE_SIZE', cause: 'fitTo' }))
   })
 
-  test('happy path returns base64 PNG', async () => {
+  test('output=base64 returns base64 PNG', async () => {
     const r = await handleRequest({
       jsonrpc: '2.0', id: 1, method: 'tools/call',
-      params: { name: 'render_png', arguments: { source: 'flowchart TD\n  A --> B' } },
+      params: { name: 'render_png', arguments: { source: 'flowchart TD\n  A --> B', output: 'base64' } },
     })
     const result = r!.result as { content: Array<{ text: string }>; isError: boolean }
     expect(result.isError).toBe(false)
@@ -66,14 +66,15 @@ describe('MCP — render_png tool', () => {
     for (let i = 0; i < PNG_MAGIC.length; i++) expect(bytes[i]).toBe(PNG_MAGIC[i]!)
   })
 
-  test('output=image carries the base64 path\'s PNG bytes in an image content block', async () => {
+  test('by default an image content block carries the base64 path\'s PNG bytes beside a summary receipt', async () => {
     const source = 'flowchart TD\n  A --> B'
     const call = async (args: Record<string, unknown>) => (await handleRequest({
       jsonrpc: '2.0', id: 4, method: 'tools/call',
       params: { name: 'render_png', arguments: { source, ...args } },
     }))!.result as { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>; isError: boolean }
-    const base64 = JSON.parse((await call({})).content[0]!.text!) as { png_base64: string; receipt: Record<string, any> }
-    const image = await call({ output: 'image', receipt: 'summary' })
+    const base64 = JSON.parse((await call({ output: 'base64', receipt: 'full' })).content[0]!.text!) as { png_base64: string; receipt: Record<string, any> }
+    const image = await call({})
+    expect(await call({ output: 'image', receipt: 'summary' })).toEqual(image)
     expect(image.isError).toBe(false)
     expect(image.content.map(block => [block.type, block.mimeType])).toEqual([['text', undefined], ['image', 'image/png']])
     const bytes = Buffer.from(image.content[1]!.data!, 'base64')
@@ -94,11 +95,11 @@ describe('MCP — render_png tool', () => {
     const options = { padding: 40.1 }
     const small = await handleRequest({
       jsonrpc: '2.0', id: 2, method: 'tools/call',
-      params: { name: 'render_png', arguments: { source, options, scale: 1 } },
+      params: { name: 'render_png', arguments: { source, options, scale: 1, output: 'base64' } },
     })
     const big = await handleRequest({
       jsonrpc: '2.0', id: 3, method: 'tools/call',
-      params: { name: 'render_png', arguments: { source, options, scale: 3 } },
+      params: { name: 'render_png', arguments: { source, options, scale: 3, output: 'base64' } },
     })
     const a = JSON.parse((small!.result as { content: Array<{ text: string }> }).content[0]!.text) as { png_base64: string }
     const b = JSON.parse((big!.result as { content: Array<{ text: string }> }).content[0]!.text) as { png_base64: string }
@@ -115,7 +116,7 @@ describe('MCP — render_png tool', () => {
     const corner = async (id: number, background: string) => {
       const response = await handleRequest({
         jsonrpc: '2.0', id, method: 'tools/call',
-        params: { name: 'render_png', arguments: { source: 'flowchart TD\n  A --> B', background } },
+        params: { name: 'render_png', arguments: { source: 'flowchart TD\n  A --> B', background, output: 'base64' } },
       })
       const { png_base64 } = JSON.parse((response!.result as { content: Array<{ text: string }> }).content[0]!.text) as { png_base64: string }
       return Array.from(decodePng(Buffer.from(png_base64, 'base64')).rgba.slice(0, 4))
@@ -129,7 +130,7 @@ describe('MCP — render_png tool', () => {
     const render = async (arguments_: Record<string, unknown>) => {
       const response = await handleRequest({
         jsonrpc: '2.0', id: 50, method: 'tools/call',
-        params: { name: 'render_png', arguments: { source, scale: 0.1, ...arguments_ } },
+        params: { name: 'render_png', arguments: { source, scale: 0.1, output: 'base64', receipt: 'full', ...arguments_ } },
       })
       return JSON.parse((response!.result as { content: Array<{ text: string }> }).content[0]!.text) as {
         png_base64: string

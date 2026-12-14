@@ -30,10 +30,10 @@ test('pinned Mermaid treats sender-spaced central markers as messages', async ()
   ] })
 })
 
-test('native and agent retain sender-spaced central messages and exactly two actors', () => {
-  const native = parseSequenceDiagram(source.trim().split('\n'))
-  expect(native.actors.map(actor => actor.id)).toEqual(['Alice', 'Bob'])
-  expect(native.messages.map(message => [message.from, message.to, message.label, message.centralStart, message.centralEnd])).toEqual([
+test('family parser and agent retain sender-spaced central messages and exactly two actors', () => {
+  const model = parseSequenceDiagram(source.trim().split('\n'))
+  expect(model.actors.map(actor => actor.id)).toEqual(['Alice', 'Bob'])
+  expect(model.messages.map(message => [message.from, message.to, message.label, message.centralStart, message.centralEnd])).toEqual([
     ['Alice', 'Bob', 'Reverse', true, false],
     ['Alice', 'Bob', 'Dual', true, true],
   ])

@@ -13,7 +13,7 @@
  *    the endpoint form `A->B`/`A->B#k`;
  *  - the flowchart_edge_id UNSUPPORTED_SYNTAX lint is retired (modeled now);
  *  - edge METADATA (`e1@{ animate: true }`) is typed on the structured body,
- *    round-trips byte-identically, and renders natively without the
+ *    round-trips byte-identically, and renders as typed marks without the
  *    flowchart_edge_metadata lint.
  */
 import { describe, it, expect } from 'bun:test'
@@ -335,7 +335,7 @@ describe('flowchart edge IDs — verify contract', () => {
     expect(verify.warnings).not.toContainEqual(expect.objectContaining({ syntax: 'flowchart_edge_id' }))
   })
 
-  it('edge METADATA statements are typed, round-trip, render natively, and never become a phantom node', () => {
+  it('edge METADATA statements are typed, round-trip, render as typed marks, and never become a phantom node', () => {
     const source = 'flowchart LR\n  A e1@==> B\n  e1@{ animate: true }\n'
     const graph = parseGraph(source)
     expect([...graph.nodes.keys()].sort()).toEqual(['A', 'B'])

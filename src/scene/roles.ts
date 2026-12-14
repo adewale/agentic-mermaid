@@ -56,7 +56,9 @@ export interface SceneRoleTraits {
   domIdentity: boolean
   /** Whether endpoint-bearing marks receive relation accessibility semantics. */
   relation: boolean
-  /** Styled-backend realization policy. */
+  /** Styled-backend realization policy: 'none' keeps every mark of the role
+   * crisp; otherwise every mark of the role is sketched by its own kind's
+   * sketcher, and the value names the kind the role is mostly drawn as. */
   sketch: SceneSketchPolicy
   /** Whether text receives the cartographic readability halo. */
   textHalo: boolean

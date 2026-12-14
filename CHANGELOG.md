@@ -4,29 +4,63 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ## Unreleased
 
-### Deprecated
+The next release is **0.6.0**. It changes defaults and renames public values;
+read **Breaking changes** before upgrading.
 
-- **0.6.0 will make the compact agent views the defaults.** Nothing changes in
-  this release; every compact view below is opt-in today, and each current
-  default has a name you can pin now so the flip does not affect you:
+### Breaking changes
 
-  | Surface | 0.6.0 default | Keep today's output with |
-  |---|---|---|
-  | MCP `render_svg`, `render_ascii`, `render_png` | `receipt: "summary"` | `receipt: "full"` |
-  | MCP `render_png` (local and hosted) | `output: "image"` | `output: "base64"` |
-  | `am verify` | `--summary` | `--full` |
-  | `am mutate --json` | `--summary` | `--full` |
-  | `am capabilities` | `--summary` (index) | `--full` |
-
-  The `--help` text of those commands and both MCP servers' `instructions`
-  carry the same notice.
-- **0.6.0 will make source-preserving edits the default for `am mutate` and
-  MCP `mutate`.** Today both still write the whole diagram canonically; pin that
-  output now with `am mutate --canonical` or `mode: "structured"`.
-  `am mutate --help` and the MCP `mutate` tool description carry the notice.
+- **Compact agent views are the defaults.** MCP `render_svg`, `render_ascii`
+  and `render_png` return the summary receipt; pass `receipt: "full"` for the
+  complete receipt. MCP `render_png` (local and hosted) returns an MCP image
+  content block; pass `output: "base64"` for `png_base64` in the JSON.
+  `am verify`, `am mutate --json` and `am capabilities` print their compact
+  views; pass `--full` for the previous output. `am capabilities --family <id>`
+  still returns those families' full entries.
+- **Source-preserving edits are the default for `am mutate`, `am batch` and
+  MCP `mutate`.** Lines the ops do not touch keep their authored bytes. Pass
+  `am mutate --canonical`, `preserveSource: false` on an `am batch` mutation
+  line, or `mode: "structured"` to re-serialize the whole diagram. The library
+  (`mutate`, `applyOps`) and Code Mode keep structured mode.
+- **CLI flags that only named a default are gone.** `am mutate
+  --preserve-source`, `--summary` on `am verify` and `am mutate`, and
+  `am render --graph-layout` / `--graph-layout-fallback` now exit 2 with a
+  hint: omit them. `am render --options '{"graphLayout":{...}}'` still sets
+  graph-layout preferences, and `am capabilities --summary` remains.
+- **Extensions must declare a range that admits 0.6.0.** A `0.x` caret range
+  is minor-bounded, so an extension, style, backend or resource declaring
+  `compatibility: { core: '^0.5.0' }` is refused. Declare `'^0.6.0'`, or
+  `'>=0.5.0'` if it works with both.
+- **The Native/Agentic graph-layout backend is gone** (removed 17 November
+  2026). ELK is the only general graph engine, so `graphLayout` takes only
+  `quality` and `viewport`: `backend` and `fallback` are rejected with any
+  value, including the former `'elk'` and `'none'`. Delete them; pass
+  `graphLayout: {}` where you passed `{ backend: 'elk' }` and want the receipt
+  to record the layout decision. `AGENTIC_MERMAID_EXPERIMENTS=indexed-layout`
+  no longer exists.
+- **Other compatibility aliases are removed.** `ParseError.col` is gone (read
+  `column`); the PNG receipt's `fonts.loadSystemFonts` is gone (read
+  `fonts.systemFonts`; `'none'` means no system fonts, and the
+  `loadSystemFonts` option is unchanged); the never-thrown
+  `MindmapDuplicateIdError` export is removed.
+- **ER opaque segments use the same spelling as Sequence and Gantt.** An ER
+  body's unmodelled lines are `{ kind: 'opaque-block', lines }` statements; they
+  were `{ kind: 'opaque', lines }`, which also named the whole-body opaque kind.
+- **Public values no longer use "native" for built-in or direct drawing:**
+  - paint certificates (`PaintLayoutCertification.scope`): `'builtin-scene'`,
+    was `'native-scene'`;
+  - `ZENUML_CAPABILITIES` and `UPSTREAM_ZENUML_CAPABILITIES`: keys
+    `builtinParse` and `builtinScene`, were `nativeParse` and `nativeScene`;
+    `ZENUML_CAPABILITIES.rendering` is `'builtin-scene'` and `.backend` is
+    `'builtin-sequence-scene'`;
+  - `FamilyOperations.bodyAccessibility` reports `syntax: 'grammar'`, was
+    `'native'`;
+  - the upstream family index marks a header Agentic Mermaid draws with
+    `agenticStatus: 'builtin'`, was `'native'`.
 
 ### Added
 
+- Terminal certification reports `TERMINAL_FRAME_INTRUDED` when a card sits
+  wholly inside a container it does not belong to.
 - PNG output (library, CLI, standalone binary, local and hosted MCP
   `render_png`) bundles Noto Emoji, a monochrome outline face, as its last
   fallback, so emoji draw without host fonts instead of as empty boxes. It
@@ -264,6 +298,149 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ### Changed
 
+- SVG (State and Flowchart): self-loops on a box card take one free face
+  each (a face no other transition uses); where a free face would take a
+  second loop, those loops nest on it, each enclosing the one before, with
+  each label beside its own loop and the labels stacked top to bottom in
+  authored order. They used to share faces two nested at a time, their
+  labels at the corners and often far from their loops
+  (nullean/mermaider#49). A face takes as many loops as it seats with
+  arrowheads 6px apart, three on a single-line state; further loops go to
+  another free face.
+- Paint certification proves an arrowhead resting on a brace's point, and no
+  longer over-claims stroke cover at a bevelled reflex corner.
+- Paint certification decides from the ink actually painted, rather than a
+  marker's box, whether later artwork hides an endpoint marker or a label:
+  circle and cross ends, a marker resting against a dashed outline or an
+  ellipse met aslant, a curved route's clipped arrowhead, an actor's limbs, a
+  translucent leader and a timeline rail broken around a header. 18 of the
+  20 real diagrams it left `unverified` (C4, Use Case, Flowchart, Timeline,
+  Wardley) now pass; a marker or label really covered stays reported. The
+  outline a circle or cross end touches may hide at most the symbol's own
+  stroke width of it, measured in from its outermost ink, so a thick border
+  that hides part of the symbol (an 8px border turning `--x` into `>`)
+  leaves it `unverified`.
+- `describe` lists a source-level flowchart's labels (one with Markdown
+  strings, images or click handlers) as the drawing shows them, read by the
+  renderer's own parser. It garbled Markdown strings, `<br/>` and quoted
+  shapes (`` {"`The **dog** in the hog`"} ``, `["Start"]`) and missed nodes, edge
+  and group labels written on other lines: 9 of the 12 such real diagrams
+  disagreed with their drawing, now none.
+- `describe` reports labels as they are drawn in Flowchart, Swimlane,
+  Agentflow, ER, Mindmap, Block and Use Case: formatting tags (`<b>`, `<i>`),
+  Markdown emphasis and entities (`&nbsp;`) are read, not repeated. A Use Case
+  string that is not a markdown string keeps its asterisks, as drawn.
+- Describe JSON gains an optional `generated: true` field on entries of
+  `nodes` and `edges`: in the `DescribeTree` from `describeMermaidTree`,
+  `describeMermaid(d, { format: 'json' })`, `am describe --format json` and
+  the `tree` of MCP `describe` with `format: 'json'`. The change
+  is additive: the field is absent where the label is the author's, and no
+  existing field changes. It marks the labels describe names itself: on
+  nodes, an unnamed XY chart series (`bar series`), a GitGraph commit id or
+  merge message the author did not write, and ZenUML's external caller; on
+  edges, a relationship named by its kind (such as `inheritance`,
+  `association`, `after`, `merge`). A GitGraph commit is labelled as the
+  drawing labels it (a merge with an authored id by that id). A Use Case
+  include or extend is labelled `<<include>>` / `<<extend>>`, as drawn.
+- Terminal (Unicode): in every family that routes edges to boxes (Flowchart,
+  State, Use Case, Event Modeling, Agentflow, Class, Block, Swimlane, C4,
+  Requirement and Architecture), an edge end without a marker now joins its
+  node's border with a junction at the source and the target alike
+  (`│ A ├─────┤ B │`), and a subgraph frame joins at either end. Ends with
+  markers keep a plain border, a dashed border
+  takes the solid tee, a port on a class or requirement divider row becomes
+  `┼`, and ASCII output is unchanged.
+- Terminal: a marker at the start of an edge now stands one cell outside its
+  node's border, exactly like the end marker (and on the face of an open text
+  or brace node); the border under it stays plain. Bidirectional, circle and
+  cross edges are symmetric.
+- Block `==>` links are drawn heavy in terminal output, and in the SVG at
+  Flowchart's thick width (twice the line width; it was a fixed 3px).
+- Terminal Use Case actors are labelled with a `<<actor>>` keyword line and
+  `[icon] label`, instead of `[actor] label [icon]`.
+- Terminal container titles follow one rule: plain groups (subgraph, state
+  composite, use case boundary, block composite, class namespace,
+  architecture group) centre their title just inside the top border. Lanes
+  and columns keep a left header, sequence fragments keep their border tab,
+  and C4 boundaries keep their authored alignment.
+- Paint certification: a later solid card drawn over an earlier card is now
+  reported, unless the two share an owner, one is nested in the other, or the
+  producer declared the overlap with the new `ShapeMark.overlapGroup` (Venn
+  sets and regions declare it). A marker entering a concave card is proved
+  from its whole hull instead of its corners; shapes drawn as a bare fill plus
+  side lines (curved trapezoid, display) have their arrow contacts proved; a
+  multi-segment straight connector is bounded by each bend's own join instead
+  of the widest miter.
+- Terminal output draws one glyph per edge meaning in every family: filled
+  arrowheads are `►◄▲▼` (the sequence `▶◀` set is gone), Swimlane `-->` has a
+  filled head and `==>` a heavy line, and Block and Swimlane `--o` ends match
+  Flowchart's `◯`. Renderer-added keywords are `<<word>>` in both charsets,
+  including ZenUML and Event Modeling (Unicode wrote `«word»`). Architecture
+  group icons are written `[icon] label`, like services. Outline families
+  (Treeview, Railroad, Mindmap, Timeline, Treemap, Ishikawa, Sankey) share one
+  set of branch guides; Treemap and Ishikawa now mark the last child.
+- PNG output where the native rasterizer is not installed (a package manager
+  run with `--omit=optional`, or a platform without a prebuilt
+  `@resvg/resvg-js` binary) now fails with `PNG_RASTERIZER_FAILED` and the
+  install command, instead of a bare `Cannot find module`. The CLI reports it
+  as `INTERNAL_ERROR` (exit 4), not as a source error. SVG and terminal output
+  never load the rasterizer and are unaffected.
+- A source-preserving edit refused because it would introduce an engine
+  defect now exits 4, like the canonical path (it exited 3).
+- A source-preserving edit is kept local only when the diagram it reads as
+  holds every ordered part of the edited model in the edit's order (a
+  Block's siblings, a mindmap's children, a graph's nodes); one that reads
+  only in the order the canonical output reads in is used when no local
+  change reads in the edit's order. Block moves and indexed inserts, mindmap
+  child moves, and edits that change a Class, ER, Flowchart or AgentFlow
+  node or declaration order were reported as `local` while reading in
+  another order; they are now written in the edit's order, or canonically
+  with the reason. A local Block or ER edit writes a new `style` or
+  `class` line below the block or entity it names (Mermaid 12.2.0 rejects
+  or ignores it above), and no longer repeats the Block root's implied
+  `columns auto` inside a composite.
+- `rename_node` keeps a Flowchart node in its place in the node order; it
+  moved the renamed node last, which could move it in the drawing.
+- An AgentFlow edit returns its nodes, flows and edges in the author's
+  order with the edit applied (it returned them in the canonical writer's
+  order), so `rename_node` keeps the node's place there too, and more
+  edits to a source that declares nodes apart from their edges stay local.
+  Canonical AgentFlow text is unchanged. Some edits still fall back to
+  canonical output, with the reason: among them a shape or metadata edit
+  to a node written with its `@{…}` properties on the declaration line.
+- A source-preserving batch that changes the diagram's first line (its
+  direction, orientation or `showData`) together with other edits is
+  applied; some such Flowchart, AgentFlow, Pie and XY chart batches threw
+  a `TypeError` (an internal error at the CLI).
+- A source-preserving edit that is written canonically returns the diagram
+  its text reads as (for AgentFlow and Flowchart, in the text's node
+  order), so a following edit gives the same result from the returned
+  diagram as from the returned text.
+- The render-options contract (`docs/api.md`, the JSON schema and
+  `describe_sdk`) states the real `nodeSpacing` and `layerSpacing` defaults:
+  28 and 48 for Flowchart and State, and each other family's own default. It
+  previously claimed 24 and 40 for every family.
+- PNG rendering keeps its font files (the bundled fonts and the fallback
+  copies of system and `fontDirs` fonts) in the user's cache directory, shared
+  by all of the user's processes on every OS, Windows included:
+  `$XDG_CACHE_HOME/agentic-mermaid/fonts` or `~/.cache/agentic-mermaid/fonts`
+  on Linux and BSD, `~/Library/Caches/agentic-mermaid/fonts` on macOS and
+  `%LOCALAPPDATA%\agentic-mermaid\fonts` on Windows. Each process used to
+  write its own 5 MB copy of the bundled fonts and remove it only on a clean
+  exit. Entries unused for a week, copies whose source font file changed or is
+  gone, and the least recently used entries beyond 512 MiB (sparing entries
+  used in the last minute up to 1 GiB) are removed; the directory may be
+  deleted at any time. A render that finds a font file it drew from removed
+  afterwards draws again, and fails with `PNG_RASTERIZER_FAILED` after three
+  attempts instead of returning an image with missing glyphs. A cache
+  directory that cannot be created, or that is not the user's alone to write
+  (owned by another user, or writable by everyone), is not used: the process
+  keeps a private directory under the OS temp directory, reuses it for every
+  render, removes it at exit, and removes one a killed process or worker
+  thread left behind. PNG bytes are unchanged.
+- The standalone binary removes the embedded-font verification directories
+  that a killed process left in the OS temp directory, once they are an hour
+  old.
 - Native PNG output falls back to installed system fonts automatically, so
   CJK draws on a host with a CJK font (Noto Sans CJK, PingFang, Microsoft
   YaHei) instead of as empty boxes. Bundled faces are tried first and decide
@@ -321,6 +498,310 @@ This changelog tracks user-facing changes for **Agentic Mermaid**, a fork of `lu
 
 ### Fixed
 
+- SVG UseCase: a circle (`--o`, `o--`) or cross (`--x`, `x--`) end sits
+  wholly outside the use case or actor it touches, its near edge at the
+  endpoint, as an arrowhead's tip does. It was centred on the endpoint, so the
+  node painted over half of it and `User --x Finish` read as an arrow into
+  Finish.
+- SVG Flowchart/Agentflow: a circle or cross end that meets a slanted or
+  curved face moves back along its route until none of its ink lies under the
+  node, so its near edge touches the outline. Agentflow #4's `fix --x check`
+  arrives near the diamond's right vertex, and one arm of its cross lay under
+  the diamond's fill, which left the paint certificate `unverified`.
+- Paint certification bounds a Scene marker with a `scale` hint other than
+  one by a box that holds the marker as the SVG draws it, at scale one (the
+  hint is not written). It scaled the marker's box, and a polygon's outline,
+  about the marker's reference, which can lie outside the drawn symbol, so a
+  circle or polygon end hidden under a later card could pass.
+- SVG State: concurrency regions keep their authored order across the
+  composite (left to right in a top-to-bottom diagram, top to bottom in a
+  left-to-right one), as the terminal draws them. The official example with
+  NumLock, CapsLock and ScrollLock regions drew ScrollLock first. A composite
+  with its own `direction` lays its regions in one line instead of packing
+  them into rows. Regions a transition from outside the composite reaches
+  into keep the layout's order.
+- Terminal `targetWidth`: `AsciiWidthError.requiredWidth` is a width the same request renders at. It used to report the width the failed render measured, and rendering at that width often failed again with a larger one (nullean/mermaider#49 at 60 cells said 63, then 68; 69 fits): over the real diagrams at 40, 60 and 80 cells, 186 of 493 width errors reported a width that failed, in Flowchart, Swimlane, Architecture, C4, Event Modeling, State and 14 other families. The renderer now renders again at each measured width until one fits (at most 64 renders; 34 at most on the real diagrams) and reports that width; it need not be the narrowest. A width error costs more: 78 ms on average instead of 26 ms on the real diagrams, 2.1 s for the largest (mermaid#6519).
+- Sketch looks: the drawn ink of every shape and connector carries the same
+  `class` and `data-*` hooks as the crisp look, so stylesheet selectors such
+  as `.edge` or `.pie-slice` reach it; `data-id` stays unique, on the
+  connector's carrier element.
+- PNG: with `--font-dirs` or `--system-fonts`, a CJK font no longer redraws
+  the Latin of a mixed Latin and CJK label. A fallback face draws only the
+  characters no earlier face covers (bundled faces, then font directories in
+  order, then installed fonts); a family the diagram names still draws all of
+  its text.
+- Terminal: a route no longer runs along a subgraph, group or boundary frame
+  in any family; it crosses the frame perpendicularly, and an Architecture
+  route never enters or turns on a group frame's corner. Certification reports a
+  route or frame stroke drawn along a container border it does not own
+  (`TERMINAL_FRAME_OCCLUDED`).
+- Terminal certification checks that every card, note, container, fragment and
+  node frame is closed in the drawn cells (`TERMINAL_FRAME_OPEN`), allowing
+  only its own title, fold or tab, route junctions and declared openings.
+- Terminal: a Class or Requirement relation end without a marker takes its
+  port one row off a compartment divider when the card's side has room, so its
+  join no longer draws `┼`.
+- Terminal: a Class-like diagram avoids drawing a route round a card it could
+  cross. This search and the divider-row seating run as a first attempt with
+  a work ceiling of their own; a diagram they cannot finish is routed by the
+  plain search as before, so it is not refused with `TERMINAL_WORK_LIMIT`.
+- Terminal: a Flowchart or State route and its label keep out of a subgraph
+  that holds neither of the edge's endpoints when a path outside it exists;
+  a route inside one read as a second frame round its members.
+- Block: `A o--x B` and the other links with an `o` or `x` start marker draw
+  one edge from A to B with both markers, not a block named `o`; a labelled
+  link keeps its start marker. Mermaid reads these spellings differently, and
+  `verify` reports `block_link_start_marker` where it does. The marker is read
+  only before a `--`, `==` or `-.` link: `A x.-> B`, which Mermaid rejects,
+  stays rejected. It is read only in a plain statement and only when no block
+  has that name, so `block:g:2 x--> b` still opens `g` with a first statement
+  `x --> b`, and `a x--> b` beside a block `x` still links `x` to `b`, as in
+  Mermaid. The writer puts a labelled link's start marker (`o`, `x`, `<`) on
+  its closing half (`A -- "l" o---> B`), which Mermaid 12.2.0 reads the same
+  way. Mermaid has no spelling for an unlabelled link that starts with a
+  circle or cross, so `add_edge` refuses to build one (`INVALID_OP`) and says
+  a label makes it writable (#640). A link read from authored `A o--x B`
+  keeps its spelling and its warning; it is refused only once a block takes
+  the marker's letter as its name.
+- Block: a composite header that carries a link (`block:g["G"]:2 --> b`)
+  keeps the composite's id, label and width, the link and the linked block,
+  where Mermaid loses them. `verify` reports `block_header_link`, and the
+  writer puts the link on its own line. The linked block is placed and
+  shaped by its own declaration wherever that stands, so a later `block:b`
+  keeps its children, label and width; a shape or label written in the
+  header is used only where the declaration writes none.
+- Block: a block declared again keeps the later declaration's children and
+  width, where Mermaid drops them (`A --> h` followed by `block:h` with
+  children). Its children keep the order they have in the source, a
+  composite stays a composite when a later statement gives it a leaf shape,
+  and `verify` reports `block_redeclared`, once per line, where Mermaid's
+  reading differs: children it drops, a width it does not draw, or a leaf
+  shape it draws in place of the composite, or a `columns` line it
+  ignores. The `columns` of the first declaration Mermaid reads stand;
+  where that declaration writes none, the first `columns` written for the
+  block does, so a later declaration's only `columns` line is drawn.
+- Block: a composite with no children of its own (`block:g` holding only
+  `columns 2`, or only a block placed earlier) keeps a typed body, and the
+  writer spells it with its `columns` line (`columns auto` where it has
+  none), which Mermaid 12.2.0 reads as the same empty composite.
+  `remove_block` of a composite's last child and `add_block` of a composite
+  without children are written that way.
+- Block: `verify` reports `block_link_chain` where Mermaid keeps only the
+  last link of a chained statement such as `A --> B --> C`. Block warnings
+  are reported at their authored lines in diagrams with `accTitle` or
+  `accDescr`, and `A <== "l" <==> B` no longer draws a
+  `block_link_start_marker` warning.
+- Block: a `class` or `style` line is read wherever it stands, before or
+  after the block it names, and `verify` reports `block_style_target` where
+  Mermaid reads it differently: a `class` above the block's declaration
+  (Mermaid drops that block), a `class a, b` list (Mermaid misses `b`), and a
+  `style` on a block Mermaid has not read yet, never declares, or names in a
+  list (Mermaid rejects the whole diagram). A `class` or `style` naming an
+  undeclared id no longer rejects the diagram; it has no effect and is
+  reported. A block only a composite header's link names counts as one
+  Mermaid never declares.
+- Block: a new `style` or `class` line written by a source-preserving edit
+  goes below the declaration Mermaid reads, so Mermaid applies it.
+  A `style` or `class` edit on a block Mermaid never declares (named only by
+  a composite header's link or inside a chained link) is written by the
+  canonical writer, which declares the block, so Mermaid draws it with its
+  style or class; the result's `preservation` says why.
+- Block: a class or style naming a generated id such as `block_generated_1`
+  no longer attaches to an anonymous composite or spacer; generated ids avoid
+  every name the source uses.
+- Block: `update_block` works on a composite that holds a `space`, and an
+  edit that would need a spacer's name is refused with a reason.
+- Block: a link between a composite and a block inside it is drawn inside the
+  composite's frame, so `add_edge` from a composite to its own child no longer
+  fails verification; where another route or a label would meet it there, it
+  takes another side, or the whole diagram keeps the earlier routes. The
+  terminal output keeps such a link inside the frame too.
+- Terminal: self-loops no longer run along a container border or across
+  another link's arrow approach.
+- SVG: Block composite and Use Case boundary titles start at the left like
+  every other plain group, so a Use Case title no longer sits where routes
+  cross the boundary header.
+- Flowchart: circles, stadiums and ellipses with a crowded face are sized so
+  every arrowhead on that face meets the outline within the arrival angle, and
+  an end that wrapped round its own curved node is re-seated when that removes
+  a crossing (mermaid#5094, mermaid-rs-renderer#29). Arrowheads that share
+  such a face are spaced by the marker the look draws, and lane alignment does
+  not pack them closer.
+- Flowchart: large diagrams with many fan-ins and fan-outs lay out faster;
+  bundling checks each trunk only against the routes beside it (150 nodes: 7.6
+  s, was 11.1 s). Output is unchanged.
+- gitGraph: commit-label tabs paint opaquely and hold their whole label, so
+  branch and cherry-pick lines no longer show through labels. Sequence: a
+  fragment title clears the lifelines under it whenever its tab does not hide
+  them.
+- Shapes and connectors are drawn with the numbers their SVG elements write,
+  so certification proves the geometry actually written; a thick arrow whose
+  end had a long binary tail no longer stays `unverified`.
+- Paint certification reports text drawn over earlier line ink with no opaque
+  cover between them, and proves cover by a rounded rectangle from its
+  outline.
+- Layout certificates state the smallest device scale their stroke-join proofs
+  hold at (`minimumDeviceScale`, 1/16). A PNG drawn below it reports its paint
+  certificate as `unverified` (`DEVICE_SCALE`).
+- Sketch looks (hand-drawn, excalidraw, freehand, watercolor, chalkboard and
+  the other rough and hybrid styles) get a paint certificate proved from the
+  ink the sketch draws, instead of always `unverified` with `OUTPUT_SCOPE`.
+  The SVG is unchanged. A sketched render takes longer, the cost of the
+  certification it used to skip: about a third more over 38 benchmark
+  diagrams, half as much again for larger class, sequence and state diagrams,
+  and two to two and a half times as long for flowcharts (32 nodes: 14 ms to
+  38 ms). Crisp output is not affected. With `layoutSafety: 'strict'`, a
+  sketched render that certifies is now drawn; it used to be refused.
+- Terminal: a note in a bottom-to-top State diagram keeps its closed frame;
+  it had lost its bottom-right corner.
+- Terminal: a short edge with markers at both ends, or a dotted or thick
+  line, keeps at least one line cell between its markers at every padding
+  (`│ B │◯╌◯│ C │`), so its line style still shows; tight paddings had drawn
+  the two markers touching.
+- Terminal: a Sequence `box` widens to hold the notes on its participants,
+  so a note no longer sits on the box's border, and a note over participants
+  inside a box (or across its border) no longer fails layout certification.
+- Terminal certification: a Sequence fragment frame drawn along a `box`
+  border now fails with `TERMINAL_FRAME_OCCLUDED` instead of passing; the
+  layout still draws it there.
+- Paint certification now reports `unverified`, not `passed`, in cases where
+  a mark's ink can reach another's: a polygon card whose miter tip follows a
+  repeated or closing point; a dashed curved connector with square caps; a
+  stroke joined with `miter-clip` or `arcs`, now read as the widest join any
+  renderer draws for reach and the narrowest for cover; and a dashed
+  connector crossing a note it does not attach to.
+- Sequence: a note, activation bar or fragment tab whose fill is
+  transparent, translucent or `none` no longer cuts a gap in the lifeline (or
+  the earlier bar) beneath it. Timeline: on a translucent page the rail runs
+  through the period rings.
+- Flowchart: self-loop arrowheads on curved and slanted shape sides now rest
+  on the painted outline instead of standing up to 2px short; an edge end's
+  crossing with an ellipse or curve is solved exactly from the painted path.
+- Flowchart: document, tagged-document, lined-document, multi-document and
+  paper-tape labels no longer overlap their wavy edges; these nodes are
+  taller.
+- State: a note with no room beside its state now sits where a dashed
+  connector can reach its own state, in every direction, instead of beside
+  another state with no connector.
+- State: a note's dashed connector no longer runs through another note, and
+  two notes beside one state no longer overlap; a later note keeps off the
+  connectors of the notes placed before it, in every direction.
+- Use case: in a left-right diagram, any number of arrivals on one side of a
+  use case now meet its ellipse within 40° of square; a crowded use case grows
+  taller to hold them. Two actors reaching one use case keep separate
+  arrowheads.
+- Use case: in a top-down diagram, a small use case with many arrivals on
+  its top or bottom grows wider to hold them, so their arrowheads stay apart
+  and meet the ellipse within 40° of square.
+- Flowchart: arrows sharing a curved side (stadium, ellipse, cylinder) are
+  spaced within the curve's square-on stretch when it holds them.
+- In the sketch looks, gitGraph branch lines, the timeline rail and
+  sequence/ZenUML fragment dividers are now hand-drawn like the lines around
+  them instead of staying ruler-straight; branch lines and rail runs still end
+  exactly at the commits and period rings they meet.
+- In the open-box sketch looks, cylinders, horizontal and lined cylinders,
+  displays and database shapes are drawn open like other boxes; the body no
+  longer keeps a fill under an empty top cap.
+- PNG: a label mixing Latin and CJK (or another script only an installed font
+  covers) draws its Latin in the same face as pure Latin text; the installed
+  fallback font now only fills the glyphs the bundled faces lack. Fonts loaded
+  with `--font-dirs` or `--system-fonts` are not masked this way.
+- Terminal: an arrowhead at a face with no drawn border (text, brace) now
+  stands where the border would be, instead of two blank cells from its label.
+- Terminal: Block shapes draw the same cue as the Flowchart shape they name;
+  sequence message labels clear stacked activation bars; a class note sits on
+  one line with its class, so its connector runs straight; a state note pushed
+  below its state keeps its connector when other notes are present.
+- Class: a third note on a class in a tight namespace now sits just outside
+  the namespace beside its class, instead of a whole note lane away.
+- Flowchart shapes no longer draw their own outline, rule or brace through the label. Small marks (hourglass, bolt, small, filled, crossed and framed circle, fork) put the label beside the symbol, and enclosing shapes (divided and window-pane rectangles, braces, horizontal cylinder, triangles, cloud) grow to hold it.
+- Manual input (`sl-rect`), framed stop (`fr-circ`), lined process (`lin-rect`) and tagged process (`tag-rect`) draw their own symbols instead of duplicating the parallelogram, double circle, subroutine and card.
+- Stacked rectangles, stacked documents, disk storage and horizontal cylinders hide the layers behind them and fill evenly.
+- Data store, stored data (`bow-rect`), display (`curv-trap`), loop limit (`notch-pent`) and the disk-storage band use their conventional flowchart forms.
+- Sequence boundary, entity, database, collections and queue participants keep their glyph's size at any label length instead of stretching to the label's width. The boundary's bar joins its circle with a stem, the entity's circle rests on a line tangent to it, the queue is a horizontal cylinder instead of a pill with a line through it, and the control's arrowhead sits on its circle's rim.
+- gitGraph branch names and tags are centred in their pills with equal padding (left-to-right branch names used to touch the pill's right border), and top-to-bottom and bottom-to-top commit labels no longer cover their commit mark.
+- Mindmap `)cloud(` nodes are drawn as a scalloped cloud instead of an ellipse, and circle, cloud and `))bang((` nodes grow to keep long or multi-line labels inside their outline.
+- Terminal output (unicode and ascii) draws a flowchart database `A[("…")]` with rims inside its rounded ends, so it no longer looks like a rounded node; block `b[("…")]` databases use the same drawing as C4 databases, and an ellipse `A(-…-)` is drawn differently from a circle.
+- Database cylinders are painted back to front, so a filled cylinder shows its whole top rim and only the near arc of its base. Flowchart and block cylinders drew the base's far rim across the body; C4 database cards did too since their outline was split for paint certification, where it crossed the last label line; the sequence `database` participant was drawn upside down, with the full ellipse at the base and a bare arc on top.
+- In the sketch looks (excalidraw, watercolor, patent drawing, risograph and the open-box looks), a shape no longer shows the parts of itself that its own filled pieces hide: the far rim of a database cylinder (flowchart, block and C4 cards, where it crossed the last label line), the back sheets of stacked rectangles and documents, the far caps of horizontal cylinders and displays, and the back of a disk's band. Doubled glaze where pieces overlap is gone too.
+- Flowchart edges end on the drawn outline of cloud, stored data (bow-rect), document, flag, delay, brace, data store, hourglass, bolt and fork shapes instead of stopping short at an invisible box, and fan-out from an hourglass or bolt no longer floats off the symbol. On a side where a shape draws nothing (the open side of a brace), an edge keeps the gap a plain text node gets. Several edges merging onto a fork or join bar reach the bar. An edge whose route first bends inside one of these shapes leaves from the side it reached instead of crossing the shape's body, a self-loop keeps its arrowhead on the outline and clear of the label, and fan-out from a notched rectangle or notched pentagon starts on the drawn outline. `verify` checks edge ends against the painted outline. A self-loop on a labelled symbol shape (bolt, filled, small or framed circle, fork) attaches to the drawn symbol instead of the box around it and its label, and paint certification can now prove an arrowhead that ends on a concave outline or on a shape's bare side line. Two branches leaving an hourglass start on the drawn symbol; they were moved to the midpoints of its box's sides, tens of pixels away.
+- Mindmap nodes follow the sketch looks (hand-drawn, excalidraw, watercolor, freehand, pen-and-ink, blueprint, chalkboard, patent drawing, risograph and the rest) like flowchart nodes: their outlines are sketched and filled in the look's style instead of staying crisp, and a cloud node is one scalloped outline. Paint certification now checks each branch against the node outlines it passes. A curved branch is proved clear against the node's drawn outline, so one that only crosses the empty corner of a round or slanted node's box still passes; a branch whose ink does touch another node's outline is reported as a potential occlusion and the certificate is `unverified`, where it used to pass unchecked.
+- Mindmap layout gives every subtree its own band and ends each branch's curve just short of its child's column, with a straight run into the child. A parent taller than its children no longer covers a neighbouring subtree, and a branch into a `))bang((` node no longer runs over that node's siblings. Node positions of maps that had no overlap are unchanged; only their branch paths gain the short straight run.
+- Paint certification proves arrowheads against shapes drawn as one path (cloud, document, flag, delay, stored data, braces and the other path shapes), reading the painted path itself; an arrowhead under such a shape used to be `unverified` whatever it did, so their self-loops and most arrivals now certify. An arrowhead's border contact is credited only to an outline painted over the face it touches, so a bare filled face painted over an earlier outline no longer passes.
+- Terminal output: bottom-to-top flowchart, state, use-case and agentflow diagrams no longer draw rounded, database, hexagon and trapezoid nodes upside down; each node keeps its upright drawing and label. Mermaid v11 `@{ shape: … }` nodes get their own terminal look instead of a plain box (wavy document foot, stacked side, divider rules, braces, triangle, cut corners and symbol cues), and an alias draws as its canonical shape. An edge leaving a side its node does not draw (the open side of a brace, a text node, a rectangle with an omitted border) starts on a plain line instead of a junction glyph. A bottom-to-top rectangle with `borders:` keeps the authored sides (a top border used to be drawn at the bottom) and the same gap between label and border as top-to-bottom. A side edge no longer runs along a tight document node's wavy foot, an edge leaving the doubled side of a stacked node joins it with `╟` instead of breaking it, the window-pane corner is `┌` instead of `┼`, and invisible links (`~~~`) no longer leave a junction glyph on their source node.
+- Terminal output: a sequence message with a central connection (`()`) keeps its arrowhead beside the circle (`○◀───`) instead of losing it. Sequence `boundary`, `control`, `entity`, `database`, `collections` and `queue` participants each get their own cue instead of the plain participant box. An edge between document, tagged document, stacked document, divided rectangle and window-pane nodes runs straight; these nodes are one row taller so their band has a row at both ends.
+- Terminal output draws every broken relationship line with the same glyphs in every family (`╌` across and `╎` down; `.` and `:` in ASCII): flowchart `-.->` used `┄`/`┆`, and class, requirement, block and swimlane lines used `╌` across but `┊` down. Dotted (`┈`/`┊`) remains only where a family tells dashed and dotted apart (C4 `lineStyle: dotted`, state region dividers). A note in a class, state or sequence diagram is drawn with a folded top-right corner (`◥`, `\` in ASCII) so it no longer looks like one more card, and its connector is a dashed line with no arrowhead. A dashed sequence self-message keeps its vertical leg dashed.
+- Terminal class notes sit beside the class they annotate with a short connector, instead of below the whole diagram at the end of a long loop. Terminal sequence message labels sit in one gap between two lifelines, with a blank cell on both sides, and no longer overwrite or touch a lifeline they pass.
+- ASCII terminal output writes sequence participant types as `<<boundary>>`, `<<control>>` and so on instead of `«boundary»`; Unicode output uses the same `<<…>>` as class and requirement keywords. ASCII mode refuses any line, marker or mark glyph outside printable ASCII. ASCII output of event modeling and ZenUML writes its separators and keyword brackets in ASCII (` - `, `<<create>>`); SVG, Unicode output and the typed body keep ` · ` and guillemets.
+- Terminal cards and notes with a single connector on a face are as tall as their text; a lone port no longer stretches the face to five cells. Terminal certification reports a card painted over a container's border (`TERMINAL_FRAME_OCCLUDED`).
+- Use case: in a left-to-right diagram a use case met by two or more separate relationships is drawn less flat (about 2.2 to 1), so every arrowhead meets its ellipse within 40° of square instead of lying along the flank. On the official examples no arrival is past 40° (worst 38°).
+- Class: a second note on a class inside a tight namespace frame sits just outside the frame beside its class, instead of a whole note lane away.
+- Radar ring labels sit on the ring they name. They were placed at the circle's radius, which on a polygon graticule falls outside the ring's straight edge.
+- State notes sit beside the state they annotate (across a left-to-right flow, below or above it) and are joined to it by a dashed connector. A note used to be pushed outward in one direction only and had no connector, so in left-to-right diagrams it could land beside an unrelated state. A note on the inner branch of a top-to-bottom fork gets room beside its state, and a note beside a state ringed by self-loops is joined from the state's top or bottom face so its connector crosses no edge.
+- State: in a left-to-right or right-to-left diagram, a note sits across the flow: `note right of X` below X and `note left of X` above it, centred on X, several notes on one side in a row, each joined by a short straight dashed connector. The room is reserved in X's own layer before layout, so the transitions route around X and its notes. Notes used to sit beside X, facing the transitions between layers, where a fork's branch or a fanning state left no seat; such diagrams were laid out up to seven times to make room. Every diagram is now laid out once. Top-to-bottom and bottom-to-top diagrams are unchanged. The side stays in the source and the SVG's `data-side` (see the divergence "State notes sit across a left-to-right flow").
+- Notes look like notes in every SVG family: State, UseCase, Class and Sequence notes are drawn as a sheet with its top right corner folded, the outline the terminal already gave every note (`◥`). Each family used to draw a rounded rectangle of its own, which in State read as another state or a transition-label pill. Several notes on one side of a top-to-bottom State start from their places in one stack centred on the state, in authored order, as across a left-to-right flow; the first of six notes on one side used to be left without a connector.
+- Terminal: each State note has a seat reserved in the grid with the states before any transition is routed, following the same rule as the SVG. Top to bottom a note sits beside its state on the declared side, level with it; left to right `note right of X` sits below X and `note left of X` above it, centred. Its connector is one straight dashed run from the state's face, and transitions route around the note instead of the note searching for space among them. Several notes on one side of a state share its seat, laid along the flow and centred on the state; a note past the state's face is reached by a connector that turns twice in the gap, so the state keeps its size. A state's self-loops take the face opposite its notes, as the SVG draws them; with notes on both faces they keep the right, the notes just past their labels, and the face keeps a lane for every note. Under `targetWidth`, notes wrap narrower than half the width where the drawing needs it to fit, to the widest wrap whose drawing passes terminal certification; where no wrap fits, the width error comes after two renders. Notes used to be placed after routing, stepped aside past transition strokes and joined by connectors with bends; a note that found no free path lost its connector. Diagrams without notes draw exactly as before.
+- Terminal certification fails a route drawn along a card's or note's border (`TERMINAL_FRAME_OCCLUDED`), as it already did along a container's; a State transition run up a note's side used to pass.
+- Terminal: where two flowchart or State transitions share a trunk, the junction has only the arms the routes draw from it. It was a fixed tee per direction, which left an arm leading nowhere (`┌┼────┼` in the first example of `docs/fork-differences.md`). Terminal certification now fails a route stroke with an arm that leads to no stroke, marker, label, card or port (`TERMINAL_ROUTE_STUB`).
+- Terminal State: the divider between concurrency regions runs between them however they lie. Stacked regions whose bounds met on a row read as neither side by side nor stacked, and in a left-to-right composite with one long region the divider was drawn down through a transition.
+- Terminal: a link between a database (or a document, divided or lined process) and a plain node level with it runs straight again where the link has its own port on each face. Since databases drew rims, the database's ports moved below its rim while the neighbour's stayed, so both reciprocal links between mermaid#8580's data store and worker stepped one row and a label sat on the step. Faces joined by a straight link along one row (or column) now keep the same band inset.
+- Terminal: an edge label sits on a straight run of its own route, never over a turn. In 37 real diagrams (official flowchart #6, #7, #92 and #93, state #2 and #3, and user-issue diagrams such as mermaid-rs-renderer#122 and merman#189) a label hid a corner, a jog or a doubling back of its route, so the route read as straight or as ending at the label; the route now crosses the label straight, or the label moves to a straight run of the route. Those replacements are made after every route is planned, with the other routes in place, so a re-seated label cannot wall in a route planned after it. Certification reports `TERMINAL_LABEL_OVER_TURN` for an edge label whose own route does not run straight under it.
+- Terminal: several self-loops on one face of a node nest, as Pele draws them, instead of stacking down the face: each leaves above and returns below the loops inside it, the first authored loop outermost so the labels read down the face in authored order (as the SVG stacks them), one-line labels on the loop's outward run. nullean/mermaider#49's four loops beside Ready take 16 rows instead of 29, one column wider by default (85) and two at its narrowest fit (71 instead of 69); mermaid#8706's two take 4 rows instead of 10, two columns wider (40), and mermaid#5060's two no longer cross other routes. Loops on a right face with multi-line labels still stack.
+- Terminal: a route no longer doubles back along its own run. It left a spur leading nowhere: `├──┬────╴` beside each of mermaid#8706's self-loops at 40 cells, whose wrapped labels turned the loop back inside the reach its approach reserves, and `╶OK─┬` where mermaid#1712's route ran past its label's middle and back. The turning point is dropped unless that would turn round the route's first or last run. Of the real diagrams' terminal renders (default width and 40, 60 and 80 cells, Unicode and ASCII), 50 in 12 diagrams had such a spur; none do now. Terminal certification fails a route stroke that ends in open space, away from its marker, label and ports (`TERMINAL_ROUTE_STUB`); each cell of such a spur meets the next, so it used to pass.
+- Terminal Gantt: a diagram with no tasks (official gantt #6) owns what it draws, its title, section labels and the `No tasks scheduled` notice, as a scheduled chart owns its title and section labels, so its terminal certification passes. It was `unverified` (`TERMINAL_CELL_OWNER_UNAVAILABLE`); the drawing is unchanged.
+- Terminal Class, ER, Requirement, C4, Block and Swimlane: a link between two cards whose facing sides leave room for a straight line runs straight. Each side spaced its connection points on its own, so official Class #22's `Customer "1" --> "*" Ticket` left Customer one column right of where it reached Ticket, and official ER #0's `places` left CUSTOMER a row below ORDER's point once ORDER's card became three rows tall (both bent twice in a short jog). The two points now meet on one row or column where both sides have room, off the corners and compartment dividers and clear of the side's other connection; a side with three or more connections keeps its even spacing. Over the real diagrams' default terminal renders, needless jogs fall from 71 edges in 44 diagrams to 23 in 11 (on main: 70 in 39); no render is wider or taller.
+- Terminal Architecture: a link between two cards whose facing sides leave room for a straight line runs straight, however many links share either side. Each side spaced its connection points evenly in authored order, so official Architecture #1's MCP, whose left side takes three links, met DB1 and DB2 a row off where they left and both bent twice in a short jog. Each side's points now move to the rows (columns) that straighten the most of its links, keeping their order, one cell off the corners and their distance apart; a link whose other end is that side's only connection may move that end too. Over the real diagrams' default terminal renders, needless jogs fall from 23 edges in 11 diagrams to 4 in 4 (all 19 in 7 Architecture diagrams go); no render is wider or taller.
+- Terminal (Flowchart, State and Swimlane): a self-loop and its label stay inside the container that holds their node, one cell clear of its frame. mermaid#5876's `.provide` loop ran out across ActorLogic's right side with its label outside it; the frame now grows to hold the loop and label. A Swimlane group nested in a lane grows the same way for its tasks' loops. Certification fails a self-loop or its label that crosses or runs along that frame (it passed before). Over the real diagrams only mermaid#5876 changes (121 cells wide, was 114).
+- Terminal (Flowchart and State): a subgraph with its own direction whose child subgraphs and members no link touches lines them up along that direction in source order, as the SVG does. mermaid#6337's LR SessionManager and FeatureHandlers stacked their composite states in a column and its TB Server, ClientUI and WebSocketEvents set theirs side by side; linked composite states (ClientMobX's stores) also follow their links in their group's direction. Over the real diagrams only mermaid#6337 changes (470 cells wide, was 855; 577 rows, was 536).
+- Terminal State: each concurrency region is an owned container bounded by its composite's sides and its dividers, and terminal certification holds a region's states, and the transitions between them, inside it. A divider drawn through a region or across a transition between two of its states (as before the inclusive region comparison above) now fails certification instead of passing. No drawing changes.
+- State: `verify` reports the advisory warning `NOTE_NEAR_OTHER_STATE`
+  (naming the note, its state and the other state) for a note the layout left
+  beside or nearer another state than its own. It does not change the
+  drawing's certification, fail `verify`, block typed edits or make strict
+  layout safety refuse.
+- Canonical Flowchart text names nodes in the model's order, so written and
+  formatted diagrams draw as the model does; isolated nodes used to be
+  written after the edges and read back later.
+- Source-preserving edits place a new ER `class` after its entity instead of
+  falling back to canonical text.
+- Mutation results in every channel (library `applyOps`, CLI, MCP, hosted MCP
+  and Code Mode) report warnings on the lines of the text they return; a
+  warning's `line` could count lines differently from that text (comments
+  and frontmatter included).
+- Setting an AgentFlow node's shape keeps it in its flow and edits an inline
+  `@{ shape }` in place; a node declared with `@{…}` used to leave its flow.
+- Class notes sit beside the class they annotate on the nearest free side, including west of the leftmost class, instead of a far lane or a column past the diagram, and never straddle a namespace frame.
+- Top-to-bottom and bottom-to-top gitGraph lanes are spaced by their commit labels as well as their branch names, so a commit id or tag no longer runs across the next lane, and merge and branch routes go around the labels.
+- The C4 legend draws each swatch as a miniature of the element it names: only external elements are dashed, the stroke matches the cards, and the person swatch is the same figure as a person card.
+- Arrowheads on curved outlines (ellipse, circle, stadium end, cylinder cap) arrive within 40° of the outline's normal instead of lying along a flank. An arrival is moved only to a seat that adds no crossing, shared run, run under a group title, run along its own node's border or label conflict, and with `mergeEdges: false` never onto another arrival's seat; where no such seat exists it keeps its seat. The angle is a goal of the endpoint repair, not part of the route contract, so a steep arrival that stays does not make `verify` report `LAYOUT_UNCERTIFIED` (on the official use-case examples none of the 53 arrivals is past 40°, down from 9; the worst is 38°, down from 70°). A seated arrowhead keeps its whole marker on the last straight run. Use cases are placed and routed as ellipses, so association, include and extend arrowheads meet the drawn outline, and associations merged onto one use case certify as a single arrowhead. Some routes gain a bend where the arrival turns to meet the outline.
+- Flowchart: seating arrowheads on curved outlines no longer slows large diagrams with many circles or stadiums: each candidate seat is checked only against the routes, captions, groups and nodes beside it. Output is unchanged. A 150-node graph of circles and stadiums with 450 edges renders in about 14 s instead of 45 s.
+- `verify` no longer reports `DECISION_BRANCH_UNLABELED` for the hourglass (collate) symbol, which is not a decision. Route scoring no longer treats diamond facet points as ports on an hourglass, checks routes against the painted outline of sloped, notched and triangular shapes, and judges ellipse endpoints on the ellipse.
+- Route scoring treats a labelled flowchart symbol (small, filled, crossed and framed circles, hourglass) as filling its whole box, so a route through the corner of its label no longer counts as clear.
+- Flowchart layout of cloud and other outline-routed shapes no longer repeats the outline measurement for every edge; the output is unchanged.
+- In the sketch looks, marks that are meant to be solid stay solid: state start and end markers, fork and join bars, filled and framed circles, journey score dots and timeline period markers were given the look's hachure or wash fill and could read as hollow. The timeline rail is drawn as runs between its period markers, so it no longer shows through them. Sequence lifelines and stacked activation bars no longer show through activation bars, notes and fragment tabs; the crisp drawing is unchanged pixel for pixel, but a covered lifeline is now a group of line runs in the SVG. The C4 person figure is solid on the card and in the legend. A sketched connector's arrowhead is painted over its own line, as in the crisp looks; in hand-drawn, excalidraw, pen-and-ink, freehand, watercolor and blueprint the thick sketched stroke used to run across the head. In the SVG the connector's invisible carrier keeps its identity and data attributes but no longer carries the markers; an invisible element without identity after the sketched strokes draws them.
+- In the sketch looks, the dividers inside class, ER and requirement boxes are sketched like the box around them instead of staying ruler-straight. gitGraph commit marks stay solid and crisp, as filled marks do.
+- Wardley dependencies and evolution arrows no longer run through the marks of components they do not attach to when authored points lie in line; they turn around each mark with 4px clearance, and pipeline frames grow to hold the turn. Paint certification now proves slanted and dashed straight connector segments clear of cards, so diagonal Wardley links no longer leave the certificate unverified.
+- C4 database cards (`ContainerDb`, `SystemDb`, `ComponentDb`) are drawn as a
+  body, side walls and two caps, like Flowchart cylinders, instead of one
+  elliptical-arc path. Paint certification can now prove an arrowhead ending
+  on a database's wall or cap clear of its fill, so those diagrams certify
+  instead of reporting `POTENTIAL_OCCLUSION`. The bottom cap's back arc is now
+  drawn.
+- Paint certification on the direct-drawing path (the default outside tests)
+  no longer reports XY chart, or Quadrant, Radar and Journey with
+  `useMaxWidth`, as unverified: the root `max-width` cap is declared on the
+  retained document evidence. Timeline and Architecture write paint on each
+  mark instead of through group or root CSS custom properties, so they certify
+  too, and a timeline with several colour families now colours each period in
+  its own family; colour inlining used to give every period the last family's
+  paint. Timeline palette values that could fetch or break out of an attribute
+  are rejected.
+- Repeating an identical layout request (`layoutMermaidWithReceipt`,
+  `verifyMermaid`) reports the same receipt as the first call. A warm
+  position-cache hit used to raise `layoutCertification.checks.operations`
+  (pie: 12194 cold, 14694 warm) because the cached copy no longer shared frozen
+  prepared text with the fresh layout. Geometry, SVG bytes and cold counts are
+  unchanged.
 - Text measurement gives an emoji sequence (a keycap such as 1️⃣ or #️⃣, a
   flag, a ZWJ sequence such as 👨‍👩‍👧‍👦, a skin-tone or tag sequence) the
   width of one emoji, as the PNG output and colour emoji fonts draw it. A

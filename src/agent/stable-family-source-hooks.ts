@@ -1,3 +1,4 @@
+import { blockDisplayText } from '../block/text.ts'
 import { ownBodyAccessibility } from './accessibility-envelope.ts'
 import { tokenize as tokenizeBlock } from '../block/lexer.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
@@ -13,6 +14,7 @@ import { accessibilityFields } from '../shared/accessibility-directives.ts'
 import { maskAccessibilityDirectivesForSourceMap } from '../family-detection.ts'
 import { type ParserObservation, withParserObservation } from '../shared/parser-observation.ts'
 import { blockEntries, parseBlockBody, renderBlock, verifyBlock } from './block-body.ts'
+import { blockExistingTargets, blockPrematureStatements } from './block-existing-targets.ts'
 import type { ExtractedLabel, FamilyOperations, FamilySourceMapContext } from './families.ts'
 import { parseIshikawaBody, renderIshikawa, verifyIshikawa } from './ishikawa-body.ts'
 import { parseKanbanBody, renderKanban, verifyKanban } from './kanban-body.ts'
@@ -43,11 +45,11 @@ export function stableFamilyTree(body: StableBody): { nodes: { id: string; label
       return {
         nodes: blockEntries(body)
           .filter(entry => entry.node.type !== 'space')
-          .map(entry => ({ id: entry.node.id, label: entry.node.label ?? entry.node.id, ...(entry.parentId ? { parentId: entry.parentId } : {}) })),
+          .map(entry => ({ id: entry.node.id, label: entry.node.label === undefined ? entry.node.id : blockDisplayText(entry.node.label), ...(entry.parentId ? { parentId: entry.parentId } : {}) })),
         edges: body.edges.map(edge => {
           // The arrowheads the renderer draws: an end with a block marker.
           const direction = arrowheadDirection(`${edge.arrowTypeStart}:start` in blockMarkers, `${edge.arrowTypeEnd}:end` in blockMarkers)
-          return { from: edge.start!, to: edge.end!, ...(edge.label ? { label: edge.label } : {}), ...(direction === 'forward' ? {} : { direction }) }
+          return { from: edge.start!, to: edge.end!, ...(edge.label ? { label: blockDisplayText(edge.label) } : {}), ...(direction === 'forward' ? {} : { direction }) }
         }),
       }
     case 'treemap':
@@ -159,7 +161,7 @@ export function stableFamilyLabels(body: StableBody): ExtractedLabel[] {
   }
 }
 
-/** Locate native declarations and mutations, rather than searching every line
+/** Locate parsed declarations and mutations, rather than searching every line
  * for display labels (which need not be unique or appear verbatim in source). */
 function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapContext): SourceMap {
   const map: SourceMap = { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }
@@ -363,7 +365,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
     return map
   }
 
-  // These native parsers expose the exact consumed statement before each
+  // These parsers expose the exact consumed statement before each
   // record is appended, disambiguated by the actual append identity.
   let statement: ParserObservation | undefined
   withParserObservation(
@@ -428,7 +430,7 @@ function sourceAdapter<K extends StableBody['kind']>(
     readSource,
     serialize,
     operations: {
-      bodyAccessibility: ownBodyAccessibility(kind, kind === 'block' || kind === 'ishikawa' ? 'native' : 'statement'),
+      bodyAccessibility: ownBodyAccessibility(kind, kind === 'block' || kind === 'ishikawa' ? 'grammar' : 'statement'),
       parse: ctx => {
         const body = parseSource ? parseSource(ctx.source.familyBody, ctx.source, ctx.meta.accessibility) : parse(headerLines(ctx.source.familyBody), ctx.meta.accessibility)
         if (body && ownsAccessibility) {
@@ -463,7 +465,9 @@ export const REQUIREMENT_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('require
 export const REQUIREMENT_SOURCE_HOOKS = REQUIREMENT_SOURCE_ADAPTER.operations
 
 export const BLOCK_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('block', (lines, accessibility) => parseBlockBody(lines.slice(1), accessibility), renderBlock, verifyBlock, undefined, true)
-export const BLOCK_SOURCE_HOOKS = BLOCK_SOURCE_ADAPTER.operations
+// Mermaid builds blocks in statement order; a source-preserving edit keeps
+// each `style` and `class` below the block it names.
+export const BLOCK_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = { ...BLOCK_SOURCE_ADAPTER.operations, existingTargets: { targets: blockExistingTargets, premature: blockPrematureStatements } }
 
 export const TREEMAP_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('treemap', lines => parseTreemapBody(lines.slice(1)), renderTreemap, verifyTreemap, undefined, true)
 export const TREEMAP_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = { ...TREEMAP_SOURCE_ADAPTER.operations, renderSource: () => 'serialized' }
