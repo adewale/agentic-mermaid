@@ -291,7 +291,12 @@ round-trip proof per op):
 - Terminal rendering is spatial: notes are boxes connected to their targets,
   concurrency regions draw separators, and fork/join/choice/history use the
   shared shape registry. The terminal view intentionally does not encode
-  interactive SVG-only affordances.
+  interactive SVG-only affordances. Each concurrency region is an owned
+  container without a frame of its own: its slot of the composite's
+  interior, bounded by the composite's sides and the dividers beside it.
+  Terminal certification holds its states, and the transitions between
+  them, inside that slot (TERMINAL_PARENT_FRAME_BREACH), so a divider drawn
+  through a region or across one of its transitions fails the render.
 - Terminal notes have one seat each, reserved in the grid with the states
   before any transition is routed (`src/ascii/seats.ts`), so no transition,
   label, state or frame takes it and nothing is searched, dropped or

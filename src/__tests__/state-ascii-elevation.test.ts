@@ -276,5 +276,20 @@ describe('State terminal notes and concurrency regions (B05/S4)', () => {
       return new Set(ink.map(([x, y]) => Math.sign(across(x, y) - line)))
     })
     expect(sides.map(side => [...side])).toEqual([[-1], [1]])
+    // Each region is a container its states lie in, bounded by the
+    // composite's sides and the divider: the regions tile the composite's
+    // interior and meet on the divider, so a divider drawn through a region,
+    // or a transition between two of its states across one, leaves it.
+    const slots = regions.map(names => {
+      const region = doc.regions().find(candidate => candidate.kind === 'cluster' && candidate.parentId === parent && candidate.members?.includes(names[0]!))!
+      return { left: region.canvasColStart, right: region.canvasColEnd - 1, top: region.canvasRow, bottom: region.canvasRow + region.rowSpan! - 1 }
+    })
+    for (const slot of slots) expect(vertical ? [slot.top, slot.bottom] : [slot.left, slot.right]).toEqual(vertical ? [top + 1, bottom - 1] : [left + 1, right - 1])
+    expect(slots.map(slot => vertical ? [slot.left, slot.right] : [slot.top, slot.bottom])).toEqual(vertical ? [[left + 1, line], [line, right - 1]] : [[top + 1, line], [line, bottom - 1]])
+    regions.forEach((names, index) => {
+      const slot = slots[index]!
+      for (const [x, y] of cells.filter(([, , cell]) => cell.owners.some(owner => owner.kind === 'node' && names.includes(owner.id as never))))
+        expect(x >= slot.left && x <= slot.right && y >= slot.top && y <= slot.bottom, `${x},${y} lies in its region`).toBe(true)
+    })
   })
 })

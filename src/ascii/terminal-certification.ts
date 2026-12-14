@@ -338,8 +338,10 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
       // route's junction, a divider's tee) or be replaced by the frame's own
       // title, tab, fold or shape-cue corner, or by the end marker of a route
       // to it; openings the producer declares stay open.
+      const drawn = new Set<string>()
       for (const [owner, box, openings] of evidence.frames) {
         const key = keyOf(owner), open = new Set(openings.map(({ x, y }) => `${x},${y}`))
+        drawn.add(key)
         const right = box.x + box.width - 1, bottom = box.y + box.height - 1
         const closed = (x: number, y: number, required: number): boolean => {
           visit()
@@ -496,6 +498,22 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
         return summary
       }
       const edgeLabels = new Map<NonNullable<TerminalCell['textBlock']>, TerminalOwner>()
+      // A route between two members of one undrawn container (two states of
+      // one concurrency region, whose bounds are a divider and its
+      // composite's sides) stays inside it: crossing a divider it would read
+      // as joining two regions. A drawn frame shows where a route leaves it.
+      const enclosing = new Map<string, { x: number; y: number; width: number; height: number } | undefined>()
+      const enclosingFrame = (edge: TerminalOwner) => {
+        const key = keyOf(edge)
+        if (enclosing.has(key)) return enclosing.get(key)
+        const parentOf = (id: string | undefined) => {
+          const candidates = id === undefined ? [] : byId.get(id) ?? []
+          return candidates.length === 1 && candidates[0]!.parent && ['group', 'cluster', 'subgraph'].includes(candidates[0]!.parent.kind) ? keyOf(candidates[0]!.parent) : undefined
+        }
+        const from = parentOf(edge.from), frame = from !== undefined && from === parentOf(edge.to) && !drawn.has(from) ? frames.get(from) : undefined
+        enclosing.set(key, frame)
+        return frame
+      }
       for (const [x, y, cell] of document.entries()) {
         visit()
         coverage.cells++
@@ -570,6 +588,9 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
           if (owner.parent && (['group', 'cluster', 'subgraph'].includes(owner.parent.kind) || owner.kind === 'compartment')) {
             const frame = frames.get(keyOf(owner.parent))
             if (frame && (x < frame.x || x >= frame.x + frame.width || y < frame.y || y >= frame.y + frame.height)) add('TERMINAL_PARENT_FRAME_BREACH', 'failed', 'Owned content escapes its independently allocated container frame.', owner.id, x, y)
+          } else if (owner.kind === 'edge') {
+            const frame = enclosingFrame(owner)
+            if (frame && (x < frame.x || x >= frame.x + frame.width || y < frame.y || y >= frame.y + frame.height)) add('TERMINAL_PARENT_FRAME_BREACH', 'failed', 'A route between two members of one undrawn container (a concurrency region) leaves it.', owner.id, x, y)
           }
         }
         // Every arm of a ported route's stroke leads on: into another route

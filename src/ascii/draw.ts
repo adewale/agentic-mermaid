@@ -1466,10 +1466,18 @@ export function drawSubgraphLabel(sg: AsciiSubgraph, graph: AsciiGraph, containe
 // Top-level draw orchestrator
 // ============================================================================
 
-/** Sort subgraphs by nesting depth (shallowest first) for correct layered rendering. */
-function drawConcurrencyRegionSeparators(graph: AsciiGraph, containerKind: 'subgraph' | 'cluster'): Canvas {
-  const [maxX, maxY] = getCanvasSize(graph.canvas)
-  const canvas = mkCanvas(maxX, maxY)
+/** A composite's concurrency regions as owned containers: each region's
+ * slot of the composite's interior, bounded by the composite's sides and the
+ * dividers between it and its neighbours, and the dividers themselves. A
+ * region's members lie in its slot; frame certification then rejects a
+ * divider drawn through a region's states or between a transition's ends. */
+interface ConcurrencyRegionLayout {
+  slots: Map<AsciiSubgraph, { x: number; y: number; width: number; height: number }>
+  dividers: Array<{ parent: AsciiSubgraph; vertical: boolean; at: number; from: number; to: number }>
+}
+
+function concurrencyRegionLayout(graph: AsciiGraph): ConcurrencyRegionLayout {
+  const layout: ConcurrencyRegionLayout = { slots: new Map(), dividers: [] }
   for (const parent of graph.subgraphs) {
     const regions = parent.children.filter(child => child.concurrencyRegion && child.nodes.length > 0)
     if (regions.length < 2) continue
@@ -1482,27 +1490,33 @@ function drawConcurrencyRegionSeparators(graph: AsciiGraph, containerKind: 'subg
     // (a region holding a note beside a state reaches past its states).
     const apart = (min: 'minX' | 'minY', max: 'maxX' | 'maxY') => [...regions].sort((a, b) => a[min] - b[min]).every((region, index, ordered) => index === 0 || ordered[index - 1]![max] <= region[min])
     const sideBySide = apart('minX', 'maxX'), stacked = apart('minY', 'maxY')
-    if (sideBySide !== stacked ? sideBySide : xSpread >= ySpread) {
-      const ordered = [...regions].sort((a, b) => a.minX - b.minX)
-      for (let index = 1; index < ordered.length; index++) {
-        const x = Math.round((ordered[index - 1]!.maxX + ordered[index]!.minX) / 2)
-        const top = Math.max(parent.minY + 3, Math.min(...regions.map(region => region.minY)))
-        const bottom = Math.min(parent.maxY - 1, Math.max(...regions.map(region => region.maxY)))
-        for (let y = top; y <= bottom; y++) canvas.stroke(x, y, 5, { ascii: graph.config.useAscii, style: 'dotted', owner: { id: parent.id, kind: containerKind }, role: 'border' })
-      }
-    } else {
-      const ordered = [...regions].sort((a, b) => a.minY - b.minY)
-      for (let index = 1; index < ordered.length; index++) {
-        const y = Math.round((ordered[index - 1]!.maxY + ordered[index]!.minY) / 2)
-        const left = Math.max(parent.minX + 1, Math.min(...regions.map(region => region.minX)))
-        const right = Math.min(parent.maxX - 1, Math.max(...regions.map(region => region.maxX)))
-        for (let x = left; x <= right; x++) canvas.stroke(x, y, 10, { ascii: graph.config.useAscii, style: 'dotted', owner: { id: parent.id, kind: containerKind }, role: 'border' })
-      }
-    }
+    const vertical = sideBySide !== stacked ? sideBySide : xSpread >= ySpread
+    const [min, max] = vertical ? ['minX', 'maxX'] as const : ['minY', 'maxY'] as const
+    const ordered = [...regions].sort((a, b) => a[min] - b[min])
+    const from = vertical ? Math.max(parent.minY + 3, Math.min(...regions.map(region => region.minY))) : Math.max(parent.minX + 1, Math.min(...regions.map(region => region.minX)))
+    const to = vertical ? Math.min(parent.maxY - 1, Math.max(...regions.map(region => region.maxY))) : Math.min(parent.maxX - 1, Math.max(...regions.map(region => region.maxX)))
+    const cuts = [parent[min] + 1, ...ordered.slice(1).map((region, index) => Math.round((ordered[index]![max] + region[min]) / 2)), parent[max] - 1]
+    for (const at of cuts.slice(1, -1)) layout.dividers.push({ parent, vertical, at, from, to })
+    ordered.forEach((region, index) => {
+      const [low, high] = [cuts[index]!, cuts[index + 1]!]
+      layout.slots.set(region, vertical
+        ? { x: low, y: parent.minY + 1, width: high - low + 1, height: parent.maxY - parent.minY - 1 }
+        : { x: parent.minX + 1, y: low, width: parent.maxX - parent.minX - 1, height: high - low + 1 })
+    })
+  }
+  return layout
+}
+
+function drawConcurrencyRegionSeparators(graph: AsciiGraph, layout: ConcurrencyRegionLayout, containerKind: 'subgraph' | 'cluster'): Canvas {
+  const [maxX, maxY] = getCanvasSize(graph.canvas)
+  const canvas = mkCanvas(maxX, maxY)
+  for (const { parent, vertical, at, from, to } of layout.dividers) for (let along = from; along <= to; along++) {
+    canvas.stroke(vertical ? at : along, vertical ? along : at, vertical ? 5 : 10, { ascii: graph.config.useAscii, style: 'dotted', owner: { id: parent.id, kind: containerKind }, role: 'border' })
   }
   return canvas
 }
 
+/** Sort subgraphs by nesting depth (shallowest first) for correct layered rendering. */
 function sortSubgraphsByDepth(subgraphs: AsciiSubgraph[]): AsciiSubgraph[] {
   function getDepth(sg: AsciiSubgraph): number {
     return sg.parent === null ? 0 : 1 + getDepth(sg.parent)
@@ -2264,19 +2278,20 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
   const containerKind = graph.containerKind ?? 'subgraph'
   const document = graph.canvas
   const parentFor = new Map(graph.subgraphs.flatMap(group => group.nodes.map(node => [node.name, group.id] as const)))
+  const regions = concurrencyRegionLayout(graph)
   for (const group of sortSubgraphsByDepth(graph.subgraphs)) {
     const owner = {
       id: group.id, kind: containerKind,
       ...(group.parent ? { parent: { id: group.parent.id, kind: containerKind } } : {}),
       members: [...group.nodes.filter(node => !node.containerAnchor && !node.seat && parentFor.get(node.name) === group.id).map(node => node.name), ...group.children.map(child => child.id)],
     }
-    document.region(owner, { x: group.minX, y: group.minY, width: group.maxX - group.minX + 1, height: group.maxY - group.minY + 1 })
+    document.region(owner, regions.slots.get(group) ?? { x: group.minX, y: group.minY, width: group.maxX - group.minX + 1, height: group.maxY - group.minY + 1 })
     if (!group.concurrencyRegion && group.maxX > group.minX && group.maxY > group.minY) {
       document.overlay(drawSubgraphBox(group, graph).attribute(owner, { role: 'border' }), group.minX, group.minY)
       document.frame(owner, { x: group.minX, y: group.minY, width: group.maxX - group.minX + 1, height: group.maxY - group.minY + 1 })
     }
   }
-  document.overlay(drawConcurrencyRegionSeparators(graph, containerKind))
+  document.overlay(drawConcurrencyRegionSeparators(graph, regions, containerKind))
   for (const node of graph.nodes) {
     if (node.seat && !node.drawn && node.drawingCoord && node.drawing) {
       // A seat paints its annotations, as cards are painted: before any edge.

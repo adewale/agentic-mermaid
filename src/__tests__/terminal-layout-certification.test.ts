@@ -243,6 +243,29 @@ describe('final terminal cell certification', () => {
     expect(certificate.status).toBe(status)
   })
 
+  // A concurrency region is an undrawn container bounded by its composite's
+  // sides and a divider. A transition between two of its states stays in
+  // it: drawn across the divider it would read as joining two regions.
+  test.each([['inside it', 5, 'passed'], ['out across its divider', 8, 'failed']] as const)('checks a route between two states of one region running %s', (_case, far, status) => {
+    const document = new TerminalDocument(11, 9)
+    const region: TerminalOwner = { id: 'R', kind: 'cluster', members: ['A', 'B'] }
+    const edge: TerminalOwner = { id: 'r', kind: 'edge', from: 'A', to: 'B' }
+    document.region(region, { x: 0, y: 0, width: 7, height: 9 })
+    paintTerminalFrame(document, { x: 1, y: 1, width: 3, height: 3 }, { ...owner('A'), parent: { id: 'R', kind: 'cluster' } }, false)
+    paintTerminalFrame(document, { x: 1, y: 5, width: 3, height: 3 }, { ...owner('B'), parent: { id: 'R', kind: 'cluster' } }, false)
+    document.port(edge, { nodeId: 'A', end: 'start', side: 'R', x: 4, y: 2, markers: [] })
+    document.port(edge, { nodeId: 'B', end: 'end', side: 'R', x: 4, y: 6, markers: [{ shape: 'arrow', direction: 'L' }] })
+    for (let x = 4; x < far; x++) document.stroke(x, 2, 10, { owner: edge })
+    document.stroke(far, 2, 12, { owner: edge })
+    for (let y = 3; y < 6; y++) document.stroke(far, y, 5, { owner: edge })
+    document.stroke(far, 6, 9, { owner: edge })
+    for (let x = 5; x < far; x++) document.stroke(x, 6, 10, { owner: edge })
+    document.marker(4, 6, { shape: 'arrow', direction: 'L' }, { owner: edge })
+    const certificate = inspect(document)
+    expect(certificate.issues.filter(issue => issue.code === 'TERMINAL_PARENT_FRAME_BREACH').map(issue => issue.elementId)).toEqual(status === 'failed' ? ['r'] : [])
+    expect(certificate.status).toBe(status)
+  })
+
   test.each(['ancestor', 'unrelated', 'wrong-kind', 'wrong-face'] as const)('checks explicit physical container contacts against authored item ancestry: %s', contact => {
     const document = new TerminalDocument(12, 5)
     const group: TerminalOwner = { id: 'G', kind: 'group', members: ['A'] }
