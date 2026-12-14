@@ -1,5 +1,5 @@
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
-import { createInkIndex } from '../shared/ink-index.ts'
+import { packedBounds } from './route-neighborhood.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
@@ -164,11 +164,10 @@ function sameMarker(revision: ReturnType<typeof markerRevision>, edge: Positione
   }
   return true
 }
-interface RetainedPeer extends PeerView { revision: ReturnType<typeof markerRevision> }
+interface RetainedPeer extends PeerView { revision: ReturnType<typeof markerRevision>; first: number }
 interface MarkerPeers {
   entries: RetainedPeer[]
-  query?: (bounds: Rectangle) => PeerView[]
-  uncertain: PeerView[]
+  index?: ReturnType<typeof markerIndex>
   layoutStyle?: LabelMetricsStyle
   style?: RecordRevision
   paint?: Pick<LabelMetricsStyle, 'lineWidth' | 'edgeStrokeColor' | 'edgeBendRadius'>
@@ -188,7 +187,7 @@ export function withRouteMarkerCache<T>(run: () => T): T {
  * and route points. Caller-provided rosters always use the live validator. */
 export function createLayoutRouteEdges(style: LabelMetricsStyle): PositionedEdge[] {
   const edges: PositionedEdge[] = []
-  markerExecutions?.set(edges, { entries: [], uncertain: [], layoutStyle: style })
+  markerExecutions?.set(edges, { entries: [], layoutStyle: style })
   return edges
 }
 
@@ -207,7 +206,44 @@ function markerQueryBounds(bounds: Rectangle): Rectangle | undefined {
   return [expanded.x, expanded.y, expanded.right, expanded.bottom].every(Number.isFinite) ? expanded : undefined
 }
 
-function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetricsStyle, writes?: Set<number>): MarkerPeers | undefined {
+// Each occurrence has its own leaf. Unknown mappings and unmeasured
+// occurrences are always candidates, even when their other end is remote.
+const UNCERTAIN = rectangleFromEdges(-Infinity, -Infinity, Infinity, Infinity)
+function slots(entry: PeerView): number {
+  return entry.known ? entry.view.regions.length : 1
+}
+function markerBounds(entry: PeerView, slot: number): Rectangle {
+  const region = entry.view.regions[slot]
+  return region && measured(region) ? markerQueryBounds(region.bounds!) ?? UNCERTAIN : UNCERTAIN
+}
+
+function markerIndex(entries: RetainedPeer[]) {
+  const owners: number[] = []
+  for (const entry of entries) {
+    entry.first = owners.length
+    for (let j = 0; j < slots(entry); j++) owners.push(entry.order)
+  }
+  const tree = packedBounds(owners.length, i => {
+    const entry = entries[owners[i]!]!
+    return markerBounds(entry, i - entry.first)
+  })
+  const leaves = new Uint32Array(owners.length)
+  for (let i = 0; i < owners.length; i++) leaves[tree.order[i]!] = owners.length + i
+  return {
+    replace(entry: RetainedPeer) {
+      for (let j = 0; j < slots(entry); j++) tree.replace(leaves[entry.first + j]!, markerBounds(entry, j))
+    },
+    query(bounds: Rectangle): PeerView[] {
+      const expanded = markerQueryBounds(bounds)
+      if (!expanded) return entries
+      const found = new Set<PeerView>()
+      for (const i of tree.query(expanded)) found.add(entries[owners[i]!]!)
+      return [...found].sort((a, b) => a.order - b.order)
+    },
+  }
+}
+
+function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetricsStyle, writes?: Set<number>): ReturnType<typeof markerIndex> | undefined {
   if (!ownsLayoutRouteInputs(peers, style)) return undefined
   const retained = markerExecutions!.get(peers)!
   // In the private pass only width, colour and bend radius determine the
@@ -217,53 +253,38 @@ function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetric
     ? Object.is(retained.paint.lineWidth, style.lineWidth) && Object.is(retained.paint.edgeBendRadius, style.edgeBendRadius)
       && retained.paint.edgeStrokeColor === style.edgeStrokeColor
     : retained.style !== undefined && sameRevision(retained.style, style)
-  let changed = !sameStyle || retained.entries.length !== peers.length
+  if (!sameStyle || retained.entries.length !== peers.length || retained.writes !== writes) retained.index = undefined
   const refresh = (order: number) => {
     const peer = peers[order]!
     const prior = retained.entries[order]
     if (sameStyle && prior?.peer === peer && sameMarker(prior.revision, peer)) return
-    changed = true
     const visible = peer.style !== 'invisible' && !!(peer.hasArrowStart || peer.hasArrowEnd)
     const known = !visible || mappingKnown(peer, style)
     const view = visible && known ? markerView(peer, style, false) : { regions: [], points: [], directional: false }
-    retained.entries[order] = { peer, order, revision: markerRevision(peer), known, view }
+    const entry = { peer, order, revision: markerRevision(peer), known, view, first: prior?.first ?? 0 }
+    retained.entries[order] = entry
+    // A changed occurrence count shifts the following leaf ranges. A
+    // replacement at the same ordinal keeps its range after validation.
+    if (prior && slots(prior) === slots(entry)) retained.index?.replace(entry)
+    else retained.index = undefined
   }
   // A write set belongs to just one route-production pass. The first
   // lookup, a different owner, a style change and any ordinary live query
   // all require full validation. Only that same writer can report deltas.
-  if (writes && tracked && !changed) {
+  if (writes && tracked && retained.index) {
     for (const order of writes) refresh(order)
   } else {
     for (let order = 0; order < peers.length; order++) refresh(order)
   }
   retained.entries.length = peers.length
-  if (changed || !retained.query) {
-    const bounded: Array<{ entry: PeerView; bounds: Rectangle }> = []
-    retained.uncertain = []
-    for (const entry of retained.entries) {
-      if (!entry.known) { retained.uncertain.push(entry); continue }
-      for (const region of entry.view.regions) {
-        const bounds = measured(region) ? markerQueryBounds(region.bounds!) : undefined
-        if (!bounds) { retained.uncertain.push(entry); break }
-        bounded.push({ entry, bounds })
-      }
-    }
-    const query = createInkIndex(bounded, item => item.bounds, () => {}, Number.MAX_SAFE_INTEGER)
-    retained.query = bounds => {
-      const expanded = markerQueryBounds(bounds)
-      if (!expanded) return retained.entries
-      const found = new Set<PeerView>(retained.uncertain)
-      for (const item of query(expanded)) found.add(item.entry)
-      return [...found].sort((a, b) => a.order - b.order)
-    }
-  }
+  retained.index ??= markerIndex(retained.entries)
   if (!sameStyle) retained.style = recordRevision(style)
   if (writes && (!tracked || !sameStyle)) {
     retained.paint = { lineWidth: style.lineWidth, edgeBendRadius: style.edgeBendRadius, edgeStrokeColor: style.edgeStrokeColor }
   }
   retained.writes = writes
   writes?.clear()
-  return retained
+  return retained.index
 }
 
 /** Optional endpoint-centering candidates may not discard reserved marker
@@ -290,7 +311,7 @@ function checkMarkers(edge: PositionedEdge, points: Point[], peers: readonly Pos
   const oldView = markerView(edge, style, false), newView = markerView({ ...edge, points }, style, false)
   const before = oldView.regions, after = newView.regions
   if (after.length !== Number(Boolean(edge.hasArrowStart)) + Number(Boolean(edge.hasArrowEnd))) return blocker(peerOwner, 'unmeasured', 'marker')
-  let indexed: MarkerPeers | undefined
+  let indexed: ReturnType<typeof markerIndex> | undefined
   for (const marker of after) {
     const old = before.find(candidate => candidate.position === marker.position)
     if (old && old.resource === marker.resource && old.repaint === marker.repaint
@@ -301,7 +322,7 @@ function checkMarkers(edge: PositionedEdge, points: Point[], peers: readonly Pos
     if (!measured(marker)) return blocker(peerOwner, marker.position, 'marker')
     for (const opposite of after) if (opposite !== marker && !separated(marker, opposite)) return blocker(peerOwner, opposite.position, 'opposite-marker')
     indexed ??= indexedMarkerPeers(peers, style, writes)
-    const nearby = indexed?.query?.(marker.bounds!)
+    const nearby = indexed?.query(marker.bounds!)
     const candidates = nearby ?? peers.map((peer, order) => ({ peer, order, known: mappingKnown(peer, style), view: undefined }))
     for (const entry of candidates) {
       const peer = entry.peer

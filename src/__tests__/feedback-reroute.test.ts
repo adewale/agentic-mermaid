@@ -290,6 +290,18 @@ test('marker indexing retains live peer geometry, unknown blockers and diagnosti
     expect(laneMarkerBlocker(ctx, edge, route)).toBeUndefined()
     setRoutePoints(ctx, peer, [{ x: 200, y: 24 }, { x: 100, y: 24 }])
     expect(laneMarkerBlocker(ctx, edge, route)?.id).toContain('peer-marker:B->T')
+    // The spatially last edge is earlier in authored order. Both of its
+    // leaves can move across the tree, disappear, and return on rollback.
+    const earlier = far.at(-1)!, remote = earlier.points
+    earlier.hasArrowStart = true
+    setRoutePoints(ctx, earlier, [{ x: 100, y: 20 }, { x: 500, y: 20 }])
+    expect(laneMarkerBlocker(ctx, edge, route)?.id).toBe('peer-marker:P99->Q99[100]:start')
+    setRoutePoints(ctx, earlier, [{ x: 500, y: 20 }, { x: 100, y: 20 }])
+    expect(laneMarkerBlocker(ctx, edge, route)?.id).toBe('peer-marker:P99->Q99[100]:end')
+    setRoutePoints(ctx, earlier, [{ x: NaN, y: 500 }, { x: 100, y: 500 }])
+    expect(laneMarkerBlocker(ctx, edge, route)?.id).toBe('peer-marker:P99->Q99[100]:mapping')
+    setRoutePoints(ctx, earlier, remote)
+    expect(laneMarkerBlocker(ctx, edge, route)?.id).toContain('peer-marker:B->T')
     setRoutePoints(ctx, peer, before)
     expect(laneMarkerBlocker(ctx, edge, route)).toBeUndefined()
     style.lineWidth = 2

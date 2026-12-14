@@ -54,16 +54,13 @@ function indexEnds(edges: readonly PositionedEdge[]) {
   }
 }
 
-/** A fixed roster with routes published by replacement. The tree occupies
+/** A fixed roster of route or marker bounds. The tree occupies
  * 2N rows of four doubles. Branch i has children 2i and 2i+1. Leaves N..2N
  * follow spatial order, but their boxes stay in roster order for direct
  * access. Refit touches only the moved leaf's ancestors. */
-export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Set<number>) {
-  const n = edges.length
+export function packedBounds(n: number, bounds: (index: number) => Rectangle, pad?: number) {
   const boxes = new Float64Array(8 * n)
   const order = new Uint32Array(n)
-  const leaves = new Map<PositionedEdge, number>()
-  let ends: ReturnType<typeof indexEnds> | undefined
   function write(row: number, b: Rectangle): void {
     boxes[row] = b.x; boxes[row + 1] = b.y; boxes[row + 2] = b.right; boxes[row + 3] = b.bottom
   }
@@ -79,7 +76,7 @@ export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Se
   }
   for (let i = 0; i < n; i++) {
     order[i] = i
-    write(4 * (n + i), extent(edges[i]!.points))
+    write(4 * (n + i), bounds(i))
   }
   // Sort-tile-recursive packing in two dimensions. Sort once per axis,
   // without allocating child arrays or sorting again on a route change.
@@ -88,12 +85,48 @@ export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Se
   for (let i = 0; i < n; i += stripe) {
     order.subarray(i, i + stripe).sort((a, b) => boxes[4 * (n + a) + 1]! - boxes[4 * (n + b) + 1]!)
   }
+  for (let i = n - 1; i > 0; i--) refit(i)
+  function replace(leaf: number, box: Rectangle): void {
+    write(row(leaf), box)
+    for (let parent = Math.floor(leaf / 2); parent; parent = Math.floor(parent / 2)) refit(parent)
+  }
+  function read(leaf: number): Rectangle {
+    const offset = row(leaf)
+    return rectangleFromEdges(boxes[offset]!, boxes[offset + 1]!, boxes[offset + 2]!, boxes[offset + 3]!)
+  }
+  function near(offset: number, b: Rectangle): boolean {
+    // Marker bounds already include their numerical tolerance. Keep their
+    // strict overlap distinct from the inclusive route proximity test.
+    if (pad === undefined) return boxes[offset]! < b.right && boxes[offset + 2]! > b.x
+      && boxes[offset + 1]! < b.bottom && boxes[offset + 3]! > b.y
+    return boxes[offset]! <= b.right + pad && boxes[offset + 2]! + pad >= b.x
+      && boxes[offset + 1]! <= b.bottom + pad && boxes[offset + 3]! + pad >= b.y
+  }
+  function query(before: Rectangle, after?: Rectangle): number[] {
+    const hits: number[] = []
+    function visit(i: number): void {
+      const offset = row(i)
+      if (!near(offset, before) && !(after && near(offset, after))) return
+      if (i >= n) hits.push(order[i - n]!)
+      else { visit(i * 2); visit(i * 2 + 1) }
+    }
+    if (n) visit(1)
+    return hits
+  }
+  return { order, replace, read, query }
+}
+
+export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Set<number>) {
+  const n = edges.length
+  const tree = packedBounds(n, i => extent(edges[i]!.points), PAD)
+  const { order } = tree
+  const leaves = new Map<PositionedEdge, number>()
+  let ends: ReturnType<typeof indexEnds> | undefined
   for (let i = 0; i < n; i++) {
     const edge = edges[order[i]!]!
     // Repeated references must not leave stale sibling boxes on refit.
     leaves.set(edge, leaves.has(edge) ? 0 : n + i)
   }
-  for (let i = n - 1; i > 0; i--) refit(i)
 
   function replace(edge: PositionedEdge, points: readonly Point[]): void {
     const leaf = leaves.get(edge)
@@ -101,8 +134,7 @@ export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Se
     const box = extent(points)
     const update = (i: number) => {
       changes?.add(order[i - n]!)
-      write(row(i), box)
-      for (let parent = Math.floor(i / 2); parent; parent = Math.floor(parent / 2)) refit(parent)
+      tree.replace(i, box)
     }
     if (leaf) update(leaf)
     else for (let i = 0; i < n; i++) if (edges[order[i]!] === edge) update(n + i)
@@ -114,19 +146,8 @@ export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Se
     ends(id, hits)
     return hits.map(i => edges[i]!)
   }
-  function near(offset: number, b: Rectangle): boolean {
-    return boxes[offset]! <= b.right + PAD && boxes[offset + 2]! + PAD >= b.x
-      && boxes[offset + 1]! <= b.bottom + PAD && boxes[offset + 3]! + PAD >= b.y
-  }
   function query(before: Rectangle, after?: Rectangle, withEnds?: PositionedEdge, required?: readonly number[]): PositionedEdge[] {
-    const hits: number[] = []
-    function visit(i: number): void {
-      const offset = row(i)
-      if (!near(offset, before) && !(after && near(offset, after))) return
-      if (i >= n) hits.push(order[i - n]!)
-      else { visit(i * 2); visit(i * 2 + 1) }
-    }
-    if (n) visit(1)
+    const hits = tree.query(before, after)
     if (withEnds) {
       ends ??= indexEnds(edges)
       ends(withEnds.source, hits)
@@ -141,9 +162,7 @@ export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Se
   function neighbors(edge: PositionedEdge, alternative?: readonly Point[], withEnds = false): PositionedEdge[] {
     const leaf = leaves.get(edge)
     if (!leaf) return edges.slice()
-    const offset = row(leaf)
-    const before = rectangleFromEdges(boxes[offset]!, boxes[offset + 1]!, boxes[offset + 2]!, boxes[offset + 3]!)
-    return query(before, alternative && extent(alternative), withEnds ? edge : undefined)
+    return query(tree.read(leaf), alternative && extent(alternative), withEnds ? edge : undefined)
   }
   const nearRoute = (points: readonly Point[], alternative?: readonly Point[]) => query(extent(points), alternative && extent(alternative))
   const nearBox = (x0: number, y0: number, x1: number, y1: number) => query(checked(x0, y0, x1, y1))
