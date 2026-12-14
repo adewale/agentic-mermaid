@@ -297,8 +297,13 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
       // between the node and its seat, not along the frame's side.
       if (holds(endpoint, face)) continue
       const side = face === Left ? 'left' : face === Right ? 'right' : face === Up ? 'top' : 'bottom'
+      // A self-loop and its label stay inside the frame too, one cell clear
+      // of it (mermaid#5876's `.provide`): a lone loop on a right face
+      // starts its label four cells out of the face (its label placement).
+      const loops = face === Left || face === Right ? graph.edges.filter(edge => edge.cellAllocation && edge.startDir === face && graphEndpointOf(edge, true) === endpoint && graphEndpointOf(edge, false) === endpoint) : []
+      const loopReach = Math.max(0, ...loops.map(edge => face === Right && !edge.cellAllocation!.loop ? Math.max(graphEdgeEscape(edge, true), 3 + maxLineWidth(edge.text)) : selfLoopReach(edge)))
       parent.insets ??= {}
-      parent.insets[side] = Math.max(parent.insets[side] ?? 2, GRAPH_EDGE_APPROACH + 2 * (demand.count - 1) + 1 + 1)
+      parent.insets[side] = Math.max(parent.insets[side] ?? 2, GRAPH_EDGE_APPROACH + 2 * (demand.count - 1) + 1 + 1, loopReach + 1 + 1)
     }
   }
   // Card demand fills its own grid dimensions. Container demand first measures

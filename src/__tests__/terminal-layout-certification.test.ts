@@ -251,16 +251,30 @@ describe('final terminal cell certification', () => {
 
   // A concurrency region is an undrawn container bounded by its composite's
   // sides and a divider. A transition between two of its states stays in
-  // it: drawn across the divider it would read as joining two regions.
-  test.each([['inside it', 5, 'passed'], ['out across its divider', 8, 'failed']] as const)('checks a route between two states of one region running %s', (_case, far, status) => {
+  // it: drawn across the divider it would read as joining two regions. A
+  // self-loop stays inside the drawn frame of the container holding its
+  // node, clear of the border (mermaid#5876's `.provide` crossed it).
+  test.each([
+    ['a route between two states of one region', 'inside it', 5, 'passed'],
+    ['a route between two states of one region', 'out across its divider', 8, 'failed'],
+    ['a self-loop in a drawn container', 'inside it', 6, 'passed'],
+    ['a self-loop in a drawn container', 'along its border', 7, 'failed'],
+    ['a self-loop in a drawn container', 'out across its frame', 9, 'failed'],
+  ] as const)('checks %s running %s', (route, _case, far, status) => {
+    const loop = route.startsWith('a self-loop')
     const document = new TerminalDocument(11, 9)
-    const region: TerminalOwner = { id: 'R', kind: 'cluster', members: ['A', 'B'] }
-    const edge: TerminalOwner = { id: 'r', kind: 'edge', from: 'A', to: 'B' }
-    document.region(region, { x: 0, y: 0, width: 7, height: 9 })
-    paintTerminalFrame(document, { x: 1, y: 1, width: 3, height: 3 }, { ...owner('A'), parent: { id: 'R', kind: 'cluster' } }, false)
-    paintTerminalFrame(document, { x: 1, y: 5, width: 3, height: 3 }, { ...owner('B'), parent: { id: 'R', kind: 'cluster' } }, false)
+    const region: TerminalOwner = { id: 'R', kind: loop ? 'subgraph' : 'cluster', members: loop ? ['A'] : ['A', 'B'] }
+    const edge: TerminalOwner = { id: 'r', kind: 'edge', from: 'A', to: loop ? 'A' : 'B' }
+    if (loop) paintTerminalFrame(document, { x: 0, y: 0, width: 8, height: 9 }, region, false)
+    else document.region(region, { x: 0, y: 0, width: 7, height: 9 })
+    const member = (id: string): TerminalOwner => ({ ...owner(id), parent: { id: 'R', kind: region.kind! } })
+    if (loop) paintTerminalFrame(document, { x: 1, y: 1, width: 3, height: 7 }, member('A'), false)
+    else {
+      paintTerminalFrame(document, { x: 1, y: 1, width: 3, height: 3 }, member('A'), false)
+      paintTerminalFrame(document, { x: 1, y: 5, width: 3, height: 3 }, member('B'), false)
+    }
     document.port(edge, { nodeId: 'A', end: 'start', side: 'R', x: 4, y: 2, markers: [] })
-    document.port(edge, { nodeId: 'B', end: 'end', side: 'R', x: 4, y: 6, markers: [{ shape: 'arrow', direction: 'L' }] })
+    document.port(edge, { nodeId: loop ? 'A' : 'B', end: 'end', side: 'R', x: 4, y: 6, markers: [{ shape: 'arrow', direction: 'L' }] })
     for (let x = 4; x < far; x++) document.stroke(x, 2, 10, { owner: edge })
     document.stroke(far, 2, 12, { owner: edge })
     for (let y = 3; y < 6; y++) document.stroke(far, y, 5, { owner: edge })
@@ -268,7 +282,7 @@ describe('final terminal cell certification', () => {
     for (let x = 5; x < far; x++) document.stroke(x, 6, 10, { owner: edge })
     document.marker(4, 6, { shape: 'arrow', direction: 'L' }, { owner: edge })
     const certificate = inspect(document)
-    expect(certificate.issues.filter(issue => issue.code === 'TERMINAL_PARENT_FRAME_BREACH').map(issue => issue.elementId)).toEqual(status === 'failed' ? ['r'] : [])
+    expect([...new Set(certificate.issues.filter(issue => issue.code === 'TERMINAL_PARENT_FRAME_BREACH').map(issue => issue.elementId))]).toEqual(status === 'failed' ? ['r'] : [])
     expect(certificate.status).toBe(status)
   })
 

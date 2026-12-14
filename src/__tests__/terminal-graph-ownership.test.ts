@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf, type TerminalDocument, type TerminalRegion } from '../ascii/terminal-document.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
@@ -193,6 +195,32 @@ test.each([
     expect(read.every(row => row >= 0)).toBe(true)
     expect(read, `labels read down the face in authored order: ${authored.join(', ')}`).toEqual([...read].sort((a, b) => a - b))
     expect(new Set(read).size).toBe(read.length)
+  }
+})
+
+// A self-loop and its label stay inside the frame of the container holding
+// its node, one cell clear of the border: mermaid#5876's `.provide` ran out
+// across ActorLogic's right side, its label outside it.
+test.each([
+  readFileSync(join(import.meta.dir, '..', '..', 'eval', 'layout-compare', 'fixtures', 'mermaid-5876.mmd'), 'utf8'),
+  'flowchart TD\nsubgraph S\n  a -->|first<br>second line| a\nend\nb --> a',
+  'flowchart TD\nsubgraph S\n  a -->|one| a\n  a -->|two longer| a\nend\nb --> a',
+  'stateDiagram-v2\nstate C {\n  A --> A: tick tock\n  note right of A: a note\n}',
+])('a self-loop and its label stay inside its container: %s', source => {
+  for (const useAscii of [false, true]) {
+    const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+    const document = terminalDocumentOf(rendered)!
+    expect(rendered.receipt.layoutCertification?.status).toBe('passed')
+    const evidence = document.layoutEvidence()
+    const frames = new Map([...evidence.frames].map(([owner, bounds]) => [owner.id, bounds]))
+    const parents = new Map([...evidence.owners].flatMap(owner => owner.kind === 'node' && owner.parent ? [[owner.id, owner.parent.id] as const] : []))
+    const loops = document.regions().filter(region => region.kind === 'edge' && region.from === region.to)
+    expect(loops.length).toBeGreaterThan(0)
+    for (const loop of loops) {
+      const frame = frames.get(parents.get(loop.from!)!)!
+      const cells = [...document.entries()].filter(([, , cell]) => cell.owners.some(owner => owner.kind === 'edge' && owner.id === loop.id))
+      for (const [x, y] of cells) expect(x > frame.x + 1 && x < frame.x + frame.width - 2 && y > frame.y && y < frame.y + frame.height - 1, `${loop.id} at ${x},${y}`).toBe(true)
+    }
   }
 })
 

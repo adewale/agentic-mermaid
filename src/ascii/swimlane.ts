@@ -8,7 +8,7 @@ import { paintContainerTitle } from './container-title.ts'
 import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
 import { facePortExtent, paintTerminalFrame } from './terminal-geometry.ts'
 import { prepareCellText } from './prepared-text.ts'
-import { allocateChannelledBoxRoutes, paintBoxRoute, paintBoxText, type TerminalBox } from './class-like-layout.ts'
+import { BOX_ROUTE_APPROACH_DISTANCE, allocateChannelledBoxRoutes, paintBoxRoute, paintBoxText, type TerminalBox } from './class-like-layout.ts'
 import { swimlanePartitions } from '../swimlane/model.ts'
 import { swimlaneGrid, type LaneCell } from '../swimlane/grid.ts'
 import type { MermaidSubgraph } from '../types.ts'
@@ -103,6 +103,27 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
   // blank row below them and room at its sides. Members at a frame's edge
   // keep that room, for every frame whose edge they lie on.
   const frameRoom = (group: MermaidSubgraph) => { const block = title(group.id, group.label); return { top: block.lines.length + 5, bottom: 2, side: 3 } }
+  // A task's self-loops nest round its right-bottom corner (the box router's
+  // loop slots, three cells past its ports): out of the right side, past the
+  // bottom and up into the bottom face, the n-th loop's port 2n + 2 cells or
+  // more in from the corner, its caption under its bottom run, each loop two
+  // cells or a caption past the last. They stay inside the group frame that
+  // holds the task, a blank cell clear of it: how far past the card's right
+  // side and bottom they reach, and the room that needs beyond the frame's
+  // own. A lane's pads widen with the routing channel instead.
+  const loopRoom = new Map<string, { right: number; bottom: number }>()
+  const nestedIn = new Set(grid.nested.flatMap(nest => nest.cells.map(cell => cell.id)))
+  for (const id of new Set(parsed.edges.filter(edge => edge.source === edge.target && edge.style !== 'invisible').map(edge => edge.source))) {
+    if (!nestedIn.has(id)) continue
+    let right = 0, bottom = 0, x = BOX_ROUTE_APPROACH_DISTANCE + 2, y = BOX_ROUTE_APPROACH_DISTANCE + 2, n = 0
+    for (const edge of parsed.edges) if (edge.source === id && edge.target === id && edge.style !== 'invisible') {
+      const block = edge.label ? text(edge.label) : undefined, width = block?.width ?? 0, height = block?.lines.length ?? 0
+      right = Math.max(x, width - 2 - 2 * n); bottom = y + height
+      x = Math.max(x + 2, width - 2 * n); y = block ? y + height + 2 : y + 2; n++
+    }
+    loopRoom.set(id, { right: Math.max(0, right + 2 - 3), bottom: Math.max(0, bottom + 2 - 2) })
+  }
+  const loopRoomOf = (id: string) => loopRoom.get(id) ?? { right: 0, bottom: 0 }
   const margins = new Map<LaneCell, { alongBefore: number; alongAfter: number; acrossBefore: number; acrossAfter: number }>()
   for (const nest of grid.nested) {
     const room = frameRoom(nest.group), ranks = nest.cells.map(cell => grid.rank.get(cell)!), from = Math.min(...ranks), to = Math.max(...ranks)
@@ -115,6 +136,13 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
       if (track === nest.track + nest.tracks - 1) margin.acrossAfter += frame.acrossAfter
       margins.set(cell, margin)
     }
+  }
+  for (const cell of grid.cells) {
+    const room = loopRoom.get(cell.id)
+    if (!room) continue
+    const margin = margins.get(cell) ?? { alongBefore: 0, alongAfter: 0, acrossBefore: 0, acrossAfter: 0 }
+    if (horizontal) { margin.alongAfter += room.right; margin.acrossAfter += room.bottom } else { margin.acrossAfter += room.right; margin.alongAfter += room.bottom }
+    margins.set(cell, margin)
   }
   const none = { alongBefore: 0, alongAfter: 0, acrossBefore: 0, acrossAfter: 0 }
   const captionRoom: number[] = []
@@ -235,8 +263,8 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     for (const nest of [...grid.nested].reverse()) {
       const room = frameRoom(nest.group), block = title(nest.group.id, nest.group.label)
       const inner = [...nest.cells.map(cell => items.get(cell.id)!), ...nest.group.children.flatMap(child => items.get(child.id) ?? [])]
-      let x0 = Math.min(...inner.map(box => box.x)) - room.side, x1 = Math.max(...inner.map(box => box.x + box.width)) + room.side
-      const y0 = Math.min(...inner.map(box => box.y)) - room.top, y1 = Math.max(...inner.map(box => box.y + box.height)) + room.bottom
+      let x0 = Math.min(...inner.map(box => box.x)) - room.side, x1 = Math.max(...inner.map(box => box.x + box.width + loopRoomOf(box.id).right)) + room.side
+      const y0 = Math.min(...inner.map(box => box.y)) - room.top, y1 = Math.max(...inner.map(box => box.y + box.height + loopRoomOf(box.id).bottom)) + room.bottom
       if (x1 - x0 < block.width + 4) { const grow = block.width + 4 - (x1 - x0); x0 -= Math.floor(grow / 2); x1 += Math.ceil(grow / 2) }
       const frame: Item = { id: nest.group.id, parent: parentOf.get(nest.group.id), x: x0, y: y0, width: x1 - x0, height: y1 - y0, container: true, headerHeight: block.lines.length + 1, children: [], lines: block.lines, labelWidth: block.width }
       items.set(frame.id, frame); frames.unshift(frame)

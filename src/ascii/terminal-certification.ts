@@ -501,16 +501,23 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
       // A route between two members of one undrawn container (two states of
       // one concurrency region, whose bounds are a divider and its
       // composite's sides) stays inside it: crossing a divider it would read
-      // as joining two regions. A drawn frame shows where a route leaves it.
-      const enclosing = new Map<string, { x: number; y: number; width: number; height: number } | undefined>()
-      const enclosingFrame = (edge: TerminalOwner) => {
+      // as joining two regions. A drawn frame shows where a route leaves it,
+      // except round a self-loop: a loop and its label stay inside the frame
+      // of the container holding its node, clear of the border, or they
+      // read as leaving it and coming back.
+      type Enclosure = { x: number; y: number; width: number; height: number; loop: boolean }
+      const enclosing = new Map<string, Enclosure | undefined>()
+      const enclosingFrame = (edge: TerminalOwner): Enclosure | undefined => {
         const key = keyOf(edge)
         if (enclosing.has(key)) return enclosing.get(key)
         const parentOf = (id: string | undefined) => {
           const candidates = id === undefined ? [] : byId.get(id) ?? []
           return candidates.length === 1 && candidates[0]!.parent && ['group', 'cluster', 'subgraph'].includes(candidates[0]!.parent.kind) ? keyOf(candidates[0]!.parent) : undefined
         }
-        const from = parentOf(edge.from), frame = from !== undefined && from === parentOf(edge.to) && !drawn.has(from) ? frames.get(from) : undefined
+        const from = parentOf(edge.from), bounds = from !== undefined && from === parentOf(edge.to) ? frames.get(from) : undefined
+        const frame = !bounds ? undefined
+          : !drawn.has(from!) ? { ...bounds, loop: false }
+            : edge.from === edge.to ? { x: bounds.x + 1, y: bounds.y + 1, width: bounds.width - 2, height: bounds.height - 2, loop: true } : undefined
         enclosing.set(key, frame)
         return frame
       }
@@ -590,7 +597,7 @@ export function certifyTerminalLayout(document: TerminalDocument | undefined, ou
             if (frame && (x < frame.x || x >= frame.x + frame.width || y < frame.y || y >= frame.y + frame.height)) add('TERMINAL_PARENT_FRAME_BREACH', 'failed', 'Owned content escapes its independently allocated container frame.', owner.id, x, y)
           } else if (owner.kind === 'edge') {
             const frame = enclosingFrame(owner)
-            if (frame && (x < frame.x || x >= frame.x + frame.width || y < frame.y || y >= frame.y + frame.height)) add('TERMINAL_PARENT_FRAME_BREACH', 'failed', 'A route between two members of one undrawn container (a concurrency region) leaves it.', owner.id, x, y)
+            if (frame && (x < frame.x || x >= frame.x + frame.width || y < frame.y || y >= frame.y + frame.height)) add('TERMINAL_PARENT_FRAME_BREACH', 'failed', frame.loop ? 'A self-loop or its label crosses the frame of the container holding its node.' : 'A route between two members of one undrawn container (a concurrency region) leaves it.', owner.id, x, y)
           }
         }
         // Every arm of a ported route's stroke leads on: into another route
