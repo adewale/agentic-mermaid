@@ -943,6 +943,35 @@ describe('route contracts — MFA/login regression (issue #25 acceptance criteri
     }
   })
 
+  // A link back runs between the layers of its ends when two or more run
+  // back from one node to another that links forward to it, and they
+  // outnumber the forward links; otherwise it takes an outer channel round
+  // the nodes.
+  // `between`: every point of each listed link lies in the gap between its
+  // ends' facing sides along the flow.
+  const fixtureSource = (name: string) => readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
+  it.each([
+    { name: 'mermaid#2131: three links back from each of State 2 and State 3 against one forward run back between the layers', source: () => fixtureSource('mermaid-2131.mmd'), links: [['state2', 'state1'], ['state3', 'state1']], between: true },
+    { name: 'one labelled link back keeps its outer channel', source: () => 'stateDiagram-v2\n  A --> B: go\n  B --> A: back', links: [['B', 'A']], between: false },
+    { name: 'mermaid-rs-renderer#29: two links back from Baldr against three forward keep their outer channels', source: () => fixtureSource('mermaid-rs-renderer-29.mmd'), links: [['Baldr', 'Forseti']], between: false },
+  ])('$name', ({ source, links, between }) => {
+    const graph = parseMermaid(source())
+    const positioned = layoutGraphSync(graph)
+    const horizontal = graph.direction === 'LR' || graph.direction === 'RL'
+    const nodeOf = (id: string) => positioned.nodes.find(node => node.id === id)!
+    const start = (node: PositionedNode) => horizontal ? node.x : node.y
+    const end = (node: PositionedNode) => horizontal ? node.x + node.width : node.y + node.height
+    for (const [from, to] of links) {
+      const back = positioned.edges.filter(edge => edge.source === from && edge.target === to)
+      expect(back.length).toBeGreaterThan(0)
+      const lo = end(nodeOf(to)!), hi = start(nodeOf(from)!)
+      for (const edge of back) {
+        const inGap = edge.points.every(point => (horizontal ? point.x : point.y) >= lo - 1 && (horizontal ? point.x : point.y) <= hi + 1)
+        expect([from, to, edge.label, inGap]).toEqual([from, to, edge.label, between])
+      }
+    }
+  })
+
   it('unlabeled reciprocal pairs straighten into two parallel lanes', () => {
     const pair = layoutEdges('flowchart LR\n  A --> B\n  B --> A')
     const fwd = findEdge(pair, 'A', 'B')

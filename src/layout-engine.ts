@@ -671,7 +671,40 @@ function mermaidToElk(
   if (useSourceAwareChildOrder && !opts.layoutHints && !opts.stateVisual && withinLayoutPreferenceBudget(graph)) orderCompleteGroupPaths(elkGraph, graph)
   applyLayoutHints(elkGraph, graph, opts.layoutHints)
   if (separateHierarchy && subgraphPorts.size > 0) preserveHierarchyPortConstraints(elkGraph, subgraphPorts)
+  runParallelFeedbackBetweenLayers(elkGraph, graph)
   return elkGraph
+}
+
+/** Feedback links run around the nodes through outer channels, each loop
+ * carrying its caption, so the forward links between two nodes keep the
+ * straight lanes. Where two or more links run back from one node to
+ * another that links forward to it, and they outnumber the forward links, each
+ * would take a loop of its own, nested round the pair: mermaid#2131's three
+ * links back from each of State 2 and State 3 to State 1 drew six loops
+ * round all three states. Those links run back between the layers of their
+ * ends instead, their captions in the label layer beside the forward
+ * links'. Where the forward links are more (mermaid-rs-renderer#29's three
+ * from Forseti to Baldr against two back), the gap stays theirs: the links
+ * back would cross them there (1 crossing -> 5). */
+function runParallelFeedbackBetweenLayers(root: ElkNode, graph: MermaidGraph): void {
+  const classes = classifyRoutes(graph)
+  const back = new Map<string, number>(), forward = new Map<string, number>()
+  const key = (source: string, target: string) => `${source}\u0000${target}`
+  graph.edges.forEach((edge, index) => {
+    const counts = classes[index] === 'feedback' ? back : classes[index] === 'primary-forward' || classes[index] === 'cross-hierarchy' ? forward : undefined
+    counts?.set(key(edge.source, edge.target), (counts.get(key(edge.source, edge.target)) ?? 0) + 1)
+  })
+  const betweenLayers = (edge: MermaidEdge): boolean => {
+    const count = back.get(key(edge.source, edge.target)) ?? 0, ahead = forward.get(key(edge.target, edge.source)) ?? 0
+    return count >= 2 && ahead > 0 && count > ahead
+  }
+  const marked = new Set(graph.edges.flatMap((edge, index) => classes[index] === 'feedback' && betweenLayers(edge) ? [`e${index}`] : []))
+  if (marked.size === 0) return
+  const visit = (scope: ElkNode): void => {
+    for (const edge of scope.edges ?? []) if (marked.has(edge.id)) edge.layoutOptions = { ...edge.layoutOptions, 'agentic.layered.feedbackEdges.betweenLayers': 'true' }
+    for (const child of scope.children ?? []) visit(child)
+  }
+  visit(root)
 }
 
 /** Independent paths through the same flat groups share one row order. Local

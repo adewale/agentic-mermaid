@@ -343,6 +343,16 @@ spans the channel, else via one short proven hop — the excursion is cut.
 Certified `outer-feedback`. Unlabeled feedback whose parallel reverse lane
 proves clear still collapses to the classic two-straight-arrows rendering;
 labeled feedback keeps the loop because its pill belongs ON its route.
+Two or more links back from one node to another that links forward to it,
+and outnumbering those forward links, run back between the layers of their
+ends instead (`agentic.layered.feedbackEdges.betweenLayers`, set by
+`runParallelFeedbackBetweenLayers`): each would take a loop of its own,
+nested round the pair, and mermaid#2131's six loops round three states
+spread its eight captions over the drawing. Where the forward links are
+more (mermaid-rs-renderer#29, three forward against two back), the gap is
+theirs and the links back keep their loops: between the layers they
+crossed the forward lanes (1 crossing -> 5). Exactly two parallel links
+back can still be redrawn round the pair as a bundle by the bundling pass.
 
 **Container repair (spec §11.5):** under SEPARATE hierarchy mode (subgraph
 direction overrides) ELK could leave a container-to-container edge floating
