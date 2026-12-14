@@ -238,32 +238,41 @@ export function markerBoundsAt(
   }
   // SVG's omitted markerUnits default is strokeWidth.
   const unitScale = (marker.units ?? 'strokeWidth') === 'strokeWidth' ? strokeWidth : 1
-  const scale = Math.max(painted ? 1 : 0, marker.scale ?? 1) * unitScale
-  if (angle !== undefined) {
-    const radians = angle * Math.PI / 180, cosine = Math.cos(radians), sine = Math.sin(radians)
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-    for (let corner = 0; corner < 4; corner++) {
-      const x = corner < 2 ? viewportLocal.x : viewportLocal.right
-      const y = corner % 2 === 0 ? viewportLocal.y : viewportLocal.bottom
-      const px = anchor.x + ((x - refX) * cosine - (y - refY) * sine) * scale
-      const py = anchor.y + ((x - refX) * sine + (y - refY) * cosine) * scale
-      if (!Number.isFinite(px) || !Number.isFinite(py)) return undefined
-      x0 = Math.min(x0, px); y0 = Math.min(y0, py)
-      x1 = Math.max(x1, px); y1 = Math.max(y1, py)
+  // `scale` is not written to the SVG: the marker is drawn at one. A painted
+  // box scaled above one about the reference need not hold that ink (when
+  // the reference lies outside it), so it holds the box at one as well.
+  const hinted = Math.max(painted ? 1 : 0, marker.scale ?? 1)
+  const at = (scale: number): Rectangle | undefined => {
+    if (angle !== undefined) {
+      const radians = angle * Math.PI / 180, cosine = Math.cos(radians), sine = Math.sin(radians)
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      for (let corner = 0; corner < 4; corner++) {
+        const x = corner < 2 ? viewportLocal.x : viewportLocal.right
+        const y = corner % 2 === 0 ? viewportLocal.y : viewportLocal.bottom
+        const px = anchor.x + ((x - refX) * cosine - (y - refY) * sine) * scale
+        const py = anchor.y + ((x - refX) * sine + (y - refY) * cosine) * scale
+        if (!Number.isFinite(px) || !Number.isFinite(py)) return undefined
+        x0 = Math.min(x0, px); y0 = Math.min(y0, py)
+        x1 = Math.max(x1, px); y1 = Math.max(y1, py)
+      }
+      return rectangleFromEdges(x0, y0, x1, y1)
     }
-    return rectangleFromEdges(x0, y0, x1, y1)
+    // Auto orientation may rotate around the marker ref. A radial square is a
+    // conservative AABB for every tangent and avoids path parsing.
+    const extentX = Math.max(Math.abs(viewportLocal.x - refX), Math.abs(viewportLocal.right - refX))
+    const extentY = Math.max(Math.abs(viewportLocal.y - refY), Math.abs(viewportLocal.bottom - refY))
+    const radius = (painted ? Math.hypot(extentX, extentY) : Math.max(extentX, extentY)) * scale
+    return rectangleFromEdges(
+      anchor.x - radius,
+      anchor.y - radius,
+      anchor.x + radius,
+      anchor.y + radius,
+    )
   }
-  // Auto orientation may rotate around the marker ref. A radial square is a
-  // conservative AABB for every tangent and avoids path parsing.
-  const extentX = Math.max(Math.abs(viewportLocal.x - refX), Math.abs(viewportLocal.right - refX))
-  const extentY = Math.max(Math.abs(viewportLocal.y - refY), Math.abs(viewportLocal.bottom - refY))
-  const radius = (painted ? Math.hypot(extentX, extentY) : Math.max(extentX, extentY)) * scale
-  return rectangleFromEdges(
-    anchor.x - radius,
-    anchor.y - radius,
-    anchor.x + radius,
-    anchor.y + radius,
-  )
+  const box = at(hinted * unitScale)
+  if (!painted || hinted === 1 || !box) return box
+  const drawn = at(unitScale)
+  return drawn ? unionSceneBounds(box, drawn) : undefined
 }
 
 /** Axial support at unit carrier width, using the same geometry, reference,
@@ -367,13 +376,13 @@ export function connectorMarkerPaintRegions(node: {
     const repaint = JSON.stringify([{ ...marker, orient: marker.orient ?? 'auto' }, angle ?? ['unknown', geometry], marker.units === 'userSpaceOnUse' ? 1 : strokeWidth, matrix.slice(0, 4)])
     let hull: ScenePoint[] | undefined, padding: number | undefined, placement: AffineMatrix | undefined
     const polygon = marker.geometry?.kind === 'polygon'
-    // A marker scale other than one is not drawn about its reference as the
-    // hull would place it; only a polygon keeps its old mapping.
-    const ink = includeHull && angle !== undefined && marker.geometry && (polygon || (marker.scale ?? 1) === 1)
+    // A marker is drawn at scale one whatever its `scale` hint says, so a
+    // hull is placed only for a marker whose hint is one.
+    const ink = includeHull && angle !== undefined && marker.geometry && (marker.scale ?? 1) === 1
       ? polygon ? { points: (marker.geometry as Extract<Geometry, { kind: 'polygon' }>).points, reach: 0, joins: true } : markerLocalInk(marker.geometry) : undefined
     if (ink && ink.points.length <= 64) {
       const sizeScale = marker.viewBox && marker.size ? Math.min(marker.size.width / marker.viewBox.width, marker.size.height / marker.viewBox.height) : 1
-      const scale = sizeScale * Math.max(1, marker.scale ?? 1) * (marker.units === 'userSpaceOnUse' ? 1 : strokeWidth)
+      const scale = sizeScale * (marker.units === 'userSpaceOnUse' ? 1 : strokeWidth)
       const radians = angle! * Math.PI / 180, cosine = Math.cos(radians), sine = Math.sin(radians)
       const refX = marker.ref?.x ?? 0, refY = marker.ref?.y ?? 0
       // Data rather than a closure, so equal regions compare equal.

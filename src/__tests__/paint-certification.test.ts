@@ -476,14 +476,18 @@ test.each([1, 2, 4, 6, 8, 10].flatMap(width => ([
 })
 
 // A marker's hull is where its ink is drawn: a relative move continues from
-// the current point, and a scaled circle is not placed about its reference.
-// Both ends here enter the later card.
-test.each(['relative-move', 'absolute-move', 'scaled-circle'] as const)('a %s marker is held by the hull of its drawn ink', mode => {
-  const marker: MarkerDescriptor = mode === 'scaled-circle'
-    ? { id: 'scaled', shape: 'circle', size: { width: 8, height: 8 }, ref: { x: 12, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', overflow: 'visible', scale: 2, geometry: { kind: 'circle', cx: 4, cy: 4, r: 3 }, paint: { fill: '#fff', stroke: '#111', strokeWidth: '1' } }
+// the current point, and a `scale` hint, which the SVG does not draw, moves
+// neither the hull nor the box about the reference (the circle is drawn at
+// x 38.5-45.5 and the triangle at x 39-45 whatever the hint). Every end here
+// enters the later card.
+test.each(['relative-move', 'absolute-move', 'scaled-circle', 'thrice-scaled-circle', 'thrice-scaled-triangle'] as const)('a %s marker is held by the hull of its drawn ink', mode => {
+  const scaled = mode === 'scaled-circle' || mode === 'thrice-scaled-circle' || mode === 'thrice-scaled-triangle'
+  const marker: MarkerDescriptor = scaled
+    ? { id: 'scaled', shape: mode === 'thrice-scaled-triangle' ? 'arrow' : 'circle', size: { width: 8, height: 8 }, ref: { x: 12, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', overflow: 'visible', scale: mode === 'scaled-circle' ? 2 : 3,
+      geometry: mode === 'thrice-scaled-triangle' ? { kind: 'polygon', points: [{ x: 1, y: 1 }, { x: 7, y: 4 }, { x: 1, y: 7 }] } : { kind: 'circle', cx: 4, cy: 4, r: 3 }, paint: { fill: '#fff', stroke: '#111', strokeWidth: '1' } }
     : { id: 'cross', shape: 'cross', size: { width: 8, height: 8 }, ref: { x: 4, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', geometry: { kind: 'path', d: mode === 'relative-move' ? 'M1 1L7 7m0 -6L1 7' : 'M1 1L7 7M7 1L1 7' }, paint: { fill: 'none', stroke: '#111', strokeWidth: '1' } }
-  const card = marks.shape({ id: 'node', role: 'node', paint: { fill: '#fff', stroke: '#111', strokeWidth: '1' }, geometry: mode === 'scaled-circle'
-    ? { kind: 'rect', x: 41.5, y: 30, width: 30, height: 20 }
+  const card = marks.shape({ id: 'node', role: 'node', paint: { fill: '#fff', stroke: '#111', strokeWidth: '1' }, geometry: scaled
+    ? { kind: 'rect', x: mode === 'scaled-circle' ? 41.5 : 43, y: 30, width: 30, height: 20 }
     : { kind: 'polygon', points: [{ x: 47.06, y: 29.43 }, { x: 70, y: 29.43 }, { x: 70, y: 42.43 }, { x: 54.06, y: 42.43 }] } })
   const edge = marks.connector({ id: 'edge', role: 'edge', lineStyle: 'solid', endpoints: { from: 'outside', to: 'node' },
     geometry: { kind: 'line', x1: 10, y1: 40, x2: 50, y2: 40 }, paint: { stroke: '#111', strokeWidth: '1' }, markers: { end: marker } })

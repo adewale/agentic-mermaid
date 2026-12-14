@@ -502,6 +502,11 @@ read **Breaking changes** before upgrading.
   node, so its near edge touches the outline. Agentflow #4's `fix --x check`
   arrives near the diamond's right vertex, and one arm of its cross lay under
   the diamond's fill, which left the paint certificate `unverified`.
+- Paint certification bounds a Scene marker with a `scale` hint other than
+  one by a box that holds the marker as the SVG draws it, at scale one (the
+  hint is not written). It scaled the marker's box, and a polygon's outline,
+  about the marker's reference, which can lie outside the drawn symbol, so a
+  circle or polygon end hidden under a later card could pass.
 - SVG State: concurrency regions keep their authored order across the
   composite (left to right in a top-to-bottom diagram, top to bottom in a
   left-to-right one), as the terminal draws them. The official example with
