@@ -43,37 +43,44 @@ export function fitElkSizesToLayoutGrid(graph: ElkNode): ElkNode {
 /** A box whose size ELK computed (the root and every compound) snaps by its
  * edges, so its faces stay where ELK routed against them; a box whose fitted
  * size ELK was given keeps that size and moves to the nearest grid position.
- * A producer that places an ELK graph without the solver snaps it here too. */
+ * ELK writes each box, label, port and edge point relative to its container,
+ * so values snap in absolute coordinates and are written back relative to the
+ * container's snapped origin: a point and the face it touches snap alike
+ * whichever frames hold them. A producer that places an ELK graph without the
+ * solver snaps it here too. */
 export function snapElkLayoutToGrid(graph: ElkNode): ElkNode {
   // ELK may also enlarge a given size; a size off the fitted grid is computed.
   const computed = (size: number | undefined, computedSize: boolean): size is number => size !== undefined && (computedSize || fitSizeToLayoutGrid(size) !== size)
-  const box = (value: ElkBox, computedSize: boolean): void => {
-    const x = value.x ?? 0, y = value.y ?? 0, left = snapToLayoutGrid(x), top = snapToLayoutGrid(y)
+  // A frame is a container's absolute origin as ELK placed it and as snapped.
+  type Frame = { x: number; y: number; snappedX: number; snappedY: number }
+  const box = (value: ElkBox, computedSize: boolean, frame: Frame): Frame => {
+    const x = frame.x + (value.x ?? 0), y = frame.y + (value.y ?? 0), left = snapToLayoutGrid(x), top = snapToLayoutGrid(y)
     if (computed(value.width, computedSize)) value.width = snapToLayoutGrid(x + value.width) - left
     if (computed(value.height, computedSize)) value.height = snapToLayoutGrid(y + value.height) - top
-    if (value.x !== undefined) value.x = left
-    if (value.y !== undefined) value.y = top
+    if (value.x !== undefined) value.x = left - frame.snappedX
+    if (value.y !== undefined) value.y = top - frame.snappedY
+    return { x, y, snappedX: left, snappedY: top }
   }
-  const point = (value: ElkPoint): void => {
-    value.x = snapToLayoutGrid(value.x)
-    value.y = snapToLayoutGrid(value.y)
+  const point = (value: ElkPoint, frame: Frame): void => {
+    value.x = snapToLayoutGrid(frame.x + value.x) - frame.snappedX
+    value.y = snapToLayoutGrid(frame.y + value.y) - frame.snappedY
   }
-  const visit = (node: ElkNode, root: boolean): void => {
-    box(node, root || !!node.children?.length)
-    for (const label of node.labels ?? []) box(label, false)
-    for (const port of node.ports ?? []) box(port, false)
+  const visit = (node: ElkNode, root: boolean, parent: Frame): void => {
+    const frame = box(node, root || !!node.children?.length, parent)
+    for (const label of node.labels ?? []) box(label, false, frame)
+    for (const port of node.ports ?? []) box(port, false, frame)
     for (const edge of node.edges ?? []) {
-      for (const label of edge.labels ?? []) box(label, false)
+      for (const label of edge.labels ?? []) box(label, false, frame)
       for (const section of edge.sections ?? []) {
-        point(section.startPoint)
-        point(section.endPoint)
-        for (const bend of section.bendPoints ?? []) point(bend)
+        point(section.startPoint, frame)
+        point(section.endPoint, frame)
+        for (const bend of section.bendPoints ?? []) point(bend, frame)
       }
-      for (const junction of edge.junctionPoints ?? []) point(junction)
+      for (const junction of edge.junctionPoints ?? []) point(junction, frame)
     }
-    for (const child of node.children ?? []) visit(child, false)
+    for (const child of node.children ?? []) visit(child, false, frame)
   }
-  visit(graph, true)
+  visit(graph, true, { x: 0, y: 0, snappedX: 0, snappedY: 0 })
   return graph
 }
 

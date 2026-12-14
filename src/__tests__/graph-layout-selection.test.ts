@@ -191,11 +191,15 @@ describe('checked graph layout selection', () => {
     if (reducedRoute) {
       const edge = laidOut.layout.edges.find(edge => edge.from === reducedRoute.from && edge.to === reducedRoute.to && edge.label?.text === reducedRoute.label)!
       const target = laidOut.layout.nodes.find(node => node.id === edge.to)!
-      // The label helper's offset needs no extra return step: keep the exact
-      // allocated diamond contact and carry the caption on a three-leg route.
+      // The label helper's offset needs no extra return step: keep the
+      // allocated diamond contact (its NE quarter row, which the layout grid
+      // may move by at most half a 1/128 px step) exactly on the diamond's
+      // outline, and carry the caption on a three-leg route.
       expect(edge.path).toHaveLength(4)
-      expect(edge.path.at(-1)![0]).toBeCloseTo(target.x + target.w * 3 / 4, 8)
-      expect(edge.path.at(-1)![1]).toBeCloseTo(target.y + target.h / 4, 8)
+      const [endX, endY] = edge.path.at(-1)!
+      expect(Math.abs(endY - (target.y + target.h / 4))).toBeLessThanOrEqual(1 / 256)
+      expect(endX - target.x - target.w / 2).toBeGreaterThan(0)
+      expect((endX - target.x - target.w / 2) / (target.w / 2) + (target.y + target.h / 2 - endY) / (target.h / 2)).toBeCloseTo(1, 9)
       expect(edge.route).toMatchObject({ targetPortAssignment: { side: 'E', slotIndex: 0, slotCount: 3, port: 'NE' } })
       expect(Math.abs(edge.label!.y - edge.path.at(-1)![1])).toBeLessThan(edge.label!.bounds!.h / 2)
       const sibling = laidOut.layout.edges.find(peer => peer.from === edge.from && peer.to === edge.to && peer !== edge)!

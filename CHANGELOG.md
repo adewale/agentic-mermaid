@@ -501,7 +501,8 @@ read **Breaking changes** before upgrading.
 - Graph-family geometry leaves ELK on a 1/128 px layout grid. Sizes handed
   to ELK (cards, captions, ports) round up to a multiple of 1/64 px, never
   narrower than their measured text; every coordinate ELK returns snaps to the
-  nearest 1/128 px. Grid values add exactly and the SVG writer spells them in
+  nearest 1/128 px in absolute coordinates, so a route end and the card face it
+  touches snap alike whichever compound holds each. Grid values add exactly and the SVG writer spells them in
   full, so a written card face is the written sum of the card's `x` and
   `width`. Measured Inter widths had made ELK coordinates long decimals whose
   twelve-digit SVG spellings do not add up, and Class layouts with long labels

@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="762.9263671875" height="250.5" viewBox="0 0 762.9263671875 250.5" style="--bg:#0b1120;--fg:#1f2937;--line:#f59e0b;--accent:#38bdf8;--muted:#6b7280;--surface:#38bdf8;--border:#7dd3fc;--font:IBM Plex Sans;background:#0b1120" class="am-1cwsknl0c7srsf">
+<svg xmlns="http://www.w3.org/2000/svg" width="762.96875" height="250.5" viewBox="0 0 762.96875 250.5" style="--bg:#0b1120;--fg:#1f2937;--line:#f59e0b;--accent:#38bdf8;--muted:#6b7280;--surface:#38bdf8;--border:#7dd3fc;--font:IBM Plex Sans;background:#0b1120" class="am-1l2h2ay1841rvy">
 <style>
-  svg.am-1cwsknl0c7srsf { font-family: var(--font, 'IBM Plex Sans'), system-ui, sans-serif; }
-  svg.am-1cwsknl0c7srsf {
+  svg.am-1l2h2ay1841rvy { font-family: var(--font, 'IBM Plex Sans'), system-ui, sans-serif; }
+  svg.am-1l2h2ay1841rvy {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #1f2937;
     --_text-sec:      #6b7280;
@@ -26,9 +26,9 @@
   </marker>
 </defs>
 <g class="architecture-group" data-id="edge" data-label="Edge&#10;Layer" data-role="group">
-  <rect class="architecture-group-frame" x="58" y="60" width="246.1578125" height="132.5" rx="0" ry="0" fill="#111827" stroke="none" data-id="group-frame:edge" data-role="group" />
-  <path class="architecture-group-band" d="M58,60 H304.1578125 V110.5 H58 Z" fill="#132031" stroke="none" />
-  <rect class="architecture-group-outline" x="58" y="60" width="246.1578125" height="132.5" rx="0" ry="0" fill="none" stroke="#38bdf8" stroke-width="1" data-id="group-outline:edge" data-role="group" />
+  <rect class="architecture-group-frame" x="58" y="60" width="246.171875" height="132.5" rx="0" ry="0" fill="#111827" stroke="none" data-id="group-frame:edge" data-role="group" />
+  <path class="architecture-group-band" d="M58,60 H304.171875 V110.5 H58 Z" fill="#132031" stroke="none" />
+  <rect class="architecture-group-outline" x="58" y="60" width="246.171875" height="132.5" rx="0" ry="0" fill="none" stroke="#38bdf8" stroke-width="1" data-id="group-outline:edge" data-role="group" />
   <g class="architecture-icon" data-icon="cloud">
   <circle class="architecture-icon-mark" cx="75.6912" cy="77.9232" r="3.3856" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
 <circle class="architecture-icon-mark" cx="79.9232" cy="75.8072" r="4.232" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
@@ -37,24 +37,24 @@
 </g>
   <text x="94" y="85.25" class="architecture-group-label" text-anchor="start" font-size="15" font-weight="600" fill="#80878d" data-prepared-text="true"><tspan x="94" dy="-4.5" textLength="36.6943359375" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Edge</tspan><tspan x="94" dy="19.5" textLength="40.74462890625" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Layer</tspan></text>
 </g>
-<polyline class="architecture-edge" data-from-side="R" data-to-side="L" data-from-boundary="item" data-to-boundary="item" data-label="reads &lt;records&gt;" points="286.1578125,150.5 541.0341796875,150.5" fill="none" stroke="#f59e0b" stroke-width="1" stroke-linejoin="round" marker-end="url(#architecture-arrow-end)" data-relationship="architecture-edge" data-direction="forward" data-id="edge:api-&gt;db#0" data-role="edge" data-from="api" data-to="db" role="graphics-symbol" aria-roledescription="relation" aria-label="api to db: reads &lt;records&gt;" />
-<rect class="architecture-edge-label-bg" x="350.1578125" y="134.4" width="126.8763671875" height="32.2" rx="0" ry="0" fill="#0b1120" stroke="#352a1c" stroke-width="0.75" />
-<text x="413.59599609375" y="150.5" class="architecture-edge-label-text" text-anchor="middle" font-size="14" font-weight="400" fill="#777e85" data-prepared-text="true" dy="4.9" textLength="110.7763671875" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">reads &lt;records&gt;</text>
+<polyline class="architecture-edge" data-from-side="R" data-to-side="L" data-from-boundary="item" data-to-boundary="item" data-label="reads &lt;records&gt;" points="286.171875,150.5 541.0625,150.5" fill="none" stroke="#f59e0b" stroke-width="1" stroke-linejoin="round" marker-end="url(#architecture-arrow-end)" data-relationship="architecture-edge" data-direction="forward" data-id="edge:api-&gt;db#0" data-role="edge" data-from="api" data-to="db" role="graphics-symbol" aria-roledescription="relation" aria-label="api to db: reads &lt;records&gt;" />
+<rect class="architecture-edge-label-bg" x="350.17900390625" y="134.4" width="126.8763671875" height="32.2" rx="0" ry="0" fill="#0b1120" stroke="#352a1c" stroke-width="0.75" />
+<text x="413.6171875" y="150.5" class="architecture-edge-label-text" text-anchor="middle" font-size="14" font-weight="400" fill="#777e85" data-prepared-text="true" dy="4.9" textLength="110.7763671875" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">reads &lt;records&gt;</text>
 <g class="architecture-service" data-id="db" data-label="Primary DB" data-role="service">
-  <rect class="architecture-service-card" x="541.0341796875" y="126.5" width="161.8921875" height="48" rx="0" ry="0" fill="#0f172a" stroke="none" data-id="service-card:db" data-role="service" />
-  <rect class="architecture-service-outline" x="541.0341796875" y="126.5" width="161.8921875" height="48" rx="0" ry="0" fill="none" stroke="#7dd3fc" stroke-width="1" data-id="service-outline:db" data-role="service" />
+  <rect class="architecture-service-card" x="541.0625" y="126.5" width="161.90625" height="48" rx="0" ry="0" fill="#0f172a" stroke="none" data-id="service-card:db" data-role="service" />
+  <rect class="architecture-service-outline" x="541.0625" y="126.5" width="161.90625" height="48" rx="0" ry="0" fill="none" stroke="#7dd3fc" stroke-width="1" data-id="service-outline:db" data-role="service" />
   <g class="architecture-icon" data-icon="database">
-  <ellipse class="architecture-icon-mark" cx="574.0341796875" cy="146.34" rx="6.24" ry="2.6" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-<path class="architecture-icon-mark" d="M 567.7941796875 146.34 V 155.7" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-<path class="architecture-icon-mark" d="M 580.2741796875 146.34 V 155.7" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-<ellipse class="architecture-icon-mark" cx="574.0341796875" cy="151.02" rx="6.24" ry="2.6" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-<ellipse class="architecture-icon-mark" cx="574.0341796875" cy="155.7" rx="6.24" ry="2.6" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+  <ellipse class="architecture-icon-mark" cx="574.0625" cy="146.34" rx="6.24" ry="2.6" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 567.8225 146.34 V 155.7" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<path class="architecture-icon-mark" d="M 580.3025 146.34 V 155.7" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="574.0625" cy="151.02" rx="6.24" ry="2.6" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+<ellipse class="architecture-icon-mark" cx="574.0625" cy="155.7" rx="6.24" ry="2.6" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
 </g>
-  <text x="601.0341796875" y="150.5" class="architecture-service-label" text-anchor="start" font-size="16" font-weight="500" fill="#7b8187" data-prepared-text="true" dy="5.6" textLength="85.4921875" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Primary DB</text>
+  <text x="601.0625" y="150.5" class="architecture-service-label" text-anchor="start" font-size="16" font-weight="500" fill="#7b8187" data-prepared-text="true" dy="5.6" textLength="85.4921875" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Primary DB</text>
 </g>
 <g class="architecture-service" data-id="api" data-label="API &amp; &lt;Gateway&gt;" data-role="service">
-  <rect class="architecture-service-card" x="76" y="126.5" width="210.1578125" height="48" rx="0" ry="0" fill="#0f172a" stroke="none" data-id="service-card:api" data-role="service" />
-  <rect class="architecture-service-outline" x="76" y="126.5" width="210.1578125" height="48" rx="0" ry="0" fill="none" stroke="#7dd3fc" stroke-width="1" data-id="service-outline:api" data-role="service" />
+  <rect class="architecture-service-card" x="76" y="126.5" width="210.171875" height="48" rx="0" ry="0" fill="#0f172a" stroke="none" data-id="service-card:api" data-role="service" />
+  <rect class="architecture-service-outline" x="76" y="126.5" width="210.171875" height="48" rx="0" ry="0" fill="none" stroke="#7dd3fc" stroke-width="1" data-id="service-outline:api" data-role="service" />
   <g class="architecture-icon" data-icon="server">
   <rect class="architecture-icon-mark" x="103.28" y="144.26" width="11.44" height="12.48" rx="0" ry="0" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
 <path class="architecture-icon-mark" d="M 104.84 148.42 H 113.16" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
