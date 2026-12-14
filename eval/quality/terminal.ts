@@ -15,22 +15,28 @@
 // ============================================================================
 
 import { resolve } from 'node:path'
-import type { TerminalCell, TerminalDocument, TerminalOwner } from '../../src/ascii/terminal-document.ts'
+import type { TerminalCell, TerminalDocument, TerminalOwner, TerminalRegion, TerminalSide } from '../../src/ascii/terminal-document.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 
-/** Terminal findings, ranked like the SVG's misleading findings. */
-export const TERMINAL_FINDINGS = ['labelOverTurn'] as const
+/** Terminal findings, worst first: quality:impact ranks a terminal change by
+ * them in this order. A caption over a turn hides which way the route goes; a
+ * needless jog only bends a route that could run straight. */
+export const TERMINAL_FINDINGS = ['labelOverTurn', 'needlessJog'] as const
 export type TerminalFinding = typeof TERMINAL_FINDINGS[number]
 
 /** One caption that covers a turn of a route: the caption's text, its owner,
  * and the route whose strokes meet the text from two perpendicular sides. */
 export interface LabelOverTurn { label: string; owner: string; edge: string; sides: string }
 
+/** One route that turns between two facing faces a straight route could
+ * join: the edge and its two ends. */
+export interface NeedlessJog { edge: string; from: string; to: string }
+
 /** What the scorer keeps of one terminal render: its width in cells, its text
  * (quality:impact compares it to tell whether the render changed), and each
  * finding's instances. */
-export interface TerminalCapture { width: number; text: string; labelOverTurn: LabelOverTurn[] }
+export interface TerminalCapture { width: number; text: string; labelOverTurn: LabelOverTurn[]; needlessJog: NeedlessJog[] }
 
 export type TerminalScore = Record<TerminalFinding, number> & { width: number }
 
@@ -57,10 +63,12 @@ export async function terminalApi(root = ROOT): Promise<(source: string, options
     if (!document) return undefined
     let width = 0
     for (let y = 0; y < document.height; y++) width = Math.max(width, lineCells(document, y))
+    const unrouted = !!options.family && UNROUTED.has(options.family)
     return {
       width,
       text: rendered.text,
-      labelOverTurn: options.family && UNROUTED.has(options.family) ? [] : labelsOverTurns(document, api),
+      labelOverTurn: unrouted ? [] : labelsOverTurns(document, api),
+      needlessJog: unrouted ? [] : needlessJogs(document, api),
     }
   }
 }
@@ -139,8 +147,66 @@ export function labelsOverTurns(document: TerminalDocument, api: Pick<Api, 'term
   return found
 }
 
+/** Stroke directions: up and down, left and right (TERMINAL_STROKE_PORTS). */
+const VERTICAL = 1 | 4, HORIZONTAL = 2 | 8
+const OPPOSITE: Record<TerminalSide, TerminalSide> = { T: 'B', B: 'T', L: 'R', R: 'L' }
+
+/** `needlessJog`: a route that turns although a straight route of the same
+ * orientation could join its ends (official Class #22's `Customer "1" --> "*"
+ * Ticket`, which leaves Customer's bottom at one column and lands on Ticket's
+ * top one column left). Counted when the edge joins two different nodes, its
+ * two ports sit on faces that face each other (a bottom above a top, a right
+ * left of a left), the route paints a turn (a cell where its own ink runs both
+ * vertically and horizontally, a node's face excluded), and some column (or row) inside both faces,
+ * corners excluded, is clear from one port's cell to the other's: every cell
+ * blank or painted only by this edge, its captions included. A route that
+ * turns to pass a node, another route, another caption or a group frame has
+ * no clear straight line and is not counted. One per edge. */
+export function needlessJogs(document: TerminalDocument, api: Pick<Api, 'terminalOwnedStrokeMask' | 'terminalCellConnections'>): NeedlessJog[] {
+  const regions = (document as Partial<Pick<TerminalDocument, 'regions'>>).regions?.call(document) ?? []
+  const boxes = new Map<string, TerminalRegion>()
+  for (const region of regions) if (region.kind !== 'edge' && region.kind !== 'label' && !boxes.has(region.id)) boxes.set(region.id, region)
+  const found: NeedlessJog[] = []
+  for (const edge of regions) {
+    if (edge.kind !== 'edge' || !edge.ports) continue
+    const starts = edge.ports.filter(port => port.end === 'start'), ends = edge.ports.filter(port => port.end === 'end')
+    if (starts.length !== 1 || ends.length !== 1) continue
+    const [a, b] = [starts[0]!, ends[0]!]
+    const boxA = boxes.get(a.boundary?.id ?? a.nodeId), boxB = boxes.get(b.boundary?.id ?? b.nodeId)
+    if (!a.side || !b.side || OPPOSITE[a.side] !== b.side || !boxA || !boxB || boxA === boxB) continue
+    // Facing: the port on a bottom (right) face lies above (left of) the other.
+    const vertical = a.side === 'T' || a.side === 'B'
+    const [lead, trail] = a.side === 'B' || a.side === 'R' ? [a, b] : [b, a]
+    if (vertical ? lead.y >= trail.y : lead.x >= trail.x) continue
+    const own = (owner: TerminalOwner) => owner.id === edge.id ? owner.kind === 'edge' : owner.parent?.kind === 'edge' && owner.parent.id === edge.id
+    let turns = false
+    for (const span of edge.ownedCellSpans) for (let x = span.start; x < span.end && !turns; x++) {
+      const cell = document.cell(x, span.row)
+      // A tee on a node's face carries the face's ink too.
+      if (cell?.kind !== 'stroke' || cell.owners.some(owner => owner.kind !== 'edge')) continue
+      const index = cell.owners.findIndex(owner => owner.kind === 'edge' && owner.id === edge.id)
+      const mask = index < 0 ? 0 : ownedMask(cell, index, api as Api)
+      turns = !!(mask & VERTICAL) && !!(mask & HORIZONTAL)
+    }
+    if (!turns) continue
+    const clear = (x: number, y: number) => {
+      const cell = document.cell(x, y)
+      return !cell || cell.owners.length === 0 ? !cell || cell.glyph === ' ' : cell.owners.every(own)
+    }
+    // Inside both faces, corners excluded, across the flow.
+    const across = (box: TerminalRegion) => vertical ? [box.canvasColStart + 1, box.canvasColEnd - 2] : [box.canvasRow + 1, box.canvasRow + (box.rowSpan ?? 1) - 2]
+    const [loA, hiA] = across(boxA), [loB, hiB] = across(boxB)
+    for (let line = Math.max(loA!, loB!); line <= Math.min(hiA!, hiB!); line++) {
+      let open = true
+      for (let step = vertical ? lead.y : lead.x; open && step <= (vertical ? trail.y : trail.x); step++) open = vertical ? clear(line, step) : clear(step, line)
+      if (open) { found.push({ edge: edge.id, from: edge.from ?? a.nodeId, to: edge.to ?? b.nodeId }); break }
+    }
+  }
+  return found
+}
+
 export function terminalScore(capture: TerminalCapture): TerminalScore {
-  return { labelOverTurn: capture.labelOverTurn.length, width: capture.width }
+  return { labelOverTurn: capture.labelOverTurn.length, needlessJog: capture.needlessJog?.length ?? 0, width: capture.width }
 }
 
 export const terminalFindingCount = (s: TerminalScore): number => TERMINAL_FINDINGS.reduce((sum, key) => sum + s[key], 0)

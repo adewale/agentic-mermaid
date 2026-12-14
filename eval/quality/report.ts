@@ -12,7 +12,8 @@
 // placement defect (siblings split across ranks, flow drawn along the wrong
 // axis, a subgraph drawn against its authored direction, a route under a
 // group title). It renders each diagram in the terminal too and lists its
-// terminal findings (eval/quality/terminal.ts: a caption over a route's turn),
+// terminal findings (eval/quality/terminal.ts: a caption over a route's turn,
+// a route that jogs where it could run straight),
 // and lists each diagram whose SVG, ASCII or Unicode certification is not
 // `passed`, with its status and issue codes (eval/quality/certification.ts).
 // Start improvement work here, not from generated graphs.

@@ -319,14 +319,28 @@ the SVG's route findings.
 | Finding | What the reader sees | Definition |
 |---|---|---|
 | `labelOverTurn` | an edge caption covers a bend of a route, so the line disappears into the text on one side and comes out on a perpendicular side, and the reader cannot see which way it turns (mermaid#8580 after 03ce37302; official Flowchart #92's "No") | Any routed family. A caption is text owned by an edge, or a label whose parent is an edge. Counted when one route's strokes run into the caption's text from a vertical side (above or below) and from a horizontal side (left or right), reading the directions that route itself painted in each neighbouring cell. A route that meets the text from opposite sides only runs straight under it, which is how a terminal caption sits on its route, and is not counted. One per caption and route |
+| `needlessJog` | a route turns, and turns back, between two nodes whose facing faces leave room for a straight line, so a reader follows a bend that means nothing (official Class #22's `Customer "1" --> "*" Ticket` leaves Customer's bottom at one column and lands on Ticket's top one column left; zombie-mermaid draws it straight). Unlike the SVG's hitch it is not limited to a short jog on a clear lane: it asks whether the whole route could be straight | Any routed family. Counted when an edge joins two different nodes (self-loops are not judged), its start and end ports sit on faces that face each other (a bottom face above a top face, a right face left of a left face), the route paints a turn (a cell, off both nodes' faces, where its own ink runs both vertically and horizontally), and some column (or row) inside both faces, corners excluded, is clear from one port's cell to the other's: every cell blank or painted only by this edge or its own captions. A route that turns to pass a node, another route, another caption or a group frame has no clear line and is not counted. One per edge |
 
 `quality:impact` ranks a terminal change by its findings in the order of
-`TERMINAL_FINDINGS`, like the SVG's misleading findings; its width is listed
-beside them, not ranked. On 5b530cc4b `quality:report` counts 104
+`TERMINAL_FINDINGS`, `labelOverTurn` before `needlessJog`: a caption over a
+turn hides which way the route goes, a needless jog only bends a route that
+could run straight. Its width is listed beside them, not ranked. On 5b530cc4b `quality:report` counts 104
 `labelOverTurn` in 29 real diagrams (mermaid#3856 14, xmiksay/mermaid#397 13,
 frankenmermaid#14 11, mermaid#3739 10). Against main (`--base 59f39b8f1`)
 `quality:impact` reports mermaid#8580 and frankenmermaid#14 terminal worse by
 one `labelOverTurn` each and mermaid#5094 better by one.
+
+`needlessJog` was added after the reference panel saw official Class #22
+drawn with a one-cell jog on every edge where zombie-mermaid draws them
+straight. On 3c308bceb it counts 71 edges in 44 real diagrams, none in
+Flowchart or State: official Class, ER, Requirement, Swimlane, Architecture,
+Block and C4 examples, and mermaid#5952's architecture (7), mermaid#7822's
+swimlane (3), mermaid#7492 (2), beautiful-mermaid#160, mermaid#3221, #6519,
+#8568, mermaid-v13#1177 and #1212. On main (59f39b8f1) it counts 70 in 39. New
+since main: official Class #27, ER #0 (CUSTOMER --> ORDER "places", straight
+on main until ORDER's box got shorter), ER #6, #7, #24 and Architecture #1,
+and a second edge in ER #18; gone: xmiksay/mermaid#396's two, and one or two
+edges each in C4 #1, Architecture #4, mermaid#8568 and mermaid-v13#1212.
 
 Terminal width is listed, not scored. On 5b530cc4b 101 of the 656 real
 diagrams cannot fit 80 cells under `targetWidth` (151 at 60, 241 at 40), most

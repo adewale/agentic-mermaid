@@ -1,8 +1,10 @@
-// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips, captions and covered text (eval/quality/score.ts), and its certification verdicts (eval/quality/certification.ts).
+// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips, captions and covered text (eval/quality/score.ts), its certification verdicts (eval/quality/certification.ts) and its terminal jogs (eval/quality/terminal.ts).
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { certificationApi, certificationVerdict, type Certificate } from '../../eval/quality/certification.ts'
 import { ambiguousCaptions, authoredOrderReversed, bentArrowheads, detachedCaptions, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, siblingRowSplit, underGroupTitle } from '../../eval/quality/score.ts'
+import { needlessJogs } from '../../eval/quality/terminal.ts'
+import type { TerminalDocument } from '../ascii/terminal-document.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions, type Painting } from '../../eval/shared/painted-text.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
@@ -233,6 +235,46 @@ test('certification reads each output\'s receipt', async () => {
   const passed: Certificate = { status: 'passed', codes: [] }
   expect(certify('flowchart LR\n  A --> B')).toEqual({ SVG: passed, ASCII: passed, Unicode: passed })
   expect(Object.values(certify('flowchart LR\n  A --> B', { look: 'no-such-look' })).map(c => c.status)).toEqual(['error', 'error', 'error'])
+})
+
+// needlessJog: a terminal route that turns between two facing faces a
+// straight route could join (official Class #22's Customer --> Ticket left
+// Customer's bottom at one column and landed one column left on Ticket's top).
+// A is 10 cells wide on rows 0-2, B 8 wide on rows 6-8, one cell in; the route
+// leaves A at column 4 and lands on B at column 3. A route that turns to pass
+// other ink, a self-loop, a straight route and a route between faces that do
+// not face each other are not counted.
+test('a terminal route that turns between facing faces with a clear straight line is a needless jog', () => {
+  type Cell = { glyph: string; kind: string; owners: object[]; stroke?: { mask: number } }
+  const edge = { kind: 'edge', id: 'e' }, other = { kind: 'edge', id: 'f' }
+  const jog = [[4, 2, 1 | 4 | 8, true], [4, 3, 1 | 4], [4, 4, 1 | 8], [3, 4, 2 | 4], [3, 5, 1 | 4], [3, 6, 1 | 2 | 8, true]] as const
+  const straight = [[4, 2, 1 | 4 | 8, true], [4, 3, 1 | 4], [4, 4, 1 | 4], [4, 5, 1 | 4], [4, 6, 1 | 2 | 8, true]] as const
+  const blocked = [[2, 3], [3, 3], [4, 5], [5, 5], [6, 5], [7, 5]] as const
+  const doc = (route: readonly (readonly [number, number, number, boolean?])[], ports: [string, number, number, string][], obstacles: readonly (readonly [number, number])[] = [], to = 'B') => {
+    const cells = new Map<string, Cell>()
+    for (const [x, y, mask, face] of route) cells.set(`${x},${y}`, { glyph: '+', kind: 'stroke', owners: face ? [edge, { kind: 'node', id: y < 3 ? 'A' : 'B' }] : [edge], stroke: { mask } })
+    for (const [x, y] of obstacles) cells.set(`${x},${y}`, { glyph: '-', kind: 'stroke', owners: [other], stroke: { mask: 2 | 8 } })
+    const spans = route.map(([x, y]) => ({ row: y, start: x, end: x + 1 }))
+    return {
+      cell: (x: number, y: number) => cells.get(`${x},${y}`),
+      regions: () => [
+        { id: 'A', kind: 'node', canvasColStart: 0, canvasColEnd: 10, canvasRow: 0, rowSpan: 3, ownedCellSpans: [] },
+        { id: 'B', kind: 'node', canvasColStart: 1, canvasColEnd: 9, canvasRow: 6, rowSpan: 3, ownedCellSpans: [] },
+        { id: 'e', kind: 'edge', from: 'A', to, ownedCellSpans: spans, ports: ports.map(([nodeId, end, x, y, side]: any) => ({ nodeId, end, x, y, side })) },
+      ],
+    } as unknown as TerminalDocument
+  }
+  const facing: any = [['A', 'start', 4, 3, 'B'], ['B', 'end', 3, 5, 'T']]
+  // Each owner of a cell retains the cell's whole mask, as the edge and the
+  // node do on a tee in the node's face, where the route does not turn.
+  const api = { terminalOwnedStrokeMask: (cell: { stroke?: { mask: number } }) => cell.stroke?.mask ?? 0 } as unknown as Parameters<typeof needlessJogs>[1]
+  for (const [name, document, expected] of [
+    ['a one-cell jog with a clear column', doc(jog, facing), ['A->B']],
+    ['a jog around other routes', doc(jog, facing, blocked), []],
+    ['a straight route', doc(straight, facing), []],
+    ['a jog onto a side face', doc(jog, [['A', 'start', 4, 3, 'B'], ['B', 'end', 0, 7, 'L']] as any), []],
+    ['a self-loop', doc(jog, [['A', 'start', 4, 3, 'B'], ['A', 'end', 3, 5, 'T']] as any, [], 'A'), []],
+  ] as const) expect([name, needlessJogs(document, api).map(found => `${found.from}->${found.to}`)]).toEqual([name, [...expected]])
 })
 
 // An arrowhead whose line turns closer to the tip than the head is deep sits
