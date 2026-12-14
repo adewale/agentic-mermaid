@@ -549,8 +549,10 @@ const STRUCTURAL_EXAMPLES: Partial<Record<DiagramKind, string[]>> = {
   timeline: ['timeline\n  section $&w\n    2020 : a'],
   // The line lexer read the quote after `[/` as label text.
   flowchart: ['flowchart TD\n  A[/"x{"\\]\n  B["a $& b"]'],
-  // The renderer's ER name grammar admitted ASCII only.
-  er: ['erDiagram\n  é0 {\n    int a\n  }'],
+  // The renderer's ER name grammar admitted ASCII only. Two captioned
+  // relationships between the same two cards had no lane outside the
+  // corridor their captions could not share.
+  er: ['erDiagram\n  é0 {\n    int a\n  }', 'erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  CUSTOMER ||--o{ ORDER : "cancels many orders"'],
   // Quadrant text holding `%%` was written bare.
   quadrant: ['quadrantChart\n  x-axis "J%%" --> b\n  "a%%b": [0.3, 0.1]'],
 }
