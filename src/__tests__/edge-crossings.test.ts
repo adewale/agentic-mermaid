@@ -285,7 +285,7 @@ describe('unrelated route contacts', () => {
     for (const routes of [[ab, other], [other, ab]]) {
       expect(measureRouteContacts(routes)).toEqual(contacts)
       if (other.visible && other.ends[0] !== 'A') {
-        expect(measurePairContact(routes[0]!.points, routes[1]!.points)).toBe(2 * contacts.overlaps + contacts.touches)
+        expect(measurePairContact(routes[0]!.points, routes[1]!.points)).toBe(contacts.overlaps ? 2 : contacts.touches ? 1 : 0)
       }
       expect(countPolylineCrossings(routes)).toBe(crossings)
     }
