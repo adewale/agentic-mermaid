@@ -1027,11 +1027,6 @@ describe('classifyRoutes', () => {
     expect(classifyRoutes(graph)).toEqual(['primary-forward', 'feedback', 'self-loop', 'primary-forward'])
   })
 
-  it('a reciprocal pair gives the lane to the author-first edge', () => {
-    const graph = parseMermaid('flowchart LR\n  B --> C\n  C --> B')
-    expect(classifyRoutes(graph)).toEqual(['primary-forward', 'feedback'])
-  })
-
   it('edges to a subgraph id are container edges', () => {
     const graph = parseMermaid(`flowchart TD
       Start --> Pipeline
@@ -1055,9 +1050,27 @@ describe('classifyRoutes', () => {
     expect(classifyRoutes(graph)[0]).toBe('cross-hierarchy')
   })
 
-  it('longer cycles mark only the closing edge as feedback', () => {
-    const graph = parseMermaid('flowchart TD\n  A --> B\n  B --> C\n  C --> A')
-    expect(classifyRoutes(graph)).toEqual(['primary-forward', 'primary-forward', 'feedback'])
+  // Which links of a cycle run back, as the route classes and the layout
+  // both read it: `back` lists the indices of the links that run back. The
+  // layout draws each of those with its target before its source along the
+  // flow, and every other link between two nodes with its target after.
+  const fixture = (name: string) => readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
+  it.each([
+    { name: 'a reciprocal pair runs the link written first forward', source: () => 'flowchart LR\n  B --> C\n  C --> B', back: [1] },
+    { name: 'a longer cycle runs back only at the link that closes it', source: () => 'flowchart TD\n  A --> B\n  B --> C\n  C --> A', back: [2] },
+    { name: 'mermaid-ascii#63: two links back from the end of a chain both run back, though running the chain\'s B --> C back would turn one link', source: () => fixture('mermaid-ascii-63.mmd'), back: [2, 3] },
+    { name: 'a link from a node nothing reaches yet, into the flow, waits while as many links enter its source as leave it', source: () => 'stateDiagram-v2\n  direction LR\n  [*] --> S\n  R --> S: return\n  S --> R: a\n  S --> R: b', back: [1] },
+    { name: 'mermaid#3856: each choice\'s return, written before the links into it, runs back to its state', source: () => fixture('mermaid-3856.mmd'), back: [1, 6, 20, 30, 32, 33] },
+    { name: 'mermaid#4813: a node with more links out than in starts the flow where its first link is written', source: () => fixture('mermaid-4813.mmd'), back: [9] },
+  ])('$name', ({ source, back }) => {
+    const graph = parseMermaid(source().replace(/^---[\s\S]*?---\n/, ''))
+    const classes = classifyRoutes(graph)
+    expect(classes.flatMap((cls, index) => cls === 'feedback' ? [index] : [])).toEqual([...back])
+    const layout = layoutGraphSync(graph)
+    const horizontal = graph.direction === 'LR' || graph.direction === 'RL'
+    const at = new Map(layout.nodes.map(node => [node.id, horizontal ? node.x + node.width / 2 : node.y + node.height / 2]))
+    const drawnBack = graph.edges.flatMap((edge, index) => edge.source !== edge.target && at.get(edge.target)! < at.get(edge.source)! ? [index] : [])
+    expect(drawnBack).toEqual([...back])
   })
 })
 

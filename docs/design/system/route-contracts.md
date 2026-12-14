@@ -135,7 +135,13 @@ Mirrors the cycle detection ELK's model order already uses, so classification
 and layout cannot disagree:
 
 1. Walk `graph.edges` in author order, adding each edge to a reachability
-   relation unless `target` already reaches `source`; those become `feedback`.
+   relation unless `target` already reaches `source`; those become `feedback`
+   (`forwardLinkFlags` in `src/layout/forward-links.ts`, which
+   `sourceAwareNodeOrder` reads too). An edge from a node no earlier edge was
+   added for, into one an edge was, waits while as many edges enter its
+   source as leave it, until an added edge touches the source or every other
+   edge is read: mermaid#3856 writes each choice's `return` before the nine
+   links into the choice, and read in order those nine ran back.
 2. `source === target` → `self-loop`.
 3. Endpoint is a subgraph id → `container`.
 4. Endpoints in different subgraph scopes → `cross-hierarchy`.

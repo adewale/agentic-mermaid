@@ -11,6 +11,7 @@ import { renderedEndpointContact } from '../rendered-endpoint-diagnostics.ts'
 import { labelRectangle } from '../shared/edge-label-geometry.ts'
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import { PAINT_MARGIN } from '../scene/paint-margin.ts'
+import { forwardLinkFlags } from './forward-links.ts'
 
 // Quality exploration is deterministic and bounded independently of machine
 // speed. Larger graphs keep the existing first-certified fallback behavior.
@@ -247,8 +248,8 @@ export interface LabelMetricsStyle {
 // ============================================================================
 
 /**
- * Classify every edge of the graph by author-order semantics. Mirrors the
- * cycle-tolerant reachability used by sourceAwareNodeOrder() so the route
+ * Classify every edge of the graph by author-order semantics. Reads the
+ * forward links (forwardLinkFlags) sourceAwareNodeOrder() reads, so the route
  * class always agrees with the model order ELK laid out.
  */
 export function classifyRoutes(graph: MermaidGraph): RouteClass[] {
@@ -263,30 +264,14 @@ export function classifyRoutes(graph: MermaidGraph): RouteClass[] {
   }
   visitScope(graph.subgraphs, '')
 
-  const outgoing = new Map<string, Set<string>>()
-  const reaches = (from: string, to: string): boolean => {
-    const seen = new Set<string>()
-    const stack = [from]
-    while (stack.length > 0) {
-      const id = stack.pop()!
-      if (id === to) return true
-      if (seen.has(id)) continue
-      seen.add(id)
-      for (const next of outgoing.get(id) ?? []) stack.push(next)
-    }
-    return false
-  }
-
-  return graph.edges.map(edge => {
-    if (edge.source === edge.target) return 'self-loop'
-    if (subgraphIds.has(edge.source) || subgraphIds.has(edge.target)) return 'container'
-    const cls: RouteClass = reaches(edge.target, edge.source) ? 'feedback' : (scopeOf.get(edge.source) ?? '') !== (scopeOf.get(edge.target) ?? '') ? 'cross-hierarchy' : 'primary-forward'
-    if (cls !== 'feedback') {
-      if (!outgoing.has(edge.source)) outgoing.set(edge.source, new Set())
-      outgoing.get(edge.source)!.add(edge.target)
-    }
-    return cls
-  })
+  const classes: RouteClass[] = graph.edges.map(edge =>
+    edge.source === edge.target ? 'self-loop'
+      : subgraphIds.has(edge.source) || subgraphIds.has(edge.target) ? 'container'
+        : (scopeOf.get(edge.source) ?? '') !== (scopeOf.get(edge.target) ?? '') ? 'cross-hierarchy' : 'primary-forward')
+  const linked = graph.edges.flatMap((edge, index) => classes[index] === 'self-loop' || classes[index] === 'container' ? [] : [{ edge, index }])
+  const forward = forwardLinkFlags(linked.map(({ edge }) => edge))
+  linked.forEach(({ index }, at) => { if (!forward[at]) classes[index] = 'feedback' })
+  return classes
 }
 
 // ============================================================================

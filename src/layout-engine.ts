@@ -7,6 +7,7 @@ import { contractBipartiteBlocks, expandJunctionLayout, JUNCTION_SIZE } from './
 import { measureLabelConflicts } from './layout/label-conflicts.ts'
 import { contractedLayoutCostReceipt, type LayoutCostReceipt, layoutCostReceipt } from './layout/layout-cost.ts'
 import { applyLayoutHints } from './layout/layout-hints.ts'
+import { forwardLinkFlags } from './layout/forward-links.ts'
 import { layoutOptimization } from './layout/optimization-context.ts'
 import { createLayoutRouteEdges, withRouteMarkerCache } from './layout/route-marker-clearance.ts'
 import { terminalAssignment, type TerminalAssignment } from './layout/terminal-assignment.ts'
@@ -130,8 +131,9 @@ type ElkConversionOptions = Required<Pick<RenderOptions, 'font' | 'padding' | 'n
  * readable, but raw Mermaid node insertion order is target-biased: `A --> C`
  * creates `C` before a later `B --> C`, which can make the `B --> C` edge run
  * backwards. Build a source-aware, cycle-tolerant model order from edges:
- * add each source-before-target constraint unless it would create a cycle, then
- * topologically sort with original order as the tie-breaker.
+ * add each forward link's source-before-target constraint (forwardLinkFlags:
+ * the link that closes a cycle runs back), then topologically sort with
+ * original order as the tie-breaker.
  */
 function sourceAwareNodeOrder(nodeIds: string[], edges: Array<Pick<MermaidEdge, 'source' | 'target'>>): string[] {
   const ids = new Set(nodeIds)
@@ -139,29 +141,14 @@ function sourceAwareNodeOrder(nodeIds: string[], edges: Array<Pick<MermaidEdge, 
   const outgoing = new Map(nodeIds.map(id => [id, new Set<string>()]))
   const indegree = new Map(nodeIds.map(id => [id, 0]))
 
-  const reaches = (from: string, to: string): boolean => {
-    const seen = new Set<string>()
-    const stack = [from]
-    while (stack.length > 0) {
-      const id = stack.pop()!
-      if (id === to) return true
-      if (seen.has(id)) continue
-      seen.add(id)
-      for (const next of outgoing.get(id) ?? []) stack.push(next)
-    }
-    return false
-  }
-
-  for (const edge of edges) {
-    if (edge.source === edge.target || !ids.has(edge.source) || !ids.has(edge.target)) continue
-    const from = edge.source
-    const to = edge.target
-    const set = outgoing.get(from)!
-    if (set.has(to)) continue
-    if (reaches(to, from)) continue // feedback edge; preserve it as a back edge
-    set.add(to)
-    indegree.set(to, (indegree.get(to) ?? 0) + 1)
-  }
+  const links = edges.filter(edge => edge.source !== edge.target && ids.has(edge.source) && ids.has(edge.target))
+  const forward = forwardLinkFlags(links)
+  links.forEach((edge, index) => {
+    const set = outgoing.get(edge.source)!
+    if (!forward[index] || set.has(edge.target)) return
+    set.add(edge.target)
+    indegree.set(edge.target, (indegree.get(edge.target) ?? 0) + 1)
+  })
 
   const orderByOriginal = (a: string, b: string): number => (original.get(a) ?? 0) - (original.get(b) ?? 0)
   const ready = nodeIds.filter(id => (indegree.get(id) ?? 0) === 0).sort(orderByOriginal)
