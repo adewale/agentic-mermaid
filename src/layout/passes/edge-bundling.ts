@@ -233,6 +233,7 @@ export function bundleEdgePaths(
   const processed = new Set<PositionedEdge>()
   const owned = ownsLayoutRouteInputs(edges, style)
   let stagedRoster: PositionedEdge[] | undefined
+  let previous: ReadonlyMap<PositionedEdge, Point[]> | undefined
   let obstacles: ReturnType<typeof bundleObstacles> | undefined
   let routes: ReturnType<typeof routeNeighborhood> | undefined
   // A shared trunk also shares its endpoint glyph: every two members' shared
@@ -251,8 +252,8 @@ export function bundleEdgePaths(
     if (answer === undefined) row.set(other, answer = sharedInkMisleads(member, other, edges))
     return answer
   }
-  // One staged roster for every admission check: the marker index behind
-  // routeCandidateMarkerBlocker re-reads only the entries that changed.
+  // The roster may be reordered from authored edge indices.
+  const row = (edge: PositionedEdge) => routes?.ordinal(edge) ?? edges.indexOf(edge)
   const admittedMembers = <T extends { edge: PositionedEdge }>(members: T[], candidates: Map<PositionedEdge, Point[]>): T[] => {
     for (const [edge, points] of candidates) {
       const source = nodeMap.get(edge.source)!, target = nodeMap.get(edge.target)!
@@ -263,9 +264,6 @@ export function bundleEdgePaths(
       routes ??= routeNeighborhood(edges)
       obstacles ??= bundleObstacles(nodes, style)
     }
-    const staged: PositionedEdge[] = owned ? stagedRoster ??= createLayoutRouteEdges(style) : []
-    staged.length = 0
-    for (const edge of edges) staged.push(candidates.has(edge) ? { ...edge, points: candidates.get(edge)! } : edge)
     // Ink shared in opposite directions reads as a bus: each route seems to
     // reach the other's target. A trunk may run back along another edge only
     // where both readings are real edges painted alike (misleads), never
@@ -275,9 +273,22 @@ export function bundleEdgePaths(
       const before = new Set(opposingRoutePartners(member, others))
       return opposingRoutePartners(candidate, others).some(other => !before.has(other) && misleads(member, other))
     }
+    // Only this helper reads the private roster. Restore the last proposal
+    // before staging the next, so all peers see committed joins and none see
+    // rejected routes. On exit or throw the roster is simply discarded.
+    // Refill directly when that writes no more rows, or on borrowed input.
+    const staged: PositionedEdge[] = owned ? stagedRoster ??= createLayoutRouteEdges(style) : []
+    if (previous && previous.size + candidates.size < edges.length) {
+      for (const edge of previous.keys()) staged[row(edge)] = edge
+      for (const [edge, points] of candidates) staged[row(edge)] = { ...edge, points }
+    } else {
+      staged.length = 0
+      for (const edge of edges) staged.push(candidates.has(edge) ? { ...edge, points: candidates.get(edge)! } : edge)
+    }
+    if (owned) previous = candidates
     return members.filter(member => {
       const points = candidates.get(member.edge)!
-      const candidate = staged[edges.indexOf(member.edge)]!
+      const candidate = staged[row(member.edge)]!
       return bundlePathClear(candidate, nodes, groups, style, obstacles)
         && !routeCandidateMarkerBlocker(member.edge, points, staged, style, candidate)
         && !opposingAdded(member.edge, candidate)

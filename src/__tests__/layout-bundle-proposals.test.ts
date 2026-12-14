@@ -7,6 +7,7 @@ import { LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
+import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { routeNeighborhood } from '../layout/route-neighborhood.ts'
 import { measureRouteContacts } from '../shared/edge-crossings.ts'
 import { bundleEdgePaths } from '../layout/passes/edge-bundling.ts'
@@ -124,6 +125,32 @@ describe('bundle complete foreign ink admission', () => {
       expect(edges.map(edge => [edge.edgeIndex, edge.source, edge.target])).toEqual(
         ['B', 'B', 'C', 'D'].map((id, i) => [i, fanIn ? id : 'A', fanIn ? 'A' : id]))
     }
+  })
+
+  test('a rejected fan vacates its proposed marker before the next fan is judged', () => {
+    const box = (id: string, x: number, y: number): PositionedNode => ({ id, label: id, x, y, width: 40, height: 40, shape: 'rectangle' })
+    const nodes = [box('A', 0, 0), box('B', 240, 0), box('C', -120, 160), box('D', 120, 160), box('E', 360, 160),
+      { ...box('F', 19, 50), width: 2, height: 2 }]
+    // F blocks A's trunk. Its red arrival at D must stay to the left
+    // of the blue one, even in a roster reordered from authored indices.
+    const edge = (source: string, target: string, x: number, to: number, y: number, edgeIndex: number): PositionedEdge => ({
+      source, target, edgeIndex, points: [{ x, y: 40 }, { x, y }, { x: to, y }, { x: to, y: 160 }],
+      inlineStyle: { stroke: source === 'A' ? 'red' : 'blue' }, style: 'solid', hasArrowStart: false, hasArrowEnd: true,
+    })
+    withRouteMarkerCache(() => {
+      const style = resolveRenderStyle(), edges = createLayoutRouteEdges(style)
+      const red = edge('A', 'D', 35, 125, 90, 2), blue = edge('B', 'D', 245, 155, 90, 3)
+      const original = red.points
+      edges.push(edge('A', 'C', 5, -100, 110, 1), blue, red, edge('B', 'E', 275, 380, 110, 0))
+      edges.push({ source: 'C', target: 'C', edgeIndex: 4, style: 'solid', hasArrowStart: false, hasArrowEnd: true,
+        points: [{ x: -120, y: 170 }, { x: -150, y: 170 }, { x: -150, y: 190 }, { x: -120, y: 190 }] })
+      const bundled = bundleEdgePaths(edges, nodes, [], 'TB', style)
+      expect(bundled.size).toBe(2)
+      expect([...bundled][0]).toBe(blue)
+      expect([...bundled][1]).toBe(edges[3]!)
+      expect(red.points).toBe(original)
+      expect(blue.points.at(-1)).toEqual({ x: 140, y: 160 })
+    })
   })
 
   test.each([true, false])('a bundle marker cannot paint a foreign tiny card (marked=%s)', marked => {

@@ -179,5 +179,9 @@ export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Se
     const bounds = cross === 'x' ? checked(coordinate, lo, coordinate, hi) : checked(lo, coordinate, hi, coordinate)
     return query(bounds, undefined, undefined, labelled)
   }
-  return { neighbors, replace, incident, nearRoute, nearBox, nearLane, changes }
+  function ordinal(edge: PositionedEdge): number | undefined {
+    const leaf = leaves.get(edge)
+    return leaf ? order[leaf - n] : undefined
+  }
+  return { neighbors, replace, incident, nearRoute, nearBox, nearLane, changes, ordinal }
 }
