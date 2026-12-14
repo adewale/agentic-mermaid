@@ -17,7 +17,7 @@ export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
  */
 
 import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from './types.ts'
-import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT, shapePorts } from './route-contracts.ts'
+import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT, shapePorts } from './route-finishing.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { hasFacetAttachments } from './layout/route-geometry.ts'
 import { graphTextBlock } from './graph-text.ts'
@@ -426,7 +426,7 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
     // the symmetry it buys offsets the cost, the same idiom every reference
     // layered drawer (and our own fan-out emitter) uses. So it does not count
     // toward totalBends/maxBendsPerEdge. We key off the SAME 'bundle' certificate
-    // findRouteHitches uses to skip these edges (route-contracts.ts), so the bend
+    // findRouteHitches uses to skip these edges (route-finishing.ts), so the bend
     // penalty and the HARD hitch-invariant AGREE on what is justified. This does
     // NOT touch unexplainedBends (which fires only on 'straight'-certified edges,
     // and a bundle edge is never 'straight') or hitches (HARD, unchanged).
@@ -569,12 +569,13 @@ export function measureRubricMetrics(
   requested: readonly RubricMetric[],
   style: ResolvedRenderStyle,
   bundled: ReadonlySet<PositionedEdge> = new Set(),
+  crossings: typeof countEdgeCrossings = countEdgeCrossings,
 ): PassMetrics {
   const result: PassMetrics = {}
   for (const metric of requested) {
     switch (metric) {
       case 'hard': result.hard = hardViolations(assessLayoutGeometry(graph, positioned, style, false)).length; break
-      case 'crossings': result.crossings = countEdgeCrossings(positioned.edges); break
+      case 'crossings': result.crossings = crossings(positioned.edges); break
       case 'portRate': result.portRate = portEndpointRate(positioned, true); break
       case 'symErr': result.symErr = peerBarycenterDelta(positioned, graph); break
       case 'parallelOverlaps': result.parallelOverlaps = countParallelRouteOverlaps(positioned.edges); break

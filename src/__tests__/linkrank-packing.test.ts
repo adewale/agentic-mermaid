@@ -10,7 +10,8 @@
 // fix; each shows nodeOverlaps and/or edgeThroughNode without it.
 import { describe, test, expect } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
-import { LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
+import { elkLayoutSync } from '../elk-instance.ts'
+import { convertToElkFormat, LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
 import { sharedTrunkConflict } from '../layout/route-lanes.ts'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
@@ -59,6 +60,18 @@ const cases: [string, string][] = [
 ]
 
 describe('honorLinkRankDistance packing: a shove never leaves overlaps or blocked rebuilt routes', () => {
+  test('uniform long links have their requested span in the placement itself without widening a mixed chain', () => {
+    for (const text of ['A ---> B\nB ---> C', 'A ---> B\nB --> C']) {
+      const graph = parseMermaid('flowchart LR\n' + text)
+      const placed = elkLayoutSync(convertToElkFormat(graph)), [a, b, c] = placed.children!
+      const expected = text.endsWith(' ---> C') ? 136 : 48
+      expect(b!.x! - a!.x! - a!.width!).toBeCloseTo(expected)
+      expect(c!.x! - b!.x! - b!.width!).toBeCloseTo(expected)
+      const final = layoutGraphSync(graph, { layoutSafety: 'strict' })
+      expect(final.nodes[1]!.x - final.nodes[0]!.x - final.nodes[0]!.width).toBeCloseTo(136)
+    }
+  })
+
   test.each(['G ---> A', 'A ---> G'])('a public ELK ancestor link preserves the real outward leaf contact without a rank move: %s', relationship => {
     const source = `flowchart TD\nsubgraph G[Group]\nA[Leaf]\nend\n${relationship}`, graph = parseMermaid(source)
     const placed = layoutGraphSync(graph, { graphLayout: {} }), edge = placed.edges[0]!, leaf = placed.nodes.find(node => node.id === 'A')!

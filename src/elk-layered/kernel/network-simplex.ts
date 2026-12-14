@@ -409,8 +409,19 @@ class NetworkSimplex<Node> {
 }
 
 /** NetworkSimplexLayerer.process, connectedComponents, and initialize, same source pin. */
-export function assignNetworkSimplexLayers<Node extends { ports: SimplexPort<Node>[]; rank: number }>(nodes: Node[], thoroughness: number, besideParent?: (node: Node) => boolean): Node[][] {
+export function assignNetworkSimplexLayers<Node extends { ports: SimplexPort<Node>[]; rank: number }>(nodes: Node[], thoroughness: number, besideParent?: (node: Node) => boolean, reuse?: Map<string, number[][]>): Node[][] {
   if (nodes.length < 1) return []
+  // A scope's *whole ordered* input matters: previous components influence
+  // balancing, adjacency order controls DFS and pivot ties. An isolated
+  // component cannot in general be substituted into a different scope.
+  const index = reuse && nodes.length > 1 && nodes.length <= 512 ? new Map(nodes.map((node, i) => [node, i])) : undefined
+  const key = index && rankKey(nodes, index, thoroughness, besideParent)
+  const saved = key && reuse?.get(key)
+  if (saved) return saved.map((layer, rank) => layer.map(i => {
+    const node = nodes[i]!
+    node.rank = rank
+    return node
+  }))
   const components: Node[][] = []
   const visited = new Set<Node>()
   function connectedComponentsDFS(node: Node, component: Node[]): void {
@@ -468,5 +479,28 @@ export function assignNetworkSimplexLayers<Node extends { ports: SimplexPort<Nod
     }
     if (components.length > 1) previousLayeringNodeCounts = layers.map(layer => layer.length)
   }
+  if (key && reuse && reuse.size < 128) reuse.set(key, layers.map(layer => layer.map(node => index!.get(node)!)))
   return layers
+}
+
+// Lengths delimit numeric lists. Endpoints refer to the new scope's dense
+// indices, so the same topology with new IDs binds only to its own objects.
+function rankKey<Node extends { ports: SimplexPort<Node>[] }>(nodes: Node[], index: Map<Node, number>, thoroughness: number, besideParent?: (node: Node) => boolean): string | undefined {
+  const values = [thoroughness, nodes.length]
+  for (const node of nodes) {
+    values.push(besideParent?.(node) ? 1 : 0, node.ports.length)
+    for (const port of node.ports) {
+      values.push(port.incoming.length, port.outgoing.length)
+      if (values.length + port.incoming.length + 2 * port.outgoing.length > 4096) return undefined
+      for (const edge of port.incoming) {
+        if (edge.target !== port) return undefined
+        values.push(index.get(edge.source.node)!)
+      }
+      for (const edge of port.outgoing) {
+        if (edge.source !== port) return undefined
+        values.push(index.get(edge.target.node)!, edge.priorityShortness)
+      }
+    }
+  }
+  return values.every(Number.isFinite) ? values.join(',') : undefined
 }

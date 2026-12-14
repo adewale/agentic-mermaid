@@ -1,6 +1,8 @@
 import { stateNoteConnector } from './state-note-connector.ts'
 import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth, graphWithNodeFontText, retainGraphText } from './layout/graph-measurement.ts'
 export { estimateNodeSize, retainGraphText } from './layout/graph-measurement.ts'
+import { reserveRankCorridors, seatReservedTracks, type ParallelTracks } from './layout/rank-reservations.ts'
+import { customTextMeasurementActive } from './text-measurement-profile.ts'
 import { translateRoute } from './layout/route-values.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { contractBipartiteBlocks, expandJunctionLayout, JUNCTION_SIZE } from './layout/junction-contraction.ts'
@@ -9,7 +11,8 @@ import { contractedLayoutCostReceipt, type LayoutCostReceipt, layoutCostReceipt 
 import { applyLayoutHints } from './layout/layout-hints.ts'
 import { forwardLinkFlags } from './layout/forward-links.ts'
 import { layoutOptimization } from './layout/optimization-context.ts'
-import { createLayoutRouteEdges, withRouteMarkerCache } from './layout/route-marker-clearance.ts'
+import { crossingBudget } from './layout/route-crossings.ts'
+import { createLayoutRouteEdges, ownsLayoutRouteInputs, withRouteMarkerCache } from './layout/route-marker-clearance.ts'
 import { terminalAssignment, type TerminalAssignment } from './layout/terminal-assignment.ts'
 import { resolveMindmapIcon } from './mindmap/icons.ts'
 import { observeFallback } from './performance-observations.ts'
@@ -21,6 +24,7 @@ import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { preparePixelText } from './shared/prepared-text.ts'
 import type { ElkExtendedEdge, ElkNode, LayoutOptions } from 'elkjs'
 import { resolveClassInlineStyle, resolveEdgeInlineStyle, resolveNodeInlineStyle } from './color-resolver.ts'
+import type { LayerReuse } from './elk-layered/kernel/graph.ts'
 import { elkLayoutSync } from './elk-instance.ts'
 import { graphEdgeMarkerPaintRegions } from './graph-connectors.ts'
 import { DeferredDependencyError, directionToElk, runElkGraphBackend } from './layout/backend.ts'
@@ -433,7 +437,7 @@ function mermaidToElk(
   graph: MermaidGraph,
   opts: ElkConversionOptions,
   style: ResolvedRenderStyle,
-): ElkGraphNode {
+): { elkGraph: ElkGraphNode; tracks?: ParallelTracks } {
   const { hook, corridor } = graphTerminalDemands(style, graph)
   // Projected families replace these temporary graph connectors with their
   // own measured glyphs/routes; their placement contracts retain their sizes.
@@ -680,7 +684,9 @@ function mermaidToElk(
   applyLayoutHints(elkGraph, graph, opts.layoutHints)
   if (separateHierarchy && subgraphPorts.size > 0) preserveHierarchyPortConstraints(elkGraph, subgraphPorts)
   runParallelFeedbackBetweenLayers(elkGraph, graph)
-  return elkGraph
+  const tracks = opts.nodeSizes?.size || opts.layoutHints || opts.preserveSubgraphChildOrder || opts.stateVisual || customTextMeasurementActive()
+    ? undefined : reserveRankCorridors(elkGraph, graph, style, i => routePortHints.byEndpoint.get(endpointKey(i, 'source'))?.routeClass === 'primary-forward')
+  return { elkGraph, tracks }
 }
 
 /** Feedback links run around the nodes through outer channels, each loop
@@ -1452,6 +1458,8 @@ export interface LayoutPassContext extends PassContextBase {
   bundled: Set<PositionedEdge>
   /** Whether the generic trunk builder owned any edges, before symmetry passes. */
   readonly mergeEdges: boolean
+  readonly tracks?: ParallelTracks
+  tracksSeated?: boolean
   readonly style: ResolvedRenderStyle
   readonly layoutPadding: number
   readonly stateNoteMargin: number
@@ -1510,7 +1518,7 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     id: 'alignLayerNodes', doc: 'snap same-layer nodes onto a shared flow-axis line',
     after: ['extractEdgesRecursively'], mutates: ['positions', 'edges'],
     mayChangeMetrics: { bends: 'improve-only', straight: 'improve-only' },
-    run: c => { alignLayerNodes(c.nodes, c.edges, c.graph.direction, c.groups) },
+    run: c => { alignLayerNodes(c.nodes, c.edges, c.graph.direction, c.groups, c.style) },
   },
   {
     id: 'equalizePeerNodeDimensions', doc: 'equalize peer box sizes + pack layers so symmetry is visible downstream',
@@ -1578,12 +1586,15 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     after: ['applySymmetricFanoutEmissions'], mutates: ['edges'],
     enabled: context => hasParallelPair(context.edges, true),
     mayChangeMetrics: { symErr: 'improve-only', crossings: 'improve-only' },
-    run: c => { applySymmetricParallelEdgeLanes(c.nodes, c.edges, c.groups, c.graph, c.bundled, c.style) },
+    run: c => {
+      if (c.tracks && seatReservedTracks(c.tracks, c.nodes, c.edges, c.graph, c.style)) c.tracksSeated = true
+      else applySymmetricParallelEdgeLanes(c.nodes, c.edges, c.groups, c.graph, c.bundled, c.style)
+    },
   },
   {
     id: 'applyParallelDuplicateLanes', doc: 'split exact duplicate edges into separated lanes',
     after: ['applySymmetricParallelEdgeLanes'], mutates: ['edges'],
-    enabled: context => hasParallelPair(context.edges),
+    enabled: context => !context.tracksSeated && hasParallelPair(context.edges),
     // Separating genuinely shared duplicate ink preserves authored multiplicity.
     // A local lane proposal may spend at most one crossing per repaired pair.
     mayChangeMetrics: { crossings: { worsenBy: 1, whenImproves: 'parallelOverlaps', perImprovement: true }, parallelOverlaps: 'improve-only' },
@@ -1622,7 +1633,12 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
       bends: { worsenBy: 4, whenImproves: ['hard', 'crossings', 'endpointApproaches'], perImprovement: true },
       portRate: { worsenBy: 1, whenImproves: ['hard', 'crossings', 'bends', 'endpointApproaches', 'opposingOverlaps'] },
     },
-    run: c => { applyRouteContracts({ nodes: c.nodes, edges: c.edges, groups: c.groups, terminals: c.terminals }, c.graph, c.bundled, c.style, undefined) },
+    run: c => {
+      // A preferred centre port can halve the reserved pitch and merge
+      // neighbouring shafts. Re-prove the seated lanes on their own axes.
+      const options = c.tracksSeated ? { preserveStraightRoutes: true } : undefined
+      applyRouteContracts({ nodes: c.nodes, edges: c.edges, groups: c.groups, terminals: c.terminals }, c.graph, c.bundled, c.style, options)
+    },
   },
   {
     id: 'rerouteEdgesThroughNodes', doc: 're-route an edge left running through a node by a node-mover (honorLinkRankDistance/alignPortLanes) around the obstacle, and restore protected marker leads, all before label placement (edge-only, freeze-safe)',
@@ -1673,9 +1689,9 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
 
 /** Measure the pass's current geometry. Bundle ownership justifies bends
  * immediately, rather than waiting for a later certificate to change a score. */
-function measureLayoutPass(context: LayoutPassContext, requested: readonly RubricMetric[]): PassMetrics {
+function measureLayoutPass(context: LayoutPassContext, requested: readonly RubricMetric[], crossings?: ReturnType<typeof crossingBudget>): PassMetrics {
   const positioned = { nodes: context.nodes, edges: context.edges, groups: context.groups, width: 0, height: 0 }
-  return measureRubricMetrics(context.graph, positioned, requested, context.style, context.bundled)
+  return measureRubricMetrics(context.graph, positioned, requested, context.style, context.bundled, crossings)
 }
 
 // ============================================================================
@@ -2217,6 +2233,7 @@ function elkToPositioned(
   stateNoteMargin: number = 18,
   linkRankFallback?: LinkRankFallback,
   stateOutlines = false,
+  tracks?: ParallelTracks,
 ): PositionedGraph {
   const nodes: PositionedNode[] = []
   const edges = createLayoutRouteEdges(style)
@@ -2231,7 +2248,7 @@ function elkToPositioned(
   // Extract nodes and groups recursively
   extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0, stateOutlines, graphGroupTitleBlocks(graph, style))
 
-  return finishGraphGeometry({ width: elkResult.width ?? 800, height: elkResult.height ?? 600, nodes, edges, groups }, graph, mergeEdges, layoutPadding, style, stateNoteMargin, elkResult, linkRankFallback)
+  return finishGraphGeometry({ width: elkResult.width ?? 800, height: elkResult.height ?? 600, nodes, edges, groups }, graph, mergeEdges, layoutPadding, style, stateNoteMargin, elkResult, linkRankFallback, tracks)
 }
 
 /** Finish the ELK result through the shared text, route and geometry contracts. */
@@ -2244,6 +2261,7 @@ function finishGraphGeometry(
   stateNoteMargin: number,
   elkResult: ElkNode,
   linkRankFallback?: LinkRankFallback,
+  tracks?: ParallelTracks,
 ): PositionedGraph {
   const { nodes, edges, groups } = initial
 
@@ -2275,10 +2293,12 @@ function finishGraphGeometry(
     layoutPadding,
     stateNoteMargin,
     frozen: false,
+    tracks,
     linkRankFallback,
   }
   retainGraphText(ctx, style)
-  runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: measureLayoutPass })
+  const crossings = ownsLayoutRouteInputs(edges, style) ? crossingBudget() : undefined
+  runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: (c, metrics) => measureLayoutPass(c, metrics, crossings) })
 
   // Calculate final bounds including all edge points
   // ELK should include edges in its dimensions, but we verify and expand if needed
@@ -2578,13 +2598,17 @@ function orderConcurrencyRegions(elkResult: ElkNode, graph: MermaidGraph): void 
 function layoutCandidate(
   graph: MermaidGraph,
   options: LayoutEngineOptions,
+  reuse?: LayerReuse,
 ): PositionedGraph {
   const stateVisual = (options as StateRenderOptions).stateVisual
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
   const noteMargin = stateVisual?.noteMargin ?? 18
-  const toElk = (): ElkGraphNode => reserveStateNoteRoom(mermaidToElk(graph, opts, style), graph, style, noteMargin)
-  const elkGraph = toElk()
+  const toElk = () => {
+    const { elkGraph, tracks } = mermaidToElk(graph, opts, style)
+    return { elkGraph: reserveStateNoteRoom(elkGraph, graph, style, noteMargin), tracks }
+  }
+  const { elkGraph, tracks } = toElk()
   const mergeEdges = (options.mergeEdges ?? DEFAULTS.mergeEdges) && !options.layoutCost?.relaxed.includes('edge-bundling')
   // An unconnected leaf has no ranking, crossing, packing or routing choice.
   // Use the same measured node and padding, then retain the complete geometry
@@ -2624,13 +2648,13 @@ function layoutCandidate(
   let attemptNumber = 0
   for (const overrides of degradations) {
     if (++attemptNumber > 1) observeFallback('elk-degradation', degradationReason, attemptNumber)
-    const attempt = Object.keys(overrides).length === 0 ? elkGraph : toElk()
+    const attempt = Object.keys(overrides).length === 0 ? elkGraph : toElk().elkGraph
     if (Object.keys(overrides).length > 0) {
       attempt.layoutOptions = { ...attempt.layoutOptions, ...overrides }
     }
     layoutOptimization()?.recordLayoutProducer()
     try {
-      const candidate = elkLayoutSync(attempt)
+      const candidate = elkLayoutSync(attempt, reuse)
       // ELK can occasionally return a nominally successful graph containing
       // NaN geometry (notably a disconnected node beside a self-loop). Treat
       // that exactly like an ELK exception so the existing deterministic
@@ -2651,7 +2675,7 @@ function layoutCandidate(
   if (!result) throw lastError
   const elkResult = result
   orderConcurrencyRegions(elkResult, graph)
-  return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual)
+  return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual, tracks)
 }
 
 function layoutUntitledGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph {
@@ -2679,8 +2703,8 @@ function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions
   const produceCandidate = (requested: LayoutEngineOptions): PositionedGraph => {
     const candidateOptions = linkRankFallback ? { ...requested, linkRankFallback } : requested
     return contraction
-      ? expandJunctionLayout(graph, contraction, layoutCandidate(contraction.graph, candidateOptions))
-      : layoutCandidate(graph, candidateOptions)
+      ? expandJunctionLayout(graph, contraction, layoutCandidate(contraction.graph, candidateOptions, reuse))
+      : layoutCandidate(graph, candidateOptions, reuse)
   }
   const style = resolveRenderStyle(options, options.stateVisual?.styleDefaults, options.styleFace)
   // A placement with a narrow title, or with final routes detoured around a
@@ -2700,6 +2724,10 @@ function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions
   if (!options.disableCorankFanIn && !layoutEnvFlag('APL_NO_CORANK_FANIN')) {
     candidates.push({ strategy: 'without-corank', produce: () => produceCandidate({ ...options, disableCorankFanIn: true }), preferNext: preferReadableTitles, detoured, qualityAlternative: compareRoutes && corankFanInBalancingLabels(graph, style).size > 0 })
   }
+  // A second compound, balancing or order candidate can have unchanged
+  // scopes and channels. Share exact subproblems only within this search.
+  const reuse: LayerReuse | undefined = !layoutCost && (graph.subgraphs.length || options.graphLayout?.quality === 'balanced' || candidates.some(c => c.qualityAlternative))
+    ? { ranks: new Map(), slots: new Map() } : undefined
   // Each placement runs the route pipeline once; bundling itself declines a
   // trunk that would cross more foreign shafts than the routes it replaces.
   // At most three ELK placements; the exceptional upper bound is three
@@ -2775,5 +2803,5 @@ export function convertToElkFormat(
   const stateVisual = (options as StateRenderOptions).stateVisual
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
-  return mermaidToElk(graph, opts, style)
+  return mermaidToElk(graph, opts, style).elkGraph
 }

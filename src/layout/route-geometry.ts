@@ -1,4 +1,5 @@
 import { formatSvgNumber } from '../shared/svg-number.ts'
+import type { routeNeighborhood } from './route-neighborhood.ts'
 import type { TerminalAssignment } from './terminal-assignment.ts'
 import { translateRoute } from './route-values.ts'
 import { type NodeLaneIndex } from '../shared/node-lane-index.ts'
@@ -476,6 +477,9 @@ export interface LaneContext {
   nodeLaneIndexes?: { x?: NodeLaneIndex | null; y?: NodeLaneIndex | null }
   /** Owner invalidation follows every route write; labels remain live. */
   routeChannelGeometry?: RouteChannelGeometry
+  /** Only during private route production. Every route write and rollback
+   * in this interval goes through setRoutePoints. */
+  routeIndex?: ReturnType<typeof routeNeighborhood>
   /** The caller's terminal assignment; otherwise the one recorded for `edges`. */
   terminals?: TerminalAssignment
 }
@@ -601,9 +605,10 @@ export function invalidateRouteGeometry(ctx: Pick<LaneContext, 'routeChannelGeom
   ctx.routeChannelGeometry?.delete(edge)
 }
 
-export function setRoutePoints(ctx: Pick<LaneContext, 'routeChannelGeometry'>, edge: PositionedEdge, points: Point[]): void {
+export function setRoutePoints(ctx: Pick<LaneContext, 'routeChannelGeometry' | 'routeIndex'>, edge: PositionedEdge, points: Point[]): void {
   invalidateRouteGeometry(ctx, edge)
   edge.points = points
+  ctx.routeIndex?.replace(edge, points)
 }
 
 export function indexRouteNodes(nodes: readonly PositionedNode[]): Map<string, PositionedNode> {
@@ -783,4 +788,19 @@ export function simpleOrthogonal(pts: readonly Point[], chargeWork?: (operations
     }
   }
   return true
+}
+
+/** Within `tol` of the rectangle's perimeter (on an edge line, inside its range). */
+export function onRectPerimeter(p: Point, x: number, y: number, w: number, h: number, tol: number): boolean {
+  const onVertical = (Math.abs(p.x - x) <= tol || Math.abs(p.x - (x + w)) <= tol) && p.y >= y - tol && p.y <= y + h + tol
+  const onHorizontal = (Math.abs(p.y - y) <= tol || Math.abs(p.y - (y + h)) <= tol) && p.x >= x - tol && p.x <= x + w + tol
+  return onVertical || onHorizontal
+}
+
+export function flattenGroups(groups: PositionedGroup[], out: Map<string, PositionedGroup> = new Map()): Map<string, PositionedGroup> {
+  for (const g of groups) {
+    out.set(g.id, g)
+    flattenGroups(g.children, out)
+  }
+  return out
 }

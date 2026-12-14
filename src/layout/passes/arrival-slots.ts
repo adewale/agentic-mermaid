@@ -22,6 +22,7 @@ import { misleadingSharedArrivals, routeCandidateMarkerBlocker } from '../route-
 import { measureLabelConflicts } from '../label-conflicts.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite, transferConstructedBundleRoute } from '../bundle-routes.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
+import { crossingProposals } from '../route-crossings.ts'
 import { routeClearOfNodes } from './shared.ts'
 import { curvedFaceBand } from '../curved-face-band.ts'
 
@@ -51,13 +52,19 @@ function seatMeetingTerminals(nodes: readonly PositionedNode[], edges: readonly 
   const nodeMap = new Map(nodes.map(node => [node.id, node]))
   const owner = (edge: PositionedEdge) => end === 'end' ? edge.target : edge.source
   const counts = (edge: PositionedEdge) => edge.style !== 'invisible' && edge.source !== edge.target && edge.points.length >= 2
+  const incident = new Map<string, PositionedEdge[]>()
+  for (const edge of edges) {
+    const id = owner(edge), group = incident.get(id)
+    if (group) group.push(edge)
+    else incident.set(id, [edge])
+  }
   const meetings: PositionedEdge[][] = [], met = new Set<PositionedEdge>()
   for (const edge of placed) {
     if (!counts(edge) || met.has(edge)) continue
     const at = terminalPoint(edge, end)
-    const meeting = edges.filter(other => owner(other) === owner(edge) && counts(other) && near(terminalPoint(other, end), at))
+    const meeting = (incident.get(owner(edge)) ?? []).filter(other => counts(other) && near(terminalPoint(other, end), at))
     for (const other of meeting) met.add(other)
-    meetings.push(meeting)
+    if (meeting.length > 1) meetings.push(meeting)
   }
   for (const meeting of meetings) {
     const node = nodeMap.get(owner(meeting[0]!))
@@ -84,17 +91,24 @@ function seatFace(group: readonly PositionedEdge[], along: 'x' | 'y', node: Posi
   const banded = band ? face(Math.min(at[along] - band[0], band[1] - at[along], at[along] - lo, hi - at[along])) : []
   const plans = banded.length ? banded : face(Math.min(at[along] - lo, hi - at[along]))
   if (plans.length < 2 && plans[0]?.every(slot => slot.offset === 0)) return
-  const involved = new Set(group.map(edge => edges.indexOf(edge)))
-  const saved = group.map(edge => ({ edge, points: edge.points, labelPosition: edge.labelPosition }))
-  const restore = () => { for (const entry of saved) { entry.edge.points = entry.points; entry.edge.labelPosition = entry.labelPosition } }
-  let best: { plan: TerminalSlot[]; crossings: number } | undefined
+  const score = crossingProposals(edges, group)
+  let best: { copies: Map<PositionedEdge, PositionedEdge>; crossings: number } | undefined
   for (const plan of plans) {
-    seat(plan, node, along, end)
-    const crossings = countEdgeCrossings(edges, involved)
-    if (!best || crossings < best.crossings) best = { plan, crossings }
-    restore()
+    const copies = new Map<PositionedEdge, PositionedEdge>()
+    for (const { members, offset } of plan) if (offset !== 0) for (const edge of members) {
+      const copy = { ...edge }
+      if (slideTerminalRun(copy, node, along, offset, end)) copies.set(edge, copy)
+    }
+    const crossings = score(copies)
+    if (!best || crossings < best.crossings) best = { copies, crossings }
+    // Plans are in preference order. No later plan can beat the first
+    // crossing-free placement, including on the tie break.
+    if (crossings === 0) break
   }
-  if (best) seat(best.plan, node, along, end)
+  if (best) for (const [edge, copy] of best.copies) {
+    edge.points = copy.points
+    edge.labelPosition = copy.labelPosition
+  }
 }
 
 /** A forward arrival whose one jog stays within a slot pitch of its own
@@ -347,10 +361,6 @@ function faceAxis(edge: PositionedEdge, end: TerminalEnd): 'x' | 'y' | undefined
   const at = points.at(-1)!, before = points.at(-2)!
   if (Math.abs(before.x - at.x) < 1e-9) return 'x'
   return Math.abs(before.y - at.y) < 1e-9 ? 'y' : undefined
-}
-
-function seat(plan: readonly TerminalSlot[], node: PositionedNode, along: 'x' | 'y', end: TerminalEnd): void {
-  for (const { members, offset } of plan) if (offset !== 0) for (const edge of members) slideTerminalRun(edge, node, along, offset, end)
 }
 
 /** Move an orthogonal route's `end` terminal run `offset` along its face,

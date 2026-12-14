@@ -264,6 +264,52 @@ function sharedRun(a: Segment, b: Segment, radius: number): number {
   return Math.max(0, Math.min(length, Math.max(along(b.a), along(b.b))) - Math.max(0, Math.min(along(b.a), along(b.b))))
 }
 
+/** Candidate geometry for one pair, after the caller selects the two shafts.
+ * 0 = clear, 1 = touch, 2 = shared run. An overlap wins immediately. For
+ * short routes directly visiting the segment pairs avoids geometry classes,
+ * maps, sorting and an overlap bitmap per proposal. The general sweep stays
+ * independent and handles long routes and exceptional coordinates. */
+export function measurePairContact(first: readonly CrossingPoint[], second: readonly CrossingPoint[]): 0 | 1 | 2 {
+  const ordinary = (p: CrossingPoint) => Math.abs(p.x) <= 2 ** 32 && Math.abs(p.y) <= 2 ** 32
+  if (first.length * second.length > 256 || !first.every(ordinary) || !second.every(ordinary)) {
+    const result = measureRouteContacts([{ points: first, ends: ['a', 'b'] }, { points: second, ends: ['c', 'd'] }])
+    return result.overlaps ? 2 : result.touches ? 1 : 0
+  }
+  const routes = [{ points: first }, { points: second }]
+  const segments = visibleSegments(routes), split = segments.findIndex(s => s.edgeIndex === 1)
+  if (split <= 0) return 0
+  const radius = ROUTE_CONTACT_RADIUS
+  let touches: CrossingPoint[] | undefined
+  for (let i = 0; i < split; i++) for (let j = split; j < segments.length; j++) {
+    const p = segments[i]!, q = segments[j]!
+    // Match the sweep's later-first order for directed projections and
+    // nearest-end ties. Class representatives can change this order only
+    // at equal leading corners, where the broad phase admits either order.
+    const later = segmentOrder(p, q) > 0
+    const a = later ? p : q, b = later ? q : p
+    if (b.maxX + radius < a.minX || b.maxY + radius < a.minY || b.minY - radius > a.maxY) continue
+    const horizontal = a.a.y === a.b.y, otherHorizontal = b.a.y === b.b.y
+    const axial = (horizontal || a.a.x === a.b.x) && (otherHorizontal || b.a.x === b.b.x)
+    if (!axial && crossingPoint(a, b, routes)) continue
+    if ((!axial || horizontal === otherHorizontal) && sharedRun(a, b, radius) > CONTACT_OVERLAP) return 2
+    const near = nearestEnd(a, b)
+    if (near.distance > radius || axial && horizontal !== otherHorizontal && crossingPoint(a, b, routes)) continue
+    touches ??= []
+    touches.push(near.at)
+  }
+  if (!touches) return 0
+  // A different pair of runs can explain a touch. As in the full metric,
+  // retain every proper crossing, even a numerically snapped intersection
+  // outside the broad phase. Do not deduplicate crossing locations here.
+  const crossings: CrossingPoint[] = []
+  for (let i = 0; i < split; i++) for (let j = split; j < segments.length; j++) {
+    const p = segments[i]!, q = segments[j]!
+    const crossing = segmentOrder(p, q) > 0 ? crossingPoint(p, q, routes) : crossingPoint(q, p, routes)
+    if (crossing) crossings.push(crossing)
+  }
+  return touches.some(point => crossings.every(crossing => Math.hypot(crossing.x - point.x, crossing.y - point.y) > 2 * radius)) ? 1 : 0
+}
+
 /**
  * Count visible route pairs that share no end, yet whose ink meets other
  * than in a proper crossing. Such a meeting reads as a junction: two routes
