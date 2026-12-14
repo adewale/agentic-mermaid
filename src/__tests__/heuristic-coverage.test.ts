@@ -25,6 +25,8 @@ import {
 } from '../layout-engine.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import { parseMermaid } from '../parser.ts'
+import { resolveRenderStyle } from '../styles.ts'
+import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { assessLayout } from '../layout-rubric.ts'
 import { clipEdgeToShape } from '../shape-clipping.ts'
 import { trimBoundaryEndpointRuns } from '../route-contracts.ts'
@@ -145,6 +147,21 @@ describe('occlusion-safe alignLayerNodes — the snapOccludes guard', () => {
     expect([P.y, Q.y]).toEqual([...expected])
     const overlap = Math.min(P.y + P.height, R.y + R.height) - Math.max(P.y, R.y) > 0 && Math.min(P.x + P.width, R.x + R.width) - Math.max(P.x, R.x) > 0
     expect(overlap).toBe(false)
+  })
+
+  it.each([[128.999, 100], [129, 110]] as const)('checks the projected departure against a run at y=%s outside the original corridor', (y, expected) => {
+    withRouteMarkerCache(() => {
+      const style = resolveRenderStyle(), edges = createLayoutRouteEdges(style)
+      const P = mkNode('P', 0, 100), Q = mkNode('Q', 100, 120), W = mkNode('W', -200, 0)
+      for (let i = 0; i < 20; i++) edges.push(mkEdge('S' + i, 'T' + i, [{ x: 500 + i, y: 0 }, { x: 500 + i, y: 100 }]))
+      const own = mkEdge('P', 'W', [{ x: 0, y: 115 }, { x: -180, y: 115 }, { x: -180, y: 30 }])
+      edges.push(own, mkEdge('S', 'T', [{ x: -30, y }, { x: -80, y }]))
+      // The departure would move from 115 to 125. Exactly four pixels
+      // clear the other shaft, but a closer run blocks the whole layer.
+      alignLayerNodes([P, Q, W], edges, 'TD', [], style)
+      expect(P.y).toBe(expected)
+      expect(own.points[1]!.y).toBe(expected + 15)
+    })
   })
 
   // mermaid#6337: a snap carried Update's departure 4.6px along a 10.5px jog

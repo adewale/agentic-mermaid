@@ -6,12 +6,13 @@ as deferred are unscheduled evidence, not a shadow backlog; implementation
 requires promotion to root `TODO.md`.
 Supersedes: the draft spec in issue #25, whose claims this document re-verified against the code.
 
-The public `src/route-contracts.ts` entry owns pass orchestration, certificate
-closure and final audit. Geometry and port allocation live in
-`src/layout/route-geometry.ts`; lane proofs in `route-lanes.ts`; feedback
-shortening in `route-feedback.ts`; and per-pass self-loop occupancy in
-`route-self-loops.ts`. Their extraction preserves the pipeline manifest and
-fixed-point order.
+The `src/route-contracts.ts` entry owns initial route production and re-exports
+the finishing helpers in `src/route-finishing.ts`. C4 and the layout rubric
+import those helpers directly so their browser bundles can omit the graph
+producer and its temporary route index. Geometry and port allocation live in
+`src/layout/route-geometry.ts`, lane proofs in `route-lanes.ts`, feedback
+shortening in `route-feedback.ts`, and per-pass self-loop occupancy in
+`route-self-loops.ts`. The pipeline manifest and fixed-point order are unchanged.
 
 ## 1. The problem
 
@@ -914,6 +915,37 @@ shipped.
 The diagram above is the conceptual sketch. The **authoritative** post-ELK pass
 order is the `LAYOUT_PIPELINE` manifest in `src/layout-engine.ts` (reified per the
 layout-pass-pipeline design doc); each entry carries its own one-line `doc`.
+
+### Geometry reuse and verification
+
+* **Route neighborhoods.** During a private graph layout, bundling indexes
+  painted node bounds, terminal incidence and route extents. A proposed move
+  searches both its old and new neighborhood in roster order. The existing
+  exact predicates decide contacts, obstacles and crossings. A commit or
+  rollback refits only the changed leaves and ancestors. Caller-owned inputs
+  and custom text measurement keep live paint checks.
+* **Space before placement.** Flat runs of uniformly long, unlabelled forward
+  links reserve their minimum rank gap in ELK. For an isolated rectangular
+  pair with two to eight labelled parallel links, measured caption halos,
+  strokes and markers determine lane pitch, face room and rank spacing.
+  Authored stroke widths can exceed both the fixed marker and the halo, so
+  adjacent shafts also require their own clearance. The plan must fit the
+  actual faces and clear the ink checks after node moves. Route certification
+  rechecks the seated axes before considering other ports, since centring one
+  lane can consume its neighbour's clearance. Mixed ranks and unsupported or
+  failed plans use the general passes.
+* **Alternatives within one layout.** The layered backend can reuse complete
+  ordered rank assignments in unchanged scopes (including compound children)
+  and deterministic, unsplit slot plans in equal routing gaps. Bounded tables
+  hold indices and slot numbers only. Each attempt binds its own nodes and
+  emits its own routes. The tables expire with the candidate search. This
+  does not provide incremental layout across document edits.
+* **Intermediate scores.** Terminal orders are compared on private route
+  copies before publishing the winner. Pass budgets retain crossing totals
+  for unchanged routes and count touched pairs before and after sparse edits.
+  Changes to roster, dense edits or non-finite coordinates trigger a fresh
+  count. Candidate selection and final certification still evaluate the
+  complete geometry independently, including retries that improve crossings.
 
 ## 9. Testing strategy (per testing-best-practices)
 

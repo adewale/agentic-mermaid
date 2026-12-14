@@ -4,8 +4,9 @@ import { checkQuality, measureQuality } from '../agent/quality.ts'
 import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
 import { toFinite } from '../agent/types.ts'
 import { assessLayout, countEdgeCrossings, measureRouteReadability, measureRubricMetrics } from '../layout-rubric.ts'
+import { crossingBudget, crossingProposals } from '../layout/route-crossings.ts'
 import { parseMermaid } from '../parser.ts'
-import { countIndexedPolylineCrossings, countPolylineCrossings, crossingPoint, distinctCrossingLocations, measureRouteContacts, retainCrossingLocation, type CrossingPolyline } from '../shared/edge-crossings.ts'
+import { countIndexedPolylineCrossings, countPolylineCrossings, crossingPoint, distinctCrossingLocations, measurePairContact, measureRouteContacts, retainCrossingLocation, type CrossingPolyline } from '../shared/edge-crossings.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import type { Point, PositionedEdge, PositionedGraph } from '../types.ts'
@@ -19,6 +20,42 @@ function crossingMeasurements(edges: PositionedEdge[]): number[] {
   const positioned: PositionedGraph = { nodes: [], edges, groups: [], width: 1000, height: 1000 }
   return [countEdgeCrossings(edges), measureQuality(positionedToRenderedLayout(positioned, 'flowchart')).edgeCrossings]
 }
+
+test('a face plan scores private coordinates and only pairs touching its members', () => {
+  const moving = edge([[0, 0], [20, 0]])
+  const original = moving.points
+  const left = edge([[10, -10], [10, 10]])
+  const right = [1000, 1010].map(x => edge([[x, -10], [x, 10]]))
+  const distant = Array.from({ length: 20 }, (_, i) => edge([[300, i], [500, i]]))
+  const score = crossingProposals([moving, left, ...right, ...distant, edge([[420, -50], [420, 50]])], [moving])
+  expect(score(new Map())).toBe(1)
+  expect(score(new Map([[moving, edge([[990, 0], [1020, 0]])]]))).toBe(2)
+  expect(score(new Map([[moving, edge([[800, 0], [820, 0]])]]))).toBe(0)
+  expect(moving.points).toBe(original)
+})
+
+test('crossing budgets follow moved pairs, visible ink, rollback and roster replacement', () => {
+  const a = edge([[0, 0], [20, 0]]), b = edge([[10, -10], [10, 10]])
+  const saved = [a.points, b.points] as const
+  const other = Array.from({ length: 300 }, (_, i) => edge([[500 + i, -15], [500 + i, 15]]))
+  const rows = [a, b, ...other]
+  const measure = crossingBudget()
+  expect(measure(rows)).toBe(1)
+  expect(measure(rows)).toBe(1)
+  a.points = edge([[497, 0], [501.5, 0]]).points
+  b.points = edge([[499, -12], [499, 12]]).points
+  expect(measure(rows)).toBe(3)
+  a.style = 'invisible'
+  expect(measure(rows)).toBe(0)
+  a.style = 'solid'
+  a.points = saved[0]
+  b.points = saved[1]
+  expect(measure(rows)).toBe(1)
+  rows[0] = edge([[700.5, 0], [703.5, 0]])
+  expect(measure(rows)).toBe(3)
+  expect(measure(rows.toReversed())).toBe(3)
+  expect(measure([a, b])).toBe(1)
+})
 
 describe('shared visible proper-crossing metric', () => {
   test('sharing a graph endpoint never hides a crossing elsewhere', () => {
@@ -247,8 +284,26 @@ describe('unrelated route contacts', () => {
   ])('$name', ({ other, contacts, crossings }) => {
     for (const routes of [[ab, other], [other, ab]]) {
       expect(measureRouteContacts(routes)).toEqual(contacts)
+      if (other.visible && other.ends[0] !== 'A') {
+        expect(measurePairContact(routes[0]!.points, routes[1]!.points)).toBe(contacts.overlaps ? 2 : contacts.touches ? 1 : 0)
+      }
       expect(countPolylineCrossings(routes)).toBe(crossings)
     }
+  })
+
+  test('directed segment order decides nearest-end ties and overlap at the one-pixel boundary', () => {
+    // The first nearest end is exactly two pixels from a proper crossing.
+    // Reversing the short run chooses its other end, outside that radius.
+    const corner = edge([[0, -2], [12, -2], [12, 1], [2, 1]]).points
+    const bent = edge([[3, 4], [3, -1], [4, -1]]).points
+    expect(measurePairContact(corner, bent)).toBe(0)
+    expect(measurePairContact(corner, bent.toReversed())).toBe(1)
+    // Projecting from the other end of the same segment puts the run
+    // just over the strict threshold in floating-point arithmetic.
+    const short = edge([[-3, 0], [-2, 0]]).points
+    const long = edge([[-3, 0.5], [1.9, 0.5]]).points
+    expect(measurePairContact(short, long)).toBe(1)
+    expect(measurePairContact(short, long.toReversed())).toBe(2)
   })
 
   test('an all-to-all bus counts every unrelated pair once, without visiting each pair of segments', () => {

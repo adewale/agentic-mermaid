@@ -11,10 +11,17 @@ const host = globalThis as { document?: unknown }
 const document = host.document
 let oracle: InstanceType<typeof ELK>
 try { host.document = {}; oracle = new ELK() } finally { if (document === undefined) delete host.document; else host.document = document }
+const reuse = { ranks: new Map(), slots: new Map() }
 for (const row of JSON.parse(process.argv[2]!) as Array<{ name: string; graph: ElkNode }>) {
   const expected = await oracle.layout(structuredClone(row.graph))
   const actual = elkLayoutSync(structuredClone(row.graph))
   deepStrictEqual(withoutGeneratedIdentity(actual, row.graph), withoutGeneratedIdentity(expected, row.graph), row.name)
+  for (let i = 0; i < 2; i++) {
+    const retained = elkLayoutSync(structuredClone(row.graph), reuse)
+    deepStrictEqual(withoutGeneratedIdentity(retained, row.graph), withoutGeneratedIdentity(expected, row.graph), row.name)
+    if (retained.children?.length) retained.children[0]!.width = 900
+    retained.edges?.reverse()
+  }
 }
 const rejections: Array<[string, string]> = [], expectedRejections: Array<[string, string]> = []
 for (const scope of ['flat', 'compound root', 'compound child']) {

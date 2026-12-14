@@ -32,7 +32,7 @@ import { resizeNode, resizeImportedNode } from './node-geometry.ts'
 import { getExternalPortPosition, importIndependentPorts } from './external-ports.ts'
 import { transformGraph } from './transform.ts'
 import { routeOrthogonal, measureLayers } from './routing.ts'
-import { importGraph, initializePort, reverseEdge, type LayoutGraph, type GraphGeometry, type LayoutLabel, type LayoutNode, type LayoutEdge, type LayoutPort } from './graph.ts'
+import { importGraph, initializePort, reverseEdge, type LayoutGraph, type LayerReuse, type GraphGeometry, type LayoutLabel, type LayoutNode, type LayoutEdge, type LayoutPort } from './graph.ts'
 import { writeMember, elementKey } from './json.ts'
 import { booleanOption, enumOption, numberOption, integerOption, setOption, stringOption, vectorOption, type Options } from './options.ts'
 import type { ElkNode } from './types.ts'
@@ -41,8 +41,8 @@ const SIZE_CONSTRAINTS = ['PORTS', 'PORT_LABELS', 'NODE_LABELS', 'MINIMUM_SIZE']
 const SIZE_OPTIONS = ['DEFAULT_MINIMUM_SIZE', 'MINIMUM_SIZE_ACCOUNTS_FOR_PADDING', 'COMPUTE_PADDING', 'OUTSIDE_NODE_LABELS_OVERHANG', 'PORTS_OVERHANG', 'UNIFORM_PORT_SPACING', 'SPACE_EFFICIENT_PORT_LABELS', 'FORCE_TABULAR_NODE_LABELS', 'ASYMMETRICAL'] as const
 
 /** Synchronous ELK Layered JSON boundary. */
-export function elkLayoutSync<T extends ElkNode>(data: T): T {
-  const graph = importGraph(data)
+export function elkLayoutSync<T extends ElkNode>(data: T, reuse?: LayerReuse): T {
+  const graph = importGraph(data, reuse)
   layoutGraph(graph)
   emitGraph(graph)
   return data
@@ -287,7 +287,7 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   const hiddenLayers = hideSeparateLayers(layererNodes)
   const partitions = partitioning ? addPartitionConstraints(layererNodes) : undefined
   const besideParent = booleanOption(state.options, 'agentic.layered.layering.freeChildBesideParent', false) ? (node: LayoutNode) => node.type === 'NORMAL' : undefined
-  const layers = assignNetworkSimplexLayers(layererNodes, integerOption(state.options, 'layered.thoroughness', 7), besideParent)
+  const layers = assignNetworkSimplexLayers(layererNodes, integerOption(state.options, 'layered.thoroughness', 7), besideParent, graph.reuse?.ranks)
   if (booleanOption(state.options, 'layered.highDegreeNodes.treatment', false)) applyHighDegreeLayers(layers, state.options)
   restoreSeparateLayers(layers, hiddenLayers)
   if (partitions !== undefined) removePartitionConstraints(layers, partitions)
@@ -391,7 +391,7 @@ function finishLayout(prepared: PreparedLayout): Component<LayoutNode> {
   const measurement = measureLayers(layers, state.options)
   state.height = measurement.height; state.offsetY += measurement.offsetY
   positionHierarchyPorts(layers, state.options, state, prepared.hierarchyPorts)
-  const size = routeOrthogonal(layers, state.options, random, measurement)
+  const size = routeOrthogonal(layers, state.options, random, measurement, prepared.graph.reuse?.slots)
   state.width = size.width
   routeHierarchyPorts(layers, state.options, state, prepared.hierarchyPorts)
   joinLongEdges(layers, state.options)

@@ -215,6 +215,17 @@ jobs:
             (cd "$layout_base" && bun install --frozen-lockfile)
           fi
           echo "LAYOUT_BASE_ROOT=$layout_base" >> "$GITHUB_ENV"
+      - name: Render parallel-track before and after review
+        id: parallel-tracks
+        continue-on-error: true
+        env:
+          LAYOUT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          LAYOUT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          LAYOUT_REVIEW: ${{ runner.temp }}/layout-review
+        run: |
+          bun run scripts/pr-assets/meaning-preservation-evidence.ts \
+            "$LAYOUT_BASE_SHA" "$LAYOUT_HEAD_SHA" "$LAYOUT_REVIEW/parallel-tracks" \
+            locality-parallel-horizontal locality-parallel-vertical
       - name: Render layout review fixtures
         id: fixtures
         continue-on-error: true
@@ -508,8 +519,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest selects ARM64, whose hosted pool can abandon queued jobs.
-        os: [macos-15-intel, windows-latest]
+        # Keep Intel coverage on the current standard image; the macOS 15 pool
+        # repeatedly abandoned this lane without assigning a runner.
+        os: [macos-26-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
