@@ -448,8 +448,17 @@ export function renderArchitectureTerminal(
     return serviceBoxes.get(endpoint.id) ?? junctionBoxes.get(endpoint.id)
   }
 
+  /** The innermost group around the box an endpoint attaches to. A
+   * group-boundary endpoint attaches outside its group's frame, so the route
+   * lies in that group's parent: the group itself is an obstacle it must not
+   * re-enter through its own face or run along. */
+  function enclosingGroup(endpoint: ArchitectureEndpoint): string | undefined {
+    const parentId = diagram.services.find(service => service.id === endpoint.id)?.parentId ?? diagram.junctions.find(junction => junction.id === endpoint.id)?.parentId
+    return endpoint.boundary === 'group' ? diagram.groups.find(group => group.id === parentId)?.parentId : parentId
+  }
+
   /** Cells a route may not enter, and (into `frames`) the permeable frames
-   * of the endpoints' ancestor groups, which it may only cross. */
+   * of the groups enclosing the endpoints' boxes, which it may only cross. */
   function obstacleGrid(edge: ArchitectureEdge, frames: CellBox[]): OccupancyMap {
     const occupied = new OccupancyMap()
     const sentinel = true
@@ -462,12 +471,8 @@ export function renderArchitectureTerminal(
         current = diagram.groups.find(group => group.id === current)?.parentId
       }
     }
-    const sourceService = diagram.services.find(service => service.id === edge.source.id)
-    const targetService = diagram.services.find(service => service.id === edge.target.id)
-    const sourceJunction = diagram.junctions.find(junction => junction.id === edge.source.id)
-    const targetJunction = diagram.junctions.find(junction => junction.id === edge.target.id)
-    addAncestors(sourceService?.parentId ?? sourceJunction?.parentId)
-    addAncestors(targetService?.parentId ?? targetJunction?.parentId)
+    addAncestors(enclosingGroup(edge.source))
+    addAncestors(enclosingGroup(edge.target))
 
     const mark = (box: CellBox): void => {
       for (let x = box.x; x <= right(box); x++) {
@@ -495,7 +500,7 @@ export function renderArchitectureTerminal(
   function lineBlocked(edge: ArchitectureEdge, horizontal: boolean, line: number, from: number, to: number): boolean {
     const ancestors = new Set<string>()
     for (const endpoint of [edge.source, edge.target]) {
-      let current = diagram.services.find(service => service.id === endpoint.id)?.parentId ?? diagram.junctions.find(junction => junction.id === endpoint.id)?.parentId
+      let current = enclosingGroup(endpoint)
       while (current && !ancestors.has(current)) { ancestors.add(current); current = diagram.groups.find(group => group.id === current)?.parentId }
     }
     const run = horizontal ? rectangleFromSize(from, line, to - from + 1, 1) : rectangleFromSize(line, from, 1, to - from + 1)
