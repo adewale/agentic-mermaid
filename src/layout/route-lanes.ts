@@ -557,8 +557,8 @@ export interface LaneSearch {
 }
 
 export function laneSearch(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, ctx: LaneContext, axis: Axis, restrictToLane?: number): LaneSearch | null {
-  const srcSpan = attachSpan(source, axis, 1)
-  const tgtSpan = attachSpan(target, axis, -1)
+  const srcSpan = attachSpan(source, axis, 1, Boolean(edge.hasArrowStart))
+  const tgtSpan = attachSpan(target, axis, -1, Boolean(edge.hasArrowEnd))
   if (!srcSpan || !tgtSpan) return null
 
   const overlapLo = Math.max(srcSpan.lo, tgtSpan.lo)

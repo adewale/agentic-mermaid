@@ -41,7 +41,10 @@ the band where arrivals meet it within that angle holds them all. In a
 top-down flow the top or bottom face is that flank turned on its side: a use
 case keeps its label's proportions while the face's band holds the ports
 placement spreads over it, and past that its ports are centred and it grows,
-mostly in width, the same way. A markdown string ("`…`") label, on a
+mostly in width, the same way. A link between two use cases whose faces
+overlap across the flow runs straight at one shared coordinate: a marked end
+anywhere in that band, an unmarked end anywhere on the face but its last 4px.
+A markdown string ("`…`") label, on a
 node, boundary, relationship or note, formats its `**bold**`, `*italic*` and
 `~~strike~~` in SVG and terminal output; the body keeps the text as authored
 and the writer emits it back unchanged. System boundaries retain owned members.

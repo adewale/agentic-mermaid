@@ -6,7 +6,8 @@ import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { type RouteChannelGeometry } from '../shared/route-channel-geometry.ts'
 import type { AnyPort, DiamondFacet, Direction, MermaidGraph, MermaidSubgraph, Point, PortSemanticRole, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteClass, RoutePortAssignment } from '../types.ts'
 import { isOutwardShapeApproach } from '../shape-clipping.ts'
-import { pointOnShapeSide, shapeCardinalPorts, shapeRoutingProfile } from '../shape-outline.ts'
+import { pointOnRoutingBoundary, pointOnShapeSide, shapeCardinalPorts, shapeRoutingProfile } from '../shape-outline.ts'
+import { curvedFaceBand } from './curved-face-band.ts'
 import { renderedEndpointContact } from '../rendered-endpoint-diagnostics.ts'
 import { labelRectangle } from '../shared/edge-label-geometry.ts'
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
@@ -408,9 +409,31 @@ export interface CrossSpan {
   hi: number
 }
 
-/** Cross-axis range where a straightened lane may attach to this node. */
-export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1): CrossSpan | null {
-  const attachment = shapeRoutingProfile(node).sides[facingSide(axis, facing)]
+/** An authored ellipse (a use case, a Flowchart `(-text-)`) takes a straight
+ * lane anywhere on its face that the approach rule admits, so two ellipses
+ * whose faces overlap across the flow link at one shared cross coordinate. A
+ * marked end stays within the seating angle (curvedFaceBand); an unmarked end
+ * has no angle claim and keeps the 4px a rectangle's face keeps from its
+ * ends. Circles keep their single centred port: a small round glyph is
+ * entered at its middle. */
+function ellipseFaceSpan(node: PositionedNode, side: PortSide, marked = true): CrossSpan | null {
+  const boundary = shapeRoutingProfile(node).boundary
+  if (node.shape !== 'ellipse' || boundary.kind !== 'ellipse') return null
+  if (!marked) {
+    const [centre, radius] = side === 'E' || side === 'W' ? [boundary.cy, boundary.ry] : [boundary.cx, boundary.rx]
+    return radius > 4 ? { lo: centre - radius + 4, hi: centre + radius - 4 } : null
+  }
+  const band = curvedFaceBand(node, side)
+  return band ? { lo: band[0], hi: band[1] } : null
+}
+
+/** Cross-axis range where a straightened lane may attach to this node.
+ * `marked` says whether the end there carries a marker. */
+export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1, marked = true): CrossSpan | null {
+  const side = facingSide(axis, facing)
+  const ellipse = ellipseFaceSpan(node, side, marked)
+  if (ellipse) return ellipse
+  const attachment = shapeRoutingProfile(node).sides[side]
   if (attachment.kind === 'dynamic') return { lo: attachment.lo, hi: attachment.hi }
   if (attachment.kind === 'port') {
     const center = attachment.point[axis.cross]
@@ -425,7 +448,8 @@ export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1): Cr
  * (source side), -1 for the side facing backward (target side).
  */
 export function anchorMain(node: PositionedNode, c: number, axis: Axis, facing: 1 | -1): number | null {
-  const point = pointOnShapeSide(shapeRoutingProfile(node), facingSide(axis, facing), c)
+  const side = facingSide(axis, facing), profile = shapeRoutingProfile(node)
+  const point = ellipseFaceSpan(node, side, false) ? pointOnRoutingBoundary(profile.boundary, side, c) : pointOnShapeSide(profile, side, c)
   return point?.[axis.main] ?? null
 }
 

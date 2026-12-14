@@ -221,6 +221,18 @@ Early --> Inside`)
       expect(certification).toMatchObject({ status: 'passed', issues: [] })
     }
   })
+  test.each([
+    // Mermaid's usecase docs, examples 3 and 12: an include arrow and an
+    // unmarked association between use cases whose faces overlap across the flow.
+    { name: 'an include', link: ['Checkout', 'Browse'], source: 'usecase-beta\ndirection LR\nactor Customer\nactor Support\nsystemBoundary Storefront\n  Browse("Browse catalogue")\n  Checkout("Checkout")\nend\nsystemBoundary Fulfilment\n  Track("Track delivery")\nend\nCustomer --> Browse\nCustomer --> Checkout\nCustomer --> Track\nSupport --> Track\nCheckout ..> : include Browse' },
+    { name: 'an unmarked association', link: ['Start', 'Finish'], source: 'usecase-beta\nactor User\nactor Support\nStart\nFinish\nUser --> Start\nStart <-- Support\nStart -- Finish\nUser --o Start\nStart o-- Support\nUser --x Finish\nFinish x-- Support' },
+  ])('$name between two use cases whose faces overlap across the flow runs at one shared y', ({ link: [from, to], source }) => {
+    const chart = layoutUsecaseDiagram(parseUsecaseDiagram(familyBody(source)))
+    const [a, b] = [from, to].map(id => chart.nodes.find(node => node.id === id)!)
+    expect(Math.min(a!.y + a!.height, b!.y + b!.height) - Math.max(a!.y, b!.y)).toBeGreaterThan(8)
+    const edge = chart.edges.find(candidate => candidate.source === from && candidate.target === to)!
+    expect(new Set(edge.points.map(point => point.y.toFixed(3))).size, JSON.stringify(edge.points)).toBe(1)
+  })
   test('circle and cross ends lie wholly outside the use case they touch, at either end', () => {
     // The ellipse is painted over the routes: a marker centred on the endpoint
     // showed half, and a half cross read as an arrowhead into the use case.
