@@ -63,7 +63,8 @@ const descriptorData = Object.freeze({
     "status",
     "progress",
     "emphasis",
-    "category"
+    "category",
+    "importance"
   ],
   "semanticRoles": [
     "prelude",
