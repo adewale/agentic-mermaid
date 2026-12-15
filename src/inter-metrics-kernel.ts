@@ -1,3 +1,4 @@
+import { INTER_ASCII_ADVANCES } from './inter-advances.ts'
 import { interMetricsData } from './inter-metrics-data.ts'
 import type { ProfileTextMeasurementInput, TextMeasurementProfile } from './text-measurement-profile.ts'
 import type { measureMonospaceTextWidth, measureTextWidth } from './text-metrics.ts'
@@ -20,7 +21,7 @@ export function createInterMetrics(fallback: { monospace: typeof measureMonospac
       keys[i] = key
       adjustments[i] = data.values[bytes[cursor++]!]!
     }
-    const face = { advances: data.advances, keys, adjustments, upem: data.upem }
+    const face = { advances: INTER_ASCII_ADVANCES[data.weight], keys, adjustments, upem: data.upem }
     faces.set(weight, face)
     return face
   }

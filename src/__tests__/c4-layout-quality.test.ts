@@ -10,7 +10,7 @@ import { layoutC4Diagram, type PositionedC4Diagram } from '../c4/layout.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { c4LabelBox } from '../c4/pixel-labels.ts'
 import { placeC4Boxes } from '../c4/placement.ts'
-import { straightenRoutes } from '../c4/compaction.ts'
+import { angleRoutes, compactC4Drawing, straightenRoutes } from '../c4/compaction.ts'
 import type { PositionedGroup } from '../types.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
@@ -359,7 +359,7 @@ describe('C4 measured pixel layout quality', () => {
     ['c4:official-syntax/c4.md#0', 9.5, 1, 9, 'default'],
     ['c4:official-syntax/c4.md#4', 9.5, 0, 8, 'default'],
     ['fixture/xmiksay-mermaid-396-c4.mmd', 7.4, 50, 72, 'default'],
-    ['fixture/mermaid-7492.mmd', 11, 0, 6, 'default'],
+    ['fixture/mermaid-7492.mmd', 11, 0, 4, 'default'],
     ['c4:official-syntax/c4.md#2', 11, 3, 11, 'default'],
     ['c4:official-syntax/c4.md#2', 12, 3, 12, 'accessible-high-contrast'],
     // Drawn straight once its cards close up, E-Mail System -> Customer's
@@ -398,7 +398,11 @@ describe('C4 measured pixel layout quality', () => {
     // Mainframe stands at the base spacing from the E-mail system, or as
     // near it as its port's middle half reaches the run.
     expect(Math.min(mainframe.x - mail.x - mail.w - 56, mainframe.x + mainframe.w * .75 - portX)).toBeCloseTo(0, 1)
-    expect(layout.bounds.w).toBeLessThan(1204)
+    // Held at the face's centre, the port would stand Mainframe a quarter of
+    // its width further right: about 1320px at Inter advances, where the
+    // slid port draws 1245px (1174px at the class estimate, its 71px growth
+    // the cards' and captions' measured text).
+    expect(layout.bounds.w).toBeLessThan(1280)
     // Customer -> Mainframe enters the middle of Mainframe's top face.
     expect(route('customer', 'mainframe').at(-1)![0]).toBeCloseTo(mainframe.x + mainframe.w / 2, 1)
     const title = layout.labels!.find(label => label.id === 'boundary-label:c1')!.bounds!, [spaX] = route('customer', 'spa')[0]!
@@ -464,6 +468,53 @@ describe('C4 measured pixel layout quality', () => {
       face: (id, side) => side === 'B' || side === 'T' ? { range: [25, 75], at: x => ({ x, y: id === 's' ? 60 : 400 }) } : undefined,
     })
     expect(edges[0]!.points).toHaveLength(length)
+  })
+
+  // A route bent round what stood between its cards turns once where the
+  // closed drawing leaves room for the corner, crossing no route its bent
+  // route did not (mermaid#7492's Web Application -> Mainframe, three bends
+  // round the routed drawing's Database, in the accessible-high-contrast
+  // look). S -> T steps right, down and right again; B crosses only the
+  // corner's run down into T.
+  test.each([
+    ['without B, out of S level and down into T', false, [[100, 30], [350, 30], [350, 200]]],
+    ['with B, which only the turned route would cross', true, [[100, 30], [150, 30], [150, 120], [350, 120], [350, 200]]],
+  ] as const)('a bent route between cards facing on neither axis turns once %s', (_, withB, points) => {
+    const card = (id: string, x: number, y: number) => ({ id, label: id, shape: 'rectangle' as const, x, y, width: 100, height: 60 })
+    const route = (id: string, source: string, target: string, at: ReadonlyArray<readonly [number, number]>) => ({ id, source, target, style: 'solid' as const, hasArrowStart: false, hasArrowEnd: false, points: at.map(([x, y]) => ({ x, y })) })
+    const edges = [route('e', 's', 't', [[100, 30], [150, 30], [150, 120], [350, 120], [350, 200]]), ...withB ? [route('b', 'p', 'q', [[300, 100], [420, 100]])] : []]
+    angleRoutes({ nodes: [card('s', 0, 0), card('t', 300, 200)], groups: [], edges }, {
+      gap: { x: 40, y: 40 }, padding: 16, titlePadding: 8, minimumWidth: 100, lineWidth: 1, parents: new Map(), lines: [], order: [],
+      title: () => [0, 0], endAnchored: new Set(), offset: () => ({ x: 0, y: 0 }), lead: () => 8,
+      face: (id, side) => id === 's' && side === 'R' ? { range: [15, 45], at: y => ({ x: 100, y }) } : id === 't' && side === 'T' ? { range: [325, 375], at: x => ({ x, y: 200 }) } : undefined,
+    })
+    expect(edges[0]!.points.map(point => [point.x, point.y])).toEqual(points.map(point => [...point]))
+  })
+
+  // A caption the routed drawing left crossed by another route keeps that
+  // route across it, but not at a fixed distance from the route's end:
+  // xmiksay-396's gw -> local caption, crossed by Risk connector ->
+  // Database's run, held Model gateway 686px from Risk connector's port. Here
+  // S -> D's run crosses G -> L's caption; L closes to the card gap beside S
+  // and the run still passes under the whole caption.
+  test('a caption crossed by another route lets the cards close while the route stays across it', () => {
+    const card = (id: string, x: number, y: number) => ({ id, label: id, shape: 'rectangle' as const, x, y, width: 100, height: 100 })
+    const route = (id: string, source: string, target: string, points: Array<[number, number]>) => ({ id, source, target, style: 'solid' as const, hasArrowStart: false, hasArrowEnd: false, points: points.map(([x, y]) => ({ x, y })) })
+    const nodes = [card('s', 0, 200), card('l', 600, 200), card('g', 600, 0), card('d', 900, 200)]
+    const crossed = { ...route('gl', 'g', 'l', [[650, 100], [650, 200]]), label: 'local', labelBlock: preparePixelText('local', { display: 'literal', fontSize: 12, fontWeight: 400 }), labelPosition: { x: 650, y: 150 } }
+    const edges = [crossed, route('sd', 's', 'd', [[50, 200], [50, 150], [950, 150], [950, 200]])]
+    const byId = new Map(nodes.map(node => [node.id, node]))
+    compactC4Drawing({ nodes, groups: [], edges }, {
+      gap: { x: 40, y: 40 }, padding: 16, titlePadding: 8, minimumWidth: 100, lineWidth: 1, parents: new Map(), lines: [], order: [],
+      title: () => [0, 0], endAnchored: new Set(), offset: () => ({ x: 0, y: 0 }), lead: () => 8,
+      face: (id, side) => { const at = byId.get(id)!; return side === 'B' || side === 'T' ? { range: [at.x + 25, at.x + 75], at: x => ({ x, y: side === 'T' ? at.y : at.y + 100 }) } : undefined },
+    })
+    const [s, l] = [byId.get('s')!, byId.get('l')!], caption = c4LabelBox(crossed)!, run = edges[1]!.points
+    expect(l.x - s.x - s.width).toBeCloseTo(40, 1)
+    expect(run[1]!.y).toBeGreaterThan(caption.y)
+    expect(run[1]!.y).toBeLessThan(caption.y + caption.height)
+    expect(Math.min(run[1]!.x, run[2]!.x)).toBeLessThanOrEqual(caption.x)
+    expect(Math.max(run[1]!.x, run[2]!.x)).toBeGreaterThanOrEqual(caption.x + caption.width)
   })
 
   // The port slide that turns a lone relationship's jog into one straight

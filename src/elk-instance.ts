@@ -8,9 +8,80 @@ import { assertLayoutGraphWork } from './shared/diagram-limits.ts'
 import { measureRenderStage } from './render-stages.ts'
 import { elkSolver } from './elk-solver.ts'
 import { observeCache } from './performance-observations.ts'
+import { fitSizeToLayoutGrid, snapToLayoutGrid } from './shared/layout-grid.ts'
 
 export function elkLayoutSync(graph: ElkNode, reuse?: LayerReuse): ElkNode {
-  return measureRenderStage('elk', () => cachedElkLayout(graph, reuse))
+  return measureRenderStage('elk', () => cachedElkLayout(fitElkSizesToLayoutGrid(graph), reuse))
+}
+
+// The layout grid (src/shared/layout-grid.ts) is owned here, where every
+// graph family's positioned geometry leaves the engine, ahead of the
+// family's own repairs and certification. Sizes handed to ELK round up before
+// placement; every coordinate ELK returns snaps to the grid after it. A face
+// (position + size) is then an exact grid sum, so the face the SVG writer
+// spells is the written sum of the box's written fields.
+type ElkBox = { x?: number; y?: number; width?: number; height?: number }
+type ElkPoint = { x: number; y: number }
+
+/** ELK returns its mutated input, so this fits the same graph ELK edits. */
+export function fitElkSizesToLayoutGrid(graph: ElkNode): ElkNode {
+  const fitBox = (box: ElkBox): void => {
+    if (box.width !== undefined) box.width = fitSizeToLayoutGrid(box.width)
+    if (box.height !== undefined) box.height = fitSizeToLayoutGrid(box.height)
+  }
+  const visit = (node: ElkNode): void => {
+    fitBox(node)
+    for (const label of node.labels ?? []) fitBox(label)
+    for (const port of node.ports ?? []) fitBox(port)
+    for (const edge of node.edges ?? []) for (const label of edge.labels ?? []) fitBox(label)
+    for (const child of node.children ?? []) visit(child)
+  }
+  visit(graph)
+  return graph
+}
+
+/** A box whose size ELK computed (the root and every compound) snaps by its
+ * edges, so its faces stay where ELK routed against them; a box whose fitted
+ * size ELK was given keeps that size and moves to the nearest grid position.
+ * ELK writes each box, label, port and edge point relative to its container,
+ * so values snap in absolute coordinates and are written back relative to the
+ * container's snapped origin: a point and the face it touches snap alike
+ * whichever frames hold them. A producer that places an ELK graph without the
+ * solver snaps it here too. */
+export function snapElkLayoutToGrid(graph: ElkNode): ElkNode {
+  // ELK may also enlarge a given size; a size off the fitted grid is computed.
+  const computed = (size: number | undefined, computedSize: boolean): size is number => size !== undefined && (computedSize || fitSizeToLayoutGrid(size) !== size)
+  // A frame is a container's absolute origin as ELK placed it and as snapped.
+  type Frame = { x: number; y: number; snappedX: number; snappedY: number }
+  const box = (value: ElkBox, computedSize: boolean, frame: Frame): Frame => {
+    const x = frame.x + (value.x ?? 0), y = frame.y + (value.y ?? 0), left = snapToLayoutGrid(x), top = snapToLayoutGrid(y)
+    if (computed(value.width, computedSize)) value.width = snapToLayoutGrid(x + value.width) - left
+    if (computed(value.height, computedSize)) value.height = snapToLayoutGrid(y + value.height) - top
+    if (value.x !== undefined) value.x = left - frame.snappedX
+    if (value.y !== undefined) value.y = top - frame.snappedY
+    return { x, y, snappedX: left, snappedY: top }
+  }
+  const point = (value: ElkPoint, frame: Frame): void => {
+    value.x = snapToLayoutGrid(frame.x + value.x) - frame.snappedX
+    value.y = snapToLayoutGrid(frame.y + value.y) - frame.snappedY
+  }
+  const visit = (node: ElkNode, root: boolean, parent: Frame): void => {
+    const frame = box(node, root || !!node.children?.length, parent)
+    for (const label of node.labels ?? []) box(label, false, frame)
+    for (const port of node.ports ?? []) box(port, false, frame)
+    for (const edge of node.edges ?? []) {
+      for (const label of edge.labels ?? []) box(label, false, frame)
+      for (const section of edge.sections ?? []) {
+        point(section.startPoint, frame)
+        point(section.endPoint, frame)
+        for (const bend of section.bendPoints ?? []) point(bend, frame)
+      }
+      for (const junction of edge.junctionPoints ?? []) point(junction, frame)
+    }
+    for (const child of node.children ?? []) visit(child, false, frame)
+  }
+  visit(graph, true, { x: 0, y: 0, snappedX: 0, snappedY: 0 })
+  return graph
 }
 
 // ELK lays out identical input graphs identically, so a repeated render,
@@ -64,5 +135,5 @@ export function clearElkLayoutCache(): void {
 }
 
 function layoutElkGraph(graph: ElkNode, reuse?: LayerReuse): ElkNode {
-  return elkSolver()(graph, reuse)
+  return snapElkLayoutToGrid(elkSolver()(graph, reuse))
 }

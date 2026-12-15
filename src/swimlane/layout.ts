@@ -152,7 +152,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // Placement reserves each task's self-loops beside it, inside its own lane
   // and groups: the reserve is centred across the process direction, so
   // routes between aligned tasks stay straight, and one-sided along it.
-  const reserves = new Map<string, Record<RouterDirection, number>>()
+  const reserves = new Map<string, Record<RouterDirection, number>>(), taskSizes = new Map<string, { width: number; height: number }>()
   const placementSizes = loops.size ? new Map(nodeSizes) : nodeSizes
   for (const [id, plan] of loops) {
     const node = graph.nodes.get(id)!
@@ -161,6 +161,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     const across = horizontal ? Math.max(reach.N, reach.S) : Math.max(reach.E, reach.W)
     const reserve = horizontal ? { ...reach, N: across, S: across } : { ...reach, E: across, W: across }
     reserves.set(id, reserve)
+    taskSizes.set(id, size)
     ;(placementSizes as Map<string, { width: number; height: number }>).set(id, { width: size.width + reserve.W + reserve.E, height: size.height + reserve.N + reserve.S })
   }
   // Flowchart measures each lane's tasks and lays out the groups nested in
@@ -185,7 +186,8 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // that centre.
   const extent = (cell: LaneCell): [number, number] => {
     const box = cellBox(cell), reserve = cell.group ? undefined : reserves.get(cell.id)
-    const before = reserve ? (alongOf(box) - (horizontal ? reserve.W + reserve.E : reserve.N + reserve.S)) / 2 + (horizontal ? reserve.W : reserve.N) : alongOf(box) / 2
+    const task = reserve && taskSizes.get(cell.id)
+    const before = reserve && task ? (horizontal ? reserve.W + task.width / 2 : reserve.N + task.height / 2) : alongOf(box) / 2
     return [before, alongOf(box) - before]
   }
   // A group nested in a lane frames its members: around them its padding,
@@ -380,11 +382,13 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     cursor += band.thickness + leadIn
   }
   // Across the process direction a task's self-loop reserve is centred:
-  // keep the task's centre exactly where placement aligned it.
+  // keep the task's centre exactly where placement aligned it. The task keeps
+  // its own size: the layout grid may round the placement box up, and that
+  // slack stays in the reserve, so a circle stays round.
   for (const node of nodes) {
     const reserve = reserves.get(node.id)
     if (!reserve) continue
-    const width = node.width - reserve.W - reserve.E, height = node.height - reserve.N - reserve.S
+    const { width, height } = taskSizes.get(node.id)!
     if (horizontal) { node.x += reserve.W; node.y = node.y + node.height / 2 - height / 2 }
     else { node.x = node.x + node.width / 2 - width / 2; node.y += reserve.N }
     node.width = width; node.height = height

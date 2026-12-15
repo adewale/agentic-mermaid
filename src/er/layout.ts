@@ -723,9 +723,15 @@ function repairErFrameRoutes(entities: PositionedErEntity[], groups: PositionedE
       // narrow legal channel may instead be exactly on a virtual endpoint's
       // axis. Keep that axis in the finite one/two-bend corner roster.
       let found: Point[] | undefined
-      for (const scope of [...middleScopes, physical]) {
+      // Last, lanes just outside the relationship's own cards: between two
+      // cards with nothing else beside them (parallel relationships whose
+      // captions cannot share the corridor) the roster above holds only the
+      // corridor. A middle never enters those cards' interiors.
+      const ownCards = obstacles.filter(node => { const id = entityIds.get(node.id); return id === rel.entity1 || id === rel.entity2 })
+      const outside = ownCards.map(node => ({ ...node, x: node.x - clearance, y: node.y - clearance, width: node.width + 2 * clearance, height: node.height + 2 * clearance }))
+      for (const [lanes, scope] of [...middleScopes.map(scope => [scope, scope] as const), [physical, physical] as const, [[...physical, ...outside], physical] as const]) {
         const xs = [from.x, to.x], ys = [from.y, to.y]
-        for (const node of [...scope, ...terminalZones]) {
+        for (const node of [...lanes, ...terminalZones]) {
           charge(4)
           xs.push(node.x - glyphStroke, node.x + node.width + glyphStroke)
           ys.push(node.y - glyphStroke, node.y + node.height + glyphStroke)
@@ -740,7 +746,7 @@ function repairErFrameRoutes(entities: PositionedErEntity[], groups: PositionedE
         ]
         for (const candidate of candidates) {
           const middle = simplifyPolyline(candidate)
-          const blockedScope = middle.slice(1).some((point, i) => scope.some(node => { charge(1); return segmentThroughShape(middle[i]!, point, node) }))
+          const blockedScope = middle.slice(1).some((point, i) => [...scope, ...ownCards].some(node => { charge(1); return segmentThroughShape(middle[i]!, point, node) }))
           if (!blockedScope && composedClear(middle)) { found = middle; break }
         }
         if (found) break

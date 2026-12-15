@@ -424,9 +424,9 @@ const cases = [
   { name: 'a free leaf compacted off its parent rank', graph: leafChain({}) },
 ]
 
-test('elk-instance matches supported elkjs layouts exactly and refuses unsupported algorithms', () => {
+test('the ELK solver matches supported elkjs layouts exactly and refuses unsupported algorithms', () => {
   // Isolate both solver module lifetimes from the rest of the unit suite.
-  const child = Bun.spawnSync([process.execPath, join(import.meta.dir, 'children', 'elk-layered-differential', 'elk-instance-matches-elkjs.ts'), JSON.stringify(cases)], { cwd: new URL('../..', import.meta.url).pathname, stdout: 'pipe', stderr: 'pipe' })
+  const child = Bun.spawnSync([process.execPath, join(import.meta.dir, 'children', 'elk-layered-differential', 'elk-solver-matches-elkjs.ts'), JSON.stringify(cases)], { cwd: new URL('../..', import.meta.url).pathname, stdout: 'pipe', stderr: 'pipe' })
   if (child.exitCode !== 0) throw new Error(child.stderr.toString() + child.stdout.toString())
 })
 

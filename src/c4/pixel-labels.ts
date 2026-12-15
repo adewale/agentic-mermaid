@@ -24,6 +24,9 @@ const frames = (groups: PositionedGroup[]): PositionedGroup[] => groups.flatMap(
 /** A halo this close to one of its route's runs sits on the route: the
  * rubric's on-route bound. */
 const ON_ROUTE = 4
+/** How far a flush seat's halo keeps from what it is flush with: past the
+ * 4px label clearance the seat cost measures. */
+const FLUSH_GAP = 5
 /** The gap between an axis-aligned box and an orthogonal run; zero where the
  * run meets the box. */
 function rectGap(box: Rectangle, a: Point, b: Point): number {
@@ -132,7 +135,7 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
     }
     // A clear position on the route is already the nearest possible candidate.
     if (onRoute(preferred) && penalty(preferred).every(value => value === 0)) { edge.labelPosition = preferred; accepted.push(labelBox(edge)!); continue }
-    const candidates: Point[] = onRoute(preferred) ? [preferred] : [], beside: Point[] = []
+    const candidates: Point[] = onRoute(preferred) ? [preferred] : [], beside: Point[] = [], flush: Point[] = []
     const segments = [...own].sort((a, b) => Math.hypot(b.end.x - b.start.x, b.end.y - b.start.y) - Math.hypot(a.end.x - a.start.x, a.end.y - a.start.y))
     for (const { start, end } of segments) {
       const length = Math.hypot(end.x - start.x, end.y - start.y)
@@ -149,6 +152,21 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
       for (const fraction of [.5, .25, .75, .1, .9]) for (const offset of [normalSize + 6, -normalSize - 6, normalSize + 20, -normalSize - 20]) {
         beside.push({ x: start.x + (end.x - start.x) * fraction + nx * offset, y: start.y + (end.y - start.y) * fraction + ny * offset })
       }
+      // Seats with the halo just clear of each thing the run passes: where
+      // the fixed fractions all meet something, the clear room on a crowded
+      // run lies between two of them (xmiksay-396's Workflow -> Intel store,
+      // crossed by one route and with another beside it).
+      const halfAlong = Math.abs(ux) * width / 2 + Math.abs(uy) * height / 2, reach = halfAlong * 2 + FLUSH_GAP
+      const lane = rectangleFromEdges(Math.min(start.x, end.x) - (Math.abs(ux) * reach + Math.abs(nx) * (normalSize * 2 + ON_ROUTE)), Math.min(start.y, end.y) - (Math.abs(uy) * reach + Math.abs(ny) * (normalSize * 2 + ON_ROUTE)), Math.max(start.x, end.x) + (Math.abs(ux) * reach + Math.abs(nx) * (normalSize * 2 + ON_ROUTE)), Math.max(start.y, end.y) + (Math.abs(uy) * reach + Math.abs(ny) * (normalSize * 2 + ON_ROUTE)))
+      const spans = [
+        ...nearHeads(lane), ...nearObstacles(lane), ...accepted.filter(other => overlap(lane, other) > 0),
+        ...nearRoutes(lane).filter(route => route.edge !== edge).map(route => rectangleFromEdges(Math.min(route.start.x, route.end.x), Math.min(route.start.y, route.end.y), Math.max(route.start.x, route.end.x), Math.max(route.start.y, route.end.y))),
+      ].map(box => [box.x * ux + box.y * uy, box.right * ux + box.bottom * uy].sort((a, b) => a - b) as [number, number])
+      const from = start.x * ux + start.y * uy
+      for (const [lo, hi] of spans) for (const centre of [lo - FLUSH_GAP - halfAlong, hi + FLUSH_GAP + halfAlong]) for (const offset of [across, 0, normalSize, -normalSize, normalSize + ON_ROUTE - 1, 1 - normalSize - ON_ROUTE]) {
+        const point = { x: start.x + ux * (centre - from) + nx * offset, y: start.y + uy * (centre - from) + ny * offset }
+        if (onRoute(point)) flush.push(point)
+      }
     }
     // The shared seat choice (label-seat.ts), nearest first, on C4's own
     // painted-halo cost. If no completely clear slot exists, it preserves
@@ -159,6 +177,7 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
     // keep every label's text visible.
     const nearest = (seats: Point[]) => seats.sort((a, b) => Math.hypot(a.x - preferred.x, a.y - preferred.y) - Math.hypot(b.x - preferred.x, b.y - preferred.y))
     let seat = leastCostSeat(nearest(candidates), () => true, penalty) ?? edge.labelPosition!
+    if (penalty(seat).some(term => term > 0)) { const near = leastCostSeat([seat, ...nearest(flush)], () => true, penalty); if (near) seat = near }
     // Hidden paint is worse than a caption a little way off its route: where
     // every seat on the route covers an arrowhead, a card, a header or
     // another caption, a seat just beside a run that covers less is taken.

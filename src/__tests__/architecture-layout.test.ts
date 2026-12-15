@@ -195,8 +195,10 @@ describe('layoutArchitectureDiagram', () => {
       const a = groups[i]!
       expect(a.x < other.x + other.w && other.x < a.x + a.w && a.y < other.y + other.h && other.y < a.y + a.h).toBe(false)
     }
+    // Public boxes round x and w independently, so their centres can part by
+    // up to a pixel; each card's label container is the drawn card, unrounded.
     if (variant.includes('columns')) for (const [node, pod] of [['k1', 'a'], ['k2', 'b'], ['k3', 'c']]) {
-      const a = projected.nodes.find(entry => entry.id === node)!, b = projected.nodes.find(entry => entry.id === pod)!
+      const a = projected.nodes.find(entry => entry.id === node)!.labelContainer!, b = projected.nodes.find(entry => entry.id === pod)!.labelContainer!
       expect(a.x + a.w / 2).toBeCloseTo(b.x + b.w / 2)
     }
     expect(renderMermaidSVG(source, { style: 'github-light' })).toContain('data-id="k1"')
@@ -352,6 +354,8 @@ describe('layoutArchitectureDiagram', () => {
           ["architecture-beta\n  group g0(cloud)[Group 0]\n  service s0_0(server)[Svc s0_0] in g0\n  service s0_1(server)[Svc s0_1] in g0\n  junction j0 in g0\n  group g1(cloud)[Group 1]\n  service s1_0(server)[Svc s1_0] in g1\n  service s1_1(server)[Svc s1_1] in g1\n  s1_0:L --> L:s0_1\n  s0_0:L --> L:s0_1\n  s0_0:L --> L:s0_1\n  s0_0:T --> T:s0_1"],
           ["architecture-beta\n  group g0(cloud)[Group 0]\n  service s0_0(server)[Svc s0_0] in g0\n  service s0_1(server)[Svc s0_1] in g0\n  service s0_2(server)[Svc s0_2] in g0\n  group g1(cloud)[Group 1]\n  service s1_0(server)[Svc s1_0] in g1\n  service s1_1(server)[Svc s1_1] in g1\n  s1_0:L --> L:s0_1\n  s0_0:L --> L:s0_1\n  s0_0:L --> L:s0_1\n  s0_2:B --> B:s0_1"],
           ['architecture-beta\n  group g0(cloud)[Group 0]\n  service s0_0(server)[Svc s0_0] in g0\n  service s0_1(server)[Svc s0_1] in g0\n  service s0_2(server)[Svc s0_2] in g0\n  group g1(cloud)[Group 1]\n  service s1_0(server)[Svc s1_0] in g1\n  service s1_1(server)[Svc s1_1] in g1\n  s0_0:L --> L:s1_0\n  s0_0:T --> T:s0_1\n  s0_2:L --> L:s1_0\n  s0_1:L --> L:s1_0'],
+          // s0_1's top shaft runs on the exact line where g0's title clears, one ulp off upright: it crosses the band beside the title.
+          ["architecture-beta\n  group g0(cloud)[Group 0]\n  service s0_0(server)[Svc s0_0] in g0\n  service s0_1(server)[Svc s0_1] in g0\n  group g1(cloud)[Group 1]\n  service s1_0(server)[Svc s1_0] in g1\n  service s1_1(server)[Svc s1_1] in g1\n  s0_1:T --> R:s1_0\n  s1_0:L --> L:s0_0\n  s0_0:L --> R:s0_1"],
           // Column-aligned cross-group drops once ran along Storage's top border and Output's header divider.
           ['architecture-beta\n  group sources(cloud)[Sources]\n  service src_a(server)[Source A] in sources\n  service src_b(server)[Source B] in sources\n  service src_c(server)[Source C] in sources\n  group storage(database)[Storage]\n  service db_one(database)[DB One] in storage\n  service db_two(database)[DB Two] in storage\n  service db_three(database)[DB Three] in storage\n  group output(disk)[Output]\n  service brief(disk)[Brief] in output\n  service analyst(server)[Analyst] in output\n  service delivery(cloud)[Delivery] in output\n  src_a:B --> T:db_one\n  src_b:B --> T:db_two\n  src_c:B --> T:db_three\n  db_two:B --> T:brief\n  brief:R --> L:analyst\n  analyst:R --> L:delivery\n  align row src_a src_b src_c\n  align row db_one db_two db_three\n  align row brief analyst delivery\n  align column src_a db_one\n  align column src_b db_two brief\n  align column src_c db_three']],
       }),
@@ -723,15 +727,16 @@ it('crosses ELK item-side shafts over their own ancestor header beside the title
   const options = { graphLayout: {} }
   const positioned = layoutArchitectureDiagram(parse(source), options)
   const group = positioned.groups[0]!, edge = positioned.edges[0]!
-  expect(group.x).toBeCloseTo(30.2, 9)
-  expect({ y: group.y, width: group.width, height: group.headerHeight }).toEqual({ y: 124, width: 163.8, height: 28 })
+  // 116 - 12 (clearance) - 37.69453125 ("Group" at Inter advances) - 36 (icon offset).
+  expect(group.x).toBeCloseTo(30.30546875, 9)
+  expect({ y: group.y, width: group.width, height: group.headerHeight }).toEqual({ y: 124, width: 163.69453125, height: 28 })
   expect(edge.source).toEqual({ id: 'a', boundary: 'item', side: 'T' })
   expect(edge.target).toEqual({ id: 'b', boundary: 'item', side: 'B' })
   expect(edge.points[0]).toEqual({ x: 116, y: 168 })
   expect(edge.points.at(-1)).toEqual({ x: 116, y: 88 })
   expect(edge.obstacleFree).toBe(true)
   const rendered = renderMermaidSVGWithReceipt(source, { ...options, idPrefix: 'owned-header-elk-' })
-  expect(rendered.svg).toContain('d="M30.2,124 H194 V152 H30.2 Z"')
+  expect(rendered.svg).toContain('d="M30.30546875,124 H194 V152 H30.30546875 Z"')
   const label = /<text\b[^>]*\bclass="architecture-group-label"[^>]*>/.exec(rendered.svg)![0].match(/\sx="([\d.]+)"/)!
   expect(Number(label[1]) + group.labelBlock!.width + 12).toBeCloseTo(116, 5)
   const tag = [...rendered.svg.matchAll(/<polyline\b[^>]*>/g)].map(match => match[0]).find(value => value.includes('data-from="a"') && value.includes('data-to="b"'))!

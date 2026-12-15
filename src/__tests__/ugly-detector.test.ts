@@ -119,6 +119,9 @@ describe('rendered output has no ugly-layout defects', () => {
     expect(fixture('xmiksay-mermaid-397')).toEqual([])
     expect(fixture('xmiksay-mermaid-397', 'look:tufte')).toEqual([])
     expect(fixture('mermaid-5060', 'status-dashboard')).toEqual([])
+    // Equalising AAA and BBB packs BBB beside AAA before it is centred back
+    // over its sources: the straight 88-88 --> BBB route must follow.
+    expect(fixture('beautiful-mermaid-64', 'accessible-high-contrast')).toEqual([])
     expect(hard('official/block:block.md#0', 'accessible-high-contrast')).toEqual([])
     expect(hard('official/flowchart:flowchart.md#6', 'accessible-high-contrast')).toEqual([])
   })

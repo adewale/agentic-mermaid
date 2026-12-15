@@ -39,7 +39,7 @@ export function registerEstimatedTextFallback(profile: TextMeasurementProfile, c
 
 export const DEFAULT_TEXT_MEASUREMENT_PROFILE: TextMeasurementProfileIdentity = Object.freeze({
   id: 'agentic-mermaid:inter-estimate',
-  version: '4.0.0',
+  version: '5.0.0',
 })
 
 /** Capture caller-owned getters and function references once, like host backends. */

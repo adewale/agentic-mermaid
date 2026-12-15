@@ -232,8 +232,22 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   // axes to none. Leaders join as their captions are placed. Stage
   // boundaries are the map's grid and text is written across them.
   const routes = edges.flatMap(edge => edge.points.slice(1).map((point, i) => ({ a: edge.points[i]!, b: point, owners: [edge.from, edge.to] })))
+  // An arrowhead (7px long and wide, its tip on the route's end) is drawn
+  // past its route's stroke, so its two sides are lines too.
+  const head = (tip: Point, from: Point, owners: readonly string[]) => {
+    const length = Math.hypot(tip.x - from.x, tip.y - from.y)
+    if (!length) return []
+    const ux = (tip.x - from.x) / length, uy = (tip.y - from.y) / length
+    const base = { x: tip.x - 7 * ux, y: tip.y - 7 * uy }
+    return [-1, 1].map(side => ({ a: { x: base.x - side * 3.5 * uy, y: base.y + side * 3.5 * ux }, b: tip, owners }))
+  }
+  const heads = edges.flatMap(edge => [
+    ...(edge.flow === 'forward' || edge.flow === 'bidirectional' ? head(edge.points.at(-1)!, edge.points.at(-2)!, [edge.from, edge.to]) : []),
+    ...(edge.flow === 'backward' || edge.flow === 'bidirectional' ? head(edge.points[0]!, edge.points[1]!, [edge.from, edge.to]) : []),
+  ])
   const lines: { a: Point; b: Point; owners: readonly string[] }[] = [
     ...routes,
+    ...heads,
     ...pipelines.flatMap(pipeline => boxOutline(sizedRect(pipeline.x, pipeline.y, pipeline.width, pipeline.height)).map(([a, b]) => ({ a, b, owners: [] }))),
     { a: { x: plot.x, y: plot.y }, b: { x: plot.x, y: plot.y + plot.height }, owners: [] },
     { a: { x: plot.x, y: plot.y + plot.height }, b: { x: plot.x + plot.width, y: plot.y + plot.height }, owners: [] },
@@ -247,9 +261,8 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   // automatic captions, then sourcing tags against their components.
   // Component coordinates and authored caption offsets remain exact.
   const occupants = new Map<string, { rect: Rectangle; owner?: string }[]>(), cellSize = 64
-  let occupiedBottom = 0
   const keys = (rect: Rectangle): string[] => { const result: string[] = []; for (let x = Math.floor(rect.x / cellSize); x <= Math.floor(rect.right / cellSize); x++) for (let y = Math.floor(rect.y / cellSize); y <= Math.floor(rect.bottom / cellSize); y++) result.push(`${x}:${y}`); return result }
-  const add = (rect: Rectangle, owner?: string): void => { occupiedBottom = Math.max(occupiedBottom, rect.bottom); for (const key of keys(rect)) { const values = occupants.get(key) ?? []; values.push({ rect, ...(owner ? { owner } : {}) }); occupants.set(key, values) } }
+  const add = (rect: Rectangle, owner?: string): void => { for (const key of keys(rect)) { const values = occupants.get(key) ?? []; values.push({ rect, ...(owner ? { owner } : {}) }); occupants.set(key, values) } }
   const near = (rect: Rectangle) => keys(rect).flatMap(key => occupants.get(key) ?? [])
   const intersects = (rect: Rectangle): boolean => near(rect).some(({ rect: other }) => rect.x < other.right && rect.right > other.x && rect.y < other.bottom && rect.bottom > other.y)
   // Text boxes have no owner; a component mark is owned by its component. A
@@ -299,9 +312,9 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
   // those attach at the mark, and the caption sits on a side none leaves by.
   // A leader to a moved caption passes no other text or mark, and meets no
   // other component's dependency or evolution arrow where a seat within one
-  // more ring allows.
+  // more ring allows, or where a caption seated earlier can give way.
   let overflowY = plot.y + plot.height + 96
-  for (const node of nodes) if (!node.label) {
+  const seatFor = (node: WardleyPlacedNode): { placed: WardleyPlacedText; clear: boolean } | undefined => {
     const preferred = { ...node, x: node.x + 14, y: node.y - 14 }
     const seat = (clearOfRoutes: boolean) => (dx: number, dy: number) => {
       const candidate = { ...preferred, x: preferred.x + dx, y: preferred.y + dy }, rect = box(candidate)
@@ -313,19 +326,51 @@ export function layoutWardley(body: WardleyBody, options: Readonly<RenderOptions
     // A leader clear of other lines is worth one more ring; past that a short
     // leader across a line beats a caption far from its mark.
     const offset = search(box(preferred), node.block.height, 12, seat(false), seat(true))
-    let placed: WardleyPlacedText
-    if (offset) placed = { ...preferred, x: preferred.x + offset.x, y: preferred.y + offset.y }
+    return offset && { placed: { ...preferred, x: preferred.x + offset.x, y: preferred.y + offset.y }, clear: seat(true)(offset.x, offset.y) }
+  }
+  const seated = new Map<WardleyPlacedNode, { rect: Rectangle; leader?: (typeof lines)[number] }>()
+  const place = (node: WardleyPlacedNode, placed: WardleyPlacedText): void => {
+    const rect = box(placed), moved = Math.hypot(placed.x - node.x - 14, placed.y - node.y + 14) > 1
+    node.label = placed; add(rect)
+    if (moved) node.leader = leaderFor(node, placed); else delete node.leader
+    const leader = node.leader && { a: node.leader[0]!, b: node.leader[1]!, owners: [node.id] }
+    if (leader) lines.push(leader)
+    seated.set(node, { rect, ...(leader ? { leader } : {}) })
+  }
+  const unplace = (node: WardleyPlacedNode): void => {
+    const { rect, leader } = seated.get(node)!
+    for (const key of keys(rect)) occupants.set(key, occupants.get(key)!.filter(entry => entry.rect !== rect))
+    if (leader) lines.splice(lines.indexOf(leader), 1)
+    delete node.label; delete node.leader; seated.delete(node)
+  }
+  for (const node of nodes) if (!node.label) {
+    const found = seatFor(node)
+    // A caption with no seat whose leader clears other components' lines
+    // trades places with one seated earlier, nearest first: that caption gives
+    // way, this one seats in the freed room, and that one seats again. The
+    // trade stands only when both seats are clear in that sense; otherwise
+    // the earlier caption returns to its seat (#18 in high contrast: API
+    // Gateway's caption below its mark held the room Auth Service's needed).
+    if (!found?.clear) for (const neighbour of [...seated.keys()].sort((a, b) => Math.hypot(a.label!.x - node.x, a.label!.y - node.y) - Math.hypot(b.label!.x - node.x, b.label!.y - node.y))) {
+      const before = neighbour.label!
+      unplace(neighbour)
+      const mine = seatFor(node)
+      if (mine?.clear) {
+        place(node, mine.placed)
+        const theirs = seatFor(neighbour)
+        if (theirs?.clear) { place(neighbour, theirs.placed); break }
+        unplace(node)
+      }
+      place(neighbour, before)
+    }
+    if (node.label) continue
+    if (found) place(node, found.placed)
     else {
       // Continue below every occupied box, including legends and captions
       // placed by an earlier successful search. No second search is needed.
-      overflowY = Math.max(overflowY, occupiedBottom + 4)
-      placed = { ...preferred, x: plot.x + node.block.width / 2, y: overflowY + node.block.height / 2 }
+      overflowY = Math.max(overflowY, ...[...occupants.values()].flat().map(({ rect }) => rect.bottom + 4))
+      place(node, { ...node, x: plot.x + node.block.width / 2, y: overflowY + node.block.height / 2 })
       overflowY += node.block.height + 12
-    }
-    node.label = placed; add(box(placed))
-    if (Math.hypot(placed.x - preferred.x, placed.y - preferred.y) > 1) {
-      node.leader = leaderFor(node, placed)
-      lines.push({ a: node.leader[0]!, b: node.leader[1]!, owners: [node.id] })
     }
   }
   // A sourcing tag stays against its component's mark: below it, above it,

@@ -416,6 +416,9 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
     const node = nodeMap.get(id), group = groupMap.get(id), original = originalGroupSpans.get(id)
     return node ? mainDelta.get(id) ?? 0 : group && original ? group[f.main] - original.start : undefined
   }
+  // Two coordinates one arithmetic roundoff apart that also paint alike.
+  const sameCoordinate = (a: number, b: number): boolean => a === b
+    || Math.abs(a - b) <= 8 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b)) && formatSvgNumber(a) === formatSvgNumber(b)
   interface StretchSpan { start: number; size: number; delta: number }
   const stretchSpan = (id: string, other: string): StretchSpan | null => {
     const node = nodeMap.get(id), delta = mainDelta.get(id) ?? 0
@@ -463,8 +466,6 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
     // Hierarchical ELK sections can join one arithmetic roundoff apart. Keep
     // their raw contacts, accepting only seams that also paint at the same
     // coordinate; a real diagonal still cannot borrow this cardinal proof.
-    const sameCoordinate = (a: number, b: number): boolean => a === b
-      || Math.abs(a - b) <= 8 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b)) && formatSvgNumber(a) === formatSvgNumber(b)
     for (let index = 1; index < points.length; index++) {
       const a = points[index - 1]!, b = points[index]!
       if (!sameCoordinate(a.x, b.x) && !sameCoordinate(a.y, b.y)) return null
@@ -483,6 +484,17 @@ export function honorLinkRankDistance(nodes: PositionedNode[], edges: Positioned
     if (!old) return null
     const delta = contactDelta(id)
     if (delta === undefined) return null
+    // ELK can leave a contact one roundoff inside the face it meets, and the
+    // node's move rounds apart from the contact's: a contact on a main-axis
+    // face stays exactly on that face, or the strict body proof reads the
+    // roundoff as a run into the node.
+    const node = nodeMap.get(id), before = originalMain.get(id)
+    if (node && before !== undefined) {
+      const size = f.main === 'x' ? node.width : node.height
+      for (const [was, now] of [[before, node[f.main]], [before + size, node[f.main] + size]] as const) {
+        if (sameCoordinate(old[f.main], was)) return { ...old, [f.main]: now }
+      }
+    }
     return { ...old, [f.main]: old[f.main] + delta }
   }
   const contactsClear = (points: Point[], edge: PositionedEdge, framesOnly = false): boolean => {

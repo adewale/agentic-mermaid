@@ -4,7 +4,7 @@ import { performanceExperimentEnabled } from '../experimental-performance.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
 import type { LabelDisplay } from '../multiline-utils.ts'
 import type { TextTransform } from '../types.ts'
-import { LINE_HEIGHT_RATIO, measureTextWidth, measureSystemFontSafeTextWidth, measureMonospaceTextWidth, getCharWidth, isKnownMonospaceFontFamily } from '../text-metrics.ts'
+import { LINE_HEIGHT_RATIO, measureFittedTextWidth, measureTextWidth, measureSystemFontSafeTextWidth, measureMonospaceTextWidth, getCharWidth, isKnownMonospaceFontFamily } from '../text-metrics.ts'
 import { EMOJI_SEQUENCE_JOINER, graphemes, isEmojiSequenceCluster } from './graphemes.ts'
 import { serializeStyledSegment } from './inline-format.ts'
 import { isImmutableDisplayTextPart, prepareDisplayText, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text.ts'
@@ -33,6 +33,10 @@ export interface PixelTextLine {
   readonly runs: readonly DisplayRun[]
   readonly text: string
   readonly width: number
+  /** The advance SVG fits this printable-ASCII line's glyphs to (its
+   * textLength): `width` without the estimate's padding and system-font
+   * reserve, which stay as space after the glyphs. */
+  readonly glyphWidth?: number
   readonly baseline: number
   readonly originX: number
   /** ASCII tracking and styled runs use these exact allocations during emission. */
@@ -44,6 +48,8 @@ export interface PixelTextFragment {
   readonly text: string
   readonly x: number
   readonly width: number
+  /** The advance SVG fits this fragment's glyphs to, as for a line. */
+  readonly glyphWidth?: number
 }
 
 export interface PixelTextBlock {
@@ -131,6 +137,15 @@ function advance(runs: readonly DisplayRun[], options: PixelTextOptions): number
   return Math.max(0, width + (letterSpacing === 0 ? 0 : Math.max(0, graphemes(text).length - 1) * letterSpacing))
 }
 
+/** The advance SVG fits a measured ASCII run's glyphs to: its width without
+ * the estimate's 0.15em padding and system-font reserve. A measurement
+ * profile's width and a monospace width have neither. */
+function glyphWidth(text: string, run: DisplayRun | undefined, width: number, options: PixelTextOptions): number {
+  if (options.monospace) return width
+  const weight = run?.bold ? Math.max(700, options.fontWeight) : options.fontWeight
+  return Math.min(width, measureFittedTextWidth(text, options.fontSize, weight, run?.italic ? 'italic' : 'normal', options.fontFamily))
+}
+
 /** Positioned graphemes must be measured as the same graphemes that SVG will
  * paint. Whole-run metrics may include kerning or a nonadditive host profile. */
 function trackingLayout(runs: readonly DisplayRun[], options: PixelTextOptions): { width: number; originX: number; fragments: readonly PixelTextFragment[] } {
@@ -140,7 +155,7 @@ function trackingLayout(runs: readonly DisplayRun[], options: PixelTextOptions):
     const run = runs[cluster.runIndex]!, next = clusters[index + 1]
     const lastInStyle = !next || !sameStyle(run, runs[next.runIndex]!)
     const width = trackedGlyphWidth(cluster.text, run, lastInStyle, options)
-    const fragment = immutablePixelParts.freeze({ ...cluster, x, width })
+    const fragment = immutablePixelParts.freeze({ ...cluster, x, width, glyphWidth: glyphWidth(cluster.text, run, width, options) })
     min = Math.min(min, x); max = Math.max(max, x + width)
     x += width + (options.letterSpacing ?? 0)
     return fragment
@@ -161,7 +176,7 @@ function styledRunLayout(runs: readonly DisplayRun[], options: PixelTextOptions)
   let x = 0
   const fragments = groups.map(({ runIndex, text }) => {
     const width = advance([{ ...runs[runIndex]!, text }], options)
-    const fragment = immutablePixelParts.freeze({ runIndex, text, x, width })
+    const fragment = immutablePixelParts.freeze({ runIndex, text, x, width, glyphWidth: glyphWidth(text, runs[runIndex], width, options) })
     x += width
     return fragment
   })
@@ -327,7 +342,9 @@ export function preparePixelText(source: DisplayTextInput, options: PixelTextOpt
     const ascii = !/[^\x20-\x7e]/u.test(text)
     const styled = runs.some(run => run.bold || run.italic || run.underline || run.strikethrough)
     const allocation = ascii ? (options.letterSpacing ?? 0) !== 0 ? trackingLayout(runs, options) : styled ? styledRunLayout(runs, options) : undefined : undefined
-    return immutablePixelParts.freeze({ runs: immutablePixelParts.freeze(runs), text, width: allocation?.width ?? advance(runs, options), baseline: i * lineHeight + options.fontSize * 0.35, originX: allocation?.originX ?? 0, ...(allocation ? { fragments: allocation.fragments } : {}) })
+    const width = allocation?.width ?? advance(runs, options)
+    const fitted = ascii && !allocation && runs.length ? { glyphWidth: glyphWidth(runs.map(run => run.text).join(''), undefined, width, options) } : {}
+    return immutablePixelParts.freeze({ runs: immutablePixelParts.freeze(runs), text, width, ...fitted, baseline: i * lineHeight + options.fontSize * 0.35, originX: allocation?.originX ?? 0, ...(allocation ? { fragments: allocation.fragments } : {}) })
   })
   const lines = lineBlocks.map(line => line.text)
   immutablePixelParts.freeze(lines)

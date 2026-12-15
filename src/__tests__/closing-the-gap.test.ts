@@ -15,7 +15,7 @@ import { parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid
 import { getFamily } from '../agent/families.ts'
 import { parseGitGraph } from '../gitgraph/parser.ts'
 import { gitCommitLabelPlacement, layoutGitGraph } from '../gitgraph/layout.ts'
-import { measureTextWidth } from '../text-metrics.ts'
+import { measureFittedTextWidth, measureTextWidth } from '../text-metrics.ts'
 import { explicitFamilyConfigDiagnostics } from '../shared/family-config-diagnostics.ts'
 
 const lines = (source: string) => source.split('\n').map(line => line.trim()).filter(Boolean)
@@ -293,7 +293,8 @@ describe('Closing The Gap — official Mermaid 11.16 contracts', () => {
     expect(svg).toContain('>Launch</text>')
     expect(svg).toContain('>Target Hit</text>')
     const horizontal = renderMermaidSVG(source.replace('xychart', 'xychart horizontal'), { embedFontImport: false })
-    expect(horizontal).toContain('data-label-position="right"')
+    // Horizontal labels sit beside their point: right unless the series runs there.
+    expect(horizontal).toMatch(/data-label-position="(?:right|left)"[^>]*>Launch<\/text>/)
     expect(renderMermaidASCII(source)).toContain('Launch')
   })
 
@@ -422,7 +423,8 @@ pie
     const widths = [...svg.matchAll(/<rect class="git-commit-label-background"[^>]*>/g)]
       .map(match => Number(match[0].match(/\swidth="([^"]+)"/)?.[1]))
 
-    expect(Math.max(...widths)).toBeGreaterThanOrEqual(measureTextWidth(message, 11, 500) + 24)
+    // 12px beside the glyphs on each side, to the 3-decimal rounding of the SVG.
+    expect(Math.max(...widths)).toBeGreaterThanOrEqual(measureFittedTextWidth(message, 11, 500) + 24 - 0.001)
   })
 
   test('GitGraph gives branches distinct deterministic colors and honors documented theme variables', () => {

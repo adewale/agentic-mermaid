@@ -362,20 +362,31 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
         const margin = ARRIVAL_SLOT_PITCH / 2
         const lo = Math.max(titleHi + TITLE_ARRIVAL_GAP, node.x + margin), hi = node.x + node.width - margin
         const pitch = drops.length === 1 ? 0 : Math.min(ARRIVAL_SLOT_PITCH, (hi - lo) / (drops.length - 1))
-        if (hi < lo || drops.length > 1 && pitch < ARRIVAL_SLOT_PITCH * 0.75) continue
+        // Seats keep three quarters of a slot pitch, unless the face's own
+        // slots are already closer: those may be reseated as close as the
+        // slot assigner packs them. pele#3's ten arrivals into Store sit
+        // 6.8px apart, the first 7.6px from C's title; refusing the reseat
+        // left every one jogging in the strip under the title.
+        const crowded = ordered.some((drop, index) => index > 0 && drop.at - ordered[index - 1]!.at < ARRIVAL_SLOT_PITCH * 0.75)
+        if (hi < lo || drops.length > 1 && pitch < (crowded ? MIN_ARRIVAL_SLOT_PITCH : ARRIVAL_SLOT_PITCH * 0.75)) continue
         seats = ordered.map((_, index) => lo + index * pitch)
       }
       // First the run before each drop slides along with it; where that would
       // lay runs over one another or across, each drop instead jogs on a level
       // of its own between those runs and the frame, the drop nearest the far
       // end of the move lowest, so the jogs nest.
-      const slid = ordered.every(drop => drop.basis.length > 2) ? ordered.map(({ basis }, index) => simplifyPolyline([...basis.slice(0, -2), { x: seats[index]!, y: basis.at(-2)!.y }, { x: seats[index]!, y: basis.at(-1)!.y }])) : undefined
+      // A drop moved along the face ends on the face where it lands: a
+      // cylinder's rim curves (pele#3's Store), so its old depth would leave
+      // the arrowhead inside the shape.
+      const profile = shapeRoutingProfile(node)
+      const ends = ordered.map(({ basis }, index) => seats[index] === basis.at(-1)!.x ? basis.at(-1)!.y : pointOnRoutingBoundary(profile.boundary, 'N', seats[index]!)?.y ?? basis.at(-1)!.y)
+      const slid = ordered.every(drop => drop.basis.length > 2) ? ordered.map(({ basis }, index) => simplifyPolyline([...basis.slice(0, -2), { x: seats[index]!, y: basis.at(-2)!.y }, { x: seats[index]!, y: ends[index]! }])) : undefined
       const top = Math.max(...ordered.map(drop => drop.basis.at(-2)!.y)) + JOG_LEVEL_GAP, bottom = group.y - JOG_LEVEL_GAP
       const rightward = ordered.every((drop, index) => seats[index]! >= drop.basis.at(-1)!.x), leftward = ordered.every((drop, index) => seats[index]! <= drop.basis.at(-1)!.x)
       const step = ordered.length === 1 ? 0 : Math.min(2 * JOG_LEVEL_GAP, (bottom - top) / (ordered.length - 1))
       const jogged = (rightward || leftward) && bottom >= top && (ordered.length === 1 || step >= JOG_LEVEL_GAP) ? ordered.map(({ basis }, index) => {
         const x = seats[index]!, prior = basis.at(-2)!, level = bottom - (rightward ? index : ordered.length - 1 - index) * step
-        return simplifyPolyline([...basis.slice(0, -1), { x: prior.x, y: level }, { x, y: level }, { x, y: basis.at(-1)!.y }])
+        return simplifyPolyline([...basis.slice(0, -1), { x: prior.x, y: level }, { x, y: level }, { x, y: ends[index]! }])
       }) : undefined
       const involved = new Set(ordered.map(drop => edges.indexOf(drop.edge)))
       const tangles = (): number => countEdgeCrossings(edges, involved) + sharedRuns(edges, involved)
@@ -390,7 +401,7 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
       // A straight drop from a source whose face also spans the seat moves
       // whole and stays straight.
       const straight = ordered.every(({ edge, basis }, index) => basis.length === 2 && onShapeOutline(nodeMap.get(edge.source) ?? frames.get(edge.source)!, { x: seats[index]!, y: basis[0]!.y }))
-        ? ordered.map(({ basis }, index) => [{ x: seats[index]!, y: basis[0]!.y }, { x: seats[index]!, y: basis[1]!.y }]) : undefined
+        ? ordered.map(({ basis }, index) => [{ x: seats[index]!, y: basis[0]!.y }, { x: seats[index]!, y: ends[index]! }]) : undefined
       const routes = straight && admits(straight) ? straight : slid && admits(slid) ? slid : jogged && admits(jogged) ? jogged : undefined
       if (!routes) continue
       ordered.forEach(({ edge }, index) => {

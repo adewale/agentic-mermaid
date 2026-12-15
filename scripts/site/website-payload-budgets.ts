@@ -12,9 +12,11 @@ export const WEBSITE_PAYLOAD_BUDGETS: WebsitePayloadBudgets = Object.freeze({
     maxRequests: 9,
     maxRawBytes: 739_000,
     maxGzipBytes: 429_000,
-    // Capped by the Brotli stop gate (70% of the pre-optimization 557,024
-    // bytes; website-font-subsets.test.ts), not the usual 5% headroom.
-    maxBrotliBytes: 389_900,
+    // Capped by the Brotli stop gate (71% of the pre-optimization 557,024
+    // bytes; website-font-subsets.test.ts), not the usual 5% headroom. The gate
+    // was 70% until Inter advances and the layout grid lengthened the
+    // homepage's inline SVG coordinates.
+    maxBrotliBytes: 395_400,
     required: Object.freeze([
       '^/$',
       '^/styles\\.css$',

@@ -282,13 +282,14 @@ function clipCylinder(
   adjacent: Point,
   cylinder: Extract<ShapeRoutingBoundary, { kind: 'cylinder' }>,
 ): Point | null {
-  const { cx, y, width, height, capRadiusY: ry } = cylinder
+  const { x, cx, y, width, height, capRadiusY: ry } = cylinder
   const halfWidth = width / 2
   const top = y + ry
   const bottom = y + height - ry
   const { vertical, dir } = rayInfo(endpoint, adjacent)
   if (!vertical) {
-    if (endpoint.y >= top && endpoint.y <= bottom) return { x: cx - dir * halfWidth, y: endpoint.y }
+    // The walls as painted: cx ± halfWidth can round one ulp inside the body.
+    if (endpoint.y >= top && endpoint.y <= bottom) return { x: dir > 0 ? x : x + width, y: endpoint.y }
     const capCy = endpoint.y < top ? top : bottom
     const capY = (endpoint.y - capCy) / ry
     if (Math.abs(capY) > 1) return null

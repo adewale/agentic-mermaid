@@ -647,6 +647,16 @@ export function laneSearch(edge: PositionedEdge, source: PositionedNode, target:
     // span center and a span end.
     push((overlapLo + (overlapLo + overlapHi) / 2) / 2)
     push(((overlapLo + overlapHi) / 2 + overlapHi) / 2)
+    // Last, a loop back whose port lane lies outside the span may rise on
+    // the nearest lane inside it, nearer port first, rather than go round.
+    // Agentflow #4's "Fix the build" --x "Tests pass?" rose straight through
+    // its source's centre beside the diamond's vertex; at Inter's widths
+    // that centre lies 0.4px past the span, the lanes between are under the
+    // "no" caption, and the loop went round to the vertex with two bends.
+    if (edge.edgeIndex !== undefined && ctx.classes?.[edge.edgeIndex] === 'feedback') {
+      const clamp = (lane: number) => Math.min(overlapHi, Math.max(overlapLo, lane))
+      for (const lane of [tgtPortLane, srcPortLane].toSorted((a, b) => Math.abs(clamp(a) - a) - Math.abs(clamp(b) - b))) push(clamp(lane))
+    }
   }
 
   return { overlapLo, overlapHi, relaxedLo, relaxedHi, candidates, isPortLane, emptyRelaxed: false }

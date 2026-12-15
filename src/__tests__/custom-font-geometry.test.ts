@@ -72,15 +72,16 @@ describe('deterministic custom-font geometry', () => {
     }
   })
 
-  test('every face paints at the exact deterministic width used by layout', () => {
+  test('every face paints at the deterministic glyph advance inside the width layout reserves', () => {
     const source = 'flowchart LR\n  A[Wide custom label] --> B[Done]'
     for (const font of [...BUNDLED_FONT_FAMILIES, 'Acme Wide']) {
       const options = { style: { font } } as const
       const svg = renderMermaidSVG(source, options)
       const label = svg.match(/<text\b([^>]*)>Wide custom label<\/text>/)
       expect(label, font).not.toBeNull()
-      const expected = measureFormattedTextWidth('Wide custom label', 13, 500)
-      expect(label![1], font).toContain(`textLength="${Math.round(expected * 1000) / 1000}"`)
+      // Layout reserves the advance and 0.15em padding; the glyphs fill the advance.
+      const expected = measureFormattedTextWidth('Wide custom label', 13, 500) - 13 * 0.15
+      expect(Number(label![1]!.match(/textLength="([^"]+)"/)?.[1]), font).toBeCloseTo(expected, 6)
       expect(label![1], font).toContain('lengthAdjust="spacingAndGlyphs"')
       expect(label![1], font).toContain('data-font-metrics="deterministic-fit"')
       expect(renderMermaidSVG(source, options)).toBe(svg)
@@ -233,7 +234,7 @@ style A font-family:Missing Font\, Inter`
   test('quoted stacks and inline style attributes resolve deterministic metrics', () => {
     const svg = '<svg><text style="font-family: Acme Wide; font-size: 20; font-weight: 700; letter-spacing: 2">Wide</text></svg>'
     const fitted = fitUncalibratedSvgText(svg, '"Fallback Face", sans-serif')
-    expect(fitted).toContain(`textLength="${measureFormattedTextWidth('Wide', 20, 700, 2)}"`)
+    expect(fitted).toContain(`textLength="${Math.round(measureFormattedTextWidth('Wide', 20, 700, 2) * 1000) / 1000}"`)
     expect(fitted).toContain('lengthAdjust="spacingAndGlyphs"')
   })
 

@@ -108,10 +108,14 @@ describe('focused SVG entry', () => {
         const reference = elkLayoutSync(convertToElkFormat(graph, options))
         const stages: RenderStageSample[] = []
         const positioned = withRenderStageObserver(sample => stages.push(sample), () => layoutGraphSync(graph, options))
-        expect(positioned.nodes[0]!.x).toBe(reference.children![0]!.x!)
-        expect(positioned.nodes[0]!.y).toBe(reference.children![0]!.y!)
-        expect(positioned.width).toBe(reference.width!)
-        expect(positioned.height).toBe(reference.height!)
+        // ELK mirrors BT and RL by subtracting from the graph's extent, so a
+        // measured size with a long binary tail (the diamond's 125.541796875 at
+        // Inter advances) comes back at 29 - 1.4e-14; the leaf sits at the
+        // padding exactly. Identity is read to 1e-9px.
+        expect(positioned.nodes[0]!.x).toBeCloseTo(reference.children![0]!.x!, 9)
+        expect(positioned.nodes[0]!.y).toBeCloseTo(reference.children![0]!.y!, 9)
+        expect(positioned.width).toBeCloseTo(reference.width!, 9)
+        expect(positioned.height).toBeCloseTo(reference.height!, 9)
         expect(positioned.edges).toEqual([])
         expect(stages.some(sample => sample.stage === 'elk')).toBe(false)
       }

@@ -647,13 +647,15 @@ const CLASS_NOTE_SIDE_INSET=12
 function classNoteReach(note:{x:number;y:number;width:number;height:number},node:{x:number;y:number;width:number;height:number}):number{
   return Math.hypot(Math.max(0,note.x-(node.x+node.width),node.x-(note.x+note.width)),Math.max(0,note.y-(node.y+node.height),node.y-(note.y+note.height)))
 }
+function within(a:{x:number;y:number;width:number;height:number},b:{x:number;y:number;width:number;height:number}):boolean{
+  return a.x>=b.x&&a.y>=b.y&&a.x+a.width<=b.x+b.width&&a.y+a.height<=b.y+b.height
+}
 /**
  * A note lies wholly inside or wholly outside each namespace frame, and
  * inside one only when its class is: a frame border through a note, or a
  * note in a frame its class is not in, would misstate membership.
  */
 export function classNoteFramesClear(note:{x:number;y:number;width:number;height:number},frames:readonly{x:number;y:number;width:number;height:number}[],node:{x:number;y:number;width:number;height:number}|undefined,pay:()=>void=()=>{}):boolean{
-  const within=(a:{x:number;y:number;width:number;height:number},b:{x:number;y:number;width:number;height:number})=>a.x>=b.x&&a.y>=b.y&&a.x+a.width<=b.x+b.width&&a.y+a.height<=b.y+b.height
   return frames.every(frame=>{
     pay()
     if(!(note.x<frame.x+frame.width&&frame.x<note.x+note.width&&note.y<frame.y+frame.height&&frame.y<note.y+note.height))return true
@@ -667,11 +669,15 @@ type ClassNoteSeat={x:number;y:number;targetX:number;targetY:number;noteX:number
  * column past the canvas. A seat that would cross a namespace frame border
  * (classNoteFramesClear) also yields the same seat moved just past that
  * border, away from the class, so a class in a tight frame keeps seats
- * beside the frame instead of only those a whole lane out. Seats no farther
- * than CLASS_NOTE_ADJACENT count alike; among equals a seat inside the
- * canvas (x >= padding, y >= top) beats one that needs leading room, then
- * generation order. Layout's first seating and the final repair both rank
- * seats with this one rule.
+ * beside the frame instead of only those a whole lane out. A seat ranks
+ * first by its distance from what it sits beside: its class, or, outside a
+ * frame that holds the class, the nearest such frame. Then by its distance
+ * from the class, so a note that must leave the frame takes the nearest
+ * seat beside the frame before any seat a lane out. Distances no
+ * farther than CLASS_NOTE_ADJACENT count alike; among equals a seat inside
+ * the canvas (x >= padding, y >= top) beats one that needs leading room,
+ * then generation order. Layout's first seating and the final repair both
+ * rank seats with this one rule.
  */
 export function rankedClassNoteSeats(node:{x:number;y:number;width:number;height:number;isInterface?:boolean},size:{width:number;height:number},lanes:number,cornerRadius:number,canvasWidth:number,padding:number,top:number,frames:readonly{x:number;y:number;width:number;height:number}[]=[],pay:()=>void=()=>{}):ClassNoteSeat[]{
   const {width:w,height:h}=size,seats:ClassNoteSeat[]=[]
@@ -713,8 +719,13 @@ export function rankedClassNoteSeats(node:{x:number;y:number;width:number;height
     }
   }
   seats.push({x:canvasWidth+24,y:node.y,targetX:node.x+node.width,targetY:node.y+node.height/2,noteX:canvasWidth+24,noteY:node.y+h/2})
-  return seats.map((seat,order)=>{pay();return{seat,order,reach:Math.max(CLASS_NOTE_ADJACENT,classNoteReach({...seat,width:w,height:h},node)),leading:seat.x<padding||seat.y<top?1:0}})
-    .sort((a,b)=>a.reach-b.reach||a.leading-b.leading||a.order-b.order).map(r=>r.seat)
+  const holding=frames.filter(frame=>{pay();return within(node,frame)})
+  return seats.map((seat,order)=>{
+    pay();const box={...seat,width:w,height:h},reach=classNoteReach(box,node)
+    let beside=reach
+    for(const frame of holding){pay();if(!within(box,frame))beside=Math.min(beside,classNoteReach(box,frame))}
+    return{seat,order,beside:Math.max(CLASS_NOTE_ADJACENT,beside),reach:Math.max(CLASS_NOTE_ADJACENT,reach),leading:seat.x<padding||seat.y<top?1:0}
+  }).sort((a,b)=>a.beside-b.beside||a.reach-b.reach||a.leading-b.leading||a.order-b.order).map(r=>r.seat)
 }
 /** Move an unsafe or distant unauthored annotation seat to the nearest safe one; preserve every relationship. */
 export function repairClassNoteSeats(diagram: PositionedClassDiagram, style: ResolvedRenderStyle, padding: number, work?: ClassMarkerAdmissionWork): void {
@@ -770,15 +781,19 @@ export function repairClassNoteSeats(diagram: PositionedClassDiagram, style: Res
     for(const _key of Object.keys(seat))pay()
     Object.assign(note,seat)
     if(dx>0||dy>0){
-      // These poses are unauthored factory seats: separated horizontal seats
-      // use facing E/W contacts; the overlapping corner seats use facing N/S.
-      // Retain that identity across the rigid shift, then spell high faces as
-      // exact sums of actual rectangle fields, not independent rounded tails.
+      // These poses are unauthored factory seats, each joined from one face
+      // of its class: side lanes from E/W, south lanes and corner seats from
+      // N/S, also when a frame moved the note past that face's ends. Retain
+      // the face the connector leaves from across the rigid shift, then spell
+      // high faces as exact sums of actual rectangle fields, not independent
+      // rounded tails.
+      const face=(value:number,origin:number,extent:number):'low'|'high'|undefined=>emitted(value)===emitted(origin)?'low':compareClassSvgSum(value,origin,extent)===0?'high':undefined
       const anchors:{note:PositionedClassNote;node:PositionedClassDiagram['classes'][number];side:'E'|'W'|'S'|'N'}[]=[]
       for(const n of diagram.notes){
         pay();const node=diagram.classes.find(c=>{pay();return c.id===n.for})
         if(!node||node.isInterface||n.targetX===undefined||n.targetY===undefined)continue
-        const side=n.x>node.x+node.width?'E':n.x+n.width<node.x?'W':n.y>node.y+node.height?'S':n.y+n.height<node.y?'N':undefined
+        const x=face(n.targetX,node.x,node.width),y=face(n.targetY,node.y,node.height)
+        const side=x==='high'?'E':x==='low'?'W':y==='high'?'S':y==='low'?'N':undefined
         if(side){pay();anchors.push({note:n,node,side})}
       }
       for(const node of diagram.classes){pay();node.x+=dx;node.y+=dy;if(node.interfaceBox){pay();node.interfaceBox.x+=dx;node.interfaceBox.y+=dy}}

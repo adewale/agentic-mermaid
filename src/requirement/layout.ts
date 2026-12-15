@@ -97,8 +97,12 @@ export function layoutRequirementDiagram(model: RequirementBody, options: Render
       edges: elkEdges,
     }
     const placed = nodes.length ? elkLayoutSync(graph) : { ...graph, width: pad * 2, height: pad * 2 }
-    const positions = nodes.map(() => ({ x: 0, y: 0 }))
-    for (const child of placed.children ?? []) positions[Number(child.id.slice(1))] = { x: child.x ?? 0, y: child.y ?? 0 }
+    // ELK owns the placed box: its sizes are the measured ones fitted to the layout grid.
+    const positions = nodes.map(node => ({ x: 0, y: 0, width: node.width, height: node.height }))
+    for (const child of placed.children ?? []) {
+      const index = Number(child.id.slice(1))
+      positions[index] = { x: child.x ?? 0, y: child.y ?? 0, width: child.width ?? nodes[index]!.width, height: child.height ?? nodes[index]!.height }
+    }
     return { width: placed.width ?? 0, height: placed.height ?? pad * 2, nodes: positions,
       edges: model.relations.map((_, index) => {
         const edge = placed.edges?.[index], label = edge?.labels?.[0]
@@ -114,6 +118,8 @@ export function layoutRequirementDiagram(model: RequirementBody, options: Render
     const node = nodes[index]!
     node.x = position.x + (width - result.width) / 2
     node.y = position.y + titleHeight
+    node.width = position.width
+    node.height = position.height
   }
   const edges = model.relations.map((edge, i) => {
     const output = result.edges[i]

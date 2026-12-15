@@ -264,7 +264,7 @@ function preparedTextPlacementProblems(node: TextMark, serialized: string, path:
           const retained = line.fragments[fragments[frame.line]!]
           if (!retained || frame.text !== retained.text || frame.anchor !== 'start' ||
             Math.abs(frame.x! - (start + line.originX + retained.x)) > 1e-6 ||
-            frame.width === undefined || Math.abs(frame.width - Math.max(0, retained.width)) > 1e-6) fail('a positioned fragment differs from its retained ordered allocation')
+            frame.width === undefined || Math.abs(frame.width - Math.max(0, retained.glyphWidth ?? retained.width)) > 1e-6) fail('a positioned fragment differs from its retained ordered allocation')
           fragments[frame.line] = fragments[frame.line]! + 1
         }
       }
@@ -304,7 +304,7 @@ function preparedTextPlacementProblems(node: TextMark, serialized: string, path:
       const width = length(attrs.get('textLength'))
       if (!Number.isFinite(width) || width < 0 || !lineBlock || width > lineBlock.width + 0.5 || (tag.name === 'text' && expected.length !== 1)) fail('textLength exceeds its retained line')
       if (attrs.get('lengthAdjust') !== 'spacingAndGlyphs') fail('textLength has no bounded glyph fitting policy')
-      if (!fragment && lineBlock && Math.abs(width - lineBlock.width) > 1e-6 * Math.max(1, lineBlock.width)) fail('textLength differs from its retained line width')
+      if (!fragment && lineBlock && Math.abs(width - (lineBlock.glyphWidth ?? lineBlock.width)) > 1e-6 * Math.max(1, lineBlock.width)) fail('textLength differs from its retained glyph advance')
       const allocation = lineBlock?.fragments?.[fragments[line] ?? 0]
       if (fragment && (!allocation || allocation.text.trim() && width <= Number.EPSILON * Math.max(1, lineBlock?.width ?? 1))) fail('a fitted fragment has no retained allocation')
     }

@@ -2,11 +2,12 @@
 // Text Metrics — Variable-width character measurement for SVG layout
 // ============================================================================
 //
-// Provides font-agnostic text width estimation using character class buckets.
-// More accurate than uniform character width for proportional fonts.
-//
-// Width ratios are normalized where 1.0 = average lowercase letter.
-// Final pixel width = sum(charWidths) * fontSize * baseRatio
+// Printable ASCII takes the natural advance of the bundled Inter face for the
+// weight (400, 500, 600 or 700; other weights take the nearest lighter face,
+// and weights under 400 take 400), without pair kerning. Every other character
+// takes a character-class estimate: 0 for combining marks, 2 units for CJK and
+// emoji, 1 unit otherwise, where one unit is `baseRatio` em.
+// Final pixel width = sum(advances) * fontSize + 0.15em padding.
 //
 // CJK / emoji / combining-mark codepoint range tables live in
 // src/shared/unicode-ranges.ts (shared with the ASCII renderer so both
@@ -18,6 +19,7 @@ import { HAS_FORMAT_TAGS, openInlineFormat, parseInlineFormatting, type InlineFo
 import { EMOJI_SEQUENCE_JOINER, graphemes, isEmojiSequenceCluster } from './shared/graphemes.ts'
 import type { DisplayTextInput } from './shared/display-text.ts'
 import { customTextMeasurementActive, profileTextWidth } from './text-measurement-profile.ts'
+import { INTER_ASCII_ADVANCES } from './inter-advances.ts'
 
 /** Monospace family used for code-like text; styles re-export this authority. */
 export const MONO_FONT = "'JetBrains Mono'" as const
@@ -32,28 +34,9 @@ export function isKnownMonospaceFontFamily(fontFamily: string): boolean {
     || (first[3] !== undefined && (name === 'monospace' || name === 'ui-monospace'))
 }
 
-/**
- * Narrow characters - visually thin glyphs.
- * Note: '1' is included because in proportional fonts (like Inter), it's
- * significantly narrower than other digits which use tabular/uniform width.
- */
-const NARROW_CHARS = new Set(['i', 'l', 't', 'f', 'j', 'I', '1', '!', '|', '.', ',', ':', ';', "'"])
-
-/**
- * Wide characters - visually wide glyphs
- */
-const WIDE_CHARS = new Set(['W', 'M', 'w', 'm', '@', '%'])
-
-/**
- * Very wide characters - widest Latin glyphs
- */
+/** W and M are the widest Latin glyphs; a system fallback face draws them
+ * wider than Inter does. */
 const VERY_WIDE_CHARS = new Set(['W', 'M'])
-
-/**
- * Semi-narrow punctuation - brackets and slashes are narrower than letters
- * but wider than narrow chars like dots/commas
- */
-const SEMI_NARROW_PUNCT = new Set(['(', ')', '[', ']', '{', '}', '/', '\\', '-', '"', '`'])
 
 // Combining-mark / zero-width and CJK-fullwidth checks delegate to the
 // shared range tables so the ASCII renderer and the SVG metrics module
@@ -84,61 +67,57 @@ function isEmoji(char: string): boolean {
 const EMOJI_WIDTH = 2.0
 
 /**
- * Get the relative width of a single character.
- *
- * Returns a normalized width ratio where:
- * - 0.0 = zero-width (combining marks)
- * - 0.3 = space
- * - 0.4 = narrow (i, l, t, f, j, I, 1)
- * - 0.8 = semi-narrow (r)
- * - 1.0 = average lowercase
- * - 1.2 = wide lowercase / uppercase
- * - 1.5 = very wide (W, M)
- * - 2.0 = fullwidth (CJK, emoji)
+ * Estimated width of a character that is not printable ASCII, in units of
+ * `baseRatio` em: 0 for combining marks and variation selectors, 2 for CJK,
+ * fullwidth and emoji, and 1 for anything else. Printable ASCII is measured
+ * from the bundled Inter advances instead (see `charAdvanceEm`).
  */
 export function getCharWidth(char: string): number {
   const code = char.codePointAt(0)
   if (code === undefined) return 0
-
-  // Zero-width: combining diacritical marks
   if (isCombiningMark(code)) return 0
-
-  // Fullwidth: CJK, emoji
   if (isFullwidth(code) || isEmoji(char)) return EMOJI_WIDTH
-
-  // Space
-  if (char === ' ') return 0.3
-
-  // Very wide Latin
-  if (VERY_WIDE_CHARS.has(char)) return 1.5
-
-  // Wide Latin
-  if (WIDE_CHARS.has(char)) return 1.2
-
-  // Narrow Latin
-  if (NARROW_CHARS.has(char)) return 0.4
-
-  // Semi-narrow punctuation (brackets, slashes, hyphens)
-  if (SEMI_NARROW_PUNCT.has(char)) return 0.5
-
-  // Semi-narrow letter
-  if (char === 'r') return 0.8
-
-  // Uppercase (slightly wider than lowercase on average)
-  if (code >= 65 && code <= 90) return 1.2
-
-  // Digits (uniform width in most fonts)
-  if (code >= 48 && code <= 57) return 1.0
-
-  // Default: average lowercase width
   return 1.0
+}
+
+const INTER_UNITS_PER_EM = 2048
+
+/** The bundled Inter face whose advances measure this weight. */
+function interAdvances(fontWeight: number): readonly number[] {
+  return INTER_ASCII_ADVANCES[fontWeight >= 700 ? 700 : fontWeight >= 600 ? 600 : fontWeight >= 500 ? 500 : 400]
+}
+
+const isPrintableAscii = (code: number): boolean => code >= 0x20 && code <= 0x7e
+
+/** Advance of one code point in em: the bundled Inter advance for printable
+ * ASCII and for a letter that decomposes to one with combining marks (é is e,
+ * as it is decomposed and as Inter draws it), else the character-class
+ * estimate. */
+export function charAdvanceEm(char: string, fontWeight: number): number {
+  const code = char.charCodeAt(0)
+  if (char.length === 1 && isPrintableAscii(code)) return interAdvances(fontWeight)[code - 0x20]! / INTER_UNITS_PER_EM
+  if (code >= 0xc0 && code < 0x2000) {
+    const decomposed = char.normalize('NFD')
+    const base = decomposed.charCodeAt(0)
+    if (decomposed.length > 1 && isPrintableAscii(base) && [...decomposed.slice(1)].every(mark => isCombiningMark(mark.codePointAt(0)!))) {
+      return interAdvances(fontWeight)[base - 0x20]! / INTER_UNITS_PER_EM
+    }
+  }
+  return getCharWidth(char) * textBaseRatio(fontWeight)
+}
+
+/** Extra em a system fallback face needs for this character beyond
+ * `charAdvanceEm`. Inter and DejaVu browser probes put W/M at up to 1.10em at
+ * weight 700; 1.85 units reserve 1.11em there. */
+export function systemFontSafeExtraEm(char: string, fontWeight: number): number {
+  return VERY_WIDE_CHARS.has(char) ? Math.max(0, 1.85 * textBaseRatio(fontWeight) - charAdvanceEm(char, fontWeight)) : 0
 }
 
 /**
  * Measure the pixel width of a text string.
  *
- * Uses character class buckets for more accurate width estimation
- * than uniform character width assumptions.
+ * Printable ASCII takes the bundled Inter advances; other characters take
+ * character-class estimates.
  *
  * @param text - The text to measure
  * @param fontSize - Font size in pixels
@@ -146,9 +125,9 @@ export function getCharWidth(char: string): number {
  * @returns Estimated width in pixels
  */
 export interface TextMeasurementContract {
-  version: 5
+  version: 6
   unit: 'px'
-  fontCalibration: 'Inter-compatible proportional estimate'
+  fontCalibration: 'bundled-Inter-ascii-advances-else-class-estimate'
   monospaceCalibration: '0.6em-per-cell'
   wideCodepoints: 'src/shared/unicode-ranges.ts'
   emojiDetection: 'Emoji_Presentation-or-Extended_Pictographic'
@@ -159,9 +138,9 @@ export interface TextMeasurementContract {
 }
 
 export const TEXT_MEASUREMENT_CONTRACT: TextMeasurementContract = {
-  version: 5,
+  version: 6,
   unit: 'px',
-  fontCalibration: 'Inter-compatible proportional estimate',
+  fontCalibration: 'bundled-Inter-ascii-advances-else-class-estimate',
   monospaceCalibration: '0.6em-per-cell',
   wideCodepoints: 'src/shared/unicode-ranges.ts',
   emojiDetection: 'Emoji_Presentation-or-Extended_Pictographic',
@@ -182,6 +161,7 @@ export interface TextMeasurementInput {
 export interface TextMeasurementResult {
   contract: TextMeasurementContract
   width: number
+  /** The unpadded advance in units of `baseRatio` em. */
   charWidthUnits: number
   codePointCount: number
   fontSize: number
@@ -191,15 +171,14 @@ export interface TextMeasurementResult {
 }
 
 function textBaseRatio(fontWeight: number): number {
-  // Base ratio calibrated for Inter font family.
+  // Em per estimated unit for characters outside printable ASCII.
   // Heavier weights are slightly wider.
-  // Includes the +0.02 buffer that prevents edge truncation at line ends.
   return fontWeight >= 600 ? 0.60 : fontWeight >= 500 ? 0.57 : 0.54
 }
 
 export function measureText(input: TextMeasurementInput): TextMeasurementResult {
   const baseRatio = textBaseRatio(input.fontWeight)
-  let charWidthUnits = 0
+  let advanceEm = 0
   let codePointCount = 0
   // Iterate over code points (handles surrogate pairs for emoji/CJK). An
   // emoji sequence (a keycap, flag, ZWJ, skin-tone or tag sequence) draws as
@@ -208,9 +187,9 @@ export function measureText(input: TextMeasurementInput): TextMeasurementResult 
   const sequences = EMOJI_SEQUENCE_JOINER.test(input.text)
   for (const cluster of sequences ? graphemes(input.text) : [input.text]) {
     const sequence = sequences && isEmojiSequenceCluster(cluster)
-    if (sequence) charWidthUnits += EMOJI_WIDTH
+    if (sequence) advanceEm += EMOJI_WIDTH * baseRatio
     for (const char of cluster) {
-      if (!sequence) charWidthUnits += getCharWidth(char)
+      if (!sequence) advanceEm += charAdvanceEm(char, input.fontWeight)
       codePointCount++
     }
   }
@@ -218,8 +197,8 @@ export function measureText(input: TextMeasurementInput): TextMeasurementResult 
   return {
     contract: TEXT_MEASUREMENT_CONTRACT,
     width: profileTextWidth({ ...input, fontStyle: input.fontStyle ?? 'normal', monospace: false })
-      ?? charWidthUnits * input.fontSize * baseRatio + minPadding,
-    charWidthUnits,
+      ?? advanceEm * input.fontSize + minPadding,
+    charWidthUnits: advanceEm / baseRatio,
     codePointCount,
     fontSize: input.fontSize,
     fontWeight: input.fontWeight,
@@ -234,18 +213,25 @@ export function measureTextWidth(text: string, fontSize: number, fontWeight: num
 
 /**
  * Measure text that must remain contained when an offline/CSP-safe SVG falls
- * back from Inter to a wider system font. Inter and DejaVu browser probes put
- * W/M at up to 1.10em at weight 700; 1.85 width units reserve 1.11em while
- * leaving the shared Inter-calibrated contract unchanged for other families.
+ * back from Inter to a wider system font: W and M reserve their
+ * system-font-safe advance (see `systemFontSafeExtraEm`).
  */
 export function measureSystemFontSafeTextWidth(text: string, fontSize: number, fontWeight: number, fontStyle: 'normal' | 'italic' = 'normal', fontFamily?: string): number {
   const measured = measureText({ text, fontSize, fontWeight, fontStyle, fontFamily })
   if (customTextMeasurementActive() && customTextMeasurementActive({ text, fontSize, fontWeight, fontStyle, fontFamily, monospace: false })) return measured.width
-  let extraVeryWideUnits = 0
-  for (const char of text) {
-    if (VERY_WIDE_CHARS.has(char)) extraVeryWideUnits += 1.85 - 1.5
-  }
-  return measured.width + extraVeryWideUnits * fontSize * measured.baseRatio
+  let extraEm = 0
+  for (const char of text) extraEm += systemFontSafeExtraEm(char, fontWeight)
+  return measured.width + extraEm * fontSize
+}
+
+/** The advance SVG fits a measured run's glyphs to. A measurement profile's
+ * width is the run's natural advance. The estimate's 0.15em padding is layout
+ * space after the glyphs, not part of them: fitting the glyphs to it would
+ * stretch every label by 0.15em. */
+export function measureFittedTextWidth(text: string, fontSize: number, fontWeight: number, fontStyle: 'normal' | 'italic' = 'normal', fontFamily?: string): number {
+  const measured = measureText({ text, fontSize, fontWeight, fontStyle, fontFamily })
+  if (customTextMeasurementActive() && customTextMeasurementActive({ text, fontSize, fontWeight, fontStyle, fontFamily, monospace: false })) return measured.width
+  return Math.max(0, measured.width - measured.minPadding)
 }
 
 /** Measure normalized inline formatting with the actual weight of each run.
