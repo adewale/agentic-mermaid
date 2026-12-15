@@ -1,4 +1,6 @@
 import type { MermaidGraph, Point, PositionedEdge, PositionedNode, PositionedGroup } from '../../types.ts'
+import type { LayoutPassContext } from '../../layout-engine.ts'
+import { ownsLayoutRouteInputs } from '../route-marker-clearance.ts'
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
 import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
@@ -585,8 +587,18 @@ export const endpointRepairMoves = { broken: 0, tooSteep: 0, wrapped: 0 }
  * each. `chargeWork` counts trials and measured items.
  */
 export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE, terminals: TerminalAssignment = terminalAssignment(edges), mergeEdges = true, chargeWork?: (operations: number) => void): number {
+  return repairEndpoints(nodes, edges, groups, skipEdge, style, terminals, mergeEdges, false, chargeWork)
+}
+
+/** @internal Only the active ELK pipeline supplies an unexposed roster,
+ * its own bundle membership check and no host skip or work callbacks. */
+export function repairLayoutEndpointApproaches(c: LayoutPassContext): number {
+  return repairEndpoints(c.nodes, c.edges, c.groups, edge => c.bundled.has(edge), c.style, c.terminals, c.mergeEdges, ownsLayoutRouteInputs(c.edges, c.style))
+}
+
+function repairEndpoints(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean, style: LabelMetricsStyle, terminals: TerminalAssignment, mergeEdges: boolean, owned: boolean, chargeWork?: (operations: number) => void): number {
   const nodeMap = new Map(nodes.map(node => [node.id, node]))
-  const local = localTrialScope(nodes, edges, groups, style, chargeWork)
+  const local = localTrialScope(nodes, edges, groups, style, owned, chargeWork)
   // The edges with an end on each node: an end's neighbours on its own node.
   const incident = new Map<string, PositionedEdge[]>()
   for (const edge of edges) for (const id of new Set([edge.source, edge.target])) {
@@ -855,7 +867,7 @@ function runsNotIn(points: readonly Point[], other: ReadonlySet<string>): Point[
  * box meets them. Each item gets one box test per trial; `chargeWork`
  * counts one per trial and one per item measured exactly.
  */
-function localTrialScope(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: LabelMetricsStyle, chargeWork?: (operations: number) => void) {
+function localTrialScope(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: LabelMetricsStyle, owned: boolean, chargeWork?: (operations: number) => void) {
   const nodeBox = (node: PositionedNode): Bounds => ({ minX: node.x, minY: node.y, maxX: node.x + node.width, maxY: node.y + node.height })
   const nodeBoxes = new Map(nodes.map(node => [node, nodeBox(node)]))
   const flat: CompactnessGroup[] = []
@@ -888,7 +900,10 @@ function localTrialScope(nodes: readonly PositionedNode[], edges: readonly Posit
       && boundsMeet(pointBounds(other.points), box, TRIAL_REACH) && runs.some(run => runsMeet(run, other.points)))
   }
   const pair = (edge: PositionedEdge, route: readonly Point[], other: PositionedEdge): { crossings: number; routes: number } => {
-    const contacts = measureRouteContacts([
+    // Only unrelated routes can touch or overlap in this metric. Sharing
+    // an endpoint still allows proper crossings elsewhere along the route.
+    const related = owned && (edge.source === other.source || edge.source === other.target || edge.target === other.source || edge.target === other.target)
+    const contacts = related ? { overlaps: 0, touches: 0 } : measureRouteContacts([
       { points: route, visible: true, ends: [edge.source, edge.target] },
       { points: other.points, visible: true, ends: [other.source, other.target] },
     ])

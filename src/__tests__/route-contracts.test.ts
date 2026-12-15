@@ -111,6 +111,31 @@ describe('outward exact endpoint approaches', () => {
     expect(alone.route).toEqual([{ x: 250, y: 90 }, { x: 250, y: 145 }, { x: 230, y: 145 }, { x: 230, y: 200 }])
     expect(seat(60)).toEqual(alone)
   })
+  // A registered roster alone cannot prove that a caller's callbacks
+  // leave it untouched. Even the peer sharing A must still be read live.
+  it.each(['skip', 'charge'])('reads the peer after a %s callback changes its target', action => {
+    withRouteMarkerCache(() => {
+      const style = resolveRenderStyle(), edges = createLayoutRouteEdges(style)
+      const nodes: PositionedNode[] = [
+        { id: 'A', label: 'A', shape: 'rectangle', x: 220, y: 50, width: 60, height: 40 },
+        { id: 'B', label: 'B', shape: 'circle', x: 200, y: 200, width: 60, height: 60 },
+      ]
+      const points = [{ x: 250, y: 90 }, { x: 250, y: 207.64 }]
+      const edge: PositionedEdge = { source: 'A', target: 'B', points, style: 'solid', hasArrowStart: false, hasArrowEnd: true }
+      const peer = { ...edge, target: 'D', points: [{ x: 250, y: 165 }, { x: 250, y: 185 }] }
+      edges.push(edge, peer)
+      const change = () => Object.defineProperty(peer, 'target', { get() { throw new Error('changed peer') } })
+      const debits: number[] = []
+      const skip = action === 'skip' ? () => { change(); return false } : undefined
+      const charge = action === 'charge' ? (work: number) => {
+        debits.push(work)
+        if (debits.length === 1) change()
+      } : undefined
+      expect(() => repairInwardEndpointApproaches(nodes, edges, [], skip, style, undefined, true, charge)).toThrow('changed peer')
+      expect(debits).toEqual(action === 'charge' ? [2, 0] : [])
+      expect(edge.points).toBe(points)
+    })
+  })
   // A curved flowchart node in a loop with each of its k steps (a captioned
   // edge out to each and one back) is laid out so every arrow meets its
   // outline within the arrival angle (40° of the outline's normal) where the

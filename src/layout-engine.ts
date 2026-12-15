@@ -35,6 +35,7 @@ import { calculatePathMidpoint, DEFAULTS, findSubgraph, flattenGroupBounds, layo
 import type { LayoutPass, PassContextBase, PassMetrics, RubricMetric } from './layout/pass.ts'
 import { runPipeline } from './layout/pass.ts'
 import { finishPositionedGraph, ownedLabelContent } from './layout/positioned-values.ts'
+import { repairLayoutEndpointApproaches } from './layout/passes/obstacle-routing.ts'
 import type { ElkHierarchySegment } from './layout/passes/elk-edges.ts'
 import { terminalHookLength } from './layout/route-geometry.ts'
 import { mergeUncertifiedLayout } from './layout/uncertified-layout.ts'
@@ -1500,6 +1501,10 @@ function checkpointCentering(context: LayoutPassContext): () => void {
   }
 }
 
+// Only finishGraphGeometry's own synchronous run has freshly extracted IDs
+// and points. A caller running the manifest on a borrowed context stays live.
+let endpointRepairOwner: LayoutPassContext | undefined
+
 // The post-ELK geometry pipeline, reified (docs/design/system/route-contracts.md).
 // The array IS the execution path; each `run` delegates to the existing pass function
 // with unchanged arguments. Symmetry repairs retain their current order: duplicate
@@ -1647,7 +1652,8 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
       const rerouted = rerouteEdgesThroughNodes(c.nodes, c.edges, c.graph, undefined, c.groups, c.terminals, c.style)
       c.titleBandRepairs = rerouted.titleBandRepairs
       repairMarkerTerminals({ nodes: c.nodes, edges: c.edges, groups: c.groups }, c.graph, c.style)
-      repairInwardEndpointApproaches(c.nodes, c.edges, c.groups, edge => c.bundled.has(edge), c.style, c.terminals, c.mergeEdges)
+      if (c === endpointRepairOwner) repairLayoutEndpointApproaches(c)
+      else repairInwardEndpointApproaches(c.nodes, c.edges, c.groups, edge => c.bundled.has(edge), c.style, c.terminals, c.mergeEdges)
     },
   },
   {
@@ -2297,8 +2303,15 @@ function finishGraphGeometry(
     linkRankFallback,
   }
   retainGraphText(ctx, style)
-  const crossings = ownsLayoutRouteInputs(edges, style) ? crossingBudget() : undefined
-  runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: (c, metrics) => measureLayoutPass(c, metrics, crossings) })
+  const owned = ownsLayoutRouteInputs(edges, style)
+  const crossings = owned ? crossingBudget() : undefined
+  const priorOwner = endpointRepairOwner
+  endpointRepairOwner = owned ? ctx : undefined
+  try {
+    runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: (c, metrics) => measureLayoutPass(c, metrics, crossings) })
+  } finally {
+    endpointRepairOwner = priorOwner
+  }
 
   // Calculate final bounds including all edge points
   // ELK should include edges in its dimensions, but we verify and expand if needed
