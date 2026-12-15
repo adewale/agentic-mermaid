@@ -205,15 +205,31 @@ export function shapeRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
   // A node revised in a field the outline does not read (a label, a route
   // hint) or a copy of a node keeps the same outline: share its profile, and
   // with it the flattened ink and the ink queries remembered on it.
-  const key = `${node.shape}|${node.semanticShape}|${node.x}|${node.y}|${node.width}|${node.height}|${node.borders}|${node.inlineStyle?.rx}|${node.inlineStyle?.ry}`
-  let profile = PROFILE_BY_OUTLINE.get(key)
+  const key = outlineKey(node)
+  let profile = key === undefined ? undefined : PROFILE_BY_OUTLINE.get(key)
   if (!profile) {
     profile = buildRoutingProfile(node)
-    if (PROFILE_BY_OUTLINE.size >= PROFILE_BY_OUTLINE_LIMIT) PROFILE_BY_OUTLINE.delete(PROFILE_BY_OUTLINE.keys().next().value!)
-    PROFILE_BY_OUTLINE.set(key, profile)
+    if (key !== undefined) {
+      if (PROFILE_BY_OUTLINE.size >= PROFILE_BY_OUTLINE_LIMIT) PROFILE_BY_OUTLINE.delete(PROFILE_BY_OUTLINE.keys().next().value!)
+      PROFILE_BY_OUTLINE.set(key, profile)
+    }
   }
   ROUTING_PROFILE_CACHE.set(node, { revision: recordRevision(node), profile })
   return profile
+}
+
+/** Authored strings can contain separators or spell "undefined". Frame them
+ * by length and keep numbers distinct under the same Object.is rule as the
+ * per-node revision. Unexpected values bypass sharing across nodes. */
+function outlineKey(node: PositionedNode): string | undefined {
+  let key = ''
+  for (const value of [node.shape, node.semanticShape, node.x, node.y, node.width, node.height, node.borders, node.inlineStyle?.rx, node.inlineStyle?.ry]) {
+    if (value === undefined) key += '?'
+    else if (typeof value === 'string') key += `${value.length}:${value}`
+    else if (typeof value === 'number') key += Object.is(value, -0) ? '-0;' : `${value};`
+    else return undefined
+  }
+  return key
 }
 
 /** Profiles by the node fields the outline reads, oldest dropped first past
@@ -225,19 +241,24 @@ const PROFILE_BY_OUTLINE_LIMIT = 4096
 function buildRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
   const boundary = shapeOutline(node, { fill: '', stroke: '', strokeWidth: '' }).routing
   const fallback = boxCardinalPorts(node)
+  // The freshly built boundary is private to this profile until all four sides are complete.
+  const bounds = routingBounds(boundary)
   const sides = {} as Record<PortSide, ShapeSideAttachment>
   for (const side of ['N', 'E', 'S', 'W'] as const) {
-    const preferred = boundaryCardinalPoint(boundary, side) ?? fallback[side]
-    if (boundary.kind === 'none') {
-      sides[side] = { kind: 'none', preferred }
+    if (boundary.kind === 'none' || !bounds) {
+      sides[side] = { kind: 'none', preferred: fallback[side] }
       continue
     }
+    const horizontal = side === 'E' || side === 'W'
+    const lo = horizontal ? bounds.y : bounds.x
+    const hi = horizontal ? bounds.bottom : bounds.right
+    const cross = lo + (horizontal ? bounds.height : bounds.width) / 2
+    const preferred = pointOnRoutingBoundary(boundary, side, cross) ?? fallback[side]
     if (boundary.kind === 'envelope') {
-      const [lo, hi] = crossBounds(boundary, side)
       sides[side] = { kind: 'envelope', lo, hi, preferred }
       continue
     }
-    const dynamic = dynamicSideSpan(node, boundary, side)
+    const dynamic = dynamicSideSpan(boundary, side, bounds, lo, hi)
     sides[side] = dynamic
       ? { kind: 'dynamic', ...dynamic, preferred }
       : { kind: 'port', point: preferred, preferred }
@@ -277,27 +298,13 @@ export function pointOnShapeSide(
   return pointOnRoutingBoundary(profile.boundary, side, crossCoordinate)
 }
 
-function boundaryCardinalPoint(boundary: ShapeRoutingBoundary, side: PortSide): Point | null {
-  const bounds = routingBounds(boundary)
-  if (!bounds) return null
-  const mainAxis = side === 'E' || side === 'W' ? 'x' : 'y'
-  const cross = mainAxis === 'x' ? (bounds.y + bounds.height / 2) : (bounds.x + bounds.width / 2)
-  return boundaryIntersection(boundary, mainAxis, cross, side === 'E' || side === 'S')
-}
-
-function crossBounds(boundary: Exclude<ShapeRoutingBoundary, { kind: 'none' }>, side: PortSide): [number, number] {
-  const bounds = routingBounds(boundary)!
-  return side === 'E' || side === 'W'
-    ? [bounds.y, bounds.bottom]
-    : [bounds.x, bounds.right]
-}
-
 function dynamicSideSpan(
-  node: PositionedNode,
   boundary: Exclude<ShapeRoutingBoundary, { kind: 'envelope' | 'none' }>,
   side: PortSide,
+  bounds: Rectangle,
+  crossLo: number,
+  crossHi: number,
 ): { lo: number; hi: number } | null {
-  const [crossLo, crossHi] = crossBounds(boundary, side)
   if (boundary.kind === 'rect') {
     const radius = side === 'E' || side === 'W' ? boundary.ry : boundary.rx
     return insetSpan(crossLo, crossHi, Math.max(4, radius ?? 0))
@@ -310,7 +317,6 @@ function dynamicSideSpan(
   }
   if (boundary.kind !== 'polygon') return null
 
-  const bounds = routingBounds(boundary)!
   const mainAxis = side === 'E' || side === 'W' ? 'x' : 'y'
   const extreme = mainAxis === 'x'
     ? (side === 'E' ? bounds.right : bounds.x)

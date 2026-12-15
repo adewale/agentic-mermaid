@@ -11,6 +11,7 @@ import {
 import { isAbsolute, join, relative, sep } from 'node:path'
 import {
   BUILTIN_RESOURCE_MEDIA_TYPES,
+  isTrueTypeFont,
   snapshotResourceManifest,
   type ResourceManifest,
   type ResourceManifestEntry,
@@ -215,7 +216,7 @@ export class NodeResourceResolver {
     const licenseFd = this.#openSecureFile(entry, entry.license.noticePath, 'RESOURCE_LICENSE_NOTICE_MISSING')
     closeSync(licenseFd)
     const fd = this.#openSecureFile(entry, entry.path, 'RESOURCE_MISSING')
-    let bytes: Uint8Array
+    let bounded: Uint8Array
     try {
       const before = fstatSync(fd)
       if (before.size !== entry.bytes) {
@@ -223,7 +224,7 @@ export class NodeResourceResolver {
       }
       // Never let a pathname race turn a small declared resource into an
       // unbounded read. Read at most the declared bytes plus one sentinel.
-      const bounded = new Uint8Array(entry.bytes + 1)
+      bounded = new Uint8Array(entry.bytes + 1)
       let read = 0
       while (read < bounded.byteLength) {
         const count = readSync(fd, bounded, read, bounded.byteLength - read, null)
@@ -234,11 +235,15 @@ export class NodeResourceResolver {
       if (read !== entry.bytes || after.size !== entry.bytes) {
         throw new ResourceResolutionError('RESOURCE_SIZE_MISMATCH', resourceId, `declared ${entry.bytes} bytes but securely read ${read}`)
       }
-      bytes = bounded.slice(0, read)
     } finally {
       closeSync(fd)
     }
     const mediaType = this.#mediaTypes[entry.mediaType]
+    // The built-in TrueType check only reads the header. Keep the sentinel
+    // out of the backing buffer exposed to any custom verifier.
+    const bytes = mediaType === isTrueTypeFont
+      ? bounded.subarray(0, entry.bytes)
+      : bounded.slice(0, entry.bytes)
     if (!mediaType || !mediaType(bytes)) {
       throw new ResourceResolutionError('RESOURCE_MEDIA_TYPE_MISMATCH', resourceId, `resource bytes do not match ${entry.mediaType}`)
     }
