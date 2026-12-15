@@ -789,7 +789,7 @@ const LABEL_LINE_CLEARANCE = 2
 
 
 /** Whether the segment a→b passes through the box (Liang–Barsky clipping). */
-function segmentMeetsBox(a: { x: number; y: number }, b: { x: number; y: number }, box: Rectangle): boolean {
+export function segmentMeetsBox(a: { x: number; y: number }, b: { x: number; y: number }, box: Rectangle): boolean {
   let t0 = 0, t1 = 1
   const dx = b.x - a.x, dy = b.y - a.y
   for (const [p, q] of [[-dx, a.x - box.x], [dx, box.right - a.x], [-dy, a.y - box.y], [dy, box.bottom - a.y]] as const) {

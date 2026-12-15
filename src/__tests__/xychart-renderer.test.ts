@@ -13,7 +13,8 @@ import type { DiagramColors } from '../theme.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { renderMermaidPNG } from '../agent/png.ts'
 import { decodePng } from './helpers/png-pixels.ts'
-import { contrastRatio, parseHex } from '../shared/color-math.ts'
+import { contrastRatio, parseHex, WCAG_AA_NON_TEXT_CONTRAST } from '../shared/color-math.ts'
+import { apcaContrast, deltaEOK } from '../shared/perceptual-color.ts'
 
 const lightColors: DiagramColors = { bg: '#FFFFFF', fg: '#27272A' }
 
@@ -22,6 +23,45 @@ function render(text: string, interactive: boolean = false) {
   const chart = layoutXYChart(applyXYChartFrontmatterConfig(parseXYChart(processed.lines), processed.frontmatter))
   return renderXYChartSvg({ positioned: chart, colors: { ...lightColors, font: 'Inter' }, resolved: { renderOptions: { interactive } } })
 }
+
+describe('derived XY line ink on a bar', () => {
+  // Both points sit above their bars. Only the descending segment crosses A.
+  const crossing = 'xychart\nx-axis [A, B]\ny-axis 0 --> 10\nbar [8, 2]\nline [9 "High", 3]'
+  const clear = crossing.replace('[8, 2]', '[1, 2]')
+  const stroke = (svg: string) => svg.match(/class="xychart-line [^"]+"[^>]* stroke="([^"]+)"/)![1]!
+
+  it.each(['zinc-light', 'zinc-dark'] as const)('keeps one line ink on both surfaces and throughout the %s key and points', style => {
+    const original = stroke(renderMermaidSVG(clear, { style }))
+    for (const header of ['xychart', 'xychart horizontal']) {
+      const svg = renderMermaidSVG(crossing.replace('xychart', header), { style, interactive: true })
+      const line = stroke(svg)
+      const bar = svg.match(/class="xychart-bar [^"]+"[^>]* fill="([^"]+)"/)![1]!
+      const page = svg.match(/--bg:(#[0-9a-f]{6})/i)![1]!
+      expect(bar).toBe('#3b82f6')
+      expect(contrastRatio(line, bar)!).toBeGreaterThanOrEqual(WCAG_AA_NON_TEXT_CONTRAST)
+      expect(contrastRatio(line, page)!).toBeGreaterThanOrEqual(contrastRatio(original, page)!)
+      expect(Math.abs(apcaContrast(line, page)!)).toBeGreaterThanOrEqual(Math.abs(apcaContrast(original, page)!))
+      expect(deltaEOK(line, bar)!).toBeGreaterThanOrEqual(deltaEOK(original, bar)!)
+      expect(svg).toContain(`--xychart-color-1: ${line};`)
+      expect(svg.match(/<line class="xychart-legend-swatch"[^>]+>/)![0]).toContain(`stroke="${line}"`)
+      const fills = [...svg.matchAll(/class="xychart-(?:legend-dot|dot xychart-color-1|point-label xychart-color-1)"[^>]* fill="([^"]+)"/g)]
+      expect(fills.map(match => match[1])).toEqual([line, line, line, line, line])
+    }
+  })
+
+  it('retains the categorical palette for separated marks, unknown surfaces, and authored paint', () => {
+    const original = stroke(renderMermaidSVG(clear))
+    expect(original).toBe('#0d5ba5')
+    expect(stroke(renderMermaidSVG(crossing, { transparent: true }))).toBe(original)
+    expect(stroke(renderMermaidSVG(crossing, { style: { colors: { accent: 'rgba(59,130,246,0.8)' } } }))).toBe(original)
+    expect(stroke(renderMermaidSVG(crossing, { style: { roles: { bar: { fillColor: '#3b82f6' } } } }))).toBe(original)
+    expect(stroke(renderMermaidSVG(crossing, { style: { roles: { series: { strokeColor: '#456789' } } } }))).toBe('#456789')
+    expect(stroke(renderMermaidSVG(crossing + '\nline [1, 1]'))).toBe(original)
+    expect(stroke(renderMermaidSVG(crossing.replace('bar [8, 2]\n', '') + '\nbar [8, 2]'))).toBe('#3b82f6')
+    // On dusk a darker line would improve the bar at the expense of the page.
+    expect(stroke(renderMermaidSVG(crossing, { style: 'dusk' }))).toBe(stroke(renderMermaidSVG(clear, { style: 'dusk' })))
+  })
+})
 
 describe('renderXYChartSvg – structure', () => {
   it.each(['crisp', 'jittered'] as const)('capitalizes wrapped titles once with %s strokes', stroke => {
