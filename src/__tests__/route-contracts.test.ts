@@ -3404,20 +3404,41 @@ describe('port-lane caption room', () => {
   // mermaid-js/mermaid#4813: eight labelled C->B edges, each caption on its
   // own lane 33px apart. Sliding B to put C->B#4 on C's port lane dragged
   // that edge's captioned run to 17px from C->B#3's, under its caption.
-  it('issue fixture mermaid-4813 keeps every caption clear of every other caption', () => {
-    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-4813.mmd'), 'utf8')
+  // mermaid-js/mermaid#5094: sliding internal DNS server under internal
+  // server group carried its arrival run through the 298px caption "d.
+  // Measuring the speed and obtain the fastest IP address"; that edge then
+  // kept a jog with its caption across the run and the SmartDNS frame.
+  const pad = LABEL_PILL_PADDING
+  it.each([
+    ['mermaid-4813.mmd', ['Guarantee', 'User attributes', 'Master data', 'Exchange Rate', 'Profit Centers', 'Vendor Partners', 'Work Situation', 'Customer', 'Profit Centers', 'Guarantee']],
+    ['mermaid-5094.mmd', ['1. Request', '2. Obtain IP', '3. Request data using IP', 'VPN', 'SOCKS5', 'HTTP PROXY', 'c.Query external domain', 'c.Query internal domain', 'a. Receive data packet', 'b. Data forwarding', 'a.Handling namserver rules', 'b.External domains', 'b.Internal domains', 'd. Add IP to IPSet', 'd. Measuring the speed and obtain the fastest IP address']],
+  ] as const)('issue fixture %s keeps every caption clear of every other caption and every other route', (name, texts) => {
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
     const parsed = agentParse(source)
     if (!parsed.ok) throw new Error('parse failed')
     const { edges } = layoutMermaid(parsed.value)
-    const captions = edges.flatMap(edge => edge.label?.bounds ? [{ text: edge.label.text, box: edge.label.bounds }] : [])
-    expect(captions.map(caption => caption.text)).toEqual(['Guarantee', 'User attributes', 'Master data', 'Exchange Rate', 'Profit Centers', 'Vendor Partners', 'Work Situation', 'Customer', 'Profit Centers', 'Guarantee'])
-    const pad = LABEL_PILL_PADDING
+    const captions = edges.flatMap(edge => edge.label?.bounds ? [{ id: edge.id, text: edge.label.text, box: edge.label.bounds }] : [])
+    expect(captions.map(caption => caption.text)).toEqual([...texts])
     for (const a of captions) for (const b of captions) {
       if (a === b) continue
       // b's painted pill against a's text.
       const width = Math.min(a.box.x + a.box.w, b.box.x + b.box.w + pad) - Math.max(a.box.x, b.box.x - pad)
       const height = Math.min(a.box.y + a.box.h, b.box.y + b.box.h + pad) - Math.max(a.box.y, b.box.y - pad)
       expect(width > 0 && height > 0, `${b.text} over ${a.text}`).toBe(false)
+    }
+    // Another edge's run through a caption's painted pill, more than half a
+    // pixel inside it. Flowchart runs are level or upright.
+    const inside = (value: number, lo: number, hi: number) => value > lo + 0.5 && value < hi - 0.5
+    const spans = (a: number, b: number, lo: number, hi: number) => Math.min(Math.max(a, b), hi) - Math.max(Math.min(a, b), lo) > 0.5
+    for (const caption of captions) for (const edge of edges) {
+      if (edge.id === caption.id) continue
+      const [left, right, top, bottom] = [caption.box.x - pad, caption.box.x + caption.box.w + pad, caption.box.y - pad, caption.box.y + caption.box.h + pad]
+      edge.path.slice(1).forEach(([bx, by], index) => {
+        const [ax, ay] = edge.path[index]!
+        expect(ax === bx || ay === by).toBe(true)
+        const through = ax === bx ? inside(ax, left, right) && spans(ay, by, top, bottom) : inside(ay, top, bottom) && spans(ax, bx, left, right)
+        expect(through, `${edge.id} through "${caption.text}"`).toBe(false)
+      })
     }
   })
 })
