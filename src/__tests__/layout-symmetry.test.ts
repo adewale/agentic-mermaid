@@ -446,6 +446,34 @@ H --> T["t"]`
     expect(caption[along]).toBeLessThanOrEqual(Math.max(a[along], b[along]))
   })
 
+  // Packing slides the wider peer T2 76px left, off the straight line from
+  // Src. The line becomes a dogleg whose ends keep their offsets from their
+  // nodes' centres, once: the terminal-hook re-anchoring must not shift the
+  // rewritten end again (it then landed at x=108, left of T2's 124). Its
+  // caption stays on the route where it was along the flow.
+  test.each([
+    { caption: 'at the turn', labelY: 88, expected: { x: 222, y: 88 } },
+    { caption: 'before the turn', labelY: 60, expected: { x: 260, y: 60 } },
+    { caption: 'after the turn', labelY: 116, expected: { x: 184, y: 116 } },
+  ])('a straight route stranded by packing meets the moved peer once, its caption $caption on the new route', ({ labelY, expected }) => {
+    const graph = parseMermaid('flowchart TD\nSrc --> T1\nSrc -->|go| T2')
+    const nodes: PositionedNode[] = [
+      { id: 'Src', label: 'Src', shape: 'rectangle', x: 0, y: 0, width: 300, height: 36 },
+      { id: 'T1', label: 'T1', shape: 'rectangle', x: 0, y: 140, width: 60, height: 36 },
+      { id: 'T2', label: 'T2', shape: 'rectangle', x: 200, y: 140, width: 100, height: 36 },
+    ]
+    const edges: PositionedEdge[] = [
+      { ...graph.edges[0]!, points: [{ x: 30, y: 36 }, { x: 30, y: 140 }] },
+      { ...graph.edges[1]!, points: [{ x: 260, y: 36 }, { x: 260, y: 140 }], labelPosition: { x: 260, y: labelY } },
+    ]
+    equalizePeerNodeDimensions(nodes, edges, [], graph, resolveRenderStyle({}))
+    const t2 = nodes.find(n => n.id === 'T2')!
+    expect(t2.x).toBe(124)
+    expect(edges[1]!.points).toEqual([{ x: 260, y: 36 }, { x: 260, y: 88 }, { x: 184, y: 88 }, { x: 184, y: 140 }])
+    expect(onShapeOutline(t2, edges[1]!.points.at(-1)!)).toBe(true)
+    expect(edges[1]!.labelPosition).toEqual(expected)
+  })
+
   test('dense parallel labels preserve authored routes without buying outer symmetry with crossings', () => {
     const g = layout(N_DENSE_LABELS)
     const z = node(g, 'Z')

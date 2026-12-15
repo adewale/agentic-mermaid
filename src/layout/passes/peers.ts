@@ -309,6 +309,7 @@ function reanchorFlowEnds(before: readonly PositionedNode[], nodes: PositionedNo
   // (centerPeerBarycenters). Only a line that met both nodes and no longer
   // does is moved; any other is left to the safety nets.
   const nodeById = new Map(nodes.map((node, index) => [node.id, [before[index]!, node] as const]))
+  const reanchored = new Set<PositionedEdge>()
   for (const edge of edges) {
     if (edge.source === edge.target || edge.points.length !== 2 || !(changed.has(edge.source) || changed.has(edge.target))) continue
     const [oldSource, source] = nodeById.get(edge.source) ?? [], [oldTarget, target] = nodeById.get(edge.target) ?? []
@@ -321,12 +322,22 @@ function reanchorFlowEnds(before: readonly PositionedNode[], nodes: PositionedNo
     const from = start[f.cross] + centre(source) - centre(oldSource), to = end[f.cross] + centre(target) - centre(oldTarget)
     const head = face(source, f.sign), tail = face(target, -f.sign)
     const point = (main: number, cross: number): Point => f.main === 'x' ? { x: main, y: cross } : { x: cross, y: main }
-    const level = (head + tail) / 2
-    edge.points = Math.abs(from - to) <= 0.5 ? [point(head, from), point(tail, from)] : [point(head, from), point(level, from), point(level, to), point(tail, to)]
+    const level = (head + tail) / 2, straight = Math.abs(from - to) <= 0.5
+    // A caption riding the line stays where it was along the flow, on the
+    // run there: before the dogleg's turn on the source's run, after it on
+    // the target's, at it in the middle of the run across.
+    if (captionRidesRun(edge, edge.points, 0, 1, f.cross)) {
+      const along = edge.labelPosition![f.main], beforeTurn = (along - level) * (tail - head) < 0
+      shiftLabel(edge, f.cross, (straight ? from : Math.abs(along - level) <= 0.5 ? (from + to) / 2 : beforeTurn ? from : to) - start[f.cross])
+    }
+    edge.points = straight ? [point(head, from), point(tail, from)] : [point(head, from), point(level, from), point(level, to), point(tail, to)]
+    // Its ends are already on the moved nodes: the hooks below would move
+    // them by the same delta again.
+    reanchored.add(edge)
   }
   for (const edge of edges) for (const fromEnd of [false, true]) {
     const boxes = changed.get(fromEnd ? edge.target : edge.source)
-    if (!boxes || edge.source === edge.target || edge.points.length < 4) continue
+    if (!boxes || edge.source === edge.target || edge.points.length < 4 || reanchored.has(edge)) continue
     const [old, now] = boxes, outward = fromEnd ? -f.sign : f.sign, last = edge.points.length - 1
     const at = (k: number) => fromEnd ? last - k : k
     const end = edge.points[at(0)]!, turn = edge.points[at(1)]!, next = edge.points[at(2)]!, after = edge.points[at(3)]!
