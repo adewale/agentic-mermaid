@@ -4,6 +4,7 @@ import { directLaneBlockers, laneContextFor } from '../route-contracts.ts'
 import { routeChannelMayBlock, type RouteChannelGeometry } from '../shared/route-channel-geometry.ts'
 import { routeNeighborhood } from '../layout/route-neighborhood.ts'
 import { setRoutePoints } from '../layout/route-geometry.ts'
+import { countRouteCrossings, hasDirectLaneBlocker } from '../layout/route-lanes.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { Point, PositionedEdge } from '../types.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
@@ -14,11 +15,78 @@ const peer = (points: Point[], ordinal = 0): PositionedEdge => ({
 })
 const probe = peer([], -1)
 const style = resolveRenderStyle()
+const line = (x: number) => [{ x, y: 0 }, { x, y: 100 }]
 
 function channels(edges: PositionedEdge[], cross: 'x' | 'y', coordinate: number, mainLo: number, mainHi: number) {
   const { ctx } = laneContextFor([], edges, cross === 'x' ? 'TD' : 'LR', style)
   return directLaneBlockers(probe, coordinate, mainLo, mainHi, ctx)
 }
+
+describe('route neighborhood order', () => {
+  it('keeps each roster occurrence once across both footprints, endpoint and caption hits', () => {
+    for (const n of [0, 1, 31, 32, 33, 63, 64, 65]) {
+      const edges = Array.from({ length: n }, (_, i) => peer(line(i % 3 * 100), n - i))
+      if (n > 8) {
+        edges[4] = edges[0]!
+        edges[5]!.points = []
+        edges[7]!.points = line(2 ** 55)
+        edges[8]!.points = line(NaN)
+        edges[2]!.label = edges[3]!.label = 'caption'
+        edges[1]!.source = edges[1]!.target = edges[3]!.source
+      }
+      const index = routeNeighborhood(edges)
+      const check = () => {
+        // Only the lines at 100 and 200 are known to be away from the probe.
+        const near = (e: PositionedEdge) => e.points[0]?.x !== 100 && e.points[0]?.x !== 200
+        expect(index.nearBox(NaN, 0, 0, 0)).toEqual(edges)
+        expect(index.nearBox(1, 0, 0, 0)).toEqual(edges)
+        expect(index.nearRoute(line(0), line(100))).toEqual(edges.filter(e => near(e) || e.points[0]!.x === 100))
+        expect(index.nearLane('x', 0, 10, 90)).toEqual(edges.filter(e => near(e) || e.label))
+        if (n > 8) {
+          const anchor = edges[3]!
+          expect(index.neighbors(anchor, undefined, true)).toEqual(edges.filter(e => near(e) || e.source === anchor.source))
+          expect(index.incident(anchor.source)).toEqual([edges[1]!, edges[1]!, anchor])
+        }
+      }
+      check()
+      if (n > 8) for (const x of [200, 0]) {
+        edges[0]!.points = line(x)
+        index.replace(edges[0]!, edges[0]!.points)
+        check()
+      }
+    }
+  })
+
+  it('retains late incidence and reads current rows in order, even across a nested query', () => {
+    const edges = Array.from({ length: 64 }, (_, i) => peer(line(i * 100), i))
+    const reads: PropertyKey[] = []
+    const anchor = edges[0]!
+    const index = routeNeighborhood(new Proxy(edges, {
+      get(target, key) {
+        reads.push(key)
+        if (key === '0' && reads.length === 1) index.nearRoute(line(3100), line(3200))
+        return Reflect.get(target, key)
+      },
+    }))
+    edges.push({ ...peer(line(6400), 64), target: anchor.source })
+    expect(index.neighbors(anchor, undefined, true)).toEqual([anchor, edges[64]!])
+    edges.pop()
+    edges.reverse()
+    reads.length = 0
+    expect(index.nearRoute(line(0), line(6300))).toEqual([edges[0]!, anchor])
+    expect(reads).toEqual(['0', '31', '32', '63'])
+  })
+
+  it('stops after the first over-budget peer even with reversed authored indices', () => {
+    const edges = Array.from({ length: 64 }, (_, i) => peer(line(500 + i * 100), 64 - i))
+    edges[0]!.points = [...line(80), ...line(90).reverse()]
+    for (const i of [31, 32, 63]) edges[i]!.points = line(i)
+    const { ctx } = laneContextFor([], edges, 'LR', style)
+    ctx.routeIndex = routeNeighborhood(edges)
+    const cross = (limit?: number) => countRouteCrossings([{ x: 0, y: 50 }, { x: 100, y: 50 }], probe, ctx, limit)
+    expect([cross(0), cross(2), cross()]).toEqual([2, 3, 5])
+  })
+})
 
 describe('revision-owned route channel geometry', () => {
   it('keeps borrowed placement contexts live across in-place peer route changes', () => {
@@ -32,7 +100,6 @@ describe('revision-owned route channel geometry', () => {
   })
 
   it('keeps detached labels and invisible channels in blocker order through moves and rollback', () => {
-    const line = (x: number) => [{ x, y: 0 }, { x, y: 100 }]
     const edges = Array.from({ length: 40 }, (_, i) => peer(line(500 + 50 * i), i))
     const caption = edges[1]!, channel = edges[23]!, before = channel.points
     caption.label = 'far from its shaft'
@@ -46,6 +113,10 @@ describe('revision-owned route channel geometry', () => {
     expect(blockers()).toEqual([label])
     setRoutePoints(ctx, channel, line(10))
     expect(blockers()).toEqual([label, shaft])
+    let reads = 0
+    Object.defineProperty(channel, 'edgeIndex', { get() { reads++; return 23 } })
+    expect(hasDirectLaneBlocker(probe, 10, 20, 80, ctx, ctx.axis)).toBe(true)
+    expect(reads).toBe(0)
     caption.labelPosition = { x: 550, y: 50 }
     expect(blockers()).toEqual([shaft])
     setRoutePoints(ctx, channel, before)

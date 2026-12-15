@@ -157,8 +157,26 @@ export function routeNeighborhood(edges: readonly PositionedEdge[], changes?: Se
       ends(withEnds.target, hits)
     }
     if (required) for (const index of required) hits.push(index)
-    hits.sort((a, b) => a - b)
     const peers: PositionedEdge[] = []
+    if (hits.length > 1 && Number.isInteger(n) && n <= 64) {
+      // One bit per roster position, even when two positions hold the same
+      // edge. Lazy incidence can see a longer roster, so validate every hit
+      // before reading peers. An out-of-range shift would wrap modulo 32.
+      let low = 0, high = 0, i = 0
+      for (; i < hits.length; i++) {
+        const hit = hits[i]!
+        if (!Number.isInteger(hit) || hit < 0 || hit >= n) break
+        if (hit < 32) low |= 1 << hit
+        else high |= 1 << (hit - 32)
+      }
+      if (i === hits.length) {
+        // Isolate and clear the lowest bit, including the sign bit.
+        for (; low; low &= low - 1) peers.push(edges[31 - Math.clz32(low & -low)]!)
+        for (; high; high &= high - 1) peers.push(edges[63 - Math.clz32(high & -high)]!)
+        return peers
+      }
+    }
+    hits.sort((a, b) => a - b)
     for (let i = 0; i < hits.length; i++) if (hits[i] !== hits[i - 1]) peers.push(edges[hits[i]!]!)
     return peers
   }
