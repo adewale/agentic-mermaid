@@ -44,8 +44,15 @@ describe('Requirement layout backends', () => {
     expect(placed.nodes).toHaveLength(3)
     expect(placed.edges.map(edge => [edge.src, edge.dst, edge.type])).toEqual(model.relations.map(edge => [edge.src, edge.dst, edge.type]))
     const rects = placed.edges.map(edge => rectangleFromSize(edge.labelPosition.x - edge.label.width / 2 - 6, edge.labelPosition.y - edge.label.height / 2 - 4, edge.label.width + 12, edge.label.height + 8))
+    // ELK routes to the box it placed: a route ends exactly on its card's drawn face.
+    const onFace = (point: { x: number; y: number }, id: string): boolean => {
+      const node = placed.nodes.find(candidate => candidate.id === id)!, right = node.x + node.width, bottom = node.y + node.height
+      return (point.x === node.x || point.x === right) && point.y >= node.y && point.y <= bottom
+        || (point.y === node.y || point.y === bottom) && point.x >= node.x && point.x <= right
+    }
     for (const [index, edge] of placed.edges.entries()) {
       expect(edge.points.length).toBeGreaterThanOrEqual(2)
+      expect([onFace(edge.points[0]!, edge.src), onFace(edge.points.at(-1)!, edge.dst)]).toEqual([true, true])
       expect(edge.labelPosition).not.toBe(edge.points.find(point => point.x === edge.labelPosition.x && point.y === edge.labelPosition.y))
       for (const node of placed.nodes) expect(rects[index]!.x >= node.x + node.width || rects[index]!.x + rects[index]!.width <= node.x || rects[index]!.y >= node.y + node.height || rects[index]!.y + rects[index]!.height <= node.y).toBe(true)
       for (let cursor = 1; cursor < edge.points.length; cursor++) {

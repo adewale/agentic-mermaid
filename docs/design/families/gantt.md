@@ -80,7 +80,7 @@ Legend: “parse” means recognized and preserved by the family parser. “rend
 | `title ...` | parse + render | Also included in label extraction and accessibility summary. |
 | `accTitle`, `accDescr` | parse + render | Use existing SVG accessibility injection. Do not duplicate family-owned ARIA. |
 | `dateFormat ...` | parse + render | Default is `YYYY-MM-DD`; task start/end dates also admit a bare four-digit year as January 1. Calendar exclusions and explicit other formats remain strict; test the docs claim behind [#5655](https://github.com/mermaid-js/mermaid/issues/5655). |
-| `axisFormat ...` | parse + render | SVG and ASCII may format differently when terminal space is constrained; both must use the same resolved tick instants. |
+| `axisFormat ...` | parse + render | SVG and ASCII may format differently when terminal space is constrained; both must use the same resolved tick instants. Neither prints one tick label over the next: SVG draws every stride-th tick at the smallest stride where each label clears its neighbours by a space of its own type, in every look; ASCII skips a label that would not leave one blank cell. |
 | `tickInterval ...` | parse + render, bounded | Must validate interval count before generating ticks. Regression source: [PR #7197](https://github.com/mermaid-js/mermaid/pull/7197). |
 | `inclusiveEndDates` | parse + render | Apply at scheduling boundary, not by stretching bars in renderer code. |
 | `topAxis` | parse + render in SVG; parse + preserve in ASCII | SVG should draw top axis. ASCII may choose a single top/bottom axis according to width, but must document the choice. |

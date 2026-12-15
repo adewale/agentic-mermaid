@@ -33,8 +33,9 @@ whose sourcing tag sits below), passes a row of marks in line one by one, and
 a pipeline frame grows to hold such a turn. It passes through a mark only when
 it cannot turn: an evolution target on another component, or marks drawn over
 each other. A leader meets no other component's line where a seat within one
-more ring allows; past that a short leader across a line beats a caption far
-from its mark. A sourcing tag stays against
+more ring allows, or where a caption seated earlier can take another such
+seat and give up its room; past that a short leader across a line beats a
+caption far from its mark. A sourcing tag stays against
 its mark, flush with the mark when a line passes close by. Pipeline spans, axes and evolution/dependency artwork
 retain their distinct roles; dense caption avoidance can increase layout work.
 Dependency carriers meet visible component outlines, including stroke and inertia

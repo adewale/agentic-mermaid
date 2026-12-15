@@ -70,12 +70,18 @@ describe('canonical shape outline authority', () => {
     const rim = pieces.at(-1)!
     expect(rim.kind).toBe('ellipse')
     const caps = pieces.flatMap((piece, index) => piece.kind === 'ellipse' && index < pieces.length - 1 ? [{ index, cx: number(piece.tag, 'cx'), cy: number(piece.tag, 'cy'), rx: number(piece.tag, 'rx'), ry: number(piece.tag, 'ry') }] : [])
+    // The writer spells a long decimal at twelve significant digits
+    // (formatSvgNumber), each attribute on its own: a measured width of
+    // 211.48955078125 stays whole while the cap's centre 129.744775390625 is
+    // written 129.744775391, so the cap's edge read back can sit up to about
+    // 1e-9px past the body's. Compare at a tolerance well under that spelling.
+    const spelling = 1e-8
     for (const cap of caps) {
       expect(cap.cy).toBeGreaterThan(number(rim.tag, 'cy'))
       // A later fill covers the cap's far half, from its top down to its centre line.
       expect(pieces.slice(cap.index + 1).some(({ tag, kind }) => kind === 'rect' && !/\bfill="none"/.test(tag)
-        && number(tag, 'x') <= cap.cx - cap.rx && number(tag, 'x') + number(tag, 'width') >= cap.cx + cap.rx
-        && number(tag, 'y') <= cap.cy - cap.ry && number(tag, 'y') + number(tag, 'height') >= cap.cy)).toBe(true)
+        && number(tag, 'x') <= cap.cx - cap.rx + spelling && number(tag, 'x') + number(tag, 'width') >= cap.cx + cap.rx - spelling
+        && number(tag, 'y') <= cap.cy - cap.ry + spelling && number(tag, 'y') + number(tag, 'height') >= cap.cy - spelling)).toBe(true)
     }
   })
 

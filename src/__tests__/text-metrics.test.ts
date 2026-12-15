@@ -12,7 +12,10 @@ import {
   measureTextWidth,
   TEXT_MEASUREMENT_CONTRACT,
 } from '../text-metrics'
+import { readFileSync } from 'node:fs'
 import { visualWidth } from '../ascii/width.ts'
+import { renderMultilineText } from '../multiline-utils.ts'
+import { preparePixelText } from '../shared/prepared-text.ts'
 import { prepareResvgEmojiSequences } from '../resvg-emoji-sequences.ts'
 import { isEmojiSequenceCluster } from '../shared/graphemes.ts'
 
@@ -34,7 +37,7 @@ describe('TEXT_MEASUREMENT_CONTRACT', () => {
     const measured = measureText({ text: 'Hello中国🙂', fontSize: 14, fontWeight: 500 })
     expect(measured.contract).toBe(TEXT_MEASUREMENT_CONTRACT)
     expect(measured.contract.ambiguousWidth).toBe('single-cell')
-    expect(measured.contract.version).toBe(5)
+    expect(measured.contract.version).toBe(6)
     expect(measured.contract.emojiSequences).toBe('one-emoji-advance-per-grapheme-cluster')
     expect(measured.contract.paintedAdvanceProjection).toBe('prepared-positions-or-svg-textLength-spacingAndGlyphs')
     expect(measured.contract.naturalAdvanceExemptions).toBe('prepared-non-ascii-shaping-runs')
@@ -51,73 +54,6 @@ describe('TEXT_MEASUREMENT_CONTRACT', () => {
 // ============================================================================
 
 describe('getCharWidth', () => {
-  describe('narrow characters', () => {
-    it('returns 0.4 for thin letters (i, l, t, f, j, I)', () => {
-      expect(getCharWidth('i')).toBe(0.4)
-      expect(getCharWidth('l')).toBe(0.4)
-      expect(getCharWidth('t')).toBe(0.4)
-      expect(getCharWidth('f')).toBe(0.4)
-      expect(getCharWidth('j')).toBe(0.4)
-      expect(getCharWidth('I')).toBe(0.4)
-    })
-
-    it('returns 0.4 for thin punctuation', () => {
-      expect(getCharWidth('!')).toBe(0.4)
-      expect(getCharWidth('|')).toBe(0.4)
-      expect(getCharWidth('.')).toBe(0.4)
-      expect(getCharWidth(',')).toBe(0.4)
-      expect(getCharWidth(':')).toBe(0.4)
-      expect(getCharWidth(';')).toBe(0.4)
-      expect(getCharWidth("'")).toBe(0.4)
-      expect(getCharWidth('1')).toBe(0.4)
-    })
-
-    it('returns 0.8 for semi-narrow r', () => {
-      expect(getCharWidth('r')).toBe(0.8)
-    })
-  })
-
-  describe('normal characters', () => {
-    it('returns 1.0 for average lowercase letters', () => {
-      expect(getCharWidth('a')).toBe(1.0)
-      expect(getCharWidth('e')).toBe(1.0)
-      expect(getCharWidth('o')).toBe(1.0)
-      expect(getCharWidth('n')).toBe(1.0)
-      expect(getCharWidth('s')).toBe(1.0)
-    })
-
-    it('returns 1.0 for digits', () => {
-      expect(getCharWidth('0')).toBe(1.0)
-      expect(getCharWidth('2')).toBe(1.0)
-      expect(getCharWidth('9')).toBe(1.0)
-    })
-  })
-
-  describe('wide characters', () => {
-    it('returns 1.2 for uppercase letters (except I)', () => {
-      expect(getCharWidth('A')).toBe(1.2)
-      expect(getCharWidth('B')).toBe(1.2)
-      expect(getCharWidth('N')).toBe(1.2)
-      expect(getCharWidth('Z')).toBe(1.2)
-    })
-
-    it('returns 1.2 for wide lowercase (w, m)', () => {
-      expect(getCharWidth('w')).toBe(1.2)
-      expect(getCharWidth('m')).toBe(1.2)
-    })
-
-    it('returns 1.5 for very wide characters (W, M)', () => {
-      expect(getCharWidth('W')).toBe(1.5)
-      expect(getCharWidth('M')).toBe(1.5)
-    })
-  })
-
-  describe('space', () => {
-    it('returns 0.3 for space character', () => {
-      expect(getCharWidth(' ')).toBe(0.3)
-    })
-  })
-
   describe('combining marks (zero-width)', () => {
     it('returns 0 for combining diacritical marks', () => {
       // U+0301 = combining acute accent
@@ -129,16 +65,6 @@ describe('getCharWidth', () => {
     })
   })
 
-  describe('accented characters (precomposed)', () => {
-    it('returns normal width for precomposed accented letters', () => {
-      // These are single code points, treated as normal letters
-      expect(getCharWidth('é')).toBe(1.0) // U+00E9
-      expect(getCharWidth('ñ')).toBe(1.0) // U+00F1
-      expect(getCharWidth('ü')).toBe(1.0) // U+00FC
-      expect(getCharWidth('ç')).toBe(1.0) // U+00E7
-      expect(getCharWidth('ö')).toBe(1.0) // U+00F6
-    })
-  })
 
   describe('CJK characters (fullwidth)', () => {
     it('returns 2.0 for CJK ideographs', () => {
@@ -188,24 +114,81 @@ describe('getCharWidth', () => {
 })
 
 // ============================================================================
+// Printable ASCII at the bundled Inter advances
+// ============================================================================
+
+/** Natural advance of printable ASCII in a bundled Inter face, read from the
+ * font file's own cmap (format 4) and hmtx tables, without pair kerning. */
+function interAdvance(file: string): (text: string, fontSize: number) => number {
+  const font = readFileSync(new URL(`../../assets/fonts/${file}`, import.meta.url))
+  const view = new DataView(font.buffer, font.byteOffset, font.byteLength)
+  const tables = new Map<string, number>()
+  for (let i = 0; i < view.getUint16(4); i++) tables.set(font.toString('latin1', 12 + i * 16, 16 + i * 16), view.getUint32(20 + i * 16))
+  const unitsPerEm = view.getUint16(tables.get('head')! + 18)
+  const metrics = view.getUint16(tables.get('hhea')! + 34)
+  const cmap = tables.get('cmap')!
+  let format4 = 0
+  for (let i = 0; i < view.getUint16(cmap + 2); i++) {
+    const record = cmap + 4 + i * 8, subtable = cmap + view.getUint32(record + 4)
+    if (view.getUint16(record) === 3 && view.getUint16(record + 2) === 1 && view.getUint16(subtable) === 4) format4 = subtable
+  }
+  const segments = view.getUint16(format4 + 6) / 2
+  const ends = format4 + 14, starts = ends + segments * 2 + 2, deltas = starts + segments * 2, ranges = deltas + segments * 2
+  const glyph = (code: number): number => {
+    for (let i = 0; i < segments; i++) {
+      if (view.getUint16(ends + i * 2) < code) continue
+      if (view.getUint16(starts + i * 2) > code) return 0
+      const range = view.getUint16(ranges + i * 2)
+      const id = range === 0 ? code : view.getUint16(ranges + i * 2 + range + (code - view.getUint16(starts + i * 2)) * 2)
+      return (id + view.getInt16(deltas + i * 2)) & 0xffff
+    }
+    return 0
+  }
+  const advance = (id: number) => view.getUint16(tables.get('hmtx')! + Math.min(id, metrics - 1) * 4)
+  return (text, fontSize) => [...text].reduce((sum, char) => sum + advance(glyph(char.codePointAt(0)!)), 0) * fontSize / unitsPerEm
+}
+
+describe('printable ASCII takes the bundled Inter advances', () => {
+  const faces: Record<number, (text: string, fontSize: number) => number> = {
+    400: interAdvance('Inter-Regular.ttf'), 500: interAdvance('Inter-Medium.ttf'), 600: interAdvance('Inter-SemiBold.ttf'), 700: interAdvance('Inter-Bold.ttf'),
+  }
+  // Labels from the real-diagram corpus, at the weight and size their family
+  // draws them. The default estimate drew these up to 26% wider or 35%
+  // narrower than Inter, and SVG stretched or squeezed the glyphs to match.
+  it.each([
+    ['EEEE', 500, 13], // fixture/beautiful-mermaid-64.mmd
+    ['F?', 500, 13], // fixture/beautiful-mermaid-64.mmd
+    ['111', 400, 11], // Mermaid packet docs, example 0
+    ['t11', 500, 13], // fixture/pele-100.mmd
+    ['01-14', 500, 11], // Mermaid gantt docs, example 3
+    ['PF', 500, 13], // fixture/mermaid-3430.mmd
+    ['L2', 600, 12], // fixture/swimlane-self-loop-8622.mmd
+    ['I1', 700, 13], // Mermaid entity-relationship docs, example 19
+    ['Get money', 400, 11], // Mermaid flowchart docs: edge label
+    ['Let me think', 500, 13], // Mermaid flowchart docs: node label
+  ] as const)('%s at weight %i, %ipx: measured and fitted at its natural advance', (text, fontWeight, fontSize) => {
+    const natural = faces[fontWeight]!(text, fontSize)
+    // Layout keeps the 0.15em padding after the glyphs.
+    expect(measureTextWidth(text, fontSize, fontWeight)).toBeCloseTo(natural + fontSize * 0.15, 6)
+    // SVG draws the glyphs at their natural advance, not over the padding.
+    const svg = renderMultilineText(preparePixelText(text, { fontSize, fontWeight }), 0, 0, fontSize, 'text-anchor="middle"')
+    expect(Number(svg.match(/textLength="([^"]+)"/)?.[1])).toBeCloseTo(natural, 6)
+  })
+})
+
+// ============================================================================
 // Text width measurement
 // ============================================================================
 
 describe('measureTextWidth', () => {
   const fontSize = 13
   const fontWeight = 500
-  const baseRatio = 0.57 // weight 500 (was 0.55, increased for edge truncation safety)
+  const baseRatio = 0.57 // em per estimated unit outside printable ASCII at weight 500
   const minPadding = fontSize * 0.15 // minimum padding added to prevent truncation (increased for label separation)
 
   it('returns minPadding for empty text', () => {
     // Empty text still gets minimum padding to prevent edge truncation
     expect(measureTextWidth('', fontSize, fontWeight)).toBeCloseTo(minPadding, 1)
-  })
-
-  it('handles lowercase text with narrow letters', () => {
-    // "hello" = h(1.0) + e(1.0) + l(0.4) + l(0.4) + o(1.0) = 3.8
-    const width = measureTextWidth('hello', fontSize, fontWeight)
-    expect(width).toBeCloseTo(3.8 * fontSize * baseRatio + minPadding, 1)
   })
 
   it('narrow text is narrower than uniform estimate', () => {
@@ -222,23 +205,11 @@ describe('measureTextWidth', () => {
     expect(wide).toBeGreaterThan(uniform)
   })
 
-  it('handles mixed Latin text', () => {
-    // "Will" = W(1.5) + i(0.4) + l(0.4) + l(0.4) = 2.7
-    const width = measureTextWidth('Will', fontSize, fontWeight)
-    expect(width).toBeCloseTo(2.7 * fontSize * baseRatio + minPadding, 1)
-  })
-
-  it('offers a wider W/M measurement for system-font fallback containment', () => {
-    const ordinary = measureTextWidth('WWMix', fontSize, 700)
-    const fallbackSafe = measureSystemFontSafeTextWidth('WWMix', fontSize, 700)
-    expect(fallbackSafe).toBeGreaterThan(ordinary)
-    expect(fallbackSafe - ordinary).toBeCloseTo(3 * 0.35 * fontSize * 0.60, 8)
-  })
-
-  it('handles spaces correctly', () => {
-    // "a b" = a(1.0) + space(0.3) + b(1.0) = 2.3
-    const width = measureTextWidth('a b', fontSize, fontWeight)
-    expect(width).toBeCloseTo(2.3 * fontSize * baseRatio + minPadding, 1)
+  it('reserves 1.11em for W and M at weight 700 when a system font may replace Inter', () => {
+    // Inter and DejaVu browser probes draw W/M at up to 1.10em at weight 700.
+    expect(measureSystemFontSafeTextWidth('W', fontSize, 700) - minPadding).toBeCloseTo(1.11 * fontSize, 8)
+    expect(measureSystemFontSafeTextWidth('M', fontSize, 700) - minPadding).toBeCloseTo(1.11 * fontSize, 8)
+    expect(measureSystemFontSafeTextWidth('ix', fontSize, 700)).toBe(measureTextWidth('ix', fontSize, 700))
   })
 
   it('handles decomposed accents (base + combining mark)', () => {
@@ -258,9 +229,9 @@ describe('measureTextWidth', () => {
   })
 
   it('handles mixed Latin and CJK', () => {
-    // "Hello中国" = H(1.2) + e(1.0) + l(0.4) + l(0.4) + o(1.0) + 中(2.0) + 国(2.0) = 8.0
+    // The Latin part keeps its own advance; each ideograph adds 2 units.
     const width = measureTextWidth('Hello中国', fontSize, fontWeight)
-    expect(width).toBeCloseTo(8.0 * fontSize * baseRatio + minPadding, 1)
+    expect(width).toBeCloseTo(measureTextWidth('Hello', fontSize, fontWeight) + 4.0 * fontSize * baseRatio, 8)
   })
 
   it('does not double-count emoji presentation selectors', () => {

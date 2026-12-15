@@ -140,6 +140,30 @@ describe('built-in Ishikawa', () => {
     }
     expect(layoutIshikawaDiagram(model)).toEqual(p)
   })
+  // Official Ishikawa #0: each cause's line ends on its parent's bone, a T in
+  // the ink. The public layout rounds to whole pixels; at Inter's widths the
+  // "Shutter speed too slow" tick's end rounded 0.4px past the Process bone
+  // and read as a crossing the drawing does not have.
+  test('the public layout ends each cause on its parent bone without crossing it', () => {
+    const source = 'ishikawa-beta\n    Blurry Photo\n    Process\n        Out of focus\n        Shutter speed too slow\n        Protective film not removed\n        Beautification filter applied\n    User\n        Shaky hands\n    Equipment\n        LENS\n            Inappropriate lens\n            Damaged lens\n            Dirty lens\n        SENSOR\n            Damaged sensor\n            Dirty sensor\n    Environment\n        Subject moved too quickly\n        Too dark'
+    const { edges } = layoutMermaidWithReceipt(source).layout
+    const bone = new Map(edges.map(edge => [edge.from, edge.path]))
+    const side = ([ax, ay]: number[], [bx, by]: number[], [px, py]: number[]) => Math.sign((bx! - ax!) * (py! - ay!) - (by! - ay!) * (px! - ax!))
+    let judged = 0
+    for (const edge of edges) {
+      const parent = bone.get(edge.to)
+      if (!parent) continue
+      judged++
+      const [start, end] = [edge.path[0]!, edge.path.at(-1)!], [a, b] = [parent[0]!, parent.at(-1)!]
+      expect(side(a, b, end) * side(a, b, start), `${edge.id} crosses ${edge.to}'s bone`).toBeGreaterThanOrEqual(0)
+      // ...and still reaches it: within a pixel along its own run.
+      const t = (end[1]! - a[1]!) / (b[1]! - a[1]!)
+      const onBone = a[1] === b[1] ? end[0]! : a[0]! + t * (b[0]! - a[0]!)
+      expect(a[1] === b[1] ? Math.abs(end[1]! - a[1]!) : Math.abs(end[0]! - onBone), `${edge.id} reaches ${edge.to}'s bone`).toBeLessThanOrEqual(1)
+    }
+    expect(judged).toBe(14)
+  })
+
   test('typed edits preserve unrelated subtrees and reject self-parenting', () => {
     const parsed = parseRegisteredMermaid('ishikawa\nProblem\nPeople\n  Training\nProcess\n  Review')
     if (!parsed.ok) throw Error('fixture did not parse')

@@ -292,18 +292,54 @@ config:
     expect(ascii).not.toMatch(/A:R|L:B|B:R|L:C/)
   })
 
-  it('draws a group-boundary edge through the authored frame side', () => {
-    const rendered = renderMermaidASCIIWithReceipt(`architecture-beta
+  // A group-boundary endpoint attaches outside its group's frame. The route
+  // stays outside that group: it never re-enters it through its own face or
+  // runs along its border. The Regional Failover site sample's groups share
+  // rows at cell-measured widths, and its route went back in through the port.
+  it.each([
+    ['one boundary', '[reads]', `architecture-beta
       group app(cloud)[Application]
       service api(server)[API] in app
       service db(database)[Database]
-      api{group}:R -[reads]-> L:db`, { useAscii: true })
-    const ascii = rendered.text, doc = terminalDocumentOf(rendered)!, edge = doc.regions().find(region => region.kind === 'edge')!
-    expect(ascii).toContain('[reads]')
-    expect(ascii).not.toContain('API:R')
-    expect(edge.ports?.[0]).toMatchObject({ nodeId: 'api', boundary: { id: 'app', kind: 'group' }, side: 'R' })
-    expect(connectedOwnedInk(doc, edge)).toBe(true)
-    expect(rendered.receipt.layoutCertification?.status).toBe('passed')
+      api{group}:R -[reads]-> L:db`, [{ nodeId: 'api', boundary: { id: 'app', kind: 'group' }, side: 'R' }]],
+    ['Regional Failover sample', '[streams replica]', `architecture-beta
+      group primary(cloud)[Primary Region]
+      group standby(cloud)[Standby Region]
+      service edge1(server)[Ingress] in primary
+      service app1(server)[App Cluster] in primary
+      service db1(database)[Primary DB] in primary
+      service edge2(server)[Warm Ingress] in standby
+      service app2(server)[Warm App] in standby
+      service db2(database)[Replica DB] in standby
+      service wan(internet)[Internet]
+      wan:R --> L:edge1
+      edge1:B --> T:app1
+      app1:B --> T:db1
+      edge2:B --> T:app2
+      app2:B --> T:db2
+      db1{group}:B -[streams replica]-> T:db2{group}`, [{ nodeId: 'db1', boundary: { id: 'primary', kind: 'group' }, side: 'B' }, { nodeId: 'db2', boundary: { id: 'standby', kind: 'group' }, side: 'T' }]],
+  ] as const)('draws a group-boundary edge from outside its own frame: %s', (_, label, source, ports) => {
+    for (const useAscii of [false, true]) {
+      const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
+      const doc = terminalDocumentOf(rendered)!, edge = doc.regions().find(region => region.kind === 'edge' && region.ports?.some(port => port.boundary))!
+      // Routed, not retained as an endpoint summary.
+      expect(doc.diagnostics).toEqual([])
+      expect(rendered.text).toContain(label)
+      expect(edge.ports!.filter(port => port.boundary)).toMatchObject(ports)
+      expect(connectedOwnedInk(doc, edge)).toBe(true)
+      for (const port of edge.ports!) {
+        const frame = doc.regions().find(region => region.kind === 'group' && region.id === port.boundary?.id)
+        if (!frame) continue
+        // The only owned ink inside the frame is the face cell the port meets.
+        const face = `${port.x + (port.side === 'L' ? 1 : port.side === 'R' ? -1 : 0)},${port.y + (port.side === 'T' ? 1 : port.side === 'B' ? -1 : 0)}`
+        const inside = [...doc.entries()].filter(([x, y, cell]) => (cell.kind === 'stroke' || cell.kind === 'marker')
+          && cell.owners.some(owner => owner.kind === 'edge' && owner.id === edge.id)
+          && x >= frame.canvasColStart && x < frame.canvasColEnd && y >= frame.canvasRow && y < frame.canvasRow + (frame.rowSpan ?? 1))
+          .map(([x, y]) => `${x},${y}`).filter(key => key !== face)
+        expect(inside, `ASCII=${useAscii} ${frame.id}\n${rendered.text}`).toEqual([])
+      }
+      expect(rendered.receipt.layoutCertification?.status, `ASCII=${useAscii}`).toBe('passed')
+    }
   })
 
   it('honors hard display-cell width without splitting CJK or ZWJ graphemes', () => {

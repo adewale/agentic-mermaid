@@ -1029,7 +1029,9 @@ test.each([false, true])('retains a proved note seat outside obstructed columns 
 // or three notes on a framed class the frame's padding can leave the later
 // ones no seat within 24px of the class, so those cases check each note sits
 // within 24px of the frame it had to leave: a seat a whole note lane out is
-// the defect.
+// the defect. Long notes fill the seats below the frame and take one moved
+// sideways past it, which a leading-room shift must keep joined from the
+// same class face.
 describe('class notes sit beside their own class on a free side', () => {
   type Box = { x: number; y: number; width: number; height: number }
   const bodies: Record<string, string> = {
@@ -1041,8 +1043,9 @@ describe('class notes sit beside their own class on a free side', () => {
     'free-standing and attached': 'A --> B\nnote "free standing"\nnote for B "on B"',
     'two notes on a framed class': 'namespace Shop {\n  class Order\n  class Line\n  class Item\n}\nOrder --> Line\nLine --> Item\nCustomer --> Order\nnote for Line "inside a namespace"\nnote for Line "and another"',
     'three notes on a framed class': 'namespace Shop {\n  class Order\n  class Line\n  class Item\n}\nOrder --> Line\nLine --> Item\nCustomer --> Order\nnote for Line "inside a namespace"\nnote for Line "and another"\nnote for Line "third"',
+    'three long notes on a framed class': 'namespace Shop {\n  class Order\n  class Line\n  class Item\n}\nOrder --> Line\nLine --> Item\nCustomer --> Order\nnote for Line "a medium length note"\nnote for Line "a much longer note inside the namespace"\nnote for Line "an extremely long note that keeps going and going past"',
   }
-  const unreached = new Set(['two notes on a framed class', 'three notes on a framed class'])
+  const unreached = new Set(['two notes on a framed class', 'three notes on a framed class', 'three long notes on a framed class'])
   const cases = ['TB', 'BT', 'LR', 'RL'].flatMap(direction => Object.entries(bodies).map(([name, body]) => ({ direction, name, body })))
   const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
   const gap = (a: Box, b: Box): number => Math.hypot(Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width)), Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height)))

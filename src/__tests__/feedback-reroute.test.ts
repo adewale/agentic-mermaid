@@ -62,7 +62,11 @@ describe('measured ELK rectangle fan-in marker capacity', () => {
       expect(style.lineWidth * (thick ? 2 : 1)).toBe(4)
       const input = convertToElkFormat(graph, options), target = input.children!.find(node => node.id === 'T')!
       const actual = positioned.nodes.find(node => node.id === 'T')!
-      expect([actual.width, actual.height]).toEqual([target.width!, target.height!])
+      // The layout grid rounds each size up to a 1/64 px multiple, never below what was asked.
+      for (const [placed, asked] of [[actual.width, target.width!], [actual.height, target.height!]] as const) {
+        expect(placed).toBeGreaterThanOrEqual(asked)
+        expect(placed - asked).toBeLessThan(1 / 64)
+      }
       expect(direction === 'LR' || direction === 'RL' ? actual.height : actual.width).toBeGreaterThanOrEqual(72)
       expect(graph).toEqual(before)
       expect(positioned.edges.map(edge => [edge.source, edge.target])).toEqual([['A', 'T'], ['B', 'T']])

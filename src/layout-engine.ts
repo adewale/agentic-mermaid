@@ -25,7 +25,7 @@ import { preparePixelText } from './shared/prepared-text.ts'
 import type { ElkExtendedEdge, ElkNode, LayoutOptions } from 'elkjs'
 import { resolveClassInlineStyle, resolveEdgeInlineStyle, resolveNodeInlineStyle } from './color-resolver.ts'
 import type { LayerReuse } from './elk-layered/kernel/graph.ts'
-import { elkLayoutSync } from './elk-instance.ts'
+import { elkLayoutSync, fitElkSizesToLayoutGrid, snapElkLayoutToGrid } from './elk-instance.ts'
 import { graphEdgeMarkerPaintRegions } from './graph-connectors.ts'
 import { DeferredDependencyError, directionToElk, runElkGraphBackend } from './layout/backend.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
@@ -2628,13 +2628,14 @@ function layoutCandidate(
   // pipeline and certification. Compound/state/connected graphs still use ELK.
   if (graph.nodes.size === 1 && graph.edges.length === 0 && graph.subgraphs.length === 0
     && !graph.stateNotes?.length && !stateVisual && elkGraph.children?.length === 1) {
-    const child = elkGraph.children[0]!
-    const result = {
+    // The ELK boundary's layout grid applies to this placement as to ELK's.
+    const child = fitElkSizesToLayoutGrid(elkGraph).children![0]!
+    const result = snapElkLayoutToGrid({
       ...elkGraph,
       width: child.width! + 2 * opts.padding,
       height: child.height! + 2 * opts.padding,
       children: [{ ...child, x: opts.padding, y: opts.padding }],
-    }
+    })
     return elkToPositioned(result, graph, mergeEdges, opts.padding, style, 18, options.linkRankFallback)
   }
   // ELK Layered can reject rare

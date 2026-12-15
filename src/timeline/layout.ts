@@ -1,4 +1,4 @@
-import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
+import { preparePixelText, type PixelTextBlock, type PixelTextOptions } from '../shared/prepared-text.ts'
 import type {
   TimelineDiagram,
   PositionedTimelineDiagram,
@@ -69,6 +69,17 @@ const TL = {
 /** Width control never wraps below this (px): narrower than ~4 characters
  *  produces vertical letter soup instead of a narrower chart. */
 const TIMELINE_MIN_WRAP = 36
+
+/** Timeline wraps text at spaces and authored break hints only. A word wider
+ *  than its wrap width widens the wrap, and so its box, which is sized from
+ *  the text: a break at an arbitrary character would garble a token such as
+ *  a URL or a Markdown link. LABEL_OVERFLOW reports a word past the
+ *  character cap. */
+function timelineText(text: string, options: PixelTextOptions & { maxWidth: number }): PixelTextBlock {
+  const words = text.match(/[^\s\u00ad\u200b]+\u00ad?/gu) ?? []
+  const widest = Math.max(0, ...words.map(word => preparePixelText(word.replace(/\u00ad$/u, '-'), { ...options, maxWidth: undefined }).width))
+  return preparePixelText(text, { ...options, maxWidth: Math.max(options.maxWidth, widest) })
+}
 
 /** Shared by layout (sizing) and renderer (drawing) — keep it single-sourced. */
 export const TIMELINE_STYLE_DEFAULTS: RenderStyleDefaults = {
@@ -150,7 +161,7 @@ export function layoutTimelineDiagram(
   const showSectionFrames = diagram.sections.length > 1 || hasNamedSections
   let sectionHeaderHeight = hasNamedSections ? Math.max(TL.sectionHeaderHeight, style.groupHeaderFontSize + style.groupPaddingY) : 0
   const sectionPadX = showSectionFrames ? style.groupPaddingX : 0
-  const titleBlock = diagram.title ? preparePixelText(diagram.title, { display: 'literal', transform: style.groupTextTransform, fontSize: TL.titleFontSize, fontWeight: TL.titleFontWeight, letterSpacing: style.groupLetterSpacing, maxWidth: TL.titleWrapWidth }) : undefined
+  const titleBlock = diagram.title ? timelineText(diagram.title, { display: 'literal', transform: style.groupTextTransform, fontSize: TL.titleFontSize, fontWeight: TL.titleFontWeight, letterSpacing: style.groupLetterSpacing, maxWidth: TL.titleWrapWidth }) : undefined
   const titleText = titleBlock?.text
   const titleMetrics = titleBlock
 
@@ -351,16 +362,16 @@ function computeSectionMetrics(
 ): SectionMetric[] {
   const mainOf = (width: number, height: number): number => (vertical ? height : width)
   return diagram.sections.map(section => {
-    const block = section.label ? preparePixelText(section.label, { display: 'literal', transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing, fontFamily: style.groupFont, maxWidth: TL.sectionWrapWidth }) : undefined
+    const block = section.label ? timelineText(section.label, { display: 'literal', transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing, fontFamily: style.groupFont, maxWidth: TL.sectionWrapWidth }) : undefined
     const wrappedSectionLabel = block?.text
     const periodMetrics: PeriodMetric[] = section.periods.map(period => {
-      const pillText = preparePixelText(period.label, { display: 'literal', transform: style.edgeTextTransform, fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing, maxWidth: caps.pill })
+      const pillText = timelineText(period.label, { display: 'literal', transform: style.edgeTextTransform, fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing, maxWidth: caps.pill })
       const wrappedPeriodLabel = pillText.text
       const pillWidth = Math.max(caps.pillMinWidth, pillText.width + style.nodePaddingX * 2)
       const pillHeight = pillText.height + style.nodePaddingY * 2
 
       const eventMetrics = period.events.map(event => {
-        const text = preparePixelText(event.text, { display: 'literal', transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, maxWidth: caps.event })
+        const text = timelineText(event.text, { display: 'literal', transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, maxWidth: caps.event })
         const wrappedEventText = text.text
         return {
           text: wrappedEventText,

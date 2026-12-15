@@ -1887,7 +1887,8 @@ function segmentCrossesObstacleInterior(a: Point, b: Point, obstacle: RouteObsta
       [a.x, b.x - a.x, obstacle.x, obstacle.x + obstacle.width],
       [a.y, b.y - a.y, obstacle.y, obstacle.y + obstacle.height],
     ]) {
-      if (delta === 0) { if (start! <= min! + ROUTE_EPSILON || start! >= max! - ROUTE_EPSILON) return false; continue }
+      // A run level or upright up to rounding is one, as in the branches below.
+      if (Math.abs(delta!) <= ROUTE_EPSILON) { if (start! <= min! + ROUTE_EPSILON || start! >= max! - ROUTE_EPSILON) return false; continue }
       const first = (min! - start!) / delta!, last = (max! - start!) / delta!
       low = Math.max(low, Math.min(first, last)); high = Math.min(high, Math.max(first, last))
       if (low >= high) return false

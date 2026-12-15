@@ -6,7 +6,7 @@ import { connectorEndpointAnchors, connectorMidpoints } from './connector-geomet
 import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
-import { measureMonospaceTextWidth, measureTextWidth } from '../text-metrics.ts'
+import { measureFittedTextWidth, measureMonospaceTextWidth } from '../text-metrics.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { joinMayMiter } from './stroke-joins.ts'
 
@@ -511,11 +511,12 @@ export function connectorInlineLabelVisualBounds(
  * they are rounded up to 0.01em.
  *
  * `fitted` lines are drawn as the writer fits prepared ASCII text: textLength
- * = the default estimated width, lengthAdjust="spacingAndGlyphs". The
- * estimate pads each run by 0.15em, so short runs are stretched most. Every
- * one- and two-glyph printable-ASCII line was measured (the second glyph and
- * pair kerning included), and every ASCII line of the real-diagram corpus
- * stays within the result. Only lines that start with a glyph in `edges[0]`
+ * = the default estimate's glyph advance (the bundled Inter advances, without
+ * the 0.15em padding that stays as space after the glyphs),
+ * lengthAdjust="spacingAndGlyphs", at whichever end of its advance box the
+ * anchor puts it. Every one- and two-glyph printable-ASCII line was measured
+ * (the second glyph and pair kerning included), and every ASCII line of the
+ * real-diagram corpus stays within the result. Only lines that start with a glyph in `edges[0]`
  * reach left of their advance, and only lines that end with one in
  * `edges[1]` reach right of it (`undefined`: any glyph). `monospace`: the
  * same at 0.6em per character. `natural`: unfitted glyphs of printable ASCII,
@@ -533,7 +534,7 @@ const TEXT_INK_OVERHANG: Readonly<Record<string, TextInkOverhang>> = {
   'dejavu sans': { fitted: [0.15, 0.05], monospace: [0.12, 0.05], edges: ['JTY_j', 'KTY_fk'], natural: [0.07, 0.16], below: 0 },
   'caveat': { fitted: [0.18, 0.58], monospace: [0.31, 0.89], edges: [']Jjy', undefined], natural: [0.09, 0.31], below: 0 },
   'eb garamond': { fitted: [0.18, 0.18], monospace: [0.16, 0.24], edges: ['AJXj', '47AKQRVWYfgkvwy'], natural: [0.08, 0.17], below: 0 },
-  'architects daughter': { fitted: [0.25, 0.12], monospace: [0.45, 0.19], edges: [',;j', '#*{'], natural: [0.13, 0.13], below: 0.13 },
+  'architects daughter': { fitted: [0.27, 0.15], monospace: [0.45, 0.19], edges: [',;j', '#*{'], natural: [0.13, 0.13], below: 0.13 },
   'share tech mono': { fitted: [0, 0], monospace: [0, 0], edges: ['', ''], natural: [0, 0], below: 0 },
 }
 
@@ -548,14 +549,15 @@ function bundledTextFace(stack: string | undefined): TextInkOverhang {
   return TEXT_INK_OVERHANG.inter!
 }
 
-/** How much a fitted advance stretches glyphs beyond the default estimate
- * the overhang table was measured at; a host measurement that reports wider
- * text stretches the glyphs, and their overhang, by the same factor. */
+/** How much a fitted advance stretches glyphs beyond the default estimate's
+ * glyph advance the overhang table was measured at; a host measurement that
+ * reports wider text stretches the glyphs, and their overhang, by the same
+ * factor. */
 function fittedStretch(block: PixelTextBlock, text: string, width: number, bold: boolean): number {
   const weight = bold ? Math.max(700, block.fontWeight) : block.fontWeight
   const estimate = withTextMeasurementExecution(undefined, () => block.monospace
     ? measureMonospaceTextWidth(text, block.fontSize)
-    : measureTextWidth(text, block.fontSize, weight))
+    : measureFittedTextWidth(text, block.fontSize, weight))
   return estimate > 0 ? Math.max(1, width / estimate) : 1
 }
 
@@ -594,8 +596,8 @@ function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFo
     const reachRight = edgeReaches(face.edges[1], text.at(-1)) || (block.monospace && edgeReaches(inter.edges[1], text.at(-1)))
     if (!reachLeft && !reachRight) continue
     const stretch = line.fragments
-      ? line.fragments.reduce((max, fragment) => Math.max(max, fittedStretch(block, fragment.text, fragment.width, line.runs[fragment.runIndex]?.bold ?? false)), 1)
-      : fittedStretch(block, text, line.width, false)
+      ? line.fragments.reduce((max, fragment) => Math.max(max, fittedStretch(block, fragment.text, fragment.glyphWidth ?? fragment.width, line.runs[fragment.runIndex]?.bold ?? false)), 1)
+      : fittedStretch(block, text, line.glyphWidth ?? line.width, false)
     if (reachLeft) left = Math.max(left, extent[0] * em * stretch)
     if (reachRight) right = Math.max(right, extent[1] * em * stretch)
   }

@@ -277,6 +277,38 @@ describe('gantt layout — axes and markers', () => {
       .toEqual({ above: true, below: true, overlapping: [] })
   })
 
+  // Every axis label clears the labels beside it, in every look: a look with
+  // larger or bolder type, or more ticks than the plot's width holds, draws
+  // fewer ticks rather than printing one label over the next. Measured on the
+  // rendered <text> (x is the label's center, textLength its drawn advance).
+  const officialSampler = extractOfficialCorpus().find(fence => fence.id === 'gantt:official-syntax/gantt.md#10')!.source
+  test.each([
+    ...['default', ...knownStyles()].map(style => [`the official sampler's yearly axis, ${style} look`, officialSampler, style === 'default' ? undefined : style] as const),
+    ['a daily tickInterval over a quarter', `gantt
+      dateFormat YYYY-MM-DD
+      tickInterval 1day
+      axisFormat %Y-%m-%d
+      topAxis
+      A :a, 2024-01-01, 90d
+    `, undefined],
+  ])('axis tick labels clear their neighbours: %s', (_case, source, style) => {
+    const svg = renderMermaidSVG(source, style ? { style } : {})
+    const number = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))![1])
+    const axes = new Map<number, Array<{ text: string; left: number; right: number }>>()
+    for (const [tag, text] of svg.matchAll(/<text[^>]* class="gantt-axis-label"[^>]*>([^<]*)/g)) {
+      expect(tag).toContain('text-anchor="middle"')
+      const x = number(tag, 'x'), half = number(tag, 'textLength') / 2
+      axes.set(number(tag, 'y'), [...axes.get(number(tag, 'y')) ?? [], { text: text!, left: x - half, right: x + half }])
+    }
+    const tickAxes = [...axes.values()].filter(labels => labels.length > 1)
+    expect(tickAxes).toHaveLength(2) // the top and bottom axes; a vert label draws alone
+    const crowded = tickAxes.flatMap(labels => labels.sort((a, b) => a.left - b.left).slice(1)
+      .map((label, i) => [labels[i]!, label] as const)
+      .filter(([prev, next]) => next.left - prev.right < 1)
+      .map(([prev, next]) => `${prev.text}|${next.text}`))
+    expect(crowded).toEqual([])
+  })
+
   test('ticks are bounded even with a 1minute interval over months (mermaid PR #7197)', () => {
     const { model, schedule } = layoutOf(`gantt
       dateFormat YYYY-MM-DD

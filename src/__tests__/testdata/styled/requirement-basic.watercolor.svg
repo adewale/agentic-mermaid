@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="246.072" height="509.4" viewBox="0 0 246.072 509.4" style="--bg:#fdfbf6;--fg:#31302c;--line:#4d4a44;--accent:#7a6a52;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdfbf6" class="am-169enx210pog6i"><style>
-  svg.am-169enx210pog6i { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
-  svg.am-169enx210pog6i {
+<svg xmlns="http://www.w3.org/2000/svg" width="270.6875" height="509.421875" viewBox="0 0 270.6875 509.421875" style="--bg:#fdfbf6;--fg:#31302c;--line:#4d4a44;--accent:#7a6a52;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdfbf6" class="am-16u5o1e07wjszz"><style>
+  svg.am-16u5o1e07wjszz { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
+  svg.am-16u5o1e07wjszz {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #31302c;
     --_text-sec:      #5e5d58;
@@ -16,7 +16,7 @@
     --_key-badge:     #e9e7e2;
   }
 </style>
-<rect width="246.072" height="509.4" fill="#fdfbf6" data-backdrop="page" />
+<rect width="270.6875" height="509.421875" fill="#fdfbf6" data-backdrop="page" />
 <defs>  <marker id="requirement-arrow" markerWidth="9" markerHeight="7" refX="9" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
     <polygon points="0 0, 9 3.5, 0 7" fill="none" stroke="#7a6a52" stroke-width="1" />
   </marker>
@@ -25,29 +25,29 @@
     <path d="M2 6H10M6 2V10" fill="#fdfbf6" stroke="#7a6a52" stroke-width="1" />
   </marker></defs>
 <g class="requirement-node default" data-id="fast" data-role="node">
-  <path d="M32.542,301.225 L212.808,299.423 L215.192,476.317 L31.957,476.569 Z" fill="#ead9b9" fill-opacity="0.3" stroke="none" />
-  <path d="M32.542,301.225 L212.808,299.423 L215.192,476.317 L31.957,476.569 Z" fill="none" stroke="#ead9b9" stroke-width="1.4" stroke-opacity="0.34" />
-  <path d="M33.53 301.15 C84.68 298.83, 138.61 299.04, 213.3 298.45 M214.6 298.4 C216.4 340.37, 216.11 380.29, 215.73 475.98 M213.01 477.85 C149.89 477.47, 89.76 474.59, 33.34 475.93 M33.57 479.04 C29.28 431.31, 30.77 390.38, 32.87 298.29" fill="none" stroke="#5a564e" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M32.79 356.76 C96.72 358.43, 160.25 356.51, 215.71 356.66" fill="none" stroke="#5a564e" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" />
-  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="123.036" y="328.9" text-anchor="middle" font-family="Caveat" font-size="13" font-weight="500" fill="#31302c" data-prepared-text="true"><tspan x="123.036" dy="-3.9" textLength="105.69" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">&lt;&lt;Requirement&gt;&gt;</tspan><tspan x="123.036" dy="16.9" textLength="22.698" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">fast</tspan></text>
-  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="48" y="374.25" text-anchor="start" font-family="Caveat" font-size="13" font-weight="400" fill="#31302c" data-id="field:fast:0" data-role="attribute" data-prepared-text="true" dy="4.55" textLength="20.904" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">ID: 1</text>
-  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="48" y="400.15" text-anchor="start" font-family="Caveat" font-size="13" font-weight="400" fill="#31302c" data-id="field:fast:1" data-role="attribute" data-prepared-text="true" dy="4.55" textLength="150.072" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Text: Respond within 100ms</text>
-  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="48" y="426.05" text-anchor="start" font-family="Caveat" font-size="13" font-weight="400" fill="#31302c" data-id="field:fast:2" data-role="attribute" data-prepared-text="true" dy="4.55" textLength="57.408" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Risk: High</text>
-  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="48" y="451.95" text-anchor="start" font-family="Caveat" font-size="13" font-weight="400" fill="#31302c" data-id="field:fast:3" data-role="attribute" data-prepared-text="true" dy="4.55" textLength="95.316" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Verification: Test</text>
+  <path d="M32.542,301.241 L237.423,299.439 L239.808,476.339 L31.957,476.591 Z" fill="#ead9b9" fill-opacity="0.3" stroke="none" />
+  <path d="M32.542,301.241 L237.423,299.439 L239.808,476.339 L31.957,476.591 Z" fill="none" stroke="#ead9b9" stroke-width="1.4" stroke-opacity="0.34" />
+  <path d="M33.36 301.04 C91.86 298.94, 152.84 299.12, 238 298.63 M239.21 298.41 C241.02 340.39, 240.73 380.31, 240.35 476 M237.74 477.82 C166.13 477.33, 97.16 474.77, 33.19 476.12 M33.57 479.06 C29.28 431.33, 30.77 390.4, 32.87 298.3" fill="none" stroke="#5a564e" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M32.71 356.89 C105.53 358.4, 178 356.69, 240.14 356.8" fill="none" stroke="#5a564e" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" />
+  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="135.34375" y="328.915625" text-anchor="middle" font-family="Caveat" font-size="13" font-weight="500" fill="#31302c" data-prepared-text="true"><tspan x="135.34375" dy="-3.9" textLength="113.9912109375" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">&lt;&lt;Requirement&gt;&gt;</tspan><tspan x="135.34375" dy="16.9" textLength="23.740234375" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">fast</tspan></text>
+  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="48" y="374.265625" text-anchor="start" font-family="Caveat" font-size="13" font-weight="400" fill="#31302c" data-id="field:fast:0" data-role="attribute" data-prepared-text="true" dy="4.55" textLength="25.56201171875" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">ID: 1</text>
+  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="48" y="400.165625" text-anchor="start" font-family="Caveat" font-size="13" font-weight="400" fill="#31302c" data-id="field:fast:1" data-role="attribute" data-prepared-text="true" dy="4.55" textLength="172.732421875" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Text: Respond within 100ms</text>
+  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="48" y="426.065625" text-anchor="start" font-family="Caveat" font-size="13" font-weight="400" fill="#31302c" data-id="field:fast:2" data-role="attribute" data-prepared-text="true" dy="4.55" textLength="61.3818359375" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Risk: High</text>
+  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="48" y="451.965625" text-anchor="start" font-family="Caveat" font-size="13" font-weight="400" fill="#31302c" data-id="field:fast:3" data-role="attribute" data-prepared-text="true" dy="4.55" textLength="104.64111328125" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Verification: Test</text>
 </g>
 <g class="requirement-node default" data-id="benchmark" data-role="node">
-  <path d="M53.128,31.009 L194.137,32.988 L193.546,132.215 L52.994,130.348 Z" fill="#ead9b9" fill-opacity="0.3" stroke="none" />
-  <path d="M53.128,31.009 L194.137,32.988 L193.546,132.215 L52.994,130.348 Z" fill="none" stroke="#ead9b9" stroke-width="1.4" stroke-opacity="0.34" />
-  <path d="M54.64 31.66 C84.76 31.02, 116.56 31.1, 191.78 32.3 M193.41 32.58 C193.99 64.8, 192.19 96.27, 191.48 130.8 M193.12 130.7 C163.02 133.86, 130.08 130.65, 52.21 133.15 M51.46 129.92 C52.76 101.94, 52.17 73.23, 53.85 32.1" fill="none" stroke="#5a564e" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M52.03 88.26 C103.77 89.02, 157.49 88.21, 192.02 90.29" fill="none" stroke="#5a564e" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" />
-  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="123.036" y="60.9" text-anchor="middle" font-family="Caveat" font-size="13" font-weight="500" fill="#31302c" data-prepared-text="true"><tspan x="123.036" dy="-3.9" textLength="77.532" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">&lt;&lt;Element&gt;&gt;</tspan><tspan x="123.036" dy="16.9" textLength="68.64" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">benchmark</tspan></text>
-  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="69.036" y="106.25" text-anchor="start" font-family="Caveat" font-size="13" font-weight="400" fill="#31302c" data-id="field:benchmark:0" data-role="attribute" data-prepared-text="true" dy="4.55" textLength="56.004" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Type: test</text>
+  <path d="M65.436,31.009 L206.445,32.988 L205.854,132.218 L65.302,130.351 Z" fill="#ead9b9" fill-opacity="0.3" stroke="none" />
+  <path d="M65.436,31.009 L206.445,32.988 L205.854,132.218 L65.302,130.351 Z" fill="none" stroke="#ead9b9" stroke-width="1.4" stroke-opacity="0.34" />
+  <path d="M66.95 31.66 C97.07 31.02, 128.87 31.1, 204.09 32.3 M205.72 32.58 C206.3 64.8, 204.5 96.27, 203.79 130.81 M205.43 130.7 C175.33 133.87, 142.39 130.66, 64.52 133.16 M63.77 129.92 C65.07 101.94, 64.48 73.23, 66.16 32.1" fill="none" stroke="#5a564e" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M64.34 88.26 C116.08 89.02, 169.8 88.21, 204.32 90.29" fill="none" stroke="#5a564e" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" />
+  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="135.34375" y="60.9" text-anchor="middle" font-family="Caveat" font-size="13" font-weight="500" fill="#31302c" data-prepared-text="true"><tspan x="135.34375" dy="-3.9" textLength="84.88720703125" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">&lt;&lt;Element&gt;&gt;</tspan><tspan x="135.34375" dy="16.9" textLength="70.0400390625" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">benchmark</tspan></text>
+  <text paint-order="stroke" stroke="#fdfbf6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="81.34375" y="106.25" text-anchor="start" font-family="Caveat" font-size="13" font-weight="400" fill="#31302c" data-id="field:benchmark:0" data-role="attribute" data-prepared-text="true" dy="4.55" textLength="61.5849609375" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Type: test</text>
 </g>
-<polyline stroke-opacity="0" points="123.036,131.7 123.036,300" fill="none" stroke="#4d4a44" stroke-width="1" stroke-dasharray="6 4" data-relationship="verifies" data-direction="forward" data-id="relation-1" data-role="relationship" data-from="benchmark" data-to="fast" role="graphics-symbol" aria-roledescription="relation" aria-label="benchmark to fast: &lt;&lt;verifies&gt;&gt;" />
-<path d="M123.95 130.9 C124.1 180.49, 125 226.1, 121.68 298.84" fill="none" stroke="#4d4a44" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="6 4" data-relationship="verifies" data-direction="forward" data-from="benchmark" data-to="fast" />
-<polyline points="123.036,131.7 123.036,300" stroke="#4d4a44" stroke-width="1" marker-end="url(#requirement-arrow)" fill="none" stroke-opacity="0" pointer-events="none" />
+<polyline stroke-opacity="0" points="135.34375,131.703125 135.34375,300.015625" fill="none" stroke="#4d4a44" stroke-width="1" stroke-dasharray="6 4" data-relationship="verifies" data-direction="forward" data-id="relation-1" data-role="relationship" data-from="benchmark" data-to="fast" role="graphics-symbol" aria-roledescription="relation" aria-label="benchmark to fast: &lt;&lt;verifies&gt;&gt;" />
+<path d="M136.26 130.91 C136.41 180.5, 137.31 226.11, 133.99 298.86" fill="none" stroke="#4d4a44" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="6 4" data-relationship="verifies" data-direction="forward" data-from="benchmark" data-to="fast" />
+<polyline points="135.34375,131.703125 135.34375,300.015625" stroke="#4d4a44" stroke-width="1" marker-end="url(#requirement-arrow)" fill="none" stroke-opacity="0" pointer-events="none" />
 <g class="requirement-edge-label">
-  <rect x="45.986" y="204.7" width="73.05" height="22.3" fill="#fdfbf6" stroke="none" />
-  <text x="82.511" y="215.85" text-anchor="middle" font-size="11" font-weight="400" fill="#31302c" data-prepared-text="true" dy="3.85" textLength="61.05" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">&lt;&lt;verifies&gt;&gt;</text>
+  <rect x="50.2230957031" y="204.709375" width="81.11630859375" height="22.3" fill="#fdfbf6" stroke="none" />
+  <text x="90.78125" y="215.859375" text-anchor="middle" font-size="11" font-weight="400" fill="#31302c" data-prepared-text="true" dy="3.85" textLength="67.46630859375" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">&lt;&lt;verifies&gt;&gt;</text>
 </g>
 </svg>

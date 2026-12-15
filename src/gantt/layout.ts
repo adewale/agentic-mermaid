@@ -13,6 +13,7 @@ import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 // ============================================================================
 
 import { breakLineTags } from '../multiline-utils.ts'
+import { charAdvanceEm } from '../text-metrics.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { type PixelTextBlock, preparePixelText } from '../shared/prepared-text.ts'
 import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
@@ -251,6 +252,33 @@ export function resolveTicks(schedule: GanttSchedule, model: GanttModel, targetT
     out.push({ time: schedule.timeMin, label: formatGanttInstant(schedule.timeMin, plan.format) })
   }
   return out
+}
+
+/** A resolved tick with its axis label prepared in the axis type. */
+interface GanttTickLabel { time: EpochMs; label: string; block: PixelTextBlock }
+
+/** The advance an axis label's glyphs are drawn at, centered on its tick (an
+ * SVG textLength); the measured width also holds the estimate's padding,
+ * which stays as space beside them. */
+function drawnLabelAdvance(block: PixelTextBlock): number {
+  return Math.max(0, ...block.lineBlocks.map(line => line.glyphWidth ?? line.width))
+}
+
+/**
+ * The ticks an axis draws: every stride-th resolved tick from the first, at
+ * the smallest stride where each drawn label, centered on its tick at `xOf`,
+ * clears the next drawn label by `gap`. A single label always fits.
+ */
+function thinGanttTickLabels(ticks: readonly GanttTickLabel[], xOf: (time: EpochMs) => number, gap: number): GanttTickLabel[] {
+  for (let stride = 1; stride < ticks.length; stride++) {
+    const kept = ticks.filter((_, index) => index % stride === 0)
+    const clear = kept.every((tick, index) => {
+      const prev = kept[index - 1]
+      return !prev || xOf(tick.time) - xOf(prev.time) >= (drawnLabelAdvance(prev.block) + drawnLabelAdvance(tick.block)) / 2 + gap
+    })
+    if (clear) return kept
+  }
+  return ticks.slice(0, 1)
 }
 
 /** One way a task can occupy its lane: the horizontal extent it claims. */
@@ -510,17 +538,16 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
   // grows to hold it. A title wider than the chart widens the canvas.
   const span = Math.max(1, schedule.timeMax - schedule.timeMin)
   const tickLabels = resolveTicks(schedule, model).map(tick => ({ ...tick, block: preparePixelText(tick.label, { display: 'literal', transform: style.edgeTextTransform, fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing }) }))
-  const tickOverhang = (plotW: number): number =>
+  const tickOverhang = (labels: readonly GanttTickLabel[], plotW: number): number =>
     Math.max(
       0,
-      ...tickLabels.map(tick => {
+      ...labels.map(tick => {
         const half = tick.block.width / 2
         return half - ((schedule.timeMax - tick.time) / span) * plotW
       }),
     )
   const plotX = GL.padding + labelColumnWidth
   const naturalWidth = options.width ?? GL.padding * 2 + labelColumnWidth + GL.plotWidth
-  const rightPadding = Math.max(GL.padding, Math.ceil(tickOverhang(Math.max(120, naturalWidth - plotX - GL.padding)) + GANTT_EDGE_GAP))
   const titleBlock = model.title
     ? preparePixelText(model.title, {
         display: 'literal',
@@ -533,8 +560,20 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
     : undefined
   const titleWidth = titleBlock?.width ?? 0
   const titleExtraHeight = titleBlock ? titleBlock.height - titleBlock.lineHeight : 0
-  const width = options.width ?? Math.max(naturalWidth + rightPadding - GL.padding, Math.ceil(titleWidth) + GL.padding * 2)
-  const plotW = Math.max(120, width - plotX - rightPadding)
+  const frame = (labels: readonly GanttTickLabel[]) => {
+    const rightPadding = Math.max(GL.padding, Math.ceil(tickOverhang(labels, Math.max(120, naturalWidth - plotX - GL.padding)) + GANTT_EDGE_GAP))
+    const width = options.width ?? Math.max(naturalWidth + rightPadding - GL.padding, Math.ceil(titleWidth) + GL.padding * 2)
+    return { width, plotW: Math.max(120, width - plotX - rightPadding) }
+  }
+  // Every axis label the plot draws clears its drawn neighbours by a space of
+  // its own type (the terminal axis keeps one blank cell): too many ticks for
+  // the plot's width, or type a look enlarges, draws every stride-th tick.
+  // Fewer labels only narrow the right margin, which widens the plot and
+  // with it every gap between the ticks kept.
+  const axisLabelGap = charAdvanceEm(' ', style.edgeLabelFontWeight) * style.edgeLabelFontSize + Math.max(0, style.edgeLetterSpacing)
+  const allTicksFrame = frame(tickLabels)
+  const drawnTickLabels = thinGanttTickLabels(tickLabels, time => ((time - schedule.timeMin) / span) * allTicksFrame.plotW, axisLabelGap)
+  const { width, plotW } = drawnTickLabels.length === tickLabels.length ? allTicksFrame : frame(drawnTickLabels)
 
   const titleH = titleBlock ? Math.max(ganttTitleHeight(style) + titleExtraHeight, titleBlock.height) : 0
   const axisH = ganttAxisHeight(style)
@@ -675,7 +714,7 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
   const height = plotY + plotH + axisH + GL.padding
 
   // ---- ticks / markers --------------------------------------------------------
-  const ticks: GanttTick[] = tickLabels.map(t => ({
+  const ticks: GanttTick[] = drawnTickLabels.map(t => ({
     time: t.time,
     x: xOf(t.time),
     label: t.label,

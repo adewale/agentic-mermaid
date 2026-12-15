@@ -106,8 +106,8 @@
     "c4": {
       "requests": 36,
       "raw": 991000,
-      "gzip": 318000,
-      "brotli": 273000
+      "gzip": 321000,
+      "brotli": 276000
     },
     "packet": {
       "requests": 32,
@@ -183,9 +183,9 @@
     },
     "wardley": {
       "requests": 31,
-      "raw": 720000,
-      "gzip": 233000,
-      "brotli": 199000
+      "raw": 724000,
+      "gzip": 236000,
+      "brotli": 201000
     },
     "venn": {
       "requests": 31,

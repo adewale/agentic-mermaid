@@ -15,6 +15,7 @@ import { shapeOutline } from '../../shape-outline.ts'
 import { nodePaintBounds, paintedStrokeExtent, unionSceneBounds } from '../../scene/bounds.ts'
 import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
+import { segmentEntersLabelRectangle } from '../../shared/edge-label-geometry.ts'
 import { MAX_PREFERENCE_EDGES, MAX_PREFERENCE_NODES } from '../route-geometry.ts'
 import { STROKE_WIDTHS } from '../../styles.ts'
 
@@ -285,6 +286,31 @@ export function alignPortLaneCandidate(
     }
     return count
   }
+  // Nor may a slide carry a route through the caption of an edge that does
+  // not meet a moved node. The moved node's own edges are laid again with it
+  // (duplicate lanes, caption seats, the straightener), and their captions
+  // ride their shifted runs; another edge's caption keeps its seat, and a run
+  // carried into it takes that seat away. mermaid#5094: sliding internal DNS
+  // server under internal server group carried its arrival run through "d.
+  // Measuring the speed and obtain the fastest IP address", wider than the
+  // channel the run left it; that edge then kept a jog with its caption
+  // across the run and its group's frame. Read over a snapshot of the routes.
+  const routesThroughCaptions = (routes: readonly { points: Point[]; labelPosition?: Point }[], moved: ReadonlySet<string>): number => {
+    let count = 0
+    edges.forEach((edge, index) => {
+      if (moved.has(edge.source) || moved.has(edge.target)) return
+      const pill = labelRectangle({ ...edge, labelPosition: routes[index]!.labelPosition }, style)
+      if (!pill) return
+      edges.forEach((other, otherIndex) => {
+        if (other === edge || other.style === 'invisible') return
+        const points = routes[otherIndex]!.points
+        for (let q = 1; q < points.length; q++) {
+          if (segmentEntersLabelRectangle(points[q - 1]!, points[q]!, pill)) { count++; break }
+        }
+      })
+    })
+    return count
+  }
   // Nor may a slide lay a straight route along another route into the same
   // target for longer than its own way from its source to the join: the
   // shared line then reads as that route leaving its source
@@ -314,14 +340,17 @@ export function alignPortLaneCandidate(
     return count
   }
   /** Run `slide`, which reports false when it declined before moving
-   * anything; undo it when it brought a caption onto another or laid a
-   * straight route along another arrival (exitRuns). */
+   * anything; undo it when it brought a caption onto another, laid a
+   * straight route along another arrival (exitRuns), or carried a route
+   * through the caption of an edge no moved node owns. */
   const keepsCaptionsApart = (slide: () => boolean | void): boolean => {
     const before = captionOverlaps(), runs = exitRuns()
     const boxes = nodes.map(node => ({ x: node.x, y: node.y }))
     const routes = edges.map(edge => ({ points: edge.points, labelPosition: edge.labelPosition }))
     if (slide() === false) return false
-    if (captionOverlaps() <= before && exitRuns() <= runs) return true
+    const moved = new Set(nodes.filter((node, index) => node.x !== boxes[index]!.x || node.y !== boxes[index]!.y).map(node => node.id))
+    const crossed = () => routesThroughCaptions(edges, moved) <= routesThroughCaptions(routes, moved)
+    if (captionOverlaps() <= before && exitRuns() <= runs && crossed()) return true
     nodes.forEach((node, index) => { node.x = boxes[index]!.x; node.y = boxes[index]!.y })
     edges.forEach((edge, index) => {
       edge.points = routes[index]!.points

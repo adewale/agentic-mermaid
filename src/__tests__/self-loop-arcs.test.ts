@@ -298,10 +298,13 @@ C -->|wait| C`
     const frame = positioned.groups.find(group => group.id === 'ActorLogic')!
     expect(loop.routeCertificate?.invariant).toBe('self-loop')
     const pill = labelRectangle(loop, resolveRenderStyle({}))!
-    expect(pill.x).toBeGreaterThanOrEqual(frame.x)
-    expect(pill.x + pill.width).toBeLessThanOrEqual(frame.x + frame.width)
-    expect(pill.y).toBeGreaterThanOrEqual(frame.y + frame.headerHeight!)
-    expect(pill.y + pill.height).toBeLessThanOrEqual(frame.y + frame.height)
+    // The caption may sit flush with the frame; its edge and the frame's are
+    // summed along different paths, so flush is allowed a rounding error.
+    const flush = 1e-9
+    expect(pill.x).toBeGreaterThanOrEqual(frame.x - flush)
+    expect(pill.x + pill.width).toBeLessThanOrEqual(frame.x + frame.width + flush)
+    expect(pill.y).toBeGreaterThanOrEqual(frame.y + frame.headerHeight! - flush)
+    expect(pill.y + pill.height).toBeLessThanOrEqual(frame.y + frame.height + flush)
     expect(auditRouteContracts(positioned, parseLegacy(source))).toEqual([])
   })
 

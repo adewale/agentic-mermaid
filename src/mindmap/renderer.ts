@@ -88,7 +88,11 @@ export function lowerMindmapDrawing<T>(marks: DrawingFactory<T>, ctx: RenderCont
         ownership: 'layout',
         contours: projection.contours,
       },
-      stroke: { lineCap: 'round' },
+      // The straight run continues the cubic's end tangent (its second
+      // control, the join and the end share the child's centre line), so a
+      // round join changes no ink; it lets paint certification bound the
+      // branch by its half-width instead of a miter at the join.
+      stroke: { lineCap: 'round', lineJoin: 'round' },
       channels: { importance: 1, category: String(branchByNode.get(edge.to) ?? 0) },
       attributes: { className: 'mindmap-edge', data: { 'branch-index': String(branchByNode.get(edge.to) ?? 0) } },
     }))

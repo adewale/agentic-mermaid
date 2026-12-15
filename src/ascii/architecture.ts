@@ -28,6 +28,7 @@ import { getPath, mergePath } from './pathfinder.ts'
 import { OccupancyMap } from './occupancy.ts'
 import { allocateFacePort, countFaceDemand, faceSize, facePortExtent, paintTerminalFrame } from './terminal-geometry.ts'
 import { visualWidth } from './width.ts'
+import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { displayText, normalizeBrTags } from '../multiline-utils.ts'
 import { oneRowDisplayText } from './multiline-utils.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
@@ -60,6 +61,12 @@ interface ArchitectureAsciiOptions extends Pick<RenderOptions, 'graphLayout'> {
 type Cardinal = 'N' | 'S' | 'E' | 'W'
 
 const BASE_X_PIXELS_PER_CELL = 8
+// The pixel layout this adapter projects measures its text in cells, one
+// cell BASE_X_PIXELS_PER_CELL wide, so the topology it hands over spaces
+// labels by the width they take on the terminal and never moves when the
+// SVG's font metrics change (official Architecture #3 doubled its projection
+// to 209 columns at Inter advances; 109 at cell widths).
+const TERMINAL_CELL_MEASUREMENT = createTextMeasurementExecution({ id: 'agentic-mermaid:terminal-cells', version: '1.0.0', measure: ({ text }) => visualWidth(text) * BASE_X_PIXELS_PER_CELL }, 'terminal')
 const Y_PIXELS_PER_ROW = 24
 const OUTER_MARGIN = 2
 const BOX_GAP = 2
@@ -74,7 +81,7 @@ export function renderArchitectureTerminal(
   const diagram = parseArchitectureDiagram(lines)
   diagram.title ??= config.title === undefined ? undefined : normalizeBrTags(config.title)
   const generated = terminalIds([...diagram.services.map(service => service.id), ...diagram.groups.map(group => group.id), ...diagram.junctions.map(junction => junction.id)])
-  const positioned = layoutArchitectureDiagram(diagram, options)
+  const positioned = withTextMeasurementExecution(TERMINAL_CELL_MEASUREMENT, () => layoutArchitectureDiagram(diagram, options))
   const terminalBudget = options.targetWidth ?? options.maxWidth ?? config.targetWidth ?? config.maxWidth
   const endpointId = (endpoint: ArchitectureEndpoint): string => endpoint.boundary === 'group' ? diagram.services.find(service => service.id === endpoint.id)?.parentId ?? endpoint.id : endpoint.id
   const faceDemand = countFaceDemand(diagram.edges.flatMap(edge => [edge.source, edge.target].map(endpoint => ({ id: endpointId(endpoint), side: endpoint.side }))))
@@ -441,8 +448,17 @@ export function renderArchitectureTerminal(
     return serviceBoxes.get(endpoint.id) ?? junctionBoxes.get(endpoint.id)
   }
 
+  /** The innermost group around the box an endpoint attaches to. A
+   * group-boundary endpoint attaches outside its group's frame, so the route
+   * lies in that group's parent: the group itself is an obstacle it must not
+   * re-enter through its own face or run along. */
+  function enclosingGroup(endpoint: ArchitectureEndpoint): string | undefined {
+    const parentId = diagram.services.find(service => service.id === endpoint.id)?.parentId ?? diagram.junctions.find(junction => junction.id === endpoint.id)?.parentId
+    return endpoint.boundary === 'group' ? diagram.groups.find(group => group.id === parentId)?.parentId : parentId
+  }
+
   /** Cells a route may not enter, and (into `frames`) the permeable frames
-   * of the endpoints' ancestor groups, which it may only cross. */
+   * of the groups enclosing the endpoints' boxes, which it may only cross. */
   function obstacleGrid(edge: ArchitectureEdge, frames: CellBox[]): OccupancyMap {
     const occupied = new OccupancyMap()
     const sentinel = true
@@ -455,12 +471,8 @@ export function renderArchitectureTerminal(
         current = diagram.groups.find(group => group.id === current)?.parentId
       }
     }
-    const sourceService = diagram.services.find(service => service.id === edge.source.id)
-    const targetService = diagram.services.find(service => service.id === edge.target.id)
-    const sourceJunction = diagram.junctions.find(junction => junction.id === edge.source.id)
-    const targetJunction = diagram.junctions.find(junction => junction.id === edge.target.id)
-    addAncestors(sourceService?.parentId ?? sourceJunction?.parentId)
-    addAncestors(targetService?.parentId ?? targetJunction?.parentId)
+    addAncestors(enclosingGroup(edge.source))
+    addAncestors(enclosingGroup(edge.target))
 
     const mark = (box: CellBox): void => {
       for (let x = box.x; x <= right(box); x++) {
@@ -488,7 +500,7 @@ export function renderArchitectureTerminal(
   function lineBlocked(edge: ArchitectureEdge, horizontal: boolean, line: number, from: number, to: number): boolean {
     const ancestors = new Set<string>()
     for (const endpoint of [edge.source, edge.target]) {
-      let current = diagram.services.find(service => service.id === endpoint.id)?.parentId ?? diagram.junctions.find(junction => junction.id === endpoint.id)?.parentId
+      let current = enclosingGroup(endpoint)
       while (current && !ancestors.has(current)) { ancestors.add(current); current = diagram.groups.find(group => group.id === current)?.parentId }
     }
     const run = horizontal ? rectangleFromSize(from, line, to - from + 1, 1) : rectangleFromSize(line, from, 1, to - from + 1)

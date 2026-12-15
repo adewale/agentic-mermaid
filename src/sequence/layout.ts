@@ -227,9 +227,10 @@ export function layoutSequenceDiagram(diagram: SequenceDiagram, options: RenderO
   // A frame also holds what its members draw beside their lifelines: their
   // self-message labels and the notes on or over them (a note over actors of
   // one box only), so neither is drawn across a frame edge. Before messages
-  // are placed these extents follow the lifeline centres (a self-message
-  // label may sit one activation further right); the drawn frame uses the
-  // placed labels and notes (5b).
+  // are placed these extents follow the lifeline centres where step 3 seats
+  // them (a self-message label starts past its loop, which leaves a created
+  // header's side); the drawn frame uses the placed labels and notes (5b),
+  // so labels slid clear of these edges stay clear of the drawn ones.
   const noteBlocks = new Map(diagram.notes.map(note => [note, preparePixelText(resolveLabelContent(note.text, note.textContent), { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, ...((note.wrap ?? config.wrap) ? { maxWidth: SEQUENCE_TEXT_WRAP_WIDTH } : {}) })]))
   // A note over several actors spans both outer lifelines (padded), so its
   // ink always reaches each actor it names.
@@ -251,8 +252,9 @@ export function layoutSequenceDiagram(diagram: SequenceDiagram, options: RenderO
   const ownedSelfLabels = (owns: (id: string) => boolean) => diagram.messages.flatMap((message, mi) => message.from === message.to && owns(message.from) && messageSpecs[mi]!.labelMetrics.width > 0 ? [mi] : [])
   const ownedContent = (owns: (id: string) => boolean): SequenceBounds[] => [
     ...ownedSelfLabels(owns).map(mi => {
-      const x = actorCenterX[actorIndex.get(diagram.messages[mi]!.from)!]! + SEQUENCE_SELF_LOOP.width + SEQUENCE_SELF_LOOP.labelPadding
-      return { x, y: 0, width: messageSpecs[mi]!.labelMetrics.width + activationWidth, height: 0 }
+      const message = diagram.messages[mi]!, actor = actorIndex.get(message.from)!
+      const start = actorCenterX[actor]! + (diagram.actors[actor]!.createMessageIndex === mi ? createdContactInset(actor, message, 1, 'start') : 0)
+      return { x: start + SEQUENCE_SELF_LOOP.width + SEQUENCE_SELF_LOOP.labelPadding, y: 0, width: messageSpecs[mi]!.labelMetrics.width, height: 0 }
     }),
     ...ownedNotes(owns).map(note => { const width = noteWidth(note); return { x: noteLeft(note, width), y: 0, width, height: 0 } }),
   ]

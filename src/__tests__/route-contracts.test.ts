@@ -2986,7 +2986,11 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
         const nodeMap = new Map(positioned.nodes.map(nd => [nd.id, nd]))
         const hub = nodeMap.get('T')!
         const sources = Array.from({ length: n }, (_, i) => nodeMap.get(`A${i}`)!)
-        const cols = new Set(sources.map(s => Math.round(s.x)))
+        // An admitted column puts every source at one x. Rounding read the
+        // five-diamond fan's 0.32px stagger (A3) as a column although the
+        // sources were never aligned; the stagger was 0.38px before labels
+        // were measured at Inter's advances.
+        const cols = new Set(sources.map(s => s.x))
         const incoming = positioned.edges.filter(e => e.target === 'T')
         expect(incoming.length).toBe(n)
         const assessment = assessLayout(graph, positioned)
@@ -3425,20 +3429,41 @@ describe('port-lane caption room', () => {
   // mermaid-js/mermaid#4813: eight labelled C->B edges, each caption on its
   // own lane 33px apart. Sliding B to put C->B#4 on C's port lane dragged
   // that edge's captioned run to 17px from C->B#3's, under its caption.
-  it('issue fixture mermaid-4813 keeps every caption clear of every other caption', () => {
-    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-4813.mmd'), 'utf8')
+  // mermaid-js/mermaid#5094: sliding internal DNS server under internal
+  // server group carried its arrival run through the 298px caption "d.
+  // Measuring the speed and obtain the fastest IP address"; that edge then
+  // kept a jog with its caption across the run and the SmartDNS frame.
+  const pad = LABEL_PILL_PADDING
+  it.each([
+    ['mermaid-4813.mmd', ['Guarantee', 'User attributes', 'Master data', 'Exchange Rate', 'Profit Centers', 'Vendor Partners', 'Work Situation', 'Customer', 'Profit Centers', 'Guarantee']],
+    ['mermaid-5094.mmd', ['1. Request', '2. Obtain IP', '3. Request data using IP', 'VPN', 'SOCKS5', 'HTTP PROXY', 'c.Query external domain', 'c.Query internal domain', 'a. Receive data packet', 'b. Data forwarding', 'a.Handling namserver rules', 'b.External domains', 'b.Internal domains', 'd. Add IP to IPSet', 'd. Measuring the speed and obtain the fastest IP address']],
+  ] as const)('issue fixture %s keeps every caption clear of every other caption and every other route', (name, texts) => {
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
     const parsed = agentParse(source)
     if (!parsed.ok) throw new Error('parse failed')
     const { edges } = layoutMermaid(parsed.value)
-    const captions = edges.flatMap(edge => edge.label?.bounds ? [{ text: edge.label.text, box: edge.label.bounds }] : [])
-    expect(captions.map(caption => caption.text)).toEqual(['Guarantee', 'User attributes', 'Master data', 'Exchange Rate', 'Profit Centers', 'Vendor Partners', 'Work Situation', 'Customer', 'Profit Centers', 'Guarantee'])
-    const pad = LABEL_PILL_PADDING
+    const captions = edges.flatMap(edge => edge.label?.bounds ? [{ id: edge.id, text: edge.label.text, box: edge.label.bounds }] : [])
+    expect(captions.map(caption => caption.text)).toEqual([...texts])
     for (const a of captions) for (const b of captions) {
       if (a === b) continue
       // b's painted pill against a's text.
       const width = Math.min(a.box.x + a.box.w, b.box.x + b.box.w + pad) - Math.max(a.box.x, b.box.x - pad)
       const height = Math.min(a.box.y + a.box.h, b.box.y + b.box.h + pad) - Math.max(a.box.y, b.box.y - pad)
       expect(width > 0 && height > 0, `${b.text} over ${a.text}`).toBe(false)
+    }
+    // Another edge's run through a caption's painted pill, more than half a
+    // pixel inside it. Flowchart runs are level or upright.
+    const inside = (value: number, lo: number, hi: number) => value > lo + 0.5 && value < hi - 0.5
+    const spans = (a: number, b: number, lo: number, hi: number) => Math.min(Math.max(a, b), hi) - Math.max(Math.min(a, b), lo) > 0.5
+    for (const caption of captions) for (const edge of edges) {
+      if (edge.id === caption.id) continue
+      const [left, right, top, bottom] = [caption.box.x - pad, caption.box.x + caption.box.w + pad, caption.box.y - pad, caption.box.y + caption.box.h + pad]
+      edge.path.slice(1).forEach(([bx, by], index) => {
+        const [ax, ay] = edge.path[index]!
+        expect(ax === bx || ay === by).toBe(true)
+        const through = ax === bx ? inside(ax, left, right) && spans(ay, by, top, bottom) : inside(ay, top, bottom) && spans(ax, bx, left, right)
+        expect(through, `${edge.id} through "${caption.text}"`).toBe(false)
+      })
     }
   })
 })
@@ -4011,12 +4036,14 @@ describe('settled orthogonal excursions', () => {
   // stepped twice (3.3px, then 1.5px) into its slot, the second fold left
   // to a later scan, or stepped once with its caption on the first run. A
   // caption on an outer run stays on that run; an edge is closed again
-  // after each fold.
+  // after each fold. "caption" is 56.2px wide at Inter's advances, so its
+  // seat on the two-jog route's last run sits at x=255: centred at 260 its
+  // halo met the arrowhead's clearance before B at x=300.
   it.each([
     ['a caption on the last run', [[0, 0], [40, 0], [40, 50], [120, 50], [120, 54.2], [300, 54.2]], { x: 230, y: 54.2 },
       [[0, 0], [40, 0], [40, 54.2], [300, 54.2]], { x: 230, y: 54.2 }],
-    ['two final jogs', [[0, 0], [40, 0], [40, 50], [120, 50], [120, 53.3], [200, 53.3], [200, 54.8], [300, 54.8]], { x: 260, y: 54.8 },
-      [[0, 0], [40, 0], [40, 54.8], [300, 54.8]], { x: 260, y: 54.8 }],
+    ['two final jogs', [[0, 0], [40, 0], [40, 50], [120, 50], [120, 53.3], [200, 53.3], [200, 54.8], [300, 54.8]], { x: 255, y: 54.8 },
+      [[0, 0], [40, 0], [40, 54.8], [300, 54.8]], { x: 255, y: 54.8 }],
     ['one jog, caption on the first run', [[0, 0], [120, 0], [120, 3.3], [300, 3.3]], { x: 60, y: 0 },
       [[0, 3.3], [300, 3.3]], { x: 60, y: 3.3 }],
   ])('folds a captioned route\'s final hitches: %s', (_name, before, caption, after, moved) => {

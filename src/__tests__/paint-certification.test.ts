@@ -512,16 +512,18 @@ test.each([
 // cross ends, dashed outlines, a timeline rail, a translucent leader, ellipse
 // contact off its axes, curved routes, an actor's limbs, and a cross ending on
 // a diamond's facet (Agentflow #4), which moves back along its route until no
-// arm lies under the diamond, and mermaid#3856's state arrivals, which sit an
-// arrowhead apart instead of running into one another.
+// arm lies under the diamond, a Wardley sourcing tag seated clear of an
+// evolution arrowhead (Wardley #18), mermaid#3856's state arrivals, which
+// sit an arrowhead apart instead of running into one another, and pele#3's
+// ten arrivals reseated beside a title onto a cylinder's curved rim.
 const REAL_PAINT_SOURCES = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
 const realPaintSource = (id: string) => REAL_PAINT_SOURCES.get(id) ?? readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', id), 'utf8')
 test.each([
   ...['flowchart:flowchart.md#89', 'flowchart:flowchart.md#90', 'flowchart:flowchart.md#91', 'flowchart:flowchart.md#106', 'flowchart:flowchart.md#107',
-    'c4:c4.md#0', 'c4:c4.md#1', 'c4:c4.md#2', 'timeline:timeline.md#5', 'wardley:wardley.md#8',
+    'c4:c4.md#0', 'c4:c4.md#1', 'c4:c4.md#2', 'timeline:timeline.md#5', 'wardley:wardley.md#8', 'wardley:wardley.md#18',
     'usecase:usecase.md#11', 'usecase:usecase.md#13', 'usecase:usecase.md#14', 'agentflow:agentflow.md#4'].map(id => [`official/${id}`, 'passed'] as const),
   ...['mermaid-7492.mmd', 'mermaid-v13-1177.mmd', 'mermaid-v13-674-agentflow-markers.mmd', 'mermaid-v13-674-flowchart-markers.mmd', 'xmiksay-mermaid-396-c4.mmd',
-    'mermaid-3856.mmd'].map(id => [id, 'passed'] as const),
+    'mermaid-3856.mmd', 'pele-3-grouped-fan-in.mmd'].map(id => [id, 'passed'] as const),
 ] as const)('real diagram %s certifies its actual paint as %s', (id, status) => {
   expect(renderMermaidSVGWithReceipt(realPaintSource(id), { embedFontImport: false }).receipt.layoutCertification?.status).toBe(status)
 })
@@ -564,7 +566,7 @@ test('paint certification observes caller palette getters and mutations on each 
 test('distinct paint resolutions observe the palette supplied for each value', () => {
   const first = label()
   const second = marks.text({ id: 'second', role: 'label', text: 'Read', block: first.block, x: 60, y: 30, fontSize: 12, anchor: 'start', paint: { fill: '#111' } })
-  const cover = (id: string, x: number, fill: string) => marks.shape({ id, role: 'node', geometry: { kind: 'rect', x, y: 10, width: 40, height: 60 }, paint: { fill } })
+  const cover = (id: string, x: number, fill: string) => marks.shape({ id, role: 'node', geometry: { kind: 'rect', x, y: 10, width: 44, height: 60 }, paint: { fill } })
   let palettes = 0
   const doc: SceneDoc = {
     ...scene([first, second, cover('first-cover', 10, 'var(--surface)'), cover('second-cover', 55, 'var(--surface, #fff)')]),
@@ -1008,7 +1010,7 @@ test.each([
     factory.documentOpen({ id: 'root', width: 100, height: 80, colors: context.colors, transparent: false, font: 'Inter', hasMonoFont: false }, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80">'),
     factory.definitions({ id: 'markers' }, `<defs>${serializeMarkerResource(marker)}</defs>`),
     factory.connector({ id: 'edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 20, y1: 30, x2: 30, y2: 30 }, paint: { stroke: '#111' }, endpoints: { from: 'outside', to: 'cover' }, markers: { end: marker } }),
-    factory.text({ id: 'text', role: 'label', text: 'Read', block: preparePixelText('Read', { fontSize: 12, fontWeight: 400 }), x: 40, y: 50, fontSize: 12, anchor: 'start', paint: { fill: '#111' } }),
+    factory.text({ id: 'text', role: 'label', text: 'Read', block: preparePixelText('Read', { fontSize: 12, fontWeight: 400 }), x: 36, y: 50, fontSize: 12, anchor: 'start', paint: { fill: '#111' } }),
     factory.shape({ id: 'cover', role: 'node', geometry: { kind: 'compound', children: [{ kind: 'rect', x: 80, y: 10, width: 10, height: 10 }, { kind: 'rect', x: 10, y: 10, width: 60, height: 60 }] }, paint: { fill: 'none', opacity: '0' }, childPaints: [first, second] }),
     factory.documentClose(),
   ] })

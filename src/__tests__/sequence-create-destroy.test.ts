@@ -192,6 +192,13 @@ describe('sequence create/destroy layout', () => {
     }
     return Math.max(...reaches)
   }
+  // Header widths are measured at Inter's advances, so a centre and an
+  // outline carry 11 or more decimals: the contact `centre - inset` can round
+  // one ulp inside the outline (42.31337890625 read back as
+  // 42.313378906249994 for "Created"), and the SVG writes 12 significant
+  // digits, so a drawn icon centre reads back within 5e-11 of the layout's.
+  // Positions compare at 1e-9, below what either drawing can show.
+  const FP = 1e-9
   it.each(createdHeaders.flatMap(([type, create]) => creationHeads.flatMap(([head, arrow]) => [
     [type, head, 'right', `participant A\n${create}\nA${arrow}C: Welcome`],
     [type, head, 'left', `${create}\nA${arrow}C: Welcome`],
@@ -213,11 +220,11 @@ describe('sequence create/destroy layout', () => {
       : type === 'participant' ? target.width / 2 + 0.5
         : glyphReach(glyph!, target.x, message.y, Math.sign(sender.x - target.x))
     if (type === 'actor') {
-      expect(Number(icon![1]) + 12 * Number(icon![3])).toBe(target.x)
-      expect(Number(icon![2]) + 12 * Number(icon![3])).toBe(message.y)
+      expect(Math.abs(Number(icon![1]) + 12 * Number(icon![3]) - target.x)).toBeLessThan(FP)
+      expect(Math.abs(Number(icon![2]) + 12 * Number(icon![3]) - message.y)).toBeLessThan(FP)
     } else expect(target.y + target.height / 2).toBe(message.y)
     const reach = Math.abs(target.x - message.x2)
-    expect(reach).toBeGreaterThanOrEqual(outline)
+    expect(reach).toBeGreaterThanOrEqual(outline - FP)
     expect(reach).toBeLessThanOrEqual(outline + 7)
     expect(Math.sign(target.x - message.x2)).toBe(Math.sign(target.x - sender.x))
     expect(message.labelPosition.bounds.x).toBeGreaterThanOrEqual(Math.min(message.x1, message.x2))
@@ -247,7 +254,7 @@ describe('sequence create/destroy layout', () => {
       const icon = svg.match(/<g transform="translate\(([-\d.]+),([-\d.]+)\) scale\(([-\d.]+)\)">/)
       const glyph = svg.match(/<g class="sequence-actor-glyph[^]*?<\/g>/)?.[0]
       const outline = type === 'actor' ? 9 * Number(icon![3]) + 0.5 : type === 'participant' ? header.width / 2 + 0.5 : glyphReach(glyph!, header.x, message.y, 1)
-      expect(message.x1 - header.x).toBeGreaterThanOrEqual(outline)
+      expect(message.x1 - header.x).toBeGreaterThanOrEqual(outline - FP)
       expect(message.x1 - header.x).toBeLessThanOrEqual(outline + 7)
       // It returns to the lifeline below the header, and runs outside it.
       const [, corner, turn, end] = message.points

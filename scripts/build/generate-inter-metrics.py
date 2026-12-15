@@ -1,5 +1,9 @@
 """Generate runtime ASCII advances/pair corrections from bundled Inter using HarfBuzz.
 
+The natural advances go to src/inter-advances.ts, which the default estimator
+reads in the core; the pair corrections go to src/inter-metrics-data.ts, which
+only the opt-in bundled-inter profile loads.
+
 Requires the system HarfBuzz shared library. No Python packages are required.
 The generated data is runtime-consumed; font hashes identify shipped resources.
 """
@@ -38,6 +42,7 @@ shape = bind('hb_shape', None, C.c_void_p, C.c_void_p, C.c_void_p, C.c_uint)
 positions = bind('hb_buffer_get_glyph_positions', C.POINTER(Position), C.c_void_p, C.POINTER(C.c_uint))
 version = bind('hb_version_string', C.c_char_p)
 faces = []
+all_advances = {}
 for weight, filename in [(400, 'Inter-Regular.ttf'), (500, 'Inter-Medium.ttf'), (600, 'Inter-SemiBold.ttf'), (700, 'Inter-Bold.ttf')]:
     path = root / 'assets/fonts' / filename
     blob = blob_create(str(path).encode())
@@ -86,11 +91,21 @@ for weight, filename in [(400, 'Inter-Regular.ttf'), (500, 'Inter-Medium.ttf'), 
         else:
             packed.append(delta)
         packed.append(indices[pairs[i + 1]])
-    faces.append({'weight': weight, 'file': filename, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'upem': upem, 'advances': advances, 'count': len(pairs) // 2, 'values': values, 'pairs': base64.b64encode(packed).decode()})
+    if upem != 2048:
+        raise RuntimeError('Inter advances are stored in 1/2048 em')
+    all_advances[weight] = advances
+    faces.append({'weight': weight, 'file': filename, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'upem': upem, 'count': len(pairs) // 2, 'values': values, 'pairs': base64.b64encode(packed).decode()})
     print(weight, len(packed), 'pair bytes')
+(root / 'src/inter-advances.ts').write_text('// Runtime-consumed natural advances of the bundled Inter faces for printable ASCII\n'
+    '// (U+0020 to U+007E, in order), in 1/2048 em, without pair kerning.\n'
+    '// Regenerate with scripts/build/generate-inter-metrics.py.\n'
+    + ''.join('// ' + face['file'] + ' sha256 ' + face['sha256'] + '\n' for face in faces)
+    + 'export const INTER_ASCII_ADVANCES: Readonly<Record<400 | 500 | 600 | 700, readonly number[]>> = {\n'
+    + ''.join('  ' + str(weight) + ': ' + json.dumps(values, separators=(',', ':')) + ',\n' for weight, values in all_advances.items())
+    + '}\n')
 output = root / 'src/inter-metrics-data.ts'
-output.write_text('// Runtime-consumed bundled Inter ASCII metrics. Regenerate with scripts/build/generate-inter-metrics.py.\n'
-    '// Advances plus pair corrections approximate default shaping; full contextual shaping is outside this profile.\n'
+output.write_text('// Runtime-consumed bundled Inter ASCII pair corrections. Regenerate with scripts/build/generate-inter-metrics.py.\n'
+    '// With the advances in src/inter-advances.ts they approximate default shaping; full contextual shaping is outside this profile.\n'
     + '// Generator HarfBuzz ' + version().decode() + '\n'
     + 'function createData() { return ' + json.dumps(faces, separators=(',', ':')) + ' as const }\n'
     + 'let data: ReturnType<typeof createData> | undefined\nexport function interMetricsData() { return data ??= createData() }\n')
