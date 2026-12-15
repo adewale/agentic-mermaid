@@ -114,7 +114,9 @@ function runGap(box: { x: number; y: number; width: number; height: number }, a:
  * for each of at most C4_RESEAT_TRIALS caption seats tried. */
 export function compactC4Drawing(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
   let critical: Record<Axis, Set<PositionedEdge>> = { x: new Set(), y: new Set() }
-  const compact = () => { for (const axis of ['x', 'y'] as const) critical[axis] = compactAxis(positioned, rules, axis) }
+  // Each compaction makes new sets, so a snapshot keeps the sets of the
+  // drawing it records, not those of the latest trial.
+  const compact = () => { const x = compactAxis(positioned, rules, 'x'); critical = { x, y: compactAxis(positioned, rules, 'y') } }
   straightenRoutes(positioned, rules)
   compact()
   straightenRoutes(positioned, rules)
