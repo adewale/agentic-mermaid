@@ -1,5 +1,6 @@
 import { frameContains, PRODUCER_ROUNDOFF, RENDERED_ROUNDING, segmentEntersBox, rectangleFromBox } from '../shared/frame-containment.ts'
-import { assessLayout, hardViolations, measureRouteReadability, type RubricMetrics } from '../layout-rubric.ts'
+import { assessLayout, hardViolations, measureLayoutRouteContacts, type RubricMetrics } from '../layout-rubric.ts'
+import type { RouteContacts } from '../shared/edge-crossings.ts'
 import { layoutOptimization } from './optimization-context.ts'
 import { labelRectangle } from '../route-contracts.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
@@ -33,8 +34,8 @@ export interface LayoutPreferenceScore {
 }
 
 export type PreferenceCriterion = keyof LayoutPreferenceScore
-/** The declared soft objective among hard-feasible graph layouts. Candidate
- * selection and offline paired comparisons both read this one ordering. */
+/** Shared score ordering. Final candidate selection also checks route contacts
+ * after a title tie. The offline paired gate folds them into edgeCrossings. */
 export const LAYOUT_PREFERENCE_ORDER: readonly PreferenceCriterion[] = [
   'unreadableTitles', 'edgeCrossings', 'labelConflicts', 'totalBends',
   'nonCanonicalEndpointRate', 'peerBarycenterDelta', 'area',
@@ -50,13 +51,19 @@ export function compareLayoutPreference(first: Readonly<LayoutPreferenceScore>, 
   return { order: 0 }
 }
 
+interface ComparedLayoutScore extends LayoutPreferenceScore {
+  /** Present only when final candidates tied on titles and their routes were
+   * compared. Fewer touches + overlaps wins before crossings. */
+  routeContacts?: RouteContacts
+}
+
 export interface LayoutPreferenceEvidence {
   /** Score of the returned geometry. */
-  selectedScore: LayoutPreferenceScore
+  selectedScore: ComparedLayoutScore
   /** Placement-strategy decision. */
   reason: PreferenceCriterion | 'misleadingRoutes' | 'candidate-order' | 'first-certified' | 'work-budget' | 'no-alternative' | 'alternative-invalid' | 'non-regressing'
   /** Certified placement scores. */
-  compared: readonly { strategy: string; score: LayoutPreferenceScore }[]
+  compared: readonly { strategy: string; score: ComparedLayoutScore }[]
 }
 
 export interface LayoutCertificationReceipt {
@@ -335,14 +342,14 @@ function preferenceScore(positioned: PositionedGraph, metrics: RubricMetrics, pr
 interface CertifiedCandidate {
   positioned: PositionedGraph
   strategy: string
-  score: LayoutPreferenceScore
+  score: ComparedLayoutScore
   detoured?: boolean
 }
 
 interface CertifiedSelection {
   selected: CertifiedCandidate
   reason: LayoutPreferenceEvidence['reason']
-  compared: Array<{ strategy: string; score: LayoutPreferenceScore }>
+  compared: Array<{ strategy: string; score: ComparedLayoutScore }>
   attempts: number
 }
 
@@ -412,8 +419,10 @@ function certifyCandidateForPurpose(graph: MermaidGraph, style: ResolvedRenderSt
  * routes. A shared corner or T-junction reads as a junction that does not
  * exist, and a shared run hides which edge owns it; each hides at least the
  * crossing it replaces. */
-function misleadingRouteInk(candidate: CertifiedCandidate): number {
-  return measureRouteReadability(candidate.positioned).routeContacts
+function recordRouteContacts(candidate: CertifiedCandidate): number {
+  const contacts = measureLayoutRouteContacts(candidate.positioned.edges)
+  candidate.score.routeContacts = contacts
+  return contacts.touches + contacts.overlaps
 }
 
 /** Between two final placements with equally readable titles, the one whose
@@ -425,7 +434,7 @@ function preferredCandidate(first: CertifiedCandidate, alternative: CertifiedCan
   reason: LayoutPreferenceEvidence['reason']
 } {
   if (purpose === 'final' && first.score.unreadableTitles === alternative.score.unreadableTitles) {
-    const firstInk = misleadingRouteInk(first), alternativeInk = misleadingRouteInk(alternative)
+    const firstInk = recordRouteContacts(first), alternativeInk = recordRouteContacts(alternative)
     if (firstInk !== alternativeInk) return { selected: alternativeInk < firstInk ? alternative : first, reason: 'misleadingRoutes' }
   }
   const { order, criterion } = compareLayoutPreference(first.score, alternative.score)

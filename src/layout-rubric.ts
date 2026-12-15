@@ -376,8 +376,13 @@ export interface RouteReadabilityMetrics {
   cornerEnds: number
 }
 
+/** Comparing routed candidates needs only the edge pairs, not box clearance. */
+export function measureLayoutRouteContacts(edges: readonly InkEdge[]) {
+  return measureRouteContacts(edges.map(edge => ({ points: edge.points, visible: edge.style !== 'invisible', ends: [edge.source, edge.target] })))
+}
+
 export function measureRouteReadability(positioned: Pick<PositionedGraph, 'nodes' | 'edges' | 'groups'>): RouteReadabilityMetrics {
-  const contacts = measureRouteContacts(positioned.edges.map(edge => ({ points: edge.points, visible: edge.style !== 'invisible', ends: [edge.source, edge.target] })))
+  const contacts = measureLayoutRouteContacts(positioned.edges)
   const clearance = { borderRun: 0, terminalShaft: 0, cornerEnd: 0 }
   for (const finding of routeClearanceFindings(positioned.edges, clearanceBoxes(positioned))) clearance[finding.kind]++
   return { routeContacts: contacts.touches + contacts.overlaps, borderRuns: clearance.borderRun, terminalShafts: clearance.terminalShaft, cornerEnds: clearance.cornerEnd }

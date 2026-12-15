@@ -601,9 +601,11 @@ This is where we approximate aesthetics deterministically:
   corpus, fixtures, stress and generated graphs, default and balanced) on one
   runner with one Bun, caches off, interleaved over rounds. Head's
   `measureQuality` and rubric score both layouts and the engine's declared
-  objective (`compareLayoutPreference` in `src/layout/certification.ts`, the
-  comparator candidate selection uses) ranks them in its own order, port rate
-  and peer symmetry included. Lost support, nodes, edges, paint
+  comparator (`compareLayoutPreference` in `src/layout/certification.ts`)
+  ranks the projected scores, port rate and peer symmetry included. The
+  gate ties the title field and folds unrelated route contacts into
+  crossings. Final candidate selection checks contacts separately after
+  a title tie, before proper crossings. Lost support, nodes, edges, paint
   certification or label measurement, and head nondeterminism, always fail.
   An objective regression or a geometric-mean slowdown above 1.25× fails
   unless the `layout-tradeoff-approved` label approves that head. Secondary
