@@ -244,8 +244,8 @@ describe('renderMermaidSVG — gantt', () => {
             return ownedInks(part!)
           }
           // A pair of round caps consumes a full pen width from the
-          // unpainted interval. Completed critical work still needs a gap.
-          for (const id of STATUS_TASKS.critDone) {
+          // unpainted interval. Completed work still needs a visible gap.
+          for (const id of [...STATUS_TASKS.done, ...STATUS_TASKS.critDone]) {
             const task = scene.parts.find(part => part.id === `task:${id}`)!
             const dashed = task.primitives.flatMap(p => p.kind === 'path' && p.paint.stroke !== 'none' && p.paint.dashArray ? [p.paint] : [])
             expect(dashed.length).toBeGreaterThan(0)

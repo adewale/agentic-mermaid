@@ -445,9 +445,9 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
     if (done && !paint.strokeDasharray) {
       // Round caps consume one stroke width of each gap. Named sketch
       // looks can draw up to twice the declared weight. Preserve 2px of
-      // clear space after those caps on the heavier critical outline.
+      // clear space after those caps on every completion outline.
       const pen = 2 * Number(paint.strokeWidth)
-      paint.strokeDasharray = critical ? `${Math.max(3, pen)} ${pen + 2}` : '3 2'
+      paint.strokeDasharray = `${Math.max(3, pen)} ${pen + 2}`
     }
     let geometry: Geometry
     if (bar.milestoneX === undefined) {

@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="744" height="312" viewBox="0 0 744 312" style="--bg:#FFFFFF;--fg:#27272A;--font:Inter;background:#FFFFFF" class="am-0ngj98514tsts9">
+<svg xmlns="http://www.w3.org/2000/svg" width="744" height="312" viewBox="0 0 744 312" style="--bg:#FFFFFF;--fg:#27272A;--font:Inter;background:#FFFFFF" class="am-16i2f491wrhwgx">
 <style>
-  svg.am-0ngj98514tsts9 { font-family: var(--font, 'Inter'), system-ui, sans-serif; }
-  svg.am-0ngj98514tsts9 {
+  svg.am-16i2f491wrhwgx { font-family: var(--font, 'Inter'), system-ui, sans-serif; }
+  svg.am-16i2f491wrhwgx {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #27272A;
     --_text-sec:      #575759;
@@ -31,7 +31,7 @@
 <text x="16" y="151" class="gantt-task-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="69.93212890625" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Future task</text>
 <text x="16" y="217" class="gantt-task-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="51.80322265625" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Crit task</text>
 <text x="16" y="247" class="gantt-task-label" text-anchor="start" font-size="13" font-weight="500" fill="#27272A" data-prepared-text="true" dy="4.55" textLength="48.9912109375" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Release</text>
-<rect class="gantt-bar gantt-bar-done" data-task="des1" x="128" y="80" width="80" height="22" rx="3" ry="3" fill="#bebebf" stroke="#27272A" stroke-width="1.25" stroke-dasharray="3 2" data-id="task:des1" data-role="task" />
+<rect class="gantt-bar gantt-bar-done" data-task="des1" x="128" y="80" width="80" height="22" rx="3" ry="3" fill="#bebebf" stroke="#27272A" stroke-width="1.25" stroke-dasharray="3 4.5" data-id="task:des1" data-role="task" />
 <rect class="gantt-bar gantt-bar-active" data-task="des2" x="248" y="110" width="200" height="22" rx="3" ry="3" fill="#7d7d7f" stroke="#27272A" stroke-width="1.5" data-id="task:des2" data-role="task" />
 <rect class="gantt-bar" data-task="des3" x="448" y="140" width="280" height="22" rx="3" ry="3" fill="#27272A" stroke="none" data-id="task:des3" data-role="task" />
 <rect class="gantt-bar gantt-bar-crit" data-task="c1" x="128" y="206" width="160" height="22" rx="3" ry="3" fill="#c9c9ca" stroke="#27272A" stroke-width="2.5" data-id="task:c1" data-role="task" />
