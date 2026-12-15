@@ -165,10 +165,12 @@ describe('BELOW_READABLE_SIZE raster legibility warning', () => {
 
   test('abstains when transforms or CSS make the effective text size unresolved', () => {
     const scaled = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50"><g transform="scale(10)"><text font-size="1">scaled</text></g></svg>'
+    const lateMalformed = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50"><text font-size="0">hidden</text><rect transform="rotate(45, 10)"/></svg>'
     const overridden = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50"><style>text { font-size: 24px }</style><text font-size="1">styled</text></svg>'
     const laterInlineOverride = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50"><rect style="fill:red"/><text font-size="1" style="font-size:24px">styled</text></svg>'
     const shorthandOverride = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50"><style>text { font: 24px sans-serif }</style><text font-size="1">styled</text></svg>'
     expect(warningsForSvg(scaled, {})).toHaveLength(0)
+    expect(warningsForSvg(lateMalformed, {})).toHaveLength(0)
     expect(warningsForSvg(overridden, {})).toHaveLength(0)
     expect(warningsForSvg(laterInlineOverride, {})).toHaveLength(0)
     expect(warningsForSvg(shorthandOverride, {})).toHaveLength(0)

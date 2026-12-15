@@ -46,21 +46,20 @@ function sizePreservingTransform(value: string): boolean {
   return true
 }
 
-function hasUnresolvedTextScale(svg: string): boolean {
+function smallestSvgFontSize(svg: string): number | undefined {
   // CSS can override presentation attributes or apply transforms through the
   // cascade. Do not guess which selector wins.
-  if (/(?:^|[;{\n])\s*(?:font|font-size|transform)\s*:/i.test(svgCssText(svg))) return true
-  for (const tag of scanSvgStartTags(svg)) {
-    const transform = decodedSvgAttributeValue(tag, 'transform')
-    if (transform !== undefined && !sizePreservingTransform(transform)) return true
-  }
-  return false
-}
+  if (/(?:^|[;{\n])\s*(?:font|font-size|transform)\s*:/i.test(svgCssText(svg))) return undefined
 
-function smallestSvgFontSize(svg: string): number | undefined {
-  if (hasUnresolvedTextScale(svg)) return undefined
+  // A transform anywhere can disqualify the entire measurement.
+  const tags = scanSvgStartTags(svg)
+  for (const tag of tags) {
+    const transform = decodedSvgAttributeValue(tag, 'transform')
+    if (transform !== undefined && !sizePreservingTransform(transform)) return undefined
+  }
+
   let smallest: number | undefined
-  for (const tag of scanSvgStartTags(svg)) {
+  for (const tag of tags) {
     if (!TEXT_CONTENT_ELEMENTS.has(tag.name.toLowerCase())) continue
     const token = decodedSvgAttributeValue(tag, 'font-size')?.trim()
     if (!token || !ABSOLUTE_FONT_SIZE.test(token)) continue
