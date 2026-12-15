@@ -136,7 +136,9 @@ detoured placement is drawn only when that alternative does not certify.
 
 C4 bounds its work per layout, in a fixed number of phases that never
 repeat. Its routes are searched once, within 400,000 corridor steps; past them
-the layout is refused with `C4_ROUTE_WORK_LIMIT`. The routed drawing is then
+the layout is refused with `C4_ROUTE_WORK_LIMIT`. The trials of free faces
+then search pairs of routes again with the steps that search left; a trial
+past them is dropped and never refuses the layout. The routed drawing is then
 compacted (`src/c4/compaction.ts`): two passes over each axis, each comparing
 at most 8,000,000 pairs of drawn items and taking at most 40,000,000 constraint
 relaxations. An axis past either bound keeps the routed drawing on that axis;

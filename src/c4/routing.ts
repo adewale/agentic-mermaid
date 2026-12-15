@@ -130,6 +130,8 @@ const PORT_STEP = 60
 /** The shortest lead a route takes straight out of a port. */
 export const C4_PORT_LEAD = 14
 const SIDES: readonly Side[] = ['T', 'R', 'B', 'L']
+/** Thrown when a trial of free faces (routeC4Pixels) would exceed the route work. */
+const EXHAUSTED = Symbol('c4 route work exhausted')
 
 /** How far a route crossing a boundary's header band keeps from its title. */
 const TITLE_CLEARANCE = 12
@@ -156,14 +158,17 @@ export function c4BoundaryTitleSpan(frame: { x: number; width: number }, titleWi
  * vertically, clear of the title (the header rule of graph-group-header.ts);
  * every other route keeps off the band. Past C4_ROUTE_WORK checked grid
  * steps over all its routes the layout is refused (C4RouteWorkLimitError).
- * Each relationship is searched once: nothing here is redone. */
+ * Each relationship is searched once in source order; the trials of free
+ * faces then search pairs again within the route work that search left,
+ * and never refuse the layout. */
 export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map()): void {
   const { edges } = positioned
   const headerNodes: PositionedNode[] = [...boxes.values()].filter(box => box.container).map(box => ({ ...box, id: allocateGeneratedId(identities.generated, `c4-header-obstacle:${box.id}`, ['c4', 'header-obstacle', box.id]), height: box.headerHeight ?? 1, shape: 'rectangle', label: '' }))
   const physicalObstacles = [...positioned.nodes, ...headerNodes]
   const headerOf = new Map([...boxes.values()].filter(box => box.container).map((box, at) => [box.id, headerNodes[at]!.id]))
   let work = 0
-  const charge = () => { if (++work > C4_ROUTE_WORK) throw new C4RouteWorkLimitError() }
+  let refining = false
+  const charge = () => { if (++work > C4_ROUTE_WORK) throw refining ? EXHAUSTED : new C4RouteWorkLimitError() }
   const exit = (point: Point, side: Side, sign: number, lane: number, owner: string): Point => {
     const ray = { x: delta[side].x * sign, y: delta[side].y * sign }
     let distance = lane
@@ -274,16 +279,26 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   }
   const pairs = new Map<string, typeof plans>()
   for (const plan of plans) { const key = JSON.stringify([plan.source.id, plan.target.id].sort()); const members = pairs.get(key) ?? []; members.push(plan); pairs.set(key, members) }
-  const claimed = new Set<string>()
-  // The ports of each face already given to a route.
-  const taken = new Map<string, Set<number>>()
-  for (const [index, plan] of plans.entries()) {
-    const { edge, at, source, target, startSide, endSide } = plan
+  // Each free face taken, by the relationship that took it; the ports of
+  // the planned faces each relationship holds; and each one's route.
+  const claimed = new Map<string, number>()
+  const held = new Map<number, Array<{ key: string; slot: number }>>()
+  const routes: (Point[] | undefined)[] = []
+  // The runs drawn are those of every relationship routed so far.
+  const redraw = () => {
+    drawn.length = 0; drawnBy.length = 0
+    routes.forEach((points, k) => { if (points) for (let at = 1; at < points.length; at++) { drawn.push([points[at - 1]!, points[at]!]); drawnBy.push(k) } })
+  }
+  // One relationship's route, searched against the routes drawn, without
+  // the free faces in `deny`.
+  const search = (index: number, deny: ReadonlySet<string> = new Set()) => {
+    const { edge, at, source, target, startSide, endSide } = plans[index]!, plan = plans[index]!
     // A relationship's own port on a face is the one its order gives it, or
     // the free port nearest that once another route has taken it.
     const cursor = (box: C4Box, side: Side, end: 'start' | 'end') => {
-      const key = `${box.id}\0${side}`, count = counts.get(key)!, wanted = order.get(key)!.indexOf(`${at}\0${end}`), used = taken.get(key)
-      const open = Array.from({ length: count }, (_, slot) => slot).filter(slot => !used?.has(slot)).sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted) || a - b)
+      const key = `${box.id}\0${side}`, count = counts.get(key)!, wanted = order.get(key)!.indexOf(`${at}\0${end}`)
+      const used = new Set([...held].flatMap(([owner, ports]) => owner === index ? [] : ports.filter(item => item.key === key).map(item => item.slot)))
+      const open = Array.from({ length: count }, (_, slot) => slot).filter(slot => !used.has(slot)).sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted) || a - b)
       return { index: open[0]!, count, open, key }
     }
     const startPort = cursor(source, startSide, 'start'), endPort = cursor(target, endSide, 'end')
@@ -361,7 +376,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // offered level with each start port (facingPort). Repeated
     // relationships between one pair keep their own ports.
     const choosing = source.id !== target.id && startSign > 0 && endSign > 0
-    const free = (item: C4Box, side: Side) => !counts.has(`${item.id}\0${side}`) && !claimed.has(`${item.id}\0${side}`)
+    const free = (item: C4Box, side: Side) => { const key = `${item.id}\0${side}`; return !counts.has(key) && !deny.has(key) && (claimed.get(key) ?? index) === index }
     const faces = (item: C4Box, planned: Side, at: Point, tip: Point, leaving: boolean, length: number, slots: ReturnType<typeof cursor>, facing: readonly Point[] = []) => {
       const result: Array<{ side: Side; slot?: number; port: RouterPort }> = [{ side: planned, slot: slots.index, port: { point: at, direction: leaving ? leave : arrive, stub: apart(at, tip) } }]
       const offer = (slot: number, point: Point) => {
@@ -407,9 +422,8 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       if (found) break search
     }
     const from = starts[found?.start ?? 0]!, to = ends[found?.end ?? 0]!
-    for (const [face, slots] of [[from, startPort], [to, endPort]] as const) if (face.slot !== undefined) taken.set(slots.key, (taken.get(slots.key) ?? new Set()).add(face.slot))
-    if (from.side !== startSide) claimed.add(`${source.id}\0${from.side}`)
-    if (to.side !== endSide) claimed.add(`${target.id}\0${to.side}`)
+    const ports = ([[from, startPort], [to, endPort]] as const).flatMap(([face, slots]) => face.slot === undefined ? [] : [{ key: slots.key, slot: face.slot }])
+    const claims = [...from.side !== startSide ? [`${source.id}\0${from.side}`] : [], ...to.side !== endSide ? [`${target.id}\0${to.side}`] : []]
     // Leads that end against another card leave no clear route; draw the
     // plainest orthogonal one rather than none.
     let route = found?.points ?? routeOrthogonal({ ...request, obstacles: physical }) ?? routeOrthogonal({ ...request, obstacles: [] }) ?? orthogonalFallback(request)
@@ -439,8 +453,76 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       }
       if (straight) route = [c4Face(source, startSide).at(straight[0]![along]), c4Face(target, endSide).at(straight[1]![along])]
     }
-    edge.points = simplifyPolyline(route.map(point => ({ x: point.x, y: point.y })))
-    for (let at = 1; at < edge.points.length; at++) { drawn.push([edge.points[at - 1]!, edge.points[at]!]); drawnBy.push(index) }
+    return { points: simplifyPolyline(route.map(point => ({ x: point.x, y: point.y }))), ports, claims }
+  }
+  const commit = (index: number, result: ReturnType<typeof search>) => {
+    routes[index] = result.points
+    held.set(index, result.ports)
+    for (const [key, owner] of [...claimed]) if (owner === index) claimed.delete(key)
+    for (const key of result.claims) claimed.set(key, index)
+  }
+  for (let index = 0; index < plans.length; index++) { redraw(); commit(index, search(index)) }
+  // A free face is one route's to take, and in source order the first
+  // relationship that asks for it takes it. Each free face taken is offered
+  // again to each relationship routed after its holder that could have taken
+  // it (one that ends on the face's card and chooses its faces): that
+  // relationship is searched first, against every route drawn but the
+  // holder's, and the holder then without the face. Whichever order draws
+  // fewer crossings, then fewer bends, then shorter routes stands.
+  // xmiksay-396's Workflow -> AI agent took Workflow's free left face and
+  // ran 2644px round under zone 1, and Workflow -> Chat channel, routed
+  // later, crossed seven routes. Given the face, Chat channel's route
+  // crosses four, and AI agent's runs 1605px across as many routes as
+  // before.
+  // The trials spend only the route work the first search left: a trial that
+  // would exceed it is dropped, and the best drawing found stands.
+  const fork = () => ({ routes: [...routes], held: new Map(held), claimed: new Map(claimed) })
+  const restore = (state: ReturnType<typeof fork>) => {
+    routes.splice(0, routes.length, ...state.routes)
+    held.clear(); for (const [k, ports] of state.held) held.set(k, ports)
+    claimed.clear(); for (const [key, owner] of state.claimed) claimed.set(key, owner)
+  }
+  const release = (k: number) => { routes[k] = undefined; held.delete(k); for (const [key, owner] of [...claimed]) if (owner === k) claimed.delete(key) }
+  const length = (points: readonly Point[]) => points.slice(1).reduce((sum, point, at) => sum + Math.abs(point.x - points[at]!.x) + Math.abs(point.y - points[at]!.y), 0)
+  // The drawing's crossings, bends and length.
+  const score = (): readonly number[] => {
+    let crossed = 0, bends = 0, total = 0
+    routes.forEach((points, k) => {
+      bends += points!.length - 2; total += length(points!)
+      for (let m = k + 1; m < routes.length; m++) for (let at = 1; at < points!.length; at++) for (let n = 1; n < routes[m]!.length; n++) if (orthogonalRunsCross(points![at - 1]!, points![at]!, routes[m]![n - 1]!, routes[m]![n]!)) crossed++
+    })
+    return [crossed, bends, total]
+  }
+  const fewer = (a: readonly number[], b: readonly number[]) => { for (let at = 0; at < a.length; at++) if (Math.abs(a[at]! - b[at]!) > .5) return a[at]! < b[at]!; return false }
+  const choosesFaces = ({ source, target }: (typeof plans)[number]) => source.id !== target.id && !(source.container && contains(source, target)) && !(target.container && contains(target, source))
+  let best = { state: fork(), score: [] as readonly number[] }
+  refining = true
+  try {
+    for (const [key, holder] of [...claimed]) {
+      if (claimed.get(key) !== holder) continue
+      const card = key.slice(0, key.indexOf('\0'))
+      const before = fork()
+      best = { state: before, score: score() }
+      for (let rival = holder + 1; rival < plans.length; rival++) {
+        if (!choosesFaces(plans[rival]!) || plans[rival]!.source.id !== card && plans[rival]!.target.id !== card) continue
+        release(holder); release(rival); redraw()
+        const taking = search(rival)
+        if (taking.claims.includes(key)) {
+          commit(rival, taking); redraw(); commit(holder, search(holder, new Set([key])))
+          const after = score()
+          if (fewer(after, best.score)) best = { state: fork(), score: after }
+        }
+        restore(before)
+      }
+      restore(best.state)
+    }
+  } catch (error) {
+    if (error !== EXHAUSTED) throw error
+    restore(best.state)
+  }
+  refining = false
+  for (const [index, { edge }] of plans.entries()) {
+    edge.points = routes[index]!
     edge.labelPosition = calculatePathMidpoint(edge.points)
   }
   certifyC4Routes(boxes, edges, graph)

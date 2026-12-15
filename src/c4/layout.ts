@@ -122,9 +122,10 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   const authored = new Map(body.relationships.map(item => [item.id, { x: Number(item.style?.offsetX), y: Number(item.style?.offsetY) }]))
   // The drawing is constructed in a fixed number of phases, none repeated.
   // Placement reserves a corridor in every gap a relationship crosses, so
-  // every route is searched once with room for its caption, and every
-  // caption is seated once on its route. That roomy drawing meets C4's
-  // contracts but spends room no caption took, so it is then compacted once
+  // every route is searched with room for its caption (once, and again only
+  // in the trials of free faces, within the route work), and every caption
+  // is seated once on its route. That roomy drawing meets C4's contracts but
+  // spends room no caption took, so it is then compacted once
   // (compactC4Drawing): each gap closes to what the routes, captions and
   // arrowheads actually in it need, with every order kept. The compaction is
   // checked, not trusted: if it hides a caption or arrowhead the routed
