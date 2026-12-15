@@ -13,6 +13,9 @@ const SEAT_STEP = 4
  * axis may take. Both are fixed before any work; past either the axis keeps
  * the routed drawing. */
 export const C4_COMPACTION_PAIRS = 8_000_000, C4_COMPACTION_WORK = 40_000_000
+/** The most caption seats the compacted drawing tries (compactC4Drawing),
+ * each with one more pass over each axis. xmiksay-396 tries 5. */
+export const C4_RESEAT_TRIALS = 16
 
 export interface C4CompactionRules {
   /** The floor between two sibling cards or frames on each axis. */
@@ -93,15 +96,89 @@ function runGap(box: { x: number; y: number; width: number; height: number }, a:
  * route turns once where it can (angleRoutes), and a third pass over each
  * axis then closes the room its bends took.
  *
+ * Each caption was seated on its route's longest run before any gap closed.
+ * In the closed drawing a caption on the longest chain along the drawing's
+ * longer side holds that side open where it sits; each such caption, once,
+ * in route order, is tried at the clear seat nearest the middle of each
+ * other run of its route (centred, or flush beside it, as angleRoutes seats
+ * one), with the drawing compacted again, and takes the seat that leaves
+ * the longer side shortest, where that shortens it and lengthens neither
+ * side. Compaction never grows the drawing, so a seat tried can only keep
+ * or shorten each side. xmiksay-396's Detection -> Workflow caption, on its
+ * run level with Detection's row, held the drawing 71px wider than on its
+ * run down to Workflow.
+ *
  * Work is fixed before it starts: at most C4_COMPACTION_PAIRS item pairs and
  * C4_COMPACTION_WORK relaxations per axis, two passes over each axis (three
- * where a route turned) and four over the routes. */
+ * where a route turned), four over the routes, and one more over each axis
+ * for each of at most C4_RESEAT_TRIALS caption seats tried. */
 export function compactC4Drawing(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
+  let critical: Record<Axis, Set<PositionedEdge>> = { x: new Set(), y: new Set() }
+  const compact = () => { for (const axis of ['x', 'y'] as const) critical[axis] = compactAxis(positioned, rules, axis) }
   straightenRoutes(positioned, rules)
-  for (const axis of ['x', 'y'] as const) compactAxis(positioned, rules, axis)
+  compact()
   straightenRoutes(positioned, rules)
-  for (const axis of ['x', 'y'] as const) compactAxis(positioned, rules, axis)
-  if (angleRoutes(positioned, rules)) for (const axis of ['x', 'y'] as const) compactAxis(positioned, rules, axis)
+  compact()
+  if (angleRoutes(positioned, rules)) compact()
+  const frames = flat(positioned.groups)
+  const size = (): Record<Axis, number> => {
+    const boxes = [...positioned.nodes, ...frames, ...positioned.edges.flatMap(edge => [...edge.points.map(point => ({ ...point, width: 0, height: 0 })), ...[c4LabelBox(edge)].filter(box => box !== undefined), ...c4MarkerRectangles(edge, rules.lineWidth)])]
+    const span = (axis: Axis) => Math.max(...boxes.map(box => box[axis] + box[extent(axis)])) - Math.min(...boxes.map(box => box[axis]))
+    return { x: span('x'), y: span('y') }
+  }
+  const snapshot = () => ({ critical, boxes: [...positioned.nodes, ...frames].map(box => ({ box, x: box.x, y: box.y, width: box.width, height: box.height })), edges: positioned.edges.map(edge => ({ edge, points: edge.points, labelPosition: edge.labelPosition })) })
+  const restore = (state: ReturnType<typeof snapshot>) => { critical = state.critical; for (const { box, ...at } of state.boxes) Object.assign(box, at); for (const { edge, ...at } of state.edges) Object.assign(edge, at) }
+  const start = size(), longer: Axis = start.x >= start.y ? 'x' : 'y', other: Axis = longer === 'x' ? 'y' : 'x'
+  const tried = new Set<PositionedEdge>()
+  let trials = 0
+  for (let edge = positioned.edges.find(item => critical[longer].has(item)); edge && trials < C4_RESEAT_TRIALS; edge = positioned.edges.find(item => critical[longer].has(item) && !tried.has(item))) {
+    tried.add(edge)
+    const before = snapshot(), from = size()
+    let best: { state: ReturnType<typeof snapshot>; size: Record<Axis, number> } | undefined
+    for (const seat of captionSeats(positioned, rules, edge)) {
+      if (trials++ >= C4_RESEAT_TRIALS) break
+      edge.labelPosition = seat
+      compact()
+      const after = size()
+      if (after[longer] < from[longer] - .5 && after[other] <= from[other] + EPS && (!best || after[longer] < best.size[longer])) best = { state: snapshot(), size: after }
+      restore(before)
+    }
+    if (best) restore(best.state)
+  }
+}
+
+/** The clear seat nearest the middle of each run of a route but the one its
+ * caption rides: centred on the run, or flush beside it, its halo off every
+ * card, frame it is not inside, other caption, other run and arrowhead. */
+function captionSeats(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules, edge: PositionedEdge): Point[] {
+  const frames = flat(positioned.groups), edges = positioned.edges, rect = c4LabelBox(edge)
+  if (!rect) return []
+  const inflate = (box: { x: number; y: number; width: number; height: number }, by: number): Rectangle => rectangleFromSize(box.x - by, box.y - by, box.width + by * 2, box.height + by * 2)
+  const meets = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x < b.x + b.width - EPS && b.x < a.x + a.width - EPS && a.y < b.y + b.height - EPS && b.y < a.y + a.height - EPS
+  let ridden = 0, nearest = Infinity
+  for (let at = 0; at + 1 < edge.points.length; at++) { const gap = runGap(rect, edge.points[at]!, edge.points[at + 1]!); if (gap < nearest) { nearest = gap; ridden = at } }
+  const clear = (candidate: PositionedEdge, own: number) => {
+    const caption = c4LabelBox(candidate)!, room = inflate(caption, CAPTION)
+    const within = (frame: PositionedGroup) => caption.x >= frame.x && caption.y >= frame.y + (frame.headerHeight ?? 0) && caption.x + caption.width <= frame.x + frame.width && caption.y + caption.height <= frame.y + frame.height
+    if (positioned.nodes.some(card => meets(room, card)) || frames.some(frame => meets(room, frame) && !within(frame))) return false
+    if (edge.points.some((point, at) => at > 0 && at - 1 !== own && runGap(room, edge.points[at - 1]!, point) < EPS)) return false
+    return !edges.some(other => other !== edge && ((box => box !== undefined && meets(room, box))(c4LabelBox(other)) || other.points.some((point, at) => at > 0 && runGap(room, other.points[at - 1]!, point) < EPS)))
+      && !edges.some(other => c4MarkerRectangles(other, rules.lineWidth).some(head => meets(inflate(caption, ARROWHEAD), head)))
+  }
+  const seats: Point[] = []
+  for (let own = 0; own + 1 < edge.points.length; own++) {
+    if (own === ridden) continue
+    const p = edge.points[own]!, q = edge.points[own + 1]!
+    const along: Axis = Math.abs(p.y - q.y) < .5 ? 'x' : 'y', across: Axis = along === 'x' ? 'y' : 'x', length = Math.abs(q[along] - p[along]), sign = Math.sign(q[along] - p[along])
+    const seated = (shift: number, beside = 0): PositionedEdge => ({ ...edge, labelPosition: { [across]: p[across] + beside, [along]: (p[along] + q[along]) / 2 + shift * sign } as unknown as Point })
+    const halo = c4LabelBox(seated(0))!
+    if (length < halo[extent(along)] + CAPTION_INSET * 2) continue
+    const half = halo[extent(across)] / 2, room = (length - halo[extent(along)]) / 2 - CAPTION_INSET
+    let seat: PositionedEdge | undefined
+    for (const beside of [0, half, -half]) for (let step = 0; !seat && step * SEAT_STEP <= room; step++) seat = [step * SEAT_STEP, -step * SEAT_STEP].map(shift => seated(shift, beside)).find(candidate => clear(candidate, own))
+    if (seat) seats.push(seat.labelPosition!)
+  }
+  return seats
 }
 
 /** A bent route between two cards becomes one straight run between the
@@ -339,7 +416,7 @@ export function angleRoutes(positioned: { nodes: PositionedNode[]; groups: Posit
   return changed
 }
 
-function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules, axis: Axis): void {
+function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules, axis: Axis): Set<PositionedEdge> {
   const cross: Axis = axis === 'x' ? 'y' : 'x', size = extent(axis), crossSize = extent(cross)
   const cards = positioned.nodes, frames = flat(positioned.groups), edges = positioned.edges.filter(edge => edge.points.length > 1)
   // position(v) = solved[root(v)] + offset(v): variables joined rigidly share a root.
@@ -439,7 +516,7 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
     item({ lo: v, loOff: 0, hi: v, hiOff: rect[size], c0: rect[cross], c1: rect[cross] + rect[crossSize], kind: 'caption', owner: edge.id!, route })
     return { v, from: rect[axis], wanted: along ? rules.offset(edge)[axis] : 0 }
   })
-  if (items.length * (items.length - 1) / 2 > C4_COMPACTION_PAIRS) return
+  if (items.length * (items.length - 1) / 2 > C4_COMPACTION_PAIRS) return new Set()
   const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frames.length; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
   const solid = (kind: Kind) => kind === 'card' || kind === 'wall' || kind === 'band'
   const separation = (a: Item, b: Item, along: Axis): number => {
@@ -489,11 +566,11 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
   for (let v = 0; v < count; v++) { const root = find(v); if (root === v) roots.push(v); least[root] = Math.max(least[root]!, -offset[v]!) }
   for (const value of items) { const root = find(value.lo); least[root] = Math.max(least[root]!, -offset[value.lo]! - value.loOff) }
   const links = constraints.flatMap(([u, uo, v, vo, distance]) => { const from = find(u), to = find(v); return from === to ? [] : [[from, to, offset[u]! + uo + distance - offset[v]! - vo, drawn[from]!] as const] }).sort((a, b) => a[3] - b[3])
-  if (links.length * (roots.length + 1) * 2 > C4_COMPACTION_WORK && links.length * 64 > C4_COMPACTION_WORK) return
+  if (links.length * (roots.length + 1) * 2 > C4_COMPACTION_WORK && links.length * 64 > C4_COMPACTION_WORK) return new Set()
   const rounds = Math.min(roots.length + 1, Math.floor(C4_COMPACTION_WORK / 2 / Math.max(1, links.length)))
   let moved = true
   for (let round = 0; moved && round < rounds; round++) { moved = false; for (const [from, to, weight] of links) if (least[from]! + weight > least[to]! + 1e-9) { least[to] = least[from]! + weight; moved = true } }
-  if (moved) return
+  if (moved) return new Set()
   // Runs and captions take the middle of their room: between the least
   // solution and the greatest one that keeps cards, frames and the extent.
   let far = 0
@@ -503,6 +580,14 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
   for (let v = 0; v < count; v++) { const root = find(v); if (!fixed[root]) greatest[root] = Math.min(greatest[root]!, far - offset[v]! - reach[v]!) }
   moved = true
   for (let round = 0; moved && round < rounds; round++) { moved = false; for (let at = links.length - 1; at >= 0; at--) { const [from, to, weight] = links[at]!; if (!fixed[from] && greatest[to]! - weight < greatest[from]! - 1e-9) { greatest[from] = greatest[to]! - weight; moved = true } } }
+  // The captions on the drawing's longest chain on this axis: the latest
+  // each may stand is where it stands at the least, so each holds the
+  // extent where it is.
+  const latest = new Float64Array(count).fill(Infinity)
+  for (let v = 0; v < count; v++) { const root = find(v); latest[root] = Math.min(latest[root]!, far - offset[v]! - reach[v]!) }
+  let late = true
+  for (let round = 0; late && round < rounds; round++) { late = false; for (let at = links.length - 1; at >= 0; at--) { const [from, to, weight] = links[at]!; if (latest[to]! - weight < latest[from]! - 1e-9) { latest[from] = latest[to]! - weight; late = true } } }
+  const critical = new Set(late ? [] : captions.flatMap((caption, route) => caption && latest[find(caption.v)]! - least[find(caption.v)]! < EPS ? [edges[route]!] : []))
   const settled = new Float64Array(count)
   for (const root of roots) settled[root] = moved || fixed[root] ? least[root]! : (least[root]! + greatest[root]!) / 2
   // A slid port keeps where the routing put it on its face (its centre, or
@@ -537,4 +622,5 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
   })
   // A slid port stays on its face where the face is curved (a cylinder's).
   for (const { edge, at, id, side } of slid) { const point = edge.points[at]!, face = rules.face(id, side); if (face) edge.points[at] = { ...point, [cross]: face.at(point[axis])[cross] } }
+  return critical
 }

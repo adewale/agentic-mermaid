@@ -141,7 +141,8 @@ then search pairs of routes again with the steps that search left; a trial
 past them is dropped and never refuses the layout. The routed drawing is then
 compacted (`src/c4/compaction.ts`): two passes over each axis, each comparing
 at most 8,000,000 pairs of drawn items and taking at most 40,000,000 constraint
-relaxations. An axis past either bound keeps the routed drawing on that axis;
+relaxations, and one more pass over each axis for each of at most 16 caption
+seats tried. An axis past either bound keeps the routed drawing on that axis;
 compaction never refuses a layout. The compacted drawing is checked once
 against the routed one: if it hides a caption or arrowhead the routed drawing
 showed, the routed drawing is drawn instead.
