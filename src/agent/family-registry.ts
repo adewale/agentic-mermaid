@@ -1181,7 +1181,7 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
       keys: ['displayMode', 'barHeight', 'topAxis', 'tickInterval', 'axisFormat', 'barGap', 'topPadding', 'leftPadding', 'gridLineStartPadding', 'fontSize', 'sectionFontSize', 'numberSectionStyles', 'todayMarker', 'weekday', 'rightPadding', 'titleTopMargin'],
       noopKeys: ['barGap', 'topPadding', 'leftPadding', 'rightPadding', 'titleTopMargin', 'gridLineStartPadding', 'fontSize', 'sectionFontSize', 'numberSectionStyles', 'todayMarker', 'weekday'],
     },
-    semanticChannels: ['status', 'progress', 'emphasis', 'category'],
+    semanticChannels: ['status', 'progress', 'emphasis', 'category', 'importance'],
     detect: familyDetection.detectsGanttFamily,
     detectLoose: familyDetection.detectsGanttFamilyLoose,
     sceneRoles: [

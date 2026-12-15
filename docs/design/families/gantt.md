@@ -92,7 +92,7 @@ Legend: “parse” means recognized and preserved by the family parser. “rend
 | `section ...` | parse + render | Section labels get their own row/band. Multiline HTML section labels are preserved; first release may render them as plain text with `<br>` normalized to a line break only if the renderer can size the row. See [#7602](https://github.com/mermaid-js/mermaid/issues/7602). |
 | Task row: `Label : metadata` | parse + render | Preserve label text exactly enough for round-trip; render plain text after sanitization. In the SVG label column, labels wider than the `GANTT_LABEL_WRAP_BUDGET` (220px) wrap via the shared `src/shared/prepared-text.ts` machinery (the journey extraction — no fourth wrap fork); row height becomes label-aware; labels at or under the budget render byte-identically. Section headers wrap into the same budget. Compact mode is exempt (its task labels sit beside bars in the plot, not in the column). |
 | Task ids | parse + render | IDs are used by `after`, `until`, and `click`. Duplicate IDs are a structured parse error. |
-| Status tags `done`, `active`, `crit` | parse + render | SVG classes and ASCII glyphs must distinguish states. Text contrast is tested in light/dark themes. Milestones carry the same status classes (`gantt-milestone-done` / `-active` / `-crit`) mirroring the bar convention; the done/active rules are emitted only when such milestones exist so other charts stay byte-identical. |
+| Status tags `done`, `active`, `crit` | parse + render | Criticality can accompany either progress tag. Bars and milestones keep a class per authored status. The typed body and prose preserve all tags in canonical order. An explicit `set_task_status` replaces all three status tags with the requested one (`null` clears them) and retains structural flags. |
 | `milestone` | parse + render | Render as diamond/marker, zero-width task. |
 | `vert` marker | parse + render | Render vertical marker without consuming a task row, per [PR #7284](https://github.com/mermaid-js/mermaid/pull/7284). |
 | `after <id...>` | parse + render | Multiple IDs resolve to the latest referenced end date, matching Mermaid docs. Unknown IDs are structured errors, not silent fallbacks. |
@@ -265,7 +265,8 @@ SVG requirements:
 - Style + Palette rendering routes Gantt marks through the internal style face:
   task labels, bars, grid lines, markers, and section bands should respond to named styles and palette stacks;
 - status classes: `gantt-bar`, `gantt-bar-done`, `gantt-bar-active`, `gantt-bar-crit`, `gantt-milestone`, `gantt-milestone-done`, `gantt-milestone-active`, `gantt-milestone-crit`, `gantt-vert-marker`, `gantt-excluded-band`;
-- each status is drawn apart from every other by ink, never by opacity alone, with one cue per terminal glyph: plain a solid body (█), active a lighter body inside an outline (▓), crit a pale body inside a heavy outline (▒), done a pale body inside a dashed outline (░); milestones take their status the same way;
+- plain tasks have solid bodies, active tasks a lighter fill, completed tasks a dashed outline. Authored `crit` adds a heavy outline to either progress treatment. Critical tasks without a progress tag use a pale body. Milestone diamonds follow the same rules. Explicit role paint and cues can override defaults.
+- Scene task and milestone channels use `status` for active or done, falling back to crit for critical tasks with no progress tag. Only a done tag supplies `progress: 1`. Authored criticality sets `importance: 1` independently of the computed critical-path overlay's `emphasis: true`. No percentage is inferred for active work.
 - theme line/accent/border ink is drawn through the renderer's repaired tokens (`--_line`, `--_arrow`, `--_node-stroke`), so an unreadable theme line or accent cannot leave the grid or bars faint;
 - text contrast tests for status bars in light and dark themes;
 - `displayMode: compact` uses deterministic interval packing and has a fixture where dense rows would overlap under naive spacing.
@@ -294,7 +295,8 @@ ASCII/Unicode requirements:
 - use deterministic axis ticks from the same layout model as SVG;
 - distinguish `done`, `active`, `crit`, `milestone`, and `vert` with glyphs that degrade in 7-bit ASCII;
 - keep labels outside bars by default; terminal bars should not hide task names;
-- support `maxWidth` by shrinking plot width before truncating labels;
+- keep the progress glyph on a critical bar (▓ or `=` for active, ░ or `.` for done). A task-owned `!` and progress glyph beside its label retain both facts even on compact lanes. A critical bar without progress uses ▒ or `!`. A milestone keeps its diamond or `*` and displays status beside its label.
+- support `maxWidth` by shrinking plot width before wrapping labels. Status glyphs fit in the first label’s indentation. Additional labels on the same lane reserve their own glyphs before wrapping.
 - produce golden files under `src/__tests__/testdata/{ascii,unicode}/`.
 
 ## Verification and accessibility
@@ -309,16 +311,11 @@ Gantt verification should start source-level and structural:
 - `DUPLICATE_EDGE` is not relevant: dependency connectors are an opt-in render overlay (see [Dependency arrows](#dependency-arrows-and-critical-path-overlay-render-option)), not layout edges;
 - `UNREACHABLE_NODE` is not relevant to Gantt.
 
-`describeMermaid(..., {format:'json'})` should expose an AX tree with:
-
-- chart title and date range;
-- sections as groups;
-- tasks with label, status, start, end, duration, dependencies;
-- milestones and vertical markers;
-- entry tasks with no dependencies;
-- sinks/tasks that no later task depends on.
-
-This AX tree is the non-visual fallback for terminal users and agent review.
+`describeMermaid` prose lists all authored task tags and date expressions.
+Its JSON accessibility tree reports task identities, labels, dependencies,
+entries and sinks. The original design also called for section groups, a
+schedule range and per-task status, dates and duration in that tree. Read
+the typed Gantt body for structured tags and date expressions today.
 
 ## Testing strategy
 

@@ -730,6 +730,21 @@ describe('gantt describe', () => {
     expect(text).toContain('2024-01-01')
   })
 
+  test('describes all status tags through unrelated edits and replaces them only on request', () => {
+    const source = 'gantt\n  Build :crit, done, b, 2024-01-01, 2d\n  Gate :crit, milestone, active, g, after b, 0d'
+    const edited = apply(gantt(source), { kind: 'rename_task', sectionIndex: 0, taskIndex: 1, label: 'Ship' })
+    const roundTrip = gantt(serializeMermaid(edited))
+    expect(roundTrip.body.sections[0]!.tasks).toMatchObject([
+      { taskId: 'b', tags: ['done', 'crit'], start: '2024-01-01', end: '2d' },
+      { taskId: 'g', tags: ['active', 'crit', 'milestone'], start: 'after b', end: '0d' },
+    ])
+    const prose = describeMermaid(roundTrip)
+    expect(prose).toContain('Build (done, crit, 2024-01-01, 2d)')
+    expect(prose).toContain('Ship (active, crit, milestone, after b, 0d)')
+    const updated = apply(roundTrip, { kind: 'set_task_status', sectionIndex: 0, taskIndex: 1, status: 'done' })
+    expect(updated.body.sections[0]!.tasks[1]!.tags).toEqual(['done', 'milestone'])
+  })
+
   test('AX tree exposes tasks as nodes, dependencies as edges, entries and sinks', () => {
     const tree = JSON.parse(describeMermaid(gantt(), { format: 'json' }))
     expect(tree.kind).toBe('gantt')

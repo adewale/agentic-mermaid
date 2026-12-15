@@ -769,11 +769,7 @@ function describeGantt(d: ValidDiagram & { body: import('./types.ts').GanttBody 
   const sectionLabels = body.sections.map(sec => sec.label).filter((l): l is string => l !== undefined)
   if (sectionLabels.length > 0) s += ` Sections: ${sectionLabels.join(', ')}.`
   const taskStr = tasks.map(t => {
-    const bits: string[] = []
-    const status = t.tags.find(tag => tag === 'done' || tag === 'active' || tag === 'crit')
-    if (status) bits.push(status)
-    if (t.tags.includes('milestone')) bits.push('milestone')
-    if (t.tags.includes('vert')) bits.push('vert marker')
+    const bits: string[] = t.tags.map(tag => tag === 'vert' ? 'vert marker' : tag)
     if (t.start) bits.push(t.start)
     bits.push(t.end)
     return `${t.label} (${bits.join(', ')})`

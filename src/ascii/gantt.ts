@@ -17,14 +17,16 @@ import { type TerminalArtifact, terminalArtifact } from './terminal-artifact.ts'
 // Status glyphs (degrade to 7-bit ASCII under `useAscii`):
 //   normal █ / '#'   done ░ / '.'   active ▓ / '='   crit ▒ / '!'
 //   milestone ◆ / '*'   vert marker ┊ / ':'
+// Combined states share the label gutter: ! for critical, plus progress.
 //
 // Dates are resolved by src/gantt/schedule.ts; tick instants come from the
 // same resolveTicks model the SVG renderer uses. Honors `maxWidth` by
-// shrinking the plot before truncating labels, and CJK/emoji display width
+// shrinking the plot before wrapping labels, and CJK/emoji display width
 // via the shared visualWidth helpers.
 // ============================================================================
 
 import { packCompactLanes, resolveTicks } from '../gantt/layout.ts'
+import { ganttTaskState } from '../gantt/task-state.ts'
 import { groupGanttTasksBySection } from '../gantt/task-groups.ts'
 import { applyResolvedGanttFrontmatterConfig, parseGanttModel, type ResolvedGanttFrontmatterConfig, resolveGanttFrontmatterConfig } from '../gantt/parser.ts'
 import { formatGanttInstant, resolveGanttSchedule } from '../gantt/schedule.ts'
@@ -60,13 +62,6 @@ interface GanttGlyphs {
 
 function glyphsFor(useAscii: boolean): GanttGlyphs {
   return useAscii ? { bar: '#', done: '.', active: '=', crit: '!', milestone: '*', vert: ':', track: '-', axis: '-' } : { bar: '█', done: '░', active: '▓', crit: '▒', milestone: '◆', vert: '┊', track: '─', axis: '─' }
-}
-
-function fillGlyph(tags: readonly string[], g: GanttGlyphs): string {
-  if (tags.includes('crit')) return g.crit
-  if (tags.includes('done')) return g.done
-  if (tags.includes('active')) return g.active
-  return g.bar
 }
 
 function dateGutter(task: ScheduledGanttTask, schedule: GanttSchedule): string {
@@ -136,35 +131,49 @@ export function renderGanttTerminal(
       }
     }
   }
-  // Lane labels join with ", " — the ascii.test.ts diagonal guard forbids
-  // "/" anywhere in ASCII output (it signals broken edge routing).
-  const laneLabels = (si: number): string[] => (lanesBySection.get(si) ?? []).map(tasks => tasks.map(task => task.label).join(', '))
+  // The timeline has only one glyph per cell. Keep the progress glyph on
+  // the bar and reserve a task-owned flag beside the label for combined
+  // states. Milestones need that flag even for a single status.
+  const taskGlyphs = (task: ScheduledGanttTask) => {
+    const { active, done, critical } = ganttTaskState(task.tags)
+    const progress = done ? g.done : active ? g.active : ''
+    const flag = task.tags.includes('milestone') || (critical && progress) ? (critical ? '!' : '') + progress : ''
+    return { flag, critical, progress }
+  }
+  // The first flag fits in TASK_INDENT. Each further label on a shared
+  // lane reserves its own flag plus a space before wrapping.
+  const laneLabels = (si: number): string[] => (lanesBySection.get(si) ?? []).map(tasks =>
+    tasks.map((task, i) => {
+      const { flag } = taskGlyphs(task)
+      return i && flag ? `${flag} ${task.label}` : task.label
+    }).join(', '))
   const generated = terminalIds(schedule.tasks.flatMap(task => (task.id === undefined ? [] : [task.id])))
   const taskOwner = (task: Pick<ScheduledGanttTask, 'id' | 'index'>): TerminalOwner => ({ id: task.id ?? generated(`task-${task.index}`), kind: 'node' })
-  const labelRows = (tasks: ScheduledGanttTask[], width: number): TerminalRun[][] => {
+  let labelWidth = 0
+  const labelRows = (tasks: ScheduledGanttTask[]): TerminalRun[][] => {
     const rows: TerminalRun[][] = [[]]
     let used = 0
-    tasks.forEach((task, index) => {
-      const chunks = wrapText(task.label, Math.max(1, width))
+    for (const task of tasks) {
+      const { flag: firstFlag } = taskGlyphs(task)
+      const chunks = wrapText(task.label, Math.max(1, labelWidth - TASK_INDENT.length))
       chunks.forEach((text, lineIndex) => {
-        const gap = index > 0 && lineIndex === 0 ? ', ' : ''
-        if (used > 0 && (lineIndex > 0 || used + visualWidth(gap + text) > width)) {
+        const flag = lineIndex === 0 ? firstFlag : ''
+        const flagWidth = flag ? visualWidth(flag) + 1 : 0
+        if (used && (lineIndex > 0 || used + 2 + flagWidth + visualWidth(text) > labelWidth)) {
           rows.push([])
           used = 0
         }
-        if (used > 0 && gap) {
-          rows.at(-1)!.push({ text: gap })
-          used += visualWidth(gap)
-        }
+        const gap = used ? ', ' : TASK_INDENT.slice(flagWidth)
+        rows.at(-1)!.push({ text: gap })
+        if (flag) rows.at(-1)!.push({ text: flag, role: 'line', kind: 'marker', owner: taskOwner(task) }, { text: ' ' })
         rows.at(-1)!.push({ text, role: 'text', owner: taskOwner(task) })
-        used += visualWidth(text)
+        used += gap.length + flagWidth + visualWidth(text)
       })
-    })
+    }
     return rows
   }
 
   // ---- column sizing: shrink the plot before wrapping labels ----------------
-  let labelWidth = 0
   for (let si = 0; si < model.sections.length; si++) {
     const sectionTasks = rowTasksBySection.get(si) ?? []
     if (compact) {
@@ -192,7 +201,7 @@ export function renderGanttTerminal(
     plotWidth = Math.max(MIN_PLOT_WIDTH, Math.min(DEFAULT_PLOT_WIDTH, widthBudget - fixed))
     const total = fixed + plotWidth
     if (total > widthBudget) {
-      // Plot is already at minimum: truncate the label column to fit.
+      // Once the plot reaches its minimum, wrap labels to fit.
       labelWidth = Math.max(8, labelWidth - (total - widthBudget))
     }
   }
@@ -252,18 +261,9 @@ export function renderGanttTerminal(
   // ---- track builder ------------------------------------------------------------
   const buildTrack = (task: ScheduledGanttTask): TerminalRun[] => {
     const cells: TerminalRun[] = Array.from({ length: plotWidth }, () => ({ text: g.track, role: 'line', kind: 'stroke' }))
-    const status = task.tags.includes('crit') ? 'crit' : task.tags.includes('active') ? 'active' : task.tags.includes('done') ? 'done' : undefined
     const category = model.sections[task.sectionIndex]?.label
     const role = task.tags.includes('milestone') ? 'milestone' : 'task'
-    const roleStyle = resolveRoleStyle(
-      options.styleFace,
-      role,
-      {
-        ...(status ? { status } : {}),
-        ...(category ? { category } : {}),
-      },
-      { includeFallback: false },
-    )
+    const roleStyle = resolveRoleStyle(options.styleFace, role, { category }, { includeFallback: false })
     const cueFill = roleStyle?.cue === 'outline' ? (config.useAscii ? '+' : '◇') : roleStyle?.cue === 'double-line' ? '=' : roleStyle?.cue === 'pattern' ? (config.useAscii ? '%' : '░') : undefined
     if (task.tags.includes('milestone')) {
       const c = Math.min(plotWidth - 1, colOf(task.start + (task.renderEnd - task.start) / 2))
@@ -273,9 +273,8 @@ export function renderGanttTerminal(
       // Bars draw to renderEnd — the same drawn extent the SVG bars use.
       const from = colOf(task.start)
       const to = Math.max(from + 1, colOf(task.renderEnd))
-      // Critical emphasis remains family-owned; otherwise the semantic cue
-      // receives a deterministic no-color glyph projection.
-      const fill = task.tags.includes('crit') ? g.crit : (cueFill ?? fillGlyph(task.tags, g))
+      const { critical, progress } = taskGlyphs(task)
+      const fill = critical && !progress ? g.crit : (cueFill ?? (progress || g.bar))
       for (let c = from; c < to && c < plotWidth; c++) cells[c] = { text: fill, role: 'line', kind: 'mark' }
     }
     for (const vc of vertCols) if (cells[vc]!.text === g.track) cells[vc] = { text: g.vert, role: 'line', kind: 'stroke' }
@@ -316,14 +315,13 @@ export function renderGanttTerminal(
   const emitVertical = (v: ScheduledGanttTask): void => {
     owner = taskOwner(v)
     document.scope(owner, () => {
-      labelRows([v], Math.max(1, labelWidth - 4)).forEach((runs, index) => {
+      labelRows([v]).forEach((runs, index) => {
         const width = runs.reduce((sum, run) => sum + visualWidth(run.text), 0)
         pushLine([
-          { text: TASK_INDENT, kind: 'surface' },
           ...runs,
           ...(index === 0
             ? [
-                { text: ' '.repeat(Math.max(0, labelWidth - 4 - width) + 2) },
+                { text: ' '.repeat(Math.max(0, labelWidth - width) + 2) },
                 { text: padForCol(Math.min(plotWidth - 1, colOf(v.start + (v.renderEnd - v.start) / 2)), g.vert), role: 'line' as const, kind: 'stroke' as const },
                 { text: '  ' },
                 { text: formatGanttInstant(v.start, schedule.dateOnly ? '%m-%d' : '%m-%d %H:%M'), role: 'text' as const, owner: { id: generated(`${taskOwner(v).id}:dates`), kind: 'label' as const, parent: { id: taskOwner(v).id, kind: 'node' as const } } },
@@ -372,24 +370,23 @@ export function renderGanttTerminal(
         }
         // Registered once: every track cell of the lane names this owner.
         owner = document.element({ id: generated(`lane:${si}:${li}`), kind: 'lane', members: laneTasks.map(task => taskOwner(task).id) })
-        const labels = labelRows(laneTasks, Math.max(1, labelWidth - 4))
+        const labels = labelRows(laneTasks)
         labels.forEach((runs, index) => {
           const width = runs.reduce((sum, run) => sum + visualWidth(run.text), 0)
-          pushLine([{ text: TASK_INDENT }, ...runs, ...(index === 0 ? [{ text: ' '.repeat(Math.max(0, labelWidth - 4 - width) + 2) }, ...cells.map(cell => ({ ...cell, owner: cell.owner ?? owner }))] : [])])
+          pushLine([...runs, ...(index === 0 ? [{ text: ' '.repeat(Math.max(0, labelWidth - width) + 2) }, ...cells.map(cell => ({ ...cell, owner: cell.owner ?? owner }))] : [])])
         })
       }
     } else {
       for (const t of sectionTasks) {
         const currentOwner = taskOwner(t)
         owner = currentOwner
-        labelRows([t], Math.max(1, labelWidth - 4)).forEach((runs, index) => {
+        labelRows([t]).forEach((runs, index) => {
           const width = runs.reduce((sum, run) => sum + visualWidth(run.text), 0)
           pushLine([
-            { text: TASK_INDENT },
             ...runs,
             ...(index === 0
               ? [
-                  { text: ' '.repeat(Math.max(0, labelWidth - 4 - width) + 2) },
+                  { text: ' '.repeat(Math.max(0, labelWidth - width) + 2) },
                   ...buildTrack(t),
                   { text: '  ' },
                   { text: dateGutter(t, schedule).replace('→', arrow), role: 'text' as const, owner: { id: generated(`${currentOwner.id}:dates`), kind: 'label' as const, parent: { id: currentOwner.id, kind: 'node' as const } } },

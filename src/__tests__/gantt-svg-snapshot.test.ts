@@ -7,11 +7,13 @@
 import { describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { knownStyleDescriptors, renderMermaidSVG, renderResolvedScene, verifyNoExternalRefs } from '../index.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import type { ResolvedPart } from '../scene/resolved-types.ts'
 import { contrastRatio } from '../shared/color-math.ts'
 import { deltaEOK } from '../shared/perceptual-color.ts'
+import { colorPixelCount, hexPixel } from './helpers/raster.ts'
 import { normalizeSvg } from './helpers/svg-normalize.ts'
 
 const snapshotDir = join(import.meta.dir, 'testdata', 'svg')
@@ -148,12 +150,46 @@ describe('renderMermaidSVG — gantt', () => {
       Active bar :active, a, 2024-01-02, 4d
       Crit bar :crit, c, 2024-01-03, 4d
       Done bar :done, d, 2024-01-01, 3d
+      Critical active :crit, active, ca, 2024-01-04, 3d
+      Critical done :done, crit, cd, 2024-01-05, 2d
       Plain milestone :milestone, pm, 2024-01-05, 0d
       Active milestone :milestone, active, am, 2024-01-06, 0d
       Crit milestone :milestone, crit, cm, 2024-01-07, 0d
       Done milestone :milestone, done, dm, 2024-01-08, 0d
+      Active gate :active, milestone, crit, cam, 2024-01-09, 0d
+      Completed gate :milestone, crit, done, cdm, 2024-01-10, 0d
     `
-    const STATUS_TASKS = { plain: ['p', 'pm'], active: ['a', 'am'], crit: ['c', 'cm'], done: ['d', 'dm'] } as const
+    const STATUS_TASKS = { plain: ['p', 'pm'], active: ['a', 'am'], crit: ['c', 'cm'], done: ['d', 'dm'], critActive: ['ca', 'cam'], critDone: ['cd', 'cdm'] } as const
+    it('keeps criticality and work status independent on the official critical tasks', () => {
+      const source = extractOfficialCorpus().find(fence => fence.id === 'gantt:official-syntax/gantt.md#1')!.source
+      const tasks = renderResolvedScene(source).parts.filter(p => p.node.role === 'task' && p.node.channels?.category === 'Critical tasks')
+      const critical = tasks.slice(0, 4).map(({ node }) => node.channels)
+      expect(critical).toMatchObject([
+        { status: 'done', importance: 1, progress: 1 },
+        { status: 'done', importance: 1, progress: 1 },
+        { status: 'active', importance: 1 },
+        { status: 'crit', importance: 1 },
+      ])
+      expect(critical.map(c => c?.progress)).toEqual([1, 1, undefined, undefined])
+      expect(critical.some(c => c?.emphasis)).toBe(false)
+      const svg = renderMermaidSVG(source)
+      expect(svg.match(/class="gantt-bar gantt-bar-crit gantt-bar-done"/g)).toHaveLength(2)
+      expect(svg).toContain('class="gantt-bar gantt-bar-crit gantt-bar-active"')
+    })
+
+    it('keeps the computed critical path and explicit milestone paint separate from authored criticality', () => {
+      const source = 'gantt\nWork :active, a, 2024-01-01, 2d\nGate :milestone, done, crit, b, after a, 0d'
+      const scene = renderResolvedScene(source, {
+        gantt: { criticalPath: true },
+        style: { roles: { milestone: { fillColor: '#00ffff', cue: 'double-line' } } },
+      })
+      const work = scene.parts.find(part => part.id === 'task:a')!.node
+      const gate = scene.parts.find(part => part.id === 'task:b')!.node
+      expect(work.channels).toEqual({ status: 'active', emphasis: true })
+      expect(gate.channels).toEqual({ status: 'done', importance: 1, progress: 1, emphasis: true })
+      expect(gate).toMatchObject({ paint: { fill: '#00ffff', strokeDasharray: '8 2 2 2' } })
+    })
+
     /** Colors closer than this (OKLab ΔE) read as one ink beside each other:
      *  the separation categorical palettes guarantee between their slices. */
     const SAME_COLOR = 0.1
@@ -181,11 +217,25 @@ describe('renderMermaidSVG — gantt', () => {
     /** Two tasks read apart when one paints an ink the other has nothing like. */
     const readApart = (a: readonly Ink[], b: readonly Ink[]) => a.some(ink => !covers(b, ink)) || b.some(ink => !covers(a, ink))
 
+    // The freehand pen paints its solid outline as a filled ribbon. A
+    // stroke-width comparison alone cannot see the weight of that ink.
+    it('keeps critical outlines visibly heavier for work in progress and completed work', () => {
+      const outline = (tags: string) => colorPixelCount(renderMermaidSVG(
+        `gantt\nBuild :${tags}, a, 2024-01-01, 4d`,
+        { style: 'freehand', bg: '#ffffff', fg: '#161616', accent: '#161616', line: '#161616' },
+      ), hexPixel('#161616'))
+      for (const status of ['active', 'done']) {
+        const plain = outline(status)
+        expect(plain).toBeGreaterThan(0)
+        expect(outline(`crit, ${status}`)).toBeGreaterThanOrEqual(plain * HEAVIER)
+      }
+    })
+
     const LOOKS = ['default', ...knownStyleDescriptors().filter(d => d.kind === 'look' && !d.isDefault).map(d => d.inputName)]
     const PALETTES = [{}, { accent: '#d00000' }, { bg: '#18181B', fg: '#FAFAFA' }] as const
 
     for (const look of LOOKS) {
-      it(`${look}: every status reads apart from every other, bar and milestone alike`, () => {
+      it(`${look}: work statuses read apart on ordinary and critical bars and milestones`, () => {
         for (const palette of PALETTES) {
           const scene = renderResolvedScene(STATUSES, { ...(look === 'default' ? {} : { style: look }), ...palette })
           const inksOf = (task: string) => {
@@ -193,15 +243,24 @@ describe('renderMermaidSVG — gantt', () => {
             expect(part, `${look} ${JSON.stringify(palette)}: task ${task}`).toBeDefined()
             return ownedInks(part!)
           }
-          const statuses = Object.keys(STATUS_TASKS) as (keyof typeof STATUS_TASKS)[]
-          for (const [i, a] of statuses.entries()) {
-            for (const b of statuses.slice(i + 1)) {
-              for (const k of [0, 1]) {
-                expect(readApart(inksOf(STATUS_TASKS[a][k]!), inksOf(STATUS_TASKS[b][k]!)), `${look} ${JSON.stringify(palette)}: ${a} vs ${b} ${k ? 'milestone' : 'bar'}`).toBe(true)
+          // A pair of round caps consumes a full pen width from the
+          // unpainted interval. Completed critical work still needs a gap.
+          for (const id of STATUS_TASKS.critDone) {
+            const task = scene.parts.find(part => part.id === `task:${id}`)!
+            const dashed = task.primitives.flatMap(p => p.kind === 'path' && p.paint.stroke !== 'none' && p.paint.dashArray ? [p.paint] : [])
+            expect(dashed.length).toBeGreaterThan(0)
+            for (const pen of dashed) expect(pen.dashArray![1]!).toBeGreaterThan(pen.lineCap === 'round' ? pen.strokeWidth : 0)
+          }
+          for (const statuses of [['plain', 'active', 'crit', 'done'], ['crit', 'critActive', 'critDone']] as const) {
+            for (const [i, a] of statuses.entries()) {
+              for (const b of statuses.slice(i + 1)) {
+                for (const k of [0, 1]) {
+                  expect(readApart(inksOf(STATUS_TASKS[a][k]!), inksOf(STATUS_TASKS[b][k]!)), `${look} ${JSON.stringify(palette)}: ${a} vs ${b} ${k ? 'milestone' : 'bar'}`).toBe(true)
+                }
               }
+              // A milestone carries its status the way a bar of that status does.
+              expect(readApart(inksOf(STATUS_TASKS[a][0]), inksOf(STATUS_TASKS[a][1])), `${look} ${JSON.stringify(palette)}: ${a} milestone vs bar`).toBe(false)
             }
-            // A milestone carries its status the way a bar of that status does.
-            expect(readApart(inksOf(STATUS_TASKS[a][0]), inksOf(STATUS_TASKS[a][1])), `${look} ${JSON.stringify(palette)}: ${a} milestone vs bar`).toBe(false)
           }
         }
       })
