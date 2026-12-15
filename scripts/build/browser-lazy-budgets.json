@@ -106,8 +106,8 @@
     "c4": {
       "requests": 36,
       "raw": 991000,
-      "gzip": 318000,
-      "brotli": 273000
+      "gzip": 321000,
+      "brotli": 276000
     },
     "packet": {
       "requests": 32,
