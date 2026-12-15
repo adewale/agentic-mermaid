@@ -136,15 +136,22 @@ export function queueWheelZoom(value, anchor) {
 }
 
 
+export function previewPaneSize() {
+  var cs = getComputedStyle(previewBody);
+  return {
+    width: previewBody.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0),
+    height: previewBody.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0),
+  };
+}
+
+
 export function fitToView(animate) {
   var svgEl = previewInner.querySelector('svg');
   if (!svgEl || !previewBody) { applyZoom(1); return; }
   var nat = getSvgNaturalSize(svgEl);
-  var cs = getComputedStyle(previewBody);
-  var padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
-  var padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-  var availW = previewBody.clientWidth - padX - 8;
-  var availH = previewBody.clientHeight - padY - 8;
+  var pane = previewPaneSize();
+  var availW = pane.width - 8;
+  var availH = pane.height - 8;
   if (availW <= 0 || availH <= 0 || nat.w <= 0 || nat.h <= 0) { applyZoom(1); return; }
   var target = Math.min(availW / nat.w, availH / nat.h, 1);
   if (animate) animateZoomTo(target);

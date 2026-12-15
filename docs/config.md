@@ -82,12 +82,20 @@ the same `renderOptions` reports `LAYOUT_LIMIT_EXCEEDED` when the bounded
 policy cannot meet the budget. The options leave terminal cell placement
 unchanged. Omitting them preserves the existing graphical layout.
 
-The live editor's **Fit labels to pane** setting applies these budgets to Pie
-and Radar previews. It is a local preference; measured pane width is not
-written into the diagram or shared configuration. Explicit width budgets win.
-Verification and SVG/PNG exports use the effective options of the retained
-preview, and resizing revokes stale export authority until the new preview is
-ready.
+The live editor's **Fit labels to pane** setting uses the preview width for
+Pie and Radar. For Flowchart it uses both measured dimensions to try
+[viewport-guided wrapping](api.md#graph-layout-selection). Explicit width,
+wrapping and viewport settings take priority. State and swimlane layouts do
+not use this wrapping search.
+
+Fitting starts these previews at 100% zoom and preserves later zoom changes
+when the pane resizes. Some diagrams stay wider or taller than the pane.
+Scroll to read them at full size, or use **Fit to view** to see the whole
+drawing at a smaller scale. Zoom affects only the preview.
+
+The preference and pane measurements stay local. Verification and SVG/PNG
+exports use the effective options of the retained preview. When a resize
+changes those options, exports wait for a newly verified preview.
 
 ## YAML frontmatter
 

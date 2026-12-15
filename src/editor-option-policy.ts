@@ -9,6 +9,7 @@ export interface EditorRenderStateInput {
   readonly fitLabelsToPane?: boolean
   readonly source?: string
   readonly paneWidth?: number
+  readonly paneHeight?: number
 }
 
 export interface EditorRenderOptionDependencies {
