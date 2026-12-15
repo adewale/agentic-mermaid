@@ -109,6 +109,28 @@ describe('content-addressed installed resource manifest', () => {
     }
   })
 
+  test('a custom font verifier receives only the declared bytes and cannot mutate the verified snapshot', () => {
+    const root = fixtureRoot()
+    const bytes = trueTypeFixture(7, 8)
+    const entry = fixtureEntry('assets/fonts/fixture.ttf', bytes)
+    writeFileSync(join(root, entry.path), bytes)
+    let retained: Uint8Array | undefined
+    const resolver = new NodeResourceResolver(root, manifest(entry), {
+      mediaTypes: {
+        'font/ttf': value => {
+          retained = value
+          return true
+        },
+      },
+    })
+
+    const verified = resolver.resolve(entry.identity.id)
+    expect(retained).toEqual(bytes)
+    expect(retained!.buffer.byteLength).toBe(bytes.byteLength)
+    retained!.fill(0xff)
+    expect(verified.readBytes()).toEqual(bytes)
+  })
+
   // Needs a real Node binary; a runner without one reports this as skipped
   // rather than passing with no assertions.
   test.skipIf(!NODE)('plain Node verifies shipped resources when /dev/fd realpath is not canonical', async () => {
