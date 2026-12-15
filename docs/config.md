@@ -85,11 +85,14 @@ unchanged. Omitting them preserves the existing graphical layout.
 The live editor's **Fit labels to pane** setting uses the preview width for
 Pie and Radar. For Flowchart it uses both measured dimensions to try
 [viewport-guided wrapping](api.md#graph-layout-selection). Explicit width,
-wrapping and viewport settings take priority. State and swimlane layouts do
-not use this wrapping search.
+wrapping and viewport settings take priority. Set `graphLayout.viewport`
+in the editor's advanced JSON options. A Flowchart with a frontmatter
+`config.flowchart.wrappingWidth` or a swimlane layout skips the wrapping
+search. State diagrams keep their ordinary preview behavior.
 
-Fitting starts these previews at 100% zoom and preserves later zoom changes
-when the pane resizes. Some diagrams stay wider or taller than the pane.
+Fitting starts Pie, Radar and Flowchart previews at 100% zoom, even when
+wrapping is skipped. Later zoom changes survive pane resizes.
+Some diagrams stay wider or taller than the pane.
 Scroll to read them at full size, or use **Fit to view** to see the whole
 drawing at a smaller scale. Zoom affects only the preview.
 
