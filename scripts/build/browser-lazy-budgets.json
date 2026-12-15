@@ -183,9 +183,9 @@
     },
     "wardley": {
       "requests": 31,
-      "raw": 720000,
-      "gzip": 233000,
-      "brotli": 199000
+      "raw": 724000,
+      "gzip": 236000,
+      "brotli": 201000
     },
     "venn": {
       "requests": 31,
