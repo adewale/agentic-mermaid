@@ -127,6 +127,9 @@ const OUTLINE_CLEARANCE = 8
  * saves, so a route does not take a later route's port for that alone.
  * xmiksay-396 draws the same routes for every value from 40 to 100. */
 const PORT_STEP = 60
+/** How far a route keeps off another relationship's caption seat: the 2px
+ * a seated caption's halo keeps from a route (placeC4PixelLabels). */
+const SEAT_CLEARANCE = 2
 /** The shortest lead a route takes straight out of a port. */
 export const C4_PORT_LEAD = 14
 const SIDES: readonly Side[] = ['T', 'R', 'B', 'L']
@@ -346,6 +349,20 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       ...containers.flatMap(frame => (holds(frame, source) || holds(frame, target)) && strips.has(frame.id) ? [strips.get(frame.id)!] : [])]
     const physical = [...nodesFor.map(node => box(node)), ...titleBoxes]
     const padded = [...nodesFor.map(node => own.has(node.id) ? box(node) : box(node, padX, padY)), ...titleBoxes, ...walls]
+    // A relationship drawn as one straight run has that run alone for its
+    // caption, which sits at its middle: a route searched after it crosses
+    // it clear of that seat (the caption's halo along the run and
+    // SEAT_CLEARANCE beyond) where it can. xmiksay-396's Model gateway ->
+    // Local model ran 76px between its cards; Tool gateway -> Case manager
+    // crossed it 14px below the gateway and Risk connector -> Database 32px
+    // below that, and its caption fitted in neither gap.
+    const seats = routes.flatMap((points, k) => {
+      const owner = plans[k]!.edge
+      if (!points || k === index || points.length !== 2 || !owner.label || !owner.labelBlock) return []
+      const x = (points[0]!.x + points[1]!.x) / 2, y = (points[0]!.y + points[1]!.y) / 2, vertical = Math.abs(points[0]!.x - points[1]!.x) < .5
+      const w = vertical ? 1 : owner.labelBlock.width / 2 + 10 + SEAT_CLEARANCE, h = vertical ? owner.labelBlock.height / 2 + 8 + SEAT_CLEARANCE : 1
+      return [rectangleFromEdges(x - w, y - h, x + w, y + h)]
+    })
     const lead = (point: Point, side: Side, sign: number, owner: string, length: number) => exit(point, side, sign, Math.max(lane, length ? length + (style.edgeBendRadius ?? 0) : 0), owner)
     const apart = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
     const startExit = lead(start, startSide, startSign, source.id, terminal.start), endExit = lead(end, endSide, endSign, target.id, terminal.end)
@@ -417,7 +434,8 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // as the card's edge.
     const outlines = { boxes: [source, target].map(item => rectangleFromEdges(item.x, item.y, item.x + item.width, item.y + item.height)), clearance: OUTLINE_CLEARANCE }
     const tiers = drawn.length ? [{ avoid: keepOff([...frames, ...drawn]), frames: outlines }, { avoid: keepOff([...frames, ...drawn]) }, { avoid: keepOff(frames) }] : [{ avoid: keepOff(frames), frames: outlines }, { avoid: keepOff(frames) }]
-    search: for (const bounded of walls.length ? [true, false] : [false]) for (const tier of tiers) for (const obstacles of bounded ? [padded, [...kept, ...walls]] : [padded.slice(0, nodesFor.length + titleBoxes.length), physical]) {
+    const reserving = (obstacles: Rectangle[]) => seats.length ? [[...obstacles, ...seats], obstacles] : [obstacles]
+    search: for (const bounded of walls.length ? [true, false] : [false]) for (const tier of tiers) for (const obstacles of bounded ? [...reserving(padded), [...kept, ...walls]] : [...reserving(padded.slice(0, nodesFor.length + titleBoxes.length)), physical]) {
       found = routeOrthogonalPorts({ ...request, starts: starts.map(face => face.port), ends: ends.map(face => face.port), obstacles, ...tier })
       if (found) break search
     }
