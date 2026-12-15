@@ -123,7 +123,7 @@ hard graph geometry, not minimum crossings or universal aesthetic quality.
 Within 64 nodes/groups and 128 edges, a certified graph with crossings or label
 conflicts may try one additional distinct strategy. Final route selection and
 the pure score comparator have different scopes; the
-[diagram quality guide](contributing/diagram-quality.md#2-the-order-of-judgement)
+[diagram quality guide](https://github.com/adewale/agentic-mermaid/blob/main/docs/contributing/diagram-quality.md#2-the-order-of-judgement)
 describes their criteria and the offline gate's projection. Contacts alone do
 not trigger an additional placement search.
 
