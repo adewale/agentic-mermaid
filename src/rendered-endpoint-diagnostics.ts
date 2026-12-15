@@ -1,3 +1,4 @@
+import { authoredRectRadii } from './graph-shape-style.ts'
 import { inkCrossings, outermostInk, shapeRoutingProfile } from './shape-outline.ts'
 import type { Point, PositionedNode } from './types.ts'
 
@@ -92,8 +93,15 @@ export function renderedEndpointContact(
     case 'lean-l':
     case 'asymmetric':
       return { policy: 'exact', onBoundary: onPolygon(point, basePolygonVertices(node), tolerance) }
-    default:
+    default: {
+      // The rectangular forms of icons and images use the same authored
+      // radii as plain boxes. Decorated rectangles keep square corners.
+      const rectangular = node.shape === 'rectangle' || node.shape === 'rounded' || node.shape === 'service'
+      const decorated = node.semanticShape === 'div-rect' || node.semanticShape === 'win-pane' || node.semanticShape === 'lin-rect' || node.semanticShape === 'tag-rect'
+      const radii = rectangular && !decorated ? authoredRectRadii(node.inlineStyle, node.width, node.height) : undefined
+      if (radii && radii.rx > 0 && radii.ry > 0) return { policy: 'exact', onBoundary: onRoundedRect(node, point, radii.rx, radii.ry, tolerance) }
       return { policy: 'exact', onBoundary: onRect(point, node.x, node.y, node.width, node.height, tolerance) }
+    }
   }
 }
 
@@ -165,6 +173,38 @@ function onRect(point: Point, x: number, y: number, width: number, height: numbe
   const onHorizontal = Math.abs(point.y - y) < tolerance || Math.abs(point.y - (y + height)) < tolerance
   return (onVertical && point.y >= y - tolerance && point.y <= y + height + tolerance) ||
     (onHorizontal && point.x >= x - tolerance && point.x <= x + width + tolerance)
+}
+
+function onRoundedRect(node: PositionedNode, point: Point, rx: number, ry: number, tolerance: number): boolean {
+  // Measure from the nearest sides, then from the centre of their arc.
+  const dx = Math.min(point.x - node.x, node.x + node.width - point.x)
+  const dy = Math.min(point.y - node.y, node.y + node.height - point.y)
+  if (dx >= rx && Math.abs(dy) < tolerance || dy >= ry && Math.abs(dx) < tolerance) return true
+  const x = rx - dx, y = ry - dy
+  if (rx === ry) return x > 0 && y > 0 && Math.abs(Math.hypot(x, y) - rx) < tolerance
+  return rx > ry ? onCornerArc(x, y, rx, ry, tolerance) : onCornerArc(y, x, ry, rx, tolerance)
+}
+
+/** Pixel distance to (a cos t, b sin t), a > b. Scaling a unit-circle
+ * error by the shorter radius could accept a gap along the longer axis. */
+function onCornerArc(x: number, y: number, a: number, b: number, tolerance: number): boolean {
+  if (x <= 0 || y <= -tolerance || x >= a + tolerance || y >= b + tolerance) return false
+  // The derivative of squared distance divided by 2 cos t is
+  // a x tan t - (a² - b²) sin t - b y. Its rising branch holds the
+  // only possible interior minimum. For y >= 0 it starts nonpositive,
+  // so bisection can use the whole quadrant. The flats cover both ends.
+  const delta = a * a - b * b
+  if (y <= 0 && a * x >= delta) return false // Nearest at the already checked flat end.
+  let lo = y < 0 ? Math.acos(Math.min(1, Math.cbrt(a * x / delta))) : 0
+  let hi = Math.PI / 2
+  // After 48 halvings the remaining arc is at most a * π / 2⁴⁹ pixels.
+  for (let i = 0; i < 48; i++) {
+    const t = (lo + hi) / 2, c = Math.cos(t), s = Math.sin(t)
+    if (Math.hypot(a * c - x, b * s - y) < tolerance) return true
+    if (a * x * s < (delta * s + b * y) * c) lo = t
+    else hi = t
+  }
+  return false
 }
 
 function onEllipse(point: Point, cx: number, cy: number, rx: number, ry: number, tolerance: number): boolean {

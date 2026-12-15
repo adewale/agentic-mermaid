@@ -100,6 +100,57 @@ describe('canonical shape outline authority', () => {
     expect(shapeOutline(onlyY, PAINT).geometry).toMatchObject({ rx: 8, ry: 8 })
   })
 
+  test.each(['report', 'strict'] as const)('the %s renderer seats a fan-out on the written corners in either style order', layoutSafety => {
+    // Use different paddings so the two orders exercise fresh placements.
+    for (const padding of [20, 21]) {
+      for (const rounded of padding === 20 ? [true, false] : [false, true]) {
+        const style = rounded ? 'ry:18' : 'rx:undefined,ry:18'
+        const svg = renderMermaidSVG(`flowchart LR\n A --> B & C & D\n style A ${style}`, { padding, layoutSafety, embedFontImport: false })
+        const rect = svg.match(/<rect\b[^>]*data-id="node-shape:A"[^>]*>/)![0]
+        const attr = (key: string) => Number(rect.match(new RegExp(`\\b${key}="([^"]+)"`))?.[1] ?? 0)
+        const radius = rounded ? 18 : 0
+        expect([attr('rx'), attr('ry')]).toEqual([radius, radius])
+        const route = svg.match(/<polyline\b[^>]*data-from="A"[^>]*data-to="B"[^>]*>/)![0]
+        const [x, y] = route.match(/points="([^ ]+)/)![1]!.split(',').map(Number)
+        const right = attr('x') + attr('width')
+        if (rounded) {
+          expect(y!).toBeLessThan(attr('y') + radius)
+          expect(Math.hypot(x! - (right - radius), y! - (attr('y') + radius))).toBeCloseTo(radius, 7)
+        } else expect(x).toBe(right)
+      }
+    }
+  })
+
+  test.each(['icon', 'image'] as const)('a rectangular %s keeps the authored arc around its media', semantic => {
+    const owner = { ...node('rectangle', semantic), inlineStyle: { ry: '20' } }
+    expect(renderedEndpointContact(owner, { x: 106, y: 28 }).onBoundary).toBe(true)
+    expect(renderedEndpointContact(owner, { x: 110, y: 28 }).onBoundary).toBe(false)
+  })
+
+  test('the independent rectangle audit measures straight sides and quarter ellipses in pixels', () => {
+    const positioned = { ...node('rectangle', 'rect'), inlineStyle: { rx: '30px !important', ry: '10' } }
+    const on = (x: number, y: number) => renderedEndpointContact(positioned, { x, y }, 1).onBoundary
+    // Upper-left ellipse centred at (40, 30). Its (4/5, 3/5) point
+    // has outward normal proportional to (-4, -9).
+    const offset = (distance: number) => on(16 - distance * 4 / Math.sqrt(97), 24 - distance * 9 / Math.sqrt(97))
+    for (const sign of [-1, 1]) {
+      expect(offset(sign * .99)).toBe(true)
+      expect(offset(sign * 1.01)).toBe(false)
+    }
+    expect(on(10, 24)).toBe(false)
+    expect(on(60, 20)).toBe(true)
+    expect(on(110, 40)).toBe(true)
+    expect(on(109, 30)).toBe(false) // Exactly one pixel from the end of the flat.
+    expect(on(104, 56)).toBe(true)
+    positioned.inlineStyle = { rx: '5', ry: '1000' }
+    expect(on(108, 56)).toBe(true) // Clamped lower-right arc centred at (105, 40).
+    positioned.inlineStyle.ry = '0'
+    expect(on(110, 60)).toBe(true)
+    positioned.inlineStyle.ry = '10'
+    positioned.semanticShape = 'tag-rect'
+    expect(on(110, 60)).toBe(true) // A semantic decoration draws a square corner.
+  })
+
   test('ellipse paint and every routed endpoint share the same curved boundary', () => {
     const ellipse = node('ellipse')
     const expected = { kind: 'ellipse' as const, cx: 60, cy: 40, rx: 50, ry: 20 }
@@ -161,7 +212,7 @@ describe('canonical shape outline authority', () => {
     const style: Record<string, string> = { ry: '17' }
     const positioned = { ...node('rectangle'), inlineStyle: style }
     const boundary = () => shapeRoutingProfile(positioned).boundary
-    const square = { kind: 'rect', x: 10, y: 20, width: 100, height: 40 }
+    const square = { kind: 'rect' as const, x: 10, y: 20, width: 100, height: 40 }
     expect(boundary()).toEqual({ ...square, rx: 17, ry: 17 })
     style.rx = 'undefined'
     expect(boundary()).toEqual(square)
