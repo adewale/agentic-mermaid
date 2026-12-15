@@ -512,7 +512,13 @@ export async function doRender(version) {
     var rendered = await Promise.resolve(renderMermaidWithReceipt(source, renderOptions));
     var commitStarted = performance.now();
     var svg = rendered.svg;
-    if (!isCurrentRender(version, source) || JSON.stringify(renderOptions) !== JSON.stringify(buildOptions())) return;
+    if (!isCurrentRender(version, source)) return;
+    if (JSON.stringify(renderOptions) !== JSON.stringify(buildOptions())) {
+      // A transient resize may reverse before ResizeObserver ever fires.
+      // This generation still owns the preview, so queue its replacement.
+      scheduleRender();
+      return;
+    }
     var svgSafety = verifyNoExternalRefs(svg);
     if (!svgSafety.ok) throw new Error("Unsafe SVG output blocked: " + svgSafety.refs.join(", "));
     insertStrictRenderedSvg(svg);

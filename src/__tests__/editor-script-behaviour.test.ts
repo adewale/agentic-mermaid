@@ -407,6 +407,7 @@ describe('editor pane fitting lifecycle', () => {
     pane.resize()
     pane.requests[1]!.resolve(pane.artifact('obsolete', 'flowchart'))
     await pending
+    expect(pane.cancelled()).toBe(2)
     expect(pane.previewInner.dataset.sharedRequestDigest).toBeUndefined()
     const current = pane.api.doRender(pane.api.renderRequestVersion)
     expect(pane.requests[2]!.options).toHaveProperty('graphLayout.viewport', { width: 400, height: 320 })
@@ -415,6 +416,30 @@ describe('editor pane fitting lifecycle', () => {
     expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(true)
     expect(pane.zooms).toEqual([1, 0.75])
     expect(pane.state.config).toEqual({})
+  })
+
+  test.each(['flowchart', 'pie'])('a transient %s resize before observer delivery cannot leave the preview waiting forever', async family => {
+    const flowchart = family === 'flowchart'
+    const pane = panePreview(flowchart ? 'flowchart LR\nA --> B' : undefined)
+    const pending = pane.api.doRender()
+    if (flowchart) pane.changeHeight(336)
+    else pane.changeWidth(336)
+    pane.requests[0]!.resolve(pane.artifact('mismatch', family))
+    await pending
+    // The observed size can return to its original value in the same frame.
+    pane.changeHeight(556)
+    if (flowchart) pane.resize()
+    else pane.changeWidth(464) // No observer delivery at all.
+    expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(false)
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBeUndefined()
+    expect(pane.timers.pending()).toBe(1)
+    pane.timers.flush()
+    expect(pane.requests[1]!.options).toEqual(pane.requests[0]!.options)
+    pane.requests[1]!.resolve(pane.artifact('replacement', family))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(true)
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBe('replacement')
+    expect(pane.timers.pending()).toBe(0)
   })
 
   test('unchanged effective budgets, explicit budgets and other families do not queue resize renders', () => {
