@@ -157,6 +157,41 @@ describe('canonical shape outline authority', () => {
     expect(shapePorts(positioned).E).toEqual(first.sides.E.preferred)
   })
 
+  test('routing profiles distinguish missing radii from authored values through in-place edits', () => {
+    const style: Record<string, string> = { ry: '17' }
+    const positioned = { ...node('rectangle'), inlineStyle: style }
+    const boundary = () => shapeRoutingProfile(positioned).boundary
+    const square = { kind: 'rect', x: 10, y: 20, width: 100, height: 40 }
+    expect(boundary()).toEqual({ ...square, rx: 17, ry: 17 })
+    style.rx = 'undefined'
+    expect(boundary()).toEqual(square)
+    style.rx = '13'
+    style.ry = 'undefined'
+    expect(boundary()).toEqual(square)
+    delete style.ry
+    expect(boundary()).toEqual({ ...square, rx: 13, ry: 13 })
+    // A malformed borrowed value must still reach the length parser.
+    Object.assign(style, { rx: 13 })
+    expect(boundary).toThrow(TypeError)
+  })
+
+  test('border and radius strings cannot shift the boundary between outline fields', () => {
+    const positioned = { ...node('rectangle'), borders: 'l|rtb', inlineStyle: { rx: '1' } }
+    expect(shapeRoutingProfile(positioned).boundary.kind).toBe('rect')
+    positioned.borders = 'l'
+    positioned.inlineStyle.rx = 'rtb|1'
+    expect(shapeRoutingProfile(positioned).boundary.kind).toBe('envelope')
+  })
+
+  test('a borrowed rectangle keeps its exact coordinates across revisions', () => {
+    const positioned = node('rectangle')
+    for (const x of [0, -0, Infinity, -Infinity, NaN]) {
+      positioned.x = x
+      const boundary = shapeRoutingProfile(positioned).boundary
+      expect(boundary.kind === 'rect' && Object.is(boundary.x, x)).toBe(true)
+    }
+  })
+
   test('routing-profile reuse invalidates after every geometry input', () => {
     const mutations: Array<(positioned: PositionedNode) => void> = [
       positioned => { positioned.x += 13 },

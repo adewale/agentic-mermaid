@@ -204,15 +204,31 @@ export function shapeRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
   // A node revised in a field the outline does not read (a label, a route
   // hint) or a copy of a node keeps the same outline: share its profile, and
   // with it the flattened ink and the ink queries remembered on it.
-  const key = `${node.shape}|${node.semanticShape}|${node.x}|${node.y}|${node.width}|${node.height}|${node.borders}|${node.inlineStyle?.rx}|${node.inlineStyle?.ry}`
-  let profile = PROFILE_BY_OUTLINE.get(key)
+  const key = outlineKey(node)
+  let profile = key === undefined ? undefined : PROFILE_BY_OUTLINE.get(key)
   if (!profile) {
     profile = buildRoutingProfile(node)
-    if (PROFILE_BY_OUTLINE.size >= PROFILE_BY_OUTLINE_LIMIT) PROFILE_BY_OUTLINE.delete(PROFILE_BY_OUTLINE.keys().next().value!)
-    PROFILE_BY_OUTLINE.set(key, profile)
+    if (key !== undefined) {
+      if (PROFILE_BY_OUTLINE.size >= PROFILE_BY_OUTLINE_LIMIT) PROFILE_BY_OUTLINE.delete(PROFILE_BY_OUTLINE.keys().next().value!)
+      PROFILE_BY_OUTLINE.set(key, profile)
+    }
   }
   ROUTING_PROFILE_CACHE.set(node, { revision: recordRevision(node), profile })
   return profile
+}
+
+/** Authored strings can contain separators or spell "undefined". Frame them
+ * by length and keep numbers distinct under the same Object.is rule as the
+ * per-node revision. Unexpected values bypass sharing across nodes. */
+function outlineKey(node: PositionedNode): string | undefined {
+  let key = ''
+  for (const value of [node.shape, node.semanticShape, node.x, node.y, node.width, node.height, node.borders, node.inlineStyle?.rx, node.inlineStyle?.ry]) {
+    if (value === undefined) key += '?'
+    else if (typeof value === 'string') key += `${value.length}:${value}`
+    else if (typeof value === 'number') key += Object.is(value, -0) ? '-0;' : `${value};`
+    else return undefined
+  }
+  return key
 }
 
 /** Profiles by the node fields the outline reads, oldest dropped first past
