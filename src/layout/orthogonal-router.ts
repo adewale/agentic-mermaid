@@ -139,7 +139,15 @@ function segmentHits(a: RouterPoint, b: RouterPoint, box: Rectangle): boolean {
 
 function sortedUnique(values: readonly number[]): number[] {
   const sorted = values.filter(Number.isFinite).sort((a, b) => a - b)
-  return sorted.filter((value, index) => index === 0 || value - sorted[index - 1]! > EPS)
+  // Compare adjacent input coordinates even when an earlier one was dropped.
+  let kept = 0, previous = -Infinity
+  for (let at = 0; at < sorted.length; at++) {
+    const value = sorted[at]!
+    if (value - previous > EPS) sorted[kept++] = value
+    previous = value
+  }
+  sorted.length = kept
+  return sorted
 }
 
 /** Drawn segments crossed along a grid step, given where they meet
@@ -188,8 +196,8 @@ function columns(segments: readonly (readonly [RouterPoint, RouterPoint])[]): { 
 /** Whether the span lo..hi, on the line `at`, runs too close alongside
  * one of the listed avoided segments of its orientation. */
 function crowds(lo: number, hi: number, at: number, avoided: SegmentColumns, listed: readonly number[], avoid: NonNullable<OrthogonalRouteRequest['avoid']>): boolean {
-  for (const k of listed) {
-    const offset = Math.abs(avoided.at[k]! - at)
+  for (let index = 0; index < listed.length; index++) {
+    const k = listed[index]!, offset = Math.abs(avoided.at[k]! - at)
     const spacing = Math.max(avoided.lo[k]! - hi, lo - avoided.hi[k]!)
     if (offset <= EPS ? spacing < avoid.gap : offset < avoid.separation && spacing < 0) return true
   }
@@ -396,16 +404,30 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
     const p = segment[0], q = segment[1]
     const x0 = Math.min(p.x, q.x) - reach, x1 = Math.max(p.x, q.x) + reach, y0 = Math.min(p.y, q.y) - reach, y1 = Math.max(p.y, q.y) + reach
     let near = false
-    for (const stop of stops) if (stop.x >= x0 && stop.x <= x1 && stop.y >= y0 && stop.y <= y1) { near = true; break }
+    for (let k = 0; k < stops.length; k++) {
+      const stop = stops[k]!
+      if (stop.x >= x0 && stop.x <= x1 && stop.y >= y0 && stop.y <= y1) { near = true; break }
+    }
     if (!near) continue
     if (Math.abs(p.x - q.x) <= EPS) besideX.push(p.x - separation, p.x + separation)
     else besideY.push(p.y - separation, p.y + separation)
   }
-  const edgesX = request.channelsOnly ? [] : [...inflated.flatMap(box => [box.x, box.right]), ...middles.map(point => point.x), ...besideX]
-  const edgesY = request.channelsOnly ? [] : [...inflated.flatMap(box => [box.y, box.bottom]), ...middles.map(point => point.y), ...besideY]
-  const ends = [...outs, ...intos, ...via.map(point => ({ point }))].map(({ point }) => point)
-  const xs = sortedUnique([...ends.map(point => point.x), ...edgesX, ...(request.channels?.x ?? [])])
-  const ys = sortedUnique([...ends.map(point => point.y), ...edgesY, ...(request.channels?.y ?? [])])
+  const xLines: number[] = [], yLines: number[] = []
+  for (const { point } of outs) { xLines.push(point.x); yLines.push(point.y) }
+  for (const { point } of intos) { xLines.push(point.x); yLines.push(point.y) }
+  for (const point of via) { xLines.push(point.x); yLines.push(point.y) }
+  if (!request.channelsOnly) {
+    for (let at = 0; at < inflated.length; at++) {
+      const box = inflated[at]!
+      xLines.push(box.x, box.right); yLines.push(box.y, box.bottom)
+    }
+    for (const point of middles) { xLines.push(point.x); yLines.push(point.y) }
+    for (const x of besideX) xLines.push(x)
+    for (const y of besideY) yLines.push(y)
+  }
+  for (const x of request.channels?.x ?? []) xLines.push(x)
+  for (const y of request.channels?.y ?? []) yLines.push(y)
+  const xs = sortedUnique(xLines), ys = sortedUnique(yLines)
   // Every grid step runs along one grid line. What can block or cross a step
   // is gathered once per line: the boxes it passes through, the avoided
   // segments within a separation of it and the drawn segments across it.
@@ -414,11 +436,18 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   type Line = { vertical: boolean; at: number; blocks: number[]; crowd: number[]; cross?: Float64Array }
   const columnsAt: (Line | undefined)[] = [], rowsAt: (Line | undefined)[] = []
   const avoided = columns(request.avoid?.segments ?? []), drawn = columns(request.crossings?.segments ?? [])
+  const blockSpans = (boxes: readonly Rectangle[], at: number, vertical: boolean, blocks: number[]) => {
+    for (let k = 0; k < boxes.length; k++) {
+      const box = boxes[k]!
+      if (vertical) {
+        if (box.x + EPS < at && at < box.right - EPS) blocks.push(box.y, box.bottom)
+      } else if (box.y + EPS < at && at < box.bottom - EPS) blocks.push(box.x, box.right)
+    }
+  }
   const lineAt = (vertical: boolean, index: number): Line => {
     let line = vertical ? columnsAt[index] : rowsAt[index]
     if (line) return line
     const at = vertical ? xs[index]! : ys[index]!
-    const passes = (box: Rectangle) => vertical ? box.x + EPS < at && at < box.right - EPS : box.y + EPS < at && at < box.bottom - EPS
     // Avoided segments on this line or within a separation beside it.
     const along = vertical ? avoided.vertical : avoided.horizontal, crowd: number[] = []
     for (let k = 0; k < along.at.length; k++) {
@@ -426,8 +455,9 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
       if (offset <= EPS || offset < separation) crowd.push(k)
     }
     const blocks: number[] = []
-    for (const boxes of [inflated, vertical ? acrossY : acrossX]) for (const box of boxes) if (passes(box)) blocks.push(vertical ? box.y : box.x, vertical ? box.bottom : box.right)
-    line = { vertical, at, blocks, crowd }
+    blockSpans(inflated, at, vertical, blocks)
+    blockSpans(vertical ? acrossY : acrossX, at, vertical, blocks)
+    line = { vertical, at, blocks, crowd, cross: undefined }
     if (vertical) columnsAt[index] = line
     else rowsAt[index] = line
     return line
@@ -450,7 +480,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   const offChannel = request.channelsOnly ? 0 : request.offChannelCost ?? 0
   const onChannel = (values: readonly number[], channels: readonly number[] = []) => values.map(value => channels.some(channel => Math.abs(channel - value) <= EPS))
   const onChannelX = offChannel ? onChannel(xs, request.channels?.x) : [], onChannelY = offChannel ? onChannel(ys, request.channels?.y) : []
-  const lineCost = (values: readonly number[], costs: readonly { at: number; cost: number }[] = []) => values.map(value => costs.find(line => Math.abs(line.at - value) <= EPS)?.cost ?? 0)
+  const lineCost = (values: readonly number[], costs?: readonly { at: number; cost: number }[]) => costs && values.map(value => costs.find(line => Math.abs(line.at - value) <= EPS)?.cost ?? 0)
   const lineCostX = lineCost(xs, request.lineCosts?.x), lineCostY = lineCost(ys, request.lineCosts?.y)
   const within = (p: RouterPoint, box: Rectangle) => p.x > box.x + EPS && p.x < box.right - EPS && p.y > box.y + EPS && p.y < box.bottom - EPS
   const inside = (p: RouterPoint) => inflated.some(box => within(p, box))
@@ -550,7 +580,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
     const from = vertical ? ys[j]! : xs[i]!, to = vertical ? ys[nj]! : xs[ni]!
     let crossed = !clear(from, to, line) ? -1 : request.crossings ? crossedSegments(from, to, meets(line), arrivesAt[ni * rows + nj] === 1) * request.crossings.cost : 0
     if (crossed >= 0 && offChannel && !(vertical ? onChannelX[i] : onChannelY[j])) crossed += offChannel * length
-    if (crossed >= 0) crossed += (vertical ? lineCostX[i]! : lineCostY[j]!) * length
+    if (crossed >= 0) crossed += ((vertical ? lineCostX?.[i] : lineCostY?.[j]) ?? 0) * length
     if (dense) { edgeCost[edge] = crossed; edgeGeneration[edge] = route }
     else sparse!.set(edge, crossed)
     return crossed
