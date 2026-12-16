@@ -9,7 +9,7 @@ import { placeC4Boxes, type C4Box } from './placement.ts'
 import { translateRoute } from '../layout/route-values.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { routeC4Pixels, certifyC4Routes, c4StraightPairs, c4BoundaryTitleSpan, c4Face, C4_PORT_LEAD } from './routing.ts'
-import { compactC4Drawing } from './compaction.ts'
+import { proposeC4Compaction } from './compaction.ts'
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import { c4LegendEntries, type C4LegendEntry } from './legend.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
@@ -117,8 +117,8 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   const roots: PositionedGroup[] = []
   for (const item of body.boundaries) { const group = groups.get(item.id)!; Object.assign(group, placement.boxes.get(item.id), { labelBlock: headerBlocks.get(item.id) ?? group.labelBlock, children: [] }) }
   for (const item of body.boundaries) { const group = groups.get(item.id)!, parent = item.parentId && groups.get(item.parentId); if (parent) parent.children.push(group); else roots.push(group) }
-  const positioned = { nodes, groups: roots, edges }, identities = planC4Identity(body)
-  const titleSpan = (id: string) => c4BoundaryTitleSpan(groups.get(id)!, groups.get(id)!.labelBlock!.width, boundaryItems.get(id)!.alignment, config.padding)
+  const routed = { nodes, groups: roots, edges }, identities = planC4Identity(body)
+  const titleSpan = (frame: PositionedGroup) => c4BoundaryTitleSpan(frame, frame.labelBlock!.width, boundaryItems.get(frame.id)!.alignment, config.padding)
   const authored = new Map(body.relationships.map(item => [item.id, { x: Number(item.style?.offsetX), y: Number(item.style?.offsetY) }]))
   // The drawing is constructed in a fixed number of phases, none repeated.
   // Placement reserves a corridor in every gap a relationship crosses, so
@@ -126,44 +126,45 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   // in the trials of free faces, within the route work), and every caption
   // is seated on its route. That roomy drawing meets C4's contracts but
   // spends room no caption took, so it is then compacted once
-  // (compactC4Drawing): each gap closes to what the routes, captions and
+  // (proposeC4Compaction): each gap closes to what the routes, captions and
   // arrowheads actually in it need, with every order kept, and a caption
   // holding the longer side open may move to another run of its route. The
   // compaction is checked, not trusted: if it hides a caption or arrowhead
   // the routed drawing showed, the routed drawing is drawn instead.
-  routeC4Pixels(placement.boxes, positioned, graph, style, identities, new Map(body.boundaries.map(item => [item.id, titleSpan(item.id)])))
-  placeC4PixelLabels(positioned, style.lineWidth, body)
-  const hidden = () => new Set(c4PixelVisibilityDiagnostics(body, positioned, style.lineWidth).map(item => `${item.code}\0${item.statementId}`))
-  const routed = { hidden: hidden(), boxes: [...nodes, ...groups.values()].map(box => ({ box, x: box.x, y: box.y, width: box.width, height: box.height })), edges: edges.map(edge => ({ points: edge.points, labelPosition: edge.labelPosition, routeCertificate: edge.routeCertificate })) }
-  const drawnBoxes = () => new Map([...nodes, ...groups.values()].map(box => [box.id, box]))
-  compactC4Drawing(positioned, {
+  routeC4Pixels(placement.boxes, routed, graph, style, identities, new Map(body.boundaries.map(item => [item.id, titleSpan(groups.get(item.id)!)])))
+  placeC4PixelLabels(routed, style.lineWidth, body)
+  const compact = proposeC4Compaction(routed, {
     gap: { x: config.gap, y: config.rowGap }, padding: config.boundaryPadding, titlePadding: config.padding, minimumWidth: config.minimumWidth, lineWidth: style.lineWidth,
-    parents, lines: placement.lines, order: placement.order, title: frame => titleSpan(frame.id), endAnchored: new Set(body.boundaries.filter(item => item.alignment === 'right').map(item => item.id)),
-    face: (id, side) => { const box = placement.boxes.get(id), card = box && !box.container ? nodes.find(node => node.id === id) : undefined; return card && c4Face({ ...box!, x: card.x, y: card.y }, side) },
+    parents, lines: placement.lines, order: placement.order, title: titleSpan, endAnchored: new Set(body.boundaries.filter(item => item.alignment === 'right').map(item => item.id)),
+    face: (id, side, card) => { const box = placement.boxes.get(id); return box && !box.container ? c4Face({ ...box, x: card.x, y: card.y }, side) : undefined },
     offset: edge => { const at = authored.get(edge.id!); return { x: at && Number.isFinite(at.x) ? at.x : 0, y: at && Number.isFinite(at.y) ? at.y : 0 } },
     lead: (edge, end) => { const length = graphEdgeTerminalClearance(edge, style)[end]; return Math.max(C4_PORT_LEAD, length ? length + (style.edgeBendRadius ?? 0) : 0) },
   })
   // A relationship without a caption keeps its label anchor on its route.
-  for (const edge of edges) if (edge.labelPosition && !c4LabelBox(edge) && edge.points.length > 1) edge.labelPosition = calculatePathMidpoint(edge.points)
-  certifyC4Routes(drawnBoxes(), edges, graph)
-  if ([...hidden()].some(key => !routed.hidden.has(key))) {
-    for (const { box, ...at } of routed.boxes) Object.assign(box, at)
-    edges.forEach((edge, index) => Object.assign(edge, routed.edges[index]))
-  }
+  for (const edge of compact.edges) if (edge.labelPosition && !c4LabelBox(edge) && edge.points.length > 1) edge.labelPosition = calculatePathMidpoint(edge.points)
+  // No reported losses is a subset of every routed result. Compare keys
+  // only when the proposal reports one, before certifying the chosen routes.
+  const hidden = (drawing: typeof routed) => new Set(c4PixelVisibilityDiagnostics(body, drawing, style.lineWidth).map(item => `${item.code}\0${item.statementId}`))
+  const losses = hidden(compact)
+  const prior = losses.size ? hidden(routed) : undefined
+  const positioned = prior && [...losses].some(key => !prior.has(key)) ? routed : compact
+  const frames = (groups: PositionedGroup[]): PositionedGroup[] => groups.flatMap(group => [group, ...frames(group.children)])
+  const boxes = [...positioned.nodes, ...frames(positioned.groups)]
+  if (positioned === compact) certifyC4Routes(new Map(boxes.map(box => [box.id, box])), positioned.edges, graph)
   const paintBoxes = (): PositionedNode[] => [
-    ...edges.flatMap(edge => { const box = c4LabelBox(edge); return box ? [{ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }] : [] }),
-    ...edges.flatMap(edge => c4MarkerRectangles(edge, style.lineWidth).map(box => ({ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }))),
+    ...positioned.edges.flatMap(edge => { const box = c4LabelBox(edge); return box ? [{ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }] : [] }),
+    ...positioned.edges.flatMap(edge => c4MarkerRectangles(edge, style.lineWidth).map(box => ({ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }))),
   ]
   // The canvas fits what is drawn, a margin from every side and below the
   // title: the placement's outer allowance for routes round the outside is
   // not kept where no route takes it.
-  const drawn = [...nodes, ...groups.values(), ...paintBoxes(), ...edges.flatMap(edge => edge.points.map(point => ({ ...point, width: 0, height: 0 })))]
+  const drawn = [...boxes, ...paintBoxes(), ...positioned.edges.flatMap(edge => edge.points.map(point => ({ ...point, width: 0, height: 0 })))]
   const dx = drawn.length ? config.marginX - Math.min(...drawn.map(box => box.x)) : 0, dy = drawn.length ? config.marginY + (title?.height ?? 0) - Math.min(...drawn.map(box => box.y)) : 0
-  for (const box of [...nodes, ...groups.values()]) { box.x += dx; box.y += dy }
-  for (const edge of edges) translateRoute(edge, dx, dy)
-  const allBoxes = [...nodes, ...groups.values(), ...paintBoxes()]
-  let width = Math.max(drawn.length ? 0 : placement.width, ...allBoxes.map(box => box.x + box.width + config.marginX), ...edges.flatMap(edge => edge.points.map(p => p.x + config.marginX)), title ? title.width + config.marginX * 2 : 0)
-  let height = Math.max(drawn.length ? 0 : placement.height, ...allBoxes.map(box => box.y + box.height + config.marginY), ...edges.flatMap(edge => edge.points.map(p => p.y + config.marginY)))
+  for (const box of boxes) { box.x += dx; box.y += dy }
+  for (const edge of positioned.edges) translateRoute(edge, dx, dy)
+  const allBoxes = [...boxes, ...paintBoxes()]
+  let width = Math.max(drawn.length ? 0 : placement.width, ...allBoxes.map(box => box.x + box.width + config.marginX), ...positioned.edges.flatMap(edge => edge.points.map(p => p.x + config.marginX)), title ? title.width + config.marginX * 2 : 0)
+  let height = Math.max(drawn.length ? 0 : placement.height, ...allBoxes.map(box => box.y + box.height + config.marginY), ...positioned.edges.flatMap(edge => edge.points.map(p => p.y + config.marginY)))
   const entries = c4LegendEntries(body, config).map(entry => ({ ...entry, block: preparePixelText(entry.label, { display: 'literal', fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing, transform: style.edgeTextTransform, ...(config.maxWidth === undefined ? {} : { maxWidth: Math.max(24, config.maxWidth - config.marginX * 2 - 64) }) }) }))
   const legendHeading = preparePixelText('Legend', { display: 'literal', fontSize: styleFace?.text?.fontSize ?? 13, fontWeight: styleFace?.text?.fontWeight ?? 600, letterSpacing: styleFace?.text?.letterSpacing ?? 0, transform: styleFace?.text?.textTransform, ...(config.maxWidth === undefined ? {} : { maxWidth: Math.max(24, config.maxWidth - config.marginX * 2 - 24) }) })
   // A drawing taller than it is wide takes its legend at its side, level with
@@ -174,6 +175,6 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   if (legend) { width = Math.max(width, legend.x + legend.width + config.marginX); height = Math.max(beside ? height : 0, legend.y + legend.height + config.marginY) }
   const diagnostics = [...placement.diagnostics, ...c4PixelVisibilityDiagnostics(body, positioned, style.lineWidth, { width, height })]
   if (config.maxWidth !== undefined && width > config.maxWidth + .01) diagnostics.push({ code: 'C4_WIDTH_EXCEEDED', severity: 'warning', message: `The requested C4 width ${config.maxWidth}px cannot contain the ${Math.ceil(width)}px artifact without shrinking or clipping content; minimum card widths, nesting, explicit direction constraints and authored offsets retain precedence.` })
-  return { width, height, ...(legend ? { legend } : {}), nodes, groups: roots, edges, ...(title ? { title: positionDiagramTitle(title, width, config.marginY) } : {}), body, config, diagnostics, identities,
+  return { width, height, ...(legend ? { legend } : {}), ...positioned, ...(title ? { title: positionDiagramTitle(title, width, config.marginY) } : {}), body, config, diagnostics, identities,
     textContext: { node: style.nodeTextTransform, edge: style.edgeTextTransform, group: style.groupTextTransform, legendHeading: styleFace?.text?.textTransform, title: titleText } }
 }

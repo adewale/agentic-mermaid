@@ -4,6 +4,7 @@ import { renderMermaidSVG, renderMermaidASCII } from '../index.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { layoutC4Diagram } from '../c4/layout.ts'
+import { placeC4PixelLabels } from '../c4/pixel-labels.ts'
 import { lowerC4Scene } from '../c4/renderer.ts'
 import type { Point, PositionedGroup } from '../types.ts'
 import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.ts'
@@ -213,6 +214,27 @@ SHOW_LEGEND()`
     expect(svg).toContain('&lt;b&gt;literal&lt;/b&gt;')
     expect(renderMermaidSVG(source, { security: 'strict' })).not.toContain('data-href=')
     expect(renderMermaidSVG(source.replaceAll('https://example.com/current', 'javascript:alert(1)'))).not.toContain('data-href="javascript:')
+  })
+
+  test('a crowded caption takes the nearest flush gap before moving beside its run', () => {
+    const body = parseC4Diagram('C4Context\nSystem(a,"A")\nSystem(b,"B")\nRel(a,b,"Calls")\nUpdateRelStyle(a,b,$offsetX="20")')
+    const { edges } = layoutC4Diagram(body), edge = edges[0]!
+    edge.points = [{ x: 0, y: 0 }, { x: 400, y: 0 }]
+    edge.labelBlock = { ...edge.labelBlock!, width: 20, height: 4 }
+    const block = (x: number, width: number, height: number) => ({ x, y: -height / 2, width, height, id: String(x), label: '', shape: 'rectangle' as const })
+    // A 40px halo plus 5px of space fits just inside the gap, between
+    // the quarter and midpoint samples. The offset prefers the right side.
+    edge.labelPosition = { x: 180, y: 0 }
+    placeC4PixelLabels({ edges, nodes: [block(-50, 180, 200), block(185, 300, 200)], groups: [] }, 1, body)
+    expect(edge.labelPosition).toEqual({ x: 160, y: 0 })
+    // Both sides are equally close. The positive normal wins the tie.
+    edge.labelPosition = { x: 180, y: 0 }
+    placeC4PixelLabels({ edges, nodes: [block(-50, 500, 4)], groups: [] }, 1, body)
+    expect(edge.labelPosition).toEqual({ x: 200, y: 16 })
+    // With no usable runs, keep the incoming seat before the offset.
+    edge.points = []
+    placeC4PixelLabels({ edges, nodes: [], groups: [] }, 1, body)
+    expect(edge.labelPosition).toEqual({ x: 200, y: 16 })
   })
 
   test('large authored label offsets remain inside the final canvas', () => {

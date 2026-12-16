@@ -5,7 +5,7 @@
 import { expect, test } from 'bun:test'
 import { layoutMermaidWithReceipt, measureQuality, verifyMermaid } from '../agent/index.ts'
 import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
-import { routeSeats, seatCaption, seatLabel } from '../layout/label-seat.ts'
+import { leastCostSeat, routeSeats, seatCaption, seatLabel } from '../layout/label-seat.ts'
 import { rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
 import { seatMeetingArrivals } from '../layout/passes/arrival-slots.ts'
 import { shiftNodeSetCross } from '../layout/passes/shared.ts'
@@ -21,6 +21,15 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveRenderStyle } from '../styles.ts'
 import type { PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
+
+test('point-only seating invokes callbacks in preference order, including repeated seats, until clear', () => {
+  const calls: string[] = [], repeat = { x: 1, y: 0 }, clear = { x: 2, y: 0 }
+  const choice = leastCostSeat([{ x: 0, y: 0 }, repeat, repeat, clear, repeat],
+    point => { calls.push(`admit ${point.x}`); return point.x > 0 },
+    point => { calls.push(`score ${point.x}`); return [2 - point.x] })
+  expect(choice).toBe(clear)
+  expect(calls).toEqual(['admit 0', 'admit 1', 'score 1', 'admit 1', 'score 1', 'admit 2', 'score 2'])
+})
 
 const style = resolveRenderStyle({})
 const node = (id: string, x: number, y: number): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width: 40, height: 40 })

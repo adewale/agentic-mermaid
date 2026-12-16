@@ -1,7 +1,7 @@
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
 import { ARROW_HEAD } from '../styles.ts'
 import { createInkIndex } from '../shared/ink-index.ts'
-import { leastCostSeat } from '../layout/label-seat.ts'
+import { leastCostChoice } from '../layout/label-seat.ts'
 import type { C4Body, C4Diagnostic } from './types.ts'
 import { rectangleFromSize, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
@@ -124,19 +124,25 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
     const preferred = shifted(edge.labelPosition!), width = halo!.width, height = halo!.height
     const own = routes.filter(route => route.edge === edge)
     const onRoute = (candidate: Point) => { const box = rectangleFromSize(candidate.x - width / 2, candidate.y - height / 2, width, height); return own.some(({ start, end }) => rectGap(box, start, end) <= ON_ROUTE) }
-    const penalty = (candidate: Point): number[] => {
-      const box = rectangleFromSize(candidate.x - width / 2, candidate.y - height / 2, width, height), clearance = inflate(box, 3), labelClearance = inflate(box, 4), routeClearance = inflate(box, 2)
-      return [
+    const penalty = (candidate: Point, shafts = true): number[] => {
+      const box = rectangleFromSize(candidate.x - width / 2, candidate.y - height / 2, width, height), clearance = inflate(box, 3), labelClearance = inflate(box, 4)
+      const cost = [
         nearHeads(labelClearance).reduce((sum, head) => sum + overlap(clearance, head), 0),
         nearObstacles(labelClearance).reduce((sum, obstacle) => sum + overlap(clearance, obstacle), 0),
         accepted.reduce((sum, other) => sum + overlap(labelClearance, other), 0),
-        nearRoutes(labelClearance).reduce((sum, route) => sum + (route.edge !== edge && segmentHits(route.start, route.end, routeClearance) ? 1 : 0), 0),
       ]
+      if (shafts) {
+        const routeClearance = inflate(box, 2)
+        cost.push(nearRoutes(labelClearance).reduce((sum, route) => sum + (route.edge !== edge && segmentHits(route.start, route.end, routeClearance) ? 1 : 0), 0))
+      }
+      return cost
     }
     // A clear position on the route is already the nearest possible candidate.
-    if (onRoute(preferred) && penalty(preferred).every(value => value === 0)) { edge.labelPosition = preferred; accepted.push(labelBox(edge)!); continue }
-    const candidates: Point[] = onRoute(preferred) ? [preferred] : [], beside: Point[] = [], flush: Point[] = []
+    const preferredCost = onRoute(preferred) ? penalty(preferred) : undefined
+    if (preferredCost?.every(value => value === 0)) { edge.labelPosition = preferred; accepted.push(labelBox(edge)!); continue }
+    const candidates: Point[] = preferredCost ? [preferred] : []
     const segments = [...own].sort((a, b) => Math.hypot(b.end.x - b.start.x, b.end.y - b.start.y) - Math.hypot(a.end.x - a.start.x, a.end.y - a.start.y))
+    const runs = []
     for (const { start, end } of segments) {
       const length = Math.hypot(end.x - start.x, end.y - start.y)
       if (length < .01) continue
@@ -149,24 +155,7 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
       for (const fraction of [along, .5, .25, .75, .1, .9]) for (const offset of [across, 0, normalSize, -normalSize, normalSize + ON_ROUTE - 1, 1 - normalSize - ON_ROUTE]) {
         candidates.push({ x: start.x + (end.x - start.x) * fraction + nx * offset, y: start.y + (end.y - start.y) * fraction + ny * offset })
       }
-      for (const fraction of [.5, .25, .75, .1, .9]) for (const offset of [normalSize + 6, -normalSize - 6, normalSize + 20, -normalSize - 20]) {
-        beside.push({ x: start.x + (end.x - start.x) * fraction + nx * offset, y: start.y + (end.y - start.y) * fraction + ny * offset })
-      }
-      // Seats with the halo just clear of each thing the run passes: where
-      // the fixed fractions all meet something, the clear room on a crowded
-      // run lies between two of them (xmiksay-396's Workflow -> Intel store,
-      // crossed by one route and with another beside it).
-      const halfAlong = Math.abs(ux) * width / 2 + Math.abs(uy) * height / 2, reach = halfAlong * 2 + FLUSH_GAP
-      const lane = rectangleFromEdges(Math.min(start.x, end.x) - (Math.abs(ux) * reach + Math.abs(nx) * (normalSize * 2 + ON_ROUTE)), Math.min(start.y, end.y) - (Math.abs(uy) * reach + Math.abs(ny) * (normalSize * 2 + ON_ROUTE)), Math.max(start.x, end.x) + (Math.abs(ux) * reach + Math.abs(nx) * (normalSize * 2 + ON_ROUTE)), Math.max(start.y, end.y) + (Math.abs(uy) * reach + Math.abs(ny) * (normalSize * 2 + ON_ROUTE)))
-      const spans = [
-        ...nearHeads(lane), ...nearObstacles(lane), ...accepted.filter(other => overlap(lane, other) > 0),
-        ...nearRoutes(lane).filter(route => route.edge !== edge).map(route => rectangleFromEdges(Math.min(route.start.x, route.end.x), Math.min(route.start.y, route.end.y), Math.max(route.start.x, route.end.x), Math.max(route.start.y, route.end.y))),
-      ].map(box => [box.x * ux + box.y * uy, box.right * ux + box.bottom * uy].sort((a, b) => a - b) as [number, number])
-      const from = start.x * ux + start.y * uy
-      for (const [lo, hi] of spans) for (const centre of [lo - FLUSH_GAP - halfAlong, hi + FLUSH_GAP + halfAlong]) for (const offset of [across, 0, normalSize, -normalSize, normalSize + ON_ROUTE - 1, 1 - normalSize - ON_ROUTE]) {
-        const point = { x: start.x + ux * (centre - from) + nx * offset, y: start.y + uy * (centre - from) + ny * offset }
-        if (onRoute(point)) flush.push(point)
-      }
+      runs.push({ start, end, ux, uy, nx, ny, normalSize, across })
     }
     // The shared seat choice (label-seat.ts), nearest first, on C4's own
     // painted-halo cost. If no completely clear slot exists, it preserves
@@ -176,17 +165,50 @@ export function placeC4PixelLabels(positioned: { nodes: PositionedNode[]; groups
     // from one covering its text, and dense tables need that distinction to
     // keep every label's text visible.
     const nearest = (seats: Point[]) => seats.sort((a, b) => Math.hypot(a.x - preferred.x, a.y - preferred.y) - Math.hypot(b.x - preferred.x, b.y - preferred.y))
-    let seat = leastCostSeat(nearest(candidates), () => true, penalty) ?? edge.labelPosition!
-    if (penalty(seat).some(term => term > 0)) { const near = leastCostSeat([seat, ...nearest(flush)], () => true, penalty); if (near) seat = near }
+    // The peers and paint stay fixed through all three families. Keep the
+    // cost with its winner until this caption is added to accepted.
+    const score = (point: Point) => point === preferred ? preferredCost! : penalty(point)
+    const incoming = edge.labelPosition!
+    let choice = leastCostChoice(nearest(candidates), () => true, score) ?? { seat: incoming, cost: penalty(incoming) }
+    if (choice.cost.some(term => term > 0)) {
+      const flush: Point[] = []
+      for (const { start, end, ux, uy, nx, ny, normalSize, across } of runs) {
+        // Seats with the halo just clear of each thing the run passes: where
+        // the fixed fractions all meet something, the clear room on a crowded
+        // run lies between two of them (xmiksay-396's Workflow -> Intel store,
+        // crossed by one route and with another beside it).
+        const halfAlong = Math.abs(ux) * width / 2 + Math.abs(uy) * height / 2, reach = halfAlong * 2 + FLUSH_GAP
+        const lane = rectangleFromEdges(Math.min(start.x, end.x) - (Math.abs(ux) * reach + Math.abs(nx) * (normalSize * 2 + ON_ROUTE)), Math.min(start.y, end.y) - (Math.abs(uy) * reach + Math.abs(ny) * (normalSize * 2 + ON_ROUTE)), Math.max(start.x, end.x) + (Math.abs(ux) * reach + Math.abs(nx) * (normalSize * 2 + ON_ROUTE)), Math.max(start.y, end.y) + (Math.abs(uy) * reach + Math.abs(ny) * (normalSize * 2 + ON_ROUTE)))
+        const spans = [
+          ...nearHeads(lane), ...nearObstacles(lane), ...accepted.filter(other => overlap(lane, other) > 0),
+          ...nearRoutes(lane).filter(route => route.edge !== edge).map(route => rectangleFromEdges(Math.min(route.start.x, route.end.x), Math.min(route.start.y, route.end.y), Math.max(route.start.x, route.end.x), Math.max(route.start.y, route.end.y))),
+        ].map(box => [box.x * ux + box.y * uy, box.right * ux + box.bottom * uy].sort((a, b) => a - b) as [number, number])
+        const from = start.x * ux + start.y * uy
+        for (const [lo, hi] of spans) for (const centre of [lo - FLUSH_GAP - halfAlong, hi + FLUSH_GAP + halfAlong]) for (const offset of [across, 0, normalSize, -normalSize, normalSize + ON_ROUTE - 1, 1 - normalSize - ON_ROUTE]) {
+          const point = { x: start.x + ux * (centre - from) + nx * offset, y: start.y + uy * (centre - from) + ny * offset }
+          if (onRoute(point)) flush.push(point)
+        }
+      }
+      choice = leastCostChoice(nearest(flush), () => true, penalty, choice)!
+    }
     // Hidden paint is worse than a caption a little way off its route: where
     // every seat on the route covers an arrowhead, a card, a header or
     // another caption, a seat just beside a run that covers less is taken.
-    const covers = (point: Point) => penalty(point).slice(0, 3)
-    if (covers(seat).some(term => term > 0)) {
-      const off = leastCostSeat(nearest(beside), () => true, covers)
-      if (off) { const [a, b] = [covers(off), covers(seat)], index = a.findIndex((term, i) => term !== b[i]); if (index >= 0 && a[index]! < b[index]!) seat = off }
+    const covered = choice.cost.slice(0, 3)
+    if (covered.some(term => term > 0)) {
+      const beside: Point[] = []
+      for (const { start, end, nx, ny, normalSize } of runs) {
+        for (const fraction of [.5, .25, .75, .1, .9]) for (const offset of [normalSize + 6, -normalSize - 6, normalSize + 20, -normalSize - 20]) {
+          beside.push({ x: start.x + (end.x - start.x) * fraction + nx * offset, y: start.y + (end.y - start.y) * fraction + ny * offset })
+        }
+      }
+      const off = leastCostChoice(nearest(beside), () => true, point => penalty(point, false))
+      if (off) {
+        const index = off.cost.findIndex((term, i) => term !== covered[i])
+        if (index >= 0 && off.cost[index]! < covered[index]!) choice = off
+      }
     }
-    edge.labelPosition = seat
+    edge.labelPosition = choice.seat
     accepted.push(labelBox(edge)!)
   }
 }

@@ -4,7 +4,7 @@ import { graphEdgeTextBlock } from './graph-text.ts'
 import { hasConstructedBundleRoute } from './layout/bundle-routes.ts'
 import { labelPaintInputsStable, labelSeatPaintContext, labelShafts, orthogonalShaftInk } from './layout/graph-paint-support.ts'
 import { measureLabelConflicts } from './layout/label-conflicts.ts'
-import type { LabelSeatSearch } from './layout/label-seat-search.ts'
+import type { LabelSeatSearch, fixedLabelSeats } from './layout/label-seat-search.ts'
 import { besideSeatMasks, captionMasksLine, labelHaloPadding, labelPaintClearance, routeDistance, routeSeats, seatLayoutLabel, seatOnRoute } from './layout/label-seat.ts'
 import {
   CLEARANCE,
@@ -578,13 +578,18 @@ export function separateEdgeLabelPills(
   style: LabelMetricsStyle = resolveRenderStyle({}),
   options?: { preserveRouteClearance?: boolean; seats?: LabelSeatSearch },
 ): void {
-  settleEdgeLabelPills(positioned, graph, style, options)
+  settleEdgeLabelPills(positioned, style, options)
+}
+
+/** Only the C4 producer supplies detached geometry and its seat writer. */
+export function separateFixedLabelPills(view: NonNullable<ReturnType<typeof fixedLabelSeats>>): void {
+  settleEdgeLabelPills(view.positioned, view.style, { seats: view.search }, { view })
 }
 
 /** Only the settled graph pipeline can give a foreign shaft a private channel.
  * The label-only entry point also serves C4 and retains its fixed routes. */
 export function settleGraphEdgeLabels(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle): void {
-  settleEdgeLabelPills(positioned, graph, style, undefined, repairSharedLabelChannel)
+  settleEdgeLabelPills(positioned, style, undefined, { graph })
 }
 
 /** After the final route closure, a graph caption whose halo cuts its own
@@ -594,10 +599,19 @@ export function settleGraphEdgeLabels(positioned: { nodes: PositionedNode[]; edg
  * could block a fold the old seat left room for (cyclic-labelled-9-chains'
  * n1 --> n8 keeps its three-leg route to the allocated NE contact). */
 export function seatClippedGraphCaptions(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle): void {
-  settleEdgeLabelPills(positioned, graph, style, { clippedOnly: true }, repairSharedLabelChannel)
+  settleEdgeLabelPills(positioned, style, { clippedOnly: true }, { graph })
 }
 
-function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle, options?: { preserveRouteClearance?: boolean; seats?: LabelSeatSearch; clippedOnly?: boolean }, privateChannel?: typeof repairSharedLabelChannel): void {
+function settleEdgeLabelPills(
+  positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] },
+  style: LabelMetricsStyle,
+  options?: { preserveRouteClearance?: boolean; seats?: LabelSeatSearch; clippedOnly?: boolean },
+  context?: { graph: MermaidGraph } | { view: NonNullable<ReturnType<typeof fixedLabelSeats>> },
+): void {
+  // Only graph settlement can open a channel. The label-only C4 policy has
+  // no access to the source graph (which also holds the live paint maps).
+  const graph = context && 'graph' in context ? context.graph : undefined
+  const view = context && 'view' in context ? context.view : undefined
   let routeWork = LABEL_ROUTE_WORK
   const labeled = positioned.edges.filter(e => e.label && e.labelPosition && e.points.length >= 2)
   if (labeled.length === 0) return
@@ -610,9 +624,8 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
 
   const clearance = labelPaintClearance(positioned, style)
   const { overlapsMarker, clearPaintRectangle } = clearance
-  // The budgeted clearance mode charges every check; any other caller may
-  // supply a search that remembers fixed clearances (label-seat-search.ts).
   const seats = options?.preserveRouteClearance ? undefined : options?.seats?.(positioned, style, labeled, clearPaintRectangle, rectOf, intersects)
+  const commit = view?.commit ?? ((edge: PositionedEdge, point: Point) => { edge.labelPosition = point })
 
   const slots = function* (edge: PositionedEdge, others: PositionedEdge[], overhang = false, rescue?: { clear: (point: Point) => boolean; pay: (n: number) => boolean }, masking = true, dense = false): Generator<Point> {
     if (rescue && !rescue.pay(16)) return
@@ -665,7 +678,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     const beside = (vertical: boolean): number => captionBesideOffset(edge, style.lineWidth ?? 1, vertical ? pw : ph)
     const offsets: Array<number | ((vertical: boolean) => number)> = options?.clippedOnly
       ? [beside, vertical => -beside(vertical)]
-      : privateChannel
+      : graph
         ? [shift, -shift, shift / 2, -shift / 2, allow - 1, -(allow - 1)]
         : [allow - 1, -(allow - 1), (allow - 1) / 2, -(allow - 1) / 2]
     for (const [d, maskFree] of [[0, false], ...offsets.map(d => [d, true]), ...(masking ? offsets.map(d => [d, false]) : [])] as Array<[number | ((vertical: boolean) => number), boolean]>) {
@@ -698,7 +711,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
   const slide = (edge: PositionedEdge, masking = true): boolean => {
     // A settled graph caption takes the least-conflicted seat by the one seat
     // rule; a clear first slot is kept as it is.
-    if (privateChannel) {
+    if (graph) {
       // The incumbent seat is offered last, so the caption moves only to a
       // seat that costs strictly less than staying: nullean/mermaider#49's
       // nested self-loop caption, clear of every other caption but crossed
@@ -709,7 +722,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
       return !!seat && seat !== incumbent
     }
     for (const point of slots(edge, labeled.filter(other => other !== edge), false, undefined, masking)) {
-      edge.labelPosition = point
+      commit(edge, point)
       return true
     }
     return false
@@ -737,8 +750,8 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
           const ra = rectOf({ ...a, labelPosition: p })!,
             rb = rectOf({ ...b, labelPosition: q })!
           if (intersects(ra, rb)) continue
-          a.labelPosition = p
-          b.labelPosition = q
+          commit(a, p)
+          commit(b, q)
           return true
         }
     }
@@ -757,13 +770,10 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
       return true
     }
     if (!pay(8)) return
-    if (!labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay)) return
+    const fixed = view?.rescue(pay)
+    if (view ? !fixed : !labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay)) return
     const owned = ownsLayoutRouteInputs(positioned.edges, style)
-    const fixedShafts = !owned && !privateChannel && seats?.fixedShafts === true
-    const shafts = labelShafts(positioned.edges, style, pay, fixedShafts ? 'fixed-route' : 'route-finishing')
-    // Fixed marker geometry lets a label-only pass keep its original
-    // footprints. This grants no ownership of shafts or label positions.
-    const fixedMarkers = owned || (!privateChannel && seats?.fixedMarkers === true)
+    const shafts = fixed?.shafts ?? labelShafts(positioned.edges, style, pay, 'route-finishing')
     const foreignRouteContacts = function* (subject: PositionedEdge, rect: Rectangle): Generator<{ edge: PositionedEdge; box: Rectangle } | true, undefined> {
       for (const other of positioned.edges) {
         if (!pay(1)) return
@@ -782,7 +792,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     }
     // A short legal interval can fall between the regular center-out samples.
     // Try the nearest written shaft boundaries while staying on the same route.
-    const slideBeside = (edge: PositionedEdge, rect: Rectangle, contact: Rectangle, paint: NonNullable<ReturnType<typeof labelSeatPaintContext>>): boolean => {
+    const slideBeside = (edge: PositionedEdge, rect: Rectangle, contact: Rectangle, paint: Pick<NonNullable<ReturnType<typeof labelSeatPaintContext>>, 'clear'>): boolean => {
       if (edge.source === edge.target) return false
       const center = edge.labelPosition!, positions = new Map<PositionedEdge, Point>()
       const segments = orderedLabelSegments(edge, pay)
@@ -808,14 +818,14 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
             if (shift === undefined) continue
             point[cross] = shift
           }
-          edge.labelPosition = point
+          commit(edge, point)
           return true
         }
       }
       return false
     }
     const channelBudget = { lanes: PRIVATE_CHANNEL_LANES }
-    let paint: ReturnType<typeof labelSeatPaintContext>
+    let paint: ReturnType<typeof labelSeatPaintContext> | ReturnType<NonNullable<typeof fixed>['paint']>
     for (const edge of labeled) {
       // Charge the same two possible endpoint resources per live edge,
       // including when its marker footprints are already measured.
@@ -824,12 +834,12 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
       if (!rect) continue
       if (!owned) paint = undefined
       const contacts = foreignRouteContacts(edge, rect)
-      const markerContact = paint?.markerContact ?? (fixedMarkers ? overlapsMarker : labelPaintClearance(positioned, style).overlapsMarker)
+      const markerContact = paint?.markerContact ?? (owned || fixed ? overlapsMarker : labelPaintClearance(positioned, style).overlapsMarker)
       const contact = markerContact(rect) || contacts.next().value
       if (!contact) continue
       if (!pay(edge.points.length + 2)) return
       if (edge.curve || (style.edgeBendRadius ?? 0) !== 0 || edge.points.some((p, i) => i > 0 && p.x !== edge.points[i - 1]!.x && p.y !== edge.points[i - 1]!.y)) continue
-      paint ??= labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts)
+      paint ??= fixed ? fixed.paint() : labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts)
       if (!paint || !pay(8)) return
       if (typeof contact === 'object' && slideBeside(edge, rect, contact.box, paint)) continue
       const blockers = new Set<PositionedEdge>(), single = new Map<PositionedEdge, Point>()
@@ -847,7 +857,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
           }
           return seat.clear(subject, point, staged, blocked, ignored)
         }
-        for (const point of slots(subject, [], overhang, { clear, pay }, !privateChannel)) {
+        for (const point of slots(subject, [], overhang, { clear, pay }, !graph)) {
           if (!pay(1)) return undefined
           result.push(point)
           if (firstOnly || result.length === 64) break
@@ -855,12 +865,12 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
         return routeWork > 0 ? result : undefined
       }
       let accepted = false
-      const singles = candidates(edge, true, undefined, blockers, !!privateChannel)
+      const singles = candidates(edge, true, undefined, blockers, !!graph)
       if (!singles) return
       for (const point of singles) {
         if (!pay(3)) return
         single.set(edge, point)
-        if (paint.clear(edge, point, single)) { edge.labelPosition = point; accepted = true; break }
+        if (paint.clear(edge, point, single)) { commit(edge, point); accepted = true; break }
       }
       if (accepted) continue
       const movable = labeled.filter(peer => blockers.has(peer) && !peer.curve && !peer.points.some((p, i) => i > 0 && p.x !== peer.points[i - 1]!.x && p.y !== peer.points[i - 1]!.y))
@@ -875,7 +885,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
             if (!pay(16)) return // outer/two inner tuple arrays plus map header/entries
             const positions = new Map<PositionedEdge, Point>([[edge, a], [peer, b]])
             if (!paint.clear(edge, a, positions) || !paint.clear(peer, b, positions)) continue
-            edge.labelPosition = a; peer.labelPosition = b; accepted = true; break transaction
+            commit(edge, a); commit(peer, b); accepted = true; break transaction
           }
           if (accepted) break
         }
@@ -901,14 +911,14 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
               positions.set(peer, spot)
             }
             if (![...positions].every(([member, point]) => seat.clear(member, point, positions))) continue
-            for (const [member, point] of positions) member.labelPosition = point
+            for (const [member, point] of positions) commit(member, point)
             accepted = true
             break transaction
           }
           if (accepted) break
         }
       }
-      if (accepted || !privateChannel || !channelBudget.lanes || positioned.groups.length || !withinLayoutPreferenceBudget(graph)) continue
+      if (accepted || !graph || !('refreshRoute' in paint) || !channelBudget.lanes || positioned.groups.length || !withinLayoutPreferenceBudget(graph)) continue
       // The label-only search has found no clear seat. Move only a shaft that
       // actually touches this halo, and preserve each previously clear label.
       // A second blocker can need just a local slide after the first one moves.
@@ -918,7 +928,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
         if (hit === true || hit.edge.label) continue
         const peer = hit.edge, protectedHalos = paint.protectedHalos(edge, peer)
         if (!protectedHalos) return
-        if (!privateChannel(peer, positioned, graph, style, clearance, edge, { protectedHalos, budget: channelBudget, prepare: paint.refreshRoute })) continue
+        if (!repairSharedLabelChannel(peer, positioned, graph, style, clearance, edge, { protectedHalos, budget: channelBudget, prepare: paint.refreshRoute })) continue
         rerouted = true
         const next = foreignRouteContacts(edge, rect).next().value
         if (!next || typeof next === 'object' && slideBeside(edge, rect, next.box, paint)) break
@@ -970,8 +980,8 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
   const meets = (rect: Rectangle, route: readonly Point[]): boolean => route.some((p, i) => i > 0 && segmentEntersLabelRectangle(route[i - 1]!, p, rect))
   const clips = (edge: PositionedEdge, point: Point): boolean => !captionCentredOnRun(point, blockOf(edge), edge.points) && meets(knockout(edge, point, edge), edge.points)
   const masks = (edge: PositionedEdge, point: Point): boolean => captionMasksLine(edge, point, positioned.edges, style)
-  if (privateChannel) {
-    if (options?.clippedOnly) seatClippedCaptions()
+  if (graph) {
+    if (options?.clippedOnly) seatClippedCaptions(graph)
     else returnToOwnRuns()
   }
 
@@ -982,7 +992,7 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
   // the rule's seat on one of its runs or beside one (captionBesideOffset),
   // whichever slot is clear, knocks out no other line and leaves no route a
   // hitch; a caption with no such seat stays where it is.
-  function seatClippedCaptions(): void {
+  function seatClippedCaptions(graph: MermaidGraph): void {
     // The closer has run: a seat that frees the lane a jog was kept off
     // would leave that jog a hitch (Queue --> Choice beside a moved "No").
     let hitches: number | undefined
