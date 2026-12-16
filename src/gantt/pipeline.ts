@@ -34,8 +34,12 @@ export function buildGanttRenderPipelineFromConfig(
   config: ResolvedGanttFrontmatterConfig,
   options: GanttRenderPipelineOptions = {},
 ): GanttRenderPipeline {
-  const model = applyResolvedGanttFrontmatterConfig(parseGanttModel(lines), config)
-  const schedule = resolveGanttSchedule(model, options.clock)
+  const { model, schedule } = prepareGanttSchedule(lines, config, options.clock)
   const positioned = layoutGantt(model, schedule, { ...options.layout, today: schedule.today })
   return { model, schedule, positioned }
+}
+
+export function prepareGanttSchedule(lines: string[], config: ResolvedGanttFrontmatterConfig, clock?: GanttClock) {
+  const model = applyResolvedGanttFrontmatterConfig(parseGanttModel(lines), config)
+  return { model, schedule: resolveGanttSchedule(model, clock) }
 }

@@ -7,14 +7,20 @@
 // The overlay is an opt-in RENDER OPTION (never new syntax):
 //   render(source, { gantt: { dependencyArrows: true, criticalPath: true } })
 
-import { describe, test, expect } from 'bun:test'
+import { describe, test, expect, spyOn } from 'bun:test'
+import * as router from '../layout/orthogonal-router.ts'
+import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
+import { clonePositioned } from '../experimental/position-cache.ts'
+import { positionFamilyForDirectRender, positionResolvedFamily } from '../positioning.ts'
+import { resolveRenderRequest } from '../render-contract.ts'
+import { renderPositionedMermaidSVG } from '../graphical-render.ts'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { renderMermaidSVG, verifyNoExternalRefs } from '../index.ts'
 import { parseGanttModel, applyGanttFrontmatterConfig } from '../gantt/parser.ts'
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
 import { layoutGantt, GANTT_DEP_STUB } from '../gantt/layout.ts'
-import type { GanttBarLayout, GanttDependencyLayout, GanttLayoutResult } from '../gantt/types.ts'
+import type { GanttBarLayout, GanttDependencyLayout, GanttDrawingLayout, GanttLayoutResult } from '../gantt/types.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { analyzeMermaid } from '../agent/analyze.ts'
@@ -276,6 +282,55 @@ describe('gantt dependency routing — layout invariants', () => {
 })
 
 describe('gantt dependency overlay — SVG render option', () => {
+  test('an arrow-off drawing skips routing but can still be repainted with arrows after copying', () => {
+    const { layout } = layoutOf(MILESTONE)
+    const request = resolveRenderRequest(MILESTONE, { gantt: { dependencyArrows: true } }, 'svg')
+    const expected = renderPositionedMermaidSVG(request, { positioned: layout }, []).svg
+    expect(expected).toContain('data-from="des3" data-to="m1"')
+    const searches = spyOn(router, 'routeOrthogonal')
+    try {
+      renderMermaidSVG(MILESTONE)
+      renderMermaidSVG(CRIT, { gantt: { criticalPath: true } })
+      const off = resolveRenderRequest(MILESTONE, {}, 'svg')
+      const drawing = positionFamilyForDirectRender(off)
+      const copy = clonePositioned(drawing)
+      // Prepared text retains its provenance through clonePositioned. The
+      // dependency data itself needs no retained references or callbacks.
+      const geometry = copy.positioned as GanttDrawingLayout
+      geometry.dependencies = JSON.parse(JSON.stringify(geometry.dependencies))
+      expect(searches).not.toHaveBeenCalled()
+      for (const positioned of [drawing, copy]) {
+        expect(renderPositionedMermaidSVG(request, positioned, []).svg).toBe(expected)
+      }
+      expect(searches).toHaveBeenCalled()
+      // The private cache entry must never replace a direct layout's routes.
+      const direct = positionResolvedFamily('gantt', off).positioned as GanttLayoutResult
+      expect(direct.dependencies).toEqual(layout.dependencies)
+      assertConnectorInvariants(direct)
+    } finally {
+      searches.mockRestore()
+    }
+  })
+
+  test('a replacement renderer borrowing the public Gantt hook receives all routes even with arrows off', () => {
+    const family = getFamily('gantt')!
+    let received: GanttLayoutResult | undefined
+    const restore = replaceFamilyForTest('gantt', {
+      ...family,
+      lowerScene: ctx => {
+        received = ctx.positioned as GanttLayoutResult
+        return family.lowerScene!(ctx)
+      },
+    })
+    try {
+      renderMermaidSVG(DEPS)
+      expect(received!.dependencies).toHaveLength(4)
+      assertConnectorInvariants(received!)
+    } finally {
+      restore()
+    }
+  })
+
   test('(c) options off (default, {}, or explicit false) is byte-identical', () => {
     for (const src of [DEPS, CRIT, MILESTONE, COMPACT_SAME_ROW]) {
       const plain = renderMermaidSVG(src)

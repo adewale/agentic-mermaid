@@ -4,7 +4,7 @@ import { type PixelTextBlock, pixelTextLine, preparePixelText } from '../shared/
 // ============================================================================
 // Gantt SVG renderer (docs/design/families/gantt.md §4).
 //
-// Consumes the resolved GanttLayoutResult — never computes dates. The layout
+// Consumes the resolved GanttDrawingLayout — never computes dates. The layout
 // is first lowered to a SceneGraph (SPEC §3.1): every visual mark becomes a
 // scene node carrying semantic fields (role, geometry, paint, channels,
 // stable id). renderGanttSvg() uses DefaultBackend serialization of that scene;
@@ -36,10 +36,10 @@ import type { ResolvedRenderStyle } from '../styles.ts'
 import { applyTextTransform } from '../styles.ts'
 import { buildShadowDefs, buildStyleBlock, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
-import { ganttAxisLabelOffset, ganttTitleFontSize, ganttTitleFontWeight, ganttTitleY, resolveGanttRenderStyle } from './layout.ts'
+import { ganttDependencyRoutes, ganttAxisLabelOffset, ganttTitleFontSize, ganttTitleFontWeight, ganttTitleY, resolveGanttRenderStyle } from './layout.ts'
 import { ganttTaskState } from './task-state.ts'
 import { parseTodayMarkerStyle } from './today-marker.ts'
-import type { GanttLayoutResult } from './types.ts'
+import type { GanttDrawingLayout, GanttDependencyLayout } from './types.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 const GS = {
@@ -65,7 +65,7 @@ interface GanttPalette {
   axisText: string
 }
 
-function ganttPalette(style: ResolvedRenderStyle, colors: RenderContext<GanttLayoutResult>['colors']): GanttPalette {
+function ganttPalette(style: ResolvedRenderStyle, colors: RenderContext<GanttDrawingLayout>['colors']): GanttPalette {
   // Theme line/accent/border ink is drawn through the renderer's repaired
   // tokens (--_line, --_arrow, --_node-stroke: lifted to 3:1 on the page), as
   // other families draw it, so an unreadable theme line or accent never
@@ -143,7 +143,7 @@ function textMark<T>(marks: DrawingFactory<T>, id: string, role: SceneNode['role
 
 /** The boxes the task labels are drawn in, from the anchors and measured
  * blocks the label marks use, padded by 2px: grid rules stop at them. */
-function ganttTaskLabelBoxes(layout: GanttLayoutResult, style: ResolvedRenderStyle): Rectangle[] {
+function ganttTaskLabelBoxes(layout: GanttDrawingLayout, style: ResolvedRenderStyle): Rectangle[] {
   const pad = 2
   return layout.bars.map(bar => {
     const block = bar.labelBlock ?? preparePixelText(bar.label, { display: 'literal', transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing })
@@ -187,14 +187,14 @@ function r(n: number): number {
   return Math.round(n * 100) / 100
 }
 
-export function renderGanttSvg(ctx: RenderContext<GanttLayoutResult>): string {
+export function renderGanttSvg(ctx: RenderContext<GanttDrawingLayout>): string {
   return DefaultBackend.render(lowerGanttScene(ctx), { seed: 0 })
 }
 
 /**
  * Lower a gantt layout to the SceneGraph IR in canonical mark order.
  */
-export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<GanttLayoutResult>): DrawingDocument<T> {
+export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<GanttDrawingLayout>): DrawingDocument<T> {
   const { positioned: layout, colors, resolved } = ctx
   const options = resolved.renderOptions
   const font = colors.font ?? 'Inter'
@@ -206,10 +206,11 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   // Opt-in dependency/critical-path overlay (RenderOptions.gantt) — both
   // default OFF, and every overlay branch below is byte-inert when off.
   const ganttOptions = options.gantt ?? {}
+  const dependencies = ganttOptions.dependencyArrows === true ? ganttDependencyRoutes(layout) : []
   const overlay: GanttOverlayFlags = {
-    dependencyArrows: ganttOptions.dependencyArrows === true && layout.dependencies.length > 0,
+    dependencyArrows: dependencies.length > 0,
     criticalBars: ganttOptions.criticalPath === true && layout.criticalTaskIndexes.length > 0,
-    criticalArrows: ganttOptions.dependencyArrows === true && ganttOptions.criticalPath === true && layout.dependencies.some(d => d.critical),
+    criticalArrows: ganttOptions.criticalPath === true && dependencies.some(d => d.critical),
   }
   const criticalPathSet = new Set(overlay.criticalBars ? layout.criticalTaskIndexes : [])
 
@@ -236,10 +237,11 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
 
   // Dependency arrowhead defs — content-hashed ids (the journey id-namespacing
   // pattern) so two different gantt SVGs inlined into one page cannot collide.
-  const depMarkerId = `${ganttNamespace(layout)}-dep-arrow`
-  const depMarkerCritId = `${depMarkerId}-crit`
-  const dependencyMarkers: readonly MarkerDescriptor[] = [dependencyArrowMarker(depMarkerId, palette.edgeStroke), ...(overlay.criticalArrows ? [dependencyArrowMarker(depMarkerCritId, palette.criticalStroke)] : [])]
+  const dependencyMarkers: MarkerDescriptor[] = []
   if (overlay.dependencyArrows) {
+    const id = `${ganttNamespace(layout, dependencies)}-dep-arrow`
+    dependencyMarkers.push(dependencyArrowMarker(id, palette.edgeStroke))
+    if (overlay.criticalArrows) dependencyMarkers.push(dependencyArrowMarker(`${id}-crit`, palette.criticalStroke))
     parts.push(marks.definitions({ id: 'defs', markerResources: dependencyMarkers }, `<defs>\n${serializeMarkerResources(dependencyMarkers)}\n</defs>`))
   }
 
@@ -474,7 +476,7 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   if (overlay.dependencyArrows) {
     const barByTask = new Map(layout.bars.map(b => [b.taskIndex, b]))
     const depOccurrence = new Map<string, number>()
-    for (const dep of layout.dependencies) {
+    for (const dep of dependencies) {
       const fromKey = depTaskKey(barByTask.get(dep.fromTaskIndex))
       const toKey = depTaskKey(barByTask.get(dep.toTaskIndex))
       const key = `${fromKey}->${toKey}:${dep.kind}`
@@ -482,7 +484,6 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
       depOccurrence.set(key, k + 1)
       const critical = overlay.criticalArrows && dep.critical
       const cls = critical ? 'gantt-dep-arrow gantt-dep-arrow-crit' : 'gantt-dep-arrow'
-      const markerId = critical ? depMarkerCritId : depMarkerId
       const points = dep.points.map(p => ({ x: r(p.x), y: r(p.y) }))
       const d = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')
       const id = k === 0 ? `dep:${key}` : `dep:${key}#${k}`
@@ -492,7 +493,7 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
         geometry: { kind: 'path', d, points },
         lineStyle: 'solid',
         paint: critical ? { stroke: palette.criticalStroke, strokeWidth: String(dependencyStrokeWidth(style.lineWidth, true)) } : { stroke: palette.edgeStroke, strokeWidth: String(dependencyStrokeWidth(style.lineWidth, false)) },
-        markers: { mid: [], end: dependencyMarkers.find(marker => marker.id === markerId) },
+        markers: { mid: [], end: dependencyMarkers[critical ? 1 : 0] },
         endpoints: { from: fromKey, to: toKey },
         relationship: { kind: dep.kind, direction: 'forward' },
         route: { ownership: 'layout' },
@@ -576,8 +577,8 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
 
 /** Content-hashed def-id namespace (the journey pattern, X5 id hygiene):
  *  derived from semantic layout content, never from render order or RNG. */
-function ganttNamespace(layout: GanttLayoutResult): string {
-  return `gantt-${hashId(layout.width, layout.height, ...layout.bars.map(b => `${b.taskIndex}:${b.id ?? b.label}`), ...layout.dependencies.map(d => `${d.fromTaskIndex}>${d.toTaskIndex}:${d.kind}`))}`
+function ganttNamespace(layout: GanttDrawingLayout, dependencies: GanttDependencyLayout[]): string {
+  return `gantt-${hashId(layout.width, layout.height, ...layout.bars.map(b => `${b.taskIndex}:${b.id ?? b.label}`), ...dependencies.map(d => `${d.fromTaskIndex}>${d.toTaskIndex}:${d.kind}`))}`
 }
 
 /** Stable task key for connector data attributes: the Mermaid task id when
@@ -586,4 +587,4 @@ function depTaskKey(bar: { id?: string; label: string } | undefined): string {
   return bar === undefined ? '' : (bar.id ?? bar.label)
 }
 
-export const lowerGanttScene = sceneLowering<GanttLayoutResult>(lowerGanttDrawing)
+export const lowerGanttScene = sceneLowering<GanttDrawingLayout>(lowerGanttDrawing)
