@@ -758,8 +758,9 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     }
     if (!pay(8)) return
     if (!labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay)) return
-    const shafts = labelShafts(positioned.edges, style, pay, 'route-finishing')
     const owned = ownsLayoutRouteInputs(positioned.edges, style)
+    const fixedShafts = !owned && !privateChannel && seats?.fixedShafts === true
+    const shafts = labelShafts(positioned.edges, style, pay, fixedShafts ? 'fixed-route' : 'route-finishing')
     // Fixed marker geometry lets a label-only pass keep its original
     // footprints. This grants no ownership of shafts or label positions.
     const fixedMarkers = owned || (!privateChannel && seats?.fixedMarkers === true)

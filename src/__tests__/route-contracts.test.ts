@@ -697,6 +697,37 @@ describe('dense label seat search', () => {
   const nested = ['C4Container', '  Person(user, "User")', '  System_Boundary(shop, "Shop") {', '    Container(web, "Web", "TS")', '    Container_Boundary(core, "Core") {',
     '      Container(api, "API", "Go")', '      ContainerDb(db, "Orders", "SQL")', '    }', '  }',
     '  Rel(user, web, "Browses")', '  Rel(web, api, "Calls")', '  Rel(api, web, "Notifies")', '  Rel(api, db, "Reads")', '  Rel(api, db, "Writes")', '  Rel(user, api, "Scripts")', '  BiRel(web, db, "Caches")'].join('\n')
+  it('pays for each fixed shaft query and measures staged or caller-edited routes live', () => {
+    const edge: PositionedEdge = { source: 'A', target: 'B', style: 'solid', hasArrowStart: false, hasArrowEnd: true,
+      points: [{ x: 0, y: 0 }, { x: 300, y: 0 }], label: 'Calls', labelPosition: { x: 150, y: 0 } }
+    const style = resolveRenderStyle(), paid: number[] = []
+    let allowed = false
+    const fixed = labelShafts([edge], style, units => { paid.push(units); return allowed }, 'fixed-route')
+    expect(fixed(edge)).toBeUndefined()
+    allowed = true
+    const ink = fixed(edge)
+    expect(ink?.[0]?.right).toBe(300)
+    edge.labelPosition = { x: 75, y: 0 }
+    expect(fixed(edge)).toBe(ink)
+    allowed = false
+    expect(fixed(edge)).toBeUndefined()
+    expect(paid).toEqual([48, 48, 48, 48])
+    allowed = true
+    const staged = structuredClone(edge.points)
+    expect(fixed(edge, staged)?.[0]?.right).toBe(300)
+    staged[1]!.x = 310
+    expect(fixed(edge, staged)?.[0]?.right).toBe(310)
+    expect(fixed(edge)).toBe(ink)
+
+    const live = labelShafts([edge], style)
+    expect(live(edge)?.[0]?.right).toBe(300)
+    edge.points[1]!.x = 250
+    expect(live(edge)?.[0]?.right).toBe(250)
+    edge.inlineStyle = { 'stroke-width': '6' }
+    expect(live(edge)?.[0]?.height).toBe(6)
+    edge.style = 'dotted'
+    expect(live(edge)).toBeUndefined()
+  })
   it('keeps fixed marker footprints through the closing label check', () => {
     const edges: PositionedEdge[] = [0, 100, 200].map(y => ({
       source: 'A', target: 'B', style: 'solid', hasArrowStart: false, hasArrowEnd: true,

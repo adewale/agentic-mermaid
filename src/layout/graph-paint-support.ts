@@ -109,9 +109,11 @@ type Shaft = ReturnType<typeof shaftRevision> & {
 /** Caller-owned inputs are measured live. The two layout finishers replace
  * only routes, anchors and certificates. Preserve their original budget misses
  * even for changes that don't affect ink. With an arbitrary payment callback
- * keep the complete charge validator. */
-export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintStyle, pay?: (units: number) => boolean, writes?: 'route-finishing') {
+ * keep the complete charge validator. A fixed-route label pass moves only
+ * anchors and keeps its written shafts. It still pays for each query. */
+export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintStyle, pay?: (units: number) => boolean, writes?: 'route-finishing' | 'fixed-route') {
   const retained = ownsLayoutRouteInputs(edges, style) ? new Map<PositionedEdge, Shaft>() : undefined
+  const fixed = !retained && writes === 'fixed-route' ? new Map<PositionedEdge, { points: Point[]; ink?: Rectangle[] }>(edges.map(edge => [edge, { points: edge.points }])) : undefined
   return (edge: PositionedEdge, points = edge.points): Rectangle[] | undefined => {
     const cache = retained && ownsLayoutRouteInputs(edges, style) ? retained : undefined
     const prior = cache?.get(edge)
@@ -119,6 +121,8 @@ export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintS
       : prior.anchor === edge.labelPosition && prior.certificate === edge.routeCertificate && prior.hasCertificate === ('routeCertificate' in edge)))
     if (paid && sameShaft(prior, edge, style)) return prior.ink
     if (!paid && pay && !pay(16 + 16 * points.length + 4 * (edge.inlineStyle?.['stroke-width']?.length ?? 0))) return undefined
+    const original = fixed?.get(edge)
+    if (original?.points === points && points === edge.points) return original.ink ??= orthogonalShaftInk(edge, style)
     const ink = orthogonalShaftInk(points === edge.points ? edge : { ...edge, points }, style)
     cache?.set(edge, { ...shaftRevision(edge, points, style), ink,
       revision: pay && !writes ? recordRevision(edge, 'points') : undefined,
