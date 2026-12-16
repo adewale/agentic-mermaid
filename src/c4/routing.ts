@@ -186,6 +186,9 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     return { x: point.x + ray.x * distance, y: point.y + ray.y * distance }
   }
   const box = (node: PositionedNode, padX = 0, padY = 0): Rectangle => rectangleFromEdges(node.x - padX, node.y - padY, node.x + node.width + padX, node.y + node.height + padY)
+  // Routing changes ports and captions only. Card and header extents stay
+  // fixed through every relationship search and face trial.
+  const physicalBoxes = physicalObstacles.map(node => box(node))
   // A relationship between two cards of one boundary stays inside the
   // innermost boundary holding both: its frame is a wall the route may not
   // cross. A boundary holding neither end is in the way as a whole.
@@ -300,7 +303,10 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // the free port nearest that once another route has taken it.
     const cursor = (box: C4Box, side: Side, end: 'start' | 'end') => {
       const key = `${box.id}\0${side}`, count = counts.get(key)!, wanted = order.get(key)!.indexOf(`${at}\0${end}`)
-      const used = new Set([...held].flatMap(([owner, ports]) => owner === index ? [] : ports.filter(item => item.key === key).map(item => item.slot)))
+      const used = new Set<number>()
+      held.forEach((ports, owner) => {
+        if (owner !== index) for (const item of ports) if (item.key === key) used.add(item.slot)
+      })
       const open = Array.from({ length: count }, (_, slot) => slot).filter(slot => !used.has(slot)).sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted) || a - b)
       return { index: open[0]!, count, open, key }
     }
@@ -340,15 +346,25 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const own = new Set([edge.source, edge.target])
     for (const frame of containers) if (holds(frame, source) || holds(frame, target)) own.add(headerOf.get(frame.id)!)
     const crossedHeaders = new Set(crossed.map(frame => headerOf.get(frame.id)!))
-    const nodesFor = physicalObstacles.filter(node => !crossedHeaders.has(node.id))
     const titleBoxes = crossed.map(frame => {
       const [lo, hi] = titleSpan(frame)
       return rectangleFromEdges(lo - TITLE_CLEARANCE, frame.y, hi + TITLE_CLEARANCE, frame.y + (frame.headerHeight ?? 0))
     })
     const bands = [...crossed.map(frame => rectangleFromEdges(frame.x, frame.y, frame.x + frame.width, frame.y + (frame.headerHeight ?? 0))),
       ...containers.flatMap(frame => (holds(frame, source) || holds(frame, target)) && strips.has(frame.id) ? [strips.get(frame.id)!] : [])]
-    const physical = [...nodesFor.map(node => box(node)), ...titleBoxes]
-    const padded = [...nodesFor.map(node => own.has(node.id) ? box(node) : box(node, padX, padY)), ...titleBoxes, ...walls]
+    const physical: Rectangle[] = [], padded: Rectangle[] = [], kept: Rectangle[] = []
+    for (let k = 0; k < physicalObstacles.length; k++) {
+      const node = physicalObstacles[k]!
+      if (crossedHeaders.has(node.id)) continue
+      const actual = physicalBoxes[k]!, endpoint = own.has(node.id)
+      physical.push(actual)
+      padded.push(endpoint ? actual : box(node, padX, padY))
+      // Only a bounded fallback needs a stroke corridor without label padding.
+      if (walls.length) kept.push(endpoint ? actual : box(node, ROUTE_CLEARANCE, ROUTE_CLEARANCE))
+    }
+    physical.push(...titleBoxes)
+    padded.push(...titleBoxes, ...walls)
+    if (walls.length) kept.push(...titleBoxes)
     // A relationship drawn as one straight run has that run alone for its
     // caption, which sits at its middle: a route searched after it crosses
     // it clear of that seat (the caption's halo along the run and
@@ -421,9 +437,6 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       for (let k = 1; k <= OUTER_LINES; k++) { outer.x.push(x0 - k * OUTER_PITCH, x1 + k * OUTER_PITCH); outer.y.push(y0 - k * OUTER_PITCH, y1 + k * OUTER_PITCH) }
     }
     const channels = { x: [...preferred.x, ...gutters.x, ...outer.x], y: [...preferred.y, ...gutters.y, ...outer.y] }
-    // Kept within its boundaries without room for its label's halo, a route
-    // still keeps its stroke a route clearance off the cards it passes.
-    const kept = [...nodesFor.map(node => own.has(node.id) ? box(node) : box(node, ROUTE_CLEARANCE, ROUTE_CLEARANCE)), ...titleBoxes]
     const request = { start, end, exit: leave, entry: arrive, stub: [apart(start, startExit), apart(end, endExit)] as const, clearance: 0, channels, offChannelCost: OFF_CORRIDOR, crossings, charge, bendCost: BEND, axisObstacles: { horizontal: bands } }
     // Keeping within its boundaries comes first, then off the routes already
     // drawn, then the label's halo off the cards; a route that cannot keep
@@ -435,7 +448,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const outlines = { boxes: [source, target].map(item => rectangleFromEdges(item.x, item.y, item.x + item.width, item.y + item.height)), clearance: OUTLINE_CLEARANCE }
     const tiers = drawn.length ? [{ avoid: keepOff([...frames, ...drawn]), frames: outlines }, { avoid: keepOff([...frames, ...drawn]) }, { avoid: keepOff(frames) }] : [{ avoid: keepOff(frames), frames: outlines }, { avoid: keepOff(frames) }]
     const reserving = (obstacles: Rectangle[]) => seats.length ? [[...obstacles, ...seats], obstacles] : [obstacles]
-    search: for (const bounded of walls.length ? [true, false] : [false]) for (const tier of tiers) for (const obstacles of bounded ? [...reserving(padded), [...kept, ...walls]] : [...reserving(padded.slice(0, nodesFor.length + titleBoxes.length)), physical]) {
+    search: for (const bounded of walls.length ? [true, false] : [false]) for (const tier of tiers) for (const obstacles of bounded ? [...reserving(padded), [...kept, ...walls]] : [...reserving(padded.slice(0, physical.length)), physical]) {
       found = routeOrthogonalPorts({ ...request, starts: starts.map(face => face.port), ends: ends.map(face => face.port), obstacles, ...tier })
       if (found) break search
     }
