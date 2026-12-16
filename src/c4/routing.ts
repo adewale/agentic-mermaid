@@ -503,40 +503,44 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   const release = (k: number) => { routes[k] = undefined; held.delete(k); for (const [key, owner] of [...claimed]) if (owner === k) claimed.delete(key) }
   const length = (points: readonly Point[]) => points.slice(1).reduce((sum, point, at) => sum + Math.abs(point.x - points[at]!.x) + Math.abs(point.y - points[at]!.y), 0)
   // The drawing's crossings, bends and length.
-  const score = (): readonly number[] => {
+  const score = (drawing: typeof routes): readonly number[] => {
     let crossed = 0, bends = 0, total = 0
-    routes.forEach((points, k) => {
+    drawing.forEach((points, k) => {
       bends += points!.length - 2; total += length(points!)
-      for (let m = k + 1; m < routes.length; m++) for (let at = 1; at < points!.length; at++) for (let n = 1; n < routes[m]!.length; n++) if (orthogonalRunsCross(points![at - 1]!, points![at]!, routes[m]![n - 1]!, routes[m]![n]!)) crossed++
+      for (let m = k + 1; m < drawing.length; m++) for (let at = 1; at < points!.length; at++) for (let n = 1; n < drawing[m]!.length; n++) if (orthogonalRunsCross(points![at - 1]!, points![at]!, drawing[m]![n - 1]!, drawing[m]![n]!)) crossed++
     })
     return [crossed, bends, total]
   }
   const fewer = (a: readonly number[], b: readonly number[]) => { for (let at = 0; at < a.length; at++) if (Math.abs(a[at]! - b[at]!) > .5) return a[at]! < b[at]!; return false }
   const choosesFaces = ({ source, target }: (typeof plans)[number]) => source.id !== target.id && !(source.container && contains(source, target)) && !(target.container && contains(target, source))
-  let best = { state: fork(), score: [] as readonly number[] }
   refining = true
-  try {
-    for (const [key, holder] of [...claimed]) {
-      if (claimed.get(key) !== holder) continue
-      const card = key.slice(0, key.indexOf('\0'))
-      const before = fork()
-      best = { state: before, score: score() }
-      for (let rival = holder + 1; rival < plans.length; rival++) {
-        if (!choosesFaces(plans[rival]!) || plans[rival]!.source.id !== card && plans[rival]!.target.id !== card) continue
-        release(holder); release(rival); redraw()
+  face: for (const [key, holder] of [...claimed]) {
+    if (claimed.get(key) !== holder) continue
+    const card = key.slice(0, key.indexOf('\0'))
+    let before: ReturnType<typeof fork> | undefined
+    let best: { state: ReturnType<typeof fork>; score: readonly number[] } | undefined
+    for (let rival = holder + 1; rival < plans.length; rival++) {
+      if (!choosesFaces(plans[rival]!) || plans[rival]!.source.id !== card && plans[rival]!.target.id !== card) continue
+      // Only a rival needs a snapshot. Only one that takes the face
+      // produces a competing drawing worth scoring.
+      before ??= fork()
+      release(holder); release(rival); redraw()
+      try {
         const taking = search(rival)
         if (taking.claims.includes(key)) {
           commit(rival, taking); redraw(); commit(holder, search(holder, new Set([key])))
-          const after = score()
+          best ??= { state: before, score: score(before.routes) }
+          const after = score(routes)
           if (fewer(after, best.score)) best = { state: fork(), score: after }
         }
-        restore(before)
+      } catch (error) {
+        if (error !== EXHAUSTED) throw error
+        restore(best?.state ?? before)
+        break face
       }
-      restore(best.state)
+      restore(before)
     }
-  } catch (error) {
-    if (error !== EXHAUSTED) throw error
-    restore(best.state)
+    if (best && best.state !== before) restore(best.state)
   }
   refining = false
   for (const [index, { edge }] of plans.entries()) {
