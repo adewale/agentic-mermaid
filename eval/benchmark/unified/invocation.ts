@@ -203,14 +203,24 @@ function changedAuthoredTitle(source: string, title: string): string {
   lines.splice(header + 1, 0, `accTitle: ${title}`)
   return lines.join('\n')
 }
-export async function awaitInvocationArtifact(file: string, marker: string, timeoutMs = 30_000, signal?: AbortSignal): Promise<string> {
+type ObserveDirectory = (
+  directory: string,
+  check: () => void,
+) => {
+  on(event: 'error', fail: (error: Error) => void): void
+  close(): void
+}
+export async function awaitInvocationArtifact(file: string, marker: string, timeoutMs = 30_000, signal?: AbortSignal, observe: ObserveDirectory = watch): Promise<string> {
+  const deadline = performance.now() + timeoutMs
   return await new Promise((resolve, reject) => {
-    let observer: ReturnType<typeof watch> | undefined,
+    let observer: ReturnType<ObserveDirectory> | undefined,
       timer: ReturnType<typeof setTimeout> | undefined,
+      poll: ReturnType<typeof setInterval> | undefined,
       settled = false
     const cleanup = () => {
       observer?.close()
       clearTimeout(timer)
+      clearInterval(poll)
       signal?.removeEventListener('abort', abort)
     }
     const fail = (error: unknown) => {
@@ -221,11 +231,15 @@ export async function awaitInvocationArtifact(file: string, marker: string, time
       }
     }
     const abort = () => fail(Error('Artifact watch cancelled'))
+    const timeout = () => fail(Error('Watch did not emit current authored artifact'))
     const check = () => {
-      if (settled || !existsSync(file)) return
+      if (settled) return
+      if (performance.now() >= deadline) return timeout()
+      if (!existsSync(file)) return
       try {
         const text = readFileSync(file, 'utf8')
         if (!text.includes(marker) || !text.trimEnd().endsWith('</svg>')) return
+        if (performance.now() >= deadline) return timeout()
         settled = true
         cleanup()
         resolve(text)
@@ -239,9 +253,16 @@ export async function awaitInvocationArtifact(file: string, marker: string, time
       return
     }
     try {
-      observer = watch(dirname(file), check)
+      timer = setTimeout(timeout, Math.ceil(deadline - performance.now()))
+      // fs.watch can report a partial write and omit the completion event.
+      // Reread under the same deadline and charge the full observation delay.
+      poll = setInterval(check, 100)
+      observer = observe(dirname(file), check)
+      if (settled) {
+        observer.close()
+        return
+      }
       observer.on('error', fail)
-      timer = setTimeout(() => fail(Error('Watch did not emit current authored artifact')), timeoutMs)
       check()
     } catch (error) {
       fail(error)
