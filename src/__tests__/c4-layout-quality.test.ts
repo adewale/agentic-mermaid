@@ -484,13 +484,16 @@ describe('C4 measured pixel layout quality', () => {
     const card = (id: string, x: number, y: number) => ({ id, label: id, shape: 'rectangle' as const, x, y, width: 100, height: 60 })
     const route = (id: string, source: string, target: string, at: ReadonlyArray<readonly [number, number]>) => ({ id, source, target, style: 'solid' as const, hasArrowStart: false, hasArrowEnd: false, points: at.map(([x, y]) => ({ x, y })) })
     const edges = [route('e', 's', 't', [[100, 30], [150, 30], [150, 120], [350, 120], [350, 200]]), ...withB ? [route('b', 'p', 'q', [[300, 100], [420, 100]])] : []]
+    let leads = 0
     const markers = spyOn(pixelLabels, 'c4MarkerRectangles')
     try {
       angleRoutes({ nodes: [card('s', 0, 0), card('t', 300, 200)], groups: [], edges }, {
         gap: { x: 40, y: 40 }, padding: 16, titlePadding: 8, minimumWidth: 100, lineWidth: 1, parents: new Map(), lines: [], order: [],
-        title: () => [0, 0], endAnchored: new Set(), offset: () => ({ x: 0, y: 0 }), lead: () => 8,
+        title: () => [0, 0], endAnchored: new Set(), offset: () => ({ x: 0, y: 0 }), lead: () => { leads++; return 8 },
         face: (id, side) => id === 's' && side === 'R' ? { range: [15, 45], at: y => ({ x: 100, y }) } : id === 't' && side === 'T' ? { range: [325, 375], at: x => ({ x, y: 200 }) } : undefined,
       })
+      // Sliding the ports leaves both terminal clearances unchanged.
+      expect(leads).toBeLessThanOrEqual(2)
       // B never moves during the trials. Its obstacles need measuring only once.
       if (withB) expect(markers.mock.calls.filter(([other]) => other === edges[1]).length).toBeLessThanOrEqual(1)
     } finally {

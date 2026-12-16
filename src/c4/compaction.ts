@@ -363,7 +363,6 @@ export function angleRoutes(positioned: { nodes: PositionedNode[]; groups: Posit
   }
   const pairs = new Map<string, number>()
   for (const edge of edges) { const key = JSON.stringify([edge.source, edge.target].sort()); pairs.set(key, (pairs.get(key) ?? 0) + 1) }
-  const span = (a: Point, b: Point, axis: Axis) => [Math.min(a[axis], b[axis]), Math.max(a[axis], b[axis])] as const
   for (const edge of edges) {
     const points = edge.points, source = cards.get(edge.source), target = cards.get(edge.target)
     if (points.length < 4 || !source || !target || source === target || pairs.get(JSON.stringify([edge.source, edge.target].sort()))! > 1) continue
@@ -372,12 +371,22 @@ export function angleRoutes(positioned: { nodes: PositionedNode[]; groups: Posit
     const right = target.x > source.x, down = target.y > source.y
     const [sourceKey, targetKey] = endFaces(edge) as [string, string]
     const bent = crossings(points, edge)
+    const startLead = rules.lead(edge, 'start'), endLead = rules.lead(edge, 'end')
     // A run keeps every separation the compaction keeps. `near` is the end
     // card the run does not touch.
     const runClear = (a: Point, b: Point, near: PositionedNode) => {
-      const horizontal = Math.abs(a.y - b.y) < .5, [lo, hi] = span(a, b, horizontal ? 'x' : 'y'), level = horizontal ? a.y : a.x
-      const close = (box: { x: number; y: number; width: number; height: number }, by: number) => runGap(box, a, b) < by - EPS
-      if (positioned.nodes.some(card => (card !== source && card !== target || card === near) && close(card, ROUTE_TO_CARD))) return false
+      const horizontal = Math.abs(a.y - b.y) < .5, level = horizontal ? a.y : a.x
+      const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y)
+      const lo = horizontal ? x0 : y0, hi = horizontal ? x1 : y1
+      // Either axis alone can establish clearance. At corners keep the
+      // same Euclidean distance and strict threshold as runGap.
+      const close = (box: { x: number; y: number; width: number; height: number }, by: number) => {
+        const dx = Math.max(box.x - x1, 0, x0 - (box.x + box.width))
+        if (!(dx < by - EPS)) return false
+        const dy = Math.max(box.y - y1, 0, y0 - (box.y + box.height))
+        return dy < by - EPS && (dx === 0 || dy === 0 || Math.hypot(dx, dy) < by - EPS)
+      }
+      for (const card of positioned.nodes) if ((card !== source && card !== target || card === near) && close(card, ROUTE_TO_CARD)) return false
       for (const frame of frames) {
         const inside = [edge.source, edge.target].filter(id => holds(frame.id, id)).length, header = frame.headerHeight ?? 0
         if (inside === 0) { if (close(frame, ROUTE_TO_FRAME)) return false; continue }
@@ -407,9 +416,12 @@ export function angleRoutes(positioned: { nodes: PositionedNode[]; groups: Posit
       const kept = (face: typeof from, key: string, side: C4Side, point: Point, axis: Axis) => key.endsWith(`\0${side}`) ? Math.max(face.range[0], Math.min(face.range[1], point[axis])) : (face.range[0] + face.range[1]) / 2
       const seats = (face: typeof from, wanted: number) => { const [lo, hi] = [Math.min(...face.range), Math.max(...face.range)], result: number[] = []; for (let step = 0; wanted + step * SEAT_STEP <= hi || wanted - step * SEAT_STEP >= lo; step++) for (const at of step ? [wanted + step * SEAT_STEP, wanted - step * SEAT_STEP] : [wanted]) if (at >= lo - EPS && at <= hi + EPS) result.push(at); return result }
       const starts = seats(from, kept(from, sourceKey, leaves, points[0]!, second)), ends = seats(to, kept(to, targetKey, enters, points.at(-1)!, first))
-      search: for (const a of starts) for (const b of ends) {
-        const start = from.at(a), end = to.at(b), corner = { [first]: end[first], [second]: start[second] } as unknown as Point
-        if (Math.abs(corner[first] - start[first]) < rules.lead(edge, 'start') || Math.abs(end[second] - corner[second]) < rules.lead(edge, 'end')) continue
+      // Trials read fixed face points until the first winner ends the search.
+      const startPoints: Point[] = [], endPoints: Point[] = []
+      search: for (let i = 0; i < starts.length; i++) for (let j = 0; j < ends.length; j++) {
+        const start = startPoints[i] ??= from.at(starts[i]!), end = endPoints[j] ??= to.at(ends[j]!)
+        const corner = first === 'x' ? { x: end.x, y: start.y } : { y: end.y, x: start.x }
+        if (Math.abs(corner[first] - start[first]) < startLead || Math.abs(end[second] - corner[second]) < endLead) continue
         if (!runClear(start, corner, target) || !runClear(corner, end, source)) continue
         if ([...crossings([start, corner, end], edge)].some(([other, count]) => count > (bent.get(other) ?? 0))) continue
         const runs = [[start, corner], [corner, end]] as const
@@ -449,10 +461,11 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
   // position(v) = solved[root(v)] + offset(v): variables joined rigidly share a root.
   const parent: number[] = [], offset: number[] = [], drawn: number[] = [], reach: number[] = [], fixed: boolean[] = []
   const variable = (position: number, structural = false) => { parent.push(parent.length); offset.push(0); drawn.push(position); reach.push(0); fixed.push(structural); return parent.length - 1 }
+  const path: number[] = []
   const find = (v: number): number => {
-    const path: number[] = []
-    while (parent[v] !== v) { path.push(v); v = parent[v]! }
-    for (let at = path.length - 1; at >= 0; at--) { const node = path[at]!; offset[node] = offset[node]! + offset[parent[node]!]!; parent[node] = v }
+    let depth = 0
+    while (parent[v] !== v) { path[depth++] = v; v = parent[v]! }
+    for (let at = depth - 1; at >= 0; at--) { const node = path[at]!; offset[node] = offset[node]! + offset[parent[node]!]!; parent[node] = v }
     return v
   }
   const join = (a: number, b: number) => { const ra = find(a), rb = find(b); if (ra === rb) return; parent[rb] = ra; offset[rb] = drawn[b]! - drawn[a]! + offset[a]! - offset[b]!; fixed[ra] = fixed[ra]! || fixed[rb]! }
@@ -557,12 +570,17 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
     const [frame, other] = a.kind === 'card' ? [b, a] : [a, b]
     return holds(frame.owner, other.owner) || other.kind !== 'card' && holds(other.owner, frame.owner) ? rules.padding : rules.gap[along]
   }
+  // Reject disjoint spans before classifying the pair. This is the
+  // maximum of every separation above, with the full pair budget intact.
+  const widest = Math.max(ARROWHEAD, CAPTION, ROUTE_TO_TITLE, OWN_RUNS, ROUTE_TO_ROUTE, ROUTE_TO_CARD, ROUTE_TO_FRAME, rules.gap[cross], rules.padding) - EPS
   const position = (v: number, off: number) => drawn[v]! + off
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
     const a = items[i]!, b = items[j]!
+    const gap = Math.max(a.c0 - b.c1, b.c0 - a.c1)
+    if (gap >= widest) continue
     if (solid(a.kind) && solid(b.kind) && a.owner === b.owner) continue
-    if (a.kind === 'head' || b.kind === 'head') { const [head, other] = a.kind === 'head' ? [a, b] : [b, a]; if (other.route === head.route && other.kind !== 'caption' || other.kind === 'card' && other.owner === head.endpoint || other.kind === 'wall' || other.kind === 'band' && other.owner === head.endpoint) continue }
-    if (Math.max(a.c0 - b.c1, b.c0 - a.c1) >= separation(a, b, cross) - EPS) continue
+    if (a.kind === 'head' || b.kind === 'head') { const head = a.kind === 'head' ? a : b, other = head === a ? b : a; if (other.route === head.route && other.kind !== 'caption' || other.kind === 'card' && other.owner === head.endpoint || other.kind === 'wall' || other.kind === 'band' && other.owner === head.endpoint) continue }
+    if (gap >= separation(a, b, cross) - EPS) continue
     const a0 = position(a.lo, a.loOff), a1 = position(a.hi, a.hiOff), b0 = position(b.lo, b.loOff), b1 = position(b.hi, b.hiOff)
     if (a1 <= b0 + EPS) need(a.hi, a.hiOff, b.lo, b.loOff, separation(a, b, axis))
     else if (b1 <= a0 + EPS) need(b.hi, b.hiOff, a.lo, a.loOff, separation(a, b, axis))
