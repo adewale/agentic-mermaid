@@ -420,7 +420,7 @@ export function angleRoutes(positioned: { nodes: PositionedNode[]; groups: Posit
       const startPoints: Point[] = [], endPoints: Point[] = []
       search: for (let i = 0; i < starts.length; i++) for (let j = 0; j < ends.length; j++) {
         const start = startPoints[i] ??= from.at(starts[i]!), end = endPoints[j] ??= to.at(ends[j]!)
-        const corner = first === 'x' ? { x: end.x, y: start.y } : { y: end.y, x: start.x }
+        const corner: Point = first === 'x' ? { x: end.x, y: start.y } : { y: end.y, x: start.x }
         if (Math.abs(corner[first] - start[first]) < startLead || Math.abs(end[second] - corner[second]) < endLead) continue
         if (!runClear(start, corner, target) || !runClear(corner, end, source)) continue
         if ([...crossings([start, corner, end], edge)].some(([other, count]) => count > (bent.get(other) ?? 0))) continue
