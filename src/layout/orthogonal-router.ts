@@ -669,7 +669,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
       const own = key(si, sj, sd, sk, srun, multiple && scratch.previous[slot]! < 0 && sources[sourceOf.get(slot)!]!.stub <= EPS)
       if ((table ? (bestGeneration[own] === pass ? bestCost[own]! : Infinity) : map!.get(own) ?? Infinity) < scost - EPS) continue
       if (++expanded === hopeless && !bounded && !reachable()) return undefined
-      if (sk === via.length) {
+      if (sk === via.length && arrivesAt[si * rows + sj]) {
         // Turning onto the end stub, or off it against the end heading, is
         // one more bend each, charged before the route can win; like any
         // turn it needs a minimum run before it: the run so far for the turn
