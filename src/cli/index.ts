@@ -513,10 +513,16 @@ function cmdRenderWatch(file: string, format: string, args: ParsedArgs, json: bo
       process.stderr.write(`render error: ${e instanceof Error ? e.message : String(e)}\n`)
     }
   }
-  emit() // initial render
-  process.stderr.write(`watching ${file} (Ctrl-C to stop)…\n`)
-  watchPathForChanges(file, emit)
-  // Block forever — the watcher keeps the event loop alive.
+  // Capture the baseline before reading the first frame. Otherwise an edit
+  // during rendering or at the readiness message can become the baseline.
+  const handle = watchPathForChanges(file, emit)
+  try {
+    emit()
+    process.stderr.write(`watching ${file} (Ctrl-C to stop)…\n`)
+  } catch (error) {
+    handle.close()
+    throw error
+  }
   return EXIT_OK
 }
 

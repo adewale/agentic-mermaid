@@ -1,6 +1,7 @@
 // Loop 13 M4 (#959) + M5 (#930): multi-input rendering + watch re-render step.
 
 import { describe, test, expect } from 'bun:test'
+import { spawnSync } from 'node:child_process'
 import { readFileSync, renameSync, watch as fsWatch, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runCli, renderWatchFrame, watchPathForChanges } from '../cli/index.ts'
@@ -11,6 +12,26 @@ const temp = useTempDirs('am-multi-input-')
 const tmp = (content: string): string => temp.file('input.mmd', content)
 
 describe('#930 pathname watch lifecycle', () => {
+  test.each(['rendered →', 'watching'])('keeps an edit made at the first "%s" message', checkpoint => {
+    const input = tmp('flowchart TD\n  accTitle: Initial\n  A --> B')
+    const output = `${input}.svg`
+    const program = join(import.meta.dir, 'children', 'cli-multi-input', 'save-during-watch-start.ts')
+    const child = spawnSync(process.execPath, [program, input, output, checkpoint], { encoding: 'utf8', timeout: 10_000 })
+    expect(child.stdout).toContain('>Initial</title>')
+    expect(child.stderr).toContain(`rendered → ${output}\nwatching ${input}`)
+    const svg = readFileSync(output, 'utf8')
+    expect(svg, child.stderr).toContain('>Changed</title>')
+    expect(svg).not.toContain('>Initial</title>')
+    expect(child.status).toBe(0)
+  }, 15_000)
+
+  test('does not announce readiness when the directory cannot be watched', () => {
+    const input = join(temp.dir(), 'absent', 'input.mmd')
+    const { code, err } = capture(() => runCli(['render', input, '--watch']))
+    expect(code).not.toBe(0)
+    expect(err).not.toContain('watching ')
+  })
+
   test('observes atomic rename-over saves and subsequent writes to the replacement inode', async () => {
     // Watch an owned directory, not the shared OS /tmp root: Bun's Linux
     // fs.watch implementation may inspect unrelated protected service dirs.
