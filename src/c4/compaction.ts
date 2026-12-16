@@ -386,7 +386,10 @@ export function angleRoutes(positioned: { nodes: PositionedNode[]; groups: Posit
         const dy = Math.max(box.y - y1, 0, y0 - (box.y + box.height))
         return dy < by - EPS && (dx === 0 || dy === 0 || Math.hypot(dx, dy) < by - EPS)
       }
-      for (const card of positioned.nodes) if ((card !== source && card !== target || card === near) && close(card, ROUTE_TO_CARD)) return false
+      for (let k = 0; k < positioned.nodes.length; k++) {
+        const card = positioned.nodes[k]!
+        if ((card !== source && card !== target || card === near) && close(card, ROUTE_TO_CARD)) return false
+      }
       for (const frame of frames) {
         const inside = [edge.source, edge.target].filter(id => holds(frame.id, id)).length, header = frame.headerHeight ?? 0
         if (inside === 0) { if (close(frame, ROUTE_TO_FRAME)) return false; continue }
@@ -407,18 +410,17 @@ export function angleRoutes(positioned: { nodes: PositionedNode[]; groups: Posit
       return !edges.some(other => other !== edge && (other.points.some((point, at) => at > 0 && Math.abs(point[axis] - other.points[at - 1]![axis]) < .5 && Math.abs(point[axis] - level) < ROUTE_TO_ROUTE - EPS && Math.max(point[along], other.points[at - 1]![along]) > lo && Math.min(point[along], other.points[at - 1]![along]) < hi)
         || bounds(other).heads.some(head => close(head, ARROWHEAD)) || (rect => rect !== undefined && close(rect, CAPTION))(bounds(other).label)))
     }
-    let turned: PositionedEdge | undefined
-    for (const first of ['x', 'y'] as const) {
+    const turn = (first: Axis): PositionedEdge | undefined => {
       const second: Axis = first === 'x' ? 'y' : 'x'
       const leaves: C4Side = first === 'x' ? right ? 'R' : 'L' : down ? 'B' : 'T', enters: C4Side = second === 'y' ? down ? 'T' : 'B' : right ? 'L' : 'R'
       const from = rules.face(edge.source, leaves), to = rules.face(edge.target, enters)
-      if (!from || !to) continue
+      if (!from || !to) return undefined
       const kept = (face: typeof from, key: string, side: C4Side, point: Point, axis: Axis) => key.endsWith(`\0${side}`) ? Math.max(face.range[0], Math.min(face.range[1], point[axis])) : (face.range[0] + face.range[1]) / 2
       const seats = (face: typeof from, wanted: number) => { const [lo, hi] = [Math.min(...face.range), Math.max(...face.range)], result: number[] = []; for (let step = 0; wanted + step * SEAT_STEP <= hi || wanted - step * SEAT_STEP >= lo; step++) for (const at of step ? [wanted + step * SEAT_STEP, wanted - step * SEAT_STEP] : [wanted]) if (at >= lo - EPS && at <= hi + EPS) result.push(at); return result }
       const starts = seats(from, kept(from, sourceKey, leaves, points[0]!, second)), ends = seats(to, kept(to, targetKey, enters, points.at(-1)!, first))
       // Trials read fixed face points until the first winner ends the search.
       const startPoints: Point[] = [], endPoints: Point[] = []
-      search: for (let i = 0; i < starts.length; i++) for (let j = 0; j < ends.length; j++) {
+      for (let i = 0; i < starts.length; i++) for (let j = 0; j < ends.length; j++) {
         const start = startPoints[i] ??= from.at(starts[i]!), end = endPoints[j] ??= to.at(ends[j]!)
         const corner: Point = first === 'x' ? { x: end.x, y: start.y } : { y: end.y, x: start.x }
         if (Math.abs(corner[first] - start[first]) < startLead || Math.abs(end[second] - corner[second]) < endLead) continue
@@ -441,18 +443,105 @@ export function angleRoutes(positioned: { nodes: PositionedNode[]; groups: Posit
           const halo = c4LabelBox(seated(0))
           if (halo && length < halo[extent(along)] + CAPTION_INSET * 2) continue
           const half = halo ? halo[extent(across)] / 2 : 0, room = halo ? (length - halo[extent(along)]) / 2 - CAPTION_INSET : 0
-          for (const beside of halo ? [0, half, -half] : [0]) for (let step = 0; !turned && step * SEAT_STEP <= room; step++) turned = [step * SEAT_STEP, -step * SEAT_STEP].map(shift => seated(shift, beside)).find(candidate => clear(candidate, own))
-          if (turned) break search
+          for (const beside of halo ? [0, half, -half] : [0]) for (let step = 0; step * SEAT_STEP <= room; step++) {
+            const winner = [step * SEAT_STEP, -step * SEAT_STEP].map(shift => seated(shift, beside)).find(candidate => clear(candidate, own))
+            if (winner) return winner
+          }
         }
       }
-      if (turned) break
+      return undefined
     }
+    const turned = turn('x') ?? turn('y')
     if (!turned) continue
     edge.points = turned.points
     if (turned.labelPosition) edge.labelPosition = turned.labelPosition
     changed = true
   }
   return changed
+}
+
+type Constraint = (u: number, uo: number, v: number, vo: number, wanted: number) => void
+interface Link { from: number; to: number; weight: number }
+
+/** Collect separation constraints with the same item ordering on both axes. */
+function constrainPairs(items: readonly Item[], axis: Axis, drawn: readonly number[], rules: C4CompactionRules, frameCount: number, need: Constraint): void {
+  const cross: Axis = axis === 'x' ? 'y' : 'x'
+  const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frameCount; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
+  const solid = (kind: Kind) => kind === 'card' || kind === 'wall' || kind === 'band'
+  const separation = (a: Item, b: Item, along: Axis): number => {
+    if (a.kind === 'head' || b.kind === 'head') return ARROWHEAD
+    if (a.kind === 'caption' || b.kind === 'caption') return CAPTION
+    if (a.kind === 'title' || b.kind === 'title') return a.kind === 'run' || b.kind === 'run' ? ROUTE_TO_TITLE : CAPTION
+    if (a.kind === 'run' && b.kind === 'run') return a.route === b.route ? OWN_RUNS : ROUTE_TO_ROUTE
+    if (a.kind === 'run' || b.kind === 'run') return a.kind === 'card' || b.kind === 'card' ? ROUTE_TO_CARD : ROUTE_TO_FRAME
+    if (a.owner === b.owner) return 0
+    if (a.kind === 'card' && b.kind === 'card') return rules.gap[along]
+    const [frame, other] = a.kind === 'card' ? [b, a] : [a, b]
+    return holds(frame.owner, other.owner) || other.kind !== 'card' && holds(other.owner, frame.owner) ? rules.padding : rules.gap[along]
+  }
+  // Reject disjoint spans before classifying the pair. This is the
+  // maximum of every separation above, with the full pair budget intact.
+  const widest = Math.max(ARROWHEAD, CAPTION, ROUTE_TO_TITLE, OWN_RUNS, ROUTE_TO_ROUTE, ROUTE_TO_CARD, ROUTE_TO_FRAME, rules.gap[cross], rules.padding) - EPS
+  const position = (v: number, off: number) => drawn[v]! + off
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    const a = items[i]!, b = items[j]!
+    const gap = Math.max(a.c0 - b.c1, b.c0 - a.c1)
+    if (gap >= widest) continue
+    if (solid(a.kind) && solid(b.kind) && a.owner === b.owner) continue
+    if (a.kind === 'head' || b.kind === 'head') { const head = a.kind === 'head' ? a : b, other = head === a ? b : a; if (other.route === head.route && other.kind !== 'caption' || other.kind === 'card' && other.owner === head.endpoint || other.kind === 'wall' || other.kind === 'band' && other.owner === head.endpoint) continue }
+    if (gap >= separation(a, b, cross) - EPS) continue
+    const a0 = position(a.lo, a.loOff), a1 = position(a.hi, a.hiOff), b0 = position(b.lo, b.loOff), b1 = position(b.hi, b.hiOff)
+    if (a1 <= b0 + EPS) need(a.hi, a.hiOff, b.lo, b.loOff, separation(a, b, axis))
+    else if (b1 <= a0 + EPS) need(b.hi, b.hiOff, a.lo, a.loOff, separation(a, b, axis))
+    else if ((a.kind === 'caption' || b.kind === 'caption' || a.kind === 'head' || b.kind === 'head') && a.route !== b.route) {
+      // A caption or arrowhead the routed drawing could not keep clear of
+      // something hides no more of it than it did. Where that thing spans it
+      // on this axis (a run across it), it stays within that span: the same
+      // part is hidden wherever it moves inside (xmiksay-396's gw -> local
+      // caption, crossed by Risk connector -> Database's run, held Model
+      // gateway 686px from Risk connector's port). Otherwise, as where it
+      // spans the thing (the part of its text a run passes), it stays
+      // exactly where it meets it.
+      const cover = (item: Item) => item.kind === 'caption' || item.kind === 'head'
+      const [outer, inner] = !cover(a) && a0 <= b0 + EPS && b1 <= a1 + EPS ? [a, b] : !cover(b) && b0 <= a0 + EPS && a1 <= b1 + EPS ? [b, a] : []
+      if (outer && inner) { need(outer.lo, outer.loOff, inner.lo, inner.loOff, 0); need(inner.hi, inner.hiOff, outer.hi, outer.hiOff, 0) }
+      else { need(a.lo, a.loOff, b.lo, b.loOff, Infinity); need(b.lo, b.loOff, a.lo, a.loOff, Infinity) }
+    } else {
+      // Items that meet keep their ends in order, so what crosses still
+      // crosses and what is clear of an end stays clear of it.
+      if (a0 < b0 - EPS) need(a.lo, a.loOff, b.lo, b.loOff, RUN); else if (b0 < a0 - EPS) need(b.lo, b.loOff, a.lo, a.loOff, RUN)
+      if (a1 < b1 - EPS) need(a.hi, a.hiOff, b.hi, b.hiOff, RUN); else if (b1 < a1 - EPS) need(b.hi, b.hiOff, a.hi, a.hiOff, RUN)
+      if (a1 - b0 > EPS) need(b.lo, b.loOff, a.hi, a.hiOff, RUN)
+      if (b1 - a0 > EPS) need(a.lo, a.loOff, b.hi, b.hiOff, RUN)
+    }
+  }
+}
+
+/** Relax lower bounds in increasing drawing order. */
+function raiseLowerBounds(links: readonly Link[], least: Float64Array, rounds: number): boolean {
+  let moved = true
+  for (let round = 0; moved && round < rounds; round++) {
+    moved = false
+    for (let at = 0; at < links.length; at++) {
+      const { from, to, weight } = links[at]!
+      if (least[from]! + weight > least[to]! + 1e-9) { least[to] = least[from]! + weight; moved = true }
+    }
+  }
+  return moved
+}
+
+/** Relax upper bounds backwards, either holding structural roots fixed
+ * for the drawing or letting every root move for the critical path. */
+function lowerUpperBounds(links: readonly Link[], upper: Float64Array, rounds: number, fixed?: readonly boolean[]): boolean {
+  let moved = true
+  for (let round = 0; moved && round < rounds; round++) {
+    moved = false
+    for (let at = links.length - 1; at >= 0; at--) {
+      const { from, to, weight } = links[at]!
+      if (!fixed?.[from] && upper[to]! - weight < upper[from]! - 1e-9) { upper[from] = upper[to]! - weight; moved = true }
+    }
+  }
+  return moved
 }
 
 function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules, axis: Axis): Set<PositionedEdge> {
@@ -469,9 +558,10 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
     return v
   }
   const join = (a: number, b: number) => { const ra = find(a), rb = find(b); if (ra === rb) return; parent[rb] = ra; offset[rb] = drawn[b]! - drawn[a]! + offset[a]! - offset[b]!; fixed[ra] = fixed[ra]! || fixed[rb]! }
-  const constraints: Array<[number, number, number, number, number]> = []
+  // Each five consecutive entries describe one directed constraint,
   // position(v) + vo >= position(u) + uo + min(wanted, drawn).
-  const need = (u: number, uo: number, v: number, vo: number, wanted: number) => { constraints.push([u, uo, v, vo, Math.min(wanted, drawn[v]! + vo - drawn[u]! - uo)]) }
+  const constraints: number[] = []
+  const need: Constraint = (u, uo, v, vo, wanted) => { constraints.push(u, uo, v, vo, Math.min(wanted, drawn[v]! + vo - drawn[u]! - uo)) }
   const frameOf = new Map(frames.map(frame => [frame.id, frame])), cardOf = new Map(cards.map(card => [card.id, card]))
   const cardVar = new Map(cards.map(card => [card.id, variable(card[axis], true)]))
   const wallLo = new Map(frames.map(frame => [frame.id, variable(frame[axis], true)])), wallHi = new Map(frames.map(frame => [frame.id, variable(frame[axis] + frame[size], true)]))
@@ -557,87 +647,41 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
     return { v, from: rect[axis], wanted: along ? rules.offset(edge)[axis] : 0 }
   })
   if (items.length * (items.length - 1) / 2 > C4_COMPACTION_PAIRS) return new Set()
-  const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frames.length; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
-  const solid = (kind: Kind) => kind === 'card' || kind === 'wall' || kind === 'band'
-  const separation = (a: Item, b: Item, along: Axis): number => {
-    if (a.kind === 'head' || b.kind === 'head') return ARROWHEAD
-    if (a.kind === 'caption' || b.kind === 'caption') return CAPTION
-    if (a.kind === 'title' || b.kind === 'title') return a.kind === 'run' || b.kind === 'run' ? ROUTE_TO_TITLE : CAPTION
-    if (a.kind === 'run' && b.kind === 'run') return a.route === b.route ? OWN_RUNS : ROUTE_TO_ROUTE
-    if (a.kind === 'run' || b.kind === 'run') return a.kind === 'card' || b.kind === 'card' ? ROUTE_TO_CARD : ROUTE_TO_FRAME
-    if (a.owner === b.owner) return 0
-    if (a.kind === 'card' && b.kind === 'card') return rules.gap[along]
-    const [frame, other] = a.kind === 'card' ? [b, a] : [a, b]
-    return holds(frame.owner, other.owner) || other.kind !== 'card' && holds(other.owner, frame.owner) ? rules.padding : rules.gap[along]
-  }
-  // Reject disjoint spans before classifying the pair. This is the
-  // maximum of every separation above, with the full pair budget intact.
-  const widest = Math.max(ARROWHEAD, CAPTION, ROUTE_TO_TITLE, OWN_RUNS, ROUTE_TO_ROUTE, ROUTE_TO_CARD, ROUTE_TO_FRAME, rules.gap[cross], rules.padding) - EPS
-  const position = (v: number, off: number) => drawn[v]! + off
-  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-    const a = items[i]!, b = items[j]!
-    const gap = Math.max(a.c0 - b.c1, b.c0 - a.c1)
-    if (gap >= widest) continue
-    if (solid(a.kind) && solid(b.kind) && a.owner === b.owner) continue
-    if (a.kind === 'head' || b.kind === 'head') { const head = a.kind === 'head' ? a : b, other = head === a ? b : a; if (other.route === head.route && other.kind !== 'caption' || other.kind === 'card' && other.owner === head.endpoint || other.kind === 'wall' || other.kind === 'band' && other.owner === head.endpoint) continue }
-    if (gap >= separation(a, b, cross) - EPS) continue
-    const a0 = position(a.lo, a.loOff), a1 = position(a.hi, a.hiOff), b0 = position(b.lo, b.loOff), b1 = position(b.hi, b.hiOff)
-    if (a1 <= b0 + EPS) need(a.hi, a.hiOff, b.lo, b.loOff, separation(a, b, axis))
-    else if (b1 <= a0 + EPS) need(b.hi, b.hiOff, a.lo, a.loOff, separation(a, b, axis))
-    else if ((a.kind === 'caption' || b.kind === 'caption' || a.kind === 'head' || b.kind === 'head') && a.route !== b.route) {
-      // A caption or arrowhead the routed drawing could not keep clear of
-      // something hides no more of it than it did. Where that thing spans it
-      // on this axis (a run across it), it stays within that span: the same
-      // part is hidden wherever it moves inside (xmiksay-396's gw -> local
-      // caption, crossed by Risk connector -> Database's run, held Model
-      // gateway 686px from Risk connector's port). Otherwise, as where it
-      // spans the thing (the part of its text a run passes), it stays
-      // exactly where it meets it.
-      const cover = (item: Item) => item.kind === 'caption' || item.kind === 'head'
-      const [outer, inner] = !cover(a) && a0 <= b0 + EPS && b1 <= a1 + EPS ? [a, b] : !cover(b) && b0 <= a0 + EPS && a1 <= b1 + EPS ? [b, a] : []
-      if (outer && inner) { need(outer.lo, outer.loOff, inner.lo, inner.loOff, 0); need(inner.hi, inner.hiOff, outer.hi, outer.hiOff, 0) }
-      else { need(a.lo, a.loOff, b.lo, b.loOff, Infinity); need(b.lo, b.loOff, a.lo, a.loOff, Infinity) }
-    } else {
-      // Items that meet keep their ends in order, so what crosses still
-      // crosses and what is clear of an end stays clear of it.
-      if (a0 < b0 - EPS) need(a.lo, a.loOff, b.lo, b.loOff, RUN); else if (b0 < a0 - EPS) need(b.lo, b.loOff, a.lo, a.loOff, RUN)
-      if (a1 < b1 - EPS) need(a.hi, a.hiOff, b.hi, b.hiOff, RUN); else if (b1 < a1 - EPS) need(b.hi, b.hiOff, a.hi, a.hiOff, RUN)
-      if (a1 - b0 > EPS) need(b.lo, b.loOff, a.hi, a.hiOff, RUN)
-      if (b1 - a0 > EPS) need(a.lo, a.loOff, b.hi, b.hiOff, RUN)
-    }
-  }
+  constrainPairs(items, axis, drawn, rules, frames.length, need)
   // The least solution with nothing before the origin.
   const count = parent.length, roots: number[] = [], least = new Float64Array(count)
   for (let v = 0; v < count; v++) { const root = find(v); if (root === v) roots.push(v); least[root] = Math.max(least[root]!, -offset[v]!) }
   for (const value of items) { const root = find(value.lo); least[root] = Math.max(least[root]!, -offset[value.lo]! - value.loOff) }
-  const links: Array<{ from: number; to: number; weight: number }> = []
-  for (const [u, uo, v, vo, distance] of constraints) {
-    const from = find(u), to = find(v)
+  // Every variable was compressed to its final root above.
+  const links: Link[] = []
+  for (let at = 0; at < constraints.length; at += 5) {
+    const u = constraints[at]!, uo = constraints[at + 1]!, v = constraints[at + 2]!, vo = constraints[at + 3]!, distance = constraints[at + 4]!
+    const from = parent[u]!, to = parent[v]!
     if (from !== to) links.push({ from, to, weight: offset[u]! + uo + distance - offset[v]! - vo })
   }
   links.sort((a, b) => drawn[a.from]! - drawn[b.from]!)
   if (links.length * (roots.length + 1) * 2 > C4_COMPACTION_WORK && links.length * 64 > C4_COMPACTION_WORK) return new Set()
   const rounds = Math.min(roots.length + 1, Math.floor(C4_COMPACTION_WORK / 2 / Math.max(1, links.length)))
-  let moved = true
-  for (let round = 0; moved && round < rounds; round++) { moved = false; for (const { from, to, weight } of links) if (least[from]! + weight > least[to]! + 1e-9) { least[to] = least[from]! + weight; moved = true } }
-  if (moved) return new Set()
+  if (raiseLowerBounds(links, least, rounds)) return new Set()
   // Runs and captions take the middle of their room: between the least
   // solution and the greatest one that keeps cards, frames and the extent.
   let far = 0
-  for (let v = 0; v < count; v++) far = Math.max(far, least[find(v)]! + offset[v]! + reach[v]!)
+  for (let v = 0; v < count; v++) far = Math.max(far, least[parent[v]!]! + offset[v]! + reach[v]!)
   const greatest = new Float64Array(count)
   for (const root of roots) greatest[root] = fixed[root] ? least[root]! : Infinity
-  for (let v = 0; v < count; v++) { const root = find(v); if (!fixed[root]) greatest[root] = Math.min(greatest[root]!, far - offset[v]! - reach[v]!) }
-  moved = true
-  for (let round = 0; moved && round < rounds; round++) { moved = false; for (let at = links.length - 1; at >= 0; at--) { const { from, to, weight } = links[at]!; if (!fixed[from] && greatest[to]! - weight < greatest[from]! - 1e-9) { greatest[from] = greatest[to]! - weight; moved = true } } }
+  for (let v = 0; v < count; v++) { const root = parent[v]!; if (!fixed[root]) greatest[root] = Math.min(greatest[root]!, far - offset[v]! - reach[v]!) }
+  const moved = lowerUpperBounds(links, greatest, rounds, fixed)
   // The captions on the drawing's longest chain on this axis: the latest
   // each may stand is where it stands at the least, so each holds the
   // extent where it is.
   const latest = new Float64Array(count).fill(Infinity)
-  for (let v = 0; v < count; v++) { const root = find(v); latest[root] = Math.min(latest[root]!, far - offset[v]! - reach[v]!) }
-  let late = true
-  for (let round = 0; late && round < rounds; round++) { late = false; for (let at = links.length - 1; at >= 0; at--) { const { from, to, weight } = links[at]!; if (latest[to]! - weight < latest[from]! - 1e-9) { latest[from] = latest[to]! - weight; late = true } } }
-  const critical = new Set(late ? [] : captions.flatMap((caption, route) => caption && latest[find(caption.v)]! - least[find(caption.v)]! < EPS ? [edges[route]!] : []))
+  for (let v = 0; v < count; v++) { const root = parent[v]!; latest[root] = Math.min(latest[root]!, far - offset[v]! - reach[v]!) }
+  const late = lowerUpperBounds(links, latest, rounds)
+  const critical = new Set<PositionedEdge>()
+  if (!late) for (let route = 0; route < captions.length; route++) {
+    const caption = captions[route]
+    if (caption && latest[parent[caption.v]!]! - least[parent[caption.v]!]! < EPS) critical.add(edges[route]!)
+  }
   const settled = new Float64Array(count)
   for (const root of roots) settled[root] = moved || fixed[root] ? least[root]! : (least[root]! + greatest[root]!) / 2
   // A slid port keeps where the routing put it on its face (its centre, or
@@ -645,20 +689,21 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
   // facing port) as far as its room allows with everything else where it
   // now is; a run between two slid ports keeps the mean of theirs.
   const kept = new Map<number, number[]>()
-  for (const end of slid) { const root = find(end.port), wanted = settled[find(end.card)]! + offset[end.card]! + drawn[end.port]! - drawn[end.card]! - offset[end.port]!; kept.set(root, [...kept.get(root) ?? [], wanted]) }
+  for (const end of slid) { const root = parent[end.port]!, wanted = settled[parent[end.card]!]! + offset[end.card]! + drawn[end.port]! - drawn[end.card]! - offset[end.port]!; kept.set(root, [...kept.get(root) ?? [], wanted]) }
   // A port or caption can only tighten a bound on a link incident to
   // its root. Keep those links in their original relaxation order.
-  const incoming = new Map<number, typeof links>(), outgoing = new Map<number, typeof links>()
-  for (const link of links) {
-    if (!incoming.has(link.to)) incoming.set(link.to, [])
-    if (!outgoing.has(link.from)) outgoing.set(link.from, [])
-    incoming.get(link.to)!.push(link)
-    outgoing.get(link.from)!.push(link)
+  const incoming: Link[][] = [], outgoing: Link[][] = []
+  for (let at = 0; at < links.length; at++) {
+    const link = links[at]!
+    const before = incoming[link.to] ??= [], after = outgoing[link.from] ??= []
+    before.push(link)
+    after.push(link)
   }
   const move = (root: number, wanted: number) => {
     let lo = -Infinity, hi = Infinity
-    for (const { from, weight } of incoming.get(root) ?? []) lo = Math.max(lo, settled[from]! + weight)
-    for (const { to, weight } of outgoing.get(root) ?? []) hi = Math.min(hi, settled[to]! - weight)
+    const before = incoming[root], after = outgoing[root]
+    if (before) for (let at = 0; at < before.length; at++) { const { from, weight } = before[at]!; lo = Math.max(lo, settled[from]! + weight) }
+    if (after) for (let at = 0; at < after.length; at++) { const { to, weight } = after[at]!; hi = Math.min(hi, settled[to]! - weight) }
     settled[root] = Math.max(lo, Math.min(hi, wanted))
   }
   if (!moved) for (const [root, wanted] of kept) {
@@ -669,10 +714,10 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
   // everything else where it now is. One variable moved within its own
   // bounds keeps every constraint; no room is kept for the offset.
   for (const caption of captions) {
-    if (!caption?.wanted || find(caption.v) !== caption.v || moved) continue
+    if (!caption?.wanted || parent[caption.v]! !== caption.v || moved) continue
     move(caption.v, settled[caption.v]! + caption.wanted)
   }
-  const solved = (v: number) => settled[find(v)]! + offset[v]!
+  const solved = (v: number) => settled[parent[v]!]! + offset[v]!
   for (const card of cards) card[axis] = solved(cardVar.get(card.id)!)
   for (const frame of frames) { const lo = solved(wallLo.get(frame.id)!); frame[size] = solved(wallHi.get(frame.id)!) - lo; frame[axis] = lo }
   edges.forEach((edge, route) => {
