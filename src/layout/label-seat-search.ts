@@ -16,6 +16,8 @@ export type LabelSeatSearch = (
   rectOf: (edge: PositionedEdge) => Rectangle | null,
   intersects: (a: Rectangle, b: Rectangle) => boolean,
 ) => {
+  /** The label-only pass keeps route and marker geometry fixed through rescue. */
+  readonly fixedMarkers?: true
   clear: (edge: PositionedEdge, x: number, y: number, maskFree: boolean, others: readonly PositionedEdge[]) => boolean
   memo: <A, B>(search: (a: A, b: B) => boolean) => (a: A, b: B) => boolean
 } | undefined
@@ -53,6 +55,7 @@ export const denseLabelSeats: LabelSeatSearch = (positioned, style, labeled, cle
       || maskFree && segments(inflateRectangle(pill, 1)).some(({ edge: other, a, b }) => other !== edge && other.style !== 'invisible' && segmentEntersLabelRectangle(a, b, pill)) ? null : pill
   }
   return {
+    fixedMarkers: true,
     clear(edge, x, y, maskFree, others) {
       const columns = fixed.get(edge) ?? fixed.set(edge, new Map()).get(edge)!, column = columns.get(x) ?? columns.set(x, new Map()).get(x)!
       const seat = column.get(y) ?? column.set(y, []).get(y)!

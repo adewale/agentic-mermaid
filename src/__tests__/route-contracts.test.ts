@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, spyOn } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fc from 'fast-check'
@@ -23,6 +23,7 @@ import { labelRectangle } from '../route-contracts.ts'
 import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { TITLE_ARRIVAL_GAP } from '../layout/graph-measurement.ts'
+import * as graphConnectors from '../graph-connectors.ts'
 import { graphEdgeMarkerPaintRegions, graphEdgePathProjection } from '../graph-connectors.ts'
 import { formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { measureLabelConflicts } from '../layout/label-conflicts.ts'
@@ -696,6 +697,20 @@ describe('dense label seat search', () => {
   const nested = ['C4Container', '  Person(user, "User")', '  System_Boundary(shop, "Shop") {', '    Container(web, "Web", "TS")', '    Container_Boundary(core, "Core") {',
     '      Container(api, "API", "Go")', '      ContainerDb(db, "Orders", "SQL")', '    }', '  }',
     '  Rel(user, web, "Browses")', '  Rel(web, api, "Calls")', '  Rel(api, web, "Notifies")', '  Rel(api, db, "Reads")', '  Rel(api, db, "Writes")', '  Rel(user, api, "Scripts")', '  BiRel(web, db, "Caches")'].join('\n')
+  it('keeps fixed marker footprints through the closing label check', () => {
+    const edges: PositionedEdge[] = [0, 100, 200].map(y => ({
+      source: 'A', target: 'B', style: 'solid', hasArrowStart: false, hasArrowEnd: true,
+      points: [{ x: 0, y }, { x: 300, y }], label: 'Calls', labelPosition: { x: 150, y },
+    }))
+    const markers = spyOn(graphConnectors, 'graphEdgeMarkerPaintRegions')
+    try {
+      separateEdgeLabelPills({ nodes: [], edges, groups: [] }, parseMermaid('flowchart LR\nA --> B'), resolveRenderStyle(), { seats: denseLabelSeats })
+      expect(edges.map(edge => edge.labelPosition)).toEqual([{ x: 150, y: 0 }, { x: 150, y: 100 }, { x: 150, y: 200 }])
+      expect(markers.mock.calls.length).toBeLessThanOrEqual(edges.length)
+    } finally {
+      markers.mockRestore()
+    }
+  })
   it.each([['complete 9', 'their midpoints', systems(9)], ['complete 9', 'one point', systems(9)], ['nested boundaries', 'one point', nested]] as const)('%s with labels piled at %s', (_, pile, source) => {
     const laid = layoutC4Diagram(parseC4Diagram(source)), style = resolveRenderStyle()
     const first = calculatePathMidpoint(laid.edges[0]!.points)

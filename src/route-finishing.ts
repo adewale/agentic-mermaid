@@ -760,6 +760,9 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     if (!labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay)) return
     const shafts = labelShafts(positioned.edges, style, pay, 'route-finishing')
     const owned = ownsLayoutRouteInputs(positioned.edges, style)
+    // Fixed marker geometry lets a label-only pass keep its original
+    // footprints. This grants no ownership of shafts or label positions.
+    const fixedMarkers = owned || (!privateChannel && seats?.fixedMarkers === true)
     const foreignRouteContacts = function* (subject: PositionedEdge, rect: Rectangle): Generator<{ edge: PositionedEdge; box: Rectangle } | true, undefined> {
       for (const other of positioned.edges) {
         if (!pay(1)) return
@@ -813,14 +816,14 @@ function settleEdgeLabelPills(positioned: { nodes: PositionedNode[]; edges: Posi
     const channelBudget = { lanes: PRIVATE_CHANNEL_LANES }
     let paint: ReturnType<typeof labelSeatPaintContext>
     for (const edge of labeled) {
-      // The legacy marker cache is already populated; this fresh rescue-only
-      // query still visits up to two endpoint resources per live edge.
+      // Charge the same two possible endpoint resources per live edge,
+      // including when its marker footprints are already measured.
       if (!pay(64 + (edge.label?.length ?? 0) * 12 + 2 * positioned.edges.length)) return
       const rect = rectOf(edge)
       if (!rect) continue
       if (!owned) paint = undefined
       const contacts = foreignRouteContacts(edge, rect)
-      const markerContact = paint?.markerContact ?? (owned ? overlapsMarker : labelPaintClearance(positioned, style).overlapsMarker)
+      const markerContact = paint?.markerContact ?? (fixedMarkers ? overlapsMarker : labelPaintClearance(positioned, style).overlapsMarker)
       const contact = markerContact(rect) || contacts.next().value
       if (!contact) continue
       if (!pay(edge.points.length + 2)) return
