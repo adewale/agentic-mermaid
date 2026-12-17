@@ -122,7 +122,7 @@ export function drawDirect(
       if (!submittedChildren || !('value' in submittedChildren)) emission.uncertain()
       const { children: inputChildren, ...shellFields } = fields
       const submitted = emission.parts(inputChildren, SCENE_VALIDATION_LIMITS.maxNodes)
-      const childParts: Array<{ readonly node: Fragment; readonly indent: number }> = []
+      const indents: number[] = []
       let nodeCount = 1, characters = 0, depth = 1, prepared = true
       const children: Fragment[] = []
       for (const child of submitted) {
@@ -130,14 +130,14 @@ export function drawDirect(
         // supplies both retained ancestry and actual SVG composition.
         const nodeField = Object.getOwnPropertyDescriptor(child, 'node'), indentField = Object.getOwnPropertyDescriptor(child, 'indent')
         if (!nodeField || !('value' in nodeField) || !indentField || !('value' in indentField)) emission.uncertain()
-        const entry = Object.freeze({ node: child.node, indent: child.indent })
-        childParts.push(entry)
-        if (!ownedFragments.has(entry.node)) emission.uncertain()
-        children.push(entry.node)
-        nodeCount += entry.node.nodeCount
-        characters += entry.node.svg.length
-        depth = Math.max(depth, 1 + entry.node.depth)
-        prepared = prepared && entry.node.prepared
+        const node = child.node
+        indents.push(child.indent)
+        if (!ownedFragments.has(node)) emission.uncertain()
+        children.push(node)
+        nodeCount += node.nodeCount
+        characters += node.svg.length
+        depth = Math.max(depth, 1 + node.depth)
+        prepared = prepared && node.prepared
       }
       if (nodeCount > SCENE_VALIDATION_LIMITS.maxNodes) throw new RangeError('Direct drawing contains too many emitted nodes')
       if (characters > SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode) throw new RangeError('Direct-drawing group has an oversized SVG serialization')
@@ -151,7 +151,7 @@ export function drawDirect(
         if (child.kind === 'leaf' && child.node.kind === 'shape' && !child.node.identity) validator.enclosure(child.node.id, own)
       }
       const fragments = [shell.open]
-      for (const child of childParts) fragments.push(indentLines(child.node.svg, child.indent))
+      for (let i = 0; i < children.length; i++) fragments.push(indentLines(children[i]!.svg, indents[i]!))
       fragments.push(shell.close)
       const svg = fragments.join(shell.join)
       validator.serialization(svg)
