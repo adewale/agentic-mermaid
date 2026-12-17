@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as marks from '../scene/marks.ts'
-import { inspectScenePrimitives, inspectScenePaintGeometry, inspectDirectPaintGeometry, createOwnedDirectPaintRecorder, directPaintAncestors, scenePrimitiveMatrix } from '../scene/inspection.ts'
+import { inspectScenePrimitives, inspectScenePaintGeometry, inspectDirectPaintGeometry, createOwnedDirectPaintRecorder, directPaintAncestors, scenePrimitiveMatrix, scenePrimitiveSource, paintPrimitiveSource, scenePrimitiveUntransformed } from '../scene/inspection.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import type { DrawingProducer } from '../scene/drawing.ts'
 import { nodePaintBounds } from '../scene/bounds.ts'
@@ -19,15 +19,19 @@ test.each(['ordinary', 'overridden-map'])('direct occurrence snapshots %s caller
   if (variant === 'overridden-map') Object.defineProperty(parents, 'map', { value: () => parents })
   const ancestors = directPaintAncestors(parents, { id: 'child', role: 'group' })
   const node = marks.shape({ id: 'surface', role: 'node', geometry: { kind: 'rect', x: 1, y: 2, width: 3, height: 4 }, paint: { fill: '#111' } })
-  const inspect = () => inspectDirectPaintGeometry({ family: 'flowchart', width: 20, height: 20 }, [{ node, ancestors, owner: parent }, { node, ancestors: parents, owner: parent }, { node }])
+  const parentMatrix = [1, 0, 0, 1, 0, 0] as const
+  const inspect = () => inspectDirectPaintGeometry({ family: 'flowchart', width: 20, height: 20 }, [{ node, ancestors, owner: parent }, { node, ancestors: parents, owner: parent, parentMatrix }, { node }])
   const first = inspect()
   const recorder = createOwnedDirectPaintRecorder({ family: 'flowchart', width: 20, height: 20 })
   const forged = Object.freeze([Object.freeze({ ...parent })])
   expect(() => recorder.leaf(node, 'forged', undefined, forged)).toThrow(/owned snapshots/)
   recorder.leaf(node, 'native.0', undefined, ancestors, false, 1, parent)
-  recorder.leaf(node, 'native.1', undefined, directPaintAncestors(undefined, parent), false, 1, parent)
+  recorder.leaf(node, 'native.1', parentMatrix, directPaintAncestors(undefined, parent), false, 1, parent)
   recorder.leaf(node, 'native.2')
   expect(recorder.finish()).toEqual(first)
+  expect(scenePrimitiveSource(first.primitives[0]!)).toBeUndefined()
+  expect(paintPrimitiveSource(first.primitives[0]!)).toEqual({ kind: 'shape', geometry: node.geometry, paint: node.paint })
+  expect(first.primitives.map(scenePrimitiveUntransformed)).toEqual([true, false, true])
   parent.id = 'changed'
   expect(first.primitives[0]!.ancestors).toEqual([{ id: 'parent', role: 'group' }, { id: 'child', role: 'group' }])
   expect(first.primitives[1]!.ancestors).toEqual([{ id: 'parent', role: 'group' }])
@@ -195,7 +199,10 @@ test('overflowing current and conditional strokes remain unmeasured', () => {
 test('inline connector labels expose their actual retained text, owner, order and final bounds', () => {
   const block = preparePixelText('Read', { fontSize: 12, fontWeight: 400 })
   const edge = marks.connector({ id: 'relationship', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 5, y1: 5, x2: 95, y2: 5 }, paint: { stroke: '#111' }, labels: [{ id: 'inline-label', text: 'Read', block, anchor: { x: 20, y: 30 }, paint: { fill: '#111' }, fontSize: 12, fontWeight: 400, textAnchor: 'start', visual: { kind: 'inline' } }] })
-  const primitive = inspectScenePrimitives(scene([edge])).primitives[1]!
+  const { primitives } = inspectScenePrimitives(scene([edge]))
+  const primitive = primitives[1]!
+  expect(scenePrimitiveSource(primitive)).toBe(edge)
+  expect(primitives.map(scenePrimitiveUntransformed)).toEqual([true, false])
   expect(primitive).toMatchObject({ id: 'inline-label', kind: 'text', owner: { id: 'relationship', role: 'edge' }, order: 1, coverage: 'measured', text: { source: 'Read', measurement: 'prepared' } })
   expect(primitive.bounds?.x).toBe(20)
   expect(primitive.bounds?.right).toBe(20 + block.width)

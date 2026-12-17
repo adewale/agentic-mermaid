@@ -441,10 +441,11 @@ function consumeStringBudget(
   diagnostics: MutableDiagnostic[],
   maximum: number,
   label: string,
+  exactBytes?: number,
 ): void {
   if (!budget || typeof value !== 'string' || budget[exceededField]) return
   const remaining = Math.max(0, maximum - budget[field])
-  const bytes = boundedUtf8ByteLength(value, remaining)
+  const bytes = exactBytes ?? boundedUtf8ByteLength(value, remaining)
   if (bytes > remaining) {
     budget[field] = maximum + 1
     budget[exceededField] = true
@@ -789,11 +790,14 @@ function validateRole(kind: string, value: unknown, path: string, state: Validat
 
 function validateNodeSerialization(value: SceneNode, path: string, state: ValidationState): string | undefined {
   let serialized: string | undefined
+  let exactBytes: number | undefined
   try {
     serialized = sceneNodeSerialization(value)
-    if (boundedUtf8ByteLength(serialized, MAX_SERIALIZATION_BYTES_PER_NODE) > MAX_SERIALIZATION_BYTES_PER_NODE) {
-      add(state.diagnostics, 'SCENE_DOCUMENT', path, 'has an oversized SVG serialization')
-    }
+    const bytes = boundedUtf8ByteLength(serialized, MAX_SERIALIZATION_BYTES_PER_NODE)
+    // A successful count is exact for both budgets. An oversized node only
+    // gave us a lower bound, so the aggregate still needs its own count.
+    if (bytes > MAX_SERIALIZATION_BYTES_PER_NODE) add(state.diagnostics, 'SCENE_DOCUMENT', path, 'has an oversized SVG serialization')
+    else exactBytes = bytes
   } catch (error) {
     add(state.diagnostics, 'SCENE_DOCUMENT', path, error instanceof Error ? error.message : String(error))
   }
@@ -807,6 +811,7 @@ function validateNodeSerialization(value: SceneNode, path: string, state: Valida
       state.diagnostics,
       MAX_AGGREGATE_SERIALIZATION_BYTES,
       'Scene serializations',
+      exactBytes,
     )
   }
   return serialized
@@ -1107,7 +1112,8 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
     return
   }
 
-  // Connector
+  // Only external document validation resolves endpoint IDs and marker
+  // resources here. Keep the same reads while skipping unused records.
   if (!['solid', 'dotted', 'dashed', 'thick', 'invisible'].includes(String(value.lineStyle))) {
     add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.lineStyle`, 'has an unknown line style')
   }
@@ -1116,7 +1122,8 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       if (state.external && value.endpoints[field] === undefined) {
         add(state.diagnostics, 'SCENE_REFERENCE', `${path}.endpoints.${field}`, 'is required for external connectors')
       } else if (value.endpoints[field] !== undefined && boundedString(value.endpoints[field], `${path}.endpoints.${field}`, state.diagnostics, { externalId: state.external })) {
-        state.endpointReferences.push({ id: value.endpoints[field] as string, path: `${path}.endpoints.${field}` })
+        const id = value.endpoints[field] as string
+        if (state.external) state.endpointReferences.push({ id, path: `${path}.endpoints.${field}` })
       }
     }
     for (const field of ['start', 'end'] as const) {
@@ -1309,7 +1316,8 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
     for (const [marker, markerPath] of markers) {
       if (marker === undefined) continue
       if (validateMarker(marker, markerPath, state.diagnostics, state.external, state.budget) && record(marker) && typeof marker.id === 'string') {
-        state.markerReferences.push({ id: marker.id, path: `${markerPath}.id`, marker: marker as unknown as MarkerDescriptor })
+        const id = marker.id
+        if (state.external) state.markerReferences.push({ id, path: `${markerPath}.id`, marker: marker as unknown as MarkerDescriptor })
       }
     }
   } else add(state.diagnostics, 'SCENE_MARKER', `${path}.markers`, 'must be a typed marker set')
@@ -1567,6 +1575,9 @@ export function createDirectSceneValidator(
     },
     serialization(svg) {
       open()
+      // The children already paid the aggregate. As at the final SVG gate,
+      // three bytes per UTF-16 unit bound this group's composed serialization.
+      if (typeof svg === 'string' && svg.length * 3 <= MAX_SERIALIZATION_BYTES_PER_NODE) return
       if (boundedUtf8ByteLength(svg, MAX_SERIALIZATION_BYTES_PER_NODE) > MAX_SERIALIZATION_BYTES_PER_NODE) {
         add(diagnostics, 'SCENE_DOCUMENT', 'scene.serialization', 'has an oversized SVG serialization')
         throw sceneAdmissionError(diagnostics, true)

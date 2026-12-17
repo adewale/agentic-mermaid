@@ -315,9 +315,25 @@ test('direct text and point budgets accumulate across transient leaves', () => {
 test('direct admission enforces per-fragment and aggregate serialization limits', () => {
   expect(() => createDirectSceneValidator(header).serialization('x'.repeat(SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode + 1))).toThrow(/oversized SVG serialization/)
   const validator = createDirectSceneValidator(header)
-  const chunk = `<metadata>${'x'.repeat(4_100_000)}</metadata>`
-  for (let index = 0; index < 3; index++) validator.node(marks.documentContent({ id: `metadata:${index}`, role: 'chrome' }, chunk))
-  expectDrawnSceneLimit(() => validator.node(marks.documentContent({ id: 'metadata:over', role: 'chrome' }, chunk)), 'sceneSerializationBytes', SCENE_VALIDATION_LIMITS.maxAggregateSerializationBytes)
+  const { maxSerializationBytesPerNode: perNode, maxAggregateSerializationBytes: total } = SCENE_VALIDATION_LIMITS
+  expect(() => createDirectSceneValidator(header).serialization('中'.repeat(Math.floor(perNode / 3) + 1))).toThrow(/oversized SVG serialization/)
+  const content = (id: string, bytes: number) => marks.documentContent({ id, role: 'chrome' }, '🌐'.repeat(Math.floor(bytes / 4)) + 'x'.repeat(bytes % 4))
+  for (let index = 0; index < 3; index++) validator.node(content(`metadata:${index}`, perNode))
+  validator.node(content('metadata:last', total - 3 * perNode))
+  expectDrawnSceneLimit(() => validator.node(content('metadata:over', 1)), 'sceneSerializationBytes', total)
+
+  // An oversized fragment can also exceed the aggregate by more than the
+  // per-node counter can see. Both diagnostics must survive in order.
+  const oversized = createDirectSceneValidator(header)
+  oversized.node(content('first', perNode))
+  oversized.node(content('second', perNode))
+  let failure: unknown
+  try { oversized.node(content('oversized', total - 2 * perNode + 1)) } catch (error) { failure = error }
+  expect(failure).toBeInstanceOf(SceneValidationError)
+  expect(failure).toMatchObject({ diagnostics: [
+    expect.objectContaining({ code: 'SCENE_DOCUMENT', path: 'scene.parts[2]' }),
+    expect.objectContaining({ code: 'SCENE_BOUNDS', path: 'scene.parts[2]', limit: 'serializationBytes' }),
+  ] })
 })
 
 test('direct admission bounds total node count even when each leaf is tiny', () => {
