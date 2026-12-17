@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import fc from 'fast-check'
 import { describeMermaidFacts } from '../agent/facts.ts'
-import { asGitGraph, asMindmap, layoutMermaid, mutate, parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
+import { asGitGraph, asMindmap, layoutMermaid, mutate, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithMeta, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { visualWidth } from '../ascii/width.ts'
 import { assessRenderedLayout, familyHardViolations } from '../family-rubric.ts'
 import { gitGraphRouteViolations, layoutGitGraph } from '../gitgraph/layout.ts'
@@ -1156,6 +1156,31 @@ describe('GitGraph full-family citizenship', () => {
     expect(configuredAgent.ok && asGitGraph(configuredAgent.value)?.body.mainBranchName).toBe('trunk')
     const verified = verifyMermaid('---\nconfig:\n  gitGraph:\n    mysteryLane: 3\n---\ngitGraph\n  commit')
     expect(verified.warnings).toContainEqual(expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'gitGraph.mysteryLane' }))
+  })
+
+  test.each([
+    ['LR', false, true],
+    ['TB', true, false],
+    ['BT', false, false],
+  ] as const)('GitGraph %s terminal visibility preserves tags, lane membership and relationships', (direction, showBranches, showCommitLabel) => {
+    const source = `gitGraph ${direction}:
+  commit id:"branch:main" msg:"Foundation"
+  branch feature
+  commit id:"work" tag:"v1"`
+    const result = renderMermaidASCIIWithMeta(source, { colorMode: 'none', mermaidConfig: { gitGraph: { showBranches, showCommitLabel } } })
+    const base = result.regions.find(region => region.kind === 'node' && region.id === 'branch:main')!
+    expect(base.parentKind).toBe('lane')
+    expect(base.parentId).not.toBe(base.id)
+    const main = result.regions.find(region => region.kind === 'lane' && region.id === base.parentId)!
+    expect(main.members).toEqual(['branch:main'])
+    expect(main.projectedText).toBe(showBranches ? 'main' : undefined)
+    expect(main.ownedCellSpans!.length > 0).toBe(showBranches)
+    expect(base.projectedText).toBe(showCommitLabel ? '[Foundation]' : undefined)
+    expect(result.ascii.includes('[Foundation]')).toBe(showCommitLabel)
+    expect(result.ascii).toContain('[tag: v1]')
+    const edge = result.regions.find(region => region.kind === 'edge')!
+    expect(edge.ports?.map(port => port.nodeId)).toEqual(['branch:main', 'work'])
+    expect(edge.ownedCellSpans!.length).toBeGreaterThan(0)
   })
 
   // A connector travelling along a lane past another commit reads as passing

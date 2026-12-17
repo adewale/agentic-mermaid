@@ -1,4 +1,5 @@
 import type { GitGraphDiagram } from '../gitgraph/types.ts'
+import type { GitGraphPositionConfig } from '../gitgraph/position.ts'
 import { gitGraphCommitLabel } from '../gitgraph/types.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
 import { safeCssColor } from '../shared/css-color.ts'
@@ -10,7 +11,10 @@ import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
 
-export function renderGitGraphTerminal(diagram: GitGraphDiagram, config: AsciiConfig, colorMode: ColorMode, theme: AsciiTheme, targetWidth?: number, themeVariables?: Record<string, unknown>): TerminalArtifact {
+export function renderGitGraphTerminal(
+  diagram: GitGraphDiagram, config: AsciiConfig, colorMode: ColorMode, theme: AsciiTheme, targetWidth?: number, themeVariables?: Record<string, unknown>,
+  { showBranches = true, showCommitLabel = true }: Pick<GitGraphPositionConfig, 'showBranches' | 'showCommitLabel'> = {},
+): TerminalArtifact {
   targetWidth ??= config.targetWidth ?? config.maxWidth
   const generated = terminalIds(diagram.commits.map(commit => commit.id))
   const branches = [...diagram.branches].sort((a, b) => a.order - b.order || a.sequence - b.sequence || compareCodePointStrings(a.name, b.name))
@@ -18,14 +22,14 @@ export function renderGitGraphTerminal(diagram: GitGraphDiagram, config: AsciiCo
   const title = diagram.title ?? config.title
   const titleLines = title ? wrapText(title, targetWidth) : []
   const titleRows = 0
-  const labelWidth = Math.max(4, ...branches.map(branch => visualWidth(branch.name)))
+  const labelWidth = showBranches ? Math.max(4, ...branches.map(branch => visualWidth(branch.name))) : 0
   const maxSequence = Math.max(0, ...diagram.commits.map(commit => commit.sequence))
   const vertical = diagram.direction === 'TB' || diagram.direction === 'BT'
   const columns = vertical ? Math.max(1, branches.length) : maxSequence + 1
   const labelBudget = targetWidth === undefined ? undefined : Math.max(1, Math.floor((targetWidth - (vertical ? 1 : labelWidth + 3)) / columns) - (vertical ? 6 : 4))
   const labels = new Map(
     diagram.commits.map(commit => {
-      const lines = wrapText(gitGraphCommitLabel(commit), labelBudget)
+      const lines = showCommitLabel ? wrapText(gitGraphCommitLabel(commit), labelBudget) : []
       for (const tag of commit.tags) lines.push(...wrapText(`tag: ${tag}`, labelBudget))
       if (commit.syntheticCherryTag && !commit.tags.includes(commit.syntheticCherryTag)) lines.push(...wrapText(`tag: ${commit.syntheticCherryTag}`, labelBudget))
       return [commit.id, lines]
@@ -38,7 +42,7 @@ export function renderGitGraphTerminal(diagram: GitGraphDiagram, config: AsciiCo
   const yFor = (sequence: number, branch: string) => (vertical ? titleRows + 2 + sequence * (laneHeight + 1) : titleRows + (lane.get(branch) ?? 0) * laneHeight)
   const positions = new Map(diagram.commits.map(commit => [commit.id, { x: xFor(commit.sequence, commit.branch), y: yFor(commit.sequence, commit.branch) }]))
   const markerWidth = (commit: (typeof diagram.commits)[number]) => (config.useAscii && (commit.customType ?? commit.type) === 'CHERRY_PICK' ? 2 : 1)
-  const width = Math.max(1, ...diagram.commits.map(commit => positions.get(commit.id)!.x + markerWidth(commit) + 1 + Math.max(...labels.get(commit.id)!.map(visualWidth)) + 2), ...titleLines.map(visualWidth), vertical ? branches.length * Math.max(gap + 2, labelWidth + 4) : labelWidth)
+  const width = Math.max(1, ...diagram.commits.map(commit => positions.get(commit.id)!.x + markerWidth(commit) + 1 + Math.max(0, ...labels.get(commit.id)!.map(visualWidth)) + 2), ...titleLines.map(visualWidth), vertical ? branches.length * Math.max(gap + 2, labelWidth + 4) : labelWidth)
   const height = Math.max(titleRows + 1, ...diagram.commits.map(commit => positions.get(commit.id)!.y + (labels.get(commit.id)?.length ?? 1) + 1))
   const doc = new TerminalDocument(width, height)
   const rawAccent = theme.accent ?? '#3b82f6',
@@ -52,8 +56,14 @@ export function renderGitGraphTerminal(diagram: GitGraphDiagram, config: AsciiCo
     // Registered once: the rail paints a cell per column, and each import of
     // an unregistered owner snapshots and revalidates its whole member list.
     const element = doc.element({ id: generated(`branch:${branch.name}`, ['branch', branch.name]), kind: 'lane', members: diagram.commits.filter(commit => commit.branch === branch.name).map(commit => commit.id) })
-    const x = vertical ? xFor(0, branch.name) : Math.max(0, labelWidth - visualWidth(branch.name))
+    const x = vertical ? xFor(0, branch.name) : showBranches ? Math.max(0, labelWidth - visualWidth(branch.name)) : 0
     const y = vertical ? titleRows : yFor(0, branch.name)
+    if (!showBranches) {
+      // Retain the lane's allocated axis and membership without painting
+      // its name or rail. Each parent relationship draws its own path below.
+      doc.region(element, vertical ? { x, y, width: 1, height } : { x, y, width, height: 1 })
+      return
+    }
     doc.textBlock(x, y, branch.name, paint(element, branch.name, 'text', 'text'))
     if (vertical) for (let row = titleRows + 1; row <= height; row++) doc.stroke(x, row, 5, { ...paint(element, branch.name, 'line', 'stroke'), ascii: config.useAscii })
     else for (let col = labelWidth + 1; col < width; col++) doc.stroke(col, y, 10, { ...paint(element, branch.name, 'line', 'stroke'), ascii: config.useAscii })
@@ -138,11 +148,13 @@ export function renderGitGraphTerminal(diagram: GitGraphDiagram, config: AsciiCo
     const glyph = type === 'HIGHLIGHT' ? '#' : type === 'REVERSE' ? 'X' : type === 'MERGE' ? (config.useAscii ? 'O' : '◎') : type === 'CHERRY_PICK' ? (config.useAscii ? '<>' : '◆') : '*'
     const element: TerminalOwner = { id: commit.id, kind: 'node', parent: { id: generated(`branch:${commit.branch}`, ['branch', commit.branch]), kind: 'lane' } }
     doc.mark(x, y, glyph, paint(element, commit.branch, 'arrow', 'marker'))
+    const lines = labels.get(commit.id)!
+    if (!lines.length) continue
     doc.scope(element, () => {
       doc.textBlock(
         x + visualWidth(glyph) + 1,
         y + 1,
-        (labels.get(commit.id) ?? [gitGraphCommitLabel(commit)]).map(line => `[${line}]`),
+        lines.map(line => `[${line}]`),
         paint(element, commit.branch, 'text', 'text'),
       )
     })
