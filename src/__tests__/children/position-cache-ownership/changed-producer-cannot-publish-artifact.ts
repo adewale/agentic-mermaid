@@ -68,7 +68,7 @@ inheritDirectDrawing(originalSource, lower)
 assert.ok(warm.events.some(event => event.owner === 'svg-inspection' && event.detail === 'final-security'))
 for (const [name, sample] of Object.entries({ raced, changedProducer, restoredMiss, restoredHit, hitRace })) {
   assert.deepEqual(sample.result, warm.result)
-  assert.equal(sample.events.filter(event => event.owner === 'svg-inspection' && event.detail === 'final-security').length, 1, name)
+  assert.equal(sample.events.filter(event => event.owner === 'svg-inspection' && event.detail === 'final-security').length, name === 'restoredHit' ? 0 : 1, name)
 }
 delete host[symbol]
 
@@ -143,4 +143,25 @@ assert.equal(directDrawingOf(classLower), classOriginal)
 const restored = render(() => renderMermaidSVGWithReceipt(captured))
 assert.deepEqual(restored.result, interrupted.result)
 assert.ok(restored.events.some(event => event.owner === 'direct-drawing' && event.outcome === 'miss'))
+
+// A producer switch after certification may still draw the captured bytes.
+// It cannot read or publish a finish under the original producer.
+for (const stage of ['paint-certification', 'svg-security'] as const) {
+  const text = source + ' ' + stage
+  const interrupted = () => withRenderStageObserver(sample => {
+    if (sample.stage === stage) inheritDirectDrawing(customSource, lower)
+  }, () => renderMermaidSVGWithReceipt(text))
+  const first = interrupted()
+  inheritDirectDrawing(originalSource, lower)
+  const restored = render(() => renderMermaidSVGWithReceipt(text))
+  assert.deepEqual(restored.result, first)
+  assert.ok(restored.events.some(event => event.detail === 'positioned-owner'))
+  assert.equal(restored.events.filter(event => event.detail === 'final-security').length, 1)
+  if (stage === 'paint-certification') {
+    const onHit = render(interrupted)
+    inheritDirectDrawing(originalSource, lower)
+    assert.deepEqual(onHit.result, first)
+    assert.equal(onHit.events.filter(event => event.detail === 'final-security').length, 1)
+  }
+}
 delete host[symbol]

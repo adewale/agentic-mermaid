@@ -33,7 +33,7 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-structure.ts'
 import { scopeSvgStyles } from './svg-style-scope.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
-import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification, retainedSketchRender, sceneBackendContext } from './scene/positioned.ts'
+import { retainedPositionedScene, retainedDirectDrawing, directDrawingForFinish, positionedPaintCertification, retainedSketchRender, sceneBackendContext } from './scene/positioned.ts'
 import { finishedDirectDrawing, retainFinishedDirectDrawing } from './experimental/position-cache.ts'
 import { PaintLayoutCertificationError, paintFailureIsDrawable, type PaintLayoutCertification, type PaintViewport } from './scene/paint-certification.ts'
 import { assertFinalSvgByteBudget } from './scene/scene-validation-core.ts'
@@ -230,7 +230,11 @@ function renderPositionedWithTextMeasurement(
     preparedText ? null : request.appearance.font, idPrefix, accessibility.title ?? null, accessibility.descr ?? null, fallbackName ?? null,
     layout.injectAccessibility ?? true, effectiveOptions.compact ?? false, outputSecurity ?? null, securityPolicy === applyWrittenOutputSecurityPolicy,
   ]) : undefined
-  const finished = drawing && finishingIdentity !== undefined ? finishedDirectDrawing(drawing, finishingIdentity) : undefined
+  // Only a cache hit drew from the compact object itself. A new drawing
+  // can publish to its retained copy after the security gate below.
+  const retained = drawing && directDrawingForFinish(request, layout, drawing, layoutCertification)
+  const finished = retained && retained === drawing && finishingIdentity !== undefined
+    ? finishedDirectDrawing(request, layout, retained, finishingIdentity) : undefined
   if (finished) {
     securityDiagnostics.push(...finished.diagnostics)
     return Object.freeze({
@@ -273,8 +277,10 @@ function renderPositionedWithTextMeasurement(
   securityDiagnostics.push(...secured.diagnostics)
   svg = secured.svg
   assertFinalSvgByteBudget(svg, 'final SVG output')
-  if (drawing && finishingIdentity !== undefined) {
-    retainFinishedDirectDrawing(drawing, { identity: finishingIdentity, svg, diagnostics: Object.freeze(secured.diagnostics.map(diagnostic => Object.freeze({ ...diagnostic }))) })
+  if (retained && drawing && finishingIdentity !== undefined && retained === directDrawingForFinish(request, layout, drawing, layoutCertification)) {
+    retainFinishedDirectDrawing(request, layout, retained, {
+      identity: finishingIdentity, svg, diagnostics: Object.freeze(secured.diagnostics.map(diagnostic => Object.freeze({ ...diagnostic }))),
+    })
   }
   return Object.freeze({
     svg,

@@ -34,7 +34,7 @@ for (const source of [
   // Finishing (and its final security gate) runs until a retained drawing
   // holds its finished output; the next identical repeat reuses those exact
   // secured bytes and diagnostics, with the same receipt.
-  assert.deepEqual(finalSecurity, [1, 1, 0, 0])
+  assert.deepEqual(finalSecurity, [1, 0, 0, 0])
   for (const options of [{ fg: '#334455' }, { idPrefix: 'scope-' }, { layoutSafety: 'strict' }, { compact: true }, { security: 'strict' }] satisfies RenderOptions[]) {
     const expected = withoutPositionCache(() => renderer.renderMermaidSVGWithReceipt(source, options))
     const start = events.length
@@ -45,6 +45,16 @@ for (const source of [
   assert.deepEqual(withoutPositionCache(() => renderer.renderMermaidSVGWithReceipt(source)), reference)
   assert.equal(events.slice(start).filter(event => event.detail === 'positioned-owner').length, 0)
 }
+// A finished hit must replay the actual security diagnostics.
+const importedSource = 'pie\n "External font" : 5'
+const imported = () => renderer.renderMermaidSVGWithReceipt(importedSource, { embedFontImport: true })
+const expected = withoutPositionCache(imported)
+assert.ok(expected.receipt.diagnostics?.some(diagnostic => diagnostic.code === 'EXTERNAL_REFERENCE'))
+assert.deepEqual(imported(), expected)
+const start = events.length
+assert.deepEqual(imported(), expected)
+assert.equal(events.slice(start).filter(event => event.detail === 'final-security').length, 0)
+
 // Layout output certifies a drawing of copied cache geometry. A warm repeat
 // reports the cold call's receipt, its certification work count included.
 for (const id of ['pie', 'flowchart', 'state', 'sequence', 'class', 'gantt', 'xychart']) {
