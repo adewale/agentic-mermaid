@@ -14,7 +14,7 @@ import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import { c4LegendEntries, type C4LegendEntry } from './legend.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { planC4Identity } from './identity.ts'
-import { c4LabelBox, c4MarkerRectangles, placeC4PixelLabels, c4PixelVisibilityDiagnostics } from './pixel-labels.ts'
+import { c4Frames, c4LabelBox, c4MarkerRectangles, placeC4PixelLabels, c4PixelVisibilityDiagnostics } from './pixel-labels.ts'
 import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
 import { C4_RELATIONSHIP_LIMIT, C4RouteWorkLimitError } from './errors.ts'
 
@@ -148,8 +148,7 @@ export function layoutC4Diagram(body: C4Body, options: RenderOptions & { diagram
   const losses = hidden(compact)
   const prior = losses.size ? hidden(routed) : undefined
   const positioned = prior && [...losses].some(key => !prior.has(key)) ? routed : compact
-  const frames = (groups: PositionedGroup[]): PositionedGroup[] => groups.flatMap(group => [group, ...frames(group.children)])
-  const boxes = [...positioned.nodes, ...frames(positioned.groups)]
+  const boxes = [...positioned.nodes, ...c4Frames(positioned.groups)]
   if (positioned === compact) certifyC4Routes(new Map(boxes.map(box => [box.id, box])), positioned.edges, graph)
   const paintBoxes = (): PositionedNode[] => [
     ...positioned.edges.flatMap(edge => { const box = c4LabelBox(edge); return box ? [{ ...box, id: edge.id!, label: '', shape: 'rectangle' as const }] : [] }),

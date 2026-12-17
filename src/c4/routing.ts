@@ -236,7 +236,6 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     return count
   }
   const keepOff = (segments: readonly (readonly [Point, Point])[]) => ({ segments, separation: 8, gap: 16 })
-  const counts = new Map<string, number>()
   // The header of a boundary holding exactly one end is crossed, not
   // avoided: its band blocks only runs along it, its title every run.
   const crossedBy = (source: C4Box, target: C4Box) => containers.filter(frame => frame.id !== source.id && frame.id !== target.id && holds(frame, source) !== holds(frame, target))
@@ -272,7 +271,6 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const crossing = crossedBy(source, target), startAside = startSide === 'T' ? underTitle(source, crossing) : undefined, endAside = endSide === 'T' ? underTitle(target, crossing) : undefined
     if (startAside) { startSide = startAside; raised.add(`${at}\0start`) }
     if (endAside) { endSide = endAside; raised.add(`${at}\0end`) }
-    for (const [id, side] of [[source.id, startSide], [target.id, endSide]]) { const key = `${id}\0${side}`; counts.set(key, (counts.get(key) ?? 0) + 1) }
     return [{ edge, at, source, target, startSide, endSide }]
   })
   // A face's ports go to its relationships in order, the ones moved off a
@@ -298,7 +296,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   const claimed = new Map<string, number>(), rows: Row[] = []
   // A rival sees neither original row. A holder then sees just the new
   // rival in its own slot. Neither search edits the committed drawing.
-  const search = (index: number, trial?: { other: number; replacement?: Row; deny?: string }): Row => {
+  const search = (index: number, trial?: { other: number; replacement?: Row }): Row => {
     const visible = (k: number) => k === index ? undefined : k === trial?.other ? trial.replacement : rows[k]
     drawn.length = 0; drawnBy.length = 0
     const seats: Rectangle[] = []
@@ -312,7 +310,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // A relationship's own port on a face is the one its order gives it, or
     // the free port nearest that once another route has taken it.
     const cursor = (box: C4Box, side: Side, end: 'start' | 'end') => {
-      const key = `${box.id}\0${side}`, count = counts.get(key)!, wanted = order.get(key)!.indexOf(`${at}\0${end}`)
+      const key = `${box.id}\0${side}`, assigned = order.get(key)!, count = assigned.length, wanted = assigned.indexOf(`${at}\0${end}`)
       const used = new Set<number>()
       for (let k = 0; k < rows.length; k++) {
         const row = visible(k)
@@ -408,7 +406,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const choosing = source.id !== target.id && startSign > 0 && endSign > 0
     const free = (item: C4Box, side: Side) => {
       const key = `${item.id}\0${side}`, owner = claimed.get(key)
-      return !counts.has(key) && key !== trial?.deny && !trial?.replacement?.claims.includes(key)
+      return !order.has(key) && !trial?.replacement?.claims.includes(key)
         && (owner === undefined || owner === index || owner === trial?.other)
     }
     const faces = (item: C4Box, planned: Side, at: Point, tip: Point, leaving: boolean, length: number, slots: ReturnType<typeof cursor>, facing: readonly Point[] = []) => {
@@ -464,7 +462,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // its two ends along them, within the middle half of each, to one
     // straight run, where that run keeps the rules its route was searched
     // under and crosses no relationship more often than its route did.
-    if (route.length > 2 && from.side === startSide && to.side === endSide && source.id !== target.id && startSign > 0 && endSign > 0 && OPPOSITE[startSide] === endSide && counts.get(`${source.id}\0${startSide}`) === 1 && counts.get(`${target.id}\0${endSide}`) === 1) {
+    if (route.length > 2 && from.side === startSide && to.side === endSide && source.id !== target.id && startSign > 0 && endSign > 0 && OPPOSITE[startSide] === endSide && startPort.count === 1 && endPort.count === 1) {
       const along = startSide === 'L' || startSide === 'R' ? 'y' : 'x'
       // A port moved beside a title may slide from the face's middle half to
       // where it was moved: under the title is blocked by its title box, so
@@ -547,7 +545,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       try {
         const taking = search(rival, { other: holder })
         if (!taking.claims.includes(key)) continue
-        const patch = { taking, yielding: search(holder, { other: rival, replacement: taking, deny: key }) }
+        const patch = { taking, yielding: search(holder, { other: rival, replacement: taking }) }
         bestScore ??= score()
         const after = score(patch)
         if (fewer(after, bestScore)) { best = patch; bestScore = after }

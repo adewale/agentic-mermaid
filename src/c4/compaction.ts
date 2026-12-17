@@ -1,5 +1,5 @@
 import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
-import { c4LabelBox, c4MarkerRectangles } from './pixel-labels.ts'
+import { c4Frames, c4LabelBox, c4MarkerRectangles } from './pixel-labels.ts'
 import { orthogonalRunsCross } from '../layout/geometry.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
@@ -50,16 +50,44 @@ interface Item { lo: number; loOff: number; hi: number; hiOff: number; c0: numbe
 
 const EPS = 0.01
 const extent = (axis: Axis) => axis === 'x' ? 'width' : 'height'
-const flat = (groups: readonly PositionedGroup[]): PositionedGroup[] => groups.flatMap(group => [group, ...flat(group.children)])
 const sideOf = (from: Point, to: Point): C4Side => Math.abs(from.x - to.x) < .5 ? to.y > from.y ? 'B' : 'T' : to.x > from.x ? 'R' : 'L'
 /** The faces a route ends on, as `card\0side` keys: the side its first and
  * last runs leave and enter by. */
 const endFaces = (edge: PositionedEdge): string[] => edge.points.length < 2 ? [] : [`${edge.source}\0${sideOf(edge.points[0]!, edge.points[1]!)}`, `${edge.target}\0${sideOf(edge.points.at(-1)!, edge.points.at(-2)!)}`]
-function runGap(box: { x: number; y: number; width: number; height: number }, a: Point, b: Point): number {
+
+type Box = Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>
+const inflate = (box: Box, by: number): Rectangle => rectangleFromSize(box.x - by, box.y - by, box.width + by * 2, box.height + by * 2)
+const meets = (a: Box, b: Box) => a.x < b.x + b.width - EPS && b.x < a.x + a.width - EPS && a.y < b.y + b.height - EPS && b.y < a.y + a.height - EPS
+function runGap(box: Box, a: Point, b: Point): number {
   return Math.hypot(Math.max(box.x - Math.max(a.x, b.x), 0, Math.min(a.x, b.x) - (box.x + box.width)), Math.max(box.y - Math.max(a.y, b.y), 0, Math.min(a.y, b.y) - (box.y + box.height)))
 }
 
 interface Drawing { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }
+
+function nearestRun(edge: PositionedEdge, rect: Box): number {
+  let ridden = 0, nearest = Infinity
+  for (let at = 0; at + 1 < edge.points.length; at++) {
+    const gap = runGap(rect, edge.points[at]!, edge.points[at + 1]!)
+    if (gap < nearest) { nearest = gap; ridden = at }
+  }
+  return ridden
+}
+
+function captionMeetsCardOrFrame(nodes: readonly PositionedNode[], frames: readonly PositionedGroup[], caption: Box, room: Rectangle): boolean {
+  const within = (frame: PositionedGroup) => caption.x >= frame.x && caption.y >= frame.y + (frame.headerHeight ?? 0) && caption.x + caption.width <= frame.x + frame.width && caption.y + caption.height <= frame.y + frame.height
+  return nodes.some(card => meets(room, card)) || frames.some(frame => meets(room, frame) && !within(frame))
+}
+
+function meetsRouteOrCaption(room: Rectangle, edge: PositionedEdge, label: Box | undefined): boolean {
+  return label !== undefined && meets(room, label) || edge.points.some((point, at) => at > 0 && runGap(room, edge.points[at - 1]!, point) < EPS)
+}
+
+function frameMembership(rules: C4CompactionRules, frameCount: number) {
+  return (frame: string, id: string) => {
+    for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frameCount; at = rules.parents.get(at), steps++) if (at === frame) return true
+    return false
+  }
+}
 
 /** Only these records take writes. Points, seats and text stay values, so
  * speculative moves can share them until the solver supplies new ones. */
@@ -69,7 +97,7 @@ function candidate(base: Drawing): Drawing {
 }
 
 function drawingSize(drawing: Drawing, rules: C4CompactionRules): Record<Axis, number> {
-  const boxes = [...drawing.nodes, ...flat(drawing.groups), ...drawing.edges.flatMap(edge => [...edge.points.map(point => ({ ...point, width: 0, height: 0 })), ...[c4LabelBox(edge)].filter(box => box !== undefined), ...c4MarkerRectangles(edge, rules.lineWidth)])]
+  const boxes = [...drawing.nodes, ...c4Frames(drawing.groups), ...drawing.edges.flatMap(edge => [...edge.points.map(point => ({ ...point, width: 0, height: 0 })), ...[c4LabelBox(edge)].filter(box => box !== undefined), ...c4MarkerRectangles(edge, rules.lineWidth)])]
   const span = (axis: Axis) => Math.max(...boxes.map(box => box[axis] + box[extent(axis)])) - Math.min(...boxes.map(box => box[axis]))
   return { x: span('x'), y: span('y') }
 }
@@ -184,20 +212,16 @@ function edgeBounds(lineWidth: number) {
 /** The clear seat nearest the middle of each run of a route but the one its
  * caption rides: centred on the run, or flush beside it, its halo off every
  * card, frame it is not inside, other caption, other run and arrowhead. */
-function captionSeats(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules, edge: PositionedEdge): Point[] {
-  const frames = flat(positioned.groups), edges = positioned.edges, rect = c4LabelBox(edge)
+function captionSeats(positioned: Drawing, rules: C4CompactionRules, edge: PositionedEdge): Point[] {
+  const frames = c4Frames(positioned.groups), edges = positioned.edges, rect = c4LabelBox(edge)
   if (!rect) return []
   const bounds = edgeBounds(rules.lineWidth)
-  const inflate = (box: { x: number; y: number; width: number; height: number }, by: number): Rectangle => rectangleFromSize(box.x - by, box.y - by, box.width + by * 2, box.height + by * 2)
-  const meets = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x < b.x + b.width - EPS && b.x < a.x + a.width - EPS && a.y < b.y + b.height - EPS && b.y < a.y + a.height - EPS
-  let ridden = 0, nearest = Infinity
-  for (let at = 0; at + 1 < edge.points.length; at++) { const gap = runGap(rect, edge.points[at]!, edge.points[at + 1]!); if (gap < nearest) { nearest = gap; ridden = at } }
+  const ridden = nearestRun(edge, rect)
   const clear = (candidate: PositionedEdge, own: number) => {
     const caption = c4LabelBox(candidate)!, room = inflate(caption, CAPTION)
-    const within = (frame: PositionedGroup) => caption.x >= frame.x && caption.y >= frame.y + (frame.headerHeight ?? 0) && caption.x + caption.width <= frame.x + frame.width && caption.y + caption.height <= frame.y + frame.height
-    if (positioned.nodes.some(card => meets(room, card)) || frames.some(frame => meets(room, frame) && !within(frame))) return false
+    if (captionMeetsCardOrFrame(positioned.nodes, frames, caption, room)) return false
     if (edge.points.some((point, at) => at > 0 && at - 1 !== own && runGap(room, edge.points[at - 1]!, point) < EPS)) return false
-    return !edges.some(other => other !== edge && ((box => box !== undefined && meets(room, box))(bounds(other).label) || other.points.some((point, at) => at > 0 && runGap(room, other.points[at - 1]!, point) < EPS)))
+    return !edges.some(other => other !== edge && meetsRouteOrCaption(room, other, bounds(other).label))
       && !edges.some(other => bounds(other).heads.some(head => meets(inflate(caption, ARROWHEAD), head)))
   }
   const seats: Point[] = []
@@ -214,6 +238,27 @@ function captionSeats(positioned: { nodes: PositionedNode[]; groups: PositionedG
     if (seat) seats.push(seat.labelPosition!)
   }
   return seats
+}
+
+// Rebuild the geometry for each pass. Within it, accepted moves replace
+// points and seats, so crossings read live edges and edgeBounds checks both.
+function routePass(positioned: Drawing, rules: C4CompactionRules) {
+  const cards = new Map(positioned.nodes.map(card => [card.id, card])), frames = c4Frames(positioned.groups), edges = positioned.edges
+  const holds = frameMembership(rules, frames.length)
+  const bounds = edgeBounds(rules.lineWidth)
+  // How often a route's runs cross each other relationship, by relationship.
+  const crossings = (points: readonly Point[], self: PositionedEdge) => {
+    const count = new Map<PositionedEdge, number>()
+    for (let at = 0; at + 1 < points.length; at++) for (const other of edges) if (other !== self) for (let k = 0; k + 1 < other.points.length; k++) {
+      if (orthogonalRunsCross(points[at]!, points[at + 1]!, other.points[k]!, other.points[k + 1]!)) count.set(other, (count.get(other) ?? 0) + 1)
+    }
+    return count
+  }
+  const pairKey = (edge: PositionedEdge) => JSON.stringify([edge.source, edge.target].sort())
+  const pairs = new Map<string, number>()
+  for (const edge of edges) { const key = pairKey(edge); pairs.set(key, (pairs.get(key) ?? 0) + 1) }
+  const repeated = (edge: PositionedEdge) => pairs.get(pairKey(edge))! > 1
+  return { cards, frames, edges, holds, bounds, crossings, repeated }
 }
 
 /** A bent route between two cards becomes one straight run between the
@@ -239,25 +284,11 @@ function captionSeats(positioned: { nodes: PositionedNode[]; groups: PositionedG
  * drawing offers such a line only where the routing held a port of a face
  * for a relationship that then left by another face; the compacted one
  * more often. One pass over the routes, in order. */
-export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules): void {
-  const cards = new Map(positioned.nodes.map(card => [card.id, card])), frames = flat(positioned.groups), edges = positioned.edges
-  const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frames.length; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
-  const bounds = edgeBounds(rules.lineWidth)
-  const inflate = (box: { x: number; y: number; width: number; height: number }, by: number): Rectangle => rectangleFromSize(box.x - by, box.y - by, box.width + by * 2, box.height + by * 2)
-  const meets = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x < b.x + b.width - EPS && b.x < a.x + a.width - EPS && a.y < b.y + b.height - EPS && b.y < a.y + a.height - EPS
-  // How often a route's runs cross each other relationship, by relationship.
-  const crossings = (points: readonly Point[], self: PositionedEdge) => {
-    const count = new Map<PositionedEdge, number>()
-    for (let at = 0; at + 1 < points.length; at++) for (const other of edges) if (other !== self) for (let k = 0; k + 1 < other.points.length; k++) {
-      if (orthogonalRunsCross(points[at]!, points[at + 1]!, other.points[k]!, other.points[k + 1]!)) count.set(other, (count.get(other) ?? 0) + 1)
-    }
-    return count
-  }
-  const pairs = new Map<string, number>()
-  for (const edge of edges) { const key = JSON.stringify([edge.source, edge.target].sort()); pairs.set(key, (pairs.get(key) ?? 0) + 1) }
+export function straightenRoutes(positioned: Drawing, rules: C4CompactionRules): void {
+  const { cards, frames, edges, holds, bounds, crossings, repeated } = routePass(positioned, rules)
   for (const edge of edges) {
     const points = edge.points, source = cards.get(edge.source), target = cards.get(edge.target)
-    if (points.length < 3 || !source || !target || source === target || pairs.get(JSON.stringify([edge.source, edge.target].sort()))! > 1) continue
+    if (points.length < 3 || !source || !target || source === target || repeated(edge)) continue
     // The faces of the two cards that face each other where they now stand.
     const overlap = (axis: Axis) => Math.min(source[axis] + source[extent(axis)], target[axis] + target[extent(axis)]) - Math.max(source[axis], target[axis])
     const along: Axis | undefined = overlap('x') > 0 ? 'x' : overlap('y') > 0 ? 'y' : undefined
@@ -274,7 +305,7 @@ export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: 
     const kept = (face: typeof from, key: string, side: C4Side, point: Point) => key.endsWith(`\0${side}`) ? point[along] : (face.range[0] + face.range[1]) / 2
     const line = Math.max(lo, Math.min(hi, (kept(from, sourceKey, leaves, points[0]!) + kept(to, targetKey, enters, points.at(-1)!)) / 2)), start = from.at(line), end = to.at(line)
     if ((end[across] - start[across]) * (forward ? 1 : -1) < rules.lead(edge, 'start') + rules.lead(edge, 'end')) continue
-    const near = (box: { x: number; y: number; width: number; height: number }, by: number) => runGap(box, start, end) < by - EPS
+    const near = (box: Box, by: number) => runGap(box, start, end) < by - EPS
     if (positioned.nodes.some(card => card !== source && card !== target && near(card, ROUTE_TO_CARD))) continue
     if (frames.some(frame => {
       const inside = [edge.source, edge.target].filter(id => holds(frame.id, id)).length, header = frame.headerHeight ?? 0
@@ -296,16 +327,15 @@ export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: 
     for (const other of edges) {
       const rect = other === edge ? undefined : bounds(other).label
       if (!rect || !near(rect, CAPTION)) continue
-      let ridden = 0, nearest = Infinity
-      for (let at = 0; at + 1 < other.points.length; at++) { const gap = runGap(rect, other.points[at]!, other.points[at + 1]!); if (gap < nearest) { nearest = gap; ridden = at } }
+      const ridden = nearestRun(other, rect)
       const a = other.points[ridden]!, b = other.points[ridden + 1]!
       if (Math.abs(a[along] - b[along]) >= .5 || Math.abs(a[along] - line) < EPS) break
       const away = Math.sign(a[along] - line), runLo = Math.min(a[across], b[across]), runHi = Math.max(a[across], b[across]), size = rect[extent(across)]
       const fits = (seat: Point) => {
         const box = c4LabelBox({ ...other, labelPosition: seat })!, room = inflate(box, CAPTION)
         if (box[across] < runLo + CAPTION_INSET - EPS || box[across] + size > runHi - CAPTION_INSET + EPS) return false
-        return !(near(box, CAPTION) || positioned.nodes.some(card => meets(room, card)) || frames.some(frame => meets(room, frame) && !(box.x >= frame.x && box.y >= frame.y + (frame.headerHeight ?? 0) && box.x + box.width <= frame.x + frame.width && box.y + box.height <= frame.y + frame.height))
-          || edges.some(third => third !== other && third !== edge && ((r => r !== undefined && meets(room, r))(labelOf(third)) || third.points.some((point, at) => at > 0 && runGap(room, third.points[at - 1]!, point) < EPS)))
+        return !(near(box, CAPTION) || captionMeetsCardOrFrame(positioned.nodes, frames, box, room)
+          || edges.some(third => third !== other && third !== edge && meetsRouteOrCaption(room, third, labelOf(third)))
           || other.points.some((point, at) => at > 0 && at - 1 !== ridden && runGap(room, other.points[at - 1]!, point) < EPS)
           || edges.some(third => bounds(third).heads.some(head => meets(inflate(box, ARROWHEAD), head))))
       }
@@ -326,9 +356,9 @@ export function straightenRoutes(positioned: { nodes: PositionedNode[]; groups: 
     const clear = (straight: PositionedEdge) => {
       const caption = c4LabelBox(straight)
       if (!caption) return true
-      const room = inflate(caption, CAPTION), within = (frame: PositionedGroup) => caption.x >= frame.x && caption.y >= frame.y + (frame.headerHeight ?? 0) && caption.x + caption.width <= frame.x + frame.width && caption.y + caption.height <= frame.y + frame.height
-      if (Math.abs(end[across] - start[across]) < caption[extent(across)] + CAPTION_INSET * 2 || positioned.nodes.some(card => meets(room, card)) || frames.some(frame => meets(room, frame) && !within(frame))) return false
-      return !edges.some(other => other !== edge && ((rect => rect !== undefined && meets(room, rect))(labelOf(other)) || other.points.some((point, at) => at > 0 && runGap(room, other.points[at - 1]!, point) < EPS)))
+      const room = inflate(caption, CAPTION)
+      if (Math.abs(end[across] - start[across]) < caption[extent(across)] + CAPTION_INSET * 2 || captionMeetsCardOrFrame(positioned.nodes, frames, caption, room)) return false
+      return !edges.some(other => other !== edge && meetsRouteOrCaption(room, other, labelOf(other)))
         && !edges.some(other => other !== edge && bounds(other).heads.some(head => meets(inflate(caption, ARROWHEAD), head)))
         && !c4MarkerRectangles(straight, rules.lineWidth).some(head => meets(inflate(caption, ARROWHEAD), head))
     }
@@ -367,23 +397,10 @@ export function angleRoutes(positioned: Drawing, rules: C4CompactionRules): bool
  * order. */
 function turnRoutes(positioned: Drawing, rules: C4CompactionRules, fixed: boolean): boolean {
   let changed = false
-  const cards = new Map(positioned.nodes.map(card => [card.id, card])), frames = flat(positioned.groups), edges = positioned.edges
-  const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frames.length; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
-  const bounds = edgeBounds(rules.lineWidth)
-  const inflate = (box: { x: number; y: number; width: number; height: number }, by: number): Rectangle => rectangleFromSize(box.x - by, box.y - by, box.width + by * 2, box.height + by * 2)
-  const meets = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x < b.x + b.width - EPS && b.x < a.x + a.width - EPS && a.y < b.y + b.height - EPS && b.y < a.y + a.height - EPS
-  const crossings = (points: readonly Point[], self: PositionedEdge) => {
-    const count = new Map<PositionedEdge, number>()
-    for (let at = 0; at + 1 < points.length; at++) for (const other of edges) if (other !== self) for (let k = 0; k + 1 < other.points.length; k++) {
-      if (orthogonalRunsCross(points[at]!, points[at + 1]!, other.points[k]!, other.points[k + 1]!)) count.set(other, (count.get(other) ?? 0) + 1)
-    }
-    return count
-  }
-  const pairs = new Map<string, number>()
-  for (const edge of edges) { const key = JSON.stringify([edge.source, edge.target].sort()); pairs.set(key, (pairs.get(key) ?? 0) + 1) }
+  const { cards, frames, edges, holds, bounds, crossings, repeated } = routePass(positioned, rules)
   for (const edge of edges) {
     const points = edge.points, source = cards.get(edge.source), target = cards.get(edge.target)
-    if (points.length < 4 || !source || !target || source === target || pairs.get(JSON.stringify([edge.source, edge.target].sort()))! > 1) continue
+    if (points.length < 4 || !source || !target || source === target || repeated(edge)) continue
     const overlap = (axis: Axis) => Math.min(source[axis] + source[extent(axis)], target[axis] + target[extent(axis)]) - Math.max(source[axis], target[axis])
     if (overlap('x') > 0 || overlap('y') > 0) continue
     const right = target.x > source.x, down = target.y > source.y
@@ -398,7 +415,7 @@ function turnRoutes(positioned: Drawing, rules: C4CompactionRules, fixed: boolea
       const lo = horizontal ? x0 : y0, hi = horizontal ? x1 : y1
       // Either axis alone can establish clearance. At corners keep the
       // same Euclidean distance and strict threshold as runGap.
-      const close = (box: { x: number; y: number; width: number; height: number }, by: number) => {
+      const close = (box: Box, by: number) => {
         const dx = Math.max(box.x - x1, 0, x0 - (box.x + box.width))
         if (!(dx < by - EPS)) return false
         const dy = Math.max(box.y - y1, 0, y0 - (box.y + box.height))
@@ -476,10 +493,10 @@ function turnRoutes(positioned: Drawing, rules: C4CompactionRules, fixed: boolea
         const clear = (candidate: PositionedEdge, own: number) => {
           const caption = c4LabelBox(candidate)
           if (!caption) return true
-          const room = inflate(caption, CAPTION), within = (frame: PositionedGroup) => caption.x >= frame.x && caption.y >= frame.y + (frame.headerHeight ?? 0) && caption.x + caption.width <= frame.x + frame.width && caption.y + caption.height <= frame.y + frame.height
-          if (positioned.nodes.some(card => meets(room, card)) || frames.some(frame => meets(room, frame) && !within(frame))) return false
+          const room = inflate(caption, CAPTION)
+          if (captionMeetsCardOrFrame(positioned.nodes, frames, caption, room)) return false
           if (runGap(room, ...runs[1 - own]!) < EPS) return false
-          return !edges.some(other => other !== edge && ((rect => rect !== undefined && meets(room, rect))(bounds(other).label) || other.points.some((point, at) => at > 0 && runGap(room, other.points[at - 1]!, point) < EPS)))
+          return !edges.some(other => other !== edge && meetsRouteOrCaption(room, other, bounds(other).label))
             && !edges.some(other => other !== edge && bounds(other).heads.some(head => meets(inflate(caption, ARROWHEAD), head)))
             && !c4MarkerRectangles(candidate, rules.lineWidth).some(head => meets(inflate(caption, ARROWHEAD), head))
         }
@@ -529,7 +546,7 @@ function compileLinks(items: readonly Item[], axis: Axis, drawn: readonly number
     if (links.length > limit) return undefined
   }
   const cross: Axis = axis === 'x' ? 'y' : 'x'
-  const holds = (frame: string, id: string) => { for (let at = rules.parents.get(id), steps = 0; at !== undefined && steps <= frameCount; at = rules.parents.get(at), steps++) if (at === frame) return true; return false }
+  const holds = frameMembership(rules, frameCount)
   const solid = (kind: Kind) => kind === 'card' || kind === 'wall' || kind === 'band'
   const separation = (a: Item, b: Item, along: Axis): number => {
     if (a.kind === 'head' || b.kind === 'head') return ARROWHEAD
@@ -609,9 +626,9 @@ function lowerUpperBounds(links: readonly Link[], upper: Float64Array, rounds: n
   return moved
 }
 
-function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, rules: C4CompactionRules, axis: Axis, trackCaptions: boolean): Set<PositionedEdge> {
+function compactAxis(positioned: Drawing, rules: C4CompactionRules, axis: Axis, trackCaptions: boolean): Set<PositionedEdge> {
   const cross: Axis = axis === 'x' ? 'y' : 'x', size = extent(axis), crossSize = extent(cross)
-  const cards = positioned.nodes, frames = flat(positioned.groups), edges = positioned.edges.filter(edge => edge.points.length > 1)
+  const cards = positioned.nodes, frames = c4Frames(positioned.groups), edges = positioned.edges.filter(edge => edge.points.length > 1)
   // position(v) = solved[root(v)] + offset(v): variables joined rigidly share a root.
   const parent: number[] = [], offset: number[] = [], drawn: number[] = [], reach: number[] = [], fixed: boolean[] = []
   const variable = (position: number, structural = false) => { parent.push(parent.length); offset.push(0); drawn.push(position); reach.push(0); fixed.push(structural); return parent.length - 1 }
@@ -702,8 +719,7 @@ function compactAxis(positioned: { nodes: PositionedNode[]; groups: PositionedGr
   const captions = edges.map((edge, route) => {
     const rect = c4LabelBox(edge)
     if (!rect) return undefined
-    let ridden = 0, nearest = Infinity
-    for (let at = 0; at + 1 < edge.points.length; at++) { const gap = runGap(rect, edge.points[at]!, edge.points[at + 1]!); if (gap < nearest) { nearest = gap; ridden = at } }
+    const ridden = nearestRun(edge, rect)
     const a = edge.points[ridden]!, b = edge.points[ridden + 1]!, vars = pointVars[route]!, v = variable(rect[axis]), along = Math.abs(a[axis] - b[axis]) >= .5
     if (along) { const [lo, hi] = a[axis] < b[axis] ? [vars[ridden]!, vars[ridden + 1]!] : [vars[ridden + 1]!, vars[ridden]!]; need(lo, 0, v, 0, CAPTION_INSET); need(v, rect[size], hi, 0, CAPTION_INSET) }
     else join(vars[ridden]!, v)

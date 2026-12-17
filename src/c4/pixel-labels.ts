@@ -20,7 +20,7 @@ export function c4LabelBox(edge: PositionedEdge): Pick<Rectangle, 'x' | 'y' | 'w
 const sized = (box: { x: number; y: number; width: number; height: number }): Rectangle => rectangleFromSize(box.x, box.y, box.width, box.height)
 const overlap = (a: Rectangle, b: Rectangle): number => Math.max(0, Math.min(a.right, b.right) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y))
 const inflate = (box: Rectangle, padding: number): Rectangle => rectangleFromSize(box.x - padding, box.y - padding, box.width + padding * 2, box.height + padding * 2)
-const frames = (groups: PositionedGroup[]): PositionedGroup[] => groups.flatMap(group => [group, ...frames(group.children)])
+export const c4Frames = (groups: readonly PositionedGroup[]): PositionedGroup[] => groups.flatMap(group => [group, ...c4Frames(group.children)])
 /** A halo this close to one of its route's runs sits on the route: the
  * rubric's on-route bound. */
 const ON_ROUTE = 4
@@ -83,7 +83,7 @@ function markerOverlap(a: C4MarkerRectangle, b: C4MarkerRectangle): boolean {
   return true
 }
 function blockers(nodes: PositionedNode[], groups: PositionedGroup[]): Rectangle[] {
-  return [...nodes.map(sized), ...frames(groups).flatMap(group => [
+  return [...nodes.map(sized), ...c4Frames(groups).flatMap(group => [
     rectangleFromSize(group.x, group.y, group.width, group.headerHeight ?? 0),
     rectangleFromSize(group.x, group.y, 1, group.height),
     rectangleFromSize(group.x + group.width - 1, group.y, 1, group.height),
@@ -222,7 +222,7 @@ export function c4PixelVisibilityDiagnostics(body: C4Body, positioned: { nodes: 
   for (const { edge, box } of labels) {
     if (obstacles.some(obstacle => overlap(box!, obstacle) > .01) || labels.some(other => other.edge !== edge && overlap(box!, other.box!) > .01) || edges.some(other => other !== edge && other.points.slice(1).some((point, index) => segmentHits(other.points[index]!, point, box!)))) diagnostics.push({ code: 'C4_LABEL_COLLISION', severity: 'warning', statementId: statementId(edge), message: `Relationship ${edge.id} has a label halo overlapping another label, card, boundary header/frame or relationship route; all authored text is retained.` })
   }
-  const cards = [...nodes.map(node => ({ id: node.id, box: sized(node) })), ...frames(groups).map(group => ({ id: group.id, box: rectangleFromSize(group.x, group.y, group.width, group.headerHeight ?? 0) }))]
+  const cards = [...nodes.map(node => ({ id: node.id, box: sized(node) })), ...c4Frames(groups).map(group => ({ id: group.id, box: rectangleFromSize(group.x, group.y, group.width, group.headerHeight ?? 0) }))]
   const allHeads = edges.flatMap(edge => c4MarkerRectangles(edge, lineWidth).map(head => ({ edge, head })))
   for (const edge of edges) {
     const heads = allHeads.filter(item => item.edge === edge).map(item => item.head)
