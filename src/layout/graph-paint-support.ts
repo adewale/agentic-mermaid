@@ -270,11 +270,8 @@ export function fixedLabelGeometry(original: LabelDrawing, originalStyle: GraphP
     }
     // Rescue resets the last-coordinate cache for every subject. No staged
     // routes or channel repairs are available through this view.
-    const paint = () => {
-      const context = measureLabelSeatPaint(nodes, edges, groups, style, pay, shafts, stable)
-      return context && { clear: context.clear, markerContact: context.markerContact }
-    }
-    return { shafts, paint }
+    const measureClearance = () => measureLabelSeatPaint(nodes, edges, groups, style, pay, shafts, stable)?.clear
+    return { shafts, measureClearance }
   }
   return { positioned, style, rescue, commit: (edge: PositionedEdge, point: Point) => writers.get(edge)!(point), revision: () => changes }
 }

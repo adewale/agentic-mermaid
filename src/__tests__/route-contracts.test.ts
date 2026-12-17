@@ -3895,13 +3895,17 @@ describe('marker-label rescue refusal and custody', () => {
   it('reads a borrowed marker again when a search changes it after priming clearance', () => {
     const edge = loop()
     edge.hasArrowEnd = false
-    separateEdgeLabelPills({ nodes: [], groups: [], edges: [edge] }, graph, style, {
-      seats: (_drawing, _style, _labeled, clear) => {
+    const options: { seats: typeof denseLabelSeats } = {
+      seats(...args) {
+        expect(this).toBe(options)
+        expect(args).toHaveLength(6)
+        const [, , , clear] = args
         clear(rectangleFromEdges(200, 500, 250, 540), 4, edge)
         edge.hasArrowEnd = true
         return { clear: () => false, memo: search => search }
       },
-    })
+    }
+    separateEdgeLabelPills({ nodes: [], groups: [], edges: [edge] }, graph, style, options)
     expect(edge.labelPosition).toEqual({ x: 150, y: 71.85 })
   })
   it('preserves a shared edge when a borrowed roster repeats the same object', () => {
