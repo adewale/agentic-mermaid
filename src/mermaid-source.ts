@@ -796,8 +796,42 @@ function sourceEnvelopeMetadata(text: string, accessibility: MermaidSourceAccess
   // exact one-byte wrapper even without frontmatter so family-owned source
   // starts at the header and source-map ownership agrees with serialization.
   const frontmatterEnd = frontmatter?.source.length ?? (text.startsWith('\uFEFF') ? 1 : 0)
-  const initDirectives = mermaidInitDirectives(text.slice(frontmatterEnd))
+  // Only %% can introduce directives or comments in this cleaned view.
+  // Keep the accessibility statement hook and the lazy State scanner even
+  // when they will produce no comments. Wrapper whitespace still matters.
+  const scan = /%%|acc(?:Title|Descr)|stateDiagram/i.test(text)
+  const initDirectives = scan ? mermaidInitDirectives(text.slice(frontmatterEnd)) : []
+  const comments = scan ? sourceComments(text, frontmatter, family) : []
 
+  let wrapperEnd = frontmatterEnd
+  const directiveAtStart = new RegExp(INIT_DIRECTIVE_REGEX.source)
+  for (;;) {
+    const rest = text.slice(wrapperEnd)
+    if (rest.length === 0) break
+    const directive = rest.match(directiveAtStart)
+    if (directive?.index === 0 && directive[0].length > 0) { wrapperEnd += directive[0].length; continue }
+    const lineEnd = rest.indexOf('\n')
+    const line = lineEnd === -1 ? rest : rest.slice(0, lineEnd)
+    // Grammar accessibility comments are mutable envelope fields, not immutable
+    // wrapper trivia. Keep them outside the verbatim prefix.
+    if (parseAccessibilityDirective([line], 0)?.form === 'grammar') break
+    // COMMENT_LINE_REGEX accepts a CR terminator while this span retains it.
+    if (/^\s*$/.test(line) || COMMENT_LINE_REGEX.test(line)) {
+      wrapperEnd += lineEnd === -1 ? rest.length : lineEnd + 1
+      continue
+    }
+    break
+  }
+
+  return {
+    ...(wrapperEnd > 0 ? { wrapperSource: text.slice(0, wrapperEnd) } : {}),
+    initDirectives,
+    comments,
+    accessibility,
+  }
+}
+
+function sourceComments(text: string, frontmatter: ReturnType<typeof matchMermaidFrontmatter>, family: FamilyDescriptor | null): MermaidSourceComment[] {
   // Mask universal config instead of deleting it so comment locations remain
   // physical line numbers in the authored source, including after frontmatter
   // and multiline init directives.
@@ -837,33 +871,7 @@ function sourceEnvelopeMetadata(text: string, accessibility: MermaidSourceAccess
     if (comment) comments.push({ text: comment[1]!, line: index + 1 })
     else if (sequenceComments) recordPackedSequenceComment(line, index + 1)
   }
-
-  let wrapperEnd = frontmatterEnd
-  const directiveAtStart = new RegExp(INIT_DIRECTIVE_REGEX.source)
-  for (;;) {
-    const rest = text.slice(wrapperEnd)
-    if (rest.length === 0) break
-    const directive = rest.match(directiveAtStart)
-    if (directive?.index === 0 && directive[0].length > 0) { wrapperEnd += directive[0].length; continue }
-    const lineEnd = rest.indexOf('\n')
-    const line = lineEnd === -1 ? rest : rest.slice(0, lineEnd)
-    // Grammar accessibility comments are mutable envelope fields, not immutable
-    // wrapper trivia. Keep them outside the verbatim prefix.
-    if (parseAccessibilityDirective([line], 0)?.form === 'grammar') break
-    // COMMENT_LINE_REGEX accepts a CR terminator while this span retains it.
-    if (/^\s*$/.test(line) || COMMENT_LINE_REGEX.test(line)) {
-      wrapperEnd += lineEnd === -1 ? rest.length : lineEnd + 1
-      continue
-    }
-    break
-  }
-
-  return {
-    ...(wrapperEnd > 0 ? { wrapperSource: text.slice(0, wrapperEnd) } : {}),
-    initDirectives,
-    comments,
-    accessibility,
-  }
+  return comments
 }
 
 export function preprocessMermaidSource(

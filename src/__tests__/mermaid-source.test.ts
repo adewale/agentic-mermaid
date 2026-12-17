@@ -161,6 +161,27 @@ bar [1]`)
 })
 
 describe('normalizeMermaidSource', () => {
+  it('keeps blank wrapper lines and reads comments in the selected source view', () => {
+    const prefix = '\uFEFF \r\n\t\r\n'
+    const source = prefix + 'sequenceDiagram\r\n  A->>B: 50%; &#37;&#37; packed'
+    const authored = normalizeMermaidSource(source)
+    expect(authored.wrapperSource).toBe(prefix)
+    expect(authored.comments).toEqual([])
+    expect(normalizeMermaidSource(source, {}, 'render').comments).toEqual([{ text: 'packed', line: 4 }])
+  })
+
+  it('keeps the family statement hook for accessibility-like text inside a label', () => {
+    const source = '---\ntitle: Demo\n---\nflowchart TD\n  A[xACCtitleY]'
+    const family = {
+      ...getFamily('flowchart')!,
+      statementEnds(lines: readonly string[]) {
+        if (lines.length === 5) throw new Error('envelope hook failed')
+        return lines.map((_, index) => index)
+      },
+    }
+    expect(() => normalizeMermaidSource(source, {}, 'authored', () => family)).toThrow('envelope hook failed')
+  })
+
   it.each([
     '',
     '\uFEFF%% comment\n',
