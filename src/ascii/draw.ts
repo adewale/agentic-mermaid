@@ -38,10 +38,10 @@ function protectedGraphCells(document: Canvas): PathOccupancy {
   const protectedCell = (cell: TerminalCell | undefined) => !!cell && (cell.kind !== 'stroke' || cell.owners.some(owner => owner.kind === 'node'))
   const textBlocks = new Set<NonNullable<TerminalCell['textBlock']>>()
   let maxX = 0, maxY = 0
-  for (const [x, y, cell] of document.entries()) {
+  document.forEachCell((x, y, cell) => {
     if (protectedCell(cell)) { maxX = Math.max(maxX, x); maxY = Math.max(maxY, y) }
     if (cell.kind === 'text' && cell.textBlock) textBlocks.add(cell.textBlock)
-  }
+  })
   const textRows = new Map<number, Array<{ left: number; right: number }>>()
   for (const box of textBlocks) for (let y = box.y; y < box.y + box.height; y++) {
     const spans = textRows.get(y) ?? []; spans.push({ left: box.x, right: box.x + box.width }); textRows.set(y, spans)
@@ -231,10 +231,12 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
     drawText(box, { x: textX, y: startY + i }, line, true)
   }
 
-  for (const [, , cell] of box.entries()) {
-    const color = safeCssColor(cell.kind === 'text' ? node.styleClass.styles.color : node.styleClass.styles.stroke)
+  const textColor = safeCssColor(node.styleClass.styles.color)
+  const strokeColor = safeCssColor(node.styleClass.styles.stroke)
+  if (textColor || strokeColor) box.forEachCell((_x, _y, cell) => {
+    const color = cell.kind === 'text' ? textColor : strokeColor
     if (color) cell.color = color
-  }
+  })
 
   return box
   })
@@ -1593,10 +1595,13 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
   const cellKey = (x: number, y: number): number => y * 0x200000 + x
   const retainedEdges = new Map(graph.edges.filter(edge => !edge.cellAllocation).map(edge => [terminalEdgeOwner(graph, edge).id, edge]))
   const retainedText = new Map<NonNullable<TerminalCell['textBlock']>, Set<AsciiEdge>>()
-  for (const [, , cell] of retained.entries()) if (cell.textBlock) for (const owner of cell.owners) {
-    const edge = owner.kind === 'edge' ? retainedEdges.get(owner.id) : undefined
-    if (edge) { const members = retainedText.get(cell.textBlock) ?? new Set<AsciiEdge>(); members.add(edge); retainedText.set(cell.textBlock, members) }
-  }
+  retained.forEachCell((_x, _y, cell) => {
+    if (!cell.textBlock) return
+    for (const owner of cell.owners) {
+      const edge = owner.kind === 'edge' ? retainedEdges.get(owner.id) : undefined
+      if (edge) { const members = retainedText.get(cell.textBlock) ?? new Set<AsciiEdge>(); members.add(edge); retainedText.set(cell.textBlock, members) }
+    }
+  })
   const ends = new Map<AsciiEdge, [DrawingCoord, DrawingCoord]>()
   const markerCells = new Map<number, Set<AsciiEdge>>()
   const approaches = new Map<string, { edge: AsciiEdge; start: boolean }>()
@@ -1810,10 +1815,11 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       }
     }
   }
-  for (const [x, y, cell] of retained.entries()) if (cell.kind === 'stroke' && cell.owners.some(owner => owner.kind === 'edge')) {
+  retained.forEachCell((x, y, cell) => {
+    if (cell.kind !== 'stroke' || !cell.owners.some(owner => owner.kind === 'edge')) return
     const mask = cell.stroke?.mask ?? 0
     route(x, y, (mask & 5 ? 5 : 0) | (mask & 10 ? 10 : 0))
-  }
+  })
   for (const [key, axes] of containerBorderAxes(graph)) {
     const comma = key.indexOf(',')
     route(Number(key.slice(0, comma)), Number(key.slice(comma + 1)), axes)
@@ -2016,12 +2022,12 @@ function labelCrossings(label: LabelBox): Array<{ cells: DrawingCoord[]; kept: D
 /** Index actual owned route ink once before placing a group of labels. */
 function graphLabelRoutes(document: Canvas, labels: readonly GraphLabel[]): Map<string, DrawingCoord[]> {
   const owners = new Set(labels.map(label => label.owner.id)), routes = new Map<string, DrawingCoord[]>()
-  if (labels.length) for (const [x, y, cell] of document.entries()) {
-    if (cell.kind !== 'stroke' && cell.kind !== 'marker') continue
+  if (labels.length) document.forEachCell((x, y, cell) => {
+    if (cell.kind !== 'stroke' && cell.kind !== 'marker') return
     for (const owner of cell.owners) if (owner.kind === 'edge' && owners.has(owner.id)) {
       const route = routes.get(owner.id) ?? []; route.push({ x, y }); routes.set(owner.id, route)
     }
-  }
+  })
   return routes
 }
 
@@ -2043,10 +2049,10 @@ function edgeRegionPorts(document: Canvas): ReadonlyMap<string, readonly Termina
     for (const owner of owners) if (owner.kind === 'edge') present.add(owner.id)
   }
   for (const [owner] of evidence.declarations) if (owner.kind === 'edge') present.add(owner.id)
-  for (const [, , cell] of document.entries()) {
+  document.forEachCell((_x, _y, cell) => {
     visit(cell.owners)
     if (cell.occludedOwners) visit(cell.occludedOwners)
-  }
+  })
   const ports = new Map<string, TerminalPort[]>()
   for (const [owner, port] of evidence.ports) if (owner.kind === 'edge') {
     const list = ports.get(owner.id); if (list) list.push(port); else ports.set(owner.id, [port])
@@ -2217,18 +2223,18 @@ function retainedRouteConflicts(graph: AsciiGraph, overlapping: ReadonlySet<Asci
   // Index the actual combined paint once, preserving every shared owner,
   // then admit each retained route through its own cardinal glyph contacts.
   const routes = new Map<AsciiEdge, Map<number, number>>()
-  for (const [x, y, cell] of projected.entries()) {
+  projected.forEachCell((x, y, cell) => {
     // Arrowheads terminate at their tail; they are never transit junctions.
-    if (cell.marker?.shape === 'arrow') continue
+    if (cell.marker?.shape === 'arrow') return
     const ports = terminalCellConnections(cell)
-    if (!ports) continue
+    if (!ports) return
     for (const owner of cell.owners) {
       const edge = owner.kind === 'edge' ? edges.get(owner.id) : undefined
       if (!edge || edge.cellAllocation || overlapping.has(edge)) continue
       const cells = routes.get(edge) ?? new Map<number, number>()
       cells.set(keyOf(x, y), ports); routes.set(edge, cells)
     }
-  }
+  })
   const normals = { T: [0, -1, 1, 4], R: [1, 0, 2, 8], B: [0, 1, 4, 1], L: [-1, 0, 8, 2] } as const
   const steps = Object.values(normals)
   const cards = graph.nodes.filter(node => node.drawing && node.drawingCoord).map(node => ({ ...node.drawingCoord!, width: node.drawing!.width, height: node.drawing!.height }))

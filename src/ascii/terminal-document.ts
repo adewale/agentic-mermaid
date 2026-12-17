@@ -1023,7 +1023,7 @@ export class TerminalDocument {
     }
     // Owned link summaries and labels are not surfaces. Explicit card
     // allocation wins over inferred ink bounds, which may include annotations.
-    for (const [x, y, cell] of this.entries()) {
+    this.forEachCell((x, y, cell) => {
       visit()
       if (neededTextOwners?.size && cell.kind === 'text' && cell.glyph.trim()) {
         for (const owner of cell.owners) {
@@ -1038,7 +1038,7 @@ export class TerminalDocument {
           visit()
           includeFrame(owner, { x, y, width: cell.width, height: 1 })
         }
-    }
+    })
     for (const [key, bounds] of this.declared) {
       visit()
       includeFrame(this.elements.get(key)!, bounds, true)
@@ -1115,15 +1115,15 @@ export class TerminalDocument {
       }
     }
     if (!expected.size) return
-    for (const [x, y, cell] of this.entries()) {
+    this.forEachCell((x, y, cell) => {
       visit()
-      if (cell.kind !== 'marker') continue
+      if (cell.kind !== 'marker') return
       for (const owner of cell.owners) {
         visit()
         const sites = expected.get(ownerKey(owner))
         if (sites && !sites.has(`${x},${y}`)) throw new Error(`Unexpected terminal marker: ${owner.id} at ${x},${y}`)
       }
-    }
+    })
   }
 
   report(diagnostic: TerminalProjectionDiagnostic): void {
