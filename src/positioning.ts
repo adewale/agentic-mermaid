@@ -226,12 +226,17 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     if (!hit && boundedKey !== undefined) {
       // These original hooks parse fresh private diagrams. Direct-drawing SVG consumes
       // their geometry without exposing it; shared prepared text is frozen.
-      const retain = borrow && request.output === 'svg'
-        && (familyId === 'sequence' || familyId === 'flowchart' || familyId === 'state' || familyId === 'pie')
-        ? retainOwnedDirectSvgPositioned : retainPositioned
-      // An owned family's layout hook is the original producer on every output
-      // path; borrowing additionally needs the direct-drawing conditions.
-      retain(descriptor, boundedKey, result, retainedProjections.get(result), borrow || isOwnedFamily(descriptor))
+      const projection = retainedProjections.get(result)
+      if (borrow && request.output === 'svg'
+        && (familyId === 'sequence' || familyId === 'flowchart' || familyId === 'state' || familyId === 'pie')) {
+        const wrapper = retainOwnedDirectSvgPositioned(descriptor, boundedKey, result, projection, request)
+        if (wrapper && projection) {
+          retainedProjections.set(wrapper, projection)
+          return wrapper
+        }
+      } else {
+        retainPositioned(descriptor, boundedKey, result, projection, isOwnedFamily(descriptor))
+      }
     }
     return result
   })

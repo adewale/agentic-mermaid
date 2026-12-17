@@ -28,6 +28,9 @@ const render = <T>(callback: () => T) => {
   return { result, events: events.slice(start) }
 }
 const warm = render(() => renderMermaidSVGWithReceipt(source))
+// A distinct lookup expires the pending first-use drawing. Exercise
+// publication on a positioned hit as well as the original insertion.
+renderMermaidSVGWithReceipt(source + ' interrupted')
 let changed = false
 const raced = render(() => withRenderStageObserver(sample => {
   if (!changed && sample.stage === 'drawing') {
@@ -36,6 +39,7 @@ const raced = render(() => withRenderStageObserver(sample => {
   }
 }, () => renderMermaidSVGWithReceipt(source)))
 assert.equal(changed, true)
+assert.ok(raced.events.some(event => event.owner === 'direct-drawing' && event.outcome === 'miss'))
 assert.equal(customCalls, 0, 'the interval render must finish with its captured producer')
 assert.deepEqual(raced.result, warm.result)
 const changedProducer = render(() => renderMermaidSVGWithReceipt(source))
@@ -109,3 +113,15 @@ for (const key of pressureKeys.slice(3)) assert.equal(pressureVisit(key), undefi
 for (const key of pressureKeys.slice(3)) {
   assert.equal(pressureProbe(key).hit, undefined, 'changed-producer probes must not age drawing admission')
 }
+
+host[symbol] = event => events.push(event)
+const fresh = source + ' fresh'
+const first = render(() => withRenderStageObserver(sample => {
+  if (sample.stage === 'drawing') inheritDirectDrawing(customSource, lower)
+}, () => renderMermaidSVGWithReceipt(fresh)))
+inheritDirectDrawing(originalSource, lower)
+const retry = render(() => renderMermaidSVGWithReceipt(fresh))
+assert.deepEqual(retry.result, first.result)
+assert.ok(retry.events.some(event => event.owner === 'direct-drawing' && event.outcome === 'miss'),
+  'a fresh drawing must not publish after its producer changes')
+delete host[symbol]

@@ -12,6 +12,7 @@ const renderer = createMermaidRenderer({ backendPolicy: { selectBackend() { poli
 const withoutPositionCache = <T>(callback: () => T): T => withPerformanceExperiments(
   PERFORMANCE_EXPERIMENTS.filter(name => name !== 'position-cache'), callback)
 for (const source of [
+  'pie\n "Retained" : 17\n "Other" : 3',
   'sequenceDiagram\n DirectOwnerA->>DirectOwnerB: retained message',
   'flowchart LR\n DirectOwnerA["wide 界"] --> DirectOwnerB',
   'stateDiagram-v2\n DirectOwnerA --> DirectOwnerB: retained transition',
@@ -26,14 +27,14 @@ for (const source of [
     const observed = events.slice(start)
     reuse.push(observed.filter(event => event.kind === 'cache' && event.owner === 'direct-drawing' && event.detail === 'positioned-owner').length)
     finalSecurity.push(observed.filter(event => event.kind === 'cache' && event.owner === 'svg-inspection' && event.detail === 'final-security').length)
-    assert.ok(observed.some(event => event.kind === 'cache' && event.owner === 'paint-certification' && event.outcome === (index >= 2 ? 'hit' : 'miss')))
+    assert.ok(observed.some(event => event.kind === 'cache' && event.owner === 'paint-certification' && event.outcome === (index >= 1 ? 'hit' : 'miss')))
   }
-  assert.deepEqual(reuse, [0, 0, 1, 1])
+  assert.deepEqual(reuse, [0, 1, 1, 1])
   // Finishing (and its final security gate) runs until a retained drawing
   // holds its finished output; the next identical repeat reuses those exact
   // secured bytes and diagnostics, with the same receipt.
-  assert.deepEqual(finalSecurity, [1, 1, 1, 0])
-  for (const options of [{ fg: '#334455' }, { compact: true }, { security: 'strict' }] satisfies RenderOptions[]) {
+  assert.deepEqual(finalSecurity, [1, 1, 0, 0])
+  for (const options of [{ fg: '#334455' }, { idPrefix: 'scope-' }, { layoutSafety: 'strict' }, { compact: true }, { security: 'strict' }] satisfies RenderOptions[]) {
     const expected = withoutPositionCache(() => renderer.renderMermaidSVGWithReceipt(source, options))
     const start = events.length
     assert.deepEqual(renderer.renderMermaidSVGWithReceipt(source, options), expected)

@@ -20,11 +20,16 @@ export interface RetainedDirectDrawing {
 }
 const directResidency = new WeakMap<PositionedSnapshot, DirectResidency>()
 let directUse = 0
-const directOwners = new WeakMap<FamilyLayoutResult, { key: string; snapshot: PositionedSnapshot; request: object }>()
+const directOwners = new WeakMap<FamilyLayoutResult, { key: string; snapshot: PositionedSnapshot; request: object; fresh: boolean }>()
 const MAX_WEIGHT = 16 * 1024 * 1024
 const DRAWING_WEIGHT = 8 * 1024 * 1024
 const DRAWING_REPLACEMENT_AGE = 128
-const drawings = new WeightedLru<string, { owner: PositionedSnapshot; drawing: RetainedDirectDrawing }>(128, DRAWING_WEIGHT)
+// At most one first-use drawing may occupy spare space until the next
+// private lookup. Removing it (including geometry eviction) clears the key.
+let pendingDrawing: string | undefined
+const drawings = new WeightedLru<string, { owner: PositionedSnapshot; drawing: RetainedDirectDrawing }>(128, DRAWING_WEIGHT, key => {
+  if (key === pendingDrawing) pendingDrawing = undefined
+})
 const results = new WeightedLru<string, PositionedSnapshot>(128, MAX_WEIGHT, key => { drawings.delete(key) })
 // A rotation of more diagrams than the cache holds evicts every LRU entry
 // before its reuse. While the cache is full and its oldest entry was used
@@ -58,8 +63,9 @@ function lookupPositioned(isolated: string): PositionedSnapshot | undefined {
   if (value) lastUse.set(value, stores)
   return value
 }
-function residentPositioned(key: string): PositionedSnapshot | undefined {
-  return results.get(key) ?? probation.peek(key)?.snapshot
+function residentPositioned(key: string, fresh: boolean): PositionedSnapshot | undefined {
+  // Publication of a fresh drawing is not a reuse of its geometry.
+  return (fresh ? results.peek(key) : results.get(key)) ?? probation.peek(key)?.snapshot
 }
 function admitPositioned(isolated: string, weight: number): boolean {
   if (results.canFit(isolated, weight)) return true
@@ -376,26 +382,30 @@ export function borrowedPositioned(family: object, key: string, directSvgRequest
     directResidency.set(value, { locallyRepeated: false })
   }
   if (directSvgRequest && value && directResidency.has(value) && (reuseCapturedDrawing || !copiedResults.has(value.result))) {
-    // The operation owns this wrapper. A retained request cannot keep the
-    // cache graph alive through its proof after eviction or an early exit.
-    const result = Object.freeze({ ...value.result })
-    transferGraphLayoutDecisions(value.result, result)
-    directOwners.set(result, { key: isolated, snapshot: value, request: directSvgRequest })
-    retainedResults.add(result)
-    if (copiedResults.has(value.result)) copiedResults.add(result)
-    return { ...value, result }
+    return { ...value, result: directWrapper(isolated, value, directSvgRequest, false) }
   }
   return value
+}
+// The operation owns this wrapper. The request and the cache graph must
+// not keep each other alive after an early exit or eviction.
+function directWrapper(key: string, snapshot: PositionedSnapshot, request: object, fresh: boolean): FamilyLayoutResult {
+  const result = Object.freeze({ ...snapshot.result })
+  transferGraphLayoutDecisions(snapshot.result, result)
+  directOwners.set(result, { key, snapshot, request, fresh })
+  retainedResults.add(result)
+  if (copiedResults.has(snapshot.result)) copiedResults.add(result)
+  return result
 }
 /** `ownedProducer`: the value is an original family producer's fresh result. */
 export function retainPositioned(family: object, key: string, value: FamilyLayoutResult, projection?: FamilyPositionedView, ownedProducer = false): void {
   retainSnapshot(family, key, value, projection, true, ownedProducer)
 }
 /** Fresh original Flowchart/State/Sequence/Pie geometry, private direct-drawing SVG only. */
-export function retainOwnedDirectSvgPositioned(family: object, key: string, value: FamilyLayoutResult, projection?: FamilyPositionedView): void {
-  retainSnapshot(family, key, value, projection, false, true)
+export function retainOwnedDirectSvgPositioned(family: object, key: string, value: FamilyLayoutResult, projection?: FamilyPositionedView, request?: object): FamilyLayoutResult | undefined {
+  const retained = retainSnapshot(family, key, value, projection, false, true)
+  if (request && retained && projection) return directWrapper(isolatedKey(family, key), retained, request, true)
 }
-function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, projection: FamilyPositionedView | undefined, copy: boolean, ownedProducer: boolean): void {
+function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, projection: FamilyPositionedView | undefined, copy: boolean, ownedProducer: boolean): PositionedSnapshot | undefined {
   // A finished graph is frozen and shared; the cache copies only the
   // request's wrapper and its public projection view, which callers may edit.
   const finishedGraph = sharesPositioned(value)
@@ -428,6 +438,7 @@ function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, 
   lastUse.set(retained, stores)
   retainedResults.add(retained.result)
   if (copy) copiedResults.add(retained.result)
+  return retained
 }
 
 /** The request acquired this entry through the full private positioning key.
@@ -438,7 +449,13 @@ export function cachedDirectDrawing(request: object, layout: FamilyLayoutResult,
     directOwners.delete(layout)
     return undefined
   }
-  if (!entry || entry.request !== request || residentPositioned(entry.key) !== entry.snapshot) return undefined
+  if (!entry || entry.request !== request || residentPositioned(entry.key, entry.fresh) !== entry.snapshot) return undefined
+  if (pendingDrawing !== undefined) {
+    if (pendingDrawing === entry.key) pendingDrawing = undefined
+    else drawings.delete(pendingDrawing)
+  }
+  // Only a geometry hit can consume a drawing or age the working set.
+  if (entry.fresh) return undefined
   const serial = ++directUse
   const residency = directResidency.get(entry.snapshot)!
   residency.locallyRepeated = residency.lastUse === serial - 1
@@ -461,8 +478,24 @@ function drawingMayEnter(key: string, weight: number, residency: { locallyRepeat
 }
 export function retainDirectDrawing(request: object, layout: FamilyLayoutResult, drawing: RetainedDirectDrawing): void {
   const entry = directOwners.get(layout)
-  if (!entry || entry.request !== request || residentPositioned(entry.key) !== entry.snapshot) return
+  if (!entry || entry.request !== request || residentPositioned(entry.key, entry.fresh) !== entry.snapshot) return
   const residency = directResidency.get(entry.snapshot)!
+  if (entry.fresh) {
+    // The passed certificate from certifyDirectPaint has fixed fields and
+    // literal limitations. Exclude variable evidence: the larger repaired
+    // record with an empty SVG costs < 5 KiB including the 1024 overhead.
+    // Reserve 8 KiB without a fresh walk. Recheck if certificate fields grow.
+    // A nested render may already have used this snapshot or the spare space.
+    const proof = drawing.certification
+    if (proof.status !== 'passed' || proof.issues.length || proof.geometry || proof.layoutCost || proof.outputDigest
+      || residency.lastUse !== undefined || pendingDrawing !== undefined || drawings.peek(entry.key)) return
+    const weight = entry.key.length * 2 + drawing.svg.length * 4 + 8192
+    if (!drawings.canFit(entry.key, weight)) return
+    drawings.set(entry.key, { owner: entry.snapshot, drawing }, weight)
+    drawingEntries.set(drawing, { key: entry.key, weight })
+    pendingDrawing = entry.key
+    return
+  }
   if (residency.oversized) { observeCache('direct-drawing', 'store-skipped', 'weight-limit'); return }
   const lowerBound = residency.drawingWeight ?? entry.key.length * 2 + drawing.svg.length * 4 + 1024
   if (!drawingMayEnter(entry.key, lowerBound, residency)) {
