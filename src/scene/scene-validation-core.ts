@@ -757,7 +757,8 @@ export interface ValidationState {
     readonly enclosures: Map<string, SceneOwner>
   }
   readonly paintReferences: Array<{ id: string; path: string }>
-  readonly ids: Map<string, { path: string; kind: string }>
+  /** Direct drawings only need the last kind for companion references. */
+  readonly ids: Map<string, string | { path: string; kind: string }>
   readonly subjects: SubjectIndex
   readonly ownerReferences: Array<{ handle: number; path: string }>
   readonly domIds: Map<string, string>
@@ -854,9 +855,16 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
     rejectUnknownKeys(value, fields[kind]!, path, state.diagnostics)
   }
   if (boundedString(value.id, `${path}.id`, state.diagnostics, { externalId: state.external })) {
-    const prior = state.ids.get(value.id)
-    if (state.external && prior) add(state.diagnostics, 'SCENE_ID', `${path}.id`, `duplicates ${prior.path}`)
-    else state.ids.set(value.id, { path: `${path}.id`, kind })
+    // Preserve the lookup read even when skipping the lookup. Accessors can
+    // return a different ID for registration.
+    const lookupId = value.id
+    if (!state.external && state.direct) {
+      state.ids.set(value.id, kind)
+    } else {
+      const prior = state.ids.get(lookupId)
+      if (state.external && typeof prior === 'object') add(state.diagnostics, 'SCENE_ID', `${path}.id`, `duplicates ${prior.path}`)
+      else state.ids.set(value.id, { path: `${path}.id`, kind })
+    }
   }
   if (value.domId !== undefined && boundedString(value.domId, `${path}.domId`, state.diagnostics, { externalId: state.external })) {
     const prior = state.domIds.get(value.domId)
@@ -1606,8 +1614,9 @@ function validateAggregateReferences(state: ValidationState): void {
   for (const reference of state.ownerReferences) if (!state.subjects.declared(reference.handle)) add(state.diagnostics, 'SCENE_REFERENCE', reference.path, 'must reference an actual Scene subject identity and role')
   for (const reference of state.companionLabelReferences) {
     const target = state.ids.get(reference.id)
-    if (!target) add(state.diagnostics, 'SCENE_REFERENCE', reference.path, `references unknown companion Text mark "${reference.id}"`)
-    else if (target.kind !== 'text') add(state.diagnostics, 'SCENE_REFERENCE', reference.path, `must reference a Text mark; "${reference.id}" is a ${target.kind} mark`)
+    const kind = typeof target === 'string' ? target : target?.kind
+    if (kind === undefined) add(state.diagnostics, 'SCENE_REFERENCE', reference.path, `references unknown companion Text mark "${reference.id}"`)
+    else if (kind !== 'text') add(state.diagnostics, 'SCENE_REFERENCE', reference.path, `must reference a Text mark; "${reference.id}" is a ${kind} mark`)
   }
 }
 

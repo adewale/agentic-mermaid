@@ -224,6 +224,29 @@ test('direct admission resolves companion labels and owners submitted after conn
   ]))
 })
 
+test('direct companions resolve the last declaration under the ID read at registration', () => {
+  const validator = createDirectSceneValidator(header)
+  validator.node(marks.connector({
+    id: 'edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 10, y1: 10, x2: 20, y2: 20 }, paint: { stroke: '#111' },
+    labels: [
+      { text: 'First', visual: { kind: 'companion', markId: 'constructor' } },
+      { text: 'Second', visual: { kind: 'companion', markId: '__proto__' } },
+    ],
+  }))
+  validator.node(shape('constructor'))
+  validator.node(label('First', 'constructor'))
+  validator.node(label('Second', '__proto__'))
+  const replacement = shape('other')
+  let reads = 0
+  // The ID can differ between validation, duplicate lookup and registration.
+  Object.defineProperty(replacement, 'id', { get() { return ++reads === 3 ? '__proto__' : 'other' } })
+  validator.node(replacement)
+  expect(validator.finish().diagnostics).toEqual([{
+    code: 'SCENE_REFERENCE', path: 'scene.parts[0].labels[1].visual.markId',
+    message: 'must reference a Text mark; "__proto__" is a shape mark',
+  }])
+})
+
 test('direct owned artwork requires its reported matching semantic enclosure', () => {
   for (const enclosing of [undefined, 'A', 'B']) {
     const validator = createDirectSceneValidator(header)
