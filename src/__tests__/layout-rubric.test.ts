@@ -22,6 +22,17 @@ import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
 import { graphReachability } from '../layout/geometry.ts'
 import { shapePorts, diamondFacetPorts } from '../route-contracts.ts'
 
+it('port scoring includes the four text-box fallbacks and keeps both endpoints of the sampled route', () => {
+  const node = { id: 'A', label: 'A', shape: 'rectangle' as const, semanticShape: 'text', x: 10, y: 20, width: 80, height: 30 }
+  const loop = parseMermaid('flowchart LR\nA-->A').edges[0]!
+  const east = { x: 90.5, y: 35 }
+  // Moving the end while the start is checked affects the next score.
+  const points = [{ get x(): number { points[1] = { x: 90.51, y: 35 }; return 50 }, y: 20 }, east]
+  const edges = [{ ...loop, points }, { ...loop, points: [{ x: 50, y: 50 }, { x: 10, y: 35 }] }]
+  expect(portEndpointRate({ nodes: [node], edges })).toBe(1)
+  expect(portEndpointRate({ nodes: [node], edges })).toBe(0.75)
+})
+
 // Facet ports belong to a diamond drawn across its box; an hourglass on a
 // diamond base seats only its cardinal ports, labelled or not, so an end at a
 // box facet point is not on a designated port.
