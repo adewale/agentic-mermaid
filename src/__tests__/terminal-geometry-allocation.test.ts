@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { OccupancyMap } from '../ascii/occupancy.ts'
+import { combinedOccupancy, fixedObstacles, OccupancyMap } from '../ascii/occupancy.ts'
 import { getPath } from '../ascii/pathfinder.ts'
 import { allocateBoxRoutes, paintBoxRoute, type BoxRoute } from '../ascii/class-like-layout.ts'
 import { TerminalDocument, type TerminalMarker } from '../ascii/terminal-document.ts'
@@ -30,6 +30,33 @@ describe('bounded terminal search occupancy', () => {
     expect(clone.extent).toEqual({ maxX: 2, maxY: 7 })
     clone.delete('2,7')
     expect(clone.extent).toEqual({ maxX: 0, maxY: 0 })
+  })
+
+  test('releasing reservations restores fixed cells and both search bounds', () => {
+    const fixed = fixedObstacles([{ x: 1, y: 0, width: 1, height: 2 }])
+    const ports = new OccupancyMap()
+    const obstacles = combinedOccupancy(fixed, ports)
+    ports.set('1,1', true).set('8,3', true).set('2,7', true)
+    expect(obstacles.extent).toEqual({ maxX: 8, maxY: 7 })
+    ports.delete('8,3')
+    expect(obstacles.extent).toEqual({ maxX: 2, maxY: 7 })
+    ports.clear()
+    expect(obstacles.extent).toEqual({ maxX: 1, maxY: 1 })
+    expect(obstacles.has('1,1')).toBe(true)
+    expect(obstacles.hasCell(1, 1)).toBe(true)
+    expect(obstacles.hasCell(2, 7)).toBe(false)
+    expect(getPath(obstacles, { x: 0, y: 0 }, { x: 2, y: 0 })).toHaveLength(7)
+  })
+
+  test('fixed ports outside the packed range do not alias in-range cells', () => {
+    const ports = fixedObstacles([], [{ x: 0, y: 2 ** 26 }, { x: 1, y: -1 }])
+    expect(ports.has('0,67108864')).toBe(true)
+    expect(ports.hasCell(0, 2 ** 26)).toBe(true)
+    expect(ports.hasCell(1, -1)).toBe(true)
+    expect(ports.hasCell(1, 0)).toBe(false)
+    expect(ports.hasCell(0, 2 ** 26 - 1)).toBe(false)
+    expect(ports.has('01,-1')).toBe(false)
+    expect(() => fixedObstacles([], [{ x: 1.5, y: 0 }])).toThrow('Occupancy keys must be integer x,y coordinates')
   })
 
   test('routing consumes occupancy and known bounds without an iterable node map', () => {

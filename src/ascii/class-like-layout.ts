@@ -2,7 +2,7 @@ import type { Direction as DiagramDirection } from '../types.ts'
 import type { Direction, GridCoord } from './types.ts'
 import { Up, Down, Left, Right, gridKey } from './types.ts'
 import { getClearAxisPath, getPath, type RouteSearchWork, type RouteStep } from './pathfinder.ts'
-import { OccupancyMap } from './occupancy.ts'
+import { combinedOccupancy, fixedObstacles, OccupancyMap } from './occupancy.ts'
 import { allocateFacePort, countFaceDemand, faceSize } from './terminal-geometry.ts'
 import { tryParseCssColor, toHex } from '../shared/color-math.ts'
 import { endAlignedText, measuredText, type MeasuredTerminalText, type TerminalBounds, type TerminalDocument, type TerminalLineStyle, type TerminalOwner } from './terminal-document.ts'
@@ -432,15 +432,12 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     const loop = selfRank.get(relation), bus = member.get(index)
     return { relation, index, source: port(relation.from, from, `${index}\0start`, loop, bus && `${bus.id}\0start\0${relation.from}\0${from}`, relation.joins?.includes('start'), outer === relation.from), target: port(relation.to, to, `${index}\0end`, loop, bus && `${bus.id}\0end\0${relation.to}\0${to}`, relation.joins?.includes('end'), outer === relation.to), ...(loop === undefined ? {} : { loop }), ...(outer === undefined ? {} : { outer }) }
   })
-  // The map is a search adapter over cell rectangles; its payload is unused by
-  // getPath. No family-specific node store or dense output canvas is copied.
   const blocker = true
   // Route axes: 1 horizontal, 2 vertical, 3 a turn or an existing crossing.
-  const occupied = new OccupancyMap(), cardCells = new Set<string>(), routeCells = new Map<string, number>()
-  // Every occupied cell except crossable route ink: cards, protected marker
-  // approaches and text. The crossing search reads it directly instead of
-  // removing and restoring all earlier route ink for each failed route.
-  const solid = new OccupancyMap()
+  const reservations = new OccupancyMap(), routeCells = new Map<string, number>()
+  // Only protected approaches and text remain blocked in the crossing
+  // search. Both searches share the same fixed cards and headers below.
+  const protectedCells = new OccupancyMap()
   // Numeric mirror of routeCells (cells are nonnegative) for the crossing rule.
   const routeAxes = new Map<number, number>()
   // The low bit protects a physical approach; upper bits count pending
@@ -448,7 +445,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
   const markerCells = new Map<string, number>()
   const textBounds: TerminalBounds[] = []
   const occupy = (bounds: TerminalBounds) => {
-    for (let y = bounds.y; y < bounds.y + bounds.height; y++) for (let x = bounds.x; x < bounds.x + bounds.width; x++) { occupied.set(`${x},${y}`, blocker); solid.set(`${x},${y}`, blocker) }
+    for (let y = bounds.y; y < bounds.y + bounds.height; y++) for (let x = bounds.x; x < bounds.x + bounds.width; x++) { reservations.set(`${x},${y}`, blocker); protectedCells.set(`${x},${y}`, blocker) }
   }
   const geometry = [...boxes, ...additionalObstacles]
   const obstacles = geometry.flatMap(box => box.container ? [box.headerLabel ?? { x: box.x, y: box.y, width: box.width, height: box.headerHeight ?? 1 }] : [box])
@@ -458,7 +455,9 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     { x: box.x + box.width - 1, y: box.y, width: 1, height: box.height },
     { x: box.x, y: box.y + box.height - 1, width: box.width, height: 1 },
   ] : [box])
-  obstacles.forEach(occupy)
+  const cardCells = fixedObstacles(obstacles)
+  const occupied = combinedOccupancy(reservations, cardCells)
+  const solid = combinedOccupancy(protectedCells, cardCells)
   alignFacingPorts(plans, byId, member, held, dividers, obstacles)
   const cards = refine ? boxes.filter(box => !box.container) : [], cardIndex = new Map(cards.map((box, index) => [box.id, index]))
   const besideCards = besideFaces(cards)
@@ -498,7 +497,6 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       return crosses(fromX * 0x4000000 + fromY, axis) && crosses(toX * 0x4000000 + toY, axis) && (!acrossBands || acrossBands(fromX, fromY, toX, toY))
     }
   }
-  for (const key of occupied.keys()) cardCells.add(key)
   for (const plan of plans) for (const point of [plan.source, plan.target]) {
     const d = delta[point.side]
     for (let step = 0; step <= BOX_ROUTE_APPROACH_DISTANCE + 1; step++) {
@@ -565,7 +563,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     while (!free({ x, y, width, height })) x++
     return seat({ x, y, width, height })
   }
-  for (const [key, reservation] of markerCells) if (reservation & 1) { occupied.set(key, blocker); solid.set(key, blocker) }
+  for (const [key, reservation] of markerCells) if (reservation & 1) { reservations.set(key, blocker); protectedCells.set(key, blocker) }
   const routes: BoxRoute[] = []
   const physicalMarker = (key: string) => ((markerCells.get(key) ?? 0) & 1) === 1
   const approachCells = (port: BoxPort, steps = BOX_ROUTE_APPROACH_DISTANCE) => Array.from({ length: steps + 1 }, (_, step) => `${port.x + delta[port.side].x * step},${port.y + delta[port.side].y * step}`)
@@ -573,7 +571,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     for (let index = 0; index < points.length; index++) {
       const point = points[index]!, previous = points[index - 1], next = points[index + 1], key = gridKey(point)
       const axis = (previous ? previous.x === point.x ? 2 : 1 : 0) | (next ? next.x === point.x ? 2 : 1 : 0)
-      routeCells.set(key, (routeCells.get(key) ?? 0) | axis); occupied.set(key, blocker)
+      routeCells.set(key, (routeCells.get(key) ?? 0) | axis); reservations.set(key, blocker)
       routeAxes.set(point.x * 0x4000000 + point.y, routeCells.get(key)!)
     }
   }
@@ -625,7 +623,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     const policy = stepPolicy(relation)
     if (points.some((point, index) => {
       const key = gridKey(point)
-      return cardCells.has(key) || routeCells.has(key) || nearLabel.has(key) || (physicalMarker(key) && !ownApproach.has(key)) || textBounds.some(bounds => overlaps(bounds, { ...point, width: 1, height: 1 }))
+      return cardCells.hasCell(point.x, point.y) || routeCells.has(key) || nearLabel.has(key) || (physicalMarker(key) && !ownApproach.has(key)) || textBounds.some(bounds => overlaps(bounds, { ...point, width: 1, height: 1 }))
         || (index > 0 && policy !== undefined && !policy(points[index - 1]!.x, points[index - 1]!.y, point.x, point.y))
     })) return undefined
     let label: BoxText | undefined
@@ -633,7 +631,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     if (relation.lines?.some(line => line.length > 0)) {
       const measured = measuredText(relation.lines), bounds = { x: target.x + 1, y: slot.y + 1, width: measured.width, height: measured.height }
       const clearance = { x: bounds.x - 1, y: bounds.y - 1, width: bounds.width + 2, height: bounds.height + 2 }
-      const blocked = (x: number, y: number) => cardCells.has(`${x},${y}`) || routeCells.has(`${x},${y}`) || (markerCells.has(`${x},${y}`) && !own.has(`${x},${y}`)) || points.some(point => point.x === x && point.y === y)
+      const blocked = (x: number, y: number) => cardCells.hasCell(x, y) || routeCells.has(`${x},${y}`) || (markerCells.has(`${x},${y}`) && !own.has(`${x},${y}`)) || points.some(point => point.x === x && point.y === y)
       let clear = !textObstacles.some(box => overlaps(clearance, box)) && !textBounds.some(other => overlaps(clearance, other))
       for (let y = bounds.y; clear && y < bounds.y + bounds.height; y++) for (let x = bounds.x; clear && x < bounds.x + bounds.width; x++) if (blocked(x, y)) clear = false
       if (!clear) return undefined
@@ -729,7 +727,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     textBounds.push(seat); occupy(seat)
     // Later routes keep out of its clearance where they can: a line along it
     // would read as the caption's own. A route with no other way crosses it.
-    for (let y = seat.y - 1; y <= seat.y + seat.height; y++) for (let x = seat.x - 1; x <= seat.x + seat.width; x++) if (x >= 0 && y >= 0 && !occupied.has(`${x},${y}`)) occupied.set(`${x},${y}`, blocker)
+    for (let y = seat.y - 1; y <= seat.y + seat.height; y++) for (let x = seat.x - 1; x <= seat.x + seat.width; x++) if (x >= 0 && y >= 0 && !occupied.hasCell(x, y)) reservations.set(`${x},${y}`, blocker)
     return Object.freeze({ ...seat, lines: Object.freeze([...lines]), text: textOf(chosen.order) })
   }
   /**
@@ -773,7 +771,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       const junctions = Array.from({ length: last - first + 1 }, (_, offset) => first + offset).sort((a, b) => crowding(a) - crowding(b) || Math.abs(a - median) - Math.abs(b - median) || a - b).slice(0, 16)
       const free = (point: GridCoord): boolean => {
         const key = gridKey(point)
-        return point.x >= 0 && point.y >= 0 && !cardCells.has(key) && !routeCells.has(key) && (!physicalMarker(key) || own.has(key)) && !textBounds.some(bounds => overlaps(bounds, { ...point, width: 1, height: 1 }))
+        return point.x >= 0 && point.y >= 0 && !cardCells.hasCell(point.x, point.y) && !routeCells.has(key) && (!physicalMarker(key) || own.has(key)) && !textBounds.some(bounds => overlaps(bounds, { ...point, width: 1, height: 1 }))
       }
       const run = (points: GridCoord[], to: GridCoord) => {
         const from = points.at(-1)!, dx = Math.sign(to.x - from.x), dy = Math.sign(to.y - from.y)
@@ -797,7 +795,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
         for (let y = clearance.y; y < clearance.y + clearance.height; y++)
           for (let x = clearance.x; x < clearance.x + clearance.width; x++) {
             const key = `${x},${y}`
-            if ((markerCells.has(key) && !reserved.has(key)) || (overlaps(bounds, { x, y, width: 1, height: 1 }) && (routeCells.has(key) || cardCells.has(key)))) return undefined
+            if ((markerCells.has(key) && !reserved.has(key)) || (overlaps(bounds, { x, y, width: 1, height: 1 }) && (routeCells.has(key) || cardCells.hasCell(x, y)))) return undefined
           }
         return bounds
       }
@@ -902,12 +900,12 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     // its inner cells occupied prevents a detour through an endpoint before
     // doubling back to its exit and losing that turn when the marker paints.
     for (const point of [sourceExit, targetExit]) {
-      const key = gridKey(point), previous = occupied.get(key)
-      if (previous && !cardCells.has(key)) { removed.push([key, previous, solid.delete(key)]); occupied.delete(key) }
+      const key = gridKey(point), previous = reservations.get(key)
+      if (previous && !cardCells.hasCell(point.x, point.y)) { removed.push([key, previous, protectedCells.delete(key)]); reservations.delete(key) }
     }
     const clearExit = (point: BoxPort): boolean => {
       const d = delta[point.side]
-      return Array.from({ length: BOX_ROUTE_APPROACH_DISTANCE + 1 }, (_, step) => step).every(step => !cardCells.has(`${point.x + d.x * step},${point.y + d.y * step}`))
+      return Array.from({ length: BOX_ROUTE_APPROACH_DISTANCE + 1 }, (_, step) => step).every(step => !cardCells.hasCell(point.x + d.x * step, point.y + d.y * step))
     }
     const exitsClear = sourceExit.x >= 0 && sourceExit.y >= 0 && targetExit.x >= 0 && targetExit.y >= 0 && clearExit(source) && clearExit(target)
     const policy = stepPolicy(relation, plan.outer)
@@ -926,7 +924,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       const near = vertical ? sourceExit.y : sourceExit.x, far = vertical ? targetExit.y : targetExit.x
       const [first, last] = late ? [far, near] : [near, far], step = Math.sign(last - first)
       if (!step) return null
-      const free = (point: GridCoord) => point.x >= 0 && point.y >= 0 && (!occupied.has(gridKey(point)) || (point.x === targetExit.x && point.y === targetExit.y))
+      const free = (point: GridCoord) => point.x >= 0 && point.y >= 0 && (!occupied.hasCell(point.x, point.y) || (point.x === targetExit.x && point.y === targetExit.y))
       for (let turn = first; turn !== last + step; turn += step) {
         const corner = vertical ? [{ x: sourceExit.x, y: turn }, { x: targetExit.x, y: turn }] : [{ x: turn, y: sourceExit.y }, { x: turn, y: targetExit.y }]
         const points: GridCoord[] = [sourceExit]
@@ -959,9 +957,9 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     }
     const crossing = (policy: RouteStep | undefined) => getPath(solid, sourceExit, targetExit, preferred[source.side], policy ? (fromX, fromY, toX, toY) => canCross(fromX, fromY, toX, toY) && policy(fromX, fromY, toX, toY) : canCross, work)
     const search = (): GridCoord[] | null => {
-      for (const key of halo) occupied.set(key, blocker)
+      for (const key of halo) reservations.set(key, blocker)
       let middle = path()
-      for (const key of halo) occupied.delete(key)
+      for (const key of halo) reservations.delete(key)
       if (!middle && halo.length) middle = path()
       return middle ?? crossing(policy)
     }
@@ -986,7 +984,7 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
       }
     }
     if (!middle && work && work.pops >= work.limit) throw new TerminalWorkLimitError('route-search', work.limit)
-    for (const [key, previous, wasSolid] of removed) { occupied.set(key, previous); if (wasSolid) solid.set(key, previous) }
+    for (const [key, previous, wasSolid] of removed) { reservations.set(key, previous); if (wasSolid) protectedCells.set(key, previous) }
     if (!middle) throw new TerminalBoxRouteUnavailable(`No feasible terminal route for ${relation.id}; move the related cards or reduce their label footprint`, relationIndex)
     const approach = (port: BoxPort) => Array.from({ length: BOX_ROUTE_APPROACH_DISTANCE }, (_, step) => step === 0 ? port : ({ x: port.x + delta[port.side].x * step, y: port.y + delta[port.side].y * step }))
     const points = [...approach(source), ...middle, ...approach(target).reverse()]

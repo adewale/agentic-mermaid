@@ -1,7 +1,9 @@
+import type { TerminalBounds } from './terminal-document.ts'
+
 /** Search needs occupied cells and their current extent, not diagram nodes. */
 export interface PathOccupancy {
   has(key: string): boolean
-  /** Optional numeric form of `has("x,y")` for search hot paths; must agree with it. */
+  /** For integer grid coordinates, the numeric form must agree with `has("x,y")`. */
   hasCell?(x: number, y: number): boolean
   readonly extent: Readonly<{ maxX: number; maxY: number }>
 }
@@ -62,14 +64,59 @@ export class OccupancyMap<T = true> extends Map<string, T> implements PathOccupa
   }
 }
 
+const INVALID_COORDINATES = 'Occupancy keys must be integer x,y coordinates'
 const CELL_SPAN = 2 ** 26
 const inRange = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < CELL_SPAN && y < CELL_SPAN
 const cellKey = (x: number, y: number): number => x * CELL_SPAN + y
 
-function coordinates(key: string): readonly [number, number] {
+/** Fixed geometry needs no payload or per-axis deletion counts. Keep one
+ * key per cell, including the string fallback outside the packed range. */
+export function fixedObstacles(boxes: readonly TerminalBounds[], points: readonly { x: number; y: number }[] = []): Required<PathOccupancy> {
+  const cells = new Set<number | string>()
+  let maxX = 0, maxY = 0
+  const add = (x: number, y: number): void => {
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) throw new RangeError(INVALID_COORDINATES)
+    cells.add(inRange(x, y) ? cellKey(x, y) : `${x},${y}`)
+    maxX = Math.max(maxX, x); maxY = Math.max(maxY, y)
+  }
+  for (const box of boxes) {
+    for (let y = box.y; y < box.y + box.height; y++) for (let x = box.x; x < box.x + box.width; x++) add(x, y)
+  }
+  for (const point of points) add(point.x, point.y)
+  const hasCell = (x: number, y: number): boolean => cells.has(inRange(x, y) ? cellKey(x, y) : `${x},${y}`)
+  return {
+    extent: Object.freeze({ maxX, maxY }),
+    hasCell,
+    has(key) {
+      const pair = parseCoordinates(key)
+      return pair !== undefined && hasCell(pair[0], pair[1])
+    },
+  }
+}
+
+/** A live view: a temporary reservation may extend the search, then
+ * shrink it again, without ever removing an overlapping fixed cell. */
+export function combinedOccupancy(a: Required<PathOccupancy>, b: Required<PathOccupancy>): Required<PathOccupancy> {
+  return {
+    get extent() {
+      const left = a.extent, right = b.extent
+      return { maxX: Math.max(left.maxX, right.maxX), maxY: Math.max(left.maxY, right.maxY) }
+    },
+    has: key => a.has(key) || b.has(key),
+    hasCell: (x, y) => a.hasCell(x, y) || b.hasCell(x, y),
+  }
+}
+
+function parseCoordinates(key: string): readonly [number, number] | undefined {
   const comma = key.indexOf(','), x = Number(key.slice(0, comma)), y = Number(key.slice(comma + 1))
-  if (comma < 1 || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || key !== `${x},${y}`) throw new RangeError('Occupancy keys must be integer x,y coordinates')
+  if (comma < 1 || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || key !== `${x},${y}`) return undefined
   return [x, y]
+}
+
+function coordinates(key: string): readonly [number, number] {
+  const pair = parseCoordinates(key)
+  if (!pair) throw new RangeError(INVALID_COORDINATES)
+  return pair
 }
 
 function maximum(counts: ReadonlyMap<number, number>): number {
