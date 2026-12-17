@@ -124,4 +124,23 @@ const retry = render(() => renderMermaidSVGWithReceipt(fresh))
 assert.deepEqual(retry.result, first.result)
 assert.ok(retry.events.some(event => event.owner === 'direct-drawing' && event.outcome === 'miss'),
   'a fresh drawing must not publish after its producer changes')
+// A copied admission draws from a separate original. Even if the replacement
+// restores the producer, it must not publish under that copy's key.
+const captured = 'classDiagram\n CapturedA --> CapturedB'
+const classLower = getFamily('class')!.lowerScene!
+const classOriginal = directDrawingOf(classLower)!
+let replaced = false
+const replacement = sceneLowering((factory, context) => {
+  replaced = true
+  inheritDirectDrawing(sceneLowering(classOriginal), classLower)
+  return classOriginal(factory, context)
+})
+const interrupted = render(() => withRenderStageObserver(sample => {
+  if (sample.stage === 'layout') inheritDirectDrawing(replacement, classLower)
+}, () => renderMermaidSVGWithReceipt(captured)))
+assert.ok(replaced)
+assert.equal(directDrawingOf(classLower), classOriginal)
+const restored = render(() => renderMermaidSVGWithReceipt(captured))
+assert.deepEqual(restored.result, interrupted.result)
+assert.ok(restored.events.some(event => event.owner === 'direct-drawing' && event.outcome === 'miss'))
 delete host[symbol]

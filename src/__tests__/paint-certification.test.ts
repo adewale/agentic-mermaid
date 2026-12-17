@@ -178,7 +178,8 @@ test('the public ER custody boundary selects immutable Scene proof before direct
         rows.push({count,phase,sameSvg:previous===undefined||previous===rendered.svg,proof:rendered.receipt.layoutCertification,
           entities:(rendered.svg.match(/class="entity"/g)||[]).length,
           preflight:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='bypass'&&e.reason==='paint-proof-capacity'),
-          directAttempt:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='miss')});
+          directAttempt:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='miss'),
+          directReuse:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='hit'&&e.detail==='positioned-owner')});
         previous=rendered.svg;
       }
       const request=resolveRenderRequestForExecution(source,options,'svg');
@@ -188,17 +189,23 @@ test('the public ER custody boundary selects immutable Scene proof before direct
     }
     console.log(JSON.stringify(rows));
   `)
-  const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
+  const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' }, stdout: 'pipe', stderr: 'pipe' })
   expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
   const rows = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows).toHaveLength(6)
+  for (const count of [256, 257]) {
+    const cold = rows.find((row: { count: number; phase: string }) => row.count === count && row.phase === 'cold')
+    const warm = rows.find((row: { count: number; phase: string }) => row.count === count && row.phase === 'warm')
+    expect(warm.proof).toEqual(cold.proof)
+  }
   for (const row of rows) {
     expect({ count: row.count, phase: row.phase, sameSvg: row.sameSvg, proof: row.proof }).toMatchObject({ sameSvg: true, proof: { status: 'passed', issues: [] } })
     expect(row.proof.checks.operations).toBeLessThanOrEqual(400000)
     if (row.phase !== 'scene') {
       expect(row.entities).toBe(row.count)
       expect(row.preflight).toBe(row.count > 256)
-      expect(row.directAttempt).toBe(row.count <= 256)
+      expect(row.directAttempt).toBe(row.count <= 256 && row.phase === 'cold')
+      expect(row.directReuse).toBe(row.count <= 256 && row.phase === 'warm')
     }
   }
 }, 15000)

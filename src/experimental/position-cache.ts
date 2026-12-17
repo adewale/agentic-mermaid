@@ -409,7 +409,12 @@ export function retainOwnedDirectSvgPositioned(family: object, key: string, valu
   const retained = retainSnapshot(family, key, value, projection, false, true)
   if (request && retained && projection) return directWrapper(isolatedKey(family, key), retained, request, true)
 }
-function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, projection: FamilyPositionedView | undefined, copy: boolean, ownedProducer: boolean): PositionedSnapshot | undefined {
+/** The private renderer owns the fresh operation, but the cache needs an
+ * independent copy of this producer's geometry. */
+export function retainCapturedDirectSvgPositioned(family: object, key: string, value: FamilyLayoutResult, projection: FamilyPositionedView, request: object): void {
+  retainSnapshot(family, key, value, projection, true, true, request)
+}
+function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, projection: FamilyPositionedView | undefined, copy: boolean, ownedProducer: boolean, captureRequest?: object): PositionedSnapshot | undefined {
   // A finished graph is frozen and shared; the cache copies only the
   // request's wrapper and its public projection view, which callers may edit.
   const finishedGraph = sharesPositioned(value)
@@ -442,6 +447,12 @@ function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, 
   lastUse.set(retained, stores)
   retainedResults.add(retained.result)
   if (copy) copiedResults.add(retained.result)
+  // Require a complete modeled copy, including aliases and text custody.
+  // The operation still draws its original, never the cache's copy.
+  if (captureRequest && owned?.kind === 'copied') {
+    directResidency.set(retained, { locallyRepeated: false })
+    directOwners.set(value, { key: isolated, snapshot: retained, request: captureRequest, fresh: true })
+  }
   return retained
 }
 

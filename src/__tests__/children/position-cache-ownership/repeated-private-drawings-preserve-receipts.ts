@@ -16,6 +16,7 @@ for (const source of [
   'sequenceDiagram\n DirectOwnerA->>DirectOwnerB: retained message',
   'flowchart LR\n DirectOwnerA["wide 界"] --> DirectOwnerB',
   'stateDiagram-v2\n DirectOwnerA --> DirectOwnerB: retained transition',
+  'classDiagram\n CapturedA --> CapturedB: retained relation',
 ]) {
   const reference = withoutPositionCache(() => renderer.renderMermaidSVGWithReceipt(source))
   const reuse: number[] = [], finalSecurity: number[] = []

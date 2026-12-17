@@ -3,7 +3,7 @@ import { isOriginalEnrolledDefaultBackend } from './scene/backend.ts'
 import { directDrawingOf, originalDirectDrawingOf, type DrawingProducer } from './scene/drawing.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled } from './experimental-performance.ts'
-import { borrowedPositioned, cachedPositioned, clonePositioned, isRetainedPositionedSnapshot, positionedDrawingNeedsCopy, retainOwnedDirectSvgPositioned, retainPositioned, sharesPositioned } from './experimental/position-cache.ts'
+import { borrowedPositioned, cachedPositioned, clonePositioned, isRetainedPositionedSnapshot, positionedDrawingNeedsCopy, retainCapturedDirectSvgPositioned, retainOwnedDirectSvgPositioned, retainPositioned, sharesPositioned } from './experimental/position-cache.ts'
 import { observeCache } from './performance-observations.ts'
 import { layoutDebugEnvIdentity } from './layout/debug-env.ts'
 // Canonical resolved-request -> positioned-artifact seam.
@@ -234,6 +234,8 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
           retainedProjections.set(wrapper, projection)
           return wrapper
         }
+      } else if (borrow && request.output === 'svg' && projection) {
+        retainCapturedDirectSvgPositioned(descriptor, boundedKey, result, projection, request)
       } else {
         retainPositioned(descriptor, boundedKey, result, projection, isOwnedFamily(descriptor))
       }

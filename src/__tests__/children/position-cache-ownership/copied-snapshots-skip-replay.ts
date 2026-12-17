@@ -25,7 +25,7 @@ for (const lines of cases) {
   const before = draw.mock.calls.length
   const expected = render(source, options)
   assert.deepEqual(render(source, options), expected)
-  assert.equal(draw.mock.calls.length, before + 2)
+  assert.equal(draw.mock.calls.length, before + 1)
   const drawn = draw.mock.calls.length, certified = certify.mock.calls.length
   for (let repeat = 0; repeat < 3; repeat++) assert.deepEqual(render(source, options), expected)
   assert.equal(draw.mock.calls.length, drawn, 'warm render rebuilt drawing: ' + lines[0])
