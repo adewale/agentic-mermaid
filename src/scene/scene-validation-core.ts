@@ -6,6 +6,8 @@
  */
 
 import { assertInertGroup } from './group-emission.ts'
+import { directLeafConstructors } from './marks.ts'
+import type { createDirectPaintEmission } from './direct-paint-emission.ts'
 import { isRetainedPixelText } from '../shared/prepared-text.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { applyOutputSecurityPolicy } from '../output-security.ts'
@@ -789,11 +791,11 @@ function validateRole(kind: string, value: unknown, path: string, state: Validat
   return true
 }
 
-function validateNodeSerialization(value: SceneNode, path: string, state: ValidationState): string | undefined {
+function validateNodeSerialization<T extends SceneNode>(value: T, path: string, state: ValidationState, write: (node: T) => string = sceneNodeSerialization): string | undefined {
   let serialized: string | undefined
   let exactBytes: number | undefined
   try {
-    serialized = sceneNodeSerialization(value)
+    serialized = write(value)
     const bytes = boundedUtf8ByteLength(serialized, MAX_SERIALIZATION_BYTES_PER_NODE)
     // A successful count is exact for both budgets. An oversized node only
     // gave us a lower bound, so the aggregate still needs its own count.
@@ -1534,6 +1536,30 @@ export function createDirectSceneValidator(
   header: Omit<SceneDoc, 'parts'>,
   options: { readonly crossChecks?: boolean } = {},
 ): DirectSceneValidator {
+  return directValidation(header, options).validator
+}
+
+type TypedLeaf = Exclude<SceneNode, { kind: 'group' | 'document' }>
+
+/** Only these fresh constructors bind a writer. A caller of validator.node
+ * must still present an admitted Scene mark, even on this same validator. */
+export function createOwnedDrawingValidator<T>(
+  header: Omit<SceneDoc, 'parts'>,
+  emission: ReturnType<typeof createDirectPaintEmission>,
+  fragment: (node: TypedLeaf, svg: string, conditional: boolean) => T,
+) {
+  const { validator, submit } = directValidation(header, {})
+  const leaves = directLeafConstructors<T>((node, write) => {
+    // Owned capture freezes in place. On failure validate and write the
+    // original exactly once, keeping this occurrence conditional.
+    const kind = node.kind
+    const conditional = emission.snapshot(node) !== node
+    return fragment(node, submit(node, 0, node.kind === kind ? write : sceneNodeSerialization), conditional)
+  })
+  return { validator, leaves }
+}
+
+function directValidation(header: Omit<SceneDoc, 'parts'>, options: { readonly crossChecks?: boolean }) {
   const diagnostics: MutableDiagnostic[] = []
   validateSceneHeader(header, false, diagnostics)
   if (sceneValidationMode(header) === 'external') add(diagnostics, 'SCENE_DOCUMENT', 'scene.family', 'direct admission requires a built-in family')
@@ -1552,22 +1578,23 @@ export function createDirectSceneValidator(
       throw sceneAdmissionError(diagnostics, true)
     }
   }
-  return {
-    node(node, nesting = 0) {
-      open()
-      depth(nesting)
-      if (node.kind === 'group' && (!Array.isArray(node.children) || node.children.length !== 0)) {
-        add(diagnostics, 'SCENE_DOCUMENT', 'scene.parts', 'direct groups must be shallow headers with separately submitted children')
-        throw sceneAdmissionError(diagnostics, true)
-      }
-      const path = `scene.parts[${state.nodeCount}]`
-      validateNode(node, path, state, nesting)
-      // Typed leaves must be structurally admissible before any writer runs.
-      if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
-      const serialized = node.kind === 'document' ? sceneNodeSerialization(node) : validateNodeSerialization(node, path, state)
-      if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
-      return serialized!
-    },
+  const submit = <M extends SceneNode>(node: M, nesting: number, write: (node: M) => string): string => {
+    open()
+    depth(nesting)
+    if (node.kind === 'group' && (!Array.isArray(node.children) || node.children.length !== 0)) {
+      add(diagnostics, 'SCENE_DOCUMENT', 'scene.parts', 'direct groups must be shallow headers with separately submitted children')
+      throw sceneAdmissionError(diagnostics, true)
+    }
+    const path = `scene.parts[${state.nodeCount}]`
+    validateNode(node, path, state, nesting)
+    // Typed leaves must be structurally admissible before any writer runs.
+    if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
+    const serialized = node.kind === 'document' ? sceneNodeSerialization(node) : validateNodeSerialization(node, path, state, write)
+    if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
+    return serialized!
+  }
+  const validator: DirectSceneValidator = {
+    node(node, nesting = 0) { return submit(node, nesting, sceneNodeSerialization) },
     depth,
     enclosure(artworkId, owner) {
       open()
@@ -1605,6 +1632,7 @@ export function createDirectSceneValidator(
       return result
     },
   }
+  return { validator, submit }
 }
 
 function validateAggregateReferences(state: ValidationState): void {
