@@ -282,7 +282,11 @@ function ownedPositionedSnapshot<T>(source: T, limit: number): OwnedSnapshot<T> 
       copies.set(value, target = record)
       for (const key of Object.keys(value)) {
         weight += key.length * 2 + 16
-        record[key] = copy((value as Record<string, unknown>)[key])
+        const captured = copy((value as Record<string, unknown>)[key])
+        // Like structuredClone, preserve authored names such as __proto__
+        // as own mutable data, without invoking an inherited setter.
+        if (key in record) Object.defineProperty(record, key, { value: captured, enumerable: true, writable: true, configurable: true })
+        else record[key] = captured
       }
     } else {
       unmodelled = true
