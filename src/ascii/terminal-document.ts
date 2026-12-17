@@ -578,8 +578,6 @@ export class TerminalDocument {
   readonly diagnostics: TerminalProjectionDiagnostic[] = []
   readonly metrics = { writes: 0, overlayVisits: 0, outputCells: 0 }
   private rows = new Map<number, Map<number, TerminalCell>>()
-  /** Only place can populate an empty slot, including during flip replay. */
-  #insertionRevision = 0
   private elements = new Map<string, TerminalOwner>()
   /** Multi-owner sets by additive member hash; members compare by identity. */
   private ownerSets = new Map<number, TerminalOwnerSet[]>()
@@ -1425,13 +1423,9 @@ export class TerminalDocument {
 
   /** `owner` replaces `paint.owner`, so a replayed cell needs no copy. */
   private place(x: number, y: number, glyph: string, width: number, paint: TerminalPaint, block: TextBlock | undefined, owner = paint.owner): boolean {
-    const revision = this.#insertionRevision,
-      old = this.cell(x, y),
+    const old = this.cell(x, y),
       incoming = this.paintOwners(paint, owner)
-    // Owner import can reenter before admission. Recheck again at retirement
-    // because reading the stroke or its provenance can also trigger painting.
-    const empty = !old && width === 1 && typeof x === 'number' && revision === this.#insertionRevision && revision < Number.MAX_SAFE_INTEGER
-    if (!empty && !this.admit(x, y, glyph, width, paint, incoming)) return false
+    if (!this.admit(x, y, glyph, width, paint, incoming)) return false
     if (!block && paint.kind === 'surface' && old?.kind === 'surface' && old.textBlock && x >= old.textBlock.x && x + width <= old.textBlock.x + old.textBlock.width && this.compatibleTextSurface(old.owners, incoming)) block = old.textBlock
     if (old?.kind === 'mark' && paint.kind === 'stroke') {
       old.occludedOwners = this.unionOwners(old.occludedOwners ?? emptyOwners, incoming)
@@ -1456,9 +1450,7 @@ export class TerminalDocument {
       if (a !== undefined && a === b && this.distinctRoutes(old.owners, incoming)) this.warn('TERMINAL_ROUTE_OVERLAP', owners, x, y)
     }
     const contributions = originalStroke ? this.strokeSnapshot(owners, originalStroke, (originalStroke.owners ?? incoming) as TerminalOwnerSet, incomingMask, old?.kind === 'stroke' ? old : undefined) : undefined
-    if (!empty || revision !== this.#insertionRevision) {
-      for (let offset = 0; offset < width; offset++) this.retire(x + offset, y)
-    }
+    for (let offset = 0; offset < width; offset++) this.retire(x + offset, y)
     // Grow only past the extent; the checks are resize's own.
     const right = x + width,
       bottom = y + 1
@@ -1491,7 +1483,6 @@ export class TerminalDocument {
     }
     if (occludedOwners?.length) cell.occludedOwners = occludedOwners
     row.set(x, cell)
-    this.#insertionRevision++
     for (let offset = 1; offset < width; offset++) row.set(x + offset, { ...cell, glyph: WIDE_CHAR_CONTINUATION })
     if (this.lineWidths?.[y] !== undefined) this.lineWidths[y] = Math.max(this.lineWidths[y]!, x + width)
     this.metrics.writes += width

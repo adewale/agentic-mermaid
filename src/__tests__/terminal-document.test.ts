@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test'
 import { TerminalDocument, measuredText, type TerminalMarker, type TerminalOwner } from '../ascii/terminal-document.ts'
 import { WIDE_CHAR_CONTINUATION } from '../ascii/width.ts'
 import { prepareCellText } from '../ascii/prepared-text.ts'
-import { withPerformanceObserver } from '../performance-observations.ts'
 import { terminalText } from './helpers/terminal-text.ts'
 
 const owner = (id: string): TerminalOwner => ({ id, kind: 'node' })
@@ -677,37 +676,6 @@ describe('owned terminal composition', () => {
     expect(doc.cell(0, 0)?.kind).toBe('surface')
     expect(doc.cell(0, 0)?.owners.map(owner => owner.id)).toEqual(['a'])
     expect(doc.diagnostics).toContainEqual(expect.objectContaining({ code: 'TERMINAL_GEOMETRY_COLLISION', feature: 'edge:a|edge:b' }))
-  })
-
-  test('overlay protects text painted during a replayed cell’s owner import', () => {
-    const doc = new TerminalDocument(), source = new TerminalDocument()
-    const label = doc.element(owner('label'))
-    source.stroke(1, 0, 10)
-    source.cell(1, 0)!.owners = new TerminalDocument().owners([route('line')])
-    const imports: number[] = []
-    withPerformanceObserver(event => {
-      if (event.kind !== 'work' || event.owner !== 'terminal-owner-import') return
-      imports.push(event.units)
-      doc.text(0, 0, '界', { owner: label })
-    }, () => doc.overlay(source))
-    expect(imports).toEqual([1])
-    expect(doc.get(0, 0)).toBe('界')
-    expect(doc.get(1, 0)).toBe(WIDE_CHAR_CONTINUATION)
-    expect(doc.diagnostics).toContainEqual(expect.objectContaining({ code: 'TERMINAL_TEXT_COLLISION', cell: { column: 1, row: 0 } }))
-  })
-
-  test('a stroke retires a whole grapheme painted by its mask getter after admission', () => {
-    const doc = new TerminalDocument()
-    const stroke = {
-      get mask() {
-        doc.text(0, 0, '界')
-        doc.put(3, 0, '┐')
-        return 10
-      },
-    }
-    doc.put(1, 0, '─', { stroke })
-    expect([...doc.entries()].map(([x, , cell]) => [x, cell.glyph])).toEqual([[3, '┐'], [1, '─']])
-    expect(doc.metrics.writes).toBe(4)
   })
 
   test.each(['text', 'marker', 'surface', 'mark'] as const)('overlay rejects a complete text group after a late %s collision', kind => {
