@@ -126,23 +126,32 @@ export interface AllocatedTerminalText extends TerminalBounds {
   readonly text: MeasuredTerminalText
 }
 
+// A chart track often repeats the same glyph. Only its immutable measurement
+// is shared. Each occurrence still gets its own paint and allocation.
+let lastGlyph: { value: string; text: MeasuredTerminalText } | undefined
+
 /** Sanitize and measure once, before choosing a position or testing occupancy. */
 export function measuredText(value: string | readonly string[]): MeasuredTerminalText {
-  const rows = sanitizeTerminalText(typeof value === 'string' ? value : value.join('\n'), true).split('\n')
+  const safe = sanitizeTerminalText(typeof value === 'string' ? value : value.join('\n'), true)
+  const single = typeof safe === 'string' && safe.length === 1
+  if (single && lastGlyph?.value === safe) return lastGlyph.text
+  const rows = safe.split('\n')
   let maximum = 0
   const lines = rows.map(line => {
     let x = 0
-    const clusters = [...graphemes(line)].flatMap(glyph => {
-      const width = visualWidth(glyph)
-      if (!width) return []
-      const cluster = Object.freeze({ glyph, x, width })
+    const clusters = []
+    for (const glyph of graphemes(line)) {
+      const width = glyph.length === 1 ? charVisualWidth(glyph) : visualWidth(glyph)
+      if (!width) continue
+      clusters.push(Object.freeze({ glyph, x, width }))
       x += width
-      return [cluster]
-    })
+    }
     maximum = Math.max(maximum, x)
     return Object.freeze(clusters)
   })
-  return Object.freeze({ [measuredBrand]: true as const, width: maximum, height: lines.length, emptyRows: Object.freeze(rows.flatMap((row, index) => (row.length === 0 ? [index] : []))), lines: Object.freeze(lines) })
+  const text = Object.freeze({ [measuredBrand]: true as const, width: maximum, height: lines.length, emptyRows: Object.freeze(rows.flatMap((row, index) => (row.length === 0 ? [index] : []))), lines: Object.freeze(lines) })
+  if (single) lastGlyph = { value: safe, text }
+  return text
 }
 /** The same measured rows, each ending on the block's right edge: a block
  * set against something on its right reads flush with it. */
@@ -473,6 +482,17 @@ const flipYGlyph: Readonly<Record<string, string>> = {
   '⎩': '⎧',
   '⎫': '⎭',
   '⎭': '⎫',
+}
+
+// The validated four-bit mask and alphabet identify an unstyled stroke.
+// Leave ownership, provenance, glyph selection and merge state on each cell.
+const basicStrokes = new Array<TerminalStroke | undefined>(32).fill(undefined)
+function frozenStroke(mask: number, { ascii, style, rounded }: Omit<TerminalStroke, 'mask'>): TerminalStroke {
+  if (typeof ascii === 'boolean' && style === undefined && rounded === undefined) {
+    const index = ascii ? mask + 16 : mask
+    return basicStrokes[index] ??= Object.freeze({ mask, ascii, style, rounded })
+  }
+  return Object.freeze({ mask, ascii, style, rounded })
 }
 
 function strokeGlyph(stroke: TerminalStroke): string {
@@ -1482,7 +1502,7 @@ export class TerminalDocument {
 
   stroke(x: number, y: number, mask: number, paint: TerminalPaint & Omit<TerminalStroke, 'mask'> = {}): void {
     if (!Number.isInteger(mask) || mask < 1 || mask > 15) throw new RangeError('stroke mask must contain terminal cardinal ports')
-    const stroke = Object.freeze({ mask, ascii: paint.ascii, style: paint.style, rounded: paint.rounded })
+    const stroke = frozenStroke(mask, paint)
     this.putCell(x, y, strokeGlyph(stroke), { ...paint, kind: 'stroke', stroke }, true)
   }
 
@@ -1495,7 +1515,7 @@ export class TerminalDocument {
       integer(x + 1, 'width')
       integer(y + 1, 'height')
       if (!Number.isInteger(mask) || mask < 1 || mask > 15) throw new RangeError('stroke mask must contain terminal cardinal ports')
-      const stroke = Object.freeze({ mask, ascii: settings.ascii, style: settings.style, rounded: settings.rounded })
+      const stroke = frozenStroke(mask, settings)
       return { x, y, glyph: strokeGlyph(stroke), stroke, role }
     })
     const shared = this.canonicalPaint({ ...settings, kind: 'stroke' })
@@ -1529,7 +1549,7 @@ export class TerminalDocument {
       })
       const uniform = aligned.every(mask => mask === union)
       if (!uniform) this.reserveStrokeProvenance(set.length + 1) // retained array slots/header BEFORE allocation
-      const stroke = Object.freeze({ mask: union, ascii: paint.ascii, style: paint.style, rounded: paint.rounded })
+      const stroke = frozenStroke(union, paint)
       const role: CharRole = union & 10 && union & 5 ? 'corner' : 'line'
       const cell = { kind: 'stroke', role, stroke, owners: set, [strokeContributors]: set, [strokeContributions]: uniform ? union : Object.freeze(aligned) } as unknown as TerminalCell
       return { x, y, glyph: strokeGlyph(stroke), paint: cell as TerminalPaint, set }

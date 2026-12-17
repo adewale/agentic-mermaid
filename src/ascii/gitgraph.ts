@@ -65,8 +65,9 @@ export function renderGitGraphTerminal(
       return
     }
     doc.textBlock(x, y, branch.name, paint(element, branch.name, 'text', 'text'))
-    if (vertical) for (let row = titleRows + 1; row <= height; row++) doc.stroke(x, row, 5, { ...paint(element, branch.name, 'line', 'stroke'), ascii: config.useAscii })
-    else for (let col = labelWidth + 1; col < width; col++) doc.stroke(col, y, 10, { ...paint(element, branch.name, 'line', 'stroke'), ascii: config.useAscii })
+    const rail = { ...paint(element, branch.name, 'line', 'stroke'), ascii: config.useAscii }
+    if (vertical) for (let row = titleRows + 1; row <= height; row++) doc.stroke(x, row, 5, rail)
+    else for (let col = labelWidth + 1; col < width; col++) doc.stroke(col, y, 10, rail)
   })
   const byId = new Map(diagram.commits.map(commit => [commit.id, commit]))
   const plans = diagram.commits.flatMap(commit =>
@@ -115,13 +116,11 @@ export function renderGitGraphTerminal(
     doc.port(element, { nodeId: parent.id, ...source, side: vertical ? 'B' : 'R', end: 'start', markers: [] })
     doc.port(element, { nodeId: commit.id, ...target, side: vertical ? (source.x === target.x ? 'T' : source.x < target.x ? 'L' : 'R') : source.y === target.y ? 'L' : source.y < target.y ? 'T' : 'B', end: 'end', markers: [] })
     const points = [source, vertical ? { x: source.x, y: target.y } : { x: target.x, y: source.y }, target]
-    const cells = new Map<string, { x: number; y: number; mask: number }>()
-    const add = (x: number, y: number, mask: number): void => {
-      const key = `${x},${y}`,
-        cell = cells.get(key)
-      if (cell) cell.mask |= mask
-      else cells.set(key, { x, y, mask })
-    }
+    // The rail and stem meet only at the bend. Emit each interior cell
+    // once, when its outgoing direction is known, carrying the incoming
+    // direction across the bend. Neither endpoint has both directions.
+    const route = { ...paint(element, commit.branch, 'line', 'stroke'), ascii: config.useAscii }
+    let incoming = 0
     for (let segment = 1; segment < points.length; segment++) {
       const start = points[segment - 1]!,
         end = points[segment]!,
@@ -131,15 +130,11 @@ export function renderGitGraphTerminal(
         backward = dx > 0 ? 8 : dx < 0 ? 2 : dy > 0 ? 1 : 4
       let { x, y } = start
       while (x !== end.x || y !== end.y) {
-        add(x, y, forward)
+        if (incoming) doc.stroke(x, y, incoming | forward, route)
         x += dx
         y += dy
-        add(x, y, backward)
+        incoming = backward
       }
-    }
-    for (const { x, y, mask } of cells.values()) {
-      if ((x === source.x && y === source.y) || (x === target.x && y === target.y)) continue
-      doc.stroke(x, y, mask, { ...paint(element, commit.branch, 'line', 'stroke'), ascii: config.useAscii })
     }
   }
   for (const commit of diagram.commits) {
