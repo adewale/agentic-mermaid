@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { bendCount, steepArrivals } from '../layout/route-geometry.ts'
+import { forwardLinkFlags } from '../layout/forward-links.ts'
 import { createLayoutRouteEdges, routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { buildRoutePortHints, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
@@ -1132,6 +1133,30 @@ describe('route contracts — determinism', () => {
     const a = JSON.stringify(layoutEdges(MFA_SOURCE).map(e => e.points))
     const b = JSON.stringify(layoutEdges(MFA_SOURCE).map(e => e.points))
     expect(a).toBe(b)
+  })
+})
+
+describe('forwardLinkFlags', () => {
+  it('keeps strict endpoint equality when a malformed ID is NaN', () => {
+    const invalid = NaN as unknown as string
+    expect(forwardLinkFlags([{ source: 'A', target: invalid }, { source: invalid, target: 'A' }])).toEqual([true, true])
+  })
+
+  it('reads current endpoints in order when a link becomes a self-loop at classification', () => {
+    const reads: string[] = []
+    let targets = 0
+    const link = {
+      get source() { reads.push('source'); return 'A' },
+      get target() {
+        reads.push('target')
+        targets++
+        // Each pass counts, schedules, then classifies the link.
+        return targets === 3 || targets === 6 ? 'A' : 'B'
+      },
+    }
+    expect(forwardLinkFlags([link])).toEqual([false])
+    // Each strategy also reads the endpoints once to count backward links.
+    expect(reads).toEqual(Array(8).fill(['source', 'target']).flat())
   })
 })
 
