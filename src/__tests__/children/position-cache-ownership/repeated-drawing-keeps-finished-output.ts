@@ -31,6 +31,40 @@ for (const extra of [0, 1]) {
   assert.equal(cachedDirectDrawing(next, borrowedPositioned(family, key, next)!.result, true), undefined)
 }
 
+// One finish can make room for a fresh drawing. Skip the oldest if it
+// cannot cover the deficit, and never release two to make one drawing fit.
+{
+  const admit = (key: string, drawing = small) => {
+    const request = {}
+    const layout = retainOwnedDirectSvgPositioned(family, key, { positioned: { width: 1, height: 1 } }, projection, request)!
+    assert.equal(cachedDirectDrawing(request, layout, true), undefined)
+    return { request, layout, retained: retainDirectDrawing(request, layout, drawing) }
+  }
+  const short = { identity: 'finish', svg: small.svg, diagnostics: [] }
+  const long = { ...short, svg: 'x'.repeat(1024) }
+  const finishes = [short, long, long]
+  const prior = finishes.map((output, index) => {
+    const key = 'old' + index
+    const { request, layout, retained } = admit(key)
+    assert.equal(retained, small)
+    retainFinishedDirectDrawing(request, layout, small, output)
+    return use(key, small.svg)
+  })
+  const read = () => prior.map(({ request, layout }) => finishedDirectDrawing(request, layout, small, 'finish'))
+  assert.deepEqual(read(), finishes)
+  // Four fixed charges, three small raw SVGs and the two surviving finishes.
+  const spare = 8 * 1024 * 1024 - 4 * (8192 + 12) - 3 * 24 - 2 * 276 - 4 * (short.svg.length + long.svg.length)
+  const candidate = { ...small, svg: 'y'.repeat(spare / 4) }
+  assert.equal(admit('over', { ...candidate, svg: candidate.svg + 'y' }).retained, undefined)
+  assert.deepEqual(read(), finishes)
+  assert.ok(admit('next', candidate).retained === candidate)
+  assert.deepEqual(read(), [short, undefined, long])
+  assert.ok(use('next', candidate.svg).cached === candidate)
+  assert.equal(use('old1', small.svg).cached, small)
+  // Replace the geometry, releasing all drawings before the next scenario.
+  for (const key of ['old0', 'old1', 'old2', 'next']) retainOwnedDirectSvgPositioned(family, key, { positioned: { width: 2, height: 2 } })
+}
+
 // Large drawings fill the tier's weight budget, leaving less room than
 // the repeated drawing's finished output needs.
 for (let index = 0; index < 12; index++) {

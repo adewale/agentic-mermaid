@@ -24,8 +24,9 @@ const directOwners = new WeakMap<FamilyLayoutResult, { key: string; snapshot: Po
 const MAX_WEIGHT = 16 * 1024 * 1024
 const DRAWING_WEIGHT = 8 * 1024 * 1024
 const DRAWING_REPLACEMENT_AGE = 128
-// At most one first-use drawing may occupy spare space until the next
-// private lookup. Removing it (including geometry eviction) clears the key.
+// One first-use drawing may use a free slot until the next private lookup.
+// It can release one older finish for space, even if it then expires unused.
+// Removing the drawing (including geometry eviction) clears the pending key.
 let pendingDrawing: string | undefined
 interface DrawingEntry {
   readonly owner: PositionedSnapshot
@@ -487,7 +488,7 @@ export function cachedDirectDrawing(request: object, layout: FamilyLayoutResult,
 }
 
 /** Derived drawings have their own bounded tier and cannot evict geometry.
- * Cold cyclic sources use spare capacity. Consecutive reuse or a working-set
+ * Cold cyclic sources use spare capacity after the first use. Consecutive reuse or a working-set
  * change that leaves the oldest drawing unused may replace drawings.
  * Evicting geometry invalidates its dependent certified drawing artifact. */
 /** A locally repeated drawing, or one replacing a drawing unused for
@@ -509,12 +510,22 @@ export function retainDirectDrawing(request: object, layout: FamilyLayoutResult,
     // literal limitations. Exclude variable evidence: the larger repaired
     // record with an empty SVG costs < 5 KiB including the 1024 overhead.
     // Reserve 8 KiB without a fresh walk. Recheck if certificate fields grow.
-    // A nested render may already have used this snapshot or the spare space.
+    // A nested render may already have used this snapshot or the pending slot.
     const proof = drawing.certification
     if (proof.status !== 'passed' || proof.issues.length || proof.geometry || proof.layoutCost || proof.outputDigest
       || residency.lastUse !== undefined || pendingDrawing !== undefined || drawings.peek(entry.key)) return
     const weight = entry.key.length * 2 + drawing.svg.length * 4 + 8192
-    if (!drawings.canFit(entry.key, weight)) return
+    if (!drawings.canFit(entry.key, weight)) {
+      // One older finished output may make room for a new drawing.
+      // Keep the certified drawing and its recency. Test the exact combined
+      // weight before releasing anything, including on oversized misses.
+      if (weight > DRAWING_WEIGHT || !drawings.canFit(entry.key, 0)) return
+      if (!drawings.decreaseFirstWeight((key, donor) => {
+        if (!donor.finished || !drawings.canFit(key, donor.baseWeight + weight)) return
+        donor.finished = undefined
+        return donor.baseWeight
+      })) return
+    }
     drawings.set(entry.key, { owner: entry.snapshot, drawing, baseWeight: weight, finished: undefined }, weight)
     pendingDrawing = entry.key
     return drawing

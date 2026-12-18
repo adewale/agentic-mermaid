@@ -24,6 +24,22 @@ export class WeightedLru<K, V> {
     const oldest = this.#entries.values().next()
     return oldest.done ? undefined : oldest.value.value
   }
+  /** Shed part of one value, oldest first. Keep its position and removal hook.
+   * The owner must release the data before returning its reduced weight.
+   * Order is live, so cap calls at the initial size even if a lookup refreshes a key. */
+  decreaseFirstWeight(release: (key: K, value: V) => number | undefined): boolean {
+    let remaining = this.#entries.size
+    for (const [key, entry] of this.#entries) {
+      if (remaining-- === 0) return false
+      const weight = release(key, entry.value)
+      if (weight === undefined) continue
+      if (!Number.isFinite(weight) || weight < 0 || weight >= entry.weight || this.#entries.get(key) !== entry) return false
+      this.#weight -= entry.weight - weight
+      entry.weight = weight
+      return true
+    }
+    return false
+  }
   /** The heaviest entry's key and weight, without changing recency. */
   heaviest(): { key: K; weight: number } | undefined {
     let found: { key: K; weight: number } | undefined
