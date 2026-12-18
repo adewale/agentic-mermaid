@@ -7,7 +7,7 @@ import ts from 'typescript'
  * schema projection, not the Node SDK/Markdown documentation fields. Schema
  * prose and terminal metadata have independent owners: omitting render-only
  * schema descriptions must never disable an offered terminal adapter. */
-function runtimeSource(source: string, path: string, schemaDocumentation: boolean, terminalAdapter: boolean): string {
+function runtimeSource(source: string, path: string, schemaDocumentation: boolean, terminalAdapter: boolean, loadedFamilyOnly: boolean): string {
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const fieldObjects = new Set<ts.ObjectLiteralExpression>()
   const styleFieldObjects = new Set<ts.ObjectLiteralExpression>()
@@ -52,8 +52,30 @@ function runtimeSource(source: string, path: string, schemaDocumentation: boolea
     }
     return false
   }
+  // browser-lazy.ts rejects unknown headers before loading render-core. Every
+  // request there (including dependency retries) supplies its own descriptor.
+  // Omit only the unbound resolver's fallback, keeping the descriptor read,
+  // parser classification and expected-family check in their original places.
+  let fallback: ts.BinaryExpression | undefined
+  if (loadedFamilyOnly) {
+    const named = (node: ts.Node | undefined, name: string) => node && ts.isIdentifier(node) && node.text === name
+    const declarations = file.statements.filter(ts.isFunctionDeclaration)
+      .filter(statement => named(statement.name, 'resolveRenderRequestForExecution'))
+      .flatMap(statement => statement.body?.statements.filter(ts.isVariableStatement) ?? [])
+      .flatMap(statement => statement.declarationList.declarations.filter(item => named(item.name, 'family')))
+    const value = declarations.length === 1 ? declarations[0]?.initializer : undefined
+    if (!value || !ts.isBinaryExpression(value) || value.operatorToken.kind !== ts.SyntaxKind.QuestionQuestionToken
+      || !ts.isPropertyAccessExpression(value.left) || value.left.questionDotToken
+      || !named(value.left.expression, 'resolutionOptions') || !named(value.left.name, 'familyDescriptor')
+      || !ts.isCallExpression(value.right) || value.right.questionDotToken || value.right.typeArguments
+      || !named(value.right.expression, 'capturedRequestFamily') || value.right.arguments.length !== 2
+      || !named(value.right.arguments[0], 'detectedSource') || !ts.isNonNullExpression(value.right.arguments[1]!)
+      || !named(value.right.arguments[1]!.expression, 'classification')) throw new Error('Unsupported loaded-family resolver fallback')
+    fallback = value
+  }
   const transformed = ts.transform(file, [context => root => {
     const visit: ts.Visitor = node => {
+      if (node === fallback) return fallback.left
       if (ts.isObjectLiteralExpression(node)) {
         const fields = fieldObjects.has(node)
         const schemaRoot = inSchema(node) && node.properties.some(property => ts.isPropertyAssignment(property)
@@ -86,6 +108,7 @@ function runtimeSource(source: string, path: string, schemaDocumentation: boolea
 }
 
 interface BrowserBuild {
+  readonly initialOptions?: { entryPoints?: readonly unknown[] | Readonly<Record<string, string>>; stdin?: unknown }
   onLoad(options: { filter: RegExp }, callback: (args: { path: string }) => { contents: string; loader: 'ts'; resolveDir: string } | undefined): void
   onResolve(options: { filter: RegExp }, callback: (args: { path: string; resolveDir: string; kind?: string; importer?: string }) => { path: string } | undefined): void
 }
@@ -366,6 +389,10 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
   return {
     name: 'runtime-render-contract',
     setup(build: BrowserBuild) {
+      // The focused ZenUML build inherits these plugins with a different entry.
+      const entries = Object.values(build.initialOptions?.entryPoints ?? {})
+      const loadedFamilyOnly = sourceOnlySceneAdmission && lazyLayoutOptimization && build.initialOptions?.stdin === undefined
+        && entries.length === 1 && entries[0] === 'src/browser-lazy.ts'
       if (sourceOnlySceneAdmission && !schemaDocumentation) build.onLoad({ filter: /[\\/]src[\\/]agent[\\/]op-schema-definitions\.ts$/ }, ({ path }) => ({
         contents: runtimeMutationSchemaSource(readFileSync(path, 'utf8'), path), loader: 'ts', resolveDir: dirname(path),
       }))
@@ -475,7 +502,8 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
       }))
       build.onLoad({ filter: /[\\/]src[\\/](?:render-contract|scene[\\/](?:style-spec|role-style-contract))\.ts$/ }, ({ path }) => !path.endsWith('render-contract.ts') && schemaDocumentation ? undefined : ({
         contents: runtimeSource(coalesceRuntimePrimitives && path.endsWith('render-contract.ts')
-          ? runtimeFamilyDiagnosticsSource(readFileSync(path, 'utf8'), path) : readFileSync(path, 'utf8'), path, schemaDocumentation, terminalAdapter),
+          ? runtimeFamilyDiagnosticsSource(readFileSync(path, 'utf8'), path) : readFileSync(path, 'utf8'), path, schemaDocumentation, terminalAdapter,
+          loadedFamilyOnly && path === fileURLToPath(new URL('../../src/render-contract.ts', import.meta.url))),
         loader: 'ts',
         resolveDir: dirname(path),
       }))
