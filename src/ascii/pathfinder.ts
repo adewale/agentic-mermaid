@@ -133,7 +133,7 @@ class OpenSet {
 }
 
 /** Searched extents up to this many cells keep their state in dense arrays of
- * nine bytes a cell, reused (and retained) across searches; larger or
+ * eight bytes a cell, reused (and retained) across searches; larger or
  * non-integer extents use maps. A dense cost never exceeds the pops spent. */
 const DENSE_SEARCH_CELLS = 1 << 22
 
@@ -141,8 +141,9 @@ const DENSE_SEARCH_CELLS = 1 << 22
  * Dense state is stamped with a per-search generation instead of cleared. */
 class CellStates {
   private stamps = new Uint32Array(0)
-  private costs = new Int32Array(0)
-  private moves = new Int8Array(0)
+  /** Each unit-cost arrival improves a distinct slot along its path. At most
+   * 2²² slots bound the cost, leaving the low byte for the signed move. */
+  private arrivals = new Int32Array(0)
   private generation = 0
   private dense = false
   private readonly costMap = new Map<number, number>()
@@ -154,24 +155,27 @@ class CellStates {
     if (!dense) return
     if (this.stamps.length < cells) {
       const size = Math.min(DENSE_SEARCH_CELLS, Math.max(cells, this.stamps.length * 2))
-      this.stamps = new Uint32Array(size); this.costs = new Int32Array(size); this.moves = new Int8Array(size); this.generation = 0
+      this.stamps = new Uint32Array(size); this.arrivals = new Int32Array(size); this.generation = 0
     }
     if (++this.generation === 0x1_0000_0000) { this.stamps.fill(0); this.generation = 1 }
   }
 
   /** Best known cost, or Infinity for a cell not reached yet. */
   cost(key: number): number {
-    if (this.dense) return this.stamps[key] === this.generation ? this.costs[key]! : Infinity
+    if (this.dense) return this.stamps[key] === this.generation ? this.arrivals[key]! >>> 8 : Infinity
     return this.costMap.get(key) ?? Infinity
   }
 
   /** Index of the move that reached the cell; -1 for the start. */
   move(key: number): number {
-    return this.dense ? this.moves[key]! : this.moveMap.get(key)!
+    if (!this.dense) return this.moveMap.get(key)!
+    const arrival = this.arrivals[key]!
+    // Preserve missing indices and sign-extend the original Int8 move.
+    return arrival && ((arrival << 24) >> 24)
   }
 
   set(key: number, cost: number, move: number): void {
-    if (this.dense) { this.stamps[key] = this.generation; this.costs[key] = cost; this.moves[key] = move; return }
+    if (this.dense) { this.stamps[key] = this.generation; this.arrivals[key] = (cost << 8) | (move & 255); return }
     this.costMap.set(key, cost); this.moveMap.set(key, move)
   }
 }
