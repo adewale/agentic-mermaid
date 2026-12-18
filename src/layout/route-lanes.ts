@@ -9,7 +9,7 @@ import { shapeRoutingProfile } from '../shape-outline.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
 import { measurePairContact, ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
 import { countOpposingRouteOverlaps } from '../shared/edge-overlaps.ts'
-import { laneMarkerBlocker } from './route-marker-clearance.ts'
+import { laneMarkerBlocker, ownsLayoutRouteInputs } from './route-marker-clearance.ts'
 import { terminalAssignment } from './terminal-assignment.ts'
 import { CAPTION_BESIDE_GAP, LABEL_PILL_PADDING, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelRectangle, pillRectangle } from '../shared/edge-label-geometry.ts'
 import { pillMeetsGroupFrame } from './label-conflicts.ts'
@@ -340,6 +340,20 @@ function collectLaneBlockers(
  * clear.
  */
 export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ctx: LaneContext): Point | null {
+  return searchLabelSlot(edge, start, end, ctx)
+}
+
+type Obstacle = { x: number; y: number; w: number; h: number; x1: number; y1: number; gap: number }
+
+/** Z candidates for one edge see the same nodes, captions and shafts until
+ * the first write ends the search. Each leg still clips that ordered list to
+ * its own band. A caller or host measurement may change obstacles mid-search. */
+export function zLabelSlots(edge: PositionedEdge, ctx: LaneContext) {
+  const fixed = ownsLayoutRouteInputs(ctx.edges, ctx.style) ? { obstacles: undefined } : undefined
+  return (start: Point, end: Point) => searchLabelSlot(edge, start, end, ctx, fixed)
+}
+
+function searchLabelSlot(edge: PositionedEdge, start: Point, end: Point, ctx: LaneContext, fixed?: { obstacles: Obstacle[] | undefined }): Point | null {
   if (!edge.label) return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
   const m = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), ctx.style)
   const PAD = 2
@@ -355,7 +369,7 @@ export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ct
   // pass can move it. Final closure has no such future pass: both rendered
   // 8px halos must clear now (16px between the inner pills).
   const labelGap = ctx.finalLabelClearance ? 16 : PAD, routeGap = ctx.finalLabelClearance ? 8 : PAD
-  const others = ctx.edges.filter(other => other !== edge && !(edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex))
+  const others = fixed?.obstacles ? [] : ctx.edges.filter(other => other !== edge && !(edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex))
   const otherLabel = (other: PositionedEdge) => !ctx.finalLabelClearance && isMovableReciprocalLabel(edge, other, ctx) ? null : labelRectangle(other, ctx.style)
   const vertical = Math.abs(start.x - end.x) < EPS, axisAligned = vertical !== (Math.abs(start.y - end.y) < EPS)
   const main = vertical ? 'y' : 'x', cross = vertical ? 'x' : 'y', crossEnd = vertical ? 'x1' : 'y1', mainEnd = vertical ? 'y1' : 'x1'
@@ -366,14 +380,21 @@ export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ct
   // half a pill of the lane, so an obstacle clear of that box blocks none.
   const bandLo = Math.min(start[cross], end[cross]) - crossHalf - 1e-6, bandHi = Math.max(start[cross], end[cross]) + crossHalf + 1e-6
   const reachLo = Math.min(start[main], end[main]) - half - 1e-6, reachHi = Math.max(start[main], end[main]) + half + 1e-6
-  type Obstacle = { x: number; y: number; w: number; h: number; x1: number; y1: number; gap: number }
   let obstacleList: Obstacle[] | undefined
   const obstacles = (): Obstacle[] => {
     if (obstacleList) return obstacleList
+    const inBand = (x: number, y: number, x1: number, y1: number, gap: number) =>
+      !axisAligned || (vertical ? x1 : y1) + gap >= bandLo && (vertical ? x : y) - gap <= bandHi
+        && (vertical ? y1 : x1) + gap >= reachLo && (vertical ? y : x) - gap <= reachHi
+    if (fixed?.obstacles) return obstacleList = fixed.obstacles.filter(o => inBand(o.x, o.y, o.x1, o.y1, o.gap))
     const list: Obstacle[] = obstacleList = []
+    const all: Obstacle[] | undefined = fixed ? [] : undefined
     const add = (x: number, y: number, w: number, h: number, x1: number, y1: number, gap: number): void => {
-      if (!axisAligned || (vertical ? x1 : y1) + gap >= bandLo && (vertical ? x : y) - gap <= bandHi
-        && (vertical ? y1 : x1) + gap >= reachLo && (vertical ? y : x) - gap <= reachHi) list.push({ x, y, w, h, x1, y1, gap })
+      const near = inBand(x, y, x1, y1, gap)
+      if (!near && !all) return
+      const obstacle = { x, y, w, h, x1, y1, gap }
+      all?.push(obstacle)
+      if (near) list.push(obstacle)
     }
     for (const node of ctx.nodes) add(node.x, node.y, node.width, node.height, node.x + node.width, node.y + node.height, nodeClearance(node))
     for (const other of others) {
@@ -389,6 +410,7 @@ export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ct
         add(sxLo, syLo, sxHi - sxLo, syHi - syLo, sxHi, syHi, routeGap)
       }
     }
+    if (fixed) fixed.obstacles = all
     return list
   }
   // The pill overlaps the obstacle or comes closer to it than its gap.

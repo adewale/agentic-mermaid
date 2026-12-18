@@ -619,7 +619,8 @@ function settleEdgeLabelPills(input:
   const graph = input.mode === 'graph' ? input.graph : undefined
   const options: LabelOptions & { clippedOnly?: boolean } | undefined = detached ? { seats: input.view.search } : input.options
   let routeWork = LABEL_ROUTE_WORK
-  const labeled = positioned.edges.filter(e => e.label && e.labelPosition && e.points.length >= 2)
+  const edges = positioned.edges
+  const labeled = edges.filter(e => e.label && e.labelPosition && e.points.length >= 2)
   if (labeled.length === 0) return
   const rectOf = (e: PositionedEdge): Rectangle | null => {
     const r = labelRectangle(e, style)
@@ -633,11 +634,16 @@ function settleEdgeLabelPills(input:
   const seats = options?.preserveRouteClearance ? undefined : options?.seats?.(positioned, style, labeled, clearPaintRectangle, rectOf, intersects)
   const commit = detached ? input.view.commit : (edge: PositionedEdge, point: Point) => { edge.labelPosition = point }
 
+  const graphSeats = input.mode === 'graph' && ownsLayoutRouteInputs(edges, style)
   const slots = function* (edge: PositionedEdge, others: PositionedEdge[], overhang = false, rescue?: { clear: (point: Point) => boolean; pay: (n: number) => boolean }, masking = true, dense = false): Generator<Point> {
     if (rescue && !rescue.pay(16)) return
     const m = (edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style))
     const pw = m.width + 2 * LABEL_PILL_PADDING, ph = m.height + 2 * LABEL_PILL_PADDING
     const halo = labelHaloPadding(edge, style)
+    // Only the subject's anchor can move while this graph iterator is
+    // suspended. Start afresh for every search, including after a joint move.
+    // Borrowed searches and host measurement can move peers between trials.
+    const peerHalos: (Rectangle | null)[] | undefined = graphSeats && !rescue ? [] : undefined
     const clearAt = (x: number, y: number, maskFree: boolean): boolean => {
       if (options?.clippedOnly && besideSeatMasks(edge, { x, y }, positioned.edges, style)) return false
       if (rescue) return rescue.pay(3) && rescue.clear({ x, y }) && !sharedTrunkConflict(edge, positioned.edges, style, { x, y })
@@ -645,8 +651,10 @@ function settleEdgeLabelPills(input:
       if (options?.preserveRouteClearance && routeWork <= 0) return false
       const pill = clearPaintRectangle(pillRectangle(x, y, m), halo, edge)
       if (!pill) return false
-      for (const o of others) {
-        const r = rectOf(o)
+      let index = 0
+      for (const other of others) {
+        if (peerHalos && index === peerHalos.length) peerHalos.push(rectOf(other))
+        const r = peerHalos ? peerHalos[index++] : rectOf(other)
         if (r && intersects(pill, r)) return false
       }
       // Separating opaque label halos must not move a label onto a shared
