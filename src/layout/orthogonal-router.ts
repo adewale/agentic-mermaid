@@ -295,14 +295,13 @@ class SearchScratch {
     for (;;) {
       const left = index * 2 + 1, right = left + 1
       if (left >= size) break
-      let child = left
+      let child = left, childRank = ranks[left]!
       if (right < size) {
-        const r = ranks[right]!, l = ranks[left]!
-        if (Math.abs(r - l) > EPS ? r < l : this.tieBefore(heap[right]!, heap[left]!)) child = right
+        const r = ranks[right]!
+        if (Math.abs(r - childRank) > EPS ? r < childRank : this.tieBefore(heap[right]!, heap[left]!)) { child = right; childRank = r }
       }
-      const c = ranks[child]!
-      if (Math.abs(c - rank) > EPS ? c >= rank : !this.tieBefore(heap[child]!, last)) break
-      heap[index] = heap[child]!; ranks[index] = c
+      if (Math.abs(childRank - rank) > EPS ? childRank >= rank : !this.tieBefore(heap[child]!, last)) break
+      heap[index] = heap[child]!; ranks[index] = childRank
       index = child
     }
     heap[index] = last; ranks[index] = rank
@@ -368,6 +367,16 @@ export function routeOrthogonalPorts(request: OrthogonalPortsRequest): PortRoute
     return { point: item.point, direction: item.direction, stub: item.stub ?? 0, cost }
   }
   return searchPorts(request, request.starts.map(port), request.ends.map(port), true)
+}
+
+/** Length from (x, y) to (nextX, nextY) plus the turns reaching it
+ * heading (stepX, stepY) needs. */
+function toward(x: number, y: number, stepX: number, stepY: number, nextX: number, nextY: number, bendCost: number): number {
+  const dx = nextX - x, dy = nextY - y
+  const ahead = dx * stepX + dy * stepY
+  // A stop behind this heading takes two turns regardless of its offset.
+  const turns = ahead >= -EPS ? (Math.abs(dx * stepY - dy * stepX) <= EPS ? 0 : 1) : 2
+  return Math.abs(dx) + Math.abs(dy) + turns * bendCost
 }
 
 function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'exit' | 'entry' | 'stub'>, startPorts: readonly Port[], endPorts: readonly Port[], multiple: boolean): PortRoute | undefined {
@@ -535,20 +544,13 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   const apart = (a: RouterPoint, b: RouterPoint) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
   const rest = via.map(() => 0)
   for (let k = via.length - 1; k >= 0; k--) rest[k] = k === via.length - 1 ? Math.min(...arrivals.map(end => apart(via[k]!, end))) : apart(via[k]!, via[k + 1]!) + rest[k + 1]!
-  /** Length from (x, y) to (nextX, nextY) plus the turns reaching it
-   * heading (stepX, stepY) needs. */
-  const toward = (x: number, y: number, stepX: number, stepY: number, nextX: number, nextY: number) => {
-    const dx = nextX - x, dy = nextY - y
-    const ahead = dx * stepX + dy * stepY, aside = Math.abs(dx * stepY - dy * stepX)
-    return Math.abs(dx) + Math.abs(dy) + (aside <= EPS ? (ahead >= -EPS ? 0 : 2) : ahead >= -EPS ? 1 : 2) * bendCost
-  }
   const guided = request.guided || via.length > 0
   const viaX = via.map(point => point.x), viaY = via.map(point => point.y), arrivalX = arrivals.map(point => point.x), arrivalY = arrivals.map(point => point.y)
   const lowerBound = (i: number, j: number, d: number, k: number) => {
     const x = xs[i]!, y = ys[j]!, stepX = DI[d]!, stepY = DJ[d]!
-    if (k < via.length) return toward(x, y, stepX, stepY, viaX[k]!, viaY[k]!) + rest[k]!
+    if (k < via.length) return toward(x, y, stepX, stepY, viaX[k]!, viaY[k]!, bendCost) + rest[k]!
     let least = Infinity
-    for (let at = 0; at < arrivalX.length; at++) least = Math.min(least, toward(x, y, stepX, stepY, arrivalX[at]!, arrivalY[at]!))
+    for (let at = 0; at < arrivalX.length; at++) least = Math.min(least, toward(x, y, stepX, stepY, arrivalX[at]!, arrivalY[at]!, bendCost))
     return least
   }
   // With minRun, a short current run can block a turn a longer one allows,
@@ -561,7 +563,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   // If all admitted sources have stubs, the first-state bit is always
   // zero. Omit its unused slots without promoting sparse grids to dense.
   const fresh = multiple && sources.some(source => source.stub <= EPS) ? 2 : 1
-  const key = (i: number, j: number, d: number, k: number, run: number, first = false) => ((((i * rows + j) * 4 + d) * runs + (run < minRun - EPS ? 1 : 0)) * stages + k) * fresh + (first ? 1 : 0)
+  const key = (cell: number, d: number, k: number, run: number, first = false) => (((cell * 4 + d) * runs + (run < minRun - EPS ? 1 : 0)) * stages + k) * fresh + (first ? 1 : 0)
   const regularStates = xs.length * rows * 4 * runs * stages
   const states = regularStates * fresh
   const table = regularStates * (multiple ? 2 : 1) <= DENSE_EDGE_CACHE
@@ -695,7 +697,40 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
       const slot = scratch.add(i, j, d, k, cost, run, -1, 0)
       sourceOf.set(slot, at)
       scratch.push(slot, rank)
-      setBest(key(i, j, d, k, run, multiple && stub <= EPS), cost)
+      setBest(key(i * rows + j, d, k, run, multiple && stub <= EPS), cost)
+    }
+    // An arrival either wins immediately or queues its final cost to
+    // compete with the remaining routes. Keep target selection out of the
+    // expansion loop shared by all other grid points.
+    const arrive = (slot: number): Found | undefined => {
+      const si = scratch.i[slot]!, sj = scratch.j[slot]!, sd = scratch.d[slot]!, scost = scratch.cost[slot]!, srun = scratch.run[slot]!
+      // Turning onto the end stub, or off it against the end heading, is
+      // one more bend each, charged before the route can win; like any
+      // turn it needs a minimum run before it: the run so far for the turn
+      // onto the stub, and for the turn off it the stub, plus the run so
+      // far when the route arrives straight along it. Without a stub the
+      // route must arrive along the entry direction itself.
+      // Of the targets here, the cheapest arrival (its bends and its
+      // port's cost), then the fewest bends, then the first listed.
+      let extra = Infinity, bends = Infinity, chosen = -1
+      for (const [at, { i, j, d, stub, cost: portCost }] of targets.entries()) {
+        if (i !== si || j !== sj || (d !== sd && (stub <= EPS || (d + 2) % 4 === sd))) continue
+        const ontoStub = d !== sd, offStub = endHeading >= 0 && d !== endHeading
+        if (ontoStub && srun < minRun - EPS) continue
+        if (offStub && (ontoStub ? stub : srun + stub) < minRun - EPS) continue
+        const turns = (ontoStub ? 1 : 0) + (offStub ? 1 : 0), value = turns * bendCost + portCost
+        if (value < extra || (value === extra && turns < bends)) { extra = value; bends = turns; chosen = at }
+      }
+      if (bends === 0 && extra === 0) return finish(slot, chosen)
+      if (chosen >= 0 && scost + extra <= bound) {
+        const finalCost = scost + extra
+        const final = scratch.add(si, sj, sd, scratch.k[slot]!, finalCost, srun, scratch.previous[slot]!, 1)
+        targetOf.set(final, chosen)
+        // Arriving at the first state, the final one stands in for it.
+        if (scratch.previous[slot]! < 0) sourceOf.set(final, sourceOf.get(slot)!)
+        scratch.push(final, finalCost)
+      }
+      return undefined
     }
     let expanded = 0
     while (scratch.open) {
@@ -708,54 +743,31 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
       if (ordered && poppedRank > limit) return undefined
       if (scratch.final[slot]) return finish(slot, targetOf.get(slot)!)
       const si = scratch.i[slot]!, sj = scratch.j[slot]!, sd = scratch.d[slot]!, sk = scratch.k[slot]!, scost = scratch.cost[slot]!, srun = scratch.run[slot]!
-      const own = key(si, sj, sd, sk, srun, multiple && scratch.previous[slot]! < 0 && sources[sourceOf.get(slot)!]!.stub <= EPS)
+      const cell = si * rows + sj
+      const noStub = scratch.previous[slot]! < 0 && sources[sourceOf.get(slot)!]!.stub <= EPS
+      const own = key(cell, sd, sk, srun, multiple && noStub)
       if ((table ? (bestGeneration[own] === pass ? bestCost[own]! : Infinity) : map!.get(own) ?? Infinity) < scost - EPS) continue
       if (++expanded === hopeless && !bounded && !reachable()) return undefined
-      if (sk === via.length && arrivesAt[si * rows + sj]) {
-        // Turning onto the end stub, or off it against the end heading, is
-        // one more bend each, charged before the route can win; like any
-        // turn it needs a minimum run before it: the run so far for the turn
-        // onto the stub, and for the turn off it the stub, plus the run so
-        // far when the route arrives straight along it. Without a stub the
-        // route must arrive along the entry direction itself.
-        // Of the targets here, the cheapest arrival (its bends and its
-        // port's cost), then the fewest bends, then the first listed.
-        let extra = Infinity, bends = Infinity, chosen = -1
-        for (const [at, { i, j, d, stub, cost: portCost }] of targets.entries()) {
-          if (i !== si || j !== sj || (d !== sd && (stub <= EPS || (d + 2) % 4 === sd))) continue
-          const ontoStub = d !== sd, offStub = endHeading >= 0 && d !== endHeading
-          if (ontoStub && srun < minRun - EPS) continue
-          if (offStub && (ontoStub ? stub : srun + stub) < minRun - EPS) continue
-          const turns = (ontoStub ? 1 : 0) + (offStub ? 1 : 0), value = turns * bendCost + portCost
-          if (value < extra || (value === extra && turns < bends)) { extra = value; bends = turns; chosen = at }
-        }
-        if (bends === 0 && extra === 0) return finish(slot, chosen)
-        if (chosen >= 0 && scost + extra <= bound) {
-          const finalCost = scost + extra
-          const final = scratch.add(si, sj, sd, sk, finalCost, srun, scratch.previous[slot]!, 1)
-          targetOf.set(final, chosen)
-          // Arriving at the first state, the final one stands in for it.
-          if (scratch.previous[slot]! < 0) sourceOf.set(final, sourceOf.get(slot)!)
-          scratch.push(final, finalCost)
-        }
+      if (sk === via.length && arrivesAt[cell]) {
+        const arrival = arrive(slot)
+        if (arrival) return arrival
       }
-      const first = scratch.previous[slot]! < 0
       for (let d = 0; d < 4; d++) {
         if ((d + 2) % 4 === sd) continue // no reversal
         // The route leaves along the exit direction: by the stub when it has
         // one, otherwise by its first move.
-        if (first && d !== sd && sources[sourceOf.get(slot)!]!.stub <= EPS) continue
+        if (noStub && d !== sd) continue
         const ni = si + DI[d]!, nj = sj + DJ[d]!
         if (ni < 0 || nj < 0 || ni >= xs.length || nj >= rows) continue
         const turned = d !== sd
         if (turned && srun < minRun - EPS) continue
         const length = Math.abs(xs[ni]! - xs[si]!) + Math.abs(ys[nj]! - ys[sj]!)
-        const edge = (si * rows + sj) * 4 + d
+        const edge = cell * 4 + d
         const crossed = dense && edgeGeneration[edge] === route ? edgeCost[edge]! : stepExtra(si, sj, d, length)
         if (crossed < 0) continue
         const cost = scost + length + (turned ? bendCost : 0) + crossed
         const run = turned ? length : srun + length
-        const passed = advance(sk, ni, nj), k = key(ni, nj, d, passed, run)
+        const passed = advance(sk, ni, nj), k = key(ni * rows + nj, d, passed, run)
         // A dominated state needs no estimate to the remaining stops.
         if (table ? bestGeneration[k] === pass && bestCost[k]! <= cost + EPS : (map!.get(k) ?? Infinity) <= cost + EPS) continue
         const least = ordered || bounded ? lowerBound(ni, nj, d, passed) : 0
