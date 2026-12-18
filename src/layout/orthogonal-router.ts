@@ -211,7 +211,7 @@ function crowds(lo: number, hi: number, at: number, avoided: SegmentColumns, lis
 class SearchScratch {
   size = 0
   i = new Int32Array(1024); j = new Int32Array(1024); d = new Int32Array(1024); k = new Int32Array(1024)
-  cost = new Float64Array(1024); rank = new Float64Array(1024); run = new Float64Array(1024)
+  cost = new Float64Array(1024); run = new Float64Array(1024)
   /** The state this one was reached from, or -1. */
   previous = new Int32Array(1024)
   final = new Uint8Array(1024)
@@ -238,11 +238,11 @@ class SearchScratch {
     if (++this.routeGeneration === 0xffffffff) { this.edgeGeneration.fill(0); this.routeGeneration = 1 }
   }
 
-  add(i: number, j: number, d: number, k: number, cost: number, rank: number, run: number, previous: number, final: 0 | 1): number {
+  add(i: number, j: number, d: number, k: number, cost: number, run: number, previous: number, final: 0 | 1): number {
     if (this.size === this.i.length) this.grow()
     const slot = this.size++
     this.i[slot] = i; this.j[slot] = j; this.d[slot] = d; this.k[slot] = k
-    this.cost[slot] = cost; this.rank[slot] = rank; this.run[slot] = run; this.previous[slot] = previous; this.final[slot] = final
+    this.cost[slot] = cost; this.run[slot] = run; this.previous[slot] = previous; this.final[slot] = final
     return slot
   }
 
@@ -251,7 +251,7 @@ class SearchScratch {
     const widen = <T extends Int32Array | Float64Array | Uint8Array>(from: T, to: T): T => { to.set(from); return to }
     this.i = widen(this.i, new Int32Array(size)); this.j = widen(this.j, new Int32Array(size))
     this.d = widen(this.d, new Int32Array(size)); this.k = widen(this.k, new Int32Array(size))
-    this.cost = widen(this.cost, new Float64Array(size)); this.rank = widen(this.rank, new Float64Array(size)); this.run = widen(this.run, new Float64Array(size))
+    this.cost = widen(this.cost, new Float64Array(size)); this.run = widen(this.run, new Float64Array(size))
     this.previous = widen(this.previous, new Int32Array(size)); this.final = widen(this.final, new Uint8Array(size))
     this.heap = widen(this.heap, new Int32Array(size)); this.heapRank = widen(this.heapRank, new Float64Array(size))
   }
@@ -265,8 +265,9 @@ class SearchScratch {
     return i[a] !== i[b] ? i[a]! < i[b]! : j[a] !== j[b] ? j[a]! < j[b]! : d[a] !== d[b] ? d[a]! < d[b]! : a < b
   }
 
-  push(slot: number): void {
-    const heap = this.heap, ranks = this.heapRank, rank = this.rank[slot]!
+  push(slot: number, priority: number): void {
+    // Compare the same numeric rank that the Float64 heap stores.
+    const heap = this.heap, ranks = this.heapRank, rank = +priority
     let index = this.open++
     while (index > 0) {
       const parent = (index - 1) >> 1, other = ranks[parent]!
@@ -681,19 +682,21 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
       const cost = (turned ? bendCost : 0) + portCost, run = turned ? stub : Infinity, k = advance(0, i, j)
       const least = ordered || bounded ? lowerBound(i, j, d, k) : 0
       if (cost + least > bound) continue
-      const slot = scratch.add(i, j, d, k, cost, cost + (ordered ? least : 0), run, -1, 0)
+      const rank = cost + (ordered ? least : 0)
+      const slot = scratch.add(i, j, d, k, cost, run, -1, 0)
       sourceOf.set(slot, at)
-      scratch.push(slot)
+      scratch.push(slot, rank)
       setBest(key(i, j, d, k, run, multiple && stub <= EPS), cost)
     }
     let expanded = 0
     while (scratch.open) {
-      const slot = scratch.pop()
+      // A better path creates a new slot. The root retains this entry's own rank.
+      const poppedRank = scratch.heapRank[0]!, slot = scratch.pop()
       // The cost-and-bound order pops states in rising rank (within EPS per
       // heap level), and a route's every state ranks at most its cost: once
       // the first pass pops a state ranked past the limit, no route within
       // it is left.
-      if (ordered && scratch.rank[slot]! > limit) return undefined
+      if (ordered && poppedRank > limit) return undefined
       if (scratch.final[slot]) return finish(slot, targetOf.get(slot)!)
       const si = scratch.i[slot]!, sj = scratch.j[slot]!, sd = scratch.d[slot]!, sk = scratch.k[slot]!, scost = scratch.cost[slot]!, srun = scratch.run[slot]!
       const own = key(si, sj, sd, sk, srun, multiple && scratch.previous[slot]! < 0 && sources[sourceOf.get(slot)!]!.stub <= EPS)
@@ -719,11 +722,12 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
         }
         if (bends === 0 && extra === 0) return finish(slot, chosen)
         if (chosen >= 0 && scost + extra <= bound) {
-          const final = scratch.add(si, sj, sd, sk, scost + extra, scost + extra, srun, scratch.previous[slot]!, 1)
+          const finalCost = scost + extra
+          const final = scratch.add(si, sj, sd, sk, finalCost, srun, scratch.previous[slot]!, 1)
           targetOf.set(final, chosen)
           // Arriving at the first state, the final one stands in for it.
           if (scratch.previous[slot]! < 0) sourceOf.set(final, sourceOf.get(slot)!)
-          scratch.push(final)
+          scratch.push(final, finalCost)
         }
       }
       const first = scratch.previous[slot]! < 0
@@ -748,7 +752,8 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
         const least = ordered || bounded ? lowerBound(ni, nj, d, passed) : 0
         if (cost + least > bound) continue
         setBest(k, cost)
-        scratch.push(scratch.add(ni, nj, d, passed, cost, cost + (ordered ? least : 0), run, slot, 0))
+        const rank = cost + (ordered ? least : 0)
+        scratch.push(scratch.add(ni, nj, d, passed, cost, run, slot, 0), rank)
       }
     }
     return undefined

@@ -264,6 +264,16 @@ test.each([
   expect(hits(route.points, card)).toBe(false)
 })
 
+test('a cheaper start at the same point keeps a route exactly within the cost limit', () => {
+  const start: RouterPort = { point: { x: 0, y: 0 }, direction: 'E' }
+  const end: RouterPort = { point: { x: 100, y: 0 }, direction: 'E', cost: 7 }
+  // The first start ranks at 112. The second completes the route for 107.
+  const input = { starts: [{ ...start, cost: 12 }, start], ends: [end], obstacles: [], clearance: 0 }
+  const costLimit = 107 - COST_LIMIT_SLACK
+  expect(routeOrthogonalPorts({ ...input, costLimit })).toEqual({ start: 1, end: 0, points: [start.point, end.point] })
+  expect(routeOrthogonalPorts({ ...input, costLimit: costLimit - 1 })).toBeUndefined()
+})
+
 // The port search's grid holds every line each single-port search would
 // have, so its route never costs more than the cheapest pair routed alone,
 // and it is a real route through the ports it names.
