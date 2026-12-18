@@ -48,12 +48,14 @@ class OpenSet {
   size = 0
   private towardTarget = false
   private buckets = false
+  private ordered = true
 
   /** `buckets` requires every pushed priority to be a nonnegative integer. */
   reset(towardTarget: boolean, buckets: boolean): void {
     if (this.highest >= 0) this.first.fill(-1, 0, this.highest + 1)
     this.entries = 0; this.size = 0; this.towardTarget = towardTarget
     this.buckets = buckets && !towardTarget; this.lowest = 0; this.highest = -1
+    this.ordered = true
   }
 
   push(x: number, y: number, priority: number, cost: number, remaining: number): void {
@@ -72,8 +74,14 @@ class OpenSet {
       return
     }
     this.priority[entry] = priority; this.remaining[entry] = remaining
+    // A NaN breaks the heap's total order. Keep the original comparison
+    // sequence for the rest of that attempt, including after a NaN pops.
+    if (Number.isNaN(this.priority[entry]) || (this.towardTarget && Number.isNaN(this.remaining[entry])) || entry > 0x7fff_ffff) this.ordered = false
+    this.siftUp(this.size - 1, entry)
+  }
+
+  private siftUp(i: number, entry: number): void {
     const heap = this.links
-    let i = this.size - 1
     while (i > 0) {
       const parent = (i - 1) >> 1, above = heap[parent]!
       if (!this.before(entry, above)) break
@@ -100,10 +108,14 @@ class OpenSet {
       if (left >= n) break
       const right = left + 1
       const child = right < n && this.before(heap[right]!, heap[left]!) ? right : left
-      if (!this.before(heap[child]!, last)) break
+      if (!this.ordered && !this.before(heap[child]!, last)) break
       heap[i] = heap[child]!; i = child
     }
-    heap[i] = last
+    // The smaller-child path is ordered. Promote it all the way down,
+    // then restore exactly the suffix that should follow the last entry.
+    // The last entry usually belongs near the bottom.
+    if (this.ordered) this.siftUp(i, last)
+    else heap[i] = last
     return top
   }
 
