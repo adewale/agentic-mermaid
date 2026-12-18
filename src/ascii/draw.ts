@@ -1790,10 +1790,12 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     return classes[at] || (classes[at] = classify(x, y, key))
   }
   const routed = new Map<number, [number, number]>()
-  const routedAt = (x: number, y: number): number => {
+  // A step conflicts only with routes along its axis. The sparse pair
+  // stores the same counts as the two dense arrays, horizontal first.
+  const routesAlong = (x: number, y: number, axis: 0 | 1): number | undefined => {
     const at = index(x, y)
-    const [horizontal, vertical] = at < 0 ? routed.get(cellKey(x, y)) ?? [0, 0] : [horizontalRoutes[at]!, verticalRoutes[at]!]
-    return (horizontal ? 10 : 0) | (vertical ? 5 : 0)
+    if (at < 0) return routed.get(cellKey(x, y))?.[axis]
+    return axis === 0 ? horizontalRoutes[at] : verticalRoutes[at]
   }
   const route = (x: number, y: number, mask: number, count = 1): void => {
     const at = index(x, y)
@@ -1866,8 +1868,8 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     const labelStart = rectangle && !onLead ? rectangle.height > 1 ? { x: rectangle.x - 1, y: rectangle.y } : { x: rectangle.x + Math.floor(rectangle.width / 2), y: rectangle.y } : undefined
     const labelEnd = rectangle && labelStart ? { x: labelStart.x, y: labelStart.y + rectangle.height - 1 } : undefined
     const canStep = (fromX: number, fromY: number, toX: number, toY: number): boolean => {
-      const mask = fromX === toX ? 5 : 10
-      return !(routedAt(fromX, fromY) & mask) && !(routedAt(toX, toY) & mask)
+      const axis = fromX === toX ? 1 : 0
+      return !routesAlong(fromX, fromY, axis) && !routesAlong(toX, toY, axis)
     }
     // A one-line label sits on a straight run of its own route, never on a
     // turn: the route crosses it along its row, or down the column through
@@ -1911,7 +1913,8 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       }
       const bare = getPath(obstacles, exit, entry, edge.startDir, canStep)
       const free = (x: number, y: number) => !retained.cell(x, y) && !protectedCell(x, y) && !markerCells.has(cellKey(x, y))
-        && !routedAt(x, y) && !(keepOut && withinGroup(foreign, x, y)) && ![...rectangles].some(([owner, box]) => owner !== edge && inside(box, x, y))
+        && !routesAlong(x, y, 0) && !routesAlong(x, y, 1) && !(keepOut && withinGroup(foreign, x, y))
+        && !rectangleCells.get(cellKey(x, y))?.some(([owner, box]) => owner !== edge && inside(box, x, y))
       for (const route of [through, bare && dedupeCollinear([start, ...mergePath(bare), end])]) {
         const seat = route && straightRunSeat(route, rectangle, free)
         if (seat) offer(route, seat)
@@ -1988,19 +1991,26 @@ function routeLength(points: readonly DrawingCoord[]): number {
 
 /** Does a route of corner points cross a one-line label on a straight run,
  * so no turn hides under its text: along every cell of its row, or through
- * its middle cell alone down its column? A turn may meet the label's end.
+ * its middle cell alone down its column? A turn may sit just outside it.
  * Arms are up 1, right 2, down 4, left 8, read from the route's own steps. */
 function crossesStraight(points: readonly DrawingCoord[], label: LabelBox): boolean {
-  const arms = new Map<string, number>()
-  const arm = (x: number, y: number, mask: number) => arms.set(`${x},${y}`, (arms.get(`${x},${y}`) ?? 0) | mask)
+  // Only the cells under the label matter. Count arms to the original
+  // segment ends, including neighbours outside the label and repeat visits.
+  const arms = new Uint8Array(label.width)
   for (let index = 1; index < points.length; index++) {
-    const a = points[index - 1]!, b = points[index]!, dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y)
-    const forward = dx > 0 ? 2 : dx < 0 ? 8 : dy > 0 ? 4 : 1, back = forward === 2 ? 8 : forward === 8 ? 2 : forward === 4 ? 1 : 4
-    for (let x = a.x, y = a.y; x !== b.x || y !== b.y; x += dx, y += dy) { arm(x, y, forward); arm(x + dx, y + dy, back) }
+    const a = points[index - 1]!, b = points[index]!
+    if (a.y === b.y) {
+      if (a.y !== label.y) continue
+      const left = Math.min(a.x, b.x) - label.x, right = Math.max(a.x, b.x) - label.x
+      for (let x = Math.max(0, left); x <= right && x < label.width; x++) arms[x]! |= (x > left ? 8 : 0) | (x < right ? 2 : 0)
+    } else {
+      const x = a.x - label.x, top = Math.min(a.y, b.y), bottom = Math.max(a.y, b.y)
+      if (x < 0 || x >= label.width || label.y < top || label.y > bottom) continue
+      arms[x]! |= (label.y > top ? 1 : 0) | (label.y < bottom ? 4 : 0)
+    }
   }
-  const text = Array.from({ length: label.width }, (_, index) => label.x + index), middle = label.x + Math.floor(label.width / 2)
-  const at = (x: number) => arms.get(`${x},${label.y}`) ?? 0
-  return text.every(x => at(x) === 10) || text.every(x => x === middle ? at(x) === 5 : !at(x))
+  const middle = Math.floor(label.width / 2)
+  return arms.every(mask => mask === 10) || arms.every((mask, x) => x === middle ? mask === 5 : !mask)
 }
 
 /** The straight runs a route may take through a one-line label rectangle:
