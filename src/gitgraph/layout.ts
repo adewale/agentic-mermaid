@@ -686,12 +686,13 @@ class RouteSpace {
   /** Every item that may lie near the segment: its buckets' items and the
    *  unbucketed ones, or every item when the segment itself is too large. */
   private visit(cells: ReadonlyMap<string, number[]>, wide: readonly number[], all: () => Iterable<number>, a: RoutePoint, b: RoutePoint, margin: number, each: (index: number) => void): void {
-    // cells captures and validates the entire range before the first visit.
-    const bucketed = this.cells(a, b, margin, key => {
-      const list = cells.get(key)
-      if (list) for (const index of list) each(index)
-    })
-    for (const index of bucketed ? wide : all()) each(index)
+    const keys: string[] = []
+    if (!this.cells(a, b, margin, key => keys.push(key))) {
+      for (const index of all()) each(index)
+      return
+    }
+    for (const key of keys) for (const index of cells.get(key) ?? []) each(index)
+    for (const index of wide) each(index)
   }
 }
 
