@@ -3,7 +3,7 @@ import { WeightedLru } from '../experimental/weighted-lru.ts'
 import type { LabelDisplay } from '../multiline-utils.ts'
 import type { TextTransform } from '../types.ts'
 import { openInlineFormat, parseInlineFormatting, serializeStyledSegment, FORMAT_TAG_SOURCE, HAS_FORMAT_TAGS, type StyledSegment } from './inline-format.ts'
-import { graphemes } from './graphemes.ts'
+import { graphemes, isPrintableAsciiText } from './graphemes.ts'
 import { createImmutableParts } from './immutable-parts.ts'
 import { sanitizeTextControls } from './text-controls.ts'
 
@@ -171,6 +171,12 @@ export function prepareDisplayText(source: DisplayTextInput, display: LabelDispl
       runs = parseInlineFormatting(line, open).map((run, i) => ({ ...run, sourceStart: offset + spans[i]!.start, sourceEnd: offset + spans[i]!.end }))
     }
     runs = runs.map(run => {
+      // Printable ASCII has one grapheme per code unit and no display
+      // controls. Formatting already established each run's source offset.
+      if (isPrintableAsciiText(run.text)) {
+        const clusters = immutableDisplayParts.codeUnitSpans(run.text, run.sourceStart)
+        return immutableDisplayParts.freeze({ ...run, clusters })
+      }
       let sourceAt = run.sourceStart
       const clusters = graphemes(run.text).map(cluster => {
         const result = immutableDisplayParts.sourceSpan(sanitizeTextControls(cluster), sourceAt, sourceAt + cluster.length)

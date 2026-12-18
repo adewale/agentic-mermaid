@@ -7,6 +7,10 @@ const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme
 // them through ICU dominated typed parse time.
 const PRINTABLE_ASCII = /^[\x20-\x7e]*$/
 
+export function isPrintableAsciiText(text: string): boolean {
+  return PRINTABLE_ASCII.test(text)
+}
+
 /** Split text without separating ZWJ emoji, modifiers, or combining marks. */
 export function graphemes(text: string): string[] {
   if (PRINTABLE_ASCII.test(text)) return text.split('')
