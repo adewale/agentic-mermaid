@@ -1107,10 +1107,10 @@ export function paintClassLikeCard(
     for (const name of (node.className ?? '').split(/\s+/)) Object.assign(style, classDefs.get(name))
     Object.assign(style, node.inlineStyle)
     const paint = classLikePaint(doc, family, box.id, style)
-    if (paint.text || paint.stroke) for (const [, , cell] of card.entries()) {
+    if (paint.text || paint.stroke) card.forEachCell((_x, _y, cell) => {
       const color = cell.kind === 'text' ? paint.text : paint.stroke
       if (color) cell.color = color
-    }
+    })
   }
   let y = 1
   box.sections.forEach((section, index) => {
