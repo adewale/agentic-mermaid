@@ -253,7 +253,15 @@ class SearchScratch {
     this.d = widen(this.d, new Int32Array(size)); this.k = widen(this.k, new Int32Array(size))
     this.cost = widen(this.cost, new Float64Array(size)); this.run = widen(this.run, new Float64Array(size))
     this.previous = widen(this.previous, new Int32Array(size)); this.final = widen(this.final, new Uint8Array(size))
-    this.heap = widen(this.heap, new Int32Array(size)); this.heapRank = widen(this.heapRank, new Float64Array(size))
+  }
+
+  /** Slots stay available for retracing a route. Only open slots need
+   * heap space, so grow the two heap columns separately from the slots. */
+  private growHeap(): void {
+    const size = this.heap.length * 2
+    const heap = new Int32Array(size), ranks = new Float64Array(size)
+    heap.set(this.heap); ranks.set(this.heapRank)
+    this.heap = heap; this.heapRank = ranks
   }
 
   /** The search order: lower rank (cost so far plus the least cost still to
@@ -266,6 +274,7 @@ class SearchScratch {
   }
 
   push(slot: number, priority: number): void {
+    if (this.open === this.heap.length) this.growHeap()
     // Compare the same numeric rank that the Float64 heap stores.
     const heap = this.heap, ranks = this.heapRank, rank = +priority
     let index = this.open++
