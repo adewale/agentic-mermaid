@@ -273,36 +273,6 @@ test('direct admission refuses invalid geometry, headers, depth and retained gro
   expect(() => createDirectSceneValidator(header).node(marks.group({ id: 'tree', role: 'group', open: '<g>', close: '</g>', children: [{ node: shape(), indent: 2 }] }))).toThrow(/shallow/)
 })
 
-test('direct admission rejects a frozen mark lookalike even with an extra writer argument', () => {
-  const validator = createDirectSceneValidator(header)
-  const copy = Object.freeze({ ...shape() })
-  let writes = 0
-  const write = () => { writes++; return '<rect />' }
-  expect(() => Reflect.apply(validator.node, validator, [copy, 0, write])).toThrow(/has no admitted SVG serialization/)
-  expect(writes).toBe(0)
-})
-
-test('owned drawing uses the runtime mark kind copied by the text constructor exactly once', () => {
-  const colors = { ...header.colors }
-  const context = { positioned: { width: 200, height: 100 }, colors, resolved: { renderOptions: {} } }
-  let reads = 0
-  const fields = {
-    id: 'actual', role: 'node' as const, text: 'ignored', x: 10, y: 20, fontSize: 12, anchor: 'start' as const,
-    get kind() { return ++reads === 1 ? 'shape' : 'text' },
-    geometry: { kind: 'rect', x: 40, y: 10, width: 35, height: 70 }, paint: { fill: '#111' },
-  }
-  const producer: DrawingProducer = factory => ({ ...header, colors, parts: [
-    factory.documentOpen({ id: 'root', width: 200, height: 100, colors, transparent: false, font: 'Inter', hasMonoFont: false }, '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">'),
-    factory.text(fields),
-    factory.documentClose(),
-  ] })
-  const drawing = drawDirect(producer, context, 'flowchart', undefined, true)
-  const emitted = scanSvgStartTags(drawing.svg).find(tag => tag.attributes.some(attribute => attribute.name === 'data-id' && attribute.value === 'actual'))
-  expect(emitted?.name).toBe('rect')
-  expect(drawing.svg).not.toContain('ignored')
-  expect(reads).toBe(1)
-})
-
 test('direct numeric admission retains field reads and ordered diagnostics at finite and extent boundaries', () => {
   const validator = createDirectSceneValidator(header)
   const node = shape()

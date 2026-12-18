@@ -8,7 +8,7 @@ import { formatSvgNumber } from '../shared/svg-number.ts'
 import { indentLines } from './serialization.ts'
 import { composeMatrices, IDENTITY_MATRIX, transformMatrix } from './transforms.ts'
 import { createOwnedDirectPaintRecorder, multiplySceneOpacity, directPaintAncestors, sceneGroupOpacity, type DirectPaintEntry, type PaintInspectionHeader, type ScenePaintGeometryInspection } from './inspection.ts'
-import { createDirectSceneValidator, createOwnedDrawingValidator, sceneAdmissionError, SCENE_VALIDATION_LIMITS, assertFinalSvgByteBudget } from './scene-validation-core.ts'
+import { createDirectSceneValidator, sceneAdmissionError, SCENE_VALIDATION_LIMITS, assertFinalSvgByteBudget } from './scene-validation-core.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import { createDirectPaintEmission, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 
@@ -90,23 +90,20 @@ export function drawDirect(
   const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, owned)
   if (family.startsWith('family:')) emission.uncertain()
   let emittedHeader = emission.snapshot(header)
-  const drawing = owned ? createOwnedDrawingValidator(header, emission, leafFragment) : undefined
-  const validator = drawing?.validator ?? createDirectSceneValidator(header)
+  const validator = createDirectSceneValidator(header)
   const ownedFragments = new WeakSet<object>()
   const ownFragment = <T extends Fragment>(fragment: T): T => { if (emission.retainFragment()) ownedFragments.add(fragment); return Object.freeze(fragment) }
-  function leafFragment(node: LeafNode, svg: string, conditional: boolean, original = node): Fragment {
-    return ownFragment({ kind: 'leaf', node, svg, conditional, nodeCount: 1, depth: 0,
-      prepared: original.kind === 'document' ? !/<\s*text/i.test(svg)
-        : original.kind !== 'text' || original.measurement === 'prepared' && original.block !== undefined })
-  }
   const leaf = (node: LeafNode): Fragment => {
     const captured = emission.leaf(node)
-    return leafFragment(captured.node, validator.node(captured.node), captured.conditional, node)
+    const svg = validator.node(captured.node)
+    return ownFragment({ kind: 'leaf', node: captured.node, svg, conditional: captured.conditional, nodeCount: 1, depth: 0,
+      prepared: node.kind === 'document' ? !/<\s*text/i.test(svg)
+        : node.kind !== 'text' || node.measurement === 'prepared' && node.block !== undefined })
   }
   const factory: DrawingFactory<Fragment> = {
-    shape: drawing?.leaves.shape ?? (fields => leaf(marks.shape(marks.writtenShapeFields(fields)))),
-    text: drawing?.leaves.text ?? (fields => leaf(marks.text(fields))),
-    connector: drawing?.leaves.connector ?? (fields => leaf(marks.connector(marks.writtenConnectorFields(fields)))),
+    shape: fields => leaf(marks.shape(marks.writtenShapeFields(fields))),
+    text: fields => leaf(marks.text(fields)),
+    connector: fields => leaf(marks.connector(marks.writtenConnectorFields(fields))),
     documentOpen: (fields, svg) => {
       const captured = emission.snapshot(fields)
       if (captured) {

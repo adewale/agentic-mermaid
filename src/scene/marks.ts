@@ -42,10 +42,9 @@ import {
   attachSceneNodeSerialization,
   canonicalizeSceneNodeSerialization,
   hasSceneNodeSerialization,
-  sceneNodeSerialization,
   transferSceneNodeSerialization,
 } from './serialization.ts'
-import { MARK_CLASS_TOKENS, MARK_DATA_KEY, WRITER_OWNED_DATA_KEYS, writeConnectorSvg, writeShapeSvg, writeTextSvg } from './svg-writer.ts'
+import { MARK_CLASS_TOKENS, MARK_DATA_KEY, WRITER_OWNED_DATA_KEYS } from './svg-writer.ts'
 import { LINE_HEIGHT_RATIO } from '../text-metrics.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { FLOWCHART_DOTTED_DASH } from '../styles.ts'
@@ -211,10 +210,6 @@ export function shape(fields: {
   attributes?: MarkAttributes
   childPaints?: readonly MarkPaint[]
 }): ShapeMark {
-  return admitWritableSceneNode(buildShapeMark(fields))
-}
-
-function buildShapeMark(fields: Parameters<typeof shape>[0]): ShapeMark {
   assertMarkAttributes(fields.id, fields.attributes)
   if (fields.childPaints && (fields.geometry.kind !== 'compound' || fields.childPaints.length !== fields.geometry.children.length)) {
     throw new TypeError(`Shape "${fields.id}" child paints must match its compound geometry`)
@@ -223,7 +218,7 @@ function buildShapeMark(fields: Parameters<typeof shape>[0]): ShapeMark {
   const identity = fields.identity === false ? undefined : typedIdentity(fields)
   const accessibility = identity ? relationAccessibility(identity, fields.attributes?.data?.label) : undefined
   if (accessibility && fields.attributes?.ariaLabel !== undefined) throw new TypeError(`Shape "${fields.id}" takes its aria-label from typed relation accessibility`)
-  return {
+  return admitWritableSceneNode({
     kind: 'shape',
     id: fields.id,
     role: fields.role,
@@ -241,7 +236,7 @@ function buildShapeMark(fields: Parameters<typeof shape>[0]): ShapeMark {
     ...(fields.channels ? { channels: fields.channels } : {}),
     ...(fields.transform ? { transform: fields.transform } : {}),
     ...(fields.attributes ? { attributes: fields.attributes } : {}),
-  }
+  })
 }
 
 export interface ConnectorFields {
@@ -351,10 +346,6 @@ function projectedMidMarkerId(id: string, geometry: ConnectorGeometry, closed: b
 }
 
 export function connector(fields: ConnectorFields): ConnectorMark {
-  return admitWritableSceneNode(buildConnectorMark(fields))
-}
-
-function buildConnectorMark(fields: ConnectorFields): ConnectorMark {
   assertKnownConnectorFields(fields, CONNECTOR_FIELDS, 'connector')
   if (fields.markers !== undefined) assertKnownConnectorFields(fields.markers, CONNECTOR_MARKER_FIELDS, 'marker')
   if (fields.geometry.kind !== 'path' && fields.route?.closed === true) {
@@ -593,7 +584,7 @@ function buildConnectorMark(fields: ConnectorFields): ConnectorMark {
     ...(fields.attributes ? { attributes: fields.attributes } : {}),
   }
   setConnectorTerminalProjection(result, terminalInput)
-  return result
+  return admitWritableSceneNode(result)
 }
 
 export function text(fields: {
@@ -623,10 +614,6 @@ export function text(fields: {
   textDecoration?: TextMark['textDecoration']
   spans?: TextMark['spans']
 }): TextMark {
-  return admitWritableSceneNode(buildTextMark(fields))
-}
-
-function buildTextMark(fields: Parameters<typeof text>[0]): TextMark {
   const { block, ...semantic } = fields
   if (block) {
     for (const field of ['fontSize', 'fontWeight', 'letterSpacing'] as const) {
@@ -657,27 +644,12 @@ function buildTextMark(fields: Parameters<typeof text>[0]): TextMark {
   const identity = typedIdentity(fields)
   const accessibility = relationAccessibility(identity, fields.attributes?.data?.label)
   if (accessibility && fields.attributes?.ariaLabel !== undefined) throw new TypeError(`Text "${fields.id}" takes its aria-label from typed relation accessibility`)
-  return {
+  return admitWritableSceneNode({
     kind: 'text', ...semantic, identity, accessibility, block: measured, measurement: block ? 'prepared' : 'fallback',
     ...(block ? { prepared: true, preparedLines: block.lineBlocks.map(line => line.runs) } : {}),
     fontWeight: weight, letterSpacing: spacing, display,
     textLayout: { width: measured.width, height: measured.height, lineHeight: measured.lineHeight, offsetY },
-  }
-}
-
-/** A transient leaf goes straight from its constructor to the validating
- * sink. It never needs a reusable Scene serialization or a cache of its SVG. */
-export function directLeafConstructors<T>(emit: <M extends ShapeMark | TextMark | ConnectorMark>(node: M, write: (node: M) => string) => T) {
-  return {
-    shape: (fields: Parameters<typeof shape>[0]) => emit(buildShapeMark(writtenShapeFields(fields)), writeShapeSvg),
-    connector: (fields: ConnectorFields) => emit(buildConnectorMark(writtenConnectorFields(fields)), writeConnectorSvg),
-    text: (fields: Parameters<typeof text>[0]) => {
-      const node = buildTextMark(fields)
-      // A spread can carry a different runtime kind. Keep ordinary dispatch
-      // on that same constructed value without reading the input again.
-      return node.kind === 'text' ? emit(node, writeTextSvg) : emit(admitWritableSceneNode(node), sceneNodeSerialization)
-    },
-  }
+  })
 }
 
 export function documentContent(fields: {
