@@ -1335,6 +1335,23 @@ describe('GitGraph full-family citizenship', () => {
       expect(verify.warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED')).toEqual([])
     })
 
+    test('a route crossing several commits reports the first in document order across the bucket limit', () => {
+      // From the middle of one cell to another, entirely within one row.
+      for (const last of [4095, 4096]) {
+        const end = 32 + 64 * last
+        const commits = [
+          { id: 'a', lane: 0, x: 32, y: 32 },
+          { id: 'first', lane: 0, x: end - 64, y: 32 },
+          { id: 'second', lane: 0, x: 96, y: 32 },
+          { id: 'b', lane: 0, x: end, y: 32 },
+        ]
+        const edge = { from: 'a', to: 'b', kind: 'parent' as const, points: [{ x: 32, y: 32 }, { x: end, y: 32 }] }
+        expect(gitGraphRouteViolations(commits, [edge])).toEqual([
+          { kind: 'edgeThroughNode', targets: ['a->b', 'first'], detail: 'a->b passes commit first' },
+        ])
+      }
+    })
+
     // Geometry too large to bucket (here a 1e20 label font size) must neither
     // hang the index nor hide a crossing from it (review of #611: bucket
     // indices beyond 2^53 never advanced).
