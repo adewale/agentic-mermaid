@@ -69,9 +69,11 @@ const CELL_SPAN = 2 ** 26
 const inRange = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < CELL_SPAN && y < CELL_SPAN
 const cellKey = (x: number, y: number): number => x * CELL_SPAN + y
 
-/** Fixed geometry needs no payload or per-axis deletion counts. Keep one
- * key per cell, including the string fallback outside the packed range. */
+/** Fixed geometry needs no payload or per-axis deletion counts. Dense cells
+ * use bits; sparse cells retain numeric keys and the out-of-range fallback. */
 export function fixedObstacles(boxes: readonly TerminalBounds[], points: readonly { x: number; y: number }[] = []): Required<PathOccupancy> {
+  const bitmap = obstacleBitmap(boxes, points)
+  if (bitmap) return bitmap
   const cells = new Set<number | string>()
   let maxX = 0, maxY = 0
   const add = (x: number, y: number): void => {
@@ -84,6 +86,61 @@ export function fixedObstacles(boxes: readonly TerminalBounds[], points: readonl
   }
   for (const point of points) add(point.x, point.y)
   const hasCell = (x: number, y: number): boolean => cells.has(inRange(x, y) ? cellKey(x, y) : `${x},${y}`)
+  return {
+    extent: Object.freeze({ maxX, maxY }),
+    hasCell,
+    has(key) {
+      const pair = parseCoordinates(key)
+      return pair !== undefined && hasCell(pair[0], pair[1])
+    },
+  }
+}
+
+/** Dense fixed geometry fits in bits. Sparse or unusual coordinates retain
+ * the ordinary set representation; this is an allocation choice, not a limit. */
+function obstacleBitmap(boxes: readonly TerminalBounds[], points: readonly { x: number; y: number }[]): Required<PathOccupancy> | undefined {
+  let maxX = 0, maxY = 0, largestBox = 0
+  let largest: TerminalBounds | undefined
+  for (const box of boxes) {
+    if (!Number.isSafeInteger(box.x) || !Number.isSafeInteger(box.y) || !Number.isSafeInteger(box.width) || !Number.isSafeInteger(box.height) || box.x < 0 || box.y < 0 || box.width < 0 || box.height < 0) return undefined
+    if (!box.width || !box.height) continue
+    const right = box.x + box.width - 1, bottom = box.y + box.height - 1
+    if (!Number.isSafeInteger(right) || !Number.isSafeInteger(bottom)) return undefined
+    maxX = Math.max(maxX, right); maxY = Math.max(maxY, bottom)
+    const cells = box.width * box.height
+    if (cells > largestBox) { largestBox = cells; largest = box }
+  }
+  for (const point of points) {
+    if (!Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y) || point.x < 0 || point.y < 0) return undefined
+    maxX = Math.max(maxX, point.x); maxY = Math.max(maxY, point.y)
+  }
+  const width = maxX + 1, height = maxY + 1, area = width * height
+  // At most 1 MiB, and four bytes per proven distinct occupied cell.
+  if (!largest || area > 8 * 1024 * 1024) return undefined
+  if (area > largestBox * 32) {
+    // A few disjoint cards can prove density even on a wide drawing. Bound
+    // this setup to thirty-two comparisons per box; overlaps never count twice.
+    const disjoint = [largest]
+    let covered = largestBox
+    for (const box of boxes) {
+      if (!box.width || !box.height || disjoint.some(peer => box.x < peer.x + peer.width && box.x + box.width > peer.x && box.y < peer.y + peer.height && box.y + box.height > peer.y)) continue
+      disjoint.push(box)
+      covered += box.width * box.height
+      if (area <= covered * 32 || disjoint.length === 32) break
+    }
+    if (area > covered * 32) return undefined
+  }
+  const bits = new Uint32Array(Math.ceil(area / 32))
+  const add = (offset: number): void => { bits[offset >>> 5]! |= 1 << (offset & 31) }
+  for (const box of boxes)
+    for (let y = box.y; y < box.y + box.height; y++)
+      for (let x = box.x; x < box.x + box.width; x++) add(y * width + x)
+  for (const point of points) add(point.y * width + point.x)
+  const hasCell = (x: number, y: number): boolean => {
+    if (x < 0 || x >= width || y < 0 || y >= height || !Number.isInteger(x) || !Number.isInteger(y)) return false
+    const offset = y * width + x
+    return (bits[offset >>> 5]! & (1 << (offset & 31))) !== 0
+  }
   return {
     extent: Object.freeze({ maxX, maxY }),
     hasCell,

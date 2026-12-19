@@ -59,6 +59,18 @@ describe('bounded terminal search occupancy', () => {
     expect(() => fixedObstacles([], [{ x: 1.5, y: 0 }])).toThrow('Occupancy keys must be integer x,y coordinates')
   })
 
+  test.each([0, 2 ** 26])('fixed rectangles preserve holes, overlaps and row boundaries at offset %s', offset => {
+    const boxes = [{ x: offset + 1, y: 1, width: 34, height: 3 }, { x: offset + 31, y: 2, width: 5, height: 3 }]
+    const fixed = fixedObstacles(boxes, [{ x: offset, y: 5 }])
+    expect(fixed.extent).toEqual({ maxX: offset + 35, maxY: 5 })
+    for (let y = -1; y <= 6; y++) for (let x = -1; x <= 37; x++) {
+      const expected = (y >= 1 && y < 4 && x >= 1 && x < 35) || (y >= 2 && y < 5 && x >= 31 && x < 36) || (x === 0 && y === 5)
+      expect(fixed.hasCell(offset + x, y)).toBe(expected)
+      expect(fixed.has(`${offset + x},${y}`)).toBe(expected)
+    }
+    expect(fixed.has('01,1')).toBe(false)
+  })
+
   test('routing consumes occupancy and known bounds without an iterable node map', () => {
     const occupied = new Set(['1,0'])
     const occupancy = { has: (key: string) => occupied.has(key), extent: { maxX: 1, maxY: 0 } }
