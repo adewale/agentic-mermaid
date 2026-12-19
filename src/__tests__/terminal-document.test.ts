@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { TerminalDocument, measuredText, type TerminalMarker, type TerminalOwner } from '../ascii/terminal-document.ts'
 import { WIDE_CHAR_CONTINUATION } from '../ascii/width.ts'
 import { prepareCellText } from '../ascii/prepared-text.ts'
+import { withPerformanceObserver } from '../performance-observations.ts'
 import { terminalText } from './helpers/terminal-text.ts'
 
 const owner = (id: string): TerminalOwner => ({ id, kind: 'node' })
@@ -748,6 +749,48 @@ describe('owned terminal composition', () => {
     expect(composed.cell(3, 1)?.owners).toBe(composed.cell(4, 1)?.owners)
     expect(composed.regions().find(region => region.id === compartment.id)?.ownedCellSpans).toEqual([{ row: 1, start: 3, end: 5 }])
     expect(source.regions().find(region => region.id === compartment.id)?.ownedCellSpans).toEqual([{ row: 0, start: 2, end: 4 }])
+  })
+
+  test('rectangular attribution reads live bounds and stops at the first partial grapheme', () => {
+    const doc = new TerminalDocument()
+    doc.text(0, 0, '界', { owner: owner('card') })
+    const reads: string[] = []
+    const bounds = {
+      get x() { reads.push('x'); return 0 },
+      get y() { reads.push('y'); return 0 },
+      get width() { reads.push('width'); return 1 },
+      get height() { reads.push('height'); return 1 },
+    }
+    expect(() => doc.attributeWithin(owner('section'), bounds)).toThrow('complete graphemes')
+    expect(reads).toEqual([
+      'x', 'y', 'width', 'height', // validate the rectangle
+      'x', 'x', 'width', 'y', 'y', 'height', // select the head
+      'x', 'x', 'width', // reject it before inspecting the continuation
+    ])
+    expect(doc.hasOwner('section')).toBe(false)
+  })
+
+  test('rectangular attribution sees cells painted during owner import and follows live repaint order', () => {
+    const doc = new TerminalDocument()
+    const mark = { owner: doc.element(owner('card')), kind: 'mark' as const }
+    doc.put(2, 1, 'A', mark)
+    doc.put(0, 1, 'B', mark)
+    let reads = 0
+    withPerformanceObserver(event => {
+      if (event.kind !== 'work' || event.owner !== 'terminal-owner-import') return
+      doc.put(3, 1, 'C', mark)
+      doc.put(0, 0, 'D', mark)
+    }, () => doc.attributeWithin(owner('section'), { x: 0, y: 0, width: 4, height: 2 }, {
+      get color() {
+        if (++reads === 1) doc.put(0, 1, 'E', mark) // repaint moves B's slot behind C
+        return `#00000${reads}`
+      },
+    }))
+    expect(reads).toBe(8)
+    expect(doc.get(0, 1)).toBe('E')
+    const cells = [doc.cell(2, 1), doc.cell(3, 1), doc.cell(0, 1), doc.cell(0, 0)]
+    expect(cells.map(cell => cell?.color)).toEqual(['#000002', '#000004', '#000006', '#000008'])
+    for (const cell of cells) expect(cell?.owners.map(item => item.id)).toContain('section')
   })
 
   test('authored spaces are opaque, including trailing and all-space labels', () => {

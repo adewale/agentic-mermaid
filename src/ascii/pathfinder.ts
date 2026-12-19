@@ -35,9 +35,8 @@ class OpenSet {
   cost = new Float64Array(256)
   /** Heuristic distance to the target; orders equal priorities toward it. */
   remaining = new Float64Array(256)
-  private heap = new Int32Array(256)
-  /** The next entry queued at the same priority (bucket lists). */
-  private next = new Int32Array(256)
+  /** Heap positions or same-priority successor links, fixed for one attempt. */
+  private links = new Int32Array(256)
   /** First and last entry queued at each priority; -1 when none. */
   private first = new Int32Array(0)
   private last = new Int32Array(0)
@@ -60,19 +59,20 @@ class OpenSet {
   push(x: number, y: number, priority: number, cost: number, remaining: number): void {
     const entry = this.entries++
     if (entry === this.x.length) this.grow()
-    this.x[entry] = x; this.y[entry] = y; this.priority[entry] = priority; this.cost[entry] = cost; this.remaining[entry] = remaining
+    this.x[entry] = x; this.y[entry] = y; this.cost[entry] = cost
     this.size++
     if (this.buckets) {
       if (priority >= this.first.length) this.growBuckets(priority)
-      this.next[entry] = -1
+      this.links[entry] = -1
       if (this.first[priority]! < 0) this.first[priority] = entry
-      else this.next[this.last[priority]!] = entry
+      else this.links[this.last[priority]!] = entry
       this.last[priority] = entry
       if (priority < this.lowest) this.lowest = priority
       if (priority > this.highest) this.highest = priority
       return
     }
-    const heap = this.heap
+    this.priority[entry] = priority; this.remaining[entry] = remaining
+    const heap = this.links
     let i = this.size - 1
     while (i > 0) {
       const parent = (i - 1) >> 1, above = heap[parent]!
@@ -88,12 +88,12 @@ class OpenSet {
       let priority = this.lowest
       while (this.first[priority]! < 0) priority++
       const entry = this.first[priority]!
-      this.first[priority] = this.next[entry]!
+      this.first[priority] = this.links[entry]!
       this.lowest = priority
       this.size--
       return entry
     }
-    const heap = this.heap, top = heap[0]!, last = heap[--this.size]!, n = this.size
+    const heap = this.links, top = heap[0]!, last = heap[--this.size]!, n = this.size
     let i = 0
     for (;;) {
       const left = 2 * i + 1
@@ -122,8 +122,7 @@ class OpenSet {
     const size = this.x.length * 2
     const grown = (values: Float64Array): Float64Array<ArrayBuffer> => { const next = new Float64Array(size); next.set(values); return next }
     this.x = grown(this.x); this.y = grown(this.y); this.priority = grown(this.priority); this.cost = grown(this.cost); this.remaining = grown(this.remaining)
-    const heap = new Int32Array(size); heap.set(this.heap); this.heap = heap
-    const next = new Int32Array(size); next.set(this.next); this.next = next
+    const links = new Int32Array(size); links.set(this.links); this.links = links
   }
 
   private growBuckets(priority: number): void {
@@ -134,7 +133,7 @@ class OpenSet {
 }
 
 /** Searched extents up to this many cells keep their state in dense arrays of
- * nine bytes a cell, reused (and retained) across searches; larger or
+ * eight bytes a cell, reused (and retained) across searches; larger or
  * non-integer extents use maps. A dense cost never exceeds the pops spent. */
 const DENSE_SEARCH_CELLS = 1 << 22
 
@@ -142,8 +141,9 @@ const DENSE_SEARCH_CELLS = 1 << 22
  * Dense state is stamped with a per-search generation instead of cleared. */
 class CellStates {
   private stamps = new Uint32Array(0)
-  private costs = new Int32Array(0)
-  private moves = new Int8Array(0)
+  /** Each unit-cost arrival improves a distinct slot along its path. At most
+   * 2²² slots bound the cost, leaving the low byte for the signed move. */
+  private arrivals = new Int32Array(0)
   private generation = 0
   private dense = false
   private readonly costMap = new Map<number, number>()
@@ -155,24 +155,27 @@ class CellStates {
     if (!dense) return
     if (this.stamps.length < cells) {
       const size = Math.min(DENSE_SEARCH_CELLS, Math.max(cells, this.stamps.length * 2))
-      this.stamps = new Uint32Array(size); this.costs = new Int32Array(size); this.moves = new Int8Array(size); this.generation = 0
+      this.stamps = new Uint32Array(size); this.arrivals = new Int32Array(size); this.generation = 0
     }
     if (++this.generation === 0x1_0000_0000) { this.stamps.fill(0); this.generation = 1 }
   }
 
   /** Best known cost, or Infinity for a cell not reached yet. */
   cost(key: number): number {
-    if (this.dense) return this.stamps[key] === this.generation ? this.costs[key]! : Infinity
+    if (this.dense) return this.stamps[key] === this.generation ? this.arrivals[key]! >>> 8 : Infinity
     return this.costMap.get(key) ?? Infinity
   }
 
   /** Index of the move that reached the cell; -1 for the start. */
   move(key: number): number {
-    return this.dense ? this.moves[key]! : this.moveMap.get(key)!
+    if (!this.dense) return this.moveMap.get(key)!
+    const arrival = this.arrivals[key]!
+    // Preserve missing indices and sign-extend the original Int8 move.
+    return arrival && ((arrival << 24) >> 24)
   }
 
   set(key: number, cost: number, move: number): void {
-    if (this.dense) { this.stamps[key] = this.generation; this.costs[key] = cost; this.moves[key] = move; return }
+    if (this.dense) { this.stamps[key] = this.generation; this.arrivals[key] = (cost << 8) | (move & 255); return }
     this.costMap.set(key, cost); this.moveMap.set(key, move)
   }
 }

@@ -1,10 +1,10 @@
 // Pure positioned-artifact projection shared by graphical and agent adapters.
-import type { GanttLayoutResult } from '../gantt/types.ts'
+import type { GanttDrawingLayout } from '../gantt/types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { RenderedLayoutGroup, RenderedLayoutNode } from '../agent/types.ts'
 import { f, fSpan, elementCertificates, canvasOf, retainedLabelGeometry } from './geometry.ts'
 
-export function projectGanttPositioned({ positioned, options }: FamilyPositionedProjectionContext<GanttLayoutResult>): FamilyPositionedView {
+export function projectGanttPositioned({ positioned, options }: FamilyPositionedProjectionContext<GanttDrawingLayout>): FamilyPositionedView {
   // Bars and milestones are the nodes; section bands are the groups. Verts
   // and ticks are markers, not boxes — they carry no node area. Milestones
   // report the diamond's true bounding box; the zero-width floor on bars is

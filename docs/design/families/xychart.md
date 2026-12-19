@@ -96,7 +96,20 @@ Current SVG rendering decisions:
 - explicit axis lines and tick marks by default
 - subtle grid lines behind the plot area
 - straight line segments rather than spline interpolation
-- line dots only for interactive output
+- When a single bar series is followed by a single line series, the line
+  can run across both the page and a bar. If its centerline meets a
+  nonempty bar, the renderer adjusts the derived line color toward dark
+  or light ink to reach the existing 3:1 non-text contrast target on the
+  bar. It keeps the adjustment only when page contrast (WCAG ratio and
+  absolute APCA) and the perceptual distance between the two colors
+  (ΔE_OK) are preserved or improved. The line, its inherited dots and
+  labels, and its legend key share the result. Rasterization at small
+  sizes and textured fills can still reduce local contrast.
+- This adjustment leaves authored plot palettes, bar fills and line
+  strokes alone. It requires a known opaque bar and page. The first
+  series stays available for CSS accent changes, including when a line
+  comes first. Larger palettes keep their existing category separation.
+- line dots for interactive output and explicitly labeled points
 - bars encode value as length from zero: every bar grows from zero clamped
   into the value range (the axis end nearest zero when an authored range
   excludes it) toward its own sign, and its value end clamps into the range

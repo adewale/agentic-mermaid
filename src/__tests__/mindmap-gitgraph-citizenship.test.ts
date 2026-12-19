@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import fc from 'fast-check'
 import { describeMermaidFacts } from '../agent/facts.ts'
-import { asGitGraph, asMindmap, layoutMermaid, mutate, parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
+import { asGitGraph, asMindmap, layoutMermaid, mutate, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithMeta, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { visualWidth } from '../ascii/width.ts'
 import { assessRenderedLayout, familyHardViolations } from '../family-rubric.ts'
 import { gitGraphRouteViolations, layoutGitGraph } from '../gitgraph/layout.ts'
@@ -1158,6 +1158,31 @@ describe('GitGraph full-family citizenship', () => {
     expect(verified.warnings).toContainEqual(expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'gitGraph.mysteryLane' }))
   })
 
+  test.each([
+    ['LR', false, true],
+    ['TB', true, false],
+    ['BT', false, false],
+  ] as const)('GitGraph %s terminal visibility preserves tags, lane membership and relationships', (direction, showBranches, showCommitLabel) => {
+    const source = `gitGraph ${direction}:
+  commit id:"branch:main" msg:"Foundation"
+  branch feature
+  commit id:"work" tag:"v1"`
+    const result = renderMermaidASCIIWithMeta(source, { colorMode: 'none', mermaidConfig: { gitGraph: { showBranches, showCommitLabel } } })
+    const base = result.regions.find(region => region.kind === 'node' && region.id === 'branch:main')!
+    expect(base.parentKind).toBe('lane')
+    expect(base.parentId).not.toBe(base.id)
+    const main = result.regions.find(region => region.kind === 'lane' && region.id === base.parentId)!
+    expect(main.members).toEqual(['branch:main'])
+    expect(main.projectedText).toBe(showBranches ? 'main' : undefined)
+    expect(main.ownedCellSpans!.length > 0).toBe(showBranches)
+    expect(base.projectedText).toBe(showCommitLabel ? '[Foundation]' : undefined)
+    expect(result.ascii.includes('[Foundation]')).toBe(showCommitLabel)
+    expect(result.ascii).toContain('[tag: v1]')
+    const edge = result.regions.find(region => region.kind === 'edge')!
+    expect(edge.ports?.map(port => port.nodeId)).toEqual(['branch:main', 'work'])
+    expect(edge.ownedCellSpans!.length).toBeGreaterThan(0)
+  })
+
   // A connector travelling along a lane past another commit reads as passing
   // through it (a merge drawn through `hotfix` claims the wrong history), and
   // two connectors drawn on one line cannot be told apart. Generated
@@ -1308,6 +1333,23 @@ describe('GitGraph full-family citizenship', () => {
       expect(found).toContainEqual(['collinearEdges', 'f2->m1', 'f1->pick'])
       const verify = verifyMermaid('gitGraph\n  commit id:"c1"\n  branch develop\n  commit id:"d1"\n  branch feature/login\n  commit id:"f1"\n  commit id:"f2"\n  checkout develop\n  merge feature/login id:"m1"\n  checkout main\n  cherry-pick id:"f1"\n  commit id:"hotfix"\n  merge develop id:"c8"')
       expect(verify.warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED')).toEqual([])
+    })
+
+    test('a route crossing several commits reports the first in document order across the bucket limit', () => {
+      // From the middle of one cell to another, entirely within one row.
+      for (const last of [4095, 4096]) {
+        const end = 32 + 64 * last
+        const commits = [
+          { id: 'a', lane: 0, x: 32, y: 32 },
+          { id: 'first', lane: 0, x: end - 64, y: 32 },
+          { id: 'second', lane: 0, x: 96, y: 32 },
+          { id: 'b', lane: 0, x: end, y: 32 },
+        ]
+        const edge = { from: 'a', to: 'b', kind: 'parent' as const, points: [{ x: 32, y: 32 }, { x: end, y: 32 }] }
+        expect(gitGraphRouteViolations(commits, [edge])).toEqual([
+          { kind: 'edgeThroughNode', targets: ['a->b', 'first'], detail: 'a->b passes commit first' },
+        ])
+      }
     })
 
     // Geometry too large to bucket (here a 1e20 label font size) must neither

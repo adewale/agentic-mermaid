@@ -129,14 +129,22 @@ const cheaper = (a: readonly number[], b: readonly number[]): boolean => {
  * measures its own painted halo (c4/pixel-labels.ts).
  */
 export function leastCostSeat(candidates: Iterable<Point>, admit: (point: Point) => boolean, cost: (point: Point) => readonly number[]): Point | undefined {
-  let best: { seat: Point; cost: readonly number[] } | undefined
+  return leastCostChoice(candidates, admit, cost)?.seat
+}
+
+interface SeatChoice { seat: Point; cost: readonly number[] }
+
+/** A caller comparing successive families against the same fixed obstacles
+ * can retain the incumbent as the first candidate, including its cost. */
+export function leastCostChoice(candidates: Iterable<Point>, admit: (point: Point) => boolean, cost: (point: Point) => readonly number[], best?: SeatChoice): SeatChoice | undefined {
+  if (best?.cost.every(term => term === 0)) return best
   for (const seat of candidates) {
     if (!admit(seat)) continue
     const terms = cost(seat)
     if (!best || cheaper(terms, best.cost)) best = { seat, cost: terms }
     if (best.cost.every(term => term === 0)) break
   }
-  return best?.seat
+  return best
 }
 
 /**

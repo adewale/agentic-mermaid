@@ -21,7 +21,7 @@ import { resolveRenderStyle, STROKE_WIDTHS } from '../styles.ts'
 import type { RenderOptions } from '../types.ts'
 import { DAY_MS, dayOfWeek, formatGanttInstant, ganttDependencyEdges, startOfDay, WEEKDAY_INDEX } from './schedule.ts'
 import { groupGanttTasksBySection } from './task-groups.ts'
-import type { EpochMs, GanttBarLayout, GanttDependencyLayout, GanttExcludedBand, GanttLayoutResult, GanttModel, GanttRowLayout, GanttSchedule, GanttSectionBand, GanttTick, GanttTickUnit, GanttVertLayout } from './types.ts'
+import type { EpochMs, GanttBarLayout, GanttDependencyLayout, GanttDependencyLink, GanttDrawingLayout, GanttExcludedBand, GanttLayoutResult, GanttModel, GanttRowLayout, GanttSchedule, GanttSectionBand, GanttTick, GanttTickUnit, GanttVertLayout } from './types.ts'
 
 export const GANTT_MAX_TICKS = 120
 
@@ -437,36 +437,40 @@ function routeDependency(from: DepAnchor, to: DepAnchor, obstacles: Rectangle[],
   return best && { points: best.points, arrowDir: best.arrowDir }
 }
 
-function routeGanttDependencies(model: GanttModel, schedule: GanttSchedule, bars: GanttBarLayout[], rows: GanttRowLayout[], plot: Rectangle, style: ResolvedRenderStyle, options: RenderOptions = {}): GanttDependencyLayout[] {
-  const edges = ganttDependencyEdges(model)
-  if (edges.length === 0) return []
-  const barByTask = new Map(bars.map(b => [b.taskIndex, b]))
-  const obstacles = bars.map(drawnBarRect)
-  const critIds = new Set(schedule.analysis?.criticalPathTaskIds ?? [])
-  const out: GanttDependencyLayout[] = []
-  for (const edge of edges) {
-    const fb = barByTask.get(edge.from)
-    const tb = barByTask.get(edge.to)
-    if (!fb || !tb) continue // vert tasks render as markers, not bars — nothing to anchor
+function dependencyLinks(model: GanttModel, schedule: GanttSchedule, critIds: ReadonlySet<string>): GanttDependencyLink[] {
+  return ganttDependencyEdges(model).map(edge => {
     const fromTask = schedule.tasks[edge.from]!
     const toTask = schedule.tasks[edge.to]!
     // A connector is critical when it is a BINDING after-edge between two
     // critical-path tasks: the successor starts exactly at this predecessor's
     // end (with several `after` refs only the latest end binds).
     const critical = edge.kind === 'after' && fromTask.id !== undefined && toTask.id !== undefined && critIds.has(fromTask.id) && critIds.has(toTask.id) && fromTask.end === toTask.start
-    const stub = options.gantt?.dependencyArrows ? dependencyTerminalLead(dependencyStrokeWidth(style.lineWidth, options.gantt.criticalPath === true && critical)) : GANTT_DEP_STUB
-    const route = routeDependency({ rect: drawnBarRect(fb), tipX: fb.milestoneX }, { rect: drawnBarRect(tb), tipX: tb.milestoneX }, obstacles, depCorridors(rows, obstacles, plot, stub), stub)
-    if (!route) continue
-    out.push({
-      fromTaskIndex: edge.from,
-      toTaskIndex: edge.to,
-      kind: edge.kind,
-      critical,
-      points: route.points,
-      arrowDir: route.arrowDir,
-    })
+    return { fromTaskIndex: edge.from, toTaskIndex: edge.to, kind: edge.kind, critical }
+  })
+}
+
+function routeGanttDependencies(links: GanttDependencyLink[], bars: GanttBarLayout[], rows: GanttRowLayout[], plot: Rectangle, arrows?: { lineWidth: number; criticalPath: boolean }): GanttDependencyLayout[] {
+  if (links.length === 0) return []
+  const obstacles = bars.map(drawnBarRect)
+  const anchors = new Map(bars.map((bar, i) => [bar.taskIndex, { rect: obstacles[i]!, tipX: bar.milestoneX }]))
+  const corridors = new Map<number, ReturnType<typeof depCorridors>>()
+  const out: GanttDependencyLayout[] = []
+  for (const link of links) {
+    const from = anchors.get(link.fromTaskIndex), to = anchors.get(link.toTaskIndex)
+    if (!from || !to) continue // vert tasks render as markers, not bars — nothing to anchor
+    const stub = arrows ? dependencyTerminalLead(dependencyStrokeWidth(arrows.lineWidth, arrows.criticalPath && link.critical)) : GANTT_DEP_STUB
+    if (!corridors.has(stub)) corridors.set(stub, depCorridors(rows, obstacles, plot, stub))
+    const route = routeDependency(from, to, obstacles, corridors.get(stub)!, stub)
+    if (route) out.push({ ...link, ...route })
   }
   return out
+}
+
+/** Repainting an arrow-off drawing uses the same default stub as its
+ * original direct layout, regardless of the later paint options. */
+export function ganttDependencyRoutes({ dependencies, bars, rows, plot }: GanttDrawingLayout): GanttDependencyLayout[] {
+  return Array.isArray(dependencies) ? dependencies
+    : routeGanttDependencies(dependencies.links, bars, rows, rectangleFromSize(plot.x, plot.y, plot.w, plot.h))
 }
 
 /** A column label wrapped to the budget: transformed display lines plus the
@@ -490,7 +494,9 @@ function wrapColumnLabel(raw: string, transform: ResolvedRenderStyle['nodeTextTr
   return { lines: [...block.lines], width: block.width, block }
 }
 
-export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options: GanttLayoutOptions = {}): GanttLayoutResult {
+export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options?: GanttLayoutOptions): GanttLayoutResult
+export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options: GanttLayoutOptions, consumer: 'drawing'): GanttDrawingLayout
+export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options: GanttLayoutOptions = {}, consumer?: 'drawing'): GanttDrawingLayout {
   const style = resolveGanttRenderStyle(options.renderOptions, options.styleFace)
   const compact = options.compact ?? model.displayMode === 'compact'
   const emptyLabel = schedule.tasks.length === 0 ? preparePixelText('No tasks scheduled', { fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, transform: style.nodeTextTransform, letterSpacing: style.nodeLetterSpacing }) : undefined
@@ -758,7 +764,11 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
 
   const critIds = new Set(schedule.analysis?.criticalPathTaskIds ?? [])
   const criticalTaskIndexes = schedule.tasks.filter(t => t.id !== undefined && critIds.has(t.id)).map(t => t.index)
-  const dependencies = routeGanttDependencies(model, schedule, bars, rows, rectangleFromSize(plotX, plotY, plotW, plotH), style, options.renderOptions)
+  const refs = dependencyLinks(model, schedule, critIds)
+  const arrows = options.renderOptions?.gantt?.dependencyArrows ? { lineWidth: style.lineWidth, criticalPath: options.renderOptions.gantt.criticalPath === true } : undefined
+  const dependencies = consumer === 'drawing' && !arrows
+    ? { links: refs }
+    : routeGanttDependencies(refs, bars, rows, rectangleFromSize(plotX, plotY, plotW, plotH), arrows)
   const taskIndexById = new Map(model.tasks.flatMap(task => (task.id ? [[task.id, task.index] as const] : [])))
   const links = model.clicks.flatMap(click => {
     if (click.action !== 'href') return [] // callbacks are deliberately never executable

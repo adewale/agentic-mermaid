@@ -4,12 +4,14 @@ import type { RenderContext } from '../types.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs } from '../theme.ts'
 import { TEXT_BASELINE_SHIFT, applyTextTransform, estimateTextWidth, STROKE_WIDTHS, resolveRenderStyle } from '../styles.ts'
 import type { RenderStyleDefaults } from '../styles.ts'
-import { LEGEND_SWATCH_GAP, LEGEND_SWATCH_SIZE, XY_DOT_RADIUS, XY_STYLE_DEFAULTS } from './layout.ts'
+import { LEGEND_SWATCH_GAP, LEGEND_SWATCH_SIZE, XY_DOT_RADIUS, XY_STYLE_DEFAULTS, segmentMeetsBox } from './layout.ts'
 import { escapeXml } from '../multiline-utils.ts'
 import { CHART_ACCENT_FALLBACK } from '../shared/series-colors.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
 import { contrastTextColor } from '../color-resolver.ts'
-import { toHex, tryParseCssColor } from '../shared/color-math.ts'
+import { contrastRatio, ensureContrast, toHex, tryParseCssColor, WCAG_AA_NON_TEXT_CONTRAST } from '../shared/color-math.ts'
+import { apcaContrast, deltaEOK } from '../shared/perceptual-color.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
 import { formatBarValue } from './axis-utils.ts'
 import type { MarkPaint } from '../scene/ir.ts'
 import { DefaultBackend } from '../scene/backend.ts'
@@ -72,7 +74,8 @@ export function lowerXYChartDrawing<T>(
   const svgTag = svgOpenTag(chart.width, chart.height, colors, transparent, svgMeta.openTag)
     .replace('<svg ', `<svg data-xychart-colors="${maxColorIdx}" `)
 
-  const { style: chartStyle, defs } = chartStyles(chart, interactive, colors.accent, colors.bg)
+  const seriesPalette = resolveSeriesPalette(ctx, maxColorIdx + 1)
+  const { style: chartStyle, defs } = chartStyles(chart, interactive, seriesPalette.css)
   parts.push(marks.documentOpen(
     {
       id: 'prelude',
@@ -128,7 +131,6 @@ export function lowerXYChartDrawing<T>(
 
   const barOverlay: T[] = []
   const barSeriesCount = new Map<number, number>()
-  const seriesPalette = resolveSeriesPalette(chart, colors.accent, colors.bg)
   const barFills = new Map<PositionedBar, string>()
   const seriesPaints = new Map<string, string>()
   for (const bar of chart.bars) {
@@ -582,46 +584,82 @@ function resolveChartColors(
  * contract had to repair the accent (for example, an accent that vanishes
  * against the background). */
 function resolveSeriesPalette(
-  chart: PositionedXYChart,
-  themeAccent: string | undefined,
-  bgColor: string | undefined,
+  ctx: RenderContext<PositionedXYChart>,
+  count: number,
 ): { css: (index: number) => string; concrete: (index: number) => string } {
-  const accentHex = themeAccent ?? CHART_ACCENT_FALLBACK
-  const explicitPalette = chart.theme.plotColorPalette
-  const maxIndex = Math.max(0, ...chart.bars.map(bar => bar.colorIndex), ...chart.lines.map(line => line.colorIndex))
-  const derivedPalette = categoricalPalette(maxIndex + 1, { accent: accentHex, bg: bgColor })
-  const concrete = (index: number): string => explicitPalette && explicitPalette.length > 0
-    ? explicitPalette[index % explicitPalette.length]!
-    : derivedPalette[index]!
+  const explicit = ctx.positioned.theme.plotColorPalette
+  if (explicit?.length) {
+    const concrete = (index: number): string => explicit[index % explicit.length]!
+    return { concrete, css: concrete }
+  }
+  const accentHex = ctx.colors.accent ?? CHART_ACCENT_FALLBACK
+  const derivedPalette = categoricalPalette(count, { accent: accentHex, bg: ctx.colors.bg })
+  if (count === 2) separateLineOnBar(ctx, derivedPalette)
+  const concrete = (index: number): string => derivedPalette[index]!
   return {
     concrete,
-    css: index => !(explicitPalette && explicitPalette.length > 0) && index === 0 && derivedPalette.length <= 6 && derivedPalette[0] === accentHex
+    css: index => index === 0 && derivedPalette.length <= 6 && derivedPalette[0] === accentHex
       ? `var(--accent, ${CHART_ACCENT_FALLBACK})`
       : concrete(index),
   }
 }
 
+/** The categorical palette separates peers on the page. A thin line over a
+ * solid bar also has to read on the bar. Only the bar-then-line pair has one
+ * such surface and one derived stroke, leaving the live accent untouched. */
+function separateLineOnBar(ctx: RenderContext<PositionedXYChart>, palette: string[]): void {
+  const { positioned: chart, resolved } = ctx
+  const line = chart.lines[0]
+  if (line?.colorIndex !== 1 || !chart.bars.length || resolved.renderOptions.transparent) return
+  const barStyle = resolveRoleStyle(resolved.styleFace, 'bar', { category: 'bar-0' }, { includeFallback: false })
+  const lineStyle = resolveRoleStyle(resolved.styleFace, 'series', { category: 'line-0' }, { includeFallback: false })
+  if (barStyle?.fillColor || lineStyle?.strokeColor || lineStyle?.borderColor) return
+
+  const page = opaqueHex(ctx.colors.bg)
+  const fill = opaqueHex(palette[0])
+  const stroke = palette[1]!
+  if (!page || !fill) return
+  // Each straight segment spans two neighboring category centers. Only the
+  // bars in those two bands can meet it, including in horizontal charts.
+  const crosses = chart.bars.some((bar, i) => {
+    const at = line.points[i]
+    if (!at || !bar.width || !bar.height) return false
+    const box = rectangleFromSize(bar.x, bar.y, bar.width, bar.height)
+    const before = line.points[i - 1], after = line.points[i + 1]
+    return (before && segmentMeetsBox(before, at, box)) || (after && segmentMeetsBox(at, after, box))
+  })
+  if (!crosses) return
+
+  const ink = ensureContrast(stroke, fill, WCAG_AA_NON_TEXT_CONTRAST, contrastTextColor(page))
+  if (ink !== stroke && contrastRatio(ink, page)! >= contrastRatio(stroke, page)!
+    && Math.abs(apcaContrast(ink, page)!) >= Math.abs(apcaContrast(stroke, page)!)
+    && deltaEOK(ink, fill)! >= deltaEOK(stroke, fill)!) palette[1] = ink
+}
+
+function opaqueHex(fill: string | undefined): string | undefined {
+  const rgba = fill === undefined ? null : tryParseCssColor(fill)
+  return rgba && rgba[3] === 1 ? toHex(rgba[0], rgba[1], rgba[2]) : undefined
+}
+
 /** Black or white, whichever reads better on a concrete fill; undefined when
  * the fill cannot be resolved to sRGB. */
 function inkOnFill(fill: string | undefined): string | undefined {
-  const rgba = fill === undefined ? null : tryParseCssColor(fill)
-  return rgba && rgba[3] === 1 ? contrastTextColor(toHex(rgba[0], rgba[1], rgba[2])) : undefined
+  const color = opaqueHex(fill)
+  return color ? contrastTextColor(color) : undefined
 }
 
 function chartStyles(
   chart: PositionedXYChart,
   interactive: boolean,
-  themeAccent?: string,
-  bgColor?: string,
+  seriesColor: (index: number) => string,
 ): { style: string; defs: string } {
   const colorIndices = new Set<number>()
   for (const bar of chart.bars) colorIndices.add(bar.colorIndex)
   for (const line of chart.lines) colorIndices.add(line.colorIndex)
 
   const colorVarDefs: string[] = []
-  const seriesPalette = resolveSeriesPalette(chart, themeAccent, bgColor)
   for (const index of [...colorIndices].sort((a, b) => a - b)) {
-    colorVarDefs.push(`    --xychart-color-${index}: ${seriesPalette.css(index)};`)
+    colorVarDefs.push(`    --xychart-color-${index}: ${seriesColor(index)};`)
   }
 
   const tipRules = interactive ? tooltipCss('xychart', ['xychart-bar-group', 'xychart-dot-group']) : ''

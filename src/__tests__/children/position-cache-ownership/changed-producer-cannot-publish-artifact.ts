@@ -28,6 +28,9 @@ const render = <T>(callback: () => T) => {
   return { result, events: events.slice(start) }
 }
 const warm = render(() => renderMermaidSVGWithReceipt(source))
+// A distinct lookup expires the pending first-use drawing. Exercise
+// publication on a positioned hit as well as the original insertion.
+renderMermaidSVGWithReceipt(source + ' interrupted')
 let changed = false
 const raced = render(() => withRenderStageObserver(sample => {
   if (!changed && sample.stage === 'drawing') {
@@ -36,6 +39,7 @@ const raced = render(() => withRenderStageObserver(sample => {
   }
 }, () => renderMermaidSVGWithReceipt(source)))
 assert.equal(changed, true)
+assert.ok(raced.events.some(event => event.owner === 'direct-drawing' && event.outcome === 'miss'))
 assert.equal(customCalls, 0, 'the interval render must finish with its captured producer')
 assert.deepEqual(raced.result, warm.result)
 const changedProducer = render(() => renderMermaidSVGWithReceipt(source))
@@ -64,7 +68,7 @@ inheritDirectDrawing(originalSource, lower)
 assert.ok(warm.events.some(event => event.owner === 'svg-inspection' && event.detail === 'final-security'))
 for (const [name, sample] of Object.entries({ raced, changedProducer, restoredMiss, restoredHit, hitRace })) {
   assert.deepEqual(sample.result, warm.result)
-  assert.equal(sample.events.filter(event => event.owner === 'svg-inspection' && event.detail === 'final-security').length, 1, name)
+  assert.equal(sample.events.filter(event => event.owner === 'svg-inspection' && event.detail === 'final-security').length, name === 'restoredHit' ? 0 : 1, name)
 }
 delete host[symbol]
 
@@ -109,3 +113,55 @@ for (const key of pressureKeys.slice(3)) assert.equal(pressureVisit(key), undefi
 for (const key of pressureKeys.slice(3)) {
   assert.equal(pressureProbe(key).hit, undefined, 'changed-producer probes must not age drawing admission')
 }
+
+host[symbol] = event => events.push(event)
+const fresh = source + ' fresh'
+const first = render(() => withRenderStageObserver(sample => {
+  if (sample.stage === 'drawing') inheritDirectDrawing(customSource, lower)
+}, () => renderMermaidSVGWithReceipt(fresh)))
+inheritDirectDrawing(originalSource, lower)
+const retry = render(() => renderMermaidSVGWithReceipt(fresh))
+assert.deepEqual(retry.result, first.result)
+assert.ok(retry.events.some(event => event.owner === 'direct-drawing' && event.outcome === 'miss'),
+  'a fresh drawing must not publish after its producer changes')
+// A copied admission draws from a separate original. Even if the replacement
+// restores the producer, it must not publish under that copy's key.
+const captured = 'classDiagram\n CapturedA --> CapturedB'
+const classLower = getFamily('class')!.lowerScene!
+const classOriginal = directDrawingOf(classLower)!
+let replaced = false
+const replacement = sceneLowering((factory, context) => {
+  replaced = true
+  inheritDirectDrawing(sceneLowering(classOriginal), classLower)
+  return classOriginal(factory, context)
+})
+const interrupted = render(() => withRenderStageObserver(sample => {
+  if (sample.stage === 'layout') inheritDirectDrawing(replacement, classLower)
+}, () => renderMermaidSVGWithReceipt(captured)))
+assert.ok(replaced)
+assert.equal(directDrawingOf(classLower), classOriginal)
+const restored = render(() => renderMermaidSVGWithReceipt(captured))
+assert.deepEqual(restored.result, interrupted.result)
+assert.ok(restored.events.some(event => event.owner === 'direct-drawing' && event.outcome === 'miss'))
+
+// A producer switch after certification may still draw the captured bytes.
+// It cannot read or publish a finish under the original producer.
+for (const stage of ['paint-certification', 'svg-security'] as const) {
+  const text = source + ' ' + stage
+  const interrupted = () => withRenderStageObserver(sample => {
+    if (sample.stage === stage) inheritDirectDrawing(customSource, lower)
+  }, () => renderMermaidSVGWithReceipt(text))
+  const first = interrupted()
+  inheritDirectDrawing(originalSource, lower)
+  const restored = render(() => renderMermaidSVGWithReceipt(text))
+  assert.deepEqual(restored.result, first)
+  assert.ok(restored.events.some(event => event.detail === 'positioned-owner'))
+  assert.equal(restored.events.filter(event => event.detail === 'final-security').length, 1)
+  if (stage === 'paint-certification') {
+    const onHit = render(interrupted)
+    inheritDirectDrawing(originalSource, lower)
+    assert.deepEqual(onHit.result, first)
+    assert.equal(onHit.events.filter(event => event.detail === 'final-security').length, 1)
+  }
+}
+delete host[symbol]

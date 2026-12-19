@@ -61,6 +61,13 @@ With `rotateCommitLabel` (LR), a commit label's pill starts beside its commit, c
 
 Wired `gitGraph` config fields are `showBranches`, `showCommitLabel`, `mainBranchName`, `mainBranchOrder`, `parallelCommits`, and `rotateCommitLabel`. `mainBranchOrder` and authored `branch ... order:` values must be positive/zero as documented (`mainBranchOrder` may be zero; authored branch order must be positive). Unknown fields and invalid documented values produce named `INEFFECTIVE_CONFIG` diagnostics and have no effect. Frontmatter `title` is rendered as visible title text, independently of `accTitle`/`accDescr`.
 
+Terminal output honors `showBranches: false` by hiding branch names and rails.
+The lane regions keep their allocated bounds and membership with no owned ink.
+Parent links still draw between commits. With `showCommitLabel: false`, commit
+marks and tags remain visible. Terminal history uses serial commit slots and
+horizontal text regardless of the graphical settings `parallelCommits` and
+`rotateCommitLabel`.
+
 ## Real-content corpus
 
 The popularity-weighted follow-up corpus adds seven scenarios derived from Mermaid docs/specs and issue/PR demand, with terminal priorities informed by Mermaid ASCII #74 and distribution/layout priorities from the highest-star Mermaid and Beautiful Mermaid forks: Gitflow release/hotfix, long labels/tags in TB, twelve ordered lanes, merge cherry-pick backports, Unicode/unusual branches in BT, transit-domain transfer, and CI/CD promotion.

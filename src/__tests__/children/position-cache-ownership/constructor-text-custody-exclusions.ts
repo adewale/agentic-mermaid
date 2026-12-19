@@ -70,3 +70,35 @@ for (const shape of ['own-accessor', 'prototype-accessor']) {
     assert.equal(retained.lineBlocks[0]!.text, 'Read')
   }
 }
+
+// Every character here is its own source cluster. An inherited setter must
+// not intercept a private span, including after an earlier casing expansion.
+{
+  const printable = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('')
+  const prefix = '<b>ß\n'
+  const previous = Object.getOwnPropertyDescriptor(Array.prototype, '42')
+  let intercepted = 0
+  let plan: PreparedDisplayText
+  try {
+    Object.defineProperty(Array.prototype, '42', {
+      configurable: true,
+      set(this: unknown[], value: unknown) {
+        if (value && typeof value === 'object' && Object.hasOwn(value, 'sourceStart')) intercepted++
+        Object.defineProperty(this, '42', { value, configurable: true, enumerable: true, writable: true })
+      },
+    })
+    plan = prepareDisplayText(prefix + printable + '</b>')
+  } finally {
+    if (previous) Object.defineProperty(Array.prototype, '42', previous)
+    else Reflect.deleteProperty(Array.prototype, '42')
+  }
+  assert.equal(intercepted, 0)
+  const run = plan.lines[1]![0]!
+  assert.equal(run.bold, true)
+  assert.equal(run.text, printable)
+  assert.deepEqual(run.clusters, [...printable].map((text, i) => ({ text, sourceStart: prefix.length + i, sourceEnd: prefix.length + i + 1 })))
+  assert(Object.isFrozen(run.clusters) && run.clusters!.every(Object.isFrozen))
+  const upper = prepareDisplayText(plan, 'formatted', 'uppercase')
+  assert.deepEqual(upper.lines[0]![0]!.clusters, [{ text: 'SS', sourceStart: 3, sourceEnd: 4 }])
+  assert.equal(upper.lines[1]![0]!.clusters![0]!.sourceStart, prefix.length)
+}

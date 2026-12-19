@@ -93,6 +93,22 @@ describe('getPath: preferred direction decides equal-cost ties', () => {
   })
 })
 
+test('a nested search and a repeat after the outer work cutoff find the same route', () => {
+  const from = { x: 0, y: 0 }, to = { x: 40, y: 40 }
+  const blocked = gridWith({ x: 39, y: 40 }, { x: 41, y: 40 }, { x: 40, y: 39 }, { x: 40, y: 41 })
+  const work = { pops: 0, limit: 1500 }
+  let nested: GridCoord[] | null | undefined
+  const route = getPath(blocked, from, to, undefined, (_x, _y, nx, ny) => {
+    if (nested === undefined && nx + ny === 2) nested = getPath(emptyGrid(), from, to)
+    return true
+  }, work)
+
+  expect(route).toBeNull()
+  expect(work.pops).toBe(work.limit)
+  expect(nested).toHaveLength(81)
+  expect(getPath(emptyGrid(), from, to)).toEqual(nested!)
+})
+
 describe('mergePath: collapses straight runs, preserves every turn', () => {
   test('straight horizontal run collapses to its endpoints', () => {
     const merged = mergePath([

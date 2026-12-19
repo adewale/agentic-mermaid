@@ -13,12 +13,19 @@ const cases = [
   ['packet-beta', '0-7: "Stage packet"'],
 ]
 const options = { embedFontImport: false }
+// Interleave a different lookup so the second render must use the copied
+// geometry even when a direct drawing can survive an immediate repeat.
+const treemap = 'treemap-beta\n"One": 10:::__proto__\nclassDef __proto__ fill:#ea04af'
+for (let pass = 0; pass < 2; pass++) {
+  assert.match(render(treemap, options).svg, /<rect\b[^>]* fill="#ea04af"/)
+  render('pie\n "Interlude" : 1', options)
+}
 for (const lines of cases) {
   const source = lines.join(String.fromCharCode(10))
   const before = draw.mock.calls.length
   const expected = render(source, options)
   assert.deepEqual(render(source, options), expected)
-  assert.equal(draw.mock.calls.length, before + 2)
+  assert.equal(draw.mock.calls.length, before + 1)
   const drawn = draw.mock.calls.length, certified = certify.mock.calls.length
   for (let repeat = 0; repeat < 3; repeat++) assert.deepEqual(render(source, options), expected)
   assert.equal(draw.mock.calls.length, drawn, 'warm render rebuilt drawing: ' + lines[0])

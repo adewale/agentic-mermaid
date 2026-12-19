@@ -1,6 +1,7 @@
 import type { PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
 import type { LabelMetricsStyle } from '../route-contracts.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
+import { fixedLabelGeometry } from './graph-paint-support.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { labelHaloExtension, pillRectangle, segmentEntersLabelRectangle } from '../shared/edge-label-geometry.ts'
@@ -32,9 +33,24 @@ export type LabelSeatSearch = (
  * reference search. Callers opt in: C4, whose relationship tables can seat
  * hundreds of colliding labels, does.
  */
-export const denseLabelSeats: LabelSeatSearch = (positioned, style, labeled, clearPaintRectangle, rectOf, intersects) => {
+export const denseLabelSeats: LabelSeatSearch = (...args) => {
   if (customTextMeasurementActive()) return undefined
-  let moves = 0, indexed = -1
+  let moves = 0
+  return indexedSearch(args, () => moves, () => moves++)
+}
+
+/** C4 creates a private seat view before giving it to the shared policy.
+ * Every commit, including a joint move, invalidates failures and peer boxes. */
+export function fixedLabelSeats(original: Parameters<LabelSeatSearch>[0], style: LabelMetricsStyle) {
+  const view = fixedLabelGeometry(original, style)
+  if (!view) return undefined
+  const search: LabelSeatSearch = (...args) => indexedSearch(args, view.revision)
+  return { ...view, search }
+}
+
+function indexedSearch(args: Parameters<LabelSeatSearch>, revision: () => number, moved?: () => void): NonNullable<ReturnType<LabelSeatSearch>> {
+  const [positioned, style, labeled, clearPaintRectangle, rectOf, intersects] = args
+  let indexed = -1
   let peers: (box: Rectangle) => Array<{ edge: PositionedEdge; rect: Rectangle }> = () => []
   const fixed = new Map<PositionedEdge, Map<number, Map<number, [(Rectangle | null)?, (Rectangle | null)?]>>>(), trunks = new Map<PositionedEdge, PositionedEdge[]>(), sets = new WeakMap<readonly PositionedEdge[], Set<PositionedEdge>>()
   const segments = createInkIndex(positioned.edges.flatMap(edge => edge.points.slice(1).map((b, index) => {
@@ -59,9 +75,9 @@ export const denseLabelSeats: LabelSeatSearch = (positioned, style, labeled, cle
       if (seat[+maskFree] === undefined) seat[+maskFree] = fixedPill(edge, x, y, maskFree)
       const pill = seat[+maskFree]
       if (!pill) return false
-      if (indexed !== moves) {
+      if (indexed !== revision()) {
         peers = createInkIndex(labeled.flatMap(peer => { const rect = rectOf(peer); return rect ? [{ edge: peer, rect, box: inflateRectangle(rect, 0) }] : [] }), item => item.box, () => {}, Number.MAX_SAFE_INTEGER)
-        indexed = moves
+        indexed = revision()
       }
       const members = sets.get(others) ?? sets.set(others, new Set(others)).get(others)!
       return !peers(inflateRectangle(pill, 0)).some(({ edge: peer, rect }) => members.has(peer) && intersects(pill, rect))
@@ -70,9 +86,9 @@ export const denseLabelSeats: LabelSeatSearch = (positioned, style, labeled, cle
       const failed = new Map<unknown, Map<unknown, number>>()
       return (a, b) => {
         const seen = failed.get(a) ?? failed.set(a, new Map()).get(a)!
-        if (seen.get(b) === moves) return false
-        if (search(a, b)) return !!++moves
-        seen.set(b, moves)
+        if (seen.get(b) === revision()) return false
+        if (search(a, b)) { moved?.(); return true }
+        seen.set(b, revision())
         return false
       }
     },

@@ -742,6 +742,8 @@ function colorResolution(colors: DiagramColors, svg?: string) {
   const resolveCss = (input: string, definitions: ReadonlyMap<string, string>, passes: number): string => {
     let text = input
     for (let pass = 0; pass < passes; pass++) {
+      // All three substitutions require an opening parenthesis.
+      if (!text.includes('(')) break
       const prev = text
       text = text.replace(/var\(--([\w-]+)\)/g, (match, name) => {
         if (SKIP_VARS.has(name)) return match

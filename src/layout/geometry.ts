@@ -155,8 +155,10 @@ export function nodeMainCenter(node: PositionedNode, direction: Direction): numb
  * vertical, one horizontal. Runs that touch at an end, or lie along each
  * other, do not cross. */
 export function orthogonalRunsCross(a: Point, b: Point, c: Point, d: Point): boolean {
-  const [v, h] = Math.abs(a.x - b.x) < .5 ? [[a, b], [c, d]] : [[c, d], [a, b]]
-  return Math.abs(v[0]!.x - v[1]!.x) < .5 && Math.abs(h[0]!.y - h[1]!.y) < .5 && v[0]!.x > Math.min(h[0]!.x, h[1]!.x) && v[0]!.x < Math.max(h[0]!.x, h[1]!.x) && h[0]!.y > Math.min(v[0]!.y, v[1]!.y) && h[0]!.y < Math.max(v[0]!.y, v[1]!.y)
+  const firstVertical = Math.abs(a.x - b.x) < .5
+  const v = firstVertical ? a : c, endV = firstVertical ? b : d
+  const h = firstVertical ? c : a, endH = firstVertical ? d : b
+  return Math.abs(v.x - endV.x) < .5 && Math.abs(h.y - endH.y) < .5 && v.x > Math.min(h.x, endH.x) && v.x < Math.max(h.x, endH.x) && h.y > Math.min(v.y, endV.y) && h.y < Math.max(v.y, endV.y)
 }
 
 /** The boxes overlap or are less than `pad` apart. With no pad this is strict

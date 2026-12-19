@@ -4,7 +4,7 @@ import { type PixelTextBlock, pixelTextLine, preparePixelText } from '../shared/
 // ============================================================================
 // Gantt SVG renderer (docs/design/families/gantt.md §4).
 //
-// Consumes the resolved GanttLayoutResult — never computes dates. The layout
+// Consumes the resolved GanttDrawingLayout — never computes dates. The layout
 // is first lowered to a SceneGraph (SPEC §3.1): every visual mark becomes a
 // scene node carrying semantic fields (role, geometry, paint, channels,
 // stable id). renderGanttSvg() uses DefaultBackend serialization of that scene;
@@ -27,7 +27,7 @@ import { type PixelTextBlock, pixelTextLine, preparePixelText } from '../shared/
 // when the caller supplied a clock (options.ganttToday → schedule.today).
 // ============================================================================
 import { DefaultBackend } from '../scene/backend.ts'
-import type { MarkAttributes, MarkerDescriptor, MarkPaint, SceneNode, SemanticChannels } from '../scene/ir.ts'
+import type { Geometry, MarkAttributes, MarkerDescriptor, MarkPaint, SceneNode, SemanticChannels } from '../scene/ir.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
 import { hashId } from '../scene/seed.ts'
 import { resolveRoleStyle } from '../scene/style-registry.ts'
@@ -36,9 +36,10 @@ import type { ResolvedRenderStyle } from '../styles.ts'
 import { applyTextTransform } from '../styles.ts'
 import { buildShadowDefs, buildStyleBlock, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
-import { ganttAxisLabelOffset, ganttTitleFontSize, ganttTitleFontWeight, ganttTitleY, resolveGanttRenderStyle } from './layout.ts'
+import { ganttDependencyRoutes, ganttAxisLabelOffset, ganttTitleFontSize, ganttTitleFontWeight, ganttTitleY, resolveGanttRenderStyle } from './layout.ts'
+import { ganttTaskState } from './task-state.ts'
 import { parseTodayMarkerStyle } from './today-marker.ts'
-import type { GanttLayoutResult } from './types.ts'
+import type { GanttDrawingLayout, GanttDependencyLayout } from './types.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 const GS = {
@@ -64,7 +65,7 @@ interface GanttPalette {
   axisText: string
 }
 
-function ganttPalette(style: ResolvedRenderStyle, colors: RenderContext<GanttLayoutResult>['colors']): GanttPalette {
+function ganttPalette(style: ResolvedRenderStyle, colors: RenderContext<GanttDrawingLayout>['colors']): GanttPalette {
   // Theme line/accent/border ink is drawn through the renderer's repaired
   // tokens (--_line, --_arrow, --_node-stroke: lifted to 3:1 on the page), as
   // other families draw it, so an unreadable theme line or accent never
@@ -99,44 +100,22 @@ interface GanttOverlayFlags {
   criticalArrows: boolean
 }
 
-function statusClass(tags: readonly string[]): string {
-  if (tags.includes('crit')) return 'gantt-bar gantt-bar-crit'
-  if (tags.includes('active')) return 'gantt-bar gantt-bar-active'
-  if (tags.includes('done')) return 'gantt-bar gantt-bar-done'
-  return 'gantt-bar'
-}
-
-/** Semantic status channel — same precedence as statusClass(). */
-function statusChannel(tags: readonly string[]): 'done' | 'active' | 'crit' | undefined {
-  if (tags.includes('crit')) return 'crit'
-  if (tags.includes('active')) return 'active'
-  if (tags.includes('done')) return 'done'
-  return undefined
-}
-
 /** `color` mixed with the page: an opaque lighter body, not a translucent one. */
 function tint(color: string, percent: number): string {
   return `color-mix(in srgb, ${color} ${percent}%, var(--bg))`
 }
 
-/** Bar and milestone paint per status, one distinct cue per terminal glyph
- *  (█ plain, ▓ active, ▒ crit, ░ done): plain is a solid body; active a
- *  lighter body inside an outline; crit a pale body inside a heavy outline;
- *  done a pale body inside a dashed outline. Plain, active and crit bodies
- *  are tints of one ink, so they stay apart whatever the palette (also one
- *  whose accent is its foreground); none differs by opacity alone. */
-function statusPaint(status: 'done' | 'active' | 'crit' | undefined, p: GanttPalette, style: ResolvedRenderStyle): MarkPaint {
-  switch (status) {
-    case 'crit':
-      return { fill: tint(p.nodeFill, 25), stroke: p.criticalStroke, strokeWidth: String(Math.max(2.5, style.nodeLineWidth * 2)) }
-    case 'active':
-      return { fill: tint(p.nodeFill, 60), stroke: p.nodeBorder, strokeWidth: String(Math.max(1.5, style.nodeLineWidth)) }
-    case 'done':
-      return { fill: tint(p.doneFill, 30), stroke: p.doneFill, strokeWidth: String(Math.max(1.25, style.nodeLineWidth)), strokeDasharray: '3 2' }
-    default:
-      return style.nodeBorderColor
-        ? { fill: p.nodeFill, stroke: p.nodeBorder, strokeWidth: String(style.nodeLineWidth) }
-        : { fill: p.nodeFill, stroke: 'none' }
+// Active work keeps its dark tint, completed work its dashes. Authored
+// criticality adds a heavy outline without replacing either cue.
+function statusPaint({ active, done, critical }: ReturnType<typeof ganttTaskState>, p: GanttPalette, style: ResolvedRenderStyle): MarkPaint {
+  if (!active && !done && !critical) return style.nodeBorderColor
+    ? { fill: p.nodeFill, stroke: style.nodeBorderColor, strokeWidth: String(style.nodeLineWidth) }
+    : { fill: p.nodeFill, stroke: 'none' }
+  const width = critical ? Math.max(2.5, style.nodeLineWidth * 2) : Math.max(active ? 1.5 : 1.25, style.nodeLineWidth)
+  return {
+    fill: active ? tint(p.nodeFill, 60) : done ? tint(p.doneFill, 30) : tint(p.nodeFill, 25),
+    stroke: critical ? p.criticalStroke : active ? p.nodeBorder : p.doneFill,
+    strokeWidth: String(width),
   }
 }
 
@@ -164,7 +143,7 @@ function textMark<T>(marks: DrawingFactory<T>, id: string, role: SceneNode['role
 
 /** The boxes the task labels are drawn in, from the anchors and measured
  * blocks the label marks use, padded by 2px: grid rules stop at them. */
-function ganttTaskLabelBoxes(layout: GanttLayoutResult, style: ResolvedRenderStyle): Rectangle[] {
+function ganttTaskLabelBoxes(layout: GanttDrawingLayout, style: ResolvedRenderStyle): Rectangle[] {
   const pad = 2
   return layout.bars.map(bar => {
     const block = bar.labelBlock ?? preparePixelText(bar.label, { display: 'literal', transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing })
@@ -208,14 +187,14 @@ function r(n: number): number {
   return Math.round(n * 100) / 100
 }
 
-export function renderGanttSvg(ctx: RenderContext<GanttLayoutResult>): string {
+export function renderGanttSvg(ctx: RenderContext<GanttDrawingLayout>): string {
   return DefaultBackend.render(lowerGanttScene(ctx), { seed: 0 })
 }
 
 /**
  * Lower a gantt layout to the SceneGraph IR in canonical mark order.
  */
-export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<GanttLayoutResult>): DrawingDocument<T> {
+export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<GanttDrawingLayout>): DrawingDocument<T> {
   const { positioned: layout, colors, resolved } = ctx
   const options = resolved.renderOptions
   const font = colors.font ?? 'Inter'
@@ -227,10 +206,11 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   // Opt-in dependency/critical-path overlay (RenderOptions.gantt) — both
   // default OFF, and every overlay branch below is byte-inert when off.
   const ganttOptions = options.gantt ?? {}
+  const dependencies = ganttOptions.dependencyArrows === true ? ganttDependencyRoutes(layout) : []
   const overlay: GanttOverlayFlags = {
-    dependencyArrows: ganttOptions.dependencyArrows === true && layout.dependencies.length > 0,
+    dependencyArrows: dependencies.length > 0,
     criticalBars: ganttOptions.criticalPath === true && layout.criticalTaskIndexes.length > 0,
-    criticalArrows: ganttOptions.dependencyArrows === true && ganttOptions.criticalPath === true && layout.dependencies.some(d => d.critical),
+    criticalArrows: ganttOptions.criticalPath === true && dependencies.some(d => d.critical),
   }
   const criticalPathSet = new Set(overlay.criticalBars ? layout.criticalTaskIndexes : [])
 
@@ -257,10 +237,11 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
 
   // Dependency arrowhead defs — content-hashed ids (the journey id-namespacing
   // pattern) so two different gantt SVGs inlined into one page cannot collide.
-  const depMarkerId = `${ganttNamespace(layout)}-dep-arrow`
-  const depMarkerCritId = `${depMarkerId}-crit`
-  const dependencyMarkers: readonly MarkerDescriptor[] = [dependencyArrowMarker(depMarkerId, palette.edgeStroke), ...(overlay.criticalArrows ? [dependencyArrowMarker(depMarkerCritId, palette.criticalStroke)] : [])]
+  const dependencyMarkers: MarkerDescriptor[] = []
   if (overlay.dependencyArrows) {
+    const id = `${ganttNamespace(layout, dependencies)}-dep-arrow`
+    dependencyMarkers.push(dependencyArrowMarker(id, palette.edgeStroke))
+    if (overlay.criticalArrows) dependencyMarkers.push(dependencyArrowMarker(`${id}-crit`, palette.criticalStroke))
     parts.push(marks.definitions({ id: 'defs', markerResources: dependencyMarkers }, `<defs>\n${serializeMarkerResources(dependencyMarkers)}\n</defs>`))
   }
 
@@ -437,62 +418,52 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
     const section = layout.sections[bar.sectionIndex]?.label
     const safeHref = options.security === 'strict' ? undefined : hrefByTask.get(bar.taskIndex)
     const taskKey = bar.id ?? bar.label
-    // Critical-path emphasis (opt-in): the analysis-backed stronger stroke.
+    const state = ganttTaskState(bar.tags)
+    const { critical, active, done } = state
+    const status = active ? 'active' : done ? 'done' : critical ? 'crit' : undefined
     const onCriticalPath = criticalPathSet.has(bar.taskIndex)
-    const criticalPathCls = onCriticalPath ? ' gantt-bar-critical-path' : ''
-    const criticalPathPaint: Partial<MarkPaint> = onCriticalPath ? { stroke: palette.criticalStroke, strokeWidth: String(Math.max(2, style.nodeLineWidth * 1.5)) } : {}
-    if (bar.milestoneX !== undefined) {
-      const cx = bar.milestoneX
-      const cy = bar.y + bar.h / 2
-      const radius = bar.h / 2
-      // Status classes mirror the bar convention (item 6): done/active/crit
-      // milestones differentiate exactly like done/active/crit bars do.
-      const status = statusChannel(bar.tags)
-      const cls = 'gantt-milestone' + (status !== undefined ? ` gantt-milestone-${status}` : '') + criticalPathCls
-      const d = `M ${r(cx)} ${r(cy - radius)} L ${r(cx + radius)} ${r(cy)} L ${r(cx)} ${r(cy + radius)} L ${r(cx - radius)} ${r(cy)} Z`
-      const channels: SemanticChannels = {
-        ...(status !== undefined ? { status } : {}),
-        ...(status === 'done' ? { progress: 1 } : {}),
-        ...(onCriticalPath ? { emphasis: true } : {}),
-        ...(section !== undefined ? { category: section } : {}),
-      }
-      const semanticStyle = resolveRoleStyle(resolved.styleFace, 'milestone', channels, { includeFallback: false })
-      // Binding paint refines family defaults. Critical-path emphasis remains
-      // the final family-owned stroke/weight authority.
-      const milestonePaint: MarkPaint = { ...statusPaint(status, palette, style), ...rolePaint(semanticStyle), ...criticalPathPaint }
-      parts.push(
-        marks.shape({
-          id: taskSceneId(taskKey),
-          role: 'milestone',
-          geometry: { kind: 'path', d },
-          paint: milestonePaint,
-          channels,
-          attributes: taskHooks(cls, taskKey, semanticStyle, safeHref),
-        }),
-      )
-      continue
-    }
-    const status = statusChannel(bar.tags)
+    const role = bar.milestoneX === undefined ? 'task' : 'milestone'
+    const base = role === 'task' ? 'gantt-bar' : 'gantt-milestone'
+    const classes = [base]
+    if (critical) classes.push(`${base}-crit`)
+    if (active) classes.push(`${base}-active`)
+    if (done) classes.push(`${base}-done`)
+    if (onCriticalPath) classes.push('gantt-bar-critical-path')
     const channels: SemanticChannels = {
-      ...(status !== undefined ? { status } : {}),
-      // The layout carries no per-task completion fraction; 'done' is the
-      // only completion signal, and it lands on the status channel.
-      ...(status === 'done' ? { progress: 1 } : {}),
+      ...(status ? { status } : {}),
+      ...(critical ? { importance: 1 } : {}),
+      ...(done ? { progress: 1 } : {}),
       ...(onCriticalPath ? { emphasis: true } : {}),
       ...(section !== undefined ? { category: section } : {}),
     }
-    const semanticStyle = resolveRoleStyle(resolved.styleFace, 'task', channels, { includeFallback: false })
-    const taskPaint: MarkPaint = { ...statusPaint(status, palette, style), ...rolePaint(semanticStyle), ...criticalPathPaint }
-    parts.push(
-      marks.shape({
-        id: taskSceneId(taskKey),
-        role: 'task',
-        geometry: { kind: 'rect', x: r(bar.x), y: r(bar.y), width: r(Math.max(2, bar.w)), height: r(bar.h), rx: GS.barRadius, ry: GS.barRadius },
-        paint: taskPaint,
-        channels,
-        attributes: taskHooks(`${statusClass(bar.tags)}${criticalPathCls}`, taskKey, semanticStyle, safeHref),
-      }),
-    )
+    const semanticStyle = resolveRoleStyle(resolved.styleFace, role, channels, { includeFallback: false })
+    const paint: MarkPaint = { ...statusPaint(state, palette, style), ...rolePaint(semanticStyle) }
+    // The optional computed path owns its stroke, keeping authored critical
+    // tasks heavier than their neighbours on that path.
+    if (onCriticalPath) {
+      paint.stroke = palette.criticalStroke
+      paint.strokeWidth = String(Math.max(2, style.nodeLineWidth * 1.5) * (critical ? 1.5 : 1))
+    }
+    if (done && !paint.strokeDasharray) {
+      // Round caps consume one stroke width of each gap. Named sketch
+      // looks can draw up to twice the declared weight. Preserve 2px of
+      // clear space after those caps on every completion outline.
+      const pen = 2 * Number(paint.strokeWidth)
+      paint.strokeDasharray = `${Math.max(3, pen)} ${pen + 2}`
+    }
+    let geometry: Geometry
+    if (bar.milestoneX === undefined) {
+      geometry = { kind: 'rect', x: r(bar.x), y: r(bar.y), width: r(Math.max(2, bar.w)), height: r(bar.h), rx: GS.barRadius, ry: GS.barRadius }
+    } else {
+      const cx = bar.milestoneX
+      const cy = bar.y + bar.h / 2
+      const radius = bar.h / 2
+      geometry = { kind: 'path', d: `M ${r(cx)} ${r(cy - radius)} L ${r(cx + radius)} ${r(cy)} L ${r(cx)} ${r(cy + radius)} L ${r(cx - radius)} ${r(cy)} Z` }
+    }
+    parts.push(marks.shape({
+      id: taskSceneId(taskKey), role, geometry, paint, channels,
+      attributes: taskHooks(classes.join(' '), taskKey, semanticStyle, safeHref),
+    }))
   }
 
   // Dependency connectors (opt-in): quiet elbow arrows from predecessor end to
@@ -505,7 +476,7 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   if (overlay.dependencyArrows) {
     const barByTask = new Map(layout.bars.map(b => [b.taskIndex, b]))
     const depOccurrence = new Map<string, number>()
-    for (const dep of layout.dependencies) {
+    for (const dep of dependencies) {
       const fromKey = depTaskKey(barByTask.get(dep.fromTaskIndex))
       const toKey = depTaskKey(barByTask.get(dep.toTaskIndex))
       const key = `${fromKey}->${toKey}:${dep.kind}`
@@ -513,7 +484,6 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
       depOccurrence.set(key, k + 1)
       const critical = overlay.criticalArrows && dep.critical
       const cls = critical ? 'gantt-dep-arrow gantt-dep-arrow-crit' : 'gantt-dep-arrow'
-      const markerId = critical ? depMarkerCritId : depMarkerId
       const points = dep.points.map(p => ({ x: r(p.x), y: r(p.y) }))
       const d = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')
       const id = k === 0 ? `dep:${key}` : `dep:${key}#${k}`
@@ -523,7 +493,7 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
         geometry: { kind: 'path', d, points },
         lineStyle: 'solid',
         paint: critical ? { stroke: palette.criticalStroke, strokeWidth: String(dependencyStrokeWidth(style.lineWidth, true)) } : { stroke: palette.edgeStroke, strokeWidth: String(dependencyStrokeWidth(style.lineWidth, false)) },
-        markers: { mid: [], end: dependencyMarkers.find(marker => marker.id === markerId) },
+        markers: { mid: [], end: dependencyMarkers[critical ? 1 : 0] },
         endpoints: { from: fromKey, to: toKey },
         relationship: { kind: dep.kind, direction: 'forward' },
         route: { ownership: 'layout' },
@@ -607,8 +577,8 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
 
 /** Content-hashed def-id namespace (the journey pattern, X5 id hygiene):
  *  derived from semantic layout content, never from render order or RNG. */
-function ganttNamespace(layout: GanttLayoutResult): string {
-  return `gantt-${hashId(layout.width, layout.height, ...layout.bars.map(b => `${b.taskIndex}:${b.id ?? b.label}`), ...layout.dependencies.map(d => `${d.fromTaskIndex}>${d.toTaskIndex}:${d.kind}`))}`
+function ganttNamespace(layout: GanttDrawingLayout, dependencies: GanttDependencyLayout[]): string {
+  return `gantt-${hashId(layout.width, layout.height, ...layout.bars.map(b => `${b.taskIndex}:${b.id ?? b.label}`), ...dependencies.map(d => `${d.fromTaskIndex}>${d.toTaskIndex}:${d.kind}`))}`
 }
 
 /** Stable task key for connector data attributes: the Mermaid task id when
@@ -617,4 +587,4 @@ function depTaskKey(bar: { id?: string; label: string } | undefined): string {
   return bar === undefined ? '' : (bar.id ?? bar.label)
 }
 
-export const lowerGanttScene = sceneLowering<GanttLayoutResult>(lowerGanttDrawing)
+export const lowerGanttScene = sceneLowering<GanttDrawingLayout>(lowerGanttDrawing)

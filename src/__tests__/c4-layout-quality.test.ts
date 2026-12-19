@@ -9,8 +9,9 @@ import { measureQuality } from '../agent/quality.ts'
 import { layoutC4Diagram, type PositionedC4Diagram } from '../c4/layout.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { c4LabelBox } from '../c4/pixel-labels.ts'
+import * as pixelLabels from '../c4/pixel-labels.ts'
 import { placeC4Boxes } from '../c4/placement.ts'
-import { angleRoutes, compactC4Drawing, straightenRoutes } from '../c4/compaction.ts'
+import { angleRoutes, proposeC4Compaction, straightenRoutes } from '../c4/compaction.ts'
 import type { PositionedGroup } from '../types.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
@@ -483,11 +484,21 @@ describe('C4 measured pixel layout quality', () => {
     const card = (id: string, x: number, y: number) => ({ id, label: id, shape: 'rectangle' as const, x, y, width: 100, height: 60 })
     const route = (id: string, source: string, target: string, at: ReadonlyArray<readonly [number, number]>) => ({ id, source, target, style: 'solid' as const, hasArrowStart: false, hasArrowEnd: false, points: at.map(([x, y]) => ({ x, y })) })
     const edges = [route('e', 's', 't', [[100, 30], [150, 30], [150, 120], [350, 120], [350, 200]]), ...withB ? [route('b', 'p', 'q', [[300, 100], [420, 100]])] : []]
-    angleRoutes({ nodes: [card('s', 0, 0), card('t', 300, 200)], groups: [], edges }, {
-      gap: { x: 40, y: 40 }, padding: 16, titlePadding: 8, minimumWidth: 100, lineWidth: 1, parents: new Map(), lines: [], order: [],
-      title: () => [0, 0], endAnchored: new Set(), offset: () => ({ x: 0, y: 0 }), lead: () => 8,
-      face: (id, side) => id === 's' && side === 'R' ? { range: [15, 45], at: y => ({ x: 100, y }) } : id === 't' && side === 'T' ? { range: [325, 375], at: x => ({ x, y: 200 }) } : undefined,
-    })
+    let leads = 0
+    const markers = spyOn(pixelLabels, 'c4MarkerRectangles')
+    try {
+      angleRoutes({ nodes: [card('s', 0, 0), card('t', 300, 200)], groups: [], edges }, {
+        gap: { x: 40, y: 40 }, padding: 16, titlePadding: 8, minimumWidth: 100, lineWidth: 1, parents: new Map(), lines: [], order: [],
+        title: () => [0, 0], endAnchored: new Set(), offset: () => ({ x: 0, y: 0 }), lead: () => { leads++; return 8 },
+        face: (id, side) => id === 's' && side === 'R' ? { range: [15, 45], at: y => ({ x: 100, y }) } : id === 't' && side === 'T' ? { range: [325, 375], at: x => ({ x, y: 200 }) } : undefined,
+      })
+      // Sliding the ports leaves both terminal clearances unchanged.
+      expect(leads).toBeLessThanOrEqual(2)
+      // B never moves during the trials. Its obstacles need measuring only once.
+      if (withB) expect(markers.mock.calls.filter(([other]) => other === edges[1]).length).toBeLessThanOrEqual(1)
+    } finally {
+      markers.mockRestore()
+    }
     expect(edges[0]!.points.map(point => [point.x, point.y])).toEqual(points.map(point => [...point]))
   })
 
@@ -503,13 +514,17 @@ describe('C4 measured pixel layout quality', () => {
     const nodes = [card('s', 0, 200), card('l', 600, 200), card('g', 600, 0), card('d', 900, 200)]
     const crossed = { ...route('gl', 'g', 'l', [[650, 100], [650, 200]]), label: 'local', labelBlock: preparePixelText('local', { display: 'literal', fontSize: 12, fontWeight: 400 }), labelPosition: { x: 650, y: 150 } }
     const edges = [crossed, route('sd', 's', 'd', [[50, 200], [50, 150], [950, 150], [950, 200]])]
-    const byId = new Map(nodes.map(node => [node.id, node]))
-    compactC4Drawing({ nodes, groups: [], edges }, {
+    const routed = { nodes, groups: [], edges }
+    const original = structuredClone(routed)
+    const proposal = proposeC4Compaction(routed, {
       gap: { x: 40, y: 40 }, padding: 16, titlePadding: 8, minimumWidth: 100, lineWidth: 1, parents: new Map(), lines: [], order: [],
       title: () => [0, 0], endAnchored: new Set(), offset: () => ({ x: 0, y: 0 }), lead: () => 8,
-      face: (id, side) => { const at = byId.get(id)!; return side === 'B' || side === 'T' ? { range: [at.x + 25, at.x + 75], at: x => ({ x, y: side === 'T' ? at.y : at.y + 100 }) } : undefined },
+      face: (_, side, at) => side === 'B' || side === 'T' ? { range: [at.x + 25, at.x + 75], at: x => ({ x, y: side === 'T' ? at.y : at.y + 100 }) } : undefined,
     })
-    const [s, l] = [byId.get('s')!, byId.get('l')!], caption = c4LabelBox(crossed)!, run = edges[1]!.points
+    // A later visibility rejection must still have the whole routed drawing.
+    expect(routed).toEqual(original)
+    const byId = new Map(proposal.nodes.map(node => [node.id, node]))
+    const [s, l] = [byId.get('s')!, byId.get('l')!], caption = c4LabelBox(proposal.edges[0]!)!, run = proposal.edges[1]!.points
     expect(l.x - s.x - s.width).toBeCloseTo(40, 1)
     expect(run[1]!.y).toBeGreaterThan(caption.y)
     expect(run[1]!.y).toBeLessThan(caption.y + caption.height)

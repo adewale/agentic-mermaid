@@ -293,6 +293,41 @@ describe('persistent preview worker queue', () => {
     } finally { h.client.dispose() }
   })
 
+  test('editor Flowchart fitting respects source wrapping, swimlanes and explicit graph options in verified previews', async () => {
+    const h = workerHarness(), adapter = createBrowserEditorAdapter(() => h.client)
+    const dependencies = { allowedFields: adapter.SHARED_RENDER_OPTION_FIELDS, validate: adapter.validateSerializableRenderOptions, resolvePaletteInput: () => '' }
+    const pane = { fitLabelsToPane: true, paneWidth: 320, paneHeight: 480 }
+    const chart = 'flowchart TD\nA@{ shape: bolt, label: "Communication link" }'
+    function preview(source: string, config = {}, fitLabelsToPane = true) {
+      const options = adapter.resolveEditorRenderOptions({ ...pane, source, config, fitLabelsToPane }, dependencies)
+      const result = renderAndVerifyMermaid(source, options)
+      expect(result.verification.ok).toBe(true)
+      expect(result.receipt.executionDecision?.family.id).toBe('family:flowchart')
+      return result
+    }
+    try {
+      await adapter.prepareEditorRenderOptions(pane)
+      const fitted = preview(chart)
+      const natural = preview(chart, {}, false)
+      expect(fitted.svg).not.toBe(natural.svg)
+      expect(fitted.svg).toContain('data-label="Communication link"')
+      expect(fitted.receipt.layoutOptimization?.selected).toHaveLength(1)
+      // Only the explicit render options define graphLayout.
+      const yaml = '---\nconfig:\n  graphLayout:\n    viewport:\n      width: 1200\n      height: 800\n---\n'
+      expect(preview(yaml + chart).svg).toBe(fitted.svg)
+      const explicit = { graphLayout: { quality: 'balanced', viewport: { width: 1200, height: 800 } } }
+      expect(preview(chart, explicit)).toEqual(preview(chart, explicit, false))
+      for (const source of [
+        '---\nconfig:\n  flowchart:\n    wrappingWidth: 240\n---\n' + chart,
+        '---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph Team\nA[Communication link] --> B\nend',
+      ]) {
+        const result = preview(source)
+        expect(result.svg).toBe(preview(source, {}, false).svg)
+        expect(result.receipt.layoutOptimization?.alternativesAttempted).toBe(0)
+      }
+    } finally { h.client.dispose() }
+  })
+
   test('editor source edits use the queued worker and discard results after the draft changes', async () => {
     const h = workerHarness(), adapter = createBrowserEditorAdapter(() => h.client)
     const source = 'flowchart TD\nA[Old]\nclassDef retained border:1px s:::colid red'

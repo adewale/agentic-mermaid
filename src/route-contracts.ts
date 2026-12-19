@@ -3,7 +3,7 @@ import { bundleRouteBeforeRewrite, hasConstructedBundleRoute, retainBundleRouteA
 import { seatCaption } from './layout/label-seat.ts'
 import { feedbackDetourKind, shortenFeedbackRoute, tightenOuterFeedback } from './layout/route-feedback.ts'
 import { CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, allocateRoutePorts, anchorMain, attachSpan, axisPoint, bendCount, buildRouteLaneContext, classifyRoutes, facingSide, flattenGroups, hasFacetAttachments, indexRouteNodes, invalidEndpointApproaches, isMonotoneStaircase, isStraightenable, onRectPerimeter, orthogonalizeResidualDiagonals, perpendicularAxis, portAt, routesCrossOrOverlap, setRoutePoints, shapePorts, simplifyPolyline, terminalHookLength, type Axis, type CrossSpan, type LabelMetricsStyle, type LaneContext } from './layout/route-geometry.ts'
-import { countRouteCrossings, dedupeBlockers, diamondSpreadTargetPortConstraint, edgeId, findLabelSlot, hasDirectLaneBlocker, portSharpness, routeAddsCrossings, routeThroughNodeBBox, tryStraighten } from './layout/route-lanes.ts'
+import { countRouteCrossings, dedupeBlockers, diamondSpreadTargetPortConstraint, edgeId, findLabelSlot, hasDirectLaneBlocker, portSharpness, routeAddsCrossings, routeThroughNodeBBox, tryStraighten, zLabelSlots } from './layout/route-lanes.ts'
 import { laneMarkerBlocker, ownsLayoutRouteInputs } from './layout/route-marker-clearance.ts'
 import { routeScratch } from './layout/route-scratch.ts'
 import { routeNeighborhood } from './layout/route-neighborhood.ts'
@@ -388,6 +388,7 @@ export function applyRouteContracts(
     // label-free probe and lazily compute the unchanged route's crossing count.
     const unlabeled: PositionedEdge = { ...edge, points: [], label: undefined }
     let priorCrossings: number | undefined
+    let labelSlot: ReturnType<typeof zLabelSlots> | undefined
     // A successful candidate's first geometry/label write immediately returns.
     // Until then this Boolean proof depends only on the source leg and which
     // probe owns the label/self-exclusion rules. Keep its cache inside this
@@ -444,11 +445,12 @@ export function applyRouteContracts(
           const labelLane: [Point, Point] = longFirst ? [route[0]!, route[1]!] : [route[2]!, route[3]!]
           let slot: Point | null = null
           if (edge.label) {
-            slot = findLabelSlot(edge, labelLane[0], labelLane[1], ctx)
+            labelSlot ??= zLabelSlots(edge, ctx)
+            slot = labelSlot(labelLane[0], labelLane[1])
             // The longer leg is preferred, but when every seat on it is taken
             // the other leg may carry the pill if it proves the capacity.
             if (!slot) {
-              const other = longFirst ? findLabelSlot(edge, route[2]!, route[3]!, ctx) : findLabelSlot(edge, route[0]!, route[1]!, ctx)
+              const other = longFirst ? labelSlot(route[2]!, route[3]!) : labelSlot(route[0]!, route[1]!)
               if (other && !hasDirectLaneBlocker(edge, longFirst ? c2 : c1, Math.min(longFirst ? jog : srcMain, longFirst ? tgtMain : jog), Math.max(longFirst ? jog : srcMain, longFirst ? tgtMain : jog), ctx, axis)) slot = other
             }
             if (!slot && !(repairingOcclusion && !occlusionFallback)) continue

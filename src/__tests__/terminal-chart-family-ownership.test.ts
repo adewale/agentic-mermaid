@@ -97,6 +97,21 @@ describe('terminal outline and chart ownership', () => {
     for (const id of ['a', 'b']) expect(bars.some(([, , cell]) => cell.owners.some(owner => owner.id === id))).toBe(true)
   })
 
+  test.each([false, true])('critical progress remains owned beside wrapped compact Gantt labels (ASCII=%s)', useAscii => {
+    const document = capture(config => renderGanttAscii([
+      'gantt', 'dateFormat YYYY-MM-DD', '工程計画東京 :done, crit, a, 2024-01-01, 1d',
+      'Review :crit, active, b, 2024-01-03, 1d', 'Gate :milestone, crit, done, c, 2024-01-05, 0d',
+    ], { ...config, useAscii }, 'none', DEFAULT_ASCII_THEME, { displayMode: 'compact' }, { maxWidth: 42 }))
+    expect(document.width).toBeLessThanOrEqual(42)
+    expect(authored(document, 'a').map(c => c.glyph).join('')).toBe('工程計画東京')
+    const cells = (id: string, kind: string) => [...document.entries()].filter(([, , cell]) => cell.kind === kind && cell.owners.some(owner => owner.id === id)).map(([, , cell]) => cell.glyph)
+    for (const id of ['a', 'b', 'c']) expect(cells(id, 'marker')).toContain('!')
+    expect(cells('a', 'mark')).toContain(useAscii ? '.' : '░')
+    expect(cells('b', 'mark')).toContain(useAscii ? '=' : '▓')
+    expect(cells('c', 'marker')).toContain(useAscii ? '.' : '░')
+    expect(cells('c', 'marker')).toContain(useAscii ? '*' : '◆')
+  })
+
   test('Gantt topAxis places the owned time scale before tasks without changing task meaning', () => {
     const source = ['gantt', 'dateFormat YYYY-MM-DD', 'section Work', 'First task :a, 2024-01-01, 2d']
     const bottom = capture(config => renderGanttAscii(source, config))

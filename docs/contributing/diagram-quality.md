@@ -54,8 +54,8 @@ came from real input.
 
 ## 2. The order of judgement
 
-A layout is judged in this order. A later criterion never buys back an
-earlier one.
+When the graph engine compares two final candidates, a later criterion
+never buys back an earlier one.
 
 1. **Hard: content and certification.** Every node, edge and label survives;
    geometry is finite and inside the canvas; routes avoid unrelated nodes and
@@ -66,21 +66,43 @@ earlier one.
    node overlap, hitches, labels off their route, a failed final paint
    certification, a terminal render whose cell certification does not
    pass).
-2. **Misleading routes.** A crossing is clutter; a **contact** lies. Two
-   unrelated routes that touch draw a junction that does not exist, and two
-   that share a run hide which edge owns it. Placement selection prefers fewer
-   contacts before it reads the objective (mermaid#7822 drawn as a
-   flowchart: 32 fewer crossings were not worth 11 shared runs). See section 3
-   for the full list.
-3. **The declared objective**, `compareLayoutPreference` in
-   `src/layout/certification.ts`: unreadable titles, then crossings, label
-   conflicts, bends, non-canonical endpoint rate, peer balance, area. Candidate
-   selection and the paired gate both read this one ordering.
+2. **Title readability.** A readable title wins before routing quality.
+3. **Misleading routes.** On a title tie, a touch can suggest a false
+   junction and a shared run can hide which edge owns it. Fewer contacts
+   (touches plus overlaps) between visible routes with no shared endpoint
+   wins, even at the cost of more proper crossings.
+4. **Remaining score fields.** Compare proper crossings, label conflicts,
+   bends, non-canonical endpoint rate, peer balance and area, in order.
+   An exact tie keeps the earlier candidate.
+
+`compareLayoutPreference` in `src/layout/certification.ts` compares the seven
+score fields in steps 2 and 4. Family placement discards the temporary routes
+and uses just those fields. For final routes the engine records step 3 in
+`PositionedGraph.certification.preference`. The `compared` scores and
+`selectedScore` carry `routeContacts` only when measured. A missing count
+means the check did not run. The reason `misleadingRoutes` means those counts
+decided the comparison. The optional balanced search can append a separate
+`non-regressing` choice using its own criteria. These are internal candidate
+scores. The normalized `layoutMermaidWithReceipt` result reports paint
+certification separately and does not expose the candidate history.
+
+For example, with the routing at `40d81f8`, changing only the header of the
+mermaid#7822 fixture from `swimlane TD` to `flowchart TD` gives the default
+candidate 30 proper crossings and no contacts. Separate hierarchy gives
+62 crossings and three overlaps. The contact check decides first.
+
+Published drawings answer different questions. `measureQuality` reports
+proper crossings and contacts separately. `checkQuality` adds contacts to
+the crossing ratio numerator. The paired layout gate also adds them to its
+crossing score and ties the unobservable title field. The offline quality
+report further accounts for intentional buses and same-target runs as
+described below.
 
 ## 3. What we detect
 
-Each class below is a defect a reader sees on a real diagram. `measureQuality`
-reports it, and `eval/quality/score.ts` names it for the tools.
+The tools combine `measureQuality` with checks on layout and rendered ink
+in `eval/quality/score.ts`. The detector column identifies the source of each
+finding.
 
 | Finding | What the reader sees | Detector |
 |---|---|---|

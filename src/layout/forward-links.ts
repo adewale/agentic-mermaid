@@ -38,6 +38,11 @@ function readLinks(links: ReadonlyArray<{ readonly source: string; readonly targ
     linksIn.set(target, (linksIn.get(target) ?? 0) + 1)
   }
   const reaches = (from: string, to: string): boolean => {
+    if (from === to) return true
+    const targets = outgoing.get(from)
+    if (!targets) return false
+    // Set membership agrees with the traversal's strict equality for string IDs.
+    if (typeof to === 'string' && targets.has(to)) return true
     const seen = new Set<string>()
     const stack = [from]
     while (stack.length > 0) {

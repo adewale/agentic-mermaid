@@ -16,6 +16,12 @@ test('an optional ELK order candidate removes a crossing while preserving author
   const after = layout(CROSSING, { graphLayout: { quality: 'balanced' } })
   expect(before.positioned.certification?.preference.selectedScore.edgeCrossings).toBe(1)
   expect(after.positioned.certification?.preference.selectedScore.edgeCrossings).toBe(0)
+  // The optional order search uses the separate non-regression policy. It
+  // never measured contacts, even though this drawing has no crossing.
+  const { reason, compared, selectedScore } = after.positioned.certification!.preference
+  expect(reason).toBe('non-regressing')
+  expect(compared.at(-1)!.score).toEqual(selectedScore)
+  expect(selectedScore).not.toHaveProperty('routeContacts')
   expect(after.positioned.nodes.map(node => node.id).sort()).toEqual(['A', 'B', 'C', 'D'])
   expect(after.positioned.edges.map(edge => [edge.source, edge.target])).toEqual([['A', 'D'], ['B', 'C']])
   expect(after.receipt.layoutOptimization?.additionalProducerCalls).toBe(1)

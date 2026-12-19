@@ -23,7 +23,8 @@ A diagram is considered **good looking** when it satisfies, in order:
 
    | metric | meaning | default |
    |---|---|---|
-   | `edgeCrossings` | visible proper crossing incidences per logical edge pair and location | ≤ 5% of visible edge pairs |
+   | `edgeCrossings` | visible proper crossing incidences per logical edge pair and location | together with `routeContacts`, ≤ 5% of visible edge pairs |
+   | `routeContacts` | unrelated visible route pairs that touch or share a run | included in `maxCrossingsRatio` with proper crossings |
    | `labelLegibility` | fraction of measured visible labels whose retained text bounds fit their actual containing region | ≥ 85% |
    | `whitespaceBalance` | node area ÷ canvas area | 5%–55% (too sparse AND too dense lose) |
    | `labelEdgeProximity` | min pixel distance between any edge-label box and a non-attached node, another edge-label box, or another edge path (graph families; cross-family label/box occlusion is gated by `eval/overlap-audit` + `label-overlap-gate.test.ts`) | ≥ 4 px |
@@ -65,8 +66,9 @@ For automatic graph layout, apply the following order:
    non-overlapping graph nodes, endpoints on the rendered outline, routes that
    avoid unrelated nodes, and labels associated with their own route. Among
    feasible candidates, prefer readable group titles.
-2. **Crossings, then soft label conflicts:** reduce crossings within the feasible
-   set. When crossing counts tie, prefer fewer padded label-conflict pairs.
+2. **Misleading contacts, crossings, then soft label conflicts:** final routed
+   candidates tied on title readability first compare unrelated touches and
+   shared runs, then proper crossings. When those counts tie, prefer fewer padded label-conflict pairs.
    These counts keep distinguishing layouts after minimum clearance reaches zero,
    but reducing a soft overlap count cannot buy additional crossings. Hard
    node-avoidance and own-label-association requirements still apply first.
@@ -119,9 +121,11 @@ fails with `LAYOUT_UNCERTIFIED`; strict safety, or no candidate that keeps all
 content, throws `LAYOUT_CERTIFICATION_FAILED` ([details](api-advanced.md)). This certifies
 hard graph geometry, not minimum crossings or universal aesthetic quality.
 Within 64 nodes/groups and 128 edges, a certified graph with crossings or label
-conflicts may try one additional distinct strategy. Feasible candidates compare
-readable group titles, crossings, label-conflict pairs, avoidable bends,
-canonical endpoints, symmetry and area in that order.
+conflicts may try one additional distinct strategy. Final route selection and
+the pure score comparator have different scopes; the
+[diagram quality guide](https://github.com/adewale/agentic-mermaid/blob/main/docs/contributing/diagram-quality.md#2-the-order-of-judgement)
+describes their criteria and the offline gate's projection. Contacts alone do
+not trigger an additional placement search.
 
 The engine chooses a certified placement using those existing strategies, and
 each placement runs the route pipeline once. Generic fan bundling declines a
@@ -134,9 +138,12 @@ Graphs containing parallel edges keep their specialized route owners. A smaller
 proper-crossing count alone does not prove that duplicate endpoint lanes remain
 visibly distinct.
 
-The receipt's `preference.compared` entries retain the certified placement
-scores, and `preference.selectedScore` describes the actual final routes.
-The receipt's `attempts` counts placement productions.
+The internal `PositionedGraph.certification.preference.compared` entries retain
+certified placement scores. `selectedScore` describes the selected geometry;
+optional `routeContacts` records the deciding counts only when measured.
+Missing evidence is not zero. This internal certificate's `attempts` counts
+placement productions. The normalized public `RenderReceipt.layoutCertification`
+is a separate paint/geometry certificate and does not expose these preferences.
 Clean graphs, equivalent strategies and larger inputs skip the placement
 comparisons; the upper bound is three placement pipelines with at most 12 ELK
 attempts, plus one optional order search under balanced quality. Search decisions use graph

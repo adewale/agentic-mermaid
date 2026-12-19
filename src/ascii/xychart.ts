@@ -64,10 +64,10 @@ function valueLabelReservations() {
 // ============================================================================
 
 /** Preserve authored CSS palette entries; colorizeText resolves concrete
- * paints for ANSI and retains safe CSS values for HTML output. Without a
- * palette, the series take the palette SVG draws, so one series gets the same
- * repair as several (an accent that vanishes into the background is moved off
- * it in both outputs). */
+ * paints for ANSI and retains safe CSS values for HTML output. Both SVG and
+ * terminal start with the same categorical palette and page visibility
+ * repairs. A line glyph replaces the bar cell, so the SVG adjustment for
+ * a stroke drawn over a bar fill does not apply here. */
 function getSeriesColors(total: number, theme: AsciiTheme, palette?: string[]): string[] {
   if (palette && palette.length > 0) {
     return Array.from({ length: total }, (_, i) => palette[i % palette.length]!)

@@ -5,7 +5,7 @@ import { verifyMermaid } from '../agent/verify.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { describe, expect, test } from 'bun:test'
-import { certifyCandidate, positionedGeometryViolations, positionedHeaderRouteViolations, certifyLayoutCandidates, LayoutCertificationError, MAX_LAYOUT_CANDIDATES } from '../layout/certification.ts'
+import { certifyCandidate, compareLayoutPreference, positionedGeometryViolations, positionedHeaderRouteViolations, certifyLayoutCandidates, LayoutCertificationError, MAX_LAYOUT_CANDIDATES } from '../layout/certification.ts'
 import { LayoutMetricBudgetError } from '../layout/pass.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { DeferredDependencyError } from '../layout/backend.ts'
@@ -243,6 +243,31 @@ describe('bounded final layout certification', () => {
     expect(selected).toBe(wide)
     expect(selected.certification?.preference).toMatchObject({ reason: 'unreadableTitles', selectedScore: { unreadableTitles: 0, edgeCrossings: 1 } })
     expect(selected.certification?.preference.compared[0]?.score).toMatchObject({ unreadableTitles: 1, edgeCrossings: 0 })
+    for (const { score } of selected.certification!.preference.compared) expect(score).not.toHaveProperty('routeContacts')
+  })
+
+  test.each([
+    { kind: 'shared corner', run: 0, contacts: { touches: 1, overlaps: 0 } },
+    { kind: 'shared run', run: 60, contacts: { touches: 0, overlaps: 1 } },
+  ])('the retained $kind explains why a proper crossing wins despite the base score', ({ run, contacts }) => {
+    const graph = parseMermaid('flowchart LR\nA --> B\nC --> D')
+    // Two elbows meet at (160, 120), or coincide from x=100 to x=160.
+    const contact = routeWitness(graph, { A: [20, 100], B: [140, 20], C: [260, 100], D: [140 - run, 220] }, [
+      [[60, 120], [160, 120], [160, 60]], [[260, 120], [160 - run, 120], [160 - run, 220]],
+    ])
+    const crossing = routeWitness(graph, { A: [20, 100], B: [260, 100], C: [140, 20], D: [140, 220] }, [
+      [[60, 120], [260, 120]], [[160, 60], [160, 220]],
+    ])
+    const selected = certifyLayoutCandidates(graph, resolveRenderStyle({}), [
+      { strategy: 'elbows', produce: () => contact, detoured: () => true },
+      { strategy: 'crossing', produce: () => crossing },
+    ])
+    expect(selected).toBe(crossing)
+    const { compared, selectedScore, reason } = selected.certification!.preference
+    expect(reason).toBe('misleadingRoutes')
+    expect(compared.map(entry => entry.score.routeContacts)).toEqual([contacts, { touches: 0, overlaps: 0 }])
+    expect(selectedScore).toEqual(compared[1]!.score)
+    expect(compareLayoutPreference(compared[0]!.score, selectedScore)).toEqual({ order: 1, criterion: 'edgeCrossings' })
   })
 
   test('crossing reduction outranks fewer bends and a smaller canvas among feasible routes', () => {
@@ -259,6 +284,7 @@ describe('bounded final layout certification', () => {
     expect(selected).toBe(detour)
     expect(selected.certification?.preference).toMatchObject({ reason: 'edgeCrossings', selectedScore: { edgeCrossings: 0, totalBends: 2, area: 100800 } })
     expect(selected.certification?.preference.compared[0]?.score).toMatchObject({ edgeCrossings: 1, totalBends: 0, area: 89600 })
+    for (const { score } of selected.certification!.preference.compared) expect(score.routeContacts).toEqual({ touches: 0, overlaps: 0 })
   })
 
   function labelledWitness(crossing: boolean, conflict = false): { graph: MermaidGraph; positioned: PositionedGraph } {
@@ -403,6 +429,7 @@ describe('bounded final layout certification', () => {
       const ordinary = layoutGraphSync(parseMermaid('flowchart LR\nA --> B --> C'))
       expect(calls).toBe(1)
       expect(ordinary.certification?.preference.reason).toBe('first-certified')
+      expect(ordinary.certification?.preference.selectedScore).not.toHaveProperty('routeContacts')
       calls = 0
       const crossing = layoutGraphSync(parseMermaid('flowchart TD\nA[Start] --> B{Is it?}\nB -->|Yes| C[OK]\nC --> D[Rethink]\nD --> B\nB ---->|No| E[End]'))
       expect(calls).toBe(1)
@@ -484,13 +511,17 @@ describe('bounded final layout certification', () => {
   })
 
   // mermaid#7822's ten-subgraph graph drawn as a flowchart (its authored bare
-  // swimlane header now draws lanes): the default placement detours around
-  // title bands with 44 crossings, but its routes share 11 runs with
-  // unrelated routes; the separate-hierarchy placement draws 76 crossings and
-  // none. A shared run hides which edge owns it, so the published drawing has
-  // none.
+  // swimlane header now draws lanes). The placement sharing runs has
+  // changed as routing improved. The chosen geometry and the reason must
+  // still agree on which routes meet.
   test('a placement whose routes share runs loses to one whose routes do not', () => {
     const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-7822.mmd'), 'utf8').replace(/^swimlane TD$/m, 'flowchart TD')
+    const request = resolveRenderRequestForExecution(source, {}, 'svg')
+    const { positioned } = positionResolvedFamily('flowchart', request) as { positioned: PositionedGraph }
+    const { reason, selectedScore, compared } = positioned.certification!.preference
+    expect(reason).toBe('misleadingRoutes')
+    expect(selectedScore.routeContacts).toEqual({ touches: 0, overlaps: 0 })
+    expect(compared.some(({ score }) => score.routeContacts && score.routeContacts.overlaps > 0)).toBe(true)
     const { layout } = layoutMermaidWithReceipt(source, {})
     expect(layout.kind).toBe('flowchart')
     expect(measureQuality(layout).routeContacts).toEqual({ touches: 0, overlaps: 0 })

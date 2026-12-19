@@ -1,9 +1,9 @@
-import { isOwnedFamily } from './experimental/owned-family.ts'
+import { drawingLayoutOf, isOwnedFamily } from './experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend } from './scene/backend.ts'
 import { directDrawingOf, originalDirectDrawingOf, type DrawingProducer } from './scene/drawing.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled } from './experimental-performance.ts'
-import { borrowedPositioned, cachedPositioned, clonePositioned, isRetainedPositionedSnapshot, positionedDrawingNeedsCopy, retainOwnedDirectSvgPositioned, retainPositioned, sharesPositioned } from './experimental/position-cache.ts'
+import { borrowedPositioned, cachedPositioned, clonePositioned, isRetainedPositionedSnapshot, positionedDrawingNeedsCopy, retainCapturedDirectSvgPositioned, retainOwnedDirectSvgPositioned, retainPositioned, sharesPositioned } from './experimental/position-cache.ts'
 import { observeCache } from './performance-observations.ts'
 import { layoutDebugEnvIdentity } from './layout/debug-env.ts'
 // Canonical resolved-request -> positioned-artifact seam.
@@ -115,7 +115,7 @@ const LAYOUT_INPUT_SOURCES: { readonly [K in keyof FamilyLayoutContext]-?: Layou
 }
 const LAYOUT_INPUT_ROOTS = [...new Set(Object.values(LAYOUT_INPUT_SOURCES))]
 
-function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>, projectionOptions: FamilyPositionedProjectionOptions, borrow: boolean, immutableText = false): FamilyLayoutResult {
+function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>, projectionOptions: FamilyPositionedProjectionOptions, borrow: boolean, privateDrawing = false): FamilyLayoutResult {
   const executionPlan = resolvedRenderExecutionPlanOf(request)
   const descriptor = executionPlan.family
   if (descriptor.id !== familyId) {
@@ -155,10 +155,12 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     // A family that reads no paint shares one entry across backends and outputs.
     paintBackend: descriptor.layoutReadsPaintBackend ? resolved.paintBackendId ?? 'backend:default' : undefined,
   }
+  const drawing = privateDrawing ? drawingLayoutOf(descriptor) : undefined
   const cacheParts = cacheEnabled ? [...LAYOUT_INPUT_ROOTS.map(root => roots[root]), projectionOptions,
     layoutDebugEnvIdentity(), PERFORMANCE_EXPERIMENTS.map(performanceExperimentEnabled)] : undefined
   if (metricsIdentity !== undefined) cacheParts?.push(metricsIdentity)
-  const cacheKey = cacheParts === undefined ? undefined : JSON.stringify(cacheParts)
+  // A complete layout must never retrieve the private drawing variant.
+  const cacheKey = cacheParts === undefined ? undefined : (drawing ? 'drawing:' : '') + JSON.stringify(cacheParts)
   const boundedKey = cacheKey !== undefined && cacheKey.length <= 65536 ? cacheKey : undefined
   if (boundedKey === undefined) observeCache('positioned-layout', 'bypass',
     !performanceExperimentEnabled('position-cache') ? 'disabled' : !certifyFinal ? 'external-family'
@@ -176,7 +178,7 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     }
     // The private borrow probe already observed this logical lookup. Retain
     // the public-copy fallback without counting its second probe again.
-    const hit = boundedKey === undefined ? undefined : cachedPositioned(descriptor, boundedKey, borrow, immutableText)
+    const hit = boundedKey === undefined ? undefined : cachedPositioned(descriptor, boundedKey, borrow, privateDrawing)
     const produced: GraphLayoutDecision[] = []
     // A fresh result is the seam's own wrapper: its uncertified receipt must
     // never be written onto a descriptor-owned object.
@@ -184,15 +186,18 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
       withGraphLayoutDecisionObserver(decision => {
         produced.push(decision)
         retainRequestGraphLayoutDecision(request, decision, role)
-      }, () => descriptor.layout!({
-        source,
-        // Every family's canvas padding keeps the paint backends' margin.
-        renderOptions: reservePaintMargin(resolved.renderOptions),
-        ...(resolved.styleFace ? { styleFace: resolved.styleFace } : {}),
-        ...(descriptor.layoutReadsPaintBackend && resolved.paintBackendId ? { paintBackendId: resolved.paintBackendId } : {}),
-        ...(resolved.familyConfig ? { familyConfig: resolved.familyConfig } : {}),
-        ...(resolved.familyAppearance ? { familyAppearance: resolved.familyAppearance } : {}),
-      })),
+      }, () => {
+        const context: FamilyLayoutContext = {
+          source,
+          // Every family's canvas padding keeps the paint backends' margin.
+          renderOptions: reservePaintMargin(resolved.renderOptions),
+          ...(resolved.styleFace ? { styleFace: resolved.styleFace } : {}),
+          ...(descriptor.layoutReadsPaintBackend && resolved.paintBackendId ? { paintBackendId: resolved.paintBackendId } : {}),
+          ...(resolved.familyConfig ? { familyConfig: resolved.familyConfig } : {}),
+          ...(resolved.familyAppearance ? { familyAppearance: resolved.familyAppearance } : {}),
+        }
+        return drawing ? drawing(context) : descriptor.layout!(context)
+      }),
     ) }
     if (hit) for (const decision of graphLayoutDecisionsOf(hit)) retainRequestGraphLayoutDecision(request, decision, role)
     else for (const decision of produced) retainGraphLayoutDecision(result, decision)
@@ -221,12 +226,19 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     if (!hit && boundedKey !== undefined) {
       // These original hooks parse fresh private diagrams. Direct-drawing SVG consumes
       // their geometry without exposing it; shared prepared text is frozen.
-      const retain = borrow && request.output === 'svg'
-        && (familyId === 'sequence' || familyId === 'flowchart' || familyId === 'state' || familyId === 'pie')
-        ? retainOwnedDirectSvgPositioned : retainPositioned
-      // An owned family's layout hook is the original producer on every output
-      // path; borrowing additionally needs the direct-drawing conditions.
-      retain(descriptor, boundedKey, result, retainedProjections.get(result), borrow || isOwnedFamily(descriptor))
+      const projection = retainedProjections.get(result)
+      if (borrow && request.output === 'svg'
+        && (familyId === 'sequence' || familyId === 'flowchart' || familyId === 'state' || familyId === 'pie')) {
+        const wrapper = retainOwnedDirectSvgPositioned(descriptor, boundedKey, result, projection, request)
+        if (wrapper && projection) {
+          retainedProjections.set(wrapper, projection)
+          return wrapper
+        }
+      } else if (borrow && request.output === 'svg' && projection) {
+        retainCapturedDirectSvgPositioned(descriptor, boundedKey, result, projection, request)
+      } else {
+        retainPositioned(descriptor, boundedKey, result, projection, isOwnedFamily(descriptor))
+      }
     }
     return result
   })

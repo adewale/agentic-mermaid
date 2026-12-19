@@ -38,10 +38,10 @@ function protectedGraphCells(document: Canvas): PathOccupancy {
   const protectedCell = (cell: TerminalCell | undefined) => !!cell && (cell.kind !== 'stroke' || cell.owners.some(owner => owner.kind === 'node'))
   const textBlocks = new Set<NonNullable<TerminalCell['textBlock']>>()
   let maxX = 0, maxY = 0
-  for (const [x, y, cell] of document.entries()) {
+  document.forEachCell((x, y, cell) => {
     if (protectedCell(cell)) { maxX = Math.max(maxX, x); maxY = Math.max(maxY, y) }
     if (cell.kind === 'text' && cell.textBlock) textBlocks.add(cell.textBlock)
-  }
+  })
   const textRows = new Map<number, Array<{ left: number; right: number }>>()
   for (const box of textBlocks) for (let y = box.y; y < box.y + box.height; y++) {
     const spans = textRows.get(y) ?? []; spans.push({ left: box.x, right: box.x + box.width }); textRows.set(y, spans)
@@ -231,10 +231,12 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
     drawText(box, { x: textX, y: startY + i }, line, true)
   }
 
-  for (const [, , cell] of box.entries()) {
-    const color = safeCssColor(cell.kind === 'text' ? node.styleClass.styles.color : node.styleClass.styles.stroke)
+  const textColor = safeCssColor(node.styleClass.styles.color)
+  const strokeColor = safeCssColor(node.styleClass.styles.stroke)
+  if (textColor || strokeColor) box.forEachCell((_x, _y, cell) => {
+    const color = cell.kind === 'text' ? textColor : strokeColor
     if (color) cell.color = color
-  }
+  })
 
   return box
   })
@@ -1593,10 +1595,13 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
   const cellKey = (x: number, y: number): number => y * 0x200000 + x
   const retainedEdges = new Map(graph.edges.filter(edge => !edge.cellAllocation).map(edge => [terminalEdgeOwner(graph, edge).id, edge]))
   const retainedText = new Map<NonNullable<TerminalCell['textBlock']>, Set<AsciiEdge>>()
-  for (const [, , cell] of retained.entries()) if (cell.textBlock) for (const owner of cell.owners) {
-    const edge = owner.kind === 'edge' ? retainedEdges.get(owner.id) : undefined
-    if (edge) { const members = retainedText.get(cell.textBlock) ?? new Set<AsciiEdge>(); members.add(edge); retainedText.set(cell.textBlock, members) }
-  }
+  retained.forEachCell((_x, _y, cell) => {
+    if (!cell.textBlock) return
+    for (const owner of cell.owners) {
+      const edge = owner.kind === 'edge' ? retainedEdges.get(owner.id) : undefined
+      if (edge) { const members = retainedText.get(cell.textBlock) ?? new Set<AsciiEdge>(); members.add(edge); retainedText.set(cell.textBlock, members) }
+    }
+  })
   const ends = new Map<AsciiEdge, [DrawingCoord, DrawingCoord]>()
   const markerCells = new Map<number, Set<AsciiEdge>>()
   const approaches = new Map<string, { edge: AsciiEdge; start: boolean }>()
@@ -1785,10 +1790,12 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     return classes[at] || (classes[at] = classify(x, y, key))
   }
   const routed = new Map<number, [number, number]>()
-  const routedAt = (x: number, y: number): number => {
+  // A step conflicts only with routes along its axis. The sparse pair
+  // stores the same counts as the two dense arrays, horizontal first.
+  const routesAlong = (x: number, y: number, axis: 0 | 1): number | undefined => {
     const at = index(x, y)
-    const [horizontal, vertical] = at < 0 ? routed.get(cellKey(x, y)) ?? [0, 0] : [horizontalRoutes[at]!, verticalRoutes[at]!]
-    return (horizontal ? 10 : 0) | (vertical ? 5 : 0)
+    if (at < 0) return routed.get(cellKey(x, y))?.[axis]
+    return axis === 0 ? horizontalRoutes[at] : verticalRoutes[at]
   }
   const route = (x: number, y: number, mask: number, count = 1): void => {
     const at = index(x, y)
@@ -1810,10 +1817,11 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       }
     }
   }
-  for (const [x, y, cell] of retained.entries()) if (cell.kind === 'stroke' && cell.owners.some(owner => owner.kind === 'edge')) {
+  retained.forEachCell((x, y, cell) => {
+    if (cell.kind !== 'stroke' || !cell.owners.some(owner => owner.kind === 'edge')) return
     const mask = cell.stroke?.mask ?? 0
     route(x, y, (mask & 5 ? 5 : 0) | (mask & 10 ? 10 : 0))
-  }
+  })
   for (const [key, axes] of containerBorderAxes(graph)) {
     const comma = key.indexOf(',')
     route(Number(key.slice(0, comma)), Number(key.slice(comma + 1)), axes)
@@ -1860,8 +1868,8 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
     const labelStart = rectangle && !onLead ? rectangle.height > 1 ? { x: rectangle.x - 1, y: rectangle.y } : { x: rectangle.x + Math.floor(rectangle.width / 2), y: rectangle.y } : undefined
     const labelEnd = rectangle && labelStart ? { x: labelStart.x, y: labelStart.y + rectangle.height - 1 } : undefined
     const canStep = (fromX: number, fromY: number, toX: number, toY: number): boolean => {
-      const mask = fromX === toX ? 5 : 10
-      return !(routedAt(fromX, fromY) & mask) && !(routedAt(toX, toY) & mask)
+      const axis = fromX === toX ? 1 : 0
+      return !routesAlong(fromX, fromY, axis) && !routesAlong(toX, toY, axis)
     }
     // A one-line label sits on a straight run of its own route, never on a
     // turn: the route crosses it along its row, or down the column through
@@ -1905,7 +1913,8 @@ function planAllocatedGraphRoutes(graph: AsciiGraph, protectedCells: PathOccupan
       }
       const bare = getPath(obstacles, exit, entry, edge.startDir, canStep)
       const free = (x: number, y: number) => !retained.cell(x, y) && !protectedCell(x, y) && !markerCells.has(cellKey(x, y))
-        && !routedAt(x, y) && !(keepOut && withinGroup(foreign, x, y)) && ![...rectangles].some(([owner, box]) => owner !== edge && inside(box, x, y))
+        && !routesAlong(x, y, 0) && !routesAlong(x, y, 1) && !(keepOut && withinGroup(foreign, x, y))
+        && !rectangleCells.get(cellKey(x, y))?.some(([owner, box]) => owner !== edge && inside(box, x, y))
       for (const route of [through, bare && dedupeCollinear([start, ...mergePath(bare), end])]) {
         const seat = route && straightRunSeat(route, rectangle, free)
         if (seat) offer(route, seat)
@@ -1982,19 +1991,26 @@ function routeLength(points: readonly DrawingCoord[]): number {
 
 /** Does a route of corner points cross a one-line label on a straight run,
  * so no turn hides under its text: along every cell of its row, or through
- * its middle cell alone down its column? A turn may meet the label's end.
+ * its middle cell alone down its column? A turn may sit just outside it.
  * Arms are up 1, right 2, down 4, left 8, read from the route's own steps. */
 function crossesStraight(points: readonly DrawingCoord[], label: LabelBox): boolean {
-  const arms = new Map<string, number>()
-  const arm = (x: number, y: number, mask: number) => arms.set(`${x},${y}`, (arms.get(`${x},${y}`) ?? 0) | mask)
+  // Only the cells under the label matter. Count arms to the original
+  // segment ends, including neighbours outside the label and repeat visits.
+  const arms = new Uint8Array(label.width)
   for (let index = 1; index < points.length; index++) {
-    const a = points[index - 1]!, b = points[index]!, dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y)
-    const forward = dx > 0 ? 2 : dx < 0 ? 8 : dy > 0 ? 4 : 1, back = forward === 2 ? 8 : forward === 8 ? 2 : forward === 4 ? 1 : 4
-    for (let x = a.x, y = a.y; x !== b.x || y !== b.y; x += dx, y += dy) { arm(x, y, forward); arm(x + dx, y + dy, back) }
+    const a = points[index - 1]!, b = points[index]!
+    if (a.y === b.y) {
+      if (a.y !== label.y) continue
+      const left = Math.min(a.x, b.x) - label.x, right = Math.max(a.x, b.x) - label.x
+      for (let x = Math.max(0, left); x <= right && x < label.width; x++) arms[x]! |= (x > left ? 8 : 0) | (x < right ? 2 : 0)
+    } else {
+      const x = a.x - label.x, top = Math.min(a.y, b.y), bottom = Math.max(a.y, b.y)
+      if (x < 0 || x >= label.width || label.y < top || label.y > bottom) continue
+      arms[x]! |= (label.y > top ? 1 : 0) | (label.y < bottom ? 4 : 0)
+    }
   }
-  const text = Array.from({ length: label.width }, (_, index) => label.x + index), middle = label.x + Math.floor(label.width / 2)
-  const at = (x: number) => arms.get(`${x},${label.y}`) ?? 0
-  return text.every(x => at(x) === 10) || text.every(x => x === middle ? at(x) === 5 : !at(x))
+  const middle = Math.floor(label.width / 2)
+  return arms.every(mask => mask === 10) || arms.every((mask, x) => x === middle ? mask === 5 : !mask)
 }
 
 /** The straight runs a route may take through a one-line label rectangle:
@@ -2016,12 +2032,12 @@ function labelCrossings(label: LabelBox): Array<{ cells: DrawingCoord[]; kept: D
 /** Index actual owned route ink once before placing a group of labels. */
 function graphLabelRoutes(document: Canvas, labels: readonly GraphLabel[]): Map<string, DrawingCoord[]> {
   const owners = new Set(labels.map(label => label.owner.id)), routes = new Map<string, DrawingCoord[]>()
-  if (labels.length) for (const [x, y, cell] of document.entries()) {
-    if (cell.kind !== 'stroke' && cell.kind !== 'marker') continue
+  if (labels.length) document.forEachCell((x, y, cell) => {
+    if (cell.kind !== 'stroke' && cell.kind !== 'marker') return
     for (const owner of cell.owners) if (owner.kind === 'edge' && owners.has(owner.id)) {
       const route = routes.get(owner.id) ?? []; route.push({ x, y }); routes.set(owner.id, route)
     }
-  }
+  })
   return routes
 }
 
@@ -2043,10 +2059,10 @@ function edgeRegionPorts(document: Canvas): ReadonlyMap<string, readonly Termina
     for (const owner of owners) if (owner.kind === 'edge') present.add(owner.id)
   }
   for (const [owner] of evidence.declarations) if (owner.kind === 'edge') present.add(owner.id)
-  for (const [, , cell] of document.entries()) {
+  document.forEachCell((_x, _y, cell) => {
     visit(cell.owners)
     if (cell.occludedOwners) visit(cell.occludedOwners)
-  }
+  })
   const ports = new Map<string, TerminalPort[]>()
   for (const [owner, port] of evidence.ports) if (owner.kind === 'edge') {
     const list = ports.get(owner.id); if (list) list.push(port); else ports.set(owner.id, [port])
@@ -2217,18 +2233,18 @@ function retainedRouteConflicts(graph: AsciiGraph, overlapping: ReadonlySet<Asci
   // Index the actual combined paint once, preserving every shared owner,
   // then admit each retained route through its own cardinal glyph contacts.
   const routes = new Map<AsciiEdge, Map<number, number>>()
-  for (const [x, y, cell] of projected.entries()) {
+  projected.forEachCell((x, y, cell) => {
     // Arrowheads terminate at their tail; they are never transit junctions.
-    if (cell.marker?.shape === 'arrow') continue
+    if (cell.marker?.shape === 'arrow') return
     const ports = terminalCellConnections(cell)
-    if (!ports) continue
+    if (!ports) return
     for (const owner of cell.owners) {
       const edge = owner.kind === 'edge' ? edges.get(owner.id) : undefined
       if (!edge || edge.cellAllocation || overlapping.has(edge)) continue
       const cells = routes.get(edge) ?? new Map<number, number>()
       cells.set(keyOf(x, y), ports); routes.set(edge, cells)
     }
-  }
+  })
   const normals = { T: [0, -1, 1, 4], R: [1, 0, 2, 8], B: [0, 1, 4, 1], L: [-1, 0, 8, 2] } as const
   const steps = Object.values(normals)
   const cards = graph.nodes.filter(node => node.drawing && node.drawingCoord).map(node => ({ ...node.drawingCoord!, width: node.drawing!.width, height: node.drawing!.height }))

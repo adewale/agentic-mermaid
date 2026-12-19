@@ -9,10 +9,10 @@ import { editorPaletteInput, renderMermaidAsciiWithReceipt, renderMermaidUnicode
 import { currentCanvasFormat } from './buttons.js';
 import { emptyPreviewHtml, escAttr, escHtml, extractErrorLocation, formatRenderErrorHtml, setEditorErrorLine } from './helpers.js';
 import { cancelPreviewMotion } from './pan.js';
-import { applyZoom, fitToView } from './zoom.js';
+import { applyZoom, fitToView, previewPaneSize } from './zoom.js';
 import { updateHash } from './sharing.js';
 export var renderTimer, renderSpinnerTimer, renderRequestVersion, lastSuccessfulUiMs, autoFitPending, lastRenderedTextArtifacts, textOutputCacheKey, VERIFY_TIER_BY_CODE, VERIFY_SEVERITY_BY_CODE, lastVerifyTierCounts, TEXT_RENDER_MAX_LINES;
-var paneWidthObserver, lastPaneWidth, lastPaneFitKey, paneFitPresentationPending;
+var paneSizeObserver, lastPaneSize, lastPaneFitKey, paneFitPresentationPending;
 
 
 export function currentEditorSource() {
@@ -138,9 +138,17 @@ export function buildOptions() {
   // Share hashes are attacker-controlled. Resolve them through the same pure
   // production boundary imported by build/tests, then keep strict SVG parsing
   // at the insertion sink below as the second line of defence.
+  // A hidden mobile preview keeps its last visible target for exports.
+  // Before the first measurement there is no inferred budget.
+  var pane;
+  if (state.fitLabelsToPane) {
+    if (previewBody && previewBody.clientWidth) lastPaneSize = previewPaneSize();
+    pane = lastPaneSize;
+  }
   return window.__mermaid.resolveEditorRenderOptions(Object.assign({}, state, {
     source: currentEditorSource(),
-    paneWidth: state.fitLabelsToPane ? availablePaneWidth() : undefined,
+    paneWidth: pane && pane.width,
+    paneHeight: pane && pane.height,
   }), {
     allowedFields: window.__mermaid.SHARED_RENDER_OPTION_FIELDS || [],
     validate: window.__mermaid.validateSerializableRenderOptions,
@@ -149,19 +157,11 @@ export function buildOptions() {
 }
 
 
-export function availablePaneWidth() {
-  if (typeof previewBody === 'undefined' || !previewBody || !previewBody.clientWidth) return lastPaneWidth;
-  var style = getComputedStyle(previewBody);
-  var width = Math.floor(previewBody.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0));
-  if (width > 0) lastPaneWidth = width;
-  return lastPaneWidth;
-}
-
-
+// Compare the effective options just as preview and export do. Only the
+// families that actually use the changed dimensions will need a new render.
 function paneFitKey() {
   try {
-    var options = buildOptions();
-    return JSON.stringify([options.pie && options.pie.maxWidth, options.radar && options.radar.maxWidth]);
+    return JSON.stringify(buildOptions());
   } catch (error) { return null; } // Ordinary rendering owns invalid-config diagnostics.
 }
 
@@ -508,16 +508,22 @@ export async function doRender(version) {
       if (!isCurrentRender(version, source)) return;
     }
     var renderOptions = buildOptions();
-    lastPaneFitKey = state.fitLabelsToPane ? paneFitKey() : null;
+    lastPaneFitKey = state.fitLabelsToPane ? JSON.stringify(renderOptions) : null;
     var rendered = await Promise.resolve(renderMermaidWithReceipt(source, renderOptions));
     var commitStarted = performance.now();
     var svg = rendered.svg;
-    if (!isCurrentRender(version, source) || JSON.stringify(renderOptions) !== JSON.stringify(buildOptions())) return;
+    if (!isCurrentRender(version, source)) return;
+    if (JSON.stringify(renderOptions) !== JSON.stringify(buildOptions())) {
+      // A transient resize may reverse before ResizeObserver ever fires.
+      // This generation still owns the preview, so queue its replacement.
+      scheduleRender();
+      return;
+    }
     var svgSafety = verifyNoExternalRefs(svg);
     if (!svgSafety.ok) throw new Error("Unsafe SVG output blocked: " + svgSafety.refs.join(", "));
     insertStrictRenderedSvg(svg);
     var familyId = rendered.receipt.executionDecision && rendered.receipt.executionDecision.family.id;
-    var fittingPane = state.fitLabelsToPane && (familyId === 'family:pie' || familyId === 'family:radar');
+    var fittingPane = state.fitLabelsToPane && (familyId === 'family:flowchart' || familyId === 'family:pie' || familyId === 'family:radar');
     if (!fittingPane) paneFitPresentationPending = true;
     else if (paneFitPresentationPending) {
       state.zoom = 1;
@@ -602,13 +608,13 @@ autoFitPending = true;
 // Exact canonical artifact inserted into the preview. Export adapters derive
 // from this record/source, never from a host-mutated preview DOM.
 ui.verifiedRender = null;
-lastPaneWidth = undefined;
+lastPaneSize = undefined;
 lastPaneFitKey = null;
 paneFitPresentationPending = true;
-if (paneWidthObserver) paneWidthObserver.disconnect();
+if (paneSizeObserver) paneSizeObserver.disconnect();
 if (typeof previewBody !== 'undefined' && previewBody && typeof ResizeObserver !== 'undefined') {
-  paneWidthObserver = new ResizeObserver(refreshPaneFitting);
-  paneWidthObserver.observe(previewBody);
+  paneSizeObserver = new ResizeObserver(refreshPaneFitting);
+  paneSizeObserver.observe(previewBody);
 } else if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('resize', refreshPaneFitting);
 }

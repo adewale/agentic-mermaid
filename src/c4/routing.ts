@@ -4,11 +4,11 @@ export { C4RouteWorkLimitError } from './errors.ts'
 import type { Point, PositionedEdge, PositionedNode, PositionedGroup, MermaidGraph } from '../types.ts'
 import type { planC4Identity } from './identity.ts'
 import type { C4Box } from './placement.ts'
-import { simplifyPolyline, classifyRoutes, separateEdgeLabelPills, repairMarkerTerminals, laneContextFor, findLabelSlot, recertifyReroutedEdge, type LabelMetricsStyle } from '../route-finishing.ts'
+import { simplifyPolyline, classifyRoutes, separateEdgeLabelPills, separateFixedLabelPills, repairMarkerTerminals, laneContextFor, findLabelSlot, recertifyReroutedEdge, type LabelMetricsStyle } from '../route-finishing.ts'
 import { orthogonalFallback, routeOrthogonal, routeOrthogonalPorts, routeStraight, type PortRoute, type RouterDirection, type RouterPort } from '../layout/orthogonal-router.ts'
 import { calculatePathMidpoint, orthogonalRunsCross } from '../layout/geometry.ts'
 import { allocateGeneratedId } from '../shared/generated-identity.ts'
-import { denseLabelSeats } from '../layout/label-seat-search.ts'
+import { denseLabelSeats, fixedLabelSeats } from '../layout/label-seat-search.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 type Side = 'T' | 'R' | 'B' | 'L'
@@ -186,6 +186,9 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     return { x: point.x + ray.x * distance, y: point.y + ray.y * distance }
   }
   const box = (node: PositionedNode, padX = 0, padY = 0): Rectangle => rectangleFromEdges(node.x - padX, node.y - padY, node.x + node.width + padX, node.y + node.height + padY)
+  // Routing changes ports and captions only. Card and header extents stay
+  // fixed through every relationship search and face trial.
+  const physicalBoxes = physicalObstacles.map(node => box(node))
   // A relationship between two cards of one boundary stays inside the
   // innermost boundary holding both: its frame is a wall the route may not
   // cross. A boundary holding neither end is in the way as a whole.
@@ -233,7 +236,6 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     return count
   }
   const keepOff = (segments: readonly (readonly [Point, Point])[]) => ({ segments, separation: 8, gap: 16 })
-  const counts = new Map<string, number>()
   // The header of a boundary holding exactly one end is crossed, not
   // avoided: its band blocks only runs along it, its title every run.
   const crossedBy = (source: C4Box, target: C4Box) => containers.filter(frame => frame.id !== source.id && frame.id !== target.id && holds(frame, source) !== holds(frame, target))
@@ -269,7 +271,6 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const crossing = crossedBy(source, target), startAside = startSide === 'T' ? underTitle(source, crossing) : undefined, endAside = endSide === 'T' ? underTitle(target, crossing) : undefined
     if (startAside) { startSide = startAside; raised.add(`${at}\0start`) }
     if (endAside) { endSide = endAside; raised.add(`${at}\0end`) }
-    for (const [id, side] of [[source.id, startSide], [target.id, endSide]]) { const key = `${id}\0${side}`; counts.set(key, (counts.get(key) ?? 0) + 1) }
     return [{ edge, at, source, target, startSide, endSide }]
   })
   // A face's ports go to its relationships in order, the ones moved off a
@@ -282,25 +283,39 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   }
   const pairs = new Map<string, typeof plans>()
   for (const plan of plans) { const key = JSON.stringify([plan.source.id, plan.target.id].sort()); const members = pairs.get(key) ?? []; members.push(plan); pairs.set(key, members) }
-  // Each free face taken, by the relationship that took it; the ports of
-  // the planned faces each relationship holds; and each one's route.
-  const claimed = new Map<string, number>()
-  const held = new Map<number, Array<{ key: string; slot: number }>>()
-  const routes: (Point[] | undefined)[] = []
-  // The runs drawn are those of every relationship routed so far.
-  const redraw = () => {
-    drawn.length = 0; drawnBy.length = 0
-    routes.forEach((points, k) => { if (points) for (let at = 1; at < points.length; at++) { drawn.push([points[at - 1]!, points[at]!]); drawnBy.push(k) } })
+  // A committed row owns every contribution to subsequent searches. Runs
+  // and straight caption obstacles are built once, in the same plan order.
+  type Row = {
+    index: number
+    points: Point[]
+    ports: { key: string; slot: number }[]
+    claims: string[]
+    runs: (readonly [Point, Point])[]
+    seat?: Rectangle
   }
-  // One relationship's route, searched against the routes drawn, without
-  // the free faces in `deny`.
-  const search = (index: number, deny: ReadonlySet<string> = new Set()) => {
+  const claimed = new Map<string, number>(), rows: Row[] = []
+  // A rival sees neither original row. A holder then sees just the new
+  // rival in its own slot. Neither search edits the committed drawing.
+  const search = (index: number, trial?: { other: number; replacement?: Row }): Row => {
+    const visible = (k: number) => k === index ? undefined : k === trial?.other ? trial.replacement : rows[k]
+    drawn.length = 0; drawnBy.length = 0
+    const seats: Rectangle[] = []
+    for (let k = 0; k < rows.length; k++) {
+      const row = visible(k)
+      if (!row) continue
+      for (const run of row.runs) { drawn.push(run); drawnBy.push(k) }
+      if (row.seat) seats.push(row.seat)
+    }
     const { edge, at, source, target, startSide, endSide } = plans[index]!, plan = plans[index]!
     // A relationship's own port on a face is the one its order gives it, or
     // the free port nearest that once another route has taken it.
     const cursor = (box: C4Box, side: Side, end: 'start' | 'end') => {
-      const key = `${box.id}\0${side}`, count = counts.get(key)!, wanted = order.get(key)!.indexOf(`${at}\0${end}`)
-      const used = new Set([...held].flatMap(([owner, ports]) => owner === index ? [] : ports.filter(item => item.key === key).map(item => item.slot)))
+      const key = `${box.id}\0${side}`, assigned = order.get(key)!, count = assigned.length, wanted = assigned.indexOf(`${at}\0${end}`)
+      const used = new Set<number>()
+      for (let k = 0; k < rows.length; k++) {
+        const row = visible(k)
+        if (row) for (const item of row.ports) if (item.key === key) used.add(item.slot)
+      }
       const open = Array.from({ length: count }, (_, slot) => slot).filter(slot => !used.has(slot)).sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted) || a - b)
       return { index: open[0]!, count, open, key }
     }
@@ -340,29 +355,25 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const own = new Set([edge.source, edge.target])
     for (const frame of containers) if (holds(frame, source) || holds(frame, target)) own.add(headerOf.get(frame.id)!)
     const crossedHeaders = new Set(crossed.map(frame => headerOf.get(frame.id)!))
-    const nodesFor = physicalObstacles.filter(node => !crossedHeaders.has(node.id))
     const titleBoxes = crossed.map(frame => {
       const [lo, hi] = titleSpan(frame)
       return rectangleFromEdges(lo - TITLE_CLEARANCE, frame.y, hi + TITLE_CLEARANCE, frame.y + (frame.headerHeight ?? 0))
     })
     const bands = [...crossed.map(frame => rectangleFromEdges(frame.x, frame.y, frame.x + frame.width, frame.y + (frame.headerHeight ?? 0))),
       ...containers.flatMap(frame => (holds(frame, source) || holds(frame, target)) && strips.has(frame.id) ? [strips.get(frame.id)!] : [])]
-    const physical = [...nodesFor.map(node => box(node)), ...titleBoxes]
-    const padded = [...nodesFor.map(node => own.has(node.id) ? box(node) : box(node, padX, padY)), ...titleBoxes, ...walls]
-    // A relationship drawn as one straight run has that run alone for its
-    // caption, which sits at its middle: a route searched after it crosses
-    // it clear of that seat (the caption's halo along the run and
-    // SEAT_CLEARANCE beyond) where it can. xmiksay-396's Model gateway ->
-    // Local model ran 76px between its cards; Tool gateway -> Case manager
-    // crossed it 14px below the gateway and Risk connector -> Database 32px
-    // below that, and its caption fitted in neither gap.
-    const seats = routes.flatMap((points, k) => {
-      const owner = plans[k]!.edge
-      if (!points || k === index || points.length !== 2 || !owner.label || !owner.labelBlock) return []
-      const x = (points[0]!.x + points[1]!.x) / 2, y = (points[0]!.y + points[1]!.y) / 2, vertical = Math.abs(points[0]!.x - points[1]!.x) < .5
-      const w = vertical ? 1 : owner.labelBlock.width / 2 + 10 + SEAT_CLEARANCE, h = vertical ? owner.labelBlock.height / 2 + 8 + SEAT_CLEARANCE : 1
-      return [rectangleFromEdges(x - w, y - h, x + w, y + h)]
-    })
+    const physical: Rectangle[] = [], padded: Rectangle[] = [], kept: Rectangle[] = []
+    for (let k = 0; k < physicalObstacles.length; k++) {
+      const node = physicalObstacles[k]!
+      if (crossedHeaders.has(node.id)) continue
+      const actual = physicalBoxes[k]!, endpoint = own.has(node.id)
+      physical.push(actual)
+      padded.push(endpoint ? actual : box(node, padX, padY))
+      // Only a bounded fallback needs a stroke corridor without label padding.
+      if (walls.length) kept.push(endpoint ? actual : box(node, ROUTE_CLEARANCE, ROUTE_CLEARANCE))
+    }
+    physical.push(...titleBoxes)
+    padded.push(...titleBoxes, ...walls)
+    if (walls.length) kept.push(...titleBoxes)
     const lead = (point: Point, side: Side, sign: number, owner: string, length: number) => exit(point, side, sign, Math.max(lane, length ? length + (style.edgeBendRadius ?? 0) : 0), owner)
     const apart = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
     const startExit = lead(start, startSide, startSign, source.id, terminal.start), endExit = lead(end, endSide, endSign, target.id, terminal.end)
@@ -393,7 +404,11 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // offered level with each start port (facingPort). Repeated
     // relationships between one pair keep their own ports.
     const choosing = source.id !== target.id && startSign > 0 && endSign > 0
-    const free = (item: C4Box, side: Side) => { const key = `${item.id}\0${side}`; return !counts.has(key) && !deny.has(key) && (claimed.get(key) ?? index) === index }
+    const free = (item: C4Box, side: Side) => {
+      const key = `${item.id}\0${side}`, owner = claimed.get(key)
+      return !order.has(key) && !trial?.replacement?.claims.includes(key)
+        && (owner === undefined || owner === index || owner === trial?.other)
+    }
     const faces = (item: C4Box, planned: Side, at: Point, tip: Point, leaving: boolean, length: number, slots: ReturnType<typeof cursor>, facing: readonly Point[] = []) => {
       const result: Array<{ side: Side; slot?: number; port: RouterPort }> = [{ side: planned, slot: slots.index, port: { point: at, direction: leaving ? leave : arrive, stub: apart(at, tip) } }]
       const offer = (slot: number, point: Point) => {
@@ -421,9 +436,6 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       for (let k = 1; k <= OUTER_LINES; k++) { outer.x.push(x0 - k * OUTER_PITCH, x1 + k * OUTER_PITCH); outer.y.push(y0 - k * OUTER_PITCH, y1 + k * OUTER_PITCH) }
     }
     const channels = { x: [...preferred.x, ...gutters.x, ...outer.x], y: [...preferred.y, ...gutters.y, ...outer.y] }
-    // Kept within its boundaries without room for its label's halo, a route
-    // still keeps its stroke a route clearance off the cards it passes.
-    const kept = [...nodesFor.map(node => own.has(node.id) ? box(node) : box(node, ROUTE_CLEARANCE, ROUTE_CLEARANCE)), ...titleBoxes]
     const request = { start, end, exit: leave, entry: arrive, stub: [apart(start, startExit), apart(end, endExit)] as const, clearance: 0, channels, offChannelCost: OFF_CORRIDOR, crossings, charge, bendCost: BEND, axisObstacles: { horizontal: bands } }
     // Keeping within its boundaries comes first, then off the routes already
     // drawn, then the label's halo off the cards; a route that cannot keep
@@ -435,7 +447,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const outlines = { boxes: [source, target].map(item => rectangleFromEdges(item.x, item.y, item.x + item.width, item.y + item.height)), clearance: OUTLINE_CLEARANCE }
     const tiers = drawn.length ? [{ avoid: keepOff([...frames, ...drawn]), frames: outlines }, { avoid: keepOff([...frames, ...drawn]) }, { avoid: keepOff(frames) }] : [{ avoid: keepOff(frames), frames: outlines }, { avoid: keepOff(frames) }]
     const reserving = (obstacles: Rectangle[]) => seats.length ? [[...obstacles, ...seats], obstacles] : [obstacles]
-    search: for (const bounded of walls.length ? [true, false] : [false]) for (const tier of tiers) for (const obstacles of bounded ? [...reserving(padded), [...kept, ...walls]] : [...reserving(padded.slice(0, nodesFor.length + titleBoxes.length)), physical]) {
+    search: for (const bounded of walls.length ? [true, false] : [false]) for (const tier of tiers) for (const obstacles of bounded ? [...reserving(padded), [...kept, ...walls]] : [...reserving(padded.slice(0, physical.length)), physical]) {
       found = routeOrthogonalPorts({ ...request, starts: starts.map(face => face.port), ends: ends.map(face => face.port), obstacles, ...tier })
       if (found) break search
     }
@@ -450,7 +462,7 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     // its two ends along them, within the middle half of each, to one
     // straight run, where that run keeps the rules its route was searched
     // under and crosses no relationship more often than its route did.
-    if (route.length > 2 && from.side === startSide && to.side === endSide && source.id !== target.id && startSign > 0 && endSign > 0 && OPPOSITE[startSide] === endSide && counts.get(`${source.id}\0${startSide}`) === 1 && counts.get(`${target.id}\0${endSide}`) === 1) {
+    if (route.length > 2 && from.side === startSide && to.side === endSide && source.id !== target.id && startSign > 0 && endSign > 0 && OPPOSITE[startSide] === endSide && startPort.count === 1 && endPort.count === 1) {
       const along = startSide === 'L' || startSide === 'R' ? 'y' : 'x'
       // A port moved beside a title may slide from the face's middle half to
       // where it was moved: under the title is blocked by its title box, so
@@ -471,15 +483,28 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
       }
       if (straight) route = [c4Face(source, startSide).at(straight[0]![along]), c4Face(target, endSide).at(straight[1]![along])]
     }
-    return { points: simplifyPolyline(route.map(point => ({ x: point.x, y: point.y }))), ports, claims }
+    const points = simplifyPolyline(route.map(point => ({ x: point.x, y: point.y })))
+    const runs = points.slice(1).map((end, k) => [points[k]!, end] as const)
+    // A relationship drawn as one straight run has that run alone for its
+    // caption, which sits at its middle: a route searched after it crosses
+    // it clear of that seat (the caption's halo along the run and
+    // SEAT_CLEARANCE beyond) where it can. xmiksay-396's Model gateway ->
+    // Local model ran 76px between its cards; Tool gateway -> Case manager
+    // crossed it 14px below the gateway and Risk connector -> Database 32px
+    // below that, and its caption fitted in neither gap.
+    let seat: Rectangle | undefined
+    if (points.length === 2 && edge.label && edge.labelBlock) {
+      const x = (points[0]!.x + points[1]!.x) / 2, y = (points[0]!.y + points[1]!.y) / 2, vertical = Math.abs(points[0]!.x - points[1]!.x) < .5
+      const w = vertical ? 1 : edge.labelBlock.width / 2 + 10 + SEAT_CLEARANCE, h = vertical ? edge.labelBlock.height / 2 + 8 + SEAT_CLEARANCE : 1
+      seat = rectangleFromEdges(x - w, y - h, x + w, y + h)
+    }
+    return { index, points, ports, claims, runs, seat }
   }
-  const commit = (index: number, result: ReturnType<typeof search>) => {
-    routes[index] = result.points
-    held.set(index, result.ports)
-    for (const [key, owner] of [...claimed]) if (owner === index) claimed.delete(key)
-    for (const key of result.claims) claimed.set(key, index)
+  const publish = (row: Row) => {
+    rows[row.index] = row
+    for (const key of row.claims) claimed.set(key, row.index)
   }
-  for (let index = 0; index < plans.length; index++) { redraw(); commit(index, search(index)) }
+  for (let index = 0; index < plans.length; index++) publish(search(index))
   // A free face is one route's to take, and in source order the first
   // relationship that asks for it takes it. Each free face taken is offered
   // again to each relationship routed after its holder that could have taken
@@ -494,53 +519,53 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
   // before.
   // The trials spend only the route work the first search left: a trial that
   // would exceed it is dropped, and the best drawing found stands.
-  const fork = () => ({ routes: [...routes], held: new Map(held), claimed: new Map(claimed) })
-  const restore = (state: ReturnType<typeof fork>) => {
-    routes.splice(0, routes.length, ...state.routes)
-    held.clear(); for (const [k, ports] of state.held) held.set(k, ports)
-    claimed.clear(); for (const [key, owner] of state.claimed) claimed.set(key, owner)
-  }
-  const release = (k: number) => { routes[k] = undefined; held.delete(k); for (const [key, owner] of [...claimed]) if (owner === k) claimed.delete(key) }
+  type Patch = { taking: Row; yielding: Row }
   const length = (points: readonly Point[]) => points.slice(1).reduce((sum, point, at) => sum + Math.abs(point.x - points[at]!.x) + Math.abs(point.y - points[at]!.y), 0)
   // The drawing's crossings, bends and length.
-  const score = (): readonly number[] => {
+  const score = (patch?: Patch): readonly number[] => {
+    const row = (k: number) => k === patch?.taking.index ? patch.taking : k === patch?.yielding.index ? patch.yielding : rows[k]!
     let crossed = 0, bends = 0, total = 0
-    routes.forEach((points, k) => {
-      bends += points!.length - 2; total += length(points!)
-      for (let m = k + 1; m < routes.length; m++) for (let at = 1; at < points!.length; at++) for (let n = 1; n < routes[m]!.length; n++) if (orthogonalRunsCross(points![at - 1]!, points![at]!, routes[m]![n - 1]!, routes[m]![n]!)) crossed++
-    })
+    for (let k = 0; k < rows.length; k++) {
+      const { points, runs } = row(k)
+      bends += points.length - 2; total += length(points)
+      for (let m = k + 1; m < rows.length; m++) for (const [a, b] of runs) for (const [c, d] of row(m).runs) if (orthogonalRunsCross(a, b, c, d)) crossed++
+    }
     return [crossed, bends, total]
   }
   const fewer = (a: readonly number[], b: readonly number[]) => { for (let at = 0; at < a.length; at++) if (Math.abs(a[at]! - b[at]!) > .5) return a[at]! < b[at]!; return false }
   const choosesFaces = ({ source, target }: (typeof plans)[number]) => source.id !== target.id && !(source.container && contains(source, target)) && !(target.container && contains(target, source))
-  let best = { state: fork(), score: [] as readonly number[] }
   refining = true
-  try {
-    for (const [key, holder] of [...claimed]) {
-      if (claimed.get(key) !== holder) continue
-      const card = key.slice(0, key.indexOf('\0'))
-      const before = fork()
-      best = { state: before, score: score() }
-      for (let rival = holder + 1; rival < plans.length; rival++) {
-        if (!choosesFaces(plans[rival]!) || plans[rival]!.source.id !== card && plans[rival]!.target.id !== card) continue
-        release(holder); release(rival); redraw()
-        const taking = search(rival)
-        if (taking.claims.includes(key)) {
-          commit(rival, taking); redraw(); commit(holder, search(holder, new Set([key])))
-          const after = score()
-          if (fewer(after, best.score)) best = { state: fork(), score: after }
-        }
-        restore(before)
+  for (const [key, holder] of [...claimed]) {
+    if (claimed.get(key) !== holder) continue
+    const card = key.slice(0, key.indexOf('\0'))
+    let best: Patch | undefined, bestScore: readonly number[] | undefined
+    let exhausted = false
+    for (let rival = holder + 1; rival < plans.length; rival++) {
+      if (!choosesFaces(plans[rival]!) || plans[rival]!.source.id !== card && plans[rival]!.target.id !== card) continue
+      try {
+        const taking = search(rival, { other: holder })
+        if (!taking.claims.includes(key)) continue
+        const patch = { taking, yielding: search(holder, { other: rival, replacement: taking }) }
+        bestScore ??= score()
+        const after = score(patch)
+        if (fewer(after, bestScore)) { best = patch; bestScore = after }
+      } catch (error) {
+        if (error !== EXHAUSTED) throw error
+        exhausted = true
+        break
       }
-      restore(best.state)
     }
-  } catch (error) {
-    if (error !== EXHAUSTED) throw error
-    restore(best.state)
+    // Release both original claims before either replacement can take one.
+    if (best) {
+      for (const old of [rows[holder]!, rows[best.taking.index]!]) for (const face of old.claims) claimed.delete(face)
+      publish(best.taking)
+      publish(best.yielding)
+    }
+    if (exhausted) break
   }
   refining = false
   for (const [index, { edge }] of plans.entries()) {
-    edge.points = routes[index]!
+    edge.points = rows[index]!.points
     edge.labelPosition = calculatePathMidpoint(edge.points)
   }
   certifyC4Routes(boxes, edges, graph)
@@ -553,7 +578,9 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const segments = edge.points.slice(1).map((end, index) => ({ start: edge.points[index]!, end })).sort((a, b) => (Math.abs(b.end.x - b.start.x) + Math.abs(b.end.y - b.start.y)) - (Math.abs(a.end.x - a.start.x) + Math.abs(a.end.y - a.start.y)))
     for (const { start, end } of segments) { const slot = findLabelSlot(edge, start, end, ctx); if (slot) { edge.labelPosition = slot; break } }
   }
-  separateEdgeLabelPills(labelPositioned, graph, style, { seats: denseLabelSeats })
+  const view = fixedLabelSeats(labelPositioned, style)
+  if (view) separateFixedLabelPills(view)
+  else separateEdgeLabelPills(labelPositioned, graph, style, { seats: denseLabelSeats })
   certifyC4Routes(boxes, edges, graph)
 }
 /** The routes keep rules the graph route passes do not know (boundary
@@ -562,11 +589,11 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
  * whether a straight lane was clear is not claimed. `boxes` are the end
  * cards and frames where they are drawn. */
 export function certifyC4Routes(boxes: ReadonlyMap<string, { x: number; y: number; width: number; height: number }>, edges: readonly PositionedEdge[], graph: MermaidGraph): void {
-  const classes = classifyRoutes(graph)
+  let classes: ReturnType<typeof classifyRoutes> | undefined
   for (const edge of edges) {
     const source = boxes.get(edge.source), target = boxes.get(edge.target)
     if (!source || !target) continue
-    const routeClass = classes[edge.edgeIndex ?? -1] ?? 'primary-forward'
+    const routeClass = edge.routeCertificate?.routeClass ?? (classes ??= classifyRoutes(graph))[edge.edgeIndex ?? -1] ?? 'primary-forward'
     recertifyReroutedEdge(edge, edge.routeCertificate ?? { edgeIndex: edge.edgeIndex ?? -1, routeClass, bendCount: 0, invariant: routeClass === 'self-loop' ? 'self-loop' : routeClass === 'container' ? 'container-attach' : 'explained-detour' }, { ...source, id: edge.source, label: '', shape: 'rectangle' }, { ...target, id: edge.target, label: '', shape: 'rectangle' })
   }
 }

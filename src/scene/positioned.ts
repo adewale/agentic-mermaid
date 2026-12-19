@@ -21,7 +21,7 @@ import { cachedDirectDrawing, retainDirectDrawing, type RetainedDirectDrawing } 
 
 interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification; sketch?: SketchRender }
 type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText'>
-interface PositionedDirect { drawing: RenderableDirectDrawing; producer: DrawingProducer; evidence?: DirectDrawing; certification?: PaintLayoutCertification }
+interface PositionedDirect { drawing: RenderableDirectDrawing; retained: RetainedDirectDrawing | undefined; producer: DrawingProducer; evidence?: DirectDrawing; certification?: PaintLayoutCertification }
 const direct = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedDirect>>()
 const retained = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedScene>>()
 // Above this conservative direct custody capacity, retain one immutable Scene
@@ -96,7 +96,7 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
     observeCache('direct-drawing', 'hit', undefined, 'positioned-owner')
     const cachedProducer = producer
     if (cachedProducer && cachedProducer === directDrawingOf(plan.family.lowerScene) && cachedProducer === originalDirectDrawingOf(plan.family.lowerScene)) {
-      requests.set(request, { drawing: cached, producer: cachedProducer, certification: cached.certification })
+      requests.set(request, { drawing: cached, retained: cached, producer: cachedProducer, certification: cached.certification })
       return cached
     }
     // An observation callback changed the producer after the lookup. Revoke
@@ -117,7 +117,7 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
     ? { ...request.appearance.colors, embedFontImport: false } : request.appearance.colors
   const drawing = withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(drawingProducer,
     { positioned: positionedForDirectProducer(layout, drawingProducer), colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family) && drawingProducer === originalDirectDrawingOf(plan.family.lowerScene)))
-  requests.set(request, { drawing, producer: drawingProducer, evidence: drawing })
+  requests.set(request, { drawing, retained: undefined, producer: drawingProducer, evidence: drawing })
   return drawing
 }
 
@@ -141,7 +141,7 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
     entry.certification = certification
     const retained: RetainedDirectDrawing = Object.freeze({ svg: drawing.svg, preparedText: drawing.preparedText, certification })
     const lower = resolvedRenderExecutionPlanOf(request).family.lowerScene
-    if (entry.producer === directDrawingOf(lower) && entry.producer === originalDirectDrawingOf(lower)) retainDirectDrawing(request, layout, retained)
+    if (entry.producer === directDrawingOf(lower) && entry.producer === originalDirectDrawingOf(lower)) entry.retained = retainDirectDrawing(request, layout, retained)
     else {
       observeCache('direct-drawing', 'store-skipped', 'changed-producer')
       cachedDirectDrawing(request, layout, false)
@@ -158,6 +158,15 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
   if (sketch) return entry.certification = withGeometryCertification(certifyDirectPaint(scene, inspectSketchedScenePaintGeometry(scene, sketch.evidence), retainedFamilyProjection(layout), { outputGaps: sketch.evidence.unproved, fixedViewport: true }), layout)
   const supported = !request.appearance.colors.shadow && (plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default')
   return entry.certification = withGeometryCertification(certifyScenePaint(scene, retainedFamilyProjection(layout), { outputSupported: supported }), layout)
+}
+
+/** Keep construction evidence request-local. Only a compact artifact
+ * accepted for this exact drawing and producer may reuse secured output. */
+export function directDrawingForFinish(request: ResolvedRenderRequest, layout: FamilyLayoutResult, drawing: RenderableDirectDrawing, certification: PaintLayoutCertification | undefined): RetainedDirectDrawing | undefined {
+  const entry = direct.get(layout)?.get(request)
+  if (!entry?.retained || entry.drawing !== drawing || entry.retained.certification !== certification) return
+  const lower = resolvedRenderExecutionPlanOf(request).family.lowerScene
+  if (entry.producer === directDrawingOf(lower) && entry.producer === originalDirectDrawingOf(lower)) return entry.retained
 }
 
 /** The context a Scene render hands its backend. */

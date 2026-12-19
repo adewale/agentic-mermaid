@@ -264,6 +264,16 @@ test.each([
   expect(hits(route.points, card)).toBe(false)
 })
 
+test('a cheaper start at the same point keeps a route exactly within the cost limit', () => {
+  const start: RouterPort = { point: { x: 0, y: 0 }, direction: 'E' }
+  const end: RouterPort = { point: { x: 100, y: 0 }, direction: 'E', cost: 7 }
+  // The first start ranks at 112. The second completes the route for 107.
+  const input = { starts: [{ ...start, cost: 12 }, start], ends: [end], obstacles: [], clearance: 0 }
+  const costLimit = 107 - COST_LIMIT_SLACK
+  expect(routeOrthogonalPorts({ ...input, costLimit })).toEqual({ start: 1, end: 0, points: [start.point, end.point] })
+  expect(routeOrthogonalPorts({ ...input, costLimit: costLimit - 1 })).toBeUndefined()
+})
+
 // The port search's grid holds every line each single-port search would
 // have, so its route never costs more than the cheapest pair routed alone,
 // and it is a real route through the ports it names.
@@ -292,6 +302,10 @@ test('the port search costs no more than the cheapest port pair routed alone', (
   }), fcParameters<[RouterPort[], RouterPort[], typeof card[]]>({ numRuns: 300, examples: [
     // Both stub tips are one grid point: the route arrives at its first state.
     [[{ point: { x: 240, y: 270 }, direction: 'E', stub: 10, cost: 0 }], [{ point: { x: 250, y: 280 }, direction: 'S', stub: 10, cost: 0 }], []],
+    // A stubbed source can turn at the other source's first point even
+    // when that later port itself must leave straight.
+    [[{ point: { x: 0, y: 30 }, direction: 'E', stub: 10, cost: 0 }, { point: { x: 180, y: 30 }, direction: 'E', stub: 0, cost: 0 }],
+      [{ point: { x: 180, y: 40 }, direction: 'S', stub: 0, cost: 0 }], []],
     // The cheapest route passes the other start port, which has no stub and
     // so may not turn there itself: the route through it may.
     [[{ point: { x: 180, y: 30 }, direction: 'E', stub: 0, cost: 0 }, { point: { x: 0, y: 30 }, direction: 'E', stub: 0, cost: 0 }],

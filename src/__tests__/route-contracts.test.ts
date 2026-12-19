@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, spyOn } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { bendCount, steepArrivals } from '../layout/route-geometry.ts'
+import { forwardLinkFlags } from '../layout/forward-links.ts'
 import { createLayoutRouteEdges, routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { buildRoutePortHints, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
@@ -23,6 +24,7 @@ import { labelRectangle } from '../route-contracts.ts'
 import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { TITLE_ARRIVAL_GAP } from '../layout/graph-measurement.ts'
+import * as graphConnectors from '../graph-connectors.ts'
 import { graphEdgeMarkerPaintRegions, graphEdgePathProjection } from '../graph-connectors.ts'
 import { formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { measureLabelConflicts } from '../layout/label-conflicts.ts'
@@ -38,7 +40,8 @@ import { LABEL_ROOM } from '../shape-label-room.ts'
 import { labelSeatPaintContext, labelShafts, shaftBreaksHeader } from '../layout/graph-paint-support.ts'
 import { decodedSvgAttributeValue, scanSvgStartTags } from '../svg-structure.ts'
 import { clonePositioned } from '../experimental/position-cache.ts'
-import { denseLabelSeats } from '../layout/label-seat-search.ts'
+import { separateFixedLabelPills } from '../route-finishing.ts'
+import { denseLabelSeats, fixedLabelSeats } from '../layout/label-seat-search.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { layoutC4Diagram } from '../c4/layout.ts'
@@ -696,18 +699,81 @@ describe('dense label seat search', () => {
   const nested = ['C4Container', '  Person(user, "User")', '  System_Boundary(shop, "Shop") {', '    Container(web, "Web", "TS")', '    Container_Boundary(core, "Core") {',
     '      Container(api, "API", "Go")', '      ContainerDb(db, "Orders", "SQL")', '    }', '  }',
     '  Rel(user, web, "Browses")', '  Rel(web, api, "Calls")', '  Rel(api, web, "Notifies")', '  Rel(api, db, "Reads")', '  Rel(api, db, "Writes")', '  Rel(user, api, "Scripts")', '  BiRel(web, db, "Caches")'].join('\n')
+  it('pays for each fixed shaft query and measures staged or caller-edited routes live', () => {
+    const edge: PositionedEdge = { source: 'A', target: 'B', style: 'solid', hasArrowStart: false, hasArrowEnd: true,
+      points: [{ x: 0, y: 0 }, { x: 300, y: 0 }], label: 'Calls', labelPosition: { x: 150, y: 0 } }
+    const style = resolveRenderStyle(), paid: number[] = []
+    edge.labelBlock = graphEdgeTextBlock('Calls', style)
+    const view = fixedLabelSeats({ nodes: [], edges: [edge], groups: [] }, style)!
+    const route = view.positioned.edges[0]!
+    let allowed = true
+    const fixed = view.rescue(units => { paid.push(units); return allowed })!.shafts
+    paid.length = 0
+    allowed = false
+    expect(fixed(route)).toBeUndefined()
+    allowed = true
+    const ink = fixed(route)
+    expect(ink?.[0]?.right).toBe(300)
+    view.commit(route, { x: 75, y: 0 })
+    expect(edge.labelPosition).toEqual({ x: 75, y: 0 })
+    expect(fixed(route)).toBe(ink)
+    allowed = false
+    expect(fixed(route)).toBeUndefined()
+    expect(paid).toEqual([48, 48, 48, 48])
+    allowed = true
+    const staged = structuredClone(edge.points)
+    const live = labelShafts([edge], style)
+    expect(live(edge, staged)?.[0]?.right).toBe(300)
+    staged[1]!.x = 310
+    expect(live(edge, staged)?.[0]?.right).toBe(310)
+    expect(live(edge)?.[0]?.right).toBe(300)
+    edge.points[1]!.x = 250
+    expect(live(edge)?.[0]?.right).toBe(250)
+    edge.inlineStyle = { 'stroke-width': '6' }
+    expect(live(edge)?.[0]?.height).toBe(6)
+    edge.style = 'dotted'
+    expect(live(edge)).toBeUndefined()
+    expect(route.points[1]!.x).toBe(300)
+    expect(route.inlineStyle).toBeUndefined()
+    expect(route.style).toBe('solid')
+    expect(fixed(route)).toBe(ink)
+    expect(Reflect.set(route.points[0]!, 'x', 10)).toBe(false)
+    expect(Reflect.set(route, 'hasArrowEnd', false)).toBe(false)
+    expect(Reflect.set(route, 'labelPosition', { x: 42, y: 0 })).toBe(false)
+    expect(route.points[0]!.x).toBe(0)
+    expect(route.hasArrowEnd).toBe(true)
+    expect(route.labelPosition).toEqual({ x: 75, y: 0 })
+  })
+  it('keeps fixed marker footprints through the closing label check', () => {
+    const edges: PositionedEdge[] = [0, 100, 200].map(y => ({
+      source: 'A', target: 'B', style: 'solid', hasArrowStart: false, hasArrowEnd: true,
+      points: [{ x: 0, y }, { x: 300, y }], label: 'Calls', labelBlock: graphEdgeTextBlock('Calls', resolveRenderStyle()), labelPosition: { x: 150, y },
+    }))
+    const markers = spyOn(graphConnectors, 'graphEdgeMarkerPaintRegions')
+    try {
+      separateFixedLabelPills(fixedLabelSeats({ nodes: [], edges, groups: [] }, resolveRenderStyle())!)
+      expect(edges.map(edge => edge.labelPosition)).toEqual([{ x: 150, y: 0 }, { x: 150, y: 100 }, { x: 150, y: 200 }])
+      expect(markers.mock.calls.length).toBeLessThanOrEqual(edges.length)
+    } finally {
+      markers.mockRestore()
+    }
+  })
   it.each([['complete 9', 'their midpoints', systems(9)], ['complete 9', 'one point', systems(9)], ['nested boundaries', 'one point', nested]] as const)('%s with labels piled at %s', (_, pile, source) => {
     const laid = layoutC4Diagram(parseC4Diagram(source)), style = resolveRenderStyle()
     const first = calculatePathMidpoint(laid.edges[0]!.points)
     for (const edge of laid.edges) edge.labelPosition = pile === 'their midpoints' ? calculatePathMidpoint(edge.points) : { ...first }
-    const seat = (seats?: typeof denseLabelSeats) => {
+    const seat = (seats?: typeof denseLabelSeats | 'fixed') => {
       const positioned = structuredClone({ nodes: laid.nodes, edges: laid.edges, groups: laid.groups })
-      separateEdgeLabelPills(positioned, parseMermaid('flowchart LR\nA --> B'), style, seats && { seats })
+      positioned.edges.forEach((edge, i) => { edge.labelBlock = laid.edges[i]!.labelBlock })
+      const graph = parseMermaid('flowchart LR\nA --> B')
+      if (seats === 'fixed') separateFixedLabelPills(fixedLabelSeats(positioned, style)!)
+      else separateEdgeLabelPills(positioned, graph, style, seats && { seats })
       return positioned.edges.map(edge => edge.labelPosition)
     }
     const reference = seat()
     expect(reference).not.toEqual(laid.edges.map(edge => edge.labelPosition))
     expect(seat(denseLabelSeats)).toEqual(reference)
+    expect(seat('fixed')).toEqual(reference)
   })
 })
 
@@ -1067,6 +1133,30 @@ describe('route contracts — determinism', () => {
     const a = JSON.stringify(layoutEdges(MFA_SOURCE).map(e => e.points))
     const b = JSON.stringify(layoutEdges(MFA_SOURCE).map(e => e.points))
     expect(a).toBe(b)
+  })
+})
+
+describe('forwardLinkFlags', () => {
+  it('keeps strict endpoint equality when a malformed ID is NaN', () => {
+    const invalid = NaN as unknown as string
+    expect(forwardLinkFlags([{ source: 'A', target: invalid }, { source: invalid, target: 'A' }])).toEqual([true, true])
+  })
+
+  it('reads current endpoints in order when a link becomes a self-loop at classification', () => {
+    const reads: string[] = []
+    let targets = 0
+    const link = {
+      get source() { reads.push('source'); return 'A' },
+      get target() {
+        reads.push('target')
+        targets++
+        // Each pass counts, schedules, then classifies the link.
+        return targets === 3 || targets === 6 ? 'A' : 'B'
+      },
+    }
+    expect(forwardLinkFlags([link])).toEqual([false])
+    // Each strategy also reads the endpoints once to count backward links.
+    expect(reads).toEqual(Array(8).fill(['source', 'target']).flat())
   })
 })
 
@@ -3827,6 +3917,28 @@ describe('unresolved marker-label seats', () => {
 describe('marker-label rescue refusal and custody', () => {
   const style={...resolveRenderStyle(),edgeLabelFontSize:11}, graph=parseMermaid('flowchart TD\nA-->A\nC-->D')
   const loop=():PositionedEdge=>({source:'A',target:'A',style:'solid',hasArrowStart:false,hasArrowEnd:true,label:'repeat seal',points:[{x:130,y:100},{x:130,y:90},{x:170,y:90},{x:170,y:100}],labelPosition:{x:150,y:77.85}})
+  it('reads a borrowed marker again when a search changes it after priming clearance', () => {
+    const edge = loop()
+    edge.hasArrowEnd = false
+    const options: { seats: typeof denseLabelSeats } = {
+      seats(...args) {
+        expect(this).toBe(options)
+        expect(args).toHaveLength(6)
+        const [, , , clear] = args
+        clear(rectangleFromEdges(200, 500, 250, 540), 4, edge)
+        edge.hasArrowEnd = true
+        return { clear: () => false, memo: search => search }
+      },
+    }
+    separateEdgeLabelPills({ nodes: [], groups: [], edges: [edge] }, graph, style, options)
+    expect(edge.labelPosition).toEqual({ x: 150, y: 71.85 })
+  })
+  it('preserves a shared edge when a borrowed roster repeats the same object', () => {
+    const edge = loop()
+    edge.labelBlock = graphEdgeTextBlock(edge.label!, style)
+    separateEdgeLabelPills({ nodes: [], groups: [], edges: [edge, edge] }, graph, style, { seats: denseLabelSeats })
+    expect(edge.labelPosition).toEqual({ x: 150, y: 71.85 })
+  })
   it.each(['unknown-ink','no-room','work-exhausted'] as const)('retains the complete original when rescue has %s',mode=>{
     const edge=loop(),edges=[edge]
     const nodes:PositionedNode[]=mode==='no-room'?[{id:'wall',label:'wall',shape:'rectangle',x:-1000,y:-1000,width:2000,height:2000}]:[]

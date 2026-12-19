@@ -224,6 +224,29 @@ test('direct admission resolves companion labels and owners submitted after conn
   ]))
 })
 
+test('direct companions resolve the last declaration under the ID read at registration', () => {
+  const validator = createDirectSceneValidator(header)
+  validator.node(marks.connector({
+    id: 'edge', role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 10, y1: 10, x2: 20, y2: 20 }, paint: { stroke: '#111' },
+    labels: [
+      { text: 'First', visual: { kind: 'companion', markId: 'constructor' } },
+      { text: 'Second', visual: { kind: 'companion', markId: '__proto__' } },
+    ],
+  }))
+  validator.node(shape('constructor'))
+  validator.node(label('First', 'constructor'))
+  validator.node(label('Second', '__proto__'))
+  const replacement = shape('other')
+  let reads = 0
+  // The ID can differ between validation, duplicate lookup and registration.
+  Object.defineProperty(replacement, 'id', { get() { return ++reads === 3 ? '__proto__' : 'other' } })
+  validator.node(replacement)
+  expect(validator.finish().diagnostics).toEqual([{
+    code: 'SCENE_REFERENCE', path: 'scene.parts[0].labels[1].visual.markId',
+    message: 'must reference a Text mark; "__proto__" is a shape mark',
+  }])
+})
+
 test('direct owned artwork requires its reported matching semantic enclosure', () => {
   for (const enclosing of [undefined, 'A', 'B']) {
     const validator = createDirectSceneValidator(header)
@@ -315,9 +338,25 @@ test('direct text and point budgets accumulate across transient leaves', () => {
 test('direct admission enforces per-fragment and aggregate serialization limits', () => {
   expect(() => createDirectSceneValidator(header).serialization('x'.repeat(SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode + 1))).toThrow(/oversized SVG serialization/)
   const validator = createDirectSceneValidator(header)
-  const chunk = `<metadata>${'x'.repeat(4_100_000)}</metadata>`
-  for (let index = 0; index < 3; index++) validator.node(marks.documentContent({ id: `metadata:${index}`, role: 'chrome' }, chunk))
-  expectDrawnSceneLimit(() => validator.node(marks.documentContent({ id: 'metadata:over', role: 'chrome' }, chunk)), 'sceneSerializationBytes', SCENE_VALIDATION_LIMITS.maxAggregateSerializationBytes)
+  const { maxSerializationBytesPerNode: perNode, maxAggregateSerializationBytes: total } = SCENE_VALIDATION_LIMITS
+  expect(() => createDirectSceneValidator(header).serialization('中'.repeat(Math.floor(perNode / 3) + 1))).toThrow(/oversized SVG serialization/)
+  const content = (id: string, bytes: number) => marks.documentContent({ id, role: 'chrome' }, '🌐'.repeat(Math.floor(bytes / 4)) + 'x'.repeat(bytes % 4))
+  for (let index = 0; index < 3; index++) validator.node(content(`metadata:${index}`, perNode))
+  validator.node(content('metadata:last', total - 3 * perNode))
+  expectDrawnSceneLimit(() => validator.node(content('metadata:over', 1)), 'sceneSerializationBytes', total)
+
+  // An oversized fragment can also exceed the aggregate by more than the
+  // per-node counter can see. Both diagnostics must survive in order.
+  const oversized = createDirectSceneValidator(header)
+  oversized.node(content('first', perNode))
+  oversized.node(content('second', perNode))
+  let failure: unknown
+  try { oversized.node(content('oversized', total - 2 * perNode + 1)) } catch (error) { failure = error }
+  expect(failure).toBeInstanceOf(SceneValidationError)
+  expect(failure).toMatchObject({ diagnostics: [
+    expect.objectContaining({ code: 'SCENE_DOCUMENT', path: 'scene.parts[2]' }),
+    expect.objectContaining({ code: 'SCENE_BOUNDS', path: 'scene.parts[2]', limit: 'serializationBytes' }),
+  ] })
 })
 
 test('direct admission bounds total node count even when each leaf is tiny', () => {

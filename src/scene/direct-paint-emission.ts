@@ -252,7 +252,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
     leaf(node: Leaf): { node: Leaf; conditional: boolean } {
       const captured = snapshot(node)
       if (!captured) return { node, conditional: true }
-      transferSceneNodeSerialization(node, captured)
+      if (node !== captured) transferSceneNodeSerialization(node, captured)
       return { node: captured, conditional: false }
     },
     finish(inspection: ScenePaintGeometryInspection, header: Omit<SceneDoc, 'parts'>): void {

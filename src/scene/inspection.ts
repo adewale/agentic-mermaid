@@ -53,20 +53,26 @@ export type ScenePaintGeometryInspection = Omit<ScenePaintInspection, 'primitive
   readonly primitives: readonly ScenePaintGeometry[]
 }
 
-const sources = new WeakMap<ScenePaintGeometry, Exclude<SceneNode, { kind: 'group' }>>()
 /** Only fields consumed by final paint certification, never a retained Scene tree. */
 export type DirectConnectorPaintSource = Pick<ConnectorMark, 'kind' | 'lineStyle' | 'endpoints' | 'route' | 'stroke' | 'markers' | 'transform'>
 export type DirectPaintSource = Pick<ShapeMark, 'kind' | 'geometry' | 'paint' | 'childPaints' | 'transform' | 'overlapGroup'>
   | DirectConnectorPaintSource | Pick<TextMark, 'kind' | 'paint'> | { readonly kind: 'document' }
-const directSources = new WeakMap<ScenePaintGeometry, DirectPaintSource>()
+// Source and world transform have exactly the lifetime of this occurrence.
+// Direct inspection retains only the reduced paint fields, never a Scene node.
+interface PrimitiveEvidence {
+  readonly direct?: DirectPaintSource
+  readonly node?: Exclude<SceneNode, { kind: 'group' }>
+  readonly matrix: AffineMatrix
+  readonly untransformed: boolean
+}
+const evidence = new WeakMap<ScenePaintGeometry, PrimitiveEvidence>()
 export function paintPrimitiveSource(primitive: ScenePaintGeometry): DirectPaintSource | undefined {
-  return directSources.get(primitive) ?? sources.get(primitive)
+  const entry = evidence.get(primitive)
+  return entry?.direct ?? entry?.node
 }
 
-const worldMatrices = new WeakMap<ScenePaintGeometry, AffineMatrix>()
-const untransformedPrimitives = new WeakSet<ScenePaintGeometry>()
 const IDENTITY_PAINT_MATRIX: AffineMatrix = Object.freeze([1, 0, 0, 1, 0, 0])
-export function scenePrimitiveMatrix(primitive: ScenePaintGeometry): AffineMatrix | undefined { return worldMatrices.get(primitive) }
+export function scenePrimitiveMatrix(primitive: ScenePaintGeometry): AffineMatrix | undefined { return evidence.get(primitive)?.matrix }
 const turnedOutlines = new WeakMap<ScenePaintGeometry, readonly Point2D[]>()
 /** The exact convex outline of a turned (rotated or sheared) text or shape:
  * its own painted box, stroke included, carried by its world matrix. Its
@@ -74,10 +80,10 @@ const turnedOutlines = new WeakMap<ScenePaintGeometry, readonly Point2D[]>()
  * for axis-aligned primitives, whose bounds are already that box. */
 export function scenePrimitiveTurnedOutline(primitive: ScenePaintGeometry): readonly Point2D[] | undefined { return turnedOutlines.get(primitive) }
 /** Absence of transforms, rather than cancellation of composed matrices. */
-export function scenePrimitiveUntransformed(primitive: ScenePaintGeometry): boolean { return untransformedPrimitives.has(primitive) }
+export function scenePrimitiveUntransformed(primitive: ScenePaintGeometry): boolean { return evidence.get(primitive)?.untransformed ?? false }
 
 export function scenePrimitiveSource(primitive: ScenePaintGeometry): SceneNode | undefined {
-  return sources.get(primitive)
+  return evidence.get(primitive)?.node
 }
 
 function finite(box: Rectangle): boolean {
@@ -239,16 +245,13 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
       ...(!hidden && !measured ? { reason: node.kind === 'document' ? 'opaque-visible-content' : 'missing-paint-geometry' } : {}),
       ...(node.kind === 'text' ? { text: Object.freeze({ measurement: node.measurement ?? 'unavailable', ...retainText?.(node.text, node.block, true) }) } : {}),
     })
-    if (source) directSources.set(primitive, source)
-    else sources.set(primitive, node)
-    worldMatrices.set(primitive, matrix)
     // A non-scaling stroke's width is fixed after the matrix; its own-frame
     // box would misstate it, so such a primitive keeps only its bounds.
     if (measured && (matrix[1] !== 0 || matrix[2] !== 0) && (node.kind === 'text' || node.kind === 'shape') && node.paint.vectorEffect !== 'non-scaling-stroke') {
       const own = nodePaintBounds({ ...node, transform: undefined }, undefined, documentFont)
       if (own && finite(own)) turnedOutlines.set(primitive, Object.freeze([{ x: own.x, y: own.y }, { x: own.right, y: own.y }, { x: own.right, y: own.bottom }, { x: own.x, y: own.bottom }].map(point => Object.freeze(transformPoint(point, matrix)))))
     }
-    if (untransformed && !node.transform) untransformedPrimitives.add(primitive)
+    evidence.set(primitive, { direct: source, node: source ? undefined : node, matrix, untransformed: untransformed && !node.transform })
     primitives.push(primitive)
     if (hidden) coverage.nonPainting++
     else if (measured) coverage.measured++
@@ -274,9 +277,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
         ...(measured ? { bounds: Object.freeze(bounds!) } : !hidden ? { reason: 'missing-inline-label-geometry' } : {}),
         text: Object.freeze({ measurement: label.block ? 'prepared' : 'fallback', ...retainText?.(label.text, label.block) }),
       })
-      if (source) directSources.set(inline, source)
-      else sources.set(inline, node)
-      worldMatrices.set(inline, matrix)
+      evidence.set(inline, { direct: source, node: source ? undefined : node, matrix, untransformed: false })
       primitives.push(inline)
       if (hidden) coverage.nonPainting++
       else {

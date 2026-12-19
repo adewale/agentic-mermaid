@@ -167,6 +167,16 @@ function descriptor(
 }
 
 describe('public external Scene construction and admission', () => {
+  test('duplicate external IDs report the first declaration even after a second duplicate', () => {
+    const scene = buildExternalScene(sceneInput('family:test/duplicate-ids', { bg: '#fff', fg: '#111' }))
+    const bar = scene.parts.find(part => part.id === 'right-bar')!
+    const parts = [...scene.parts.slice(0, -1), bar, bar, scene.parts.at(-1)!]
+    expect(validateSceneDoc({ ...scene, parts }).diagnostics).toEqual([
+      { code: 'SCENE_ID', path: 'scene.parts[7].id', message: 'duplicates scene.parts[5].id' },
+      { code: 'SCENE_ID', path: 'scene.parts[8].id', message: 'duplicates scene.parts[5].id' },
+    ])
+  })
+
   test('source-only browser admission refuses fresh and already-admitted external Scenes', () => {
     const scene = buildExternalScene(sceneInput('family:test/browser-domain', { bg: '#ffffff', fg: '#172033' }))
     expect(validateSceneDoc(scene).valid).toBe(true)

@@ -19,7 +19,7 @@ import { verifyNoExternalRefs } from '../output-security.ts'
 import { WARNING_TIER } from '../agent/types.ts'
 import { evaluateBrowserScript, FakeDocument, manualTimers, type FakeElement } from './browser-script-harness.ts'
 
-const moduleScripts = new Map(await Promise.all(['font-picker.js', 'config-panel.js', 'export.js', 'helpers.js', 'rendering.js', 'sharing.js', 'init.js'].map(async name => [name, await editorModuleScript(name)] as const)))
+const moduleScripts = new Map(await Promise.all(['font-picker.js', 'config-panel.js', 'export.js', 'helpers.js', 'rendering.js', 'sharing.js', 'init.js', 'zoom.js'].map(async name => [name, await editorModuleScript(name)] as const)))
 const editorScript = (name: string) => moduleScripts.get(name)!
 
 describe('editor startup ownership', () => {
@@ -133,10 +133,26 @@ describe('editor render-option boundary', () => {
       expect(resolveEditorRenderOptions({ ...host, source, config }, dependencies)).toHaveProperty(`${family}.maxWidth`, 640)
       expect(config).toEqual({ [family]: { maxWidth: 640 } })
     }
-    expect(resolveEditorRenderOptions({ ...host, source: 'flowchart TD\nA-->B' }, dependencies)).not.toHaveProperty('pie')
-    expect(resolveEditorRenderOptions({ ...host, source: 'flowchart TD\nA-->B' }, dependencies)).not.toHaveProperty('radar')
+    expect(resolveEditorRenderOptions({ ...host, source: 'flowchart TD\nA-->B' }, dependencies)).toEqual({ embedFontImport: false, security: 'strict' })
     for (const paneWidth of [0, Number.NaN, Infinity]) {
       expect(resolveEditorRenderOptions({ ...host, source: 'pie', paneWidth }, dependencies)).not.toHaveProperty('pie')
+    }
+  })
+
+  test('Flowchart fitting requires both dimensions and keeps authored graph preferences', () => {
+    const config = { graphLayout: { quality: 'balanced' } }
+    const input = { fitLabelsToPane: true, paneWidth: 340.8, paneHeight: 510.6, source: '%% graph\n&#103;raph LR; A-->B', config }
+    const target = { width: 340, height: 510 }
+    expect(resolveEditorRenderOptions(input, dependencies).graphLayout).toEqual({ quality: 'balanced', viewport: target })
+    expect(config.graphLayout).toEqual({ quality: 'balanced' })
+    const explicit = { graphLayout: { viewport: { width: 1200, height: 800 } } }
+    expect(resolveEditorRenderOptions({ ...input, config: explicit }, dependencies).graphLayout).toEqual(explicit.graphLayout)
+    expect(resolveEditorRenderOptions({ ...input, config: { wrappingWidth: 160 } }, dependencies)).not.toHaveProperty('graphLayout')
+    for (const override of [
+      { fitLabelsToPane: false }, { source: 'stateDiagram-v2\nA --> B' }, { source: 'sequenceDiagram\nA->>B: Test' },
+      { paneHeight: undefined }, { paneHeight: Number.NaN }, { paneHeight: 0.9 }, { paneWidth: Infinity },
+    ]) {
+      expect(resolveEditorRenderOptions({ ...input, ...override }, dependencies).graphLayout).toEqual({ quality: 'balanced' })
     }
   })
 })
@@ -280,9 +296,14 @@ describe('editor pane fitting lifecycle', () => {
     const node = (id: string) => document.element('div', { id })
     const previewInner = node('preview-inner'), previewBody = node('preview-body')
     const timers = manualTimers()
-    let width = 464, resized: () => void = () => {}, cancelled = 0
-    previewBody.layout = () => ({ width })
+    let width = 464, height = 556, resized: () => void = () => {}, cancelled = 0
+    previewBody.layout = () => ({ width, height })
     const state = { config, fitLabelsToPane: true, style: 'crisp', zoom: 1 }
+    for (const id of ['zoom-in-btn', 'zoom-out-btn', 'zoom-fit-btn']) node(id)
+    const getComputedStyle = () => ({ paddingLeft: '32px', paddingRight: '32px', paddingTop: '44px', paddingBottom: '32px' })
+    const previewPaneSize = evaluateBrowserScript(editorScript('zoom.js'), {
+      document, state, previewBody, getComputedStyle, zoomLabel: node('zoom-label'),
+    }, 'globalThis.previewPaneSize')
     const zooms: number[] = [], automaticFits: number[] = []
     const editor = { value: source }
     const requests: Array<{ options: unknown; resolve(value: unknown): void }> = []
@@ -295,7 +316,7 @@ describe('editor pane fitting lifecycle', () => {
     }>(editorScript('rendering.js'), {
       document, state, editor, previewInner, previewBody,
       window: { __mermaid: { ...BROWSER_EDITOR_ADAPTER, prepareEditorRenderOptions: prepare, cancelPendingRender: () => { cancelled++ } } },
-      getComputedStyle: () => ({ paddingLeft: '32px', paddingRight: '32px' }),
+      getComputedStyle, previewPaneSize,
       ResizeObserver: class { constructor(callback: () => void) { resized = callback } observe() {} disconnect() {} },
       ...timers,
       statusText: node('status-text'), statusDot: node('status-dot'), renderTime: node('render-time'), spinner: node('spinner'),
@@ -307,7 +328,13 @@ describe('editor pane fitting lifecycle', () => {
       DOMParser: class { parseFromString() { return { documentElement: document.createElementNS('', 'svg'), querySelector: () => null } } },
     }, '({ scheduleRender, doRender, buildOptions, hasCurrentVerifiedSvgArtifact, get renderRequestVersion() { return renderRequestVersion } })')
     const artifact = (digest: string, family = 'pie') => ({ svg: '<svg/>', receipt: { sharedRequestDigest: digest, requestDigest: digest, appearanceDigest: digest, executionDecision: { family: { id: `family:${family}` } } }, verification: { ok: true, warnings: [] } })
-    return { api, state, editor, previewInner, requests, firstRequest, timers, artifact, zooms, automaticFits, cancelled: () => cancelled, resize: (next: number) => { width = next; resized() }, changeWidth: (next: number) => { width = next } }
+    return {
+      api, state, editor, previewInner, requests, firstRequest, timers, artifact, zooms, automaticFits,
+      cancelled: () => cancelled,
+      resize: (next = width) => { width = next; resized() },
+      changeWidth: (next: number) => { width = next },
+      changeHeight: (next: number) => { height = next },
+    }
   }
 
   test('fitting waits for its option loader and drops a source superseded during loading', async () => {
@@ -360,11 +387,71 @@ describe('editor pane fitting lifecycle', () => {
     expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(true)
   })
 
+  test('a height-only Flowchart resize invalidates exports and supersedes pending geometry without resetting zoom', async () => {
+    const pane = panePreview('flowchart LR\nA[Authentication service] --> B')
+    pane.state.zoom = 0.4
+    const first = pane.api.doRender()
+    pane.requests[0]!.resolve(pane.artifact('first', 'flowchart'))
+    await first
+    expect(pane.zooms).toEqual([1])
+    expect(pane.automaticFits).toEqual([])
+    expect(pane.requests[0]!.options).toHaveProperty('graphLayout.viewport', { width: 400, height: 480 })
+    expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(true)
+    pane.state.zoom = 0.75
+    pane.changeHeight(476)
+    expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(false)
+    pane.resize()
+    expect(pane.cancelled()).toBe(1)
+    const pending = pane.api.doRender(pane.api.renderRequestVersion)
+    pane.changeHeight(396)
+    pane.resize()
+    pane.requests[1]!.resolve(pane.artifact('obsolete', 'flowchart'))
+    await pending
+    expect(pane.cancelled()).toBe(2)
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBeUndefined()
+    const current = pane.api.doRender(pane.api.renderRequestVersion)
+    expect(pane.requests[2]!.options).toHaveProperty('graphLayout.viewport', { width: 400, height: 320 })
+    pane.requests[2]!.resolve(pane.artifact('current', 'flowchart'))
+    await current
+    expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(true)
+    expect(pane.zooms).toEqual([1, 0.75])
+    expect(pane.state.config).toEqual({})
+  })
+
+  test.each(['flowchart', 'pie'])('a transient %s resize before observer delivery cannot leave the preview waiting forever', async family => {
+    const flowchart = family === 'flowchart'
+    const pane = panePreview(flowchart ? 'flowchart LR\nA --> B' : undefined)
+    const pending = pane.api.doRender()
+    if (flowchart) pane.changeHeight(336)
+    else pane.changeWidth(336)
+    pane.requests[0]!.resolve(pane.artifact('mismatch', family))
+    await pending
+    // The observed size can return to its original value in the same frame.
+    pane.changeHeight(556)
+    if (flowchart) pane.resize()
+    else pane.changeWidth(464) // No observer delivery at all.
+    expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(false)
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBeUndefined()
+    expect(pane.timers.pending()).toBe(1)
+    pane.timers.flush()
+    expect(pane.requests[1]!.options).toEqual(pane.requests[0]!.options)
+    pane.requests[1]!.resolve(pane.artifact('replacement', family))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(true)
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBe('replacement')
+    expect(pane.timers.pending()).toBe(0)
+  })
+
   test('unchanged effective budgets, explicit budgets and other families do not queue resize renders', () => {
-    for (const pane of [panePreview(), panePreview('pie\n"A":1', { pie: { maxWidth: 640 } }), panePreview('flowchart TD\nA-->B')]) {
+    for (const pane of [
+      panePreview(), panePreview('pie\n"A":1', { pie: { maxWidth: 640 } }), panePreview('stateDiagram-v2\nA-->B'),
+      panePreview('flowchart TD\nA-->B', { graphLayout: { viewport: { width: 800, height: 640 } } }),
+      panePreview('flowchart TD\nA-->B', { wrappingWidth: 120 }),
+    ]) {
       pane.api.scheduleRender(0)
       pane.timers.flush()
       const version = pane.api.renderRequestVersion
+      pane.changeHeight(440)
       pane.resize(pane.api.buildOptions().pie && !(pane.state.config as { pie?: unknown }).pie ? 464 : 384)
       expect(pane.api.renderRequestVersion).toBe(version)
       expect(pane.cancelled()).toBe(1)
@@ -388,8 +475,8 @@ describe('editor pane fitting lifecycle', () => {
     await render('pie')
     expect(pane.zooms.at(-1)).toBe(0.7)
     // Leaving the applicable families then returning activates fitting anew.
-    pane.editor.value = 'flowchart TD\nA-->B'
-    await render('flowchart')
+    pane.editor.value = 'stateDiagram-v2\nA-->B'
+    await render('state')
     pane.state.zoom = 0.3
     pane.editor.value = 'radar-beta\naxis a,b,c\ncurve x{1,2,3}'
     await render('radar')

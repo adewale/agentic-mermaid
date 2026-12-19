@@ -25,7 +25,7 @@ import { type TerminalOwner } from './terminal-document.ts'
 import { wrapText } from './wrap.ts'
 import { DEFAULT_ASCII_THEME } from './ansi.ts'
 import { getPath, mergePath } from './pathfinder.ts'
-import { OccupancyMap } from './occupancy.ts'
+import { combinedOccupancy, fixedObstacles, OccupancyMap } from './occupancy.ts'
 import { allocateFacePort, countFaceDemand, faceSize, facePortExtent, paintTerminalFrame } from './terminal-geometry.ts'
 import { visualWidth } from './width.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
@@ -302,7 +302,7 @@ export function renderArchitectureTerminal(
     drawFramedBox(group, true)
   }
 
-  const connections = new Map<string, Set<Cardinal>>()
+  const connections = new OccupancyMap<Set<Cardinal>>()
   const markerCells: Array<{ point: GridCoord; side: ArchitectureEndpoint['side']; owner: TerminalOwner }> = []
   const edgePaths: Array<{ edge: ArchitectureEdge; points: GridCoord[]; owner: TerminalOwner }> = []
   const joins: Array<{ owner: TerminalOwner; port: GridCoord & { side: ArchitectureEndpoint['side'] } }> = []
@@ -323,6 +323,7 @@ export function renderArchitectureTerminal(
     const edge = diagram.edges[index]!
     return ports ? [ports.start, ...(edge.hasArrowStart ? [outward(ports.start, edge.source.side)] : []), ports.end, ...(edge.hasArrowEnd ? [outward(ports.end, edge.target.side)] : [])] : []
   })
+  const cards = fixedObstacles(reservedPorts.length ? [...serviceBoxes.values(), ...junctionBoxes.values()] : [])
   const unrouted: Array<{ owner: TerminalOwner; edge: ArchitectureEdge }> = []
 
   for (const [edgeIndex, edge] of diagram.edges.entries()) {
@@ -341,13 +342,12 @@ export function renderArchitectureTerminal(
     canvas.expectMarkers(owner, 'start', edge.hasArrowStart ? [{ shape: 'arrow', direction: inward[edge.source.side], ascii: config.useAscii }] : [])
     canvas.expectMarkers(owner, 'end', edge.hasArrowEnd ? [{ shape: 'arrow', direction: inward[edge.target.side], ascii: config.useAscii }] : [])
     const frames: CellBox[] = []
-    const obstacles = obstacleGrid(edge, frames)
     const startExit = outward(start, edge.source.side), endExit = outward(end, edge.target.side)
     const ownContacts = new Set([start, end, ...(edge.hasArrowStart ? [startExit] : []), ...(edge.hasArrowEnd ? [endExit] : [])].map(gridKey))
-    for (const port of reservedPorts) if (!ownContacts.has(gridKey(port))) obstacles.set(gridKey(port), true)
-    const separated = new OccupancyMap(obstacles)
-    for (const key of connections.keys()) separated.set(key, true)
-    separated.delete(gridKey(start)); separated.delete(gridKey(end))
+    const obstacles = combinedOccupancy(cards, obstacleGrid(edge, frames, reservedPorts.filter(port => !ownContacts.has(gridKey(port)))))
+    // getPath starts on the source and admits the target even when occupied.
+    // Both always contribute to its bounds, so neither needs deleting here.
+    const separated = combinedOccupancy(obstacles, connections)
     const same = (a: GridCoord, b: GridCoord) => a.x === b.x && a.y === b.y
     // A route crosses a permeable group frame perpendicularly where it enters
     // or leaves, never at a corner; a step along its border, or one that
@@ -407,7 +407,7 @@ export function renderArchitectureTerminal(
     if (!edge.label) continue
     const text = `[${oneRowDisplayText(edge.label)}]`
     // Every drawn route cell is ink a label must not cover, its own included.
-    const placement = placeEdgeLabel(text, points, [...allBoxes, ...labelBoxes], new Set(connections.keys()))
+    const placement = placeEdgeLabel(text, points, [...allBoxes, ...labelBoxes], connections)
     writeText(placement, text, true)
     labelBoxes.push({
       id: `edge-label-${labelBoxes.length}`,
@@ -459,9 +459,8 @@ export function renderArchitectureTerminal(
 
   /** Cells a route may not enter, and (into `frames`) the permeable frames
    * of the groups enclosing the endpoints' boxes, which it may only cross. */
-  function obstacleGrid(edge: ArchitectureEdge, frames: CellBox[]): OccupancyMap {
-    const occupied = new OccupancyMap()
-    const sentinel = true
+  function obstacleGrid(edge: ArchitectureEdge, frames: CellBox[], ports: GridCoord[]) {
+    const blocked: CellBox[] = []
     const excludedGroups = new Set<string>()
     const addAncestors = (parentId: string | undefined): void => {
       let current = parentId
@@ -474,23 +473,16 @@ export function renderArchitectureTerminal(
     addAncestors(enclosingGroup(edge.source))
     addAncestors(enclosingGroup(edge.target))
 
-    const mark = (box: CellBox): void => {
-      for (let x = box.x; x <= right(box); x++) {
-        for (let y = box.y; y <= bottom(box); y++) occupied.set(gridKey({ x, y }), sentinel)
-      }
-    }
-    for (const box of serviceBoxes.values()) mark(box)
-    for (const box of junctionBoxes.values()) mark(box)
     for (const box of groupBoxes.values()) {
       // Endpoint ancestors are permeable frames, but their complete headers
       // remain obstacles just like a service label.
       if (excludedGroups.has(box.id)) {
         frames.push(box)
-        mark({ ...box, height: 1 })
-        for (const cell of containerTitleCells('group', box, box.labelLines)) mark({ ...box, x: cell.x - 1, y: cell.y, width: visualWidth(cell.line) + 2, height: 1 })
-      } else mark(box)
+        blocked.push({ ...box, height: 1 })
+        for (const cell of containerTitleCells('group', box, box.labelLines)) blocked.push({ ...box, x: cell.x - 1, y: cell.y, width: visualWidth(cell.line) + 2, height: 1 })
+      } else blocked.push(box)
     }
-    return occupied
+    return fixedObstacles(blocked, ports)
   }
 
   /** Whether a straight run for `edge` along row (column) `line`, over
@@ -825,7 +817,7 @@ function reserveLabelColumns(boxes: CellBox[], runs: readonly LabelledRun[]): vo
  * the search widen ring by ring, so the label stays as close to its own
  * route as the drawing allows.
  */
-function placeEdgeLabel(text: string, path: GridCoord[], boxes: CellBox[], routeInk: ReadonlySet<string>): GridCoord {
+function placeEdgeLabel(text: string, path: GridCoord[], boxes: CellBox[], routeInk: ReadonlyMap<string, unknown>): GridCoord {
   const width = visualWidth(text)
   // A label may sit inside a group; only the group's frame is in its way.
   const obstacles = boxes.flatMap(box => box.kind === 'group' ? groupFrame(box) : [cellRectangle(box)])

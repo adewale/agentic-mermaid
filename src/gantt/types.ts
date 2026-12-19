@@ -249,15 +249,7 @@ export interface GanttRowLayout {
   h: number
 }
 
-/**
- * A routed dependency connector (the opt-in `gantt.dependencyArrows` render
- * option; family-elevation-plan §Gantt item 1). Deterministic orthogonal
- * elbow route from the predecessor bar's end to the successor bar's start.
- * Invariants (tested): the first point touches the from-bar, the last point
- * touches the to-bar, and no segment crosses ANY bar's interior — the router
- * jogs through row gutters and the corridor just left of the plot instead.
- */
-export interface GanttDependencyLayout {
+export interface GanttDependencyLink {
   /** Model task indexes (GanttModelTask.index / ScheduledGanttTask.index). */
   fromTaskIndex: number
   toTaskIndex: number
@@ -266,6 +258,17 @@ export interface GanttDependencyLayout {
   /** True when this is a binding `after` edge between two critical-path tasks
    *  (GanttScheduleAnalysis; zero slack, predecessor end == successor start). */
   critical: boolean
+}
+
+/**
+ * A routed dependency connector (the opt-in `gantt.dependencyArrows` render
+ * option; family-elevation-plan §Gantt item 1). Deterministic orthogonal
+ * elbow route from the predecessor bar's end to the successor bar's start.
+ * Invariants (tested): the first point touches the from-bar, the last point
+ * touches the to-bar, and no segment crosses ANY bar's interior — the router
+ * jogs through row gutters and the corridor just left of the plot instead.
+ */
+export interface GanttDependencyLayout extends GanttDependencyLink {
   /** Orthogonal polyline in layout coordinates. */
   points: Array<{ x: number; y: number }>
   /** Direction the arrowhead points where the route meets the successor. */
@@ -288,7 +291,7 @@ export interface GanttLayoutResult extends PositionedDiagram {
   links: Array<{ taskIndex: number; href: string }>
   verts: GanttVertLayout[]
   ticks: GanttTick[]
-  /** Routed after/until connectors — always computed (deterministic, cheap);
+  /** Routed after/until connectors — always present on direct layouts,
    *  drawn only under the `gantt.dependencyArrows` render option. */
   dependencies: GanttDependencyLayout[]
   /** Model task indexes on the critical path (from GanttScheduleAnalysis);
@@ -306,4 +309,10 @@ export interface GanttLayoutResult extends PositionedDiagram {
   dateOnly: boolean
   compact: boolean
   barHeight: number
+}
+
+/** The graphical hook may retain just the links when no arrows are drawn.
+ * Plain data survives cache copies and can be routed if repainted later. */
+export type GanttDrawingLayout = Omit<GanttLayoutResult, 'dependencies'> & {
+  dependencies: GanttDependencyLayout[] | { links: GanttDependencyLink[] }
 }

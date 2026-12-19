@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
+import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const runChild = useTestChildren(20_000)
@@ -43,6 +44,43 @@ test('constructor text custody excludes mutable, accessor and function descendan
   const child = await runChild(process.execPath, [program('constructor-text-custody-exclusions.ts')], { cwd: `${import.meta.dir}/../..` })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
+})
+
+test('releasing weight keeps the same LRU entry and cannot discount a replacement', () => {
+  const removed: string[] = []
+  const cache = new WeightedLru<string, object>(2, 10, key => removed.push(key))
+  const oldest = {}
+  cache.set('a', oldest, 7)
+  cache.set('b', {}, 3)
+  const visits: string[] = []
+  expect(cache.decreaseFirstWeight(key => {
+    if (visits.length === 2) throw new Error('the live scan revisited a refreshed entry')
+    visits.push(key)
+    cache.get(key)
+    return undefined
+  })).toBe(false)
+  expect(visits).toEqual(['a', 'b'])
+  for (const invalid of [undefined, NaN, Infinity, -1, 7, 8]) {
+    expect(cache.decreaseFirstWeight(() => invalid)).toBe(false)
+  }
+  expect(cache.canFit('b', 4)).toBe(false)
+  expect(cache.decreaseFirstWeight(() => 4)).toBe(true)
+  expect(cache.size).toBe(2)
+  expect(cache.peek('a')).toBe(oldest)
+  expect(cache.canFit('b', 6)).toBe(true)
+  expect(cache.canFit('b', 7)).toBe(false)
+  expect(removed).toEqual([])
+  cache.set('c', {}, 2)
+  expect(removed).toEqual(['a'])
+
+  const replacement = {}
+  expect(cache.decreaseFirstWeight(key => {
+    cache.set(key, replacement, 8)
+    return 0
+  })).toBe(false)
+  expect(cache.peek('b')).toBe(replacement)
+  expect(cache.canFit('c', 3)).toBe(false)
+  expect(removed).toEqual(['a', 'b'])
 })
 
 test('a repeated drawing keeps its finished output when the drawing tier is full', async () => {

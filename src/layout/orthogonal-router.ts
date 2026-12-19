@@ -139,17 +139,22 @@ function segmentHits(a: RouterPoint, b: RouterPoint, box: Rectangle): boolean {
 
 function sortedUnique(values: readonly number[]): number[] {
   const sorted = values.filter(Number.isFinite).sort((a, b) => a - b)
-  return sorted.filter((value, index) => index === 0 || value - sorted[index - 1]! > EPS)
+  // Compare adjacent input coordinates even when an earlier one was dropped.
+  let kept = 0, previous = -Infinity
+  for (let at = 0; at < sorted.length; at++) {
+    const value = sorted[at]!
+    if (value - previous > EPS) sorted[kept++] = value
+    previous = value
+  }
+  sorted.length = kept
+  return sorted
 }
 
-/** Drawn segments a grid step a-b crosses, given where the drawn segments
- * across its line meet that line, in ascending order. A crossing exactly at
- * `a` belongs to the step that arrived there, so a route through one point
- * pays once; one exactly at a route's own endpoint (`b` when `open`) is a
- * shared contact, not a crossing. */
-function crossedSegments(a: RouterPoint, b: RouterPoint, meets: Float64Array, open: boolean): number {
-  const vertical = Math.abs(a.x - b.x) <= EPS
-  const from = vertical ? a.y : a.x, to = vertical ? b.y : b.x
+/** Drawn segments crossed along a grid step, given where they meet
+ * its line in ascending order. A crossing exactly at `from` belongs to
+ * the step that arrived there. One at a route endpoint (`to` when
+ * `open`) is a shared contact, not a crossing. */
+function crossedSegments(from: number, to: number, meets: Float64Array, open: boolean): number {
   const sign = Math.sign(to - from), span = Math.abs(to - from), last = Math.max(from, to) + 2 * EPS
   let count = 0
   for (let k = firstAtLeast(meets, Math.min(from, to) - 2 * EPS); k < meets.length && meets[k]! <= last; k++) {
@@ -188,13 +193,11 @@ function columns(segments: readonly (readonly [RouterPoint, RouterPoint])[]): { 
   return { vertical, horizontal }
 }
 
-/** Whether segment a-b, on the line `at`, runs too close alongside one of
- * the listed avoided segments of its orientation. */
-function crowds(a: RouterPoint, b: RouterPoint, at: number, avoided: SegmentColumns, listed: readonly number[], avoid: NonNullable<OrthogonalRouteRequest['avoid']>): boolean {
-  const vertical = Math.abs(a.x - b.x) <= EPS
-  const lo = vertical ? Math.min(a.y, b.y) : Math.min(a.x, b.x), hi = vertical ? Math.max(a.y, b.y) : Math.max(a.x, b.x)
-  for (const k of listed) {
-    const offset = Math.abs(avoided.at[k]! - at)
+/** Whether the span lo..hi, on the line `at`, runs too close alongside
+ * one of the listed avoided segments of its orientation. */
+function crowds(lo: number, hi: number, at: number, avoided: SegmentColumns, listed: readonly number[], avoid: NonNullable<OrthogonalRouteRequest['avoid']>): boolean {
+  for (let index = 0; index < listed.length; index++) {
+    const k = listed[index]!, offset = Math.abs(avoided.at[k]! - at)
     const spacing = Math.max(avoided.lo[k]! - hi, lo - avoided.hi[k]!)
     if (offset <= EPS ? spacing < avoid.gap : offset < avoid.separation && spacing < 0) return true
   }
@@ -208,7 +211,7 @@ function crowds(a: RouterPoint, b: RouterPoint, at: number, avoided: SegmentColu
 class SearchScratch {
   size = 0
   i = new Int32Array(1024); j = new Int32Array(1024); d = new Int32Array(1024); k = new Int32Array(1024)
-  cost = new Float64Array(1024); rank = new Float64Array(1024); run = new Float64Array(1024)
+  cost = new Float64Array(1024); run = new Float64Array(1024)
   /** The state this one was reached from, or -1. */
   previous = new Int32Array(1024)
   final = new Uint8Array(1024)
@@ -235,11 +238,11 @@ class SearchScratch {
     if (++this.routeGeneration === 0xffffffff) { this.edgeGeneration.fill(0); this.routeGeneration = 1 }
   }
 
-  add(i: number, j: number, d: number, k: number, cost: number, rank: number, run: number, previous: number, final: 0 | 1): number {
+  add(i: number, j: number, d: number, k: number, cost: number, run: number, previous: number, final: 0 | 1): number {
     if (this.size === this.i.length) this.grow()
     const slot = this.size++
     this.i[slot] = i; this.j[slot] = j; this.d[slot] = d; this.k[slot] = k
-    this.cost[slot] = cost; this.rank[slot] = rank; this.run[slot] = run; this.previous[slot] = previous; this.final[slot] = final
+    this.cost[slot] = cost; this.run[slot] = run; this.previous[slot] = previous; this.final[slot] = final
     return slot
   }
 
@@ -248,9 +251,17 @@ class SearchScratch {
     const widen = <T extends Int32Array | Float64Array | Uint8Array>(from: T, to: T): T => { to.set(from); return to }
     this.i = widen(this.i, new Int32Array(size)); this.j = widen(this.j, new Int32Array(size))
     this.d = widen(this.d, new Int32Array(size)); this.k = widen(this.k, new Int32Array(size))
-    this.cost = widen(this.cost, new Float64Array(size)); this.rank = widen(this.rank, new Float64Array(size)); this.run = widen(this.run, new Float64Array(size))
+    this.cost = widen(this.cost, new Float64Array(size)); this.run = widen(this.run, new Float64Array(size))
     this.previous = widen(this.previous, new Int32Array(size)); this.final = widen(this.final, new Uint8Array(size))
-    this.heap = widen(this.heap, new Int32Array(size)); this.heapRank = widen(this.heapRank, new Float64Array(size))
+  }
+
+  /** Slots stay available for retracing a route. Only open slots need
+   * heap space, so grow the two heap columns separately from the slots. */
+  private growHeap(): void {
+    const size = this.heap.length * 2
+    const heap = new Int32Array(size), ranks = new Float64Array(size)
+    heap.set(this.heap); ranks.set(this.heapRank)
+    this.heap = heap; this.heapRank = ranks
   }
 
   /** The search order: lower rank (cost so far plus the least cost still to
@@ -262,8 +273,10 @@ class SearchScratch {
     return i[a] !== i[b] ? i[a]! < i[b]! : j[a] !== j[b] ? j[a]! < j[b]! : d[a] !== d[b] ? d[a]! < d[b]! : a < b
   }
 
-  push(slot: number): void {
-    const heap = this.heap, ranks = this.heapRank, rank = this.rank[slot]!
+  push(slot: number, priority: number): void {
+    if (this.open === this.heap.length) this.growHeap()
+    // Compare the same numeric rank that the Float64 heap stores.
+    const heap = this.heap, ranks = this.heapRank, rank = +priority
     let index = this.open++
     while (index > 0) {
       const parent = (index - 1) >> 1, other = ranks[parent]!
@@ -282,14 +295,13 @@ class SearchScratch {
     for (;;) {
       const left = index * 2 + 1, right = left + 1
       if (left >= size) break
-      let child = left
+      let child = left, childRank = ranks[left]!
       if (right < size) {
-        const r = ranks[right]!, l = ranks[left]!
-        if (Math.abs(r - l) > EPS ? r < l : this.tieBefore(heap[right]!, heap[left]!)) child = right
+        const r = ranks[right]!
+        if (Math.abs(r - childRank) > EPS ? r < childRank : this.tieBefore(heap[right]!, heap[left]!)) { child = right; childRank = r }
       }
-      const c = ranks[child]!
-      if (Math.abs(c - rank) > EPS ? c >= rank : !this.tieBefore(heap[child]!, last)) break
-      heap[index] = heap[child]!; ranks[index] = c
+      if (Math.abs(childRank - rank) > EPS ? childRank >= rank : !this.tieBefore(heap[child]!, last)) break
+      heap[index] = heap[child]!; ranks[index] = childRank
       index = child
     }
     heap[index] = last; ranks[index] = rank
@@ -357,6 +369,16 @@ export function routeOrthogonalPorts(request: OrthogonalPortsRequest): PortRoute
   return searchPorts(request, request.starts.map(port), request.ends.map(port), true)
 }
 
+/** Length from (x, y) to (nextX, nextY) plus the turns reaching it
+ * heading (stepX, stepY) needs. */
+function toward(x: number, y: number, stepX: number, stepY: number, nextX: number, nextY: number, bendCost: number): number {
+  const dx = nextX - x, dy = nextY - y
+  const ahead = dx * stepX + dy * stepY
+  // A stop behind this heading takes two turns regardless of its offset.
+  const turns = ahead >= -EPS ? (Math.abs(dx * stepY - dy * stepX) <= EPS ? 0 : 1) : 2
+  return Math.abs(dx) + Math.abs(dy) + turns * bendCost
+}
+
 function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'exit' | 'entry' | 'stub'>, startPorts: readonly Port[], endPorts: readonly Port[], multiple: boolean): PortRoute | undefined {
   const { clearance } = request
   const bendCost = request.bendCost ?? 1e4
@@ -401,16 +423,30 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
     const p = segment[0], q = segment[1]
     const x0 = Math.min(p.x, q.x) - reach, x1 = Math.max(p.x, q.x) + reach, y0 = Math.min(p.y, q.y) - reach, y1 = Math.max(p.y, q.y) + reach
     let near = false
-    for (const stop of stops) if (stop.x >= x0 && stop.x <= x1 && stop.y >= y0 && stop.y <= y1) { near = true; break }
+    for (let k = 0; k < stops.length; k++) {
+      const stop = stops[k]!
+      if (stop.x >= x0 && stop.x <= x1 && stop.y >= y0 && stop.y <= y1) { near = true; break }
+    }
     if (!near) continue
     if (Math.abs(p.x - q.x) <= EPS) besideX.push(p.x - separation, p.x + separation)
     else besideY.push(p.y - separation, p.y + separation)
   }
-  const edgesX = request.channelsOnly ? [] : [...inflated.flatMap(box => [box.x, box.right]), ...middles.map(point => point.x), ...besideX]
-  const edgesY = request.channelsOnly ? [] : [...inflated.flatMap(box => [box.y, box.bottom]), ...middles.map(point => point.y), ...besideY]
-  const ends = [...outs, ...intos, ...via.map(point => ({ point }))].map(({ point }) => point)
-  const xs = sortedUnique([...ends.map(point => point.x), ...edgesX, ...(request.channels?.x ?? [])])
-  const ys = sortedUnique([...ends.map(point => point.y), ...edgesY, ...(request.channels?.y ?? [])])
+  const xLines: number[] = [], yLines: number[] = []
+  for (const { point } of outs) { xLines.push(point.x); yLines.push(point.y) }
+  for (const { point } of intos) { xLines.push(point.x); yLines.push(point.y) }
+  for (const point of via) { xLines.push(point.x); yLines.push(point.y) }
+  if (!request.channelsOnly) {
+    for (let at = 0; at < inflated.length; at++) {
+      const box = inflated[at]!
+      xLines.push(box.x, box.right); yLines.push(box.y, box.bottom)
+    }
+    for (const point of middles) { xLines.push(point.x); yLines.push(point.y) }
+    for (const x of besideX) xLines.push(x)
+    for (const y of besideY) yLines.push(y)
+  }
+  for (const x of request.channels?.x ?? []) xLines.push(x)
+  for (const y of request.channels?.y ?? []) yLines.push(y)
+  const xs = sortedUnique(xLines), ys = sortedUnique(yLines)
   // Every grid step runs along one grid line. What can block or cross a step
   // is gathered once per line: the boxes it passes through, the avoided
   // segments within a separation of it and the drawn segments across it.
@@ -419,11 +455,18 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   type Line = { vertical: boolean; at: number; blocks: number[]; crowd: number[]; cross?: Float64Array }
   const columnsAt: (Line | undefined)[] = [], rowsAt: (Line | undefined)[] = []
   const avoided = columns(request.avoid?.segments ?? []), drawn = columns(request.crossings?.segments ?? [])
+  const blockSpans = (boxes: readonly Rectangle[], at: number, vertical: boolean, blocks: number[]) => {
+    for (let k = 0; k < boxes.length; k++) {
+      const box = boxes[k]!
+      if (vertical) {
+        if (box.x + EPS < at && at < box.right - EPS) blocks.push(box.y, box.bottom)
+      } else if (box.y + EPS < at && at < box.bottom - EPS) blocks.push(box.x, box.right)
+    }
+  }
   const lineAt = (vertical: boolean, index: number): Line => {
     let line = vertical ? columnsAt[index] : rowsAt[index]
     if (line) return line
     const at = vertical ? xs[index]! : ys[index]!
-    const passes = (box: Rectangle) => vertical ? box.x + EPS < at && at < box.right - EPS : box.y + EPS < at && at < box.bottom - EPS
     // Avoided segments on this line or within a separation beside it.
     const along = vertical ? avoided.vertical : avoided.horizontal, crowd: number[] = []
     for (let k = 0; k < along.at.length; k++) {
@@ -431,8 +474,9 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
       if (offset <= EPS || offset < separation) crowd.push(k)
     }
     const blocks: number[] = []
-    for (const boxes of [inflated, vertical ? acrossY : acrossX]) for (const box of boxes) if (passes(box)) blocks.push(vertical ? box.y : box.x, vertical ? box.bottom : box.right)
-    line = { vertical, at, blocks, crowd }
+    blockSpans(inflated, at, vertical, blocks)
+    blockSpans(vertical ? acrossY : acrossX, at, vertical, blocks)
+    line = { vertical, at, blocks, crowd, cross: undefined }
     if (vertical) columnsAt[index] = line
     else rowsAt[index] = line
     return line
@@ -445,18 +489,17 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
     for (let k = 0; k < across.at.length; k++) if (across.lo[k]! + EPS < at && at < across.hi[k]! - EPS) found.push(across.at[k]!)
     return line.cross = Float64Array.from(found).sort()
   }
-  /** Whether step a-b along `line` keeps out of every box and clear of the
-   * avoided segments. A box the line passes through is entered where the
-   * step's span overlaps the box's span along the line (`segmentHits`). */
-  const clear = (a: RouterPoint, b: RouterPoint, line: Line) => {
-    const lo = line.vertical ? Math.min(a.y, b.y) : Math.min(a.x, b.x), hi = line.vertical ? Math.max(a.y, b.y) : Math.max(a.x, b.x), blocks = line.blocks
+  /** A grid step lies on one line and spans lo..hi along it. Use its
+   * coordinates directly, without constructing points for each step. */
+  const clear = (from: number, to: number, line: Line) => {
+    const lo = Math.min(from, to), hi = Math.max(from, to), blocks = line.blocks
     for (let k = 0; k < blocks.length; k += 2) if (hi > blocks[k]! + EPS && lo < blocks[k + 1]! - EPS) return false
-    return !(request.avoid && crowds(a, b, line.at, line.vertical ? avoided.vertical : avoided.horizontal, line.crowd, request.avoid))
+    return !(request.avoid && crowds(lo, hi, line.at, line.vertical ? avoided.vertical : avoided.horizontal, line.crowd, request.avoid))
   }
   const offChannel = request.channelsOnly ? 0 : request.offChannelCost ?? 0
   const onChannel = (values: readonly number[], channels: readonly number[] = []) => values.map(value => channels.some(channel => Math.abs(channel - value) <= EPS))
   const onChannelX = offChannel ? onChannel(xs, request.channels?.x) : [], onChannelY = offChannel ? onChannel(ys, request.channels?.y) : []
-  const lineCost = (values: readonly number[], costs: readonly { at: number; cost: number }[] = []) => values.map(value => costs.find(line => Math.abs(line.at - value) <= EPS)?.cost ?? 0)
+  const lineCost = (values: readonly number[], costs?: readonly { at: number; cost: number }[]) => costs && values.map(value => costs.find(line => Math.abs(line.at - value) <= EPS)?.cost ?? 0)
   const lineCostX = lineCost(xs, request.lineCosts?.x), lineCostY = lineCost(ys, request.lineCosts?.y)
   const within = (p: RouterPoint, box: Rectangle) => p.x > box.x + EPS && p.x < box.right - EPS && p.y > box.y + EPS && p.y < box.bottom - EPS
   const inside = (p: RouterPoint) => inflated.some(box => within(p, box))
@@ -501,20 +544,13 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   const apart = (a: RouterPoint, b: RouterPoint) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
   const rest = via.map(() => 0)
   for (let k = via.length - 1; k >= 0; k--) rest[k] = k === via.length - 1 ? Math.min(...arrivals.map(end => apart(via[k]!, end))) : apart(via[k]!, via[k + 1]!) + rest[k + 1]!
-  /** Length from (x, y) to (nextX, nextY) plus the turns reaching it
-   * heading (stepX, stepY) needs. */
-  const toward = (x: number, y: number, stepX: number, stepY: number, nextX: number, nextY: number) => {
-    const dx = nextX - x, dy = nextY - y
-    const ahead = dx * stepX + dy * stepY, aside = Math.abs(dx * stepY - dy * stepX)
-    return Math.abs(dx) + Math.abs(dy) + (aside <= EPS ? (ahead >= -EPS ? 0 : 2) : ahead >= -EPS ? 1 : 2) * bendCost
-  }
   const guided = request.guided || via.length > 0
   const viaX = via.map(point => point.x), viaY = via.map(point => point.y), arrivalX = arrivals.map(point => point.x), arrivalY = arrivals.map(point => point.y)
   const lowerBound = (i: number, j: number, d: number, k: number) => {
     const x = xs[i]!, y = ys[j]!, stepX = DI[d]!, stepY = DJ[d]!
-    if (k < via.length) return toward(x, y, stepX, stepY, viaX[k]!, viaY[k]!) + rest[k]!
+    if (k < via.length) return toward(x, y, stepX, stepY, viaX[k]!, viaY[k]!, bendCost) + rest[k]!
     let least = Infinity
-    for (let at = 0; at < arrivalX.length; at++) least = Math.min(least, toward(x, y, stepX, stepY, arrivalX[at]!, arrivalY[at]!))
+    for (let at = 0; at < arrivalX.length; at++) least = Math.min(least, toward(x, y, stepX, stepY, arrivalX[at]!, arrivalY[at]!, bendCost))
     return least
   }
   // With minRun, a short current run can block a turn a longer one allows,
@@ -524,9 +560,13 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   // With several ports, a route may pass where another port's stub ends.
   // A first state without a stub must still leave along its exit direction,
   // so it is kept apart from the same state reached along a route.
-  const fresh = multiple ? 2 : 1
-  const key = (i: number, j: number, d: number, k: number, run: number, first = false) => ((((i * rows + j) * 4 + d) * runs + (run < minRun - EPS ? 1 : 0)) * stages + k) * fresh + (first ? 1 : 0)
-  const states = xs.length * rows * 4 * runs * stages * fresh
+  // If all admitted sources have stubs, the first-state bit is always
+  // zero. Omit its unused slots without promoting sparse grids to dense.
+  const fresh = multiple && sources.some(source => source.stub <= EPS) ? 2 : 1
+  const key = (cell: number, d: number, k: number, run: number, first = false) => (((cell * 4 + d) * runs + (run < minRun - EPS ? 1 : 0)) * stages + k) * fresh + (first ? 1 : 0)
+  const regularStates = xs.length * rows * 4 * runs * stages
+  const states = regularStates * fresh
+  const table = regularStates * (multiple ? 2 : 1) <= DENSE_EDGE_CACHE
   // Clearance and extra cost belong to a grid edge, not to the state that
   // reaches it: each edge is checked once, however many headings arrive and
   // however many passes search the grid: -1 = blocked, otherwise its extra
@@ -546,11 +586,13 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
     if (dense ? edgeGeneration[edge] === route : sparse!.has(edge)) return dense ? edgeCost[edge]! : sparse!.get(edge)!
     request.charge?.()
     const ni = i + DI[d]!, nj = j + DJ[d]!
-    const a = { x: xs[i]!, y: ys[j]! }, b = { x: xs[ni]!, y: ys[nj]! }
     const vertical = d % 2 === 1, line = vertical ? lineAt(true, i) : lineAt(false, j)
-    let crossed = !clear(a, b, line) ? -1 : request.crossings ? crossedSegments(a, b, meets(line), arrivesAt[ni * rows + nj] === 1) * request.crossings.cost : 0
+    // sortedUnique keeps adjacent coordinates more than EPS apart,
+    // so direction alone determines which coordinate varies.
+    const from = vertical ? ys[j]! : xs[i]!, to = vertical ? ys[nj]! : xs[ni]!
+    let crossed = !clear(from, to, line) ? -1 : request.crossings ? crossedSegments(from, to, meets(line), arrivesAt[ni * rows + nj] === 1) * request.crossings.cost : 0
     if (crossed >= 0 && offChannel && !(vertical ? onChannelX[i] : onChannelY[j])) crossed += offChannel * length
-    if (crossed >= 0) crossed += (vertical ? lineCostX[i]! : lineCostY[j]!) * length
+    if (crossed >= 0) crossed += ((vertical ? lineCostX?.[i] : lineCostY?.[j]) ?? 0) * length
     if (dense) { edgeCost[edge] = crossed; edgeGeneration[edge] = route }
     else sparse!.set(edge, crossed)
     return crossed
@@ -630,7 +672,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   const search = (ordered: boolean, bound: number): Found | undefined => {
     // The cheapest cost found per search state, densely where the state
     // space is small enough.
-    const table = states <= DENSE_EDGE_CACHE, map = table ? undefined : new Map<number, number>()
+    const map = table ? undefined : new Map<number, number>()
     scratch.startPass(table ? states : 0)
     const bestCost = scratch.best, bestGeneration = scratch.bestGeneration, pass = scratch.passGeneration
     const setBest = (k: number, cost: number) => { if (table) { bestCost[k] = cost; bestGeneration[k] = pass } else map!.set(k, cost) }
@@ -651,78 +693,88 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
       const cost = (turned ? bendCost : 0) + portCost, run = turned ? stub : Infinity, k = advance(0, i, j)
       const least = ordered || bounded ? lowerBound(i, j, d, k) : 0
       if (cost + least > bound) continue
-      const slot = scratch.add(i, j, d, k, cost, cost + (ordered ? least : 0), run, -1, 0)
+      const rank = cost + (ordered ? least : 0)
+      const slot = scratch.add(i, j, d, k, cost, run, -1, 0)
       sourceOf.set(slot, at)
-      scratch.push(slot)
-      setBest(key(i, j, d, k, run, multiple && stub <= EPS), cost)
+      scratch.push(slot, rank)
+      setBest(key(i * rows + j, d, k, run, multiple && stub <= EPS), cost)
+    }
+    // An arrival either wins immediately or queues its final cost to
+    // compete with the remaining routes. Keep target selection out of the
+    // expansion loop shared by all other grid points.
+    const arrive = (slot: number): Found | undefined => {
+      const si = scratch.i[slot]!, sj = scratch.j[slot]!, sd = scratch.d[slot]!, scost = scratch.cost[slot]!, srun = scratch.run[slot]!
+      // Turning onto the end stub, or off it against the end heading, is
+      // one more bend each, charged before the route can win; like any
+      // turn it needs a minimum run before it: the run so far for the turn
+      // onto the stub, and for the turn off it the stub, plus the run so
+      // far when the route arrives straight along it. Without a stub the
+      // route must arrive along the entry direction itself.
+      // Of the targets here, the cheapest arrival (its bends and its
+      // port's cost), then the fewest bends, then the first listed.
+      let extra = Infinity, bends = Infinity, chosen = -1
+      for (const [at, { i, j, d, stub, cost: portCost }] of targets.entries()) {
+        if (i !== si || j !== sj || (d !== sd && (stub <= EPS || (d + 2) % 4 === sd))) continue
+        const ontoStub = d !== sd, offStub = endHeading >= 0 && d !== endHeading
+        if (ontoStub && srun < minRun - EPS) continue
+        if (offStub && (ontoStub ? stub : srun + stub) < minRun - EPS) continue
+        const turns = (ontoStub ? 1 : 0) + (offStub ? 1 : 0), value = turns * bendCost + portCost
+        if (value < extra || (value === extra && turns < bends)) { extra = value; bends = turns; chosen = at }
+      }
+      if (bends === 0 && extra === 0) return finish(slot, chosen)
+      if (chosen >= 0 && scost + extra <= bound) {
+        const finalCost = scost + extra
+        const final = scratch.add(si, sj, sd, scratch.k[slot]!, finalCost, srun, scratch.previous[slot]!, 1)
+        targetOf.set(final, chosen)
+        // Arriving at the first state, the final one stands in for it.
+        if (scratch.previous[slot]! < 0) sourceOf.set(final, sourceOf.get(slot)!)
+        scratch.push(final, finalCost)
+      }
+      return undefined
     }
     let expanded = 0
     while (scratch.open) {
-      const slot = scratch.pop()
+      // A better path creates a new slot. The root retains this entry's own rank.
+      const poppedRank = scratch.heapRank[0]!, slot = scratch.pop()
       // The cost-and-bound order pops states in rising rank (within EPS per
       // heap level), and a route's every state ranks at most its cost: once
       // the first pass pops a state ranked past the limit, no route within
       // it is left.
-      if (ordered && scratch.rank[slot]! > limit) return undefined
+      if (ordered && poppedRank > limit) return undefined
       if (scratch.final[slot]) return finish(slot, targetOf.get(slot)!)
       const si = scratch.i[slot]!, sj = scratch.j[slot]!, sd = scratch.d[slot]!, sk = scratch.k[slot]!, scost = scratch.cost[slot]!, srun = scratch.run[slot]!
-      const own = key(si, sj, sd, sk, srun, multiple && scratch.previous[slot]! < 0 && sources[sourceOf.get(slot)!]!.stub <= EPS)
+      const cell = si * rows + sj
+      const noStub = scratch.previous[slot]! < 0 && sources[sourceOf.get(slot)!]!.stub <= EPS
+      const own = key(cell, sd, sk, srun, multiple && noStub)
       if ((table ? (bestGeneration[own] === pass ? bestCost[own]! : Infinity) : map!.get(own) ?? Infinity) < scost - EPS) continue
       if (++expanded === hopeless && !bounded && !reachable()) return undefined
-      if (sk === via.length) {
-        // Turning onto the end stub, or off it against the end heading, is
-        // one more bend each, charged before the route can win; like any
-        // turn it needs a minimum run before it: the run so far for the turn
-        // onto the stub, and for the turn off it the stub, plus the run so
-        // far when the route arrives straight along it. Without a stub the
-        // route must arrive along the entry direction itself.
-        // Of the targets here, the cheapest arrival (its bends and its
-        // port's cost), then the fewest bends, then the first listed.
-        let extra = Infinity, bends = Infinity, chosen = -1
-        for (const [at, { i, j, d, stub, cost: portCost }] of targets.entries()) {
-          if (i !== si || j !== sj || (d !== sd && (stub <= EPS || (d + 2) % 4 === sd))) continue
-          const ontoStub = d !== sd, offStub = endHeading >= 0 && d !== endHeading
-          if (ontoStub && srun < minRun - EPS) continue
-          if (offStub && (ontoStub ? stub : srun + stub) < minRun - EPS) continue
-          const turns = (ontoStub ? 1 : 0) + (offStub ? 1 : 0), value = turns * bendCost + portCost
-          if (value < extra || (value === extra && turns < bends)) { extra = value; bends = turns; chosen = at }
-        }
-        if (bends === 0 && extra === 0) return finish(slot, chosen)
-        if (chosen >= 0 && scost + extra <= bound) {
-          const final = scratch.add(si, sj, sd, sk, scost + extra, scost + extra, srun, scratch.previous[slot]!, 1)
-          targetOf.set(final, chosen)
-          // Arriving at the first state, the final one stands in for it.
-          if (scratch.previous[slot]! < 0) sourceOf.set(final, sourceOf.get(slot)!)
-          scratch.push(final)
-        }
+      if (sk === via.length && arrivesAt[cell]) {
+        const arrival = arrive(slot)
+        if (arrival) return arrival
       }
-      const first = scratch.previous[slot]! < 0
       for (let d = 0; d < 4; d++) {
         if ((d + 2) % 4 === sd) continue // no reversal
         // The route leaves along the exit direction: by the stub when it has
         // one, otherwise by its first move.
-        if (first && d !== sd && sources[sourceOf.get(slot)!]!.stub <= EPS) continue
+        if (noStub && d !== sd) continue
         const ni = si + DI[d]!, nj = sj + DJ[d]!
         if (ni < 0 || nj < 0 || ni >= xs.length || nj >= rows) continue
         const turned = d !== sd
         if (turned && srun < minRun - EPS) continue
         const length = Math.abs(xs[ni]! - xs[si]!) + Math.abs(ys[nj]! - ys[sj]!)
-        const edge = (si * rows + sj) * 4 + d
+        const edge = cell * 4 + d
         const crossed = dense && edgeGeneration[edge] === route ? edgeCost[edge]! : stepExtra(si, sj, d, length)
         if (crossed < 0) continue
         const cost = scost + length + (turned ? bendCost : 0) + crossed
         const run = turned ? length : srun + length
-        const passed = advance(sk, ni, nj), k = key(ni, nj, d, passed, run)
+        const passed = advance(sk, ni, nj), k = key(ni * rows + nj, d, passed, run)
+        // A dominated state needs no estimate to the remaining stops.
+        if (table ? bestGeneration[k] === pass && bestCost[k]! <= cost + EPS : (map!.get(k) ?? Infinity) <= cost + EPS) continue
         const least = ordered || bounded ? lowerBound(ni, nj, d, passed) : 0
         if (cost + least > bound) continue
-        if (table) {
-          if (bestGeneration[k] === pass && bestCost[k]! <= cost + EPS) continue
-          bestCost[k] = cost; bestGeneration[k] = pass
-        } else {
-          if ((map!.get(k) ?? Infinity) <= cost + EPS) continue
-          map!.set(k, cost)
-        }
-        scratch.push(scratch.add(ni, nj, d, passed, cost, cost + (ordered ? least : 0), run, slot, 0))
+        setBest(k, cost)
+        const rank = cost + (ordered ? least : 0)
+        scratch.push(scratch.add(ni, nj, d, passed, cost, run, slot, 0), rank)
       }
     }
     return undefined

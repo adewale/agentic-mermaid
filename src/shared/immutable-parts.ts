@@ -3,6 +3,7 @@
 const immutableFreeze = Object.freeze, immutableFrozen = Object.isFrozen, immutableKeys = Reflect.ownKeys
 const immutableDescriptor = Object.getOwnPropertyDescriptor, immutableOwn = Object.hasOwn
 const immutablePrototype = Object.getPrototypeOf, immutableArray = Array.isArray
+const immutableFrom = Array.from
 const immutableObjectPrototype = Object.prototype, immutableArrayPrototype = Array.prototype
 // Reads through any other prototype can reach live accessors the own-key scan never sees.
 const supportedPrototype = (value: object, prototype: object | null): boolean => immutableArray(value)
@@ -35,5 +36,15 @@ export function createImmutableParts(known: (value: object) => boolean = () => f
     parts.add(span)
     return span
   }
-  return { has, freeze, sourceSpan }
+  // The unbound intrinsic creates an ordinary array with own data slots.
+  // The length-only source cannot dispatch to a caller iterator or species.
+  const codeUnitSpans = (text: string, start: number) => {
+    if (typeof text !== 'string' || typeof start !== 'number') throw new TypeError('Source spans require scalar text and offsets')
+    const indices = { __proto__: null, length: text.length }
+    const spans = immutableFrom(indices, (_, i) => sourceSpan(text[i]!, start + i, start + i + 1))
+    immutableFreeze(spans)
+    parts.add(spans)
+    return spans
+  }
+  return { has, freeze, sourceSpan, codeUnitSpans }
 }

@@ -17,7 +17,8 @@ export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
  */
 
 import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from './types.ts'
-import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT, shapePorts } from './route-finishing.ts'
+import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT } from './route-finishing.ts'
+import { shapeRoutingProfile } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { hasFacetAttachments } from './layout/route-geometry.ts'
 import { graphTextBlock } from './graph-text.ts'
@@ -136,20 +137,27 @@ export interface RubricResult {
   violations: RubricViolation[]
 }
 
-/**
- * Whether a point lies on the rendered outline of a shape, within `tol` px.
- * Shapes without an exact oracle yet fall back to the bbox perimeter, which
- * is exact at the four ports and approximate elsewhere.
- */
-function onDesignatedPort(node: PositionedNode, p: Point): boolean {
-  const near = (q: Point) => Math.abs(q.x - p.x) <= 0.5 && Math.abs(q.y - p.y) <= 0.5
-  if ((Object.values(shapePorts(node)) as Point[]).some(near)) return true
-  // Facet ports exist where portAt seats them: a diamond drawn across its
-  // box, not a symbol on a diamond base (the hourglass).
-  if (hasFacetAttachments(node) && (Object.values(diamondFacetPorts(node)) as Point[]).some(near)) return true
-  return false
+function nearPort(p: Point, x: number, y: number): boolean {
+  return Math.abs(x - p.x) <= 0.5 && Math.abs(y - p.y) <= 0.5
 }
 
+function onDesignatedPort(node: PositionedNode, p: Point): boolean {
+  // Scoring needs no writable route points. Snapshot all four preferences
+  // before reading the endpoint, including envelope and no-outline fallbacks.
+  const { sides } = shapeRoutingProfile(node)
+  const { x: nx, y: ny } = sides.N.preferred
+  const { x: ex, y: ey } = sides.E.preferred
+  const { x: sx, y: sy } = sides.S.preferred
+  const { x: wx, y: wy } = sides.W.preferred
+  if (nearPort(p, nx, ny) || nearPort(p, ex, ey) || nearPort(p, sx, sy) || nearPort(p, wx, wy)) return true
+  // Facet ports exist where portAt seats them: a diamond drawn across its
+  // box, not a symbol on a diamond base (the hourglass).
+  if (!hasFacetAttachments(node)) return false
+  const { NE, SE, SW, NW } = diamondFacetPorts(node)
+  return nearPort(p, NE.x, NE.y) || nearPort(p, SE.x, SE.y) || nearPort(p, SW.x, SW.y) || nearPort(p, NW.x, NW.y)
+}
+
+/** Whether a point lies on the rendered outline, within `tol` px. */
 export function onShapeOutline(node: PositionedNode, p: Point, tol = 1.5): boolean {
   const contact = renderedEndpointContact(node, p, tol)
   return contact.policy === 'none' || contact.onBoundary
@@ -189,14 +197,17 @@ export function countParallelRouteOverlaps(edges: readonly InkEdge[], involved?:
 export function portEndpointRate(positioned: Pick<PositionedGraph, 'nodes' | 'edges'>, visibleOnly = false): number {
   const nodes = new Map(positioned.nodes.map(node => [node.id, node]))
   let measured = 0, attached = 0
+  const measure = (id: string, point: Point | undefined) => {
+    const node = nodes.get(id)
+    if (!node) return
+    measured++
+    if (point && onDesignatedPort(node, point)) attached++
+  }
   for (const edge of positioned.edges) {
     if (visibleOnly && edge.style === 'invisible') continue
-    for (const [id, point] of [[edge.source, edge.points[0]], [edge.target, edge.points.at(-1)]] as const) {
-      const node = nodes.get(id)
-      if (!node) continue
-      measured++
-      if (point && onDesignatedPort(node, point)) attached++
-    }
+    const source = edge.source, first = edge.points[0], target = edge.target, last = edge.points.at(-1)
+    measure(source, first)
+    measure(target, last)
   }
   return measured === 0 ? 1 : attached / measured
 }
@@ -376,8 +387,13 @@ export interface RouteReadabilityMetrics {
   cornerEnds: number
 }
 
+/** Comparing routed candidates needs only the edge pairs, not box clearance. */
+export function measureLayoutRouteContacts(edges: readonly InkEdge[]) {
+  return measureRouteContacts(edges.map(edge => ({ points: edge.points, visible: edge.style !== 'invisible', ends: [edge.source, edge.target] })))
+}
+
 export function measureRouteReadability(positioned: Pick<PositionedGraph, 'nodes' | 'edges' | 'groups'>): RouteReadabilityMetrics {
-  const contacts = measureRouteContacts(positioned.edges.map(edge => ({ points: edge.points, visible: edge.style !== 'invisible', ends: [edge.source, edge.target] })))
+  const contacts = measureLayoutRouteContacts(positioned.edges)
   const clearance = { borderRun: 0, terminalShaft: 0, cornerEnd: 0 }
   for (const finding of routeClearanceFindings(positioned.edges, clearanceBoxes(positioned))) clearance[finding.kind]++
   return { routeContacts: contacts.touches + contacts.overlaps, borderRuns: clearance.borderRun, terminalShafts: clearance.terminalShaft, cornerEnds: clearance.cornerEnd }

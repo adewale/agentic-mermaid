@@ -12,10 +12,10 @@ import { writeConnectorSvg, writeShapeSvg, writeTextSvg } from './svg-writer.ts'
 const SERIALIZED_SCENE_NODES = new WeakMap<object, string>()
 /** Marks the mark constructors built, and admitted copies of them: the only
  * shape, text, connector and group nodes the writer draws. A plain object
- * shaped like a mark has no serialization, as it had none before the writer. */
-const WRITABLE_SCENE_NODES = new WeakSet<object>()
-/** Writer output for frozen (admitted) leaf marks, which cannot change after. */
-const WRITTEN_SCENE_NODES = new WeakMap<object, string>()
+ * shaped like a mark has no serialization. Frozen leaves can replace the
+ * flag with their exact output (including an empty string). Copies inherit
+ * the right to write, never another mark's cached bytes. */
+const WRITABLE_SCENE_NODES = new WeakMap<object, true | string>()
 const POSSIBLE_FITTED_TEXT = /<\s*text/i
 
 interface SerializedAttribute {
@@ -123,20 +123,20 @@ export function attachSceneNodeSerialization<T extends SceneNode>(node: T, svg: 
 
 /** Record that a mark constructor built `node`, so the writer may draw it. */
 export function admitWritableSceneNode<T extends SceneNode>(node: T): T {
-  WRITABLE_SCENE_NODES.add(node)
+  if (!WRITABLE_SCENE_NODES.has(node)) WRITABLE_SCENE_NODES.set(node, true)
   return node
 }
 
 export function sceneNodeSerialization(node: SceneNode): string {
   const stored = SERIALIZED_SCENE_NODES.get(node)
   if (stored !== undefined) return stored
-  if (!WRITABLE_SCENE_NODES.has(node)) throw new TypeError(`Scene node "${node.id}" has no admitted SVG serialization`)
-  const written = WRITTEN_SCENE_NODES.get(node)
-  if (written !== undefined) return written
+  const written = WRITABLE_SCENE_NODES.get(node)
+  if (written === undefined) throw new TypeError(`Scene node "${node.id}" has no admitted SVG serialization`)
+  if (written !== true) return written
   const svg = writeSceneNode(node)
   // A group is written from its children each time: its children array is
   // not part of what freezing it protects.
-  if (node.kind !== 'group' && Object.isFrozen(node)) WRITTEN_SCENE_NODES.set(node, svg)
+  if (node.kind !== 'group' && Object.isFrozen(node) && svg !== undefined) WRITABLE_SCENE_NODES.set(node, svg)
   return svg
 }
 
@@ -164,7 +164,7 @@ export function indentLines(s: string, n: number): string {
 export function transferSceneNodeSerialization(source: object, target: object): void {
   const svg = SERIALIZED_SCENE_NODES.get(source)
   if (svg !== undefined) SERIALIZED_SCENE_NODES.set(target, svg)
-  if (WRITABLE_SCENE_NODES.has(source)) WRITABLE_SCENE_NODES.add(target)
+  if (WRITABLE_SCENE_NODES.has(source) && !WRITABLE_SCENE_NODES.has(target)) WRITABLE_SCENE_NODES.set(target, true)
 }
 
 export function hasSceneNodeSerialization(value: object): boolean {

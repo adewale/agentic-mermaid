@@ -274,6 +274,7 @@ export const GITGRAPH_RENDER_HOOKS = {
       ctx.theme,
       ctx.options.targetWidth,
       (ctx.familyAppearance as { themeVariables?: Record<string, unknown> } | undefined)?.themeVariables,
+      familyConfig?.position,
     )
   }),
 } satisfies BuiltinRenderHooks
