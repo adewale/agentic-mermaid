@@ -526,6 +526,30 @@ function turnRoutes(positioned: Drawing, rules: C4CompactionRules, fixed: boolea
 type Constraint = (u: number, uo: number, v: number, vo: number, wanted: number) => void
 interface Link { from: number; to: number; weight: number }
 
+/** Cross-axis extrema of consecutive items in their original order. Keep
+ * small and fully overlapping scans direct and the optional index at 8 KiB. */
+const BLOCK = 4
+function spanBlocks(items: readonly Item[], widest: number): Float64Array | undefined {
+  if (items.length < 64 || items.length > 2048 || !Number.isFinite(widest)) return
+  let latest = -Infinity, earliest = Infinity
+  for (let i = 0; i < items.length; i++) {
+    const { c0, c1 } = items[i]!
+    if (!Number.isFinite(c0) || !Number.isFinite(c1)) return
+    latest = Math.max(latest, c0); earliest = Math.min(earliest, c1)
+  }
+  if (latest - earliest < widest) return
+  const spans = new Float64Array(2 * Math.floor(items.length / BLOCK))
+  for (let start = 0; start + BLOCK <= items.length; start += BLOCK) {
+    let lo = Infinity, hi = -Infinity
+    for (let j = start; j < start + BLOCK; j++) {
+      lo = Math.min(lo, items[j]!.c0); hi = Math.max(hi, items[j]!.c1)
+    }
+    const index = 2 * (start / BLOCK)
+    spans[index] = lo; spans[index + 1] = hi
+  }
+  return spans
+}
+
 /** All joins are closed and every variable now points directly at its root.
  * Structural constraints precede the pair stream. Each surviving link is
  * permanent, so we can refuse at the first pair that exceeds the original
@@ -562,9 +586,20 @@ function compileLinks(items: readonly Item[], axis: Axis, drawn: readonly number
   // Reject disjoint spans before classifying the pair. This is the
   // maximum of every separation above, with the full pair budget intact.
   const widest = Math.max(ARROWHEAD, CAPTION, ROUTE_TO_TITLE, OWN_RUNS, ROUTE_TO_ROUTE, ROUTE_TO_CARD, ROUTE_TO_FRAME, rules.gap[cross], rules.padding) - EPS
+  const spans = spanBlocks(items, widest)
   const position = (v: number, off: number) => drawn[v]! + off
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-    const a = items[i]!, b = items[j]!
+    const a = items[i]!
+    if (spans && j % BLOCK === 0 && j + BLOCK <= items.length) {
+      // Both subtractions bound the matching term in every pair's gap
+      // from below. Skip only if all would fail the same first test.
+      const index = 2 * (j / BLOCK)
+      if (Math.max(a.c0 - spans[index + 1]!, spans[index]! - a.c1) >= widest) {
+        j += BLOCK - 1
+        continue
+      }
+    }
+    const b = items[j]!
     const gap = Math.max(a.c0 - b.c1, b.c0 - a.c1)
     if (gap >= widest) continue
     if (solid(a.kind) && solid(b.kind) && a.owner === b.owner) continue

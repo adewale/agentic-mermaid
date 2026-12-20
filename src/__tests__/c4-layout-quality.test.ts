@@ -502,6 +502,20 @@ describe('C4 measured pixel layout quality', () => {
     expect(edges[0]!.points.map(point => [point.x, point.y])).toEqual(points.map(point => [...point]))
   })
 
+  test.each([[79.989, 640], [79.991, 0]] as const)('a card between distant rows keeps the last horizontal constraint at y=%s', (y, expectedX) => {
+    const card = (id: string, x: number, y: number) => ({ id, label: id, shape: 'rectangle' as const, x, y, width: 40, height: 40 })
+    const nodes = Array.from({ length: 64 }, (_, i) => card(String(i), i % 8 * 200, Math.floor(i / 8) * 200))
+    // One card among the second row's entries is just within or outside
+    // the first row's clearance. It must either follow eight 80px pitches
+    // or fit beneath the first card, independent of its neighbours in order.
+    nodes.splice(14, 0, card('extra', 1600, y))
+    const proposal = proposeC4Compaction({ nodes, groups: [], edges: [] }, {
+      gap: { x: 40, y: 40 }, padding: 16, titlePadding: 8, minimumWidth: 100, lineWidth: 1, parents: new Map(), lines: [], order: [],
+      title: () => [0, 0], endAnchored: new Set(), offset: () => ({ x: 0, y: 0 }), lead: () => 8, face: () => undefined,
+    })
+    expect(proposal.nodes.find(node => node.id === 'extra')!.x).toBe(expectedX)
+  })
+
   // A caption the routed drawing left crossed by another route keeps that
   // route across it, but not at a fixed distance from the route's end:
   // xmiksay-396's gw -> local caption, crossed by Risk connector ->
