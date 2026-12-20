@@ -295,7 +295,16 @@ The scene is detached JSON. For host font metrics, bind a trusted
 ```ts
 import { createMermaidRenderer } from 'agentic-mermaid'
 
-const renderer = createMermaidRenderer({ textMeasurement })
+const source = 'flowchart LR\n  Idea --> Ship'
+const style = 'hand-drawn'
+const renderer = createMermaidRenderer({
+  textMeasurement: {
+    id: 'example:fixed-width',
+    version: '1.0.0',
+    // Illustrative fixed-width advances; use your font's shaping metrics here.
+    measure: ({ text, fontSize }) => [...text].length * fontSize * 0.6,
+  },
+})
 const { scene, receipt } = renderer.renderResolvedSceneWithReceipt(source, { style })
 // renderer.renderResolvedScene(source, { style }) returns just the scene.
 // scene.svg equals renderer.renderMermaidSVG(source, { style }).
