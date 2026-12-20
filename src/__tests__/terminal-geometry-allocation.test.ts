@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { combinedOccupancy, fixedObstacles, OccupancyMap } from '../ascii/occupancy.ts'
+import { frameBorders } from '../ascii/frame-borders.ts'
 import { getPath } from '../ascii/pathfinder.ts'
 import { allocateBoxRoutes, paintBoxRoute, type BoxRoute } from '../ascii/class-like-layout.ts'
 import { TerminalDocument, type TerminalMarker } from '../ascii/terminal-document.ts'
@@ -69,6 +70,52 @@ describe('bounded terminal search occupancy', () => {
       expect(fixed.has(`${offset + x},${y}`)).toBe(expected)
     }
     expect(fixed.has('01,1')).toBe(false)
+  })
+
+  test.each([63, 64])('overlapping borders retain the last frame, axis and live entry permissions with %s frames', count => {
+    const outer = { x: 1, y: 1, width: 5, height: 5 }
+    const frames = Array.from({ length: count - 1 }, () => outer)
+    frames.push({ x: 3, y: 0, width: 5, height: 4 })
+    const borders = frameBorders(frames)!
+    const entered = frames.map(() => true)
+    for (let pass = 0; pass < 48; pass++) {
+      const permitted = pass % 2 === 0
+      entered[count - 1] = permitted
+      // The final frame's left side cuts the earlier top, and its bottom
+      // cuts the earlier right side. Neither corner permits travel.
+      expect(borders.crosses(3, 1, 1, entered)).toBe(permitted)
+      expect(borders.crosses(3, 1, 2, entered)).toBe(false)
+      expect(borders.crosses(5, 3, 2, entered)).toBe(permitted)
+      expect(borders.crosses(5, 3, 1, entered)).toBe(false)
+      expect(borders.crosses(3, 3, 1, entered)).toBe(false)
+      expect(borders.crosses(1, 1, 2, entered)).toBe(false)
+      expect(borders.crosses(1, 3, 1, entered)).toBe(true)
+      expect(borders.crosses(4, 2, 1, entered)).toBe(true)
+    }
+  })
+
+  test.each([0, -1, 2 ** 26 - 1, 2 ** 26])('border permissions use packed-key identity at column %s', x => {
+    const stride = 2 ** 26, entered = [false]
+    const borders = frameBorders([{ x, y: 0, width: 1, height: 3 }])!
+    for (let pass = 0; pass < 8; pass++) {
+      expect(borders.crosses(x - 1, stride + 1, 1, entered)).toBe(false)
+      expect(borders.crosses(x + 1, 1 - stride, 1, entered)).toBe(false)
+      expect(borders.crosses(x, 3, 1, entered)).toBe(true)
+      expect(borders.crosses(x + 1, 0, 2, entered)).toBe(true)
+    }
+  })
+
+  test.each([[1024, 16], [1025, 16], [1024, 15]])('sparse and large border spans keep holes at width %s with %s lines', (width, count) => {
+    const frames = Array.from({ length: count }, (_, i) => ({ x: i ? width - i : 0, y: 0, width: 1, height: 1024 }))
+    const borders = frameBorders(frames)!
+    const entered = frames.map(() => true)
+    let open = 0
+    for (let y = 0; y < 1024; y++) for (let x = width - 80; x < width; x++) {
+      if (borders.crosses(x, y, 2, entered)) open++
+    }
+    expect(open).toBe((80 - count + 1) * 1024)
+    expect(borders.crosses(0, 1, 1, entered)).toBe(true)
+    expect(borders.crosses(width - 1, 1023, 1, entered)).toBe(false)
   })
 
   test('routing consumes occupancy and known bounds without an iterable node map', () => {
