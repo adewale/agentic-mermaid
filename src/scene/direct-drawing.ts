@@ -13,7 +13,6 @@ import { withDeferredTerminalProjections } from './deferred-terminal-projection.
 import { createDirectPaintEmission, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 
 interface FragmentData {
-  readonly svg: string
   readonly nodeCount: number
   readonly depth: number
   readonly prepared: boolean
@@ -21,6 +20,7 @@ interface FragmentData {
 type LeafNode = Exclude<SceneNode, { kind: 'group' }>
 interface GroupFragment extends FragmentData {
   readonly kind: 'group'
+  readonly svg: string | GroupSvg
   readonly children: readonly Fragment[]
   readonly matrix: ReturnType<typeof transformMatrix> | undefined
   readonly own: NonNullable<DirectPaintEntry['ancestors']>[number]
@@ -28,12 +28,88 @@ interface GroupFragment extends FragmentData {
   readonly conditional: boolean
   readonly opacity: number
 }
-type Fragment = (FragmentData & { readonly kind: 'leaf'; readonly node: LeafNode; readonly conditional: boolean }) | GroupFragment
+type Fragment = (FragmentData & { readonly kind: 'leaf'; readonly svg: string; readonly node: LeafNode; readonly conditional: boolean }) | GroupFragment
 export interface DirectDrawing {
   readonly svg: string
   readonly paint: ScenePaintGeometryInspection
   readonly preparedText: boolean
   readonly header: Omit<SceneDoc, 'parts'>
+}
+
+/** Only the original built-in producers treat the factory result as opaque.
+ * Reference the same occurrence list as paint inspection. Each parent needs
+ * just the length and newline count to account for its own indentation. */
+interface GroupSvg {
+  readonly open: string
+  readonly close: string
+  readonly join: string
+  readonly children: readonly Fragment[]
+  readonly indents: readonly number[]
+  readonly length: number
+  readonly newlines: number
+}
+
+function newlineCount(text: string): number {
+  let count = 0
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) count++
+  return count
+}
+
+function groupSvg(
+  { open, close, join }: Pick<GroupSvg, 'open' | 'close' | 'join'>,
+  children: readonly Fragment[], indents: readonly number[], characters: number,
+): GroupSvg | undefined {
+  let length = characters + open.length + close.length + join.length * (children.length + 1)
+  if (length * 3 > SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode) return
+  let newlines = newlineCount(open) + newlineCount(close) + newlineCount(join) * (children.length + 1)
+  for (let i = 0; i < children.length; i++) {
+    const indent = indents[i]!
+    if (!Number.isSafeInteger(indent) || indent < 0) return
+    const svg = children[i]!.svg
+    if (!svg.length) continue
+    const breaks = typeof svg === 'string' ? newlineCount(svg) : svg.newlines
+    newlines += breaks
+    length += indent * (1 + breaks)
+  }
+  // Use the same three-byte UTF-16 upper bound as validator.serialization.
+  // On uncertainty the ordinary join and exact UTF-8 check run here, even
+  // for a group the producer will eventually discard.
+  if (length * 3 > SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode) return
+  return Object.freeze({ open, close, join, children, indents: Object.freeze(indents), length, newlines })
+}
+
+function indentAfterBreaks(text: string, pad: string): string {
+  return pad && text.includes('\n') ? text.replace(/\n/g, '\n' + pad) : text
+}
+
+function appendSvg(output: string[], svg: string | GroupSvg, pad: string): void {
+  if (typeof svg === 'string') {
+    output.push(indentAfterBreaks(svg, pad))
+    return
+  }
+  const join = indentAfterBreaks(svg.join, pad)
+  output.push(indentAfterBreaks(svg.open, pad))
+  for (let i = 0; i < svg.children.length; i++) {
+    output.push(join)
+    const child = svg.children[i]!.svg
+    if (!child.length) continue
+    // The parent's pad already follows each newline, including a trailing
+    // one. Only this occurrence's own indentation prefixes its first line.
+    const prefix = ' '.repeat(svg.indents[i]!)
+    if (prefix) output.push(prefix)
+    appendSvg(output, child, pad + prefix)
+  }
+  output.push(join, indentAfterBreaks(svg.close, pad))
+}
+
+function composeSvg(parts: readonly Fragment[], backdrop: string): string {
+  const output: string[] = []
+  for (let i = 0; i < parts.length; i++) {
+    if (i) output.push('\n')
+    appendSvg(output, parts[i]!.svg, '')
+    if (i === 0 && backdrop) output.push('\n', backdrop)
+  }
+  return output.join('')
 }
 
 /** Feed each emitted occurrence to inspection without copying its descendants
@@ -78,7 +154,7 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
   return recorder.finish()
 }
 
-/** Compose SVG immediately and retain shallow group handles until inspection. */
+/** Emit leaves immediately and retain group handles until inspection. */
 export function drawDirect(
   producer: DrawingProducer,
   context: RenderContext<PositionedDiagram>,
@@ -88,9 +164,13 @@ export function drawDirect(
 ): DirectDrawing {
   const header = { family, width: context.positioned.width, height: context.positioned.height, colors: context.colors, transparent: context.resolved.renderOptions.transparent ?? false }
   const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, owned)
-  if (family.startsWith('family:')) emission.uncertain()
+  const external = family.startsWith('family:')
+  if (external) emission.uncertain()
   let emittedHeader = emission.snapshot(header)
   const validator = createDirectSceneValidator(header)
+  // positioned.ts grants ownership only to the enrolled family's original
+  // producer. Borrowed producers may inspect even an unused group's .svg.
+  const privateGroups = owned && !external
   const ownedFragments = new WeakSet<object>()
   const ownFragment = <T extends Fragment>(fragment: T): T => { if (emission.retainFragment()) ownedFragments.add(fragment); return Object.freeze(fragment) }
   const leaf = (node: LeafNode): Fragment => {
@@ -123,6 +203,7 @@ export function drawDirect(
       const { children: inputChildren, ...shellFields } = fields
       const submitted = emission.parts(inputChildren, SCENE_VALIDATION_LIMITS.maxNodes)
       const indents: number[] = []
+      let privateChildren = privateGroups && submitted !== inputChildren
       let nodeCount = 1, characters = 0, depth = 1, prepared = true
       const children: Fragment[] = []
       for (const child of submitted) {
@@ -132,7 +213,7 @@ export function drawDirect(
         if (!nodeField || !('value' in nodeField) || !indentField || !('value' in indentField)) emission.uncertain()
         const node = child.node
         indents.push(child.indent)
-        if (!ownedFragments.has(node)) emission.uncertain()
+        if (!ownedFragments.has(node)) { emission.uncertain(); privateChildren = false }
         children.push(node)
         nodeCount += node.nodeCount
         characters += node.svg.length
@@ -150,11 +231,22 @@ export function drawDirect(
       for (const child of children) {
         if (child.kind === 'leaf' && child.node.kind === 'shape' && !child.node.identity) validator.enclosure(child.node.id, own)
       }
-      const fragments = [shell.open]
-      for (let i = 0; i < children.length; i++) fragments.push(indentLines(children[i]!.svg, indents[i]!))
-      fragments.push(shell.close)
-      const svg = fragments.join(shell.join)
-      validator.serialization(svg)
+      // A successful shell snapshot follows payment for the submitted child
+      // slots, bounding the additional retained indent vectors by that work.
+      let svg: string | GroupSvg | undefined = privateChildren && capturedShell && typeof shell.join === 'string'
+        ? groupSvg(shell, children, indents, characters) : undefined
+      if (!svg) {
+        const fragments = [shell.open]
+        for (let i = 0; i < children.length; i++) {
+          const child = children[i]!
+          const value = child.svg
+          const text = privateGroups && typeof value !== 'string' ? composeSvg([child], '') : value as string
+          fragments.push(indentLines(text, indents[i]!))
+        }
+        fragments.push(shell.close)
+        svg = fragments.join(shell.join)
+        validator.serialization(svg)
+      }
       return ownFragment({ kind: 'group', svg, children: Object.freeze(children), matrix, own, owner: capturedShell?.owner,
         conditional: !capturedShell || shell.visibility === 'conditional', opacity: sceneGroupOpacity(capturedShell?.paint?.opacity),
         nodeCount, depth, prepared: !/<\s*text/i.test(shell.open + shell.close) && prepared })
@@ -172,16 +264,19 @@ export function drawDirect(
   for (const part of parts) if (!ownedFragments.has(part)) emission.uncertain()
   const result = validator.finish()
   if (!result.valid) throw sceneAdmissionError(result.diagnostics, true)
-  let nodeCount = 0, characters = -1, preparedText = true
+  let nodeCount = 0, characters = -1, preparedText = true, hasChunks = false
   for (const part of parts) {
     nodeCount += part.nodeCount
-    characters += part.svg.length + 1
+    const svg = part.svg
+    characters += svg.length + 1
+    if (privateGroups && typeof svg !== 'string') hasChunks = true
     preparedText = preparedText && part.prepared
   }
   if (nodeCount > SCENE_VALIDATION_LIMITS.maxNodes) throw new RangeError('Direct drawing contains too many emitted nodes')
   if (characters > SCENE_VALIDATION_LIMITS.maxFinalSvgBytes) throw new RangeError('Direct drawing exceeds the final SVG limit')
   const backdrop = pageRectFor(document, { seed: 0, ...(style ? { style } : {}) })
-  const svg = parts.map((part, index) => index === 0 && backdrop ? `${part.svg}\n${backdrop}` : part.svg).join('\n')
+  const svg = hasChunks ? composeSvg(parts, backdrop)
+    : parts.map((part, index) => index === 0 && backdrop ? `${part.svg}\n${backdrop}` : part.svg).join('\n')
   assertFinalSvgByteBudget(svg, 'direct drawing output')
   // The document shell was already emitted. Late aliases cannot rewrite the
   // palette or viewport used by inspection and by later public certification.

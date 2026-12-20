@@ -387,6 +387,41 @@ test('direct admission enforces per-fragment and aggregate serialization limits'
   ] })
 })
 
+test.each([false, true])('direct groups preserve nested whitespace, repeated children and backdrop order (owned=%s)', owned => {
+  const context = { positioned: { width: 200, height: 100 }, colors: header.colors, resolved: { renderOptions: {} } }
+  const expected = '<g>\n  α\n  \n  β\n  \n\n</g>'
+  const producer: DrawingProducer = factory => {
+    const lines = factory.documentContent({ id: 'lines', role: 'chrome' }, 'α\n\nβ\n')
+    const empty = factory.documentContent({ id: 'empty', role: 'chrome' }, '')
+    const inner = factory.group({ id: 'inner', role: 'chrome', open: '<g>', close: '</g>',
+      children: [{ node: lines, indent: 2 }, { node: empty, indent: 4 }] })
+    if (!owned) expect(Object.getOwnPropertyDescriptor(inner, 'svg')?.value).toBe(expected)
+    const outer = factory.group({ id: 'outer', role: 'chrome', open: '<g>', close: '</g>', join: '',
+      children: [{ node: inner, indent: 1 }, { node: inner, indent: 0 }] })
+    return { ...header, parts: [factory.documentContent({ id: 'root', role: 'chrome' }, '<svg>'), outer, factory.documentClose()] }
+  }
+  const drawing = drawDirect(producer, context, 'flowchart', {}, owned)
+  expect(drawing.svg).toBe('<svg>\n<rect width="200" height="100" fill="var(--bg)" data-backdrop="page" />\n'
+    + '<g> <g>\n   α\n   \n   β\n   \n \n </g>' + expected + '</g>\n</svg>')
+})
+
+test('owned groups count a split surrogate pair once at the UTF-8 limit even for unused groups', () => {
+  const context = { positioned: { width: 200, height: 100 }, colors: header.colors, resolved: { renderOptions: {} } }
+  // The shell adds seven bytes, the joined pair four, and each 中 three.
+  const remaining = SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode - 7 - 4
+  const count = Math.floor(remaining / 3) - 1
+  const render = (delta: number) => drawDirect(factory => {
+    const left = factory.documentContent({ id: 'left', role: 'chrome' }, '中'.repeat(count) + '\ud83d')
+    const right = factory.documentContent({ id: 'right', role: 'chrome' }, '\ude00' + 'x'.repeat(remaining - 3 * count + delta))
+    factory.group({ id: 'unused', role: 'chrome', open: '<g>', close: '</g>', join: '',
+      children: [{ node: left, indent: 0 }, { node: right, indent: 0 }] })
+    return { ...header, parts: [] }
+  }, context, 'flowchart', undefined, true)
+  expect(render(-1).svg).toBe('')
+  expect(render(0).svg).toBe('')
+  expect(() => render(1)).toThrow('scene.serialization: has an oversized SVG serialization')
+})
+
 test('direct admission bounds total node count even when each leaf is tiny', () => {
   const validator = createDirectSceneValidator(header)
   const node = marks.documentClose()
