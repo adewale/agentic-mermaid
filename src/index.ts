@@ -91,6 +91,8 @@ import {
 import { snapshotHostBackendPolicy, type HostBackendPolicy } from './scene/backend.ts'
 import { executeGraphicalRequest } from './graphical-render.ts'
 import { snapshotTextMeasurementProfile, type TextMeasurementProfile } from './text-measurement-profile.ts'
+import { executeResolvedScene, type RenderedResolvedScene } from './resolved-scene.ts'
+import type { ResolvedScene } from './scene/resolved-types.ts'
 
 export {
   registerStyle, getStyle, knownStyles, knownStyleDescriptors, resolveStyleReference,
@@ -135,7 +137,7 @@ export type {
   BackendCapabilityConformanceStatus, BackendCapabilityConformanceResult,
 } from './scene/backend-conformance.ts'
 export { SCENE_CONTRACT_VERSION } from './scene/ir.ts'
-export { renderResolvedScene } from './resolved-scene.ts'
+export { renderResolvedScene, renderResolvedSceneWithReceipt, type RenderedResolvedScene } from './resolved-scene.ts'
 export { RESOLVED_SCENE_VERSION } from './scene/resolved-types.ts'
 export type {
   ResolvedScene, ResolvedPart, ResolvedPrimitive, ResolvedPaint, ResolvedPath, ResolvedText, Matrix,
@@ -299,6 +301,8 @@ export interface MermaidRendererHostOptions {
 export interface MermaidRenderer {
   renderMermaidSVG(text: ParsedDiagram | string, options?: RenderOptions): string
   renderMermaidSVGWithReceipt(text: ParsedDiagram | string, options?: RenderOptions): RenderedSvg
+  renderResolvedScene(text: ParsedDiagram | string, options?: RenderOptions): ResolvedScene
+  renderResolvedSceneWithReceipt(text: ParsedDiagram | string, options?: RenderOptions): RenderedResolvedScene
 }
 
 /**
@@ -318,6 +322,12 @@ export function createMermaidRenderer(hostOptions: MermaidRendererHostOptions = 
     renderMermaidSVGWithReceipt(text: ParsedDiagram | string, options: RenderOptions = {}): RenderedSvg {
       const input = prepareRenderInput(text)
       return executeGraphicalRequest(input.source, options, 'svg', undefined, { ...host, ...input.resolutionOptions })
+    },
+    renderResolvedScene(text: ParsedDiagram | string, options: RenderOptions = {}): ResolvedScene {
+      return executeResolvedScene(text, options, host).scene
+    },
+    renderResolvedSceneWithReceipt(text: ParsedDiagram | string, options: RenderOptions = {}): RenderedResolvedScene {
+      return executeResolvedScene(text, options, host)
     },
   })
 }

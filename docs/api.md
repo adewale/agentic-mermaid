@@ -246,6 +246,7 @@ including sketch strokes, expanded markers and multiline text runs.
 
 ```typescript
 renderResolvedScene(input: ParsedDiagram | string, options?: RenderOptions): ResolvedScene
+renderResolvedSceneWithReceipt(input: ParsedDiagram | string, options?: RenderOptions): RenderedResolvedScene
 ```
 
 ```ts
@@ -288,8 +289,38 @@ where provided; they can differ (`node:A` and `A`). Use typed endpoints and
 ownership where available rather than parsing identifier spelling. Ownership
 is not yet populated for every companion part.
 
-The result is detached JSON. This function does not accept host text-measurement
-profiles. Its [types](https://github.com/adewale/agentic-mermaid/blob/main/src/scene/resolved-types.ts) describe every primitive
+The scene is detached JSON. For host font metrics, bind a trusted
+`TextMeasurementProfile` through `createMermaidRenderer`:
+
+```ts
+import { createMermaidRenderer } from 'agentic-mermaid'
+
+const source = 'flowchart LR\n  Idea --> Ship'
+const style = 'hand-drawn'
+const renderer = createMermaidRenderer({
+  textMeasurement: {
+    id: 'example:fixed-width',
+    version: '1.0.0',
+    // Illustrative fixed-width advances; use your font's shaping metrics here.
+    measure: ({ text, fontSize }) => [...text].length * fontSize * 0.6,
+  },
+})
+const { scene, receipt } = renderer.renderResolvedSceneWithReceipt(source, { style })
+// renderer.renderResolvedScene(source, { style }) returns just the scene.
+// scene.svg equals renderer.renderMermaidSVG(source, { style }).
+```
+
+Both host methods accept source text or a `ParsedDiagram`. The factory snapshots
+the profile and backend policy at construction, just as for its SVG methods.
+Callbacks stay host-only; they cannot be supplied through `RenderOptions`.
+`RenderedResolvedScene` is `{ scene: ResolvedScene, receipt: RenderRequestReceipt }`.
+The receipt describes the SVG projection, including layout certification and the
+measurement profile's id/version, never its callback. The standalone
+`renderResolvedSceneWithReceipt` uses the ordinary default renderer. These
+receipt-bearing and host-bound methods are library APIs; Code Mode retains
+`mermaid.renderResolvedScene` with serializable options.
+
+The scene's [types](https://github.com/adewale/agentic-mermaid/blob/main/src/scene/resolved-types.ts) describe every primitive
 field; the [changelog](../CHANGELOG.md) records availability. Default Sankey
 gradients require a solid-color configuration under this version's paint-server
 limitation.
