@@ -260,10 +260,11 @@ function orderedLabelSegments(edge: PositionedEdge, pay?: (units: number) => boo
   return segs
 }
 
+const LABEL_SAMPLES = 11
 export function centerOutLabelSamples(tMargin: number, work?: () => void): number[] {
   work?.()
   const ts: number[] = []
-  const N = 11
+  const N = LABEL_SAMPLES
   for (let k = 0; k < N; k++) { work?.(); ts.push(tMargin + (1 - 2 * tMargin) * (k / (N - 1))) }
   return ts.sort((a, b) => { work?.(); return Math.abs(a - 0.5) - Math.abs(b - 0.5) })
 }
@@ -644,7 +645,12 @@ function settleEdgeLabelPills(input:
     // suspended. Start afresh for every search, including after a joint move.
     // Borrowed searches and host measurement can move peers between trials.
     const peerHalos: (Rectangle | null)[] | undefined = graphSeats && !rescue ? [] : undefined
+    let recorded = 0, replay = 0
     const clearAt = (x: number, y: number, maskFree: boolean): boolean => {
+      if (relaxed) {
+        if (maskFree) recorded++
+        else if (recorded) return !!relaxed[replay++]
+      }
       if (options?.clippedOnly && besideSeatMasks(edge, { x, y }, positioned.edges, style)) return false
       if (rescue) return rescue.pay(3) && rescue.clear({ x, y }) && !sharedTrunkConflict(edge, positioned.edges, style, { x, y })
       if (seats) return seats.clear(edge, x, y, maskFree, others)
@@ -660,6 +666,7 @@ function settleEdgeLabelPills(input:
       // Separating opaque label halos must not move a label onto a shared
       // route and undo the earlier ownership repair.
       if (sharedTrunkConflict(edge, positioned.edges, style, { x, y })) return false
+      if (relaxed && maskFree) relaxed[recorded - 1] = 1
       // The opaque pill may not mask another edge's line. The legacy ELK
       // ladder allows it as a last resort (parallel siblings closer than two
       // pills have no other seat), after every offset that masks nothing.
@@ -695,6 +702,10 @@ function settleEdgeLabelPills(input:
       : graph
         ? [shift, -shift, shift / 2, -shift / 2, allow - 1, -(allow - 1)]
         : [allow - 1, -(allow - 1), (allow - 1) / 2, -(allow - 1) / 2]
+    // Relaxed offsets repeat every strict trial in order, omitting only
+    // the shaft test. Save one byte per possible trial in this iterator;
+    // the first on-route pass and charged rescue always run live.
+    const relaxed = peerHalos && masking && !options?.clippedOnly ? new Uint8Array(segs.length * offsets.length * LABEL_SAMPLES) : undefined
     for (const [d, maskFree] of [[0, false], ...offsets.map(d => [d, true]), ...(masking ? offsets.map(d => [d, false]) : [])] as Array<[number | ((vertical: boolean) => number), boolean]>) {
       for (const point of labelSegmentSamples(segs, pw, ph, d, overhang, false, rescue?.pay)) {
         if (options?.preserveRouteClearance && routeWork <= 0) return
@@ -853,7 +864,7 @@ function settleEdgeLabelPills(input:
       if (!contact) continue
       if (!pay(edge.points.length + 2)) return
       if (edge.curve || (style.edgeBendRadius ?? 0) !== 0 || edge.points.some((p, i) => i > 0 && p.x !== edge.points[i - 1]!.x && p.y !== edge.points[i - 1]!.y)) continue
-      if (!fixed) paint ??= labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts)
+      if (!fixed) paint ??= labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts, graphSeats ? 'graph-rescue' : undefined)
       const clearSeat = fixed ? fixed.measureClearance() : paint?.clear
       if (!clearSeat || !pay(8)) return
       if (typeof contact === 'object' && slideBeside(edge, rect, contact.box, clearSeat)) continue

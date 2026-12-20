@@ -46,7 +46,7 @@ test.each(['ordinary', 'overridden-map'])('direct occurrence snapshots %s caller
   expect(scenePrimitiveMatrix(inspect().primitives[0]!)).toEqual([1, 0, 0, 1, 0, 0])
 })
 
-test('direct reused fragments retain occurrence ownership and bottom-up affine paint geometry', () => {
+test.each([false, true])('direct reused fragments retain occurrence ownership and bottom-up affine paint geometry (owned=%s)', owned => {
   const colors = { bg: '#fff', fg: '#111', embedFontImport: false }
   const context = { positioned: { width: 200000, height: 2000 }, colors, resolved: { renderOptions: {} } }
   const producer: DrawingProducer = factory => {
@@ -69,7 +69,7 @@ test('direct reused fragments retain occurrence ownership and bottom-up affine p
     ] }
   }
   // Directly exercise the direct-drawing path even when the suite requests full Scene assertions.
-  const drawing = drawDirect(producer, context, 'flowchart')
+  const drawing = drawDirect(producer, context, 'flowchart', undefined, owned)
   const [surface, label, repeatedSurface, repeatedLabel] = drawing.paint.primitives.filter(value => value.kind !== 'document')
   expect([surface!.key, label!.key, repeatedSurface!.key, repeatedLabel!.key]).toEqual(['scene.1.0.0.0', 'scene.1.0.0.1', 'scene.2.0', 'scene.2.1'])
   expect([surface!.owner.id, label!.owner.id, repeatedSurface!.owner.id, repeatedLabel!.owner.id]).toEqual(['sibling', 'inner', 'sibling', 'sibling'])

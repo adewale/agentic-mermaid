@@ -3,6 +3,7 @@ import type { Direction, GridCoord } from './types.ts'
 import { Up, Down, Left, Right, gridKey } from './types.ts'
 import { getClearAxisPath, getPath, type RouteSearchWork, type RouteStep } from './pathfinder.ts'
 import { combinedOccupancy, fixedObstacles, OccupancyMap } from './occupancy.ts'
+import { frameBorders } from './frame-borders.ts'
 import { allocateFacePort, countFaceDemand, faceSize } from './terminal-geometry.ts'
 import { tryParseCssColor, toHex } from '../shared/color-math.ts'
 import { endAlignedText, measuredText, type MeasuredTerminalText, type TerminalBounds, type TerminalDocument, type TerminalLineStyle, type TerminalOwner } from './terminal-document.ts'
@@ -471,30 +472,19 @@ export function allocateBoxRoutes(boxes: readonly TerminalBox[], relations: read
     }
   }
   const acrossBands = bandCells.size ? (fromX: number, fromY: number, toX: number, toY: number): boolean => fromX === toX || (!bandCells.has(fromX * 0x4000000 + fromY) && !bandCells.has(toX * 0x4000000 + toY)) : undefined
-  // Enclosing borders: the container's index and the step axis that may
-  // cross each border cell (1 horizontal, 2 vertical, 0 none at a corner).
   // Every container frame is crossed only: a route that ran along a border
   // would read as part of the frame (C4 boundaries, ER and Block groups as
   // much as Swimlane lanes and class namespaces).
   const enclosures = geometry.filter(box => box.container)
-  const borderCells = new Map<number, { frame: number; axis: number }>()
-  enclosures.forEach((box, frame) => {
-    const right = box.x + box.width - 1, bottom = box.y + box.height - 1
-    for (let x = box.x; x <= right; x++) for (const y of [box.y, bottom]) borderCells.set(x * 0x4000000 + y, { frame, axis: x === box.x || x === right ? 0 : 2 })
-    for (let y = box.y + 1; y < bottom; y++) for (const x of [box.x, right]) borderCells.set(x * 0x4000000 + y, { frame, axis: 1 })
-  })
+  const borders = frameBorders(enclosures)
   const stepPolicy = (relation: BoxRelation, outer?: string): RouteStep | undefined => {
-    if (!borderCells.size) return acrossBands
+    if (!borders) return acrossBands
     // A link between a container and a card it holds never crosses that
     // container's frame: both its ports are inside it.
     const entered = enclosures.map(box => box.id !== outer && (!box.encloses || box.encloses.has(relation.from) || box.encloses.has(relation.to)))
-    const crosses = (key: number, axis: number): boolean => {
-      const border = borderCells.get(key)
-      return !border || (entered[border.frame]! && border.axis === axis)
-    }
     return (fromX, fromY, toX, toY) => {
       const axis = fromX === toX ? 2 : 1
-      return crosses(fromX * 0x4000000 + fromY, axis) && crosses(toX * 0x4000000 + toY, axis) && (!acrossBands || acrossBands(fromX, fromY, toX, toY))
+      return borders.crosses(fromX, fromY, axis, entered) && borders.crosses(toX, toY, axis, entered) && (!acrossBands || acrossBands(fromX, fromY, toX, toY))
     }
   }
   for (const plan of plans) for (const point of [plan.source, plan.target]) {

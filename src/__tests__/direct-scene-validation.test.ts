@@ -301,6 +301,34 @@ test('direct numeric admission retains field reads and ordered diagnostics at fi
   expect(Object.is(boundary.geometry.width, -0)).toBe(true)
 })
 
+test('direct admission reports nested numeric paint failures in read order before resolving gradients', () => {
+  const validator = createDirectSceneValidator(header)
+  const node = shape()
+  node.geometry = { kind: 'compound', children: [node.geometry] }
+  node.paint.fill = 'url(#missing)'
+  const reads: string[] = []
+  const paint = {}
+  const values = { strokeWidth: '-2px', strokeDashoffset: '-.3e+1px', strokeMiterlimit: '1px', opacity: '1.2', fillOpacity: 'var(--alpha, .4)', strokeOpacity: undefined }
+  for (const [field, value] of Object.entries(values)) {
+    Object.defineProperty(paint, field, { get() { reads.push(field); return value } })
+  }
+  node.childPaints = [paint]
+  let failure: unknown
+  try { validator.node(node) } catch (error) { failure = error }
+  expect(failure).toBeInstanceOf(SceneValidationError)
+  expect(reads).toEqual(['strokeWidth', 'strokeDashoffset', 'strokeMiterlimit', 'opacity', 'fillOpacity', 'strokeOpacity'])
+  const diagnostics = [
+    { code: 'SCENE_PAINT', path: 'scene.parts[0].childPaints[0].strokeWidth', message: 'must be non-negative' },
+    { code: 'SCENE_PAINT', path: 'scene.parts[0].childPaints[0].strokeMiterlimit', message: 'must be a finite number or safe numeric custom-property reference (received "1px")' },
+    { code: 'SCENE_PAINT', path: 'scene.parts[0].childPaints[0].opacity', message: 'must be in [0,1]' },
+  ] as const
+  expect(failure).toMatchObject({ diagnostics })
+  expect(validator.finish().diagnostics).toEqual([
+    ...diagnostics,
+    { code: 'SCENE_REFERENCE', path: 'scene.parts[0].paint.fill', message: 'references undeclared gradient "missing"' },
+  ])
+})
+
 test('direct admission resolves local paint resources and refuses undeclared resources', () => {
   const gradient: LinearGradientDescriptor = { id: 'paint', units: 'userSpaceOnUse', x1: 0, y1: 0, x2: 20, y2: 0, stops: [{ offset: 0, color: '#111' }, { offset: 1, color: '#fff' }] }
   for (const declared of [false, true]) {
@@ -357,6 +385,41 @@ test('direct admission enforces per-fragment and aggregate serialization limits'
     expect.objectContaining({ code: 'SCENE_DOCUMENT', path: 'scene.parts[2]' }),
     expect.objectContaining({ code: 'SCENE_BOUNDS', path: 'scene.parts[2]', limit: 'serializationBytes' }),
   ] })
+})
+
+test.each([false, true])('direct groups preserve nested whitespace, repeated children and backdrop order (owned=%s)', owned => {
+  const context = { positioned: { width: 200, height: 100 }, colors: header.colors, resolved: { renderOptions: {} } }
+  const expected = '<g>\n  α\n  \n  β\n  \n\n</g>'
+  const producer: DrawingProducer = factory => {
+    const lines = factory.documentContent({ id: 'lines', role: 'chrome' }, 'α\n\nβ\n')
+    const empty = factory.documentContent({ id: 'empty', role: 'chrome' }, '')
+    const inner = factory.group({ id: 'inner', role: 'chrome', open: '<g>', close: '</g>',
+      children: [{ node: lines, indent: 2 }, { node: empty, indent: 4 }] })
+    if (!owned) expect(Object.getOwnPropertyDescriptor(inner, 'svg')?.value).toBe(expected)
+    const outer = factory.group({ id: 'outer', role: 'chrome', open: '<g>', close: '</g>', join: '',
+      children: [{ node: inner, indent: 1 }, { node: inner, indent: 0 }] })
+    return { ...header, parts: [factory.documentContent({ id: 'root', role: 'chrome' }, '<svg>'), outer, factory.documentClose()] }
+  }
+  const drawing = drawDirect(producer, context, 'flowchart', {}, owned)
+  expect(drawing.svg).toBe('<svg>\n<rect width="200" height="100" fill="var(--bg)" data-backdrop="page" />\n'
+    + '<g> <g>\n   α\n   \n   β\n   \n \n </g>' + expected + '</g>\n</svg>')
+})
+
+test('owned groups count a split surrogate pair once at the UTF-8 limit even for unused groups', () => {
+  const context = { positioned: { width: 200, height: 100 }, colors: header.colors, resolved: { renderOptions: {} } }
+  // The shell adds seven bytes, the joined pair four, and each 中 three.
+  const remaining = SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode - 7 - 4
+  const count = Math.floor(remaining / 3) - 1
+  const render = (delta: number) => drawDirect(factory => {
+    const left = factory.documentContent({ id: 'left', role: 'chrome' }, '中'.repeat(count) + '\ud83d')
+    const right = factory.documentContent({ id: 'right', role: 'chrome' }, '\ude00' + 'x'.repeat(remaining - 3 * count + delta))
+    factory.group({ id: 'unused', role: 'chrome', open: '<g>', close: '</g>', join: '',
+      children: [{ node: left, indent: 0 }, { node: right, indent: 0 }] })
+    return { ...header, parts: [] }
+  }, context, 'flowchart', undefined, true)
+  expect(render(-1).svg).toBe('')
+  expect(render(0).svg).toBe('')
+  expect(() => render(1)).toThrow('scene.serialization: has an oversized SVG serialization')
 })
 
 test('direct admission bounds total node count even when each leaf is tiny', () => {
