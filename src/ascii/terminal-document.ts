@@ -736,30 +736,53 @@ export class TerminalDocument {
 
   /** Snapshot and validate the complete import before registering any identity. */
   private admitOwners(values: Iterable<TerminalOwner>): TerminalOwner[] {
-    const definitions: TerminalOwner[] = [],
-      pending = new Map<string, TerminalOwner>(),
-      snapshots = new WeakMap<TerminalOwner, TerminalOwner>()
+    const definitions: TerminalOwner[] = []
+    let first: TerminalOwner | undefined, snapshot: TerminalOwner | undefined, pendingKey: string | undefined
+    let pending: Map<string, TerminalOwner> | undefined, snapshots: WeakMap<TerminalOwner, TerminalOwner> | undefined
     let imported = 0
     for (const supplied of values) {
       if (this.canonicalOwners.has(supplied)) {
         definitions.push(supplied)
         continue
       }
-      const owner = snapshots.get(supplied) ?? snapshotOwner(supplied),
+      // Most imports need at most one snapshot. Promote only genuinely new
+      // keys, preserving the first lookup even if the iterator reenters us.
+      // Keep WeakMap's key check for malformed values from untyped callers.
+      if (!snapshots && (snapshot || supplied === null || (typeof supplied !== 'object' && typeof supplied !== 'function'))) {
+        snapshots = new WeakMap()
+        pending = new Map()
+        if (snapshot) {
+          snapshots.set(first!, snapshot)
+          if (pendingKey !== undefined) pending.set(pendingKey, snapshot)
+        }
+      }
+      const owner = snapshots?.get(supplied) ?? snapshotOwner(supplied),
         key = ownerKey(owner)
       // Snapshot and validation each visit the definition and its members.
       imported += 1 + (owner.members?.length ?? 0)
-      snapshots.set(supplied, owner)
-      const previous = pending.get(key) ?? this.elements.get(key)
+      if (snapshots) snapshots.set(supplied, owner)
+      else {
+        first = supplied
+        snapshot = owner
+      }
+      const previous = pending?.get(key) ?? this.elements.get(key)
       if (previous) validateOwner(previous, owner)
-      else pending.set(key, owner)
+      else if (pending) pending.set(key, owner)
+      else pendingKey = key
       definitions.push(previous ?? owner)
     }
-    for (const [key, owner] of pending) {
-      this.elements.set(key, owner)
-      this.canonicalOwners.add(owner)
-      this.ownerKeys.set(owner, key)
-      this.ownerHashes.set(owner, ownerHash(this.elements.size - 1))
+    if (pending) {
+      for (const [key, owner] of pending) {
+        this.elements.set(key, owner)
+        this.canonicalOwners.add(owner)
+        this.ownerKeys.set(owner, key)
+        this.ownerHashes.set(owner, ownerHash(this.elements.size - 1))
+      }
+    } else if (pendingKey !== undefined && snapshot) {
+      this.elements.set(pendingKey, snapshot)
+      this.canonicalOwners.add(snapshot)
+      this.ownerKeys.set(snapshot, pendingKey)
+      this.ownerHashes.set(snapshot, ownerHash(this.elements.size - 1))
     }
     if (imported) observeWork('terminal-owner-import', imported)
     return definitions

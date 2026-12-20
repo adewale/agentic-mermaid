@@ -146,6 +146,46 @@ describe('owned terminal composition', () => {
     expect(doc.diagnostics).toEqual([])
   })
 
+  test('owner imports snapshot aliases once per batch but charge every noncanonical occurrence after registration', () => {
+    const doc = new TerminalDocument(), local = doc.element({ id: 'local', sourceLine: 1 })
+    let reads = 0
+    const borrowed = { get id() { return ++reads === 1 ? 'z' : 'changed' }, members: ['a'] }
+    const events: [number, string[]][] = []
+    withPerformanceObserver(event => {
+      if (event.kind === 'work' && event.owner === 'terminal-owner-import') events.push([event.units, [...doc.layoutEvidence().owners].map(item => item.id)])
+    }, () => {
+      doc.owners([local, local])
+      doc.owners([local, borrowed, local, borrowed, { id: 'z', members: ['a'] }, owner('a')])
+      expect(reads).toBe(1)
+      doc.owners([local, borrowed, local])
+      // A partial reference to a registered key cannot replace its complete definition.
+      expect(doc.owners([owner('local'), { id: 'local', sourceLine: 1 }])[0]).toBe(local)
+    })
+    expect(reads).toBe(2)
+    expect(events).toEqual([[7, ['local', 'z', 'a']], [2, ['local', 'z', 'a', 'changed']], [2, ['local', 'z', 'a', 'changed']]])
+  })
+
+  test('a failed owner iterator publishes only independent reentrant imports', () => {
+    const doc = new TerminalDocument()
+    const units: number[] = []
+    function* interrupted() {
+      yield owner('pending')
+      expect(doc.hasOwner('pending')).toBe(false)
+      doc.element({ id: 'inner', sourceLine: 1 })
+      yield owner('other')
+      throw new Error('interrupted')
+    }
+    withPerformanceObserver(event => {
+      if (event.kind === 'work' && event.owner === 'terminal-owner-import') units.push(event.units)
+    }, () => {
+      expect(() => doc.owners(interrupted())).toThrow('interrupted')
+      expect(() => doc.owners([null as unknown as TerminalOwner])).toThrow(TypeError)
+      expect(() => doc.owners([owner('new'), { id: 'new', sourceLine: 2 }])).toThrow('Inconsistent terminal element new: sourceLine')
+    })
+    expect([...doc.layoutEvidence().owners]).toEqual([{ id: 'inner', sourceLine: 1 }])
+    expect(units).toEqual([1])
+  })
+
   test('same complete definitions from another document retain one canonical identity', () => {
     const doc = new TerminalDocument(), layer = new TerminalDocument()
     const definition = { ...route('r'), from: 'A', to: 'B', members: ['A', 'B'] }
