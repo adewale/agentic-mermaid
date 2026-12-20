@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { parseRegisteredMermaid, renderMermaidSVG, renderResolvedScene, RESOLVED_SCENE_VERSION } from '../index.ts'
+import { createMermaidRenderer, DefaultBackend, parseRegisteredMermaid, registerBackend, renderMermaidSVG, renderMermaidSVGWithReceipt, renderResolvedScene, renderResolvedSceneWithReceipt, RESOLVED_SCENE_VERSION } from '../index.ts'
 import type { SceneDoc } from '../scene/ir.ts'
 import { resolveSvgScene } from '../scene/resolve-svg.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
@@ -9,6 +9,93 @@ import raynerGroups from './testdata/rayner-528/architecture-groups.json'
 import { createScenePartCapture } from '../scene/part-capture.ts'
 
 describe('renderResolvedScene', () => {
+  test('host-bound scenes use the snapshotted font metrics for source and parsed inputs', () => {
+    const source = 'flowchart LR\nA[Hello world]'
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('Expected a flowchart')
+    const ordinary = renderResolvedScene(source)
+    const textMeasurement = { id: 'test:resolved-font', version: '1.0.0', measure: ({ text }: { text: string }) => [...text].length * 10 }
+    const renderer = createMermaidRenderer({ textMeasurement })
+    textMeasurement.id = 'test:replacement'
+    textMeasurement.measure = () => 1
+    for (const style of [undefined, 'hand-drawn']) {
+      const options = { ...(style ? { style } : {}), font: 'Outline Font', seed: 7, compact: true, idPrefix: 'host-', security: 'strict' as const }
+      for (const input of [source, parsed.value]) {
+        const { scene, receipt } = renderer.renderResolvedSceneWithReceipt(input, options)
+        const svg = renderer.renderMermaidSVGWithReceipt(input, options)
+        expect(scene.svg).toBe(svg.svg)
+        expect(receipt).toEqual(svg.receipt)
+        expect(renderer.renderResolvedScene(input, options)).toEqual(scene)
+        expect(scene.parts.flatMap(part => part.primitives)).toContainEqual(expect.objectContaining({ kind: 'text', text: 'Hello world', textLength: 110 }))
+        expect(receipt.textMeasurement).toEqual({ id: 'test:resolved-font', version: '1.0.0' })
+        expect(JSON.parse(JSON.stringify({ scene, receipt }))).toEqual({ scene, receipt })
+        if (!style) {
+          const node = scene.parts.find(part => part.id === 'node:A')!.node
+          expect(node.kind).toBe('group')
+          if (node.kind !== 'group') throw new Error('Expected an owned node group')
+          expect(node.children.find(child => child.node.id === 'node-shape:A')?.node).toMatchObject({ kind: 'shape', geometry: { kind: 'rect', width: 150 } })
+          expect(receipt.layoutCertification).toMatchObject({ status: 'passed', scope: 'builtin-scene' })
+        }
+        scene.parts[0]!.id = 'consumer mutation'
+        expect(renderer.renderResolvedScene(input, options).parts[0]!.id).not.toBe('consumer mutation')
+      }
+    }
+    const wider = createMermaidRenderer({ textMeasurement: { id: 'test:resolved-font', version: '2.0.0', measure: ({ text }) => [...text].length * 20 } })
+    const wideScene = wider.renderResolvedScene(source)
+    expect(wideScene.svg).not.toBe(renderer.renderResolvedScene(source).svg)
+    expect(wideScene.parts.flatMap(part => part.primitives)).toContainEqual(expect.objectContaining({ kind: 'text', text: 'Hello world', textLength: 220 }))
+    expect(renderResolvedScene(source)).toEqual(ordinary)
+  })
+
+  test('host-bound scenes preserve backend selection and reject unsupported artwork', () => {
+    const id = 'backend:test/resolved-host'
+    const unregister = registerBackend({
+      ...DefaultBackend, id,
+      capabilities: DefaultBackend.capabilities.map(claim => ({ ...claim, target: id })),
+    }, { compatibility: { core: '^0.6.0', scene: '^2.0.0' }, provenance: { owner: 'resolved-scene-test', source: 'test' } })
+    try {
+      const renderer = createMermaidRenderer({ backendPolicy: { selectBackend: () => id } })
+      const source = 'flowchart LR\nA-->B'
+      const result = renderer.renderResolvedSceneWithReceipt(source)
+      expect(result.scene.svg).toBe(renderer.renderMermaidSVG(source))
+      expect(result.receipt.executionDecision?.backend).toMatchObject({ selectedId: id, hostPolicy: true })
+      expect(() => renderer.renderResolvedSceneWithReceipt(source, { shadow: true })).toThrow(/part.*A.*filter/)
+    } finally {
+      unregister()
+    }
+  })
+
+  test('nested and failed host measurements do not leak into default resolved scenes', () => {
+    const source = 'flowchart LR\nA[Hello world]'
+    const ordinary = renderResolvedScene(source)
+    let nested: typeof ordinary | undefined
+    let entered = false
+    const reentrant = createMermaidRenderer({ textMeasurement: { id: 'test:resolved-nested', version: '1.0.0', measure: ({ text }) => {
+      if (!entered) { entered = true; nested = renderResolvedScene(source) }
+      return [...text].length * 10
+    } } })
+    expect(reentrant.renderResolvedScene(source).svg).not.toBe(ordinary.svg)
+    expect(nested).toEqual(ordinary)
+    const renderer = createMermaidRenderer({ textMeasurement: { id: 'test:resolved-failure', version: '1.0.0', measure: () => { throw new Error('outline unavailable') } } })
+    expect(() => renderer.renderResolvedScene(source)).toThrow('outline unavailable')
+    expect(() => renderer.renderResolvedSceneWithReceipt(source)).toThrow('outline unavailable')
+    expect(renderResolvedScene(source)).toEqual(ordinary)
+  })
+
+  test('standalone resolved receipts certify the same SVG and retain ordinary defaults', () => {
+    const source = 'flowchart LR\nA[Hello world] --> B[Ready]'
+    for (const style of [undefined, 'hand-drawn']) {
+      const options = { ...(style ? { style } : {}), seed: 7, idPrefix: 'receipt-', security: 'strict' as const }
+      const result = renderResolvedSceneWithReceipt(source, options)
+      const svg = renderMermaidSVGWithReceipt(source, options)
+      expect(result.scene).toEqual(renderResolvedScene(source, options))
+      expect(result.scene.svg).toBe(svg.svg)
+      expect(result.receipt).toEqual(svg.receipt)
+      expect(result.receipt).toBe(result.receipt)
+      expect(result.receipt.textMeasurement).toBeUndefined()
+    }
+  })
+
   test('Venn resolves the requested accent beside authored fill and retains lossless JSON paint', () => {
     const source = 'venn-beta\nset A["Authored fill"]:20\nset B["Requested accent"]:12\nunion A,B["Shared"]:3\nstyle A fill:#e2e8f0'
     for (const accent of ['#2b6cb0', '#b83280']) {
@@ -27,6 +114,11 @@ describe('renderResolvedScene', () => {
     expect(result.svg).toBe(renderMermaidSVG(source, { style }))
     expect(result.parts.flatMap(part => part.primitives).length).toBeGreaterThan(0)
     expect(result).toEqual(JSON.parse(JSON.stringify(result)))
+    const renderer = createMermaidRenderer({ textMeasurement: { id: 'test:rayner-outlines', version: '1.0.0', measure: ({ text, fontSize }) => [...text].length * fontSize } })
+    const measured = renderer.renderResolvedSceneWithReceipt(source, { style })
+    expect(measured.scene.svg).toBe(renderer.renderMermaidSVG(source, { style }))
+    expect(measured.scene.parts.flatMap(part => part.primitives).length).toBeGreaterThan(0)
+    expect(measured.receipt.textMeasurement).toEqual({ id: 'test:rayner-outlines', version: '1.0.0' })
   })
 
   test.each([

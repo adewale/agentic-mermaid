@@ -59,6 +59,12 @@ read **Breaking changes** before upgrading.
 
 ### Added
 
+- Host-bound `renderResolvedScene` and `renderResolvedSceneWithReceipt` on
+  `createMermaidRenderer` use the host's text-measurement profile and backend
+  policy. The standalone `renderResolvedSceneWithReceipt` also returns the
+  scene's SVG request receipt and layout certification. Measurement callbacks
+  remain host-only; receipts contain only their profile identity. Fixes #649.
+
 - Terminal certification reports `TERMINAL_FRAME_INTRUDED` when a card sits
   wholly inside a container it does not belong to.
 - PNG output (library, CLI, standalone binary, local and hosted MCP
