@@ -321,7 +321,7 @@ test('direct admission reports nested numeric paint failures in read order befor
     { code: 'SCENE_PAINT', path: 'scene.parts[0].childPaints[0].strokeWidth', message: 'must be non-negative' },
     { code: 'SCENE_PAINT', path: 'scene.parts[0].childPaints[0].strokeMiterlimit', message: 'must be a finite number or safe numeric custom-property reference (received "1px")' },
     { code: 'SCENE_PAINT', path: 'scene.parts[0].childPaints[0].opacity', message: 'must be in [0,1]' },
-  ]
+  ] as const
   expect(failure).toMatchObject({ diagnostics })
   expect(validator.finish().diagnostics).toEqual([
     ...diagnostics,
