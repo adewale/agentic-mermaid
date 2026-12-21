@@ -109,7 +109,10 @@ export function captureRouteLaneInputs(input: LaneCapture): RouteLaneInputs {
   const producerClasses = Object.freeze(classifyRoutes(input.graph))
   if (!Object.isFrozen(input.style)) unknownFacts()
   guards.push(retain(input.style, [...new Set([...Object.getOwnPropertyNames(input.style), ...styleFields])], true))
-  const nodes: readonly RouteLayoutNode[] = Object.freeze(input.nodes.map((node, at) => Object.freeze({ ...base.nodes[at]!, ...(node.inlineStyle ? { inlineStyle: node.inlineStyle } : {}) })))
+  const nodes: readonly RouteLayoutNode[] = Object.freeze(input.nodes.map((node, at) => {
+    if (node.inlineStyle) guards.push(retain(node.inlineStyle, ['stroke-width']))
+    return Object.freeze({ ...base.nodes[at]!, ...(node.inlineStyle ? { inlineStyle: node.inlineStyle } : {}) })
+  }))
   const styles = [...new Set(input.edges.flatMap(edge => field(edge.presentation, 'inlineStyle') ? [field(edge.presentation, 'inlineStyle')!] : []))]
   const styleKeys = [...new Set(styles.flatMap(style => enumerable(style)))]
   for (const style of styles) {
