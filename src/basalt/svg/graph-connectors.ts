@@ -454,9 +454,9 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
       }
       if (item.kind === 'document-path') {
         if (owner === undefined || !documentNodes.has(owner)) throw new TypeError('Document path requires its declared document node owner')
-        const recipe = item.metadata, geometry = recipe.geometry
-        const identity = identities.intern({ id: recipe.id, role: recipe.role, parent: owner })
-        const vertex = (value: Readonly<{ x: number; y: number }>) => slab.appendPoint({ owner, role: 'shape-vertex', x: value.x, y: value.y })
+        const documentOwner = owner, recipe = item.metadata, geometry = recipe.geometry
+        const identity = identities.intern({ id: recipe.id, role: recipe.role, parent: documentOwner })
+        const vertex = (value: Readonly<{ x: number; y: number }>) => slab.appendPoint({ owner: documentOwner, role: 'shape-vertex', x: value.x, y: value.y })
         const surface: GraphSurface = Object.freeze({ kind: 'document-path', owner, identity, diagnosticIdentity: Object.freeze({ id: recipe.id, role: recipe.role }), paint: recipe.paint, start: vertex(geometry.start), topRight: vertex(geometry.topRight), rightShoulder: vertex(geometry.rightShoulder), firstControl: point(geometry.firstControl, owner, true), middle: vertex(geometry.middle), secondControl: point(geometry.secondControl, owner, true), leftShoulder: vertex(geometry.leftShoulder) })
         surfaces.push(surface); events.push(Object.freeze({ kind: 'surface', index: surfaces.length - 1, indent })); return
       }
