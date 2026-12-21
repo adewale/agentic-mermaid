@@ -3,7 +3,7 @@ import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { layoutGraphSync, withGraphPlacementInputObserver } from '../layout-engine.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { parseMermaid } from '../parser.ts'
-import { assessLayout, hardViolations } from '../layout-rubric.ts'
+import { assessLayout, hardViolations, nodeBodiesOverlap } from '../layout-rubric.ts'
 import { certifyCandidate } from '../layout/certification.ts'
 import { certifyGraphLayout } from '../basalt/certify/graph-layout.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
@@ -11,7 +11,7 @@ import { createPlacementTopology, compilePlacementTopology } from '../basalt/gra
 import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } from '../basalt/graph/route/index.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
-import { rectangleFromSize } from '../shared/rectangle.ts'
+import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 import type { PositionedGraph, PositionedGroup } from '../types.ts'
 
 function actual(source: string): RouteStorage {
@@ -120,6 +120,30 @@ describe('Basalt numeric hard layout slice', () => {
     const checked = certifyGraphLayout(state)
     expect(checked.violations.filter(v => v.kind === 'offOutlineEndpoints').map(v => v.targets[0])).toContain('named')
     expect([...checked.violations].sort((a, b) => a.detail.localeCompare(b.detail))).toEqual(findings(state).sort((a, b) => a.detail.localeCompare(b.detail)))
+  })
+
+  test('legal six-field rectangles with rounded opposite sums preserve both source orders and two-axis overlap', () => {
+    const narrow = rectangleFromSize(-0.75, 0, 1, 10), wide = rectangleFromEdges(-1e16, 0, -1, 10)
+    const xShrink = rectangleFromEdges(-1e16, -0.75, -1, 0.25), yShrink = rectangleFromEdges(-0.75, -1e16, 0.25, -1)
+    for (const pair of [[narrow, wide], [wide, narrow], [xShrink, yShrink], [yShrink, xShrink]]) {
+      const state = actual(flow.source)
+      for (const [at, box] of pair.entries()) state.geometry.setBox(state.nodes[at]!.box, { owner: state.nodes[at]!.owner, role: 'node', ...box })
+      const before = state.nodes.map(row => state.box(row.box)), revision = state.geometry.revision
+      expect(nodeBodiesOverlap(before[0]!, before[1]!)).toBe(true)
+      expect(certifyGraphLayout(state).metrics.nodeOverlaps).toBe(1)
+      expect(state.nodes.map(row => state.box(row.box))).toEqual(before)
+      expect(state.geometry.revision).toBe(revision)
+      // Each candidate still requires work after the per-body compatibility
+      // scan. A spent allowance cannot perform an uncharged fallback proof.
+      const spent = certifyGraphLayout(state, { maxOperations: 3 })
+      expect(spent.status).toBe('unverified')
+      expect(spent.checks.exhausted).toBe(true)
+      expect(spent.checks.nodePairs).toBe(0)
+      const known = certifyGraphLayout(state, { maxOperations: 4 })
+      expect(known.status).toBe('failed')
+      expect(known.checks.exhausted).toBe(true)
+      expect(known.checks.nodePairs).toBe(1)
+    }
   })
 
 })

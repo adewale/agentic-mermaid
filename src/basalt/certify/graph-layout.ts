@@ -32,18 +32,36 @@ export function certifyGraphLayout(storage: unknown, options: { readonly maxOper
   const box = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]! })
   const point = (at: number) => ({ x: geometry.points.x[at]!, y: geometry.points.y[at]! })
   const nodeByBox = new Map(input.nodes.map((node, at) => [node.box, at])), nodeByOwner = new Map(input.nodes.map(node => [node.owner, node]))
-  for (const [at, node] of input.nodes.entries()) {
+  // The rubric recomputes opposite edges; the index preserves supplied six-
+  // field rectangles. Either sum may round differently, on different nodes
+  // and axes. In that case no direction of indexed queries is a safe filter.
+  let pairFallback = false
+  for (const node of input.nodes) {
     if (!work()) break
     const a = box(node.box)
-    for (const ref of input.index.query(rectangleFromSize(a.x, a.y, a.width, a.height), 'interior')) {
-      if (!work()) break
-      const other = ref.kind === 'box' ? nodeByBox.get(ref.index) : undefined
-      if (other === undefined || other <= at) continue
-      const b = input.nodes[other]!
-      nodePairs++
-      if (nodeBodiesOverlap(a, box(b.box))) {
-        nodeOverlaps++
-        issue('nodeOverlaps', [node.source.id, b.source.id], `${node.source.id} overlaps ${b.source.id}`)
+    if (a.x + a.width !== geometry.boxes.right[node.box] || a.y + a.height !== geometry.boxes.bottom[node.box]) pairFallback = true
+  }
+  const inspectPair = (at: number, other: number): void => {
+    const a = input.nodes[at]!, b = input.nodes[other]!
+    nodePairs++
+    if (nodeBodiesOverlap(box(a.box), box(b.box))) {
+      nodeOverlaps++
+      issue('nodeOverlaps', [a.source.id, b.source.id], `${a.source.id} overlaps ${b.source.id}`)
+    }
+  }
+  if (!exhausted) for (const [at, node] of input.nodes.entries()) {
+    if (!work()) break
+    if (pairFallback) {
+      for (let other = at + 1; other < input.nodes.length; other++) {
+        if (!work()) break
+        inspectPair(at, other)
+      }
+    } else {
+      const a = box(node.box)
+      for (const ref of input.index.query(rectangleFromSize(a.x, a.y, a.width, a.height), 'interior')) {
+        if (!work()) break
+        const other = ref.kind === 'box' ? nodeByBox.get(ref.index) : undefined
+        if (other !== undefined && other > at) inspectPair(at, other)
       }
     }
     if (exhausted) break
