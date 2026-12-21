@@ -15,7 +15,7 @@ import { groupTitleStartX } from './shared/group-title.ts'
  * coordinates: for a turned title, the block's height wide and its width
  * tall. Renderer, certification and family routers read these rects, so the
  * reserved header is the header that is drawn. */
-export function graphGroupHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'headerHeight' | 'labelBlock' | 'label' | 'labelContent'> & Partial<Pick<PositionedGroup, 'height' | 'sideHeader'>>, style: ResolvedRenderStyle): { block: PixelTextBlock; band: Rectangle; title: Rectangle; angle: 0 | -90 } {
+export function graphGroupHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'headerHeight' | 'labelBlock' | 'label' | 'labelContent'> & Partial<Pick<PositionedGroup, 'height' | 'sideHeader'>>, style: Pick<ResolvedRenderStyle, 'groupHeaderFontSize' | 'groupLabelPaddingX'>): { block: PixelTextBlock; band: Rectangle; title: Rectangle; angle: 0 | -90 } {
   const block = group.labelBlock ?? graphTextBlock(resolveLabelContent(group.label, group.labelContent), style, 'group')
   const side = group.sideHeader
   if (side) {
