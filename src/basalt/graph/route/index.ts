@@ -30,3 +30,5 @@ export { bundleRoutePaths } from './bundles.ts'
 export { clipRouteShapes } from './clip.ts'
 
 export { emitRouteFanouts } from './fanout.ts'
+
+export { routeParallelLanes } from './parallel.ts'

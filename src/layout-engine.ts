@@ -34,6 +34,7 @@ import type { MarginInfo } from './layout/geometry.ts'
 import { calculatePathMidpoint, DEFAULTS, findSubgraph, flattenGroupBounds, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossSize, nodeCrossStart, nodeMainCenter, nodeMainSize, nodeMainStart, pointAtPathDistance, polylineLength, positionedNodeCenter, boxesWithinGap } from './layout/geometry.ts'
 import type { LayoutPass, PassContextBase, PassMetrics, RubricMetric } from './layout/pass.ts'
 import { runPipeline } from './layout/pass.ts'
+import { hasParallelGeometryPair } from './layout/passes/parallel-lanes.ts'
 import { finishPositionedGraph, graphNodeMetadata, graphGroupMetadata } from './layout/positioned-values.ts'
 import type { ElkHierarchySegment } from './layout/passes/elk-edges.ts'
 import { terminalHookLength } from './layout/route-geometry.ts'
@@ -1498,14 +1499,7 @@ export interface LayoutPassContext extends PassContextBase {
 /** Necessary precondition for lane splitters. Avoid measuring their crossing
  * budgets when the diagram has no directed parallel pair to separate. */
 function hasParallelPair(edges: readonly Pick<PositionedEdge, 'source' | 'target' | 'label'>[], labeledOnly = false): boolean {
-  const seen = new Set<string>()
-  for (const edge of edges) {
-    if (edge.source === edge.target || (labeledOnly && !edge.label)) continue
-    const pair = JSON.stringify([edge.source, edge.target])
-    if (seen.has(pair)) return true
-    seen.add(pair)
-  }
-  return false
+  return hasParallelGeometryPair(edges, edge => edge, labeledOnly)
 }
 
 /** A cosmetic centering proposal owns only coordinates, routes and label anchors.
