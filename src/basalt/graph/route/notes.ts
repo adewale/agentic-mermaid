@@ -48,27 +48,34 @@ export function placeRouteStateNotes(state: RouteStorage, layoutPadding: number,
   const checkpoint = state.checkpoint()
   try {
     const placed = placeStateNoteGeometry(access, state.graph, state.setup.style, layoutPadding, noteGap)
-    // The scalar renderer derives these from final note/target boxes. Do not
-    // translate a precomputed centre: Float64 addition order is observable.
-    for (const at of placed) {
-      const note = state.notes[at]!, box = state.box(note.box)
-      state.setNoteAnchor(at, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
-      const anchor = note.targetKind === 'node'
-        ? state.nodes.find(row => row.owner === note.targetOwner)
-        : state.groups.find(row => row.owner === note.targetOwner)
-      if (!anchor) throw new Error('Note target owner is no longer present')
-      const leader = drawnStateNoteLeader({ ...box, side: note.source.side, across: note.across }, state.box(anchor.box), visit => {
-        for (const node of state.nodes) if (node.source.id !== note.source.target) visit(state.box(node.box))
-        for (const group of groups) { const row = state.groups[group]!; if (row.source.id !== note.source.target) visit(state.box(row.box)) }
-        for (const other of placed) if (other !== at && state.notes[other]!.source.id !== note.source.target) visit(state.box(state.notes[other]!.box))
-      })
-      state.setNoteLeader(at, leader)
-    }
+    refreshRouteStateNoteDrawing(state, groups, placed)
     readRouteLayoutInputs(state)
     state.commit(checkpoint)
     return Object.freeze([...placed])
   } catch (error) {
     state.rollback(checkpoint)
     throw error
+  }
+}
+
+/** Refresh only final drawing facts after all note frames/targets have moved.
+ * The handles are the existing recursive group and authored note rosters;
+ * this does not search seats or introduce a second geometry authority. */
+export function refreshRouteStateNoteDrawing(state: RouteStorage, groups: readonly number[], placed: readonly number[]): void {
+  // The scalar renderer derives these from final note/target boxes. Do not
+  // translate a precomputed centre: Float64 addition order is observable.
+  for (const at of placed) {
+    const note = state.notes[at]!, box = state.box(note.box)
+    state.setNoteAnchor(at, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+    const anchor = note.targetKind === 'node'
+      ? state.nodes.find(row => row.owner === note.targetOwner)
+      : state.groups.find(row => row.owner === note.targetOwner)
+    if (!anchor) throw new Error('Note target owner is no longer present')
+    const leader = drawnStateNoteLeader({ ...box, side: note.source.side, across: note.across }, state.box(anchor.box), visit => {
+      for (const node of state.nodes) if (node.source.id !== note.source.target) visit(state.box(node.box))
+      for (const group of groups) { const row = state.groups[group]!; if (row.source.id !== note.source.target) visit(state.box(row.box)) }
+      for (const other of placed) if (other !== at && state.notes[other]!.source.id !== note.source.target) visit(state.box(state.notes[other]!.box))
+    })
+    state.setNoteLeader(at, leader)
   }
 }
