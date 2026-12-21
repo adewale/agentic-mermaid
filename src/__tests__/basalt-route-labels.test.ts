@@ -10,7 +10,10 @@ import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePo
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { labelGeometryShafts, labelShafts, labelSeatPaintContext } from '../layout/graph-paint-support.ts'
 import { createLayoutRouteEdges } from '../layout/route-marker-clearance.ts'
-import { repairLabelsOnSharedTrunks, settleGraphEdgeLabels, settleCaptionGeometry } from '../route-finishing.ts'
+import { repairLabelsOnSharedTrunks, settleGraphEdgeLabels, settleCaptionGeometry, closeRouteContracts, seatClippedGraphCaptions, findRouteHitches } from '../route-finishing.ts'
+import { applyDirectRouteContracts } from '../basalt/graph/route/contracts.ts'
+import { repairRoutePostFreeze } from '../basalt/graph/route/post-freeze.ts'
+import { finishRouteContracts } from '../basalt/graph/route/finish.ts'
 import { createRouteAccess } from '../basalt/graph/route/access.ts'
 import { placeRouteCaptions, routeCaptionPaint, routeCaptionShaftAccess } from '../basalt/graph/route/labels.ts'
 import { labelGeometryPaintClearance } from '../layout/label-seat.ts'
@@ -169,7 +172,7 @@ test('all136 actual official prefixes share caption placement with the legacy ad
   })
 })
 
-test('a real source channel defect rolls back earlier actual seats and reports the unavailable dependency', () => {
+test('a real source private channel completes and the caller journal restores all earlier seats and references', () => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-2131.mmd', import.meta.url), 'utf8')
   actual(source, state => {
     const from = state.nodes.find(row => row.source.id === 'state2')!, to = state.nodes.find(row => row.source.id === 'state1')!, other = state.nodes.find(row => row.source.id === 'state3')!
@@ -182,10 +185,15 @@ test('a real source channel defect rolls back earlier actual seats and reports t
     repairLabelsOnSharedTrunks(expected, state.graph, state.setup.style)
     expect(expected.edges[0]!.labelPosition).not.toEqual(earlier)
     expect([2, 3].some(at => JSON.stringify(expected.edges[at]!.points) !== JSON.stringify(oldPaths[at]))).toBe(true)
-    const setLabel = state.setLabel, writes: number[] = []
-    state.setLabel = (at, point) => { writes.push(at); setLabel(at, point) }
-    expect(placeRouteCaptions(state)).toEqual({ status: 'dependency-needed', dependency: 'private-channel', edge: 2, owner: 2 })
-    expect(writes).toContain(0)
+    settleGraphEdgeLabels(expected, state.graph, state.setup.style)
+    const frame = state.checkpoint(), setLabel = state.setLabel
+    let replacedCalls = 0
+    state.setLabel = () => { replacedCalls++; throw new Error('Public setter must not be authority') }
+    expect(placeRouteCaptions(state)).toEqual({ status: 'completed' })
+    expect(replacedCalls).toBe(0)
+    expect(state.edges.map(row => ({ points: state.pathPoints(row.path), labelPosition: row.label === undefined ? undefined : state.point(row.label) })))
+      .toEqual(expected.edges.map(row => ({ points: row.points, labelPosition: row.labelPosition })))
+    state.rollback(frame)
     const after = state.geometry.snapshot()
     expect({ ...after, revision: 0 }).toEqual({ ...before, revision: 0 })
     expect(state.preContractMetrics).toEqual(metrics)
@@ -194,20 +202,20 @@ test('a real source channel defect rolls back earlier actual seats and reports t
       expect(state.sourceReferences(at).label).toBe(ref.label)
     }
     state.setLabel = setLabel
-    // The frame was closed: an identical second attempt remains honest.
-    expect(placeRouteCaptions(state).status).toBe('dependency-needed')
-    expect({ ...state.geometry.snapshot(), revision: 0 }).toEqual({ ...before, revision: 0 })
+    expect(placeRouteCaptions(state)).toEqual({ status: 'completed' })
   })
 })
 
-test('an actual setter error restores the unit and escapes instead of becoming successful placement', () => {
+test('complete caption publication ignores replaced public writers and uses the genuine captured setters', () => {
   actual(fixtures.find(row => row.id === 'official/state:stateDiagram.md#16')!.source, state => {
-    const before = state.geometry.snapshot(), setLabel = state.setLabel, error = new Error('actual caption writer fault')
-    state.setLabel = (at, point) => { setLabel(at, point); throw error }
-    expect(() => placeRouteCaptions(state)).toThrow(error)
-    expect({ ...state.geometry.snapshot(), revision: 0 }).toEqual({ ...before, revision: 0 })
-    state.setLabel = setLabel
+    const expected = expectedDrawing(state), setLabel = state.setLabel
+    repairLabelsOnSharedTrunks(expected, state.graph, state.setup.style); settleGraphEdgeLabels(expected, state.graph, state.setup.style)
+    let calls = 0
+    state.setLabel = () => { calls++; throw new Error('Replaced public caption writer') }
     expect(placeRouteCaptions(state)).toEqual({ status: 'completed' })
+    expect(calls).toBe(0)
+    expect(state.edges.map(row => row.label === undefined ? undefined : state.point(row.label))).toEqual(expected.edges.map(row => row.labelPosition))
+    state.setLabel = setLabel
   })
 })
 
@@ -285,4 +293,69 @@ test('a numeric handle offers the actual thick-caption beside offset before any 
     expect(offered[0]).toBe(captionBesideOffset(access.edge(edge), state.setup.style.lineWidth ?? 1, block.height + 16))
     // The check stops before a hitch decision or receipt; this is not stage17.
   })
+})
+
+
+test('whole source16 then17 agrees on every actual official prefix without hydrating candidate geometry', () => {
+  for (const fixture of fixtures.filter(row => row.family === 'flowchart' || row.family === 'state')) actual(fixture.source, state => {
+    const expected = expectedDrawing(state), frame = state.checkpoint(), before = state.geometry.snapshot(), refs = state.edges.map((_, at) => state.sourceReferences(at))
+    repairLabelsOnSharedTrunks(expected, state.graph, state.setup.style); settleGraphEdgeLabels(expected, state.graph, state.setup.style)
+    const claims = closeRouteContracts(expected, state.graph, state.setup.style); seatClippedGraphCaptions(expected, state.graph, state.setup.style)
+    placeRouteCaptions(state)
+    expect(finishRouteContracts(state)).toEqual(claims)
+    expect(state.edges.map(row => ({ points: state.pathPoints(row.path), labelPosition: row.label === undefined ? undefined : state.point(row.label), claim: row.presentation.routeCertificate, ownClaim: Object.hasOwn(row.presentation, 'routeCertificate') })))
+      .toEqual(expected.edges.map(row => ({ points: row.points, labelPosition: row.labelPosition, claim: row.routeCertificate, ownClaim: Object.hasOwn(row, 'routeCertificate') })))
+    state.rollback(frame)
+    expect({ ...state.geometry.snapshot(), revision: 0 }).toEqual({ ...before, revision: 0 })
+    for (const [at, ref] of refs.entries()) { expect(state.sourceReferences(at).points).toBe(ref.points); expect(state.sourceReferences(at).label).toBe(ref.label) }
+  })
+})
+
+
+test('genuine source14 claims close an actual issue25 stale hitch and preserve caller rollback identities', () => {
+  const source = `flowchart LR
+  A[User] --> B[Login Page]
+  B --> C{Valid Credentials?}
+  C -- No --> B
+  C -- Yes --> D{MFA Enabled?}
+  D -- No --> G[Create Session]
+  D -- Yes --> E[Enter MFA Code]
+  E --> F{Code Valid?}
+  F -- No --> E
+  F -- Yes --> G`
+  actual(source, state => {
+    applyDirectRouteContracts(state)
+    const at = state.edges.findIndex(row => row.presentation.source === 'B' && row.presentation.target === 'C'), points = state.pathPoints(state.edges[at]!.path), a = points[0]!, b = points.at(-1)!
+    state.setRoute(at, [a, { x: (a.x + b.x) / 2, y: a.y }, { x: (a.x + b.x) / 2, y: a.y + 10 }, { x: b.x, y: a.y + 10 }])
+    const expected = expectedDrawing(state), frame = state.checkpoint(), before = state.geometry.snapshot(), rows = [...state.edges], refs = state.edges.map((_, at) => state.sourceReferences(at))
+    expect(findRouteHitches(expected, state.graph, state.setup.style)).not.toEqual([])
+    const claims = closeRouteContracts(expected, state.graph, state.setup.style); seatClippedGraphCaptions(expected, state.graph, state.setup.style)
+    expect(finishRouteContracts(state)).toEqual(claims)
+    expect(state.pathPoints(state.edges[at]!.path)).toHaveLength(2)
+    expect(state.edges.map(row => ({ points: state.pathPoints(row.path), label: row.label === undefined ? undefined : state.point(row.label), claim: row.presentation.routeCertificate })))
+      .toEqual(expected.edges.map(row => ({ points: row.points, label: row.labelPosition, claim: row.routeCertificate })))
+    state.rollback(frame)
+    expect({ ...state.geometry.snapshot(), revision: 0 }).toEqual({ ...before, revision: 0 })
+    for (const [at, ref] of refs.entries()) {
+      expect(state.edges[at]).toBe(rows[at]!)
+      expect(state.sourceReferences(at).points).toBe(ref.points); expect(state.sourceReferences(at).label).toBe(ref.label)
+      for (const [index, vertex] of ref.vertices.entries()) expect(state.sourceReferences(at).vertices[index]).toBe(vertex)
+    }
+  })
+})
+
+test('complete tail consumes actual14 and15 on real excursion and clipped-caption sources', () => {
+  for (const name of ['mermaid-2131', 'pele-100', 'cyclic-labelled-9-chains', 'frankenmermaid-14']) {
+    const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')
+    actual(source, state => {
+      applyDirectRouteContracts(state); repairRoutePostFreeze(state)
+      const expected = expectedDrawing(state)
+      repairLabelsOnSharedTrunks(expected, state.graph, state.setup.style); settleGraphEdgeLabels(expected, state.graph, state.setup.style)
+      const claims = closeRouteContracts(expected, state.graph, state.setup.style); seatClippedGraphCaptions(expected, state.graph, state.setup.style)
+      placeRouteCaptions(state)
+      expect(finishRouteContracts(state)).toEqual(claims)
+      expect(state.edges.map(row => ({ points: state.pathPoints(row.path), label: row.label === undefined ? undefined : state.point(row.label), claim: row.presentation.routeCertificate })))
+        .toEqual(expected.edges.map(row => ({ points: row.points, label: row.labelPosition, claim: row.routeCertificate })))
+    })
+  }
 })
