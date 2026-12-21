@@ -428,6 +428,81 @@ describe('Basalt actual graph connector and marker writer', () => {
     expect(count).toBeGreaterThan(20)
     expect(quadratics).toBeGreaterThan(0)
   })
+  test('actual final marker definitions and URL bindings retain resource-local emitted facts', () => {
+    const sources = [
+      'flowchart LR\nA --> B\nB --> A',
+      'flowchart TD\nA{Decision} x--x B((Circle))\nA o--o C([Stadium])\nB o--x C',
+      'flowchart LR\nA((Round)) <--> B[Box]\nB o--o C{Choice}\nC x--x A\nlinkStyle 0 stroke:#123456,stroke-width:2.123456789012345px\nlinkStyle 1 stroke:rgb(10 20 30),stroke-width:3.125px\nlinkStyle 2 stroke:#654321,stroke-width:2px',
+    ]
+    const absent = (attributes: Record<string, string>, flags: object): void => {
+      for (const [key, value] of Object.entries(flags)) {
+        expect(value).toBe('absent')
+        const name = key === 'className' ? 'class' : key === 'viewBox' || key === 'preserveAspectRatio' ? key : key.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())
+        expect(attributes[name]).toBeUndefined()
+      }
+    }
+    let defaults = 0, fixed = 0, roundedRefs = 0
+    const kinds = new Set<string>()
+    for (const source of sources) for (const options of [{}, { idPrefix: 'facts-', compact: true, shadow: true, style: { roles: { edge: { bendRadius: 12, lineWidth: 0.9 } } } }] satisfies RenderOptions[]) {
+      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), result = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: Boolean(sceneBackendContext(ctx.request).style) }), written = result.components
+      expect(result.svg).toBe(renderMermaidSVG(source, options))
+      const markers: Array<{ attributes: Record<string, string>; elements: Array<{ name: string; attributes: Record<string, string> }> }> = [], connectors: Array<Record<string, string>> = []
+      let current: typeof markers[number] | undefined
+      const parser = new SaxesParser({ xmlns: false })
+      parser.on('opentag', tag => {
+        if (tag.name === 'marker') { current = { attributes: { ...tag.attributes }, elements: [] }; markers.push(current) }
+        else if (current) current.elements.push({ name: tag.name, attributes: { ...tag.attributes } })
+        if ((tag.attributes.class ?? '').split(' ').includes('edge')) connectors.push({ ...tag.attributes })
+      })
+      parser.on('closetag', tag => { if (tag.name === 'marker') current = undefined })
+      parser.write(result.svg).close()
+      expect(written.observation.boundary).toBe('final')
+      expect(written.observation.markerDefinitions.length).toBe(markers.length)
+      for (const [index, row] of written.observation.markerDefinitions.entries()) {
+        const actual = markers[index]!, attrs = actual.attributes
+        expect(attrs.id).toBe(row.id)
+        expect({ width: Number(attrs.markerWidth), height: Number(attrs.markerHeight), refX: Number(attrs.refX), refY: Number(attrs.refY) }).toEqual({ width: row.width, height: row.height, refX: row.refX, refY: row.refY })
+        expect(attrs.orient).toBe(row.orient)
+        expect(attrs.markerUnits).toBe(row.units.attribute)
+        expect(row.coordinateSpace).toBe('marker-local')
+        expect(attrs.markerUnits ?? 'strokeWidth').toBe(row.units.effective)
+        if (row.units.attribute === undefined) defaults++; else if (row.units.attribute === 'userSpaceOnUse') fixed++
+        if (row.refX !== recorded.markers[index]!.refX) roundedRefs++
+        absent(attrs, row.ownAttributes)
+        expect(row.elements.length).toBe(actual.elements.length)
+        for (const [at, element] of row.elements.entries()) {
+          const emitted = actual.elements[at]!, geometry = element.geometry
+          expect(emitted.name).toBe(geometry.kind); kinds.add(geometry.kind)
+          if (geometry.kind === 'polygon') expect(emitted.attributes.points!.split(/\s*,\s*/).map(pair => pair.trim().split(/\s+/).map(Number))).toEqual(geometry.points.map(point => [point.x, point.y]))
+          else if (geometry.kind === 'circle') expect({ cx: Number(emitted.attributes.cx), cy: Number(emitted.attributes.cy), r: Number(emitted.attributes.r) }).toEqual({ cx: geometry.cx, cy: geometry.cy, r: geometry.r })
+          else expect({ x1: Number(emitted.attributes.x1), y1: Number(emitted.attributes.y1), x2: Number(emitted.attributes.x2), y2: Number(emitted.attributes.y2) }).toEqual({ x1: geometry.x1, y1: geometry.y1, x2: geometry.x2, y2: geometry.y2 })
+          for (const [key, name] of [['fill', 'fill'], ['stroke', 'stroke'], ['strokeWidth', 'stroke-width'], ['strokeLinecap', 'stroke-linecap'], ['strokeLinejoin', 'stroke-linejoin']] as const) expect(emitted.attributes[name]).toBe(element.paint[key])
+          absent(emitted.attributes, element.ownAttributes)
+          expect(() => { (element.paint as { stroke?: string }).stroke = 'red' }).toThrow()
+        }
+        expect(() => (row.elements as unknown[]).push({})).toThrow()
+      }
+      const visible = written.observation.operations.filter(op => op.written)
+      expect(visible.length).toBe(connectors.length)
+      for (const [index, op] of visible.entries()) {
+        const actual = connectors[index]!
+        expect(actual.class).toBe(op.className); expect(actual.fill).toBe(op.fill)
+        absent(actual, op.ownAttributes!)
+        for (const [name, binding] of [['marker-start', op.markerStartBinding], ['marker-end', op.markerEndBinding]] as const) {
+          if (!binding) { expect(actual[name]).toBeUndefined(); continue }
+          expect(actual[name]).toBe(`url(#${binding.id})`)
+          expect(written.observation.markerDefinitions[binding.definition]!.id).toBe(binding.id)
+          expect(() => { (binding as { definition: number }).definition = 999 }).toThrow()
+        }
+      }
+      expect(() => (written.observation.markerDefinitions as unknown[]).push({})).toThrow()
+      expect(isConstructedGraphSvg({ ...result, components: writeGraphConnectors(recorded) })).toBe(false)
+      expect(writeGraphDocument(recorded).components.observation.boundary).toBe('backend')
+    }
+    expect(defaults).toBeGreaterThan(0); expect(fixed).toBeGreaterThan(0)
+    expect(kinds).toEqual(new Set(['polygon', 'circle', 'line']))
+    expect(roundedRefs).toBeGreaterThan(0)
+  })
   test('curves, marker kinds, colors, fixed widths, backoffs, namespaces and semantic metadata retain exact bytes', () => {
     const sources = [
       'flowchart TD\nA{Decision} x--x B((Circle))\nA o--o C([Stadium])\nB o--x C',
