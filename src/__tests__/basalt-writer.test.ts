@@ -46,7 +46,7 @@ import { extractDirectRoutes } from '../basalt/graph/route/index.ts'
 import { appendFinalRouteCanvas } from '../basalt/graph/route/canvas.ts'
 import { applyRouteTitle } from '../basalt/graph/route/title.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
-import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
+import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../experimental-performance.ts'
 
 function context(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedPacketDiagram> & { request: ResolvedRenderRequest } {
@@ -1791,7 +1791,7 @@ describe('Basalt whole-source viewport envelopes', () => {
         expect(Array.from(value.state.geometry.boxes.x)).toEqual(Array.from(before.boxes.x))
         expect(Array.from(value.state.geometry.points.x)).toEqual(Array.from(before.points.x))
       }
-      if (profile) withTextMeasurementExecution(profile, run); else run()
+      if (profile) withTextMeasurementExecution(createTextMeasurementExecution(profile, 'Inter'), run); else run()
     }
   })
 })

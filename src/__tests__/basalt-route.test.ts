@@ -576,12 +576,16 @@ test('grouped lane prediction reads genuine slab handles, invisible channels and
 })
 
 test('official flowchart106 fanout writes raw fractional slab routes and journals construction plus certificate presence', async () => {
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { normalizeMermaidSource } = await import('../mermaid-source.ts')
   const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } = await import('../basalt/graph/route/index.ts')
   const { emitSymmetricFanoutGeometry } = await import('../layout/passes/fanout.ts')
   const { assignBundledGeometryLabels } = await import('../layout/passes/bundled-labels.ts')
   const { routeFanoutAccess } = await import('../basalt/graph/route/fanout.ts')
   const { seatCaptionGeometry } = await import('../layout/label-seat.ts')
   const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#106')!.source
+  renderMermaidSVG(source, { embedFontImport: false })
   routeSource(source, state => {
     alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state); bundleRoutePaths(state); clipRouteShapes(state)
     const access = routeFanoutAccess(state, proposed => {
@@ -611,7 +615,7 @@ test('official flowchart106 fanout writes raw fractional slab routes and journal
     expect(state.edges).toEqual(rows)
     expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual(original)
     expect(state.preContractMetrics).toEqual(metrics)
-  })
+  }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText)))
 })
 
 test('grouped caption fanout preserves the source paint charge and retained seats through actual slab trials', async () => {
