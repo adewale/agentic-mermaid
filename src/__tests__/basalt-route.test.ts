@@ -1575,3 +1575,55 @@ test('complete metadata projection refuses source label accessors before calling
     expect(readRouteLaneInputs(state).metadataStable()).toBe(true)
   })
 })
+
+test('constructor producer authority survives public method replacement and journals real bundle, claim and anchor publication', async () => {
+  const { readRouteProducerAccess } = await import('../basalt/graph/route/model.ts')
+  const { clipEdgeToShape } = await import('../shape-clipping.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const source = 'flowchart LR\nA[Producer custody] --> B[First target]\nA --> C[Second target]'
+  routeSource(source, state => {
+    const routes = [
+      [{ x: 20, y: 10 }, { x: 60, y: 10 }, { x: 60, y: 0 }, { x: 100, y: 0 }],
+      [{ x: 20, y: 10 }, { x: 60, y: 10 }, { x: 60, y: 40 }, { x: 100, y: 40 }],
+    ]
+    routes.forEach((points, at) => state.setRoute(at, points)); state.retainBundles([0, 1])
+    const producer = readRouteProducerAccess(state), input = readRouteLaneInputs(state), before = state.geometry.snapshot(), row = state.edges[0]!, refs = input.sourceReferences(0), witness = producer.bundleBeforeRewrite(0)
+    const claim = layoutGraphSync(parseMermaid(source)).edges[0]!.routeCertificate
+    if (!claim || !witness) throw new Error('Actual source producer claim and construction are required')
+    const methods = ['setRoute', 'setLabel', 'setRouteCertificate', 'bundleBeforeRewrite', 'retainBundleAfterRewrite', 'checkpoint', 'commit', 'rollback', 'beginSourceValueCopy', 'captureSourceAnchorDecisions'] as const
+    const descriptors = Object.fromEntries(methods.map(key => [key, Object.getOwnPropertyDescriptor(state, key)!]))
+    let replacedCalls = 0
+    for (const key of methods) Object.defineProperty(state, key, { value() { replacedCalls++; throw new Error('Replaced public method') }, configurable: true })
+    try {
+      expect(Object.isFrozen(producer)).toBe(true)
+      expect(readRouteProducerAccess(state)).toBe(producer)
+      const outer = producer.checkpoint(), inner = producer.checkpoint()
+      producer.setRoute(0, clipEdgeToShape(routes[0]!, { shape: 'rectangle', x: 90, y: -10, width: 20, height: 20 }, false))
+      producer.retainBundleAfterRewrite(0, witness)
+      producer.setLabel(0, { x: 75, y: 0 }); producer.setRouteCertificate(0, claim)
+      expect(input.hasConstructed(0)).toBe(true)
+      expect(input.edges[0]!.routeCertificate).toBe(claim)
+      expect(input.point(input.edges[0]!.label!)).toEqual({ x: 75, y: 0 })
+      const liveReferences = input.sourceReferences(0), restoreAnchors = producer.captureSourceAnchorDecisions(), copy = producer.beginSourceValueCopy()
+      expect(input.sourceReferences(0).points).not.toBe(liveReferences.points)
+      copy.publish(() => false, () => false); restoreAnchors()
+      expect(input.sourceReferences(0)).toEqual(liveReferences)
+      producer.commit(inner); producer.rollback(outer)
+      const restored = state.geometry.snapshot()
+      expect(state.geometry.revision).toBeGreaterThan(before.revision)
+      expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths })
+      expect(state.edges[0]).toBe(row)
+      expect(input.sourceReferences(0)).toEqual(refs)
+      expect(producer.bundleBeforeRewrite(0)).toBe(witness)
+      expect(replacedCalls).toBe(0)
+      const direction = state.graph.direction
+      state.graph.direction = direction === 'BT' ? 'LR' : 'BT'
+      try { expect(() => readRouteProducerAccess(state)).toThrow() }
+      finally { state.graph.direction = direction }
+    } finally { Object.defineProperties(state, descriptors) }
+  })
+  let accessorCalls = 0
+  expect(() => readRouteProducerAccess({ get geometry() { accessorCalls++; return null } })).toThrow('authentic RouteStorage')
+  expect(accessorCalls).toBe(0)
+})

@@ -1,9 +1,25 @@
-import type { Direction, MermaidGraph, Point, RouteClass } from '../../../types.ts'
+import type { Direction, MermaidGraph, Point, RouteCertificate, RouteClass } from '../../../types.ts'
 import { classifyRoutes, type LabelMetricsStyle } from '../../../layout/route-geometry.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
-import type { RouteEdge, RouteGroup, RouteLayoutEdge, RouteLayoutInputs, RouteLayoutNode, RouteNode } from './model.ts'
+import type { RouteCheckpoint, RouteEdge, RouteGroup, RouteLayoutEdge, RouteLayoutInputs, RouteLayoutNode, RouteNode } from './model.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
 import { captureRoutePaintMetadata } from './paint-metadata.ts'
+
+import type { BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
+
+/** Mutable authority is internal and separate from authenticated readonly facts. */
+export interface RouteProducerAccess {
+  setRoute(at: number, values: readonly Point[]): void
+  setLabel(at: number, value: Point | undefined): void
+  setRouteCertificate(at: number, certificate: RouteCertificate): void
+  bundleBeforeRewrite(at: number): BundleRouteGeometry | undefined
+  retainBundleAfterRewrite(at: number, before: BundleRouteGeometry | undefined): void
+  beginSourceValueCopy(): { publish(pointsChanged: (at: number) => boolean, labelChanged: (at: number) => boolean): void }
+  captureSourceAnchorDecisions(): () => void
+  checkpoint(): RouteCheckpoint
+  commit(frame: RouteCheckpoint): void
+  rollback(frame: RouteCheckpoint): void
+}
 
 type Field = { readonly owner?: object; readonly value: unknown; readonly present: boolean }
 type Data = (value: object, key: PropertyKey) => Field
