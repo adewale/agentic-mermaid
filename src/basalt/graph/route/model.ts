@@ -215,9 +215,21 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   // These tags contain reference decisions, never coordinates or old geometry.
   // A fresh version object on every publication cannot ABA after rollback.
   type SourceVertex = { readonly path: number; version: object; vertex: number }
-  type SourcePath = { readonly version: object; readonly vertices: readonly SourceVertex[] }
+  type SourcePath = { readonly version: object; readonly vertices: readonly SourceVertex[]; readonly reference: object; readonly pointReferences: readonly object[] }
   const sourcePaths = new Map<number, SourcePath>(), sourceAnchors = new Map<number, SourceVertex>()
   const sourceReads = new WeakMap<object, SourceVertex>()
+  const arrayReads = new WeakMap<object, object>(), pointReads = new WeakMap<object, object>(), anchorReferences = new Map<number, object>()
+  const reference = (reads: WeakMap<object, object>, value: object): object => {
+    let token = reads.get(value)
+    if (!token) { token = Object.freeze({}); reads.set(value, token) }
+    return token
+  }
+  const anchorReference = (row: number, token: object | undefined): void => {
+    const before = anchorReferences.get(row)
+    if (before === token) return
+    remember(() => { if (before) anchorReferences.set(row, before); else anchorReferences.delete(row) })
+    if (token) anchorReferences.set(row, token); else anchorReferences.delete(row)
+  }
   const sourcePath = (path: number, value: SourcePath | undefined): void => {
     const before = sourcePaths.get(path)
     remember(() => { if (before) sourcePaths.set(path, before); else sourcePaths.delete(path) })
@@ -235,7 +247,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const origin = sourceReads.get(value)
       return origin?.path === path ? origin : { path, version, vertex }
     })
-    sourcePath(path, { version, vertices })
+    sourcePath(path, { version, vertices, reference: reference(arrayReads, values), pointReferences: Object.freeze(values.map(value => reference(pointReads, value))) })
     values.forEach((value, vertex) => {
       const origin = vertices[vertex]!, beforeVersion = origin.version, beforeVertex = origin.vertex
       if (beforeVersion !== version || beforeVertex !== vertex) {
@@ -255,15 +267,22 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const point = (at: number) => {
     const value = { x: geometry.points.x[at]!, y: geometry.points.y[at]! }, origin = sourceAnchors.get(at)
     if (origin) sourceReads.set(value, origin)
+    const token = anchorReferences.get(at)
+    if (token) pointReads.set(value, token)
     return value
   }
   const pathPoints = (at: number) => {
     const start = geometry.paths.pointStart[at]!, count = geometry.paths.pointCount[at]!
-    return Array.from({ length: count }, (_, i) => {
+    const values = Array.from({ length: count }, (_, i) => {
       const value = point(start + i), origin = sourcePaths.get(at)?.vertices[i]
       if (origin) sourceReads.set(value, origin)
+      const token = sourcePaths.get(at)?.pointReferences[i]
+      if (token) pointReads.set(value, token)
       return value
     })
+    const token = sourcePaths.get(at)?.reference
+    if (token) arrayReads.set(values, token)
+    return values
   }
   const writePath = (owner: number, values: readonly { x: number; y: number }[]): number => {
     const pointStart = geometry.points.owner.length
@@ -280,20 +299,28 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     nodes: roster(nodes), groups: roster(groups), groupRoots: roster(groupRoots), edges: roster(edges), notes: roster(notes),
     box, point, pathPoints,
     sourceAnchorVertex,
+    /** Coordinate-free identities of the actual source array/anchor values.
+     * Publication epochs and geometry revision do not establish these facts. */
+    sourceReferences(at: number): Readonly<{ points: object; vertices: readonly object[]; label?: object }> {
+      const edge = edges[at]
+      if (!edge) throw new RangeError('Unknown source route occurrence')
+      return Object.freeze({ points: sourcePaths.get(edge.path)!.reference, vertices: sourcePaths.get(edge.path)!.pointReferences,
+        ...(edge.label === undefined ? {} : { label: anchorReferences.get(edge.label) }) })
+    },
     /** Actual source private-copy boundary. Conditional publication keeps the
      * old route generation or old anchor reference independently. */
     beginSourceValueCopy() {
-      const before = edges.map(edge => ({ path: edge.path, route: sourcePaths.get(edge.path)!, label: edge.label, anchor: edge.label === undefined ? undefined : sourceAnchors.get(edge.label) }))
+      const before = edges.map(edge => ({ path: edge.path, route: sourcePaths.get(edge.path)!, label: edge.label, anchor: edge.label === undefined ? undefined : sourceAnchors.get(edge.label), anchorReference: edge.label === undefined ? undefined : anchorReferences.get(edge.label) }))
       for (const row of before) {
         const version = Object.freeze({})
-        sourcePath(row.path, { version, vertices: row.route.vertices.map((_, vertex) => ({ path: row.path, version, vertex })) })
-        if (row.label !== undefined) sourceAnchor(row.label, undefined)
+        sourcePath(row.path, { version, vertices: row.route.vertices.map((_, vertex) => ({ path: row.path, version, vertex })), reference: Object.freeze({}), pointReferences: Object.freeze(row.route.vertices.map(() => Object.freeze({}))) })
+        if (row.label !== undefined) { sourceAnchor(row.label, undefined); anchorReference(row.label, Object.freeze({})) }
       }
       return { publish(pointsChanged: (at: number) => boolean, labelChanged: (at: number) => boolean) {
         before.forEach((row, at) => {
           if (!pointsChanged(at)) sourcePath(row.path, row.route)
           const label = edges[at]!.label
-          if (!labelChanged(at) && label !== undefined) sourceAnchor(label, row.anchor)
+          if (!labelChanged(at) && label !== undefined) { sourceAnchor(label, row.anchor); anchorReference(label, row.anchorReference) }
         })
       } }
     },
@@ -305,7 +332,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         for (const [at, vertex] of decisions.entries()) if (vertex !== undefined && (edges[at]?.label === undefined || !sourcePaths.get(edges[at]!.path)?.vertices[vertex])) throw new Error('Source anchor decision no longer fits its published path')
         decisions.forEach((vertex, at) => {
           const edge = edges[at]!
-          if (edge.label !== undefined) sourceAnchor(edge.label, vertex === undefined ? undefined : sourcePaths.get(edge.path)!.vertices[vertex])
+          if (edge.label !== undefined) {
+            sourceAnchor(edge.label, vertex === undefined ? undefined : sourcePaths.get(edge.path)!.vertices[vertex])
+            if (vertex !== undefined) anchorReference(edge.label, sourcePaths.get(edge.path)!.pointReferences[vertex])
+          }
         })
       }
     },
@@ -358,7 +388,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const at = edges.length, pointCount = points.length, path = writePath(value.owner, points)
       const anchor = label ? geometry.appendPoint({ owner: value.owner, role: 'text-anchor', ...label }) : undefined
       publishSourcePath(path, points)
-      if (anchor !== undefined && label) sourceAnchor(anchor, sourceReads.get(label))
+      if (anchor !== undefined && label) { sourceAnchor(anchor, sourceReads.get(label)); anchorReference(anchor, reference(pointReads, label)) }
       const visible = value.presentation.style !== 'invisible'
       addContributions(visible, pointCount, 1)
       remember(() => { edges.length = at; layoutEdges.length = at; edgeGuards.length = at; bundleTokens.length = at; bundleMembers.delete(at); addContributions(visible, pointCount, -1) })
@@ -405,10 +435,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     },
     setLabel(at: number, value: { x: number; y: number } | undefined): void {
       const edge = edges[at]!
-      if (value && edge.label !== undefined) { geometry.setPoint(edge.label, { owner: edge.owner, role: 'text-anchor', x: value.x, y: value.y }); sourceAnchor(edge.label, sourceReads.get(value)); return }
+      if (value && edge.label !== undefined) { geometry.setPoint(edge.label, { owner: edge.owner, role: 'text-anchor', x: value.x, y: value.y }); sourceAnchor(edge.label, sourceReads.get(value)); anchorReference(edge.label, reference(pointReads, value)); return }
       if (value && edge.label === undefined) {
         const label = geometry.appendPoint({ owner: edge.owner, role: 'text-anchor', x: value.x, y: value.y })
-        sourceAnchor(label, sourceReads.get(value))
+        sourceAnchor(label, sourceReads.get(value)); anchorReference(label, reference(pointReads, value))
         remember(() => { edges[at] = edge })
         edges[at] = Object.freeze({ ...edge, label }); return
       }
