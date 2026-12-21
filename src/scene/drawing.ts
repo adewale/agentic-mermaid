@@ -12,6 +12,13 @@ export interface DrawingDocument<T> extends Omit<SceneDoc, 'parts'> { parts: T[]
  * caller-supplied markup: consumers compile the shared theme/font resources.
  */
 export type CommonDocumentRecipe = Readonly<Omit<Parameters<typeof marks.documentOpen>[0], 'extraCss' | 'maxWidth'>>
+/** The ordinary rectangle producer keeps source metadata separate from its
+ * frame. A direct factory can retain that frame reference as an existing slab
+ * box; the default factory constructs the same legacy primitive. */
+export interface GraphRectangleNodeFactory<T, Frame> {
+  frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
+  rectangle(marks: DrawingFactory<T>, reference: Frame, fields: Readonly<{ id: string; role: 'node'; rx: number; ry: number; paint: MarkPaint }>): T
+}
 /** The current graph node's semantic wrapper, projected before serialization. */
 export interface GraphNodeGroupRecipe<T> {
   readonly id: string
