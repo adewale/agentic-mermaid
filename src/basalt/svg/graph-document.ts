@@ -10,7 +10,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
 import { buildStyleBlock, createCommonPaletteCssResolver, svgOpenTag, svgRootStyle } from '../../theme.ts'
-import { isRecordedGraphDocument, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type WrittenGraphConnectors } from './graph-connectors.ts'
+import { isRecordedGraphDocument, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type GraphCompoundOccurrence, type WrittenGraphConnectors } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
 
 export interface GraphDocumentOptions { readonly pageBackdrop?: boolean }
@@ -29,7 +29,7 @@ export interface WrittenGraphWrapper {
 }
 /** Immutable enclosing-wrapper chain avoids copying ancestors per occurrence. */
 export interface GraphEmittedAncestor { readonly wrapper: WrittenGraphWrapper; readonly parent?: GraphEmittedAncestor }
-export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContext; ancestors?: GraphEmittedAncestor }> & (
+export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContext; ancestors?: GraphEmittedAncestor; compound?: GraphCompoundOccurrence }> & (
   | Readonly<{ kind: 'open' | 'close'; wrapper: WrittenGraphWrapper }>
   | Readonly<{ kind: 'defs'; resourceIds: readonly string[] }>
   | Readonly<{ kind: 'backdrop'; width: number; height: number; fill: string }>
@@ -42,7 +42,7 @@ export interface WrittenGraphSurface {
   readonly diagnosticIdentity?: Readonly<{ id: string; role: string }>
   /** Source shape hint and compound occurrence indices, never DOM attributes. */
   readonly sourceSolidFill?: true
-  readonly compound?: Readonly<{ childIndex: number; childCount: 2 }>
+  readonly compound?: Readonly<{ childIndex: number; childCount: 2 | 3 }>
   readonly publicIdentity?: Readonly<{ id: string; role: string }>
   /** Post-format operands actually serialized, never recovered by parsing d. */
   readonly geometry: Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }> | Readonly<{ kind: 'top-band'; x: number; y: number; right: number; bottom: number; radius: number; topStart?: number; topEnd?: number; shoulderY?: number }>
@@ -131,7 +131,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     }
     if (event.kind === 'leaf') {
       chunks.push({ kind: recorded.labelList.operations[event.index]!.kind === 'prepared-text' ? 'text' : 'plain', value: indentLines(components.labelLeaves!.leaves[event.index]!, event.indent).slice(event.indent) })
-      tape.push(Object.freeze({ kind: 'leaf', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: event.index, observed: leafGeometry, written: true })); continue
+      tape.push(Object.freeze({ kind: 'leaf', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: event.index, observed: leafGeometry, written: true, ...(event.compound ? { compound: event.compound } : {}) })); continue
     }
     const op = recorded.surfaces[event.index]!, view = recorded.geometry
     const n = (value: number): number => Number(formatSvgNumber(value))
@@ -186,7 +186,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     if (publicIdentity) attrs += attribute('data-id', publicIdentity.id) + attribute('data-role', publicIdentity.role)
     plain(`<${tag}${attrs} />`)
     surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: Object.freeze({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, primitive, paint: Object.freeze(writtenPaint) }))
-    tape.push(Object.freeze({ kind: 'surface', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: surfaces.length - 1, observed: surfaceContext, written: true }))
+    tape.push(Object.freeze({ kind: 'surface', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: surfaces.length - 1, observed: surfaceContext, written: true, ...(event.compound ? { compound: event.compound } : {}) }))
   }
   if (ancestors) throw new TypeError('Graph writer retained an unclosed wrapper')
   plain('\n</svg>')

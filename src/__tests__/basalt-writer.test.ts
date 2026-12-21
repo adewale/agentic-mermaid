@@ -516,7 +516,7 @@ describe('Basalt complete closed graph document', () => {
       const eligible = !ctx.positioned.notes?.length && simpleGroups(ctx.positioned.groups) && ctx.positioned.nodes.every(node => {
         const outline = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0)
         const g = outline.geometry
-        const numeric = g.kind === 'rect' || g.kind === 'line' || g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'polygon' || g.kind === 'compound' && g.children.length === 2 && g.children.every(child => child.kind === 'circle')
+        const numeric = g.kind === 'rect' || g.kind === 'line' || g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'polygon' || g.kind === 'compound' && (g.children.length === 2 && g.children.every(child => child.kind === 'circle') || node.shape === 'subroutine' && g.children.length === 3 && g.children[0]!.kind === 'rect' && g.children[1]!.kind === 'line' && g.children[2]!.kind === 'line')
         return numeric && (!outline.solid || node.shape === 'state-start' || node.shape === 'state-end') && node.shape !== 'state-note' && !node.icon && !node.image
       })
       if (!eligible) { expect(() => recordGraphDocument(ctx, fixture.source)).toThrow(); continue }
@@ -678,8 +678,58 @@ describe('Basalt complete closed graph document', () => {
     expect(statuses).toEqual(['start', 'end'])
     expect(result.svg).not.toContain('data-status=')
   })
+  test('actual subroutine rectangle and rails preserve mixed-leaf order, paint and first-only identity', () => {
+    const sources = [
+      'flowchart LR\n    id1[[This is the text in the box]]',
+      'flowchart TD\nA[["Protected & <b>Read</b><br/>second line"]]\nstyle A fill:#ddffdd,stroke:#116633,stroke-width:2.125px,stroke-dasharray:5px 2px\nclick A "https://example.com/a?x=1&y=2"',
+    ]
+    for (const source of sources) for (const options of [{}, { compact: true, idPrefix: 'sub-', shadow: true, transparent: true, style: { roles: { node: { cornerRadius: 7.25 } } } }] satisfies RenderOptions[]) {
+      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
+      const backend = writeGraphDocument(recorded, { pageBackdrop }), written = writeFinalGraphSvg(recorded, { pageBackdrop, compact: options.compact, idPrefix: options.idPrefix })
+      expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
+      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
+      expect(written.svg).toBe(renderMermaidSVG(source, options))
+      const children = written.emission.tape.filter(event => event.compound)
+      expect(children.map(event => event.kind)).toEqual(['leaf', 'surface', 'surface'])
+      expect(children.map(event => event.compound!.childIndex)).toEqual([0, 1, 2])
+      expect(children.map(event => event.compound!.childCount)).toEqual([3, 3, 3])
+      expect(children.map(event => event.compound!.diagnosticIdentity)).toEqual(Array(3).fill({ id: `node-shape:${ctx.positioned.nodes[0]!.id}`, role: 'node' }))
+      expect(children[1]!.order).toBe(children[0]!.order + 1); expect(children[2]!.order).toBe(children[1]!.order + 1)
+      const first = children[0]!, left = children[1]!, right = children[2]!
+      if (first.kind !== 'leaf' || left.kind !== 'surface' || right.kind !== 'surface') throw new Error('Expected actual rect/line/line events')
+      const rect = written.components.labelLeaves!.observation.operations[first.operationIndex]!, rails = [left, right].map(event => written.surfaces[event.operationIndex]!)
+      expect(rect.kind).toBe('rect'); expect(rect.publicIdentity).toBeDefined()
+      expect(rails.map(rail => rail.publicIdentity)).toEqual([undefined, undefined])
+      expect(rails.every(rail => rail.declaredOwner === rect.owner)).toBe(true)
+      expect(children.every(event => event.ancestors === first.ancestors)).toBe(true)
+      const actual = scanSvgStartTags(written.svg).filter(tag => tag.name === 'rect' && tag.attributes.some(attr => attr.name === 'data-id' && attr.value === rect.publicIdentity!.id) || tag.name === 'line')
+      expect(actual.map(tag => tag.name)).toEqual(['rect', 'line', 'line'])
+      for (const [i, tag] of actual.entries()) {
+        const attrs = Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])), observation = i === 0 ? rect : rails[i - 1]!
+        for (const name of ['fill', 'stroke'] as const) expect(attrs[name]).toBe(observation.paint[name])
+        expect(attrs['stroke-width']).toBe(observation.paint.strokeWidth)
+        expect(attrs['stroke-dasharray']).toBe(observation.paint.strokeDasharray)
+        if (i > 0) { expect(attrs['data-id']).toBeUndefined(); expect(attrs['data-role']).toBeUndefined(); expect(attrs.class).toBeUndefined() }
+      }
+      expect(() => { (first.compound as { childIndex: number }).childIndex = 2 }).toThrow()
+    }
+    const source = sources[0]!, ctx = graphContext(source), moved = { ...ctx, positioned: { ...ctx.positioned, nodes: [{ ...ctx.positioned.nodes[0]!, x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }] } }
+    const recorded = recordGraphDocument(moved, source), backendContext = sceneBackendContext(ctx.request), written = writeGraphDocument(recorded)
+    expect(written.svg).toBe(DefaultBackend.render(lowerGraphScene(moved), backendContext))
+    const lineEvents = written.emission.tape.filter(event => event.kind === 'surface' && event.compound)
+    expect(lineEvents.length).toBe(2)
+    for (const event of lineEvents) {
+      if (event.kind !== 'surface') throw new Error('Expected rail')
+      const rail = written.surfaces[event.operationIndex]!
+      expect(rail.geometry.kind).toBe('line')
+      if (rail.geometry.kind !== 'line') throw new Error('Expected rail coordinates')
+      const points = recorded.geometry.points, surface = recorded.surfaces[rail.sourceIndex]!
+      if (surface.kind !== 'line') throw new Error('Expected source rail')
+      expect(points.x[surface.start]).toBe(event.compound!.childIndex === 1 ? moved.positioned.nodes[0]!.x + 8 : moved.positioned.nodes[0]!.x + moved.positioned.nodes[0]!.width - 8)
+    }
+  })
   test('unsupported artwork refuses the whole document while explicit copied-node recording remains available', () => {
-    for (const source of ['flowchart TD\nA[(Cylinder)] --> B', 'flowchart TD\nA[[Subroutine]] --> B', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
+    for (const source of ['flowchart TD\nA[(Cylinder)] --> B', 'flowchart TD\nA[|borders:lt|Partial] --> B', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
       const ctx = graphContext(source)
       expect(() => recordGraphDocument(ctx, source)).toThrow()
     }
