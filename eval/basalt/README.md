@@ -103,7 +103,7 @@ revision/provenance is required for a qualified report, as for the full oracle.
 ## Direct graph routing checkpoints
 
 `route.ts` compares the actual slab extraction, layer alignment, peer-sizing
-port-lane, peer-centering, rank-distance and bundle consumers against the same frozen flowchart/state source. It retains
+port-lane, peer-centering, rank-distance, bundle and shape-clipping consumers against the same frozen flowchart/state source. It retains
 source occurrences, prepared text, hierarchy segments and presentation separately from
 mutable raw-pixel boxes, paths and anchors. Shared controllers use the existing
 iteration order, arithmetic and shape/marker admission predicates. Candidate
@@ -122,7 +122,7 @@ Each retained checkpoint compares exact geometry and the source's before/after
 bend, straight-route, port-attachment, crossing and peer-symmetry measurements. The source
 checkout must be clean at the capture revision; its original rubric measures
 the retained source payload independently of the candidate's lifted helpers.
-The report explicitly covers only the first seven stages; the remaining twelve
+The report explicitly covers only the first eight stages; the remaining eleven
 stages still need direct consumers. Centering keeps the original bounded
 paint-support packing, source ordering and soft budgets. Its direct candidate
 stages real slab edits in a nested journal and republishes only the accepted
@@ -161,6 +161,15 @@ update those contributions; straight-route counts remain independent. The old
 producer's live rubric, with its actual member set/records, independently checks
 before/after bundle budgets. Post-bundle route mutations must use the owned
 `setRoute`/access setters so evidence and counters are revalidated.
+
+Clipping shares the original duplicate-filter→boundary-trim→source-clip→target-
+clip sequence, followed by explicit construction renewal. Its actual port-rate
+and endpoint-approach contributions enforce the existing improve-only approach
+budget and conditional port-rate allowance; failure escapes without cosmetic
+rollback. Approach contributions are initialized only when consumed, follow
+real route/body writes, and restore lazy absence as well as numeric values on
+nested rollback. The frozen producer supplies both live metric readings and
+post-clip construction ownership; unknown or missing boundaries fail.
 
 Ordinary caption shifts, terminal-slot seating and labelled off-outline repair
 share the existing source rules. Caption seating uses simple paint clearance,

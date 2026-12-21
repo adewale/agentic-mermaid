@@ -1,4 +1,5 @@
 import { portLaneJournal, type PortLaneStorage } from '../../../layout/passes/port-access.ts'
+import { invalidEndpointApproaches } from '../../../layout/route-geometry.ts'
 import { portAttachment, portGeometryCounts } from '../../../layout-rubric.ts'
 import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../../../shared/rectangle.ts'
@@ -48,6 +49,28 @@ export function createRouteAccess(state: RouteStorage) {
     attached += next - old; attachments[at] = next
     remember(() => { attached += old - next; attachments[at] = old })
   }
+  let approaches: number[] | undefined, invalidApproaches = 0
+  const approachCount = (at: number) => {
+    const edge = data(at)
+    if (edge.style === 'invisible') return 0
+    const source = nodeById.get(edge.source), target = nodeById.get(edge.target)
+    return invalidEndpointApproaches({ points: points(at) }, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target))
+  }
+  const refreshApproaches = (at: number) => {
+    if (!approaches) return
+    const row = approaches, old = row[at]!, next = approachCount(at)
+    if (old === next) return
+    invalidApproaches += next - old; row[at] = next
+    remember(() => { invalidApproaches += old - next; row[at] = old })
+  }
+  const endpointApproaches = () => {
+    if (!approaches) {
+      approaches = edges.map(approachCount); invalidApproaches = approaches.reduce((sum, value) => sum + value, 0)
+      // First consumption inside a proposal also belongs to its journal.
+      remember(() => { approaches = undefined; invalidApproaches = 0 })
+    }
+    return invalidApproaches
+  }
   const pair = (a: number, b: number) => { const lo = Math.min(a, b), hi = Math.max(a, b); return { lo, hi, value: pairs.get(lo)?.get(hi) ?? 0 } }
   const writePair = (lo: number, hi: number, value: number) => {
     if (value) { const row = pairs.get(lo) ?? new Map<number, number>(); row.set(hi, value); pairs.set(lo, row) }
@@ -75,13 +98,13 @@ export function createRouteAccess(state: RouteStorage) {
         state.geometry.setPoint(row, { owner: node.owner, role: 'port', x: axis === 'x' ? point.x + delta : point.x, y: axis === 'y' ? point.y + delta : point.y })
       }
       for (const labelAt of state.placement.nodes[node.placed]!.labels) state.translateBox(state.placement.labels[labelAt]!.box, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
-      for (const edge of incident.get(id(at)) ?? []) refreshAttachments(edge)
+      for (const edge of incident.get(id(at)) ?? []) { refreshAttachments(edge); refreshApproaches(edge) }
     },
     setPoints(at, values) {
       const neighbors = new Set([...routeNeighbors(points(at)), ...routeNeighbors(values)])
       for (const [lo, row] of pairs) for (const hi of row.keys()) if (lo === at) neighbors.add(hi); else if (hi === at) neighbors.add(lo)
       state.setRoute(at, values)
-      refreshAttachments(at)
+      refreshAttachments(at); refreshApproaches(at)
       for (const other of neighbors) refreshPair(at, other)
     },
     setLabel: (at, label) => state.setLabel(at, label),
@@ -105,7 +128,7 @@ export function createRouteAccess(state: RouteStorage) {
   measured = counts.measured; attached = counts.attached
   for (const at of edges) attachments[at] = endAttachments(at)
   for (const at of edges) for (const other of routeNeighbors(points(at))) if (other > at) refreshPair(at, other)
-  return { ...portLaneJournal(base),
+  return { ...portLaneJournal(base), endpointApproaches,
     setGroupBox(at: number, value: { x: number; y: number; width: number; height: number }) {
       const group = state.groups[at]!, old = state.box(group.box), dx = value.x - old.x, dy = value.y - old.y
       state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...rectangleFromSize(value.x, value.y, value.width, value.height) })

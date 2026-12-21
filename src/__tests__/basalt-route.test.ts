@@ -432,7 +432,7 @@ test('constructed slab bundle evidence follows stable path ownership through lab
 })
 
 test('official flowchart83 constructs the actual four-route bus and restores trial ranges plus ownership on rollback', async () => {
-  const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths } = await import('../basalt/graph/route/index.ts')
+  const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } = await import('../basalt/graph/route/index.ts')
   const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#83')!.source
   routeSource(source, state => {
     expect(state.ownsLayoutInputs()).toBe(true)
@@ -447,6 +447,10 @@ test('official flowchart83 constructs the actual four-route bus and restores tri
     expect(state.pathPoints(state.edges[2]!.path)).toEqual([{ x: 158, y: 76.90625 }, { x: 158, y: 101.28125 }, { x: 70, y: 101.28125 }, { x: 70, y: 125.65625 }])
     for (const { start, count } of ranges.filter(row => row.count !== 4)) expect(Array.from({ length: count }, (_, at) => state.geometry.points.active[start + at])).toEqual(Array.from({ length: count }, () => 0))
     expect(state.edges.map(edge => edge.path)).toEqual(ranges.map(row => row.path))
+    expect(clipRouteShapes(state)).toEqual({ before: { portRate: 1, endpointApproaches: 0 }, after: { portRate: 1, endpointApproaches: 0 } })
+    expect(state.pathPoints(state.edges[0]!.path)).toEqual([{ x: 70, y: 77.65625 }, { x: 70, y: 101.28125 }, { x: 70, y: 125.65625 }])
+    expect(state.edges.map((_, at) => state.hasConstructedBundle(at))).toEqual([true, true, true, true])
+    expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })
     state.rollback(frame)
     const restored = state.geometry.snapshot()
     expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths })
@@ -454,4 +458,51 @@ test('official flowchart83 constructs the actual four-route bus and restores tri
     expect(state.edges.map((_, at) => state.hasConstructedBundle(at))).toEqual([false, false, false, false])
     expect(state.preContractMetrics).toEqual(beforeMetrics)
   })
+})
+
+test('actual endpoint-approach contributions follow path/body edits, invisible exclusion and lazy nested rollback', async () => {
+  const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
+  const state = routeSource('flowchart LR\nA --> B\nC ~~~ D')
+  const boxes: Record<string, [number, number]> = { A: [0, 0], B: [100, 0], C: [0, 100], D: [100, 100] }
+  for (const node of state.nodes) {
+    const [x, y] = boxes[state.placement.nodes[node.placed]!.id]!
+    state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(x, y, 20, 20) })
+  }
+  state.setRoute(0, [{ x: 20, y: 10 }, { x: 100, y: 10 }])
+  state.setRoute(1, [{ x: 0, y: 100 }])
+  const access = createRouteAccess(state), outer = access.begin()
+  access.setPoints(0, [{ x: 0, y: 10 }, { x: 100, y: 10 }])
+  const inner = access.begin()
+  expect(access.endpointApproaches()).toBe(1)
+  inner.commit(); outer.rollback()
+  expect(access.endpointApproaches()).toBe(0)
+  const frame = access.begin(), target = access.nodes.find(at => access.id(at) === 'B')!
+  access.setAxis(target, 'x', 80)
+  expect(access.metrics!().portRate).toBe(1)
+  expect(access.endpointApproaches()).toBe(1)
+  const trial = access.begin()
+  access.setPoints(0, [{ x: 20, y: 10 }, { x: 80, y: 10 }])
+  expect(access.endpointApproaches()).toBe(0)
+  trial.rollback()
+  expect(access.endpointApproaches()).toBe(1)
+  frame.rollback()
+  expect(access.endpointApproaches()).toBe(0)
+  expect(state.pathPoints(state.edges[0]!.path)).toEqual([{ x: 20, y: 10 }, { x: 100, y: 10 }])
+})
+
+
+test('official state0 clips final-state contacts to their frozen raw coordinates and measures actual approach improvement', async () => {
+  const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } = await import('../basalt/graph/route/index.ts')
+  const source = officialDiagrams().find(diagram => diagram.id === 'official/state:stateDiagram.md#0')!.source
+  const state = routeSource(source)
+  alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state); bundleRoutePaths(state)
+  const edge = state.edges.find(edge => edge.presentation.source === 'Still' && edge.presentation.target === '_end')!
+  expect(state.pathPoints(edge.path).at(-1)).toEqual({ x: 100.453125, y: 370.71875 })
+  const before = state.geometry.snapshot(), frame = state.checkpoint(), metrics = clipRouteShapes(state)
+  expect(metrics).toEqual({ before: { portRate: 0.5, endpointApproaches: 2 }, after: { portRate: 0.5, endpointApproaches: 0 } })
+  expect(state.pathPoints(edge.path).at(-1)).toEqual({ x: 100.453125, y: 373.6622351333662 })
+  expect(Number.isSafeInteger(state.pathPoints(edge.path).at(-1)!.y * 128)).toBe(false)
+  state.rollback(frame)
+  const restored = state.geometry.snapshot()
+  expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths })
 })
