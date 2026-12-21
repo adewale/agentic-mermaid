@@ -90,7 +90,7 @@ it does not copy an old certificate, claim a strict/offline/security pass,
 select public rendering, repair a viewport without evidence or cut over a family.
 No compiler or other CPU work is currently running on this lane.
 
-2026-12-21T12:53Z | `4c5c4473a` pushed | PASS final core typecheck, 9 writer tests/2008 assertions, focused lint/diff | FAIL none | G1–G8 not run | Next: certify lane consumes authentic final output facts for bounded rectangle checks; root reviews producer join. Compiler slot released.
+2026-12-21T12:52Z | `4c5c4473a` pushed | PASS final core typecheck, 9 writer tests/2008 assertions, focused lint/diff | FAIL none | G1–G8 not run | Next: certify lane consumes authentic final output facts for bounded rectangle checks; root reviews producer join. Compiler slot released.
 
 The packet emitter now authenticates exact frozen output objects through
 `isConstructedPacketSvg`; clones, inherited wrappers and substituted contexts
@@ -113,3 +113,40 @@ including a rectangle with no public identity but its retained `:box` diagnostic
 name, and rejects same-index/wrong-context/forged-output substitutions. No old
 certificate is copied; whole glyph/ink/paint/viewport/security coverage is still
 unverified. No public routing or cutover changed.
+
+2026-12-21T13:08Z | `24791634e` typography + `913d7c640` node writer pushed | PASS focused 181 tests/3252 assertions, 7-file lint, diff check | FAIL none remaining | NOT RUN canonical core (queued after route), G1–G8 | Next: run serialized core compiler, then root independent source/default byte review. No CPU checks active.
+
+The isolated typography fact commit gives certify `emission.fontFamily`, the
+exact common style-builder argument (not installed/computed-face proof), and
+`WrittenLeafOperation.typography`, actual emitted font-family (when explicit),
+font-size/weight/letter-spacing strings. It was independently integrated by root.
+
+The graph checkpoint records the SAME `renderNode` subproducer called by
+`lowerGraphDrawing`. Its optional `graphNodeGroup` hook receives closed semantic
+fields before wrapper serialization; it constructs no discarded fallback string.
+The still-public fallback allocates no recipe. `graphDrawingAppearance` keeps
+font/style/state appearance selection identical in both consumers. Candidate
+emits slab-backed rect/prepared-text leaves and typed wrapper directly, preserving
+node data-id versus node:/node-shape:/node-label: diagnostics, declared owner,
+classes, display label, semantic shape, safe inert href and child order.
+
+The exact Scene number-or-px parser moved to `shared/css-pixel-length.ts` and is
+reused without broad CSS evaluation; original Scene grammar/trim/custom-var/range
+diagnostics stay unchanged. Leaf numeric trailing-dot admission remains accepted.
+Graph canonical dash patterns and actual post-format numeric widths are recorded.
+
+Evidence commands: `bun test src/__tests__/{basalt-writer,direct-scene-validation,
+crisp-drawing,renderer,renderer-css-classes,renderer-security}.test.ts` (explicit
+file list in actual invocation); `biome lint` on seven changed source/test files;
+`git diff --check`. Public oracle comparisons cover eight real flowchart and
+eight state fixtures plus concrete styled px/dash/rounded/wrapped/protected text,
+metadata, safe href, strict interaction omission and alternate-font cases.
+An attempted retained-output test mutation initially hit a genuine frozen
+positioned node; the test now records a mutable copied input then mutates it,
+verifying captured output remains unchanged. Final 181 tests all pass.
+
+This serves rectangular/rounded graph NODE SUBTREES only. Nonrectangular/compound
+shapes, media, opaque groups, unsafe paints/links refuse rather than disappear.
+Graph shell/group surfaces/connectors/resources/full finishing remain unimplemented;
+this is no family cutover, complete glyph/CSS/paint/viewport certificate, timing
+result or G7 claim. The per-node recorder is not yet a shared whole-graph list.
