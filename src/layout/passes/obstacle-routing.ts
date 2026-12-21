@@ -710,7 +710,7 @@ export interface InwardApproachRead<Node, Edge, Group> {
   label(edge: Edge): Point | undefined
   pointsReference(points: readonly Point[]): object
   anchorReference(point: Point | undefined): object | undefined
-  group(group: Group): Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'concurrencyRegion' | 'nodeIds'>
+  group(group: Group): Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'concurrencyRegion'> & { readonly nodeIds?: readonly string[] }
   children(group: Group): readonly Group[]
   key(edge: Edge): object
   skip(edge: Edge): boolean
