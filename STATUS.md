@@ -242,3 +242,5 @@ This completes selected visual edge COMPONENTS, not a whole graph document.
 No default output selection/cutover, marker/curve/glyph ink, computed CSS visibility,
 viewport or output-security certificate is claimed. No inherited old certification,
 performance timing, speed/G7 or complete single-writer claim. Wait root review.
+
+2026-12-21T14:33Z | `1f256c7fd` hourly WIP pushed14:32:55 | PASS focused18tests3204assertions/lint/diff | FAIL finalcoreTS2322 headerpaint optional→required (local checked fix applied, not yet rerun) | NOT RUN broader owning/currentfull656proof | Next: actual emitted tape/typed surface facts, then stable combined checks; root/route own canonical slot. Complete admitted backend/fixed-viewport byte comparisons pass, but no family/certification/cutover qualification. Opaque handles now index one flat pending registry; no recursive recipe tree retained. Missing unified output occurrence/ancestor tape and typed surface operands are explicit work remaining. No compiler active in writer.
