@@ -105,5 +105,16 @@ export function createRouteAccess(state: RouteStorage) {
   measured = counts.measured; attached = counts.attached
   for (const at of edges) attachments[at] = endAttachments(at)
   for (const at of edges) for (const other of routeNeighbors(points(at))) if (other > at) refreshPair(at, other)
-  return portLaneJournal(base)
+  return { ...portLaneJournal(base),
+    setGroupBox(at: number, value: { x: number; y: number; width: number; height: number }) {
+      const group = state.groups[at]!, old = state.box(group.box), dx = value.x - old.x, dy = value.y - old.y
+      state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...rectangleFromSize(value.x, value.y, value.width, value.height) })
+      for (const portAt of state.placement.nodes[group.placed]!.ports) {
+        const port = state.placement.ports[portAt]!, row = state.portPoints[portAt]!, point = state.point(row)
+        state.translateBox(port.box, dx, dy)
+        state.geometry.setPoint(row, { owner: group.owner, role: 'port', x: point.x + dx, y: point.y + dy })
+      }
+      for (const labelAt of state.placement.nodes[group.placed]!.labels) state.translateBox(state.placement.labels[labelAt]!.box, dx, dy)
+    },
+  }
 }

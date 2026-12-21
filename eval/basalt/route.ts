@@ -71,7 +71,7 @@ if (import.meta.main) {
   const sourceRevision = revision(root), dirty = trackedChanges(root), sources = new Map((await realDiagrams(root)).map(diagram => [diagram.id, diagram]))
   const selected = manifest.rows.filter(row => ['flowchart', 'state'].includes(row.family) && (!arg('--family') || row.family === arg('--family')) && (!arg('--id') || row.id.includes(arg('--id')!)))
   if (!selected.length) throw new Error('No flowchart/state reference diagrams selected')
-  const stages = ['extractEdgesRecursively', 'alignLayerNodes', 'equalizePeerNodeDimensions', 'alignPortLanes', 'centerPeerBarycenters']
+  const stages = ['extractEdgesRecursively', 'alignLayerNodes', 'equalizePeerNodeDimensions', 'alignPortLanes', 'centerPeerBarycenters', 'honorLinkRankDistance']
   type Attempt = { stages: Record<string, Value>; metrics: Record<string, { before: { bends: number; straight?: number; portRate?: number; crossings?: number; symErr?: number }; after: { bends: number; straight?: number; portRate?: number; crossings?: number; symErr?: number } }>; error?: string; contacts?: { proposed: number; blocked: number; committed: number } }
   let pending: Attempt | undefined, byAttempt = new Map<number, Attempt>(), observed: PassSnapshot[] = [], source = ''
   let admittedGraph: GraphPlacementInputObservation['graph'] | undefined
@@ -98,6 +98,8 @@ if (import.meta.main) {
       attempt.stages.alignPortLanes = routeGeometry(result.state)
       attempt.metrics.centerPeerBarycenters = route.centerRoutePeers(result.state)
       attempt.stages.centerPeerBarycenters = routeGeometry(result.state)
+      route.honorRouteRanks(result.state)
+      attempt.stages.honorLinkRankDistance = routeGeometry(result.state)
     } catch (error) { attempt.error = error instanceof Error ? `${error.name}: ${error.message}` : String(error) }
   }
   const rows = []
@@ -116,7 +118,7 @@ if (import.meta.main) {
         const measured = referenceRubric.measureRubricMetrics(admittedGraph ?? (() => { throw new Error('Missing admitted graph') })(), value as unknown as PositionedGraph, ['symErr'], admittedStyle!)
         return { bends: referenceLayerMetrics(value).bends, symErr: measured.symErr! }
       } : checkpoint.pass === 'alignPortLanes' ? referenceMetrics : referenceLayerMetrics
-      const sourceMetrics = prior ? { before: metricSource(before), after: metricSource(reference[at]?.geometry) } : undefined
+      const sourceMetrics = prior && checkpoint.pass !== 'honorLinkRankDistance' ? { before: metricSource(before), after: metricSource(reference[at]?.geometry) } : undefined
       const metrics = direct?.metrics[checkpoint.pass], metricDifference = sourceMetrics ? difference(snapshot(sourceMetrics), metrics ? snapshot(metrics) : undefined) : undefined
       const hard = (value: Value | undefined) => {
         if (!value || typeof value !== 'object' || Array.isArray(value) || !admittedGraph || !admittedStyle) throw new Error('Missing source hard metric boundary')
@@ -138,7 +140,7 @@ if (import.meta.main) {
   }
   if (sourceRevision !== revision(root) || JSON.stringify(dirty) !== JSON.stringify(trackedChanges(root))) throw new Error('Producer checkout changed during route comparison')
   if (referenceSourceRevision !== revision(referenceSource) || JSON.stringify(referenceSourceDirty) !== JSON.stringify(trackedChanges(referenceSource))) throw new Error('Frozen metric source changed during comparison')
-  const report = { referenceSourceRevision, referenceSourceDirty, scope: 'Direct extraction + layer alignment + peer sizing + port lanes + peer centering only; remaining14stages not ported; no final direct/G1 claim', referenceRevision: manifest.revision, candidateRevision: sourceRevision, candidateDirty: dirty, qualified: manifest.dirty.length === 0 && manifest.adapterTracked === true && dirty.length === 0,
+  const report = { referenceSourceRevision, referenceSourceDirty, scope: 'Direct extraction + layer alignment + peer sizing + port lanes + peer centering + rank distance only; remaining13stages not ported; no final direct/G1 claim', referenceRevision: manifest.revision, candidateRevision: sourceRevision, candidateDirty: dirty, qualified: manifest.dirty.length === 0 && manifest.adapterTracked === true && dirty.length === 0,
     matched: rows.filter(row => row.status === 'matched').length, failed: rows.filter(row => row.status === 'failed').length, notRun: rows.filter(row => row.status === 'not-run').length, checkpointsMatched: rows.flatMap(row => row.checkpoints).filter(row => row.status === 'matched').length, rows,
   }
   writeFileSync(arg('--out')!, JSON.stringify(report, null, 2)); console.log(JSON.stringify({ ...report, rows: undefined, out: resolve(arg('--out')!) }, null, 2))

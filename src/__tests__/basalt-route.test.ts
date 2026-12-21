@@ -332,3 +332,56 @@ test('official flowchart82 centers the actual slab hub and route ends at the fro
   const route = state.edges.find(edge => edge.presentation.source === 'a' && edge.presentation.target === 'b')!
   expect(state.pathPoints(route.path)).toEqual([{ x: 100, y: 84.7578125 }, { x: 135.625, y: 84.7578125 }, { x: 135.625, y: 58.453125 }, { x: 148, y: 58.453125 }])
 })
+
+test('official flowchart100 regrows the moved container and preserves fractional hierarchy contacts with journal rollback', async () => {
+  const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks } = await import('../basalt/graph/route/index.ts')
+  const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#100')!.source
+  const state = routeSource(source)
+  alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state)
+  const group = state.groups.find(group => group.source.id === 'subgraph2')!, before = state.geometry.snapshot(), rows = [...state.edges]
+  const resized = state.edges.find(edge => edge.presentation.source === 'top2' && edge.presentation.target === 'bottom2')!, oldStart = state.geometry.paths.pointStart[resized.path]!
+  expect(state.box(group.box)).toEqual(rectangleFromSize(176, 249.8125, 132.703125, 181.8125))
+  expect(state.geometry.paths.pointCount[resized.path]).toBe(4)
+  const frame = state.checkpoint()
+  honorRouteRanks(state)
+  expect(state.box(group.box)).toEqual(rectangleFromSize(209.5625, 249.8125, 132.703125, 181.8125))
+  expect(state.pathPoints(resized.path)).toEqual([{ x: 273.080078125, y: 330.71875 }, { x: 273.080078125, y: 378.71875 }])
+  expect(Array.from({ length: 4 }, (_, at) => state.geometry.points.active[oldStart + at])).toEqual([0, 0, 0, 0])
+  const hierarchy = state.edges.find(edge => edge.presentation.source === 'outside' && edge.presentation.target === 'top2')!
+  expect(state.pathPoints(hierarchy.path)).toEqual([{ x: 128, y: 292.4140625 }, { x: 188.53466796875, y: 292.4140625 }, { x: 188.53466796875, y: 441.625 }, { x: 321.65625, y: 441.625 }, { x: 321.65625, y: 431.625 }, { x: 321.65625, y: 343.09375 }, { x: 305.5078125, y: 343.09375 }, { x: 305.5078125, y: 330.71875 }])
+  expect(Number.isSafeInteger(state.pathPoints(hierarchy.path)[1]!.x * 128)).toBe(false)
+  state.rollback(frame)
+  const restored = state.geometry.snapshot()
+  expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths })
+  expect([...state.edges]).toEqual(rows)
+})
+
+test('an unproven rank reconnect restores the actual slab placement in the existing unmoved fallback', async () => {
+  const { honorRouteRanks } = await import('../basalt/graph/route/ranks.ts')
+  const { createRouteStorage } = await import('../basalt/graph/route/model.ts')
+  const original = routeSource('flowchart LR\nsubgraph G1\nS{Source}\nend\nsubgraph G2\nT[Target]\nend\nS --> T\nU ----> T')
+  const state = createRouteStorage(original.placement, original.topology, original.graph, { ...original.setup, linkRankFallback: 'unmoved' })
+  for (const node of original.nodes) state.addNode(node)
+  for (const group of original.groups) state.addGroup({ ...group, headerHeight: 28 })
+  const routes = [
+    [{ x: 75, y: 25 }, { x: 110, y: 25 }, { x: 110, y: 150 }, { x: 70, y: 150 }, { x: 70, y: 215 }, { x: 80, y: 215 }],
+    [{ x: -134, y: 305 }, { x: -124, y: 305 }, { x: -124, y: 215 }, { x: 80, y: 215 }],
+  ]
+  for (const [at, edge] of original.edges.entries()) {
+    const { path: _path, label: _label, ...metadata } = edge
+    state.addEdge(metadata, routes[at]!)
+  }
+  const boxes: Record<string, [number, number, number, number]> = { S: [0, 0, 100, 100], T: [80, 200, 40, 30], U: [-144, 300, 10, 10], G1: [-20, -60, 140, 180], G2: [60, -100, 80, 400] }
+  for (const node of state.nodes) state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(...boxes[state.placement.nodes[node.placed]!.id]!) })
+  for (const group of state.groups) state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...rectangleFromSize(...boxes[group.source.id]!) })
+  const before = state.geometry.snapshot(), metrics = state.preContractMetrics, revision = state.geometry.revision
+  honorRouteRanks(state)
+  const restored = state.geometry.snapshot()
+  expect(state.geometry.revision).toBeGreaterThan(revision)
+  expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths })
+  expect(state.preContractMetrics).toEqual(metrics)
+  // A second attempt exercises closed journal frames rather than leaking the
+  // first attempt's nested rollback or accepting a stale spatial revision.
+  honorRouteRanks(state)
+  expect(state.pathPoints(state.edges[0]!.path)).toEqual(routes[0]!)
+})
