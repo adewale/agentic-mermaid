@@ -251,7 +251,7 @@ function emitShape(data: object, shape: LayoutShapeGeometry): void { writeMember
 const jsonGeometrySink: LayoutGeometrySink = {
   shape(element, shape, kind) {
     // JSON emission historically skips ports without an input JSON object.
-    // Native sinks instead receive every port in the authoritative source roster.
+    // Direct sinks instead receive every port in the authoritative source roster.
     if (kind === 'port' && element.data === null) return
     if (element.data === null) throw new Error('Layout ' + kind + ' did not exist in input')
     emitShape(element.data, shape)
@@ -270,7 +270,7 @@ const jsonGeometrySink: LayoutGeometrySink = {
 
 /** The same solver/initializer and numeric emission used by the JSON facade.
  * Dense frontends do not import or emit an ElkNode tree. */
-export const nativeElkLayout = Object.freeze({
+export const directElkLayout = Object.freeze({
   createGraph: createLayoutGraph,
   createLabel: createLayoutLabel,
   createNode: createLayoutNode,
