@@ -26,6 +26,16 @@ export interface GraphDiamondNodeFactory<T, Frame> {
   frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
   diamond(marks: DrawingFactory<T>, reference: Frame, fields: Readonly<{ id: string; role: 'node'; vertices: ReturnType<typeof diamondDrawingVertices>; paint: MarkPaint }>): T
 }
+/** Existing outline constructor fields for the closed classic numeric cohort.
+ * The selected consumer refuses paths/artwork and admits only its actual
+ * primitive/compound source programs, never an arbitrary geometry extension. */
+export type GraphNumericNodeRecipe = Readonly<Pick<Parameters<typeof marks.shape>[0], 'id' | 'role' | 'geometry' | 'paint' | 'childPaints' | 'solidFill'>>
+export interface GraphNumericNodeFactory<T, Frame> {
+  frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
+  /** The source program declares whether its first/only rectangle IS the
+   * whole body. Equal operands alone cannot authorize original-frame reuse. */
+  outline(marks: DrawingFactory<T>, reference: Frame, fields: GraphNumericNodeRecipe, sourceBody: 'full-frame' | 'derived'): T
+}
 /** Source declarations are independent of routed numeric values and paint
  * ownership. The direct consumer supplies concrete current edge handles. */
 export type GraphEdgeDrawingMetadata = Readonly<Pick<PositionedEdge, 'id' | 'source' | 'target' | 'label' | 'labelContent' | 'style' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker' | 'curve' | 'animate' | 'animation' | 'inlineStyle'>> & { readonly classNames?: readonly string[] }
