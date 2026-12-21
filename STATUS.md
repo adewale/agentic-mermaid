@@ -18,3 +18,5 @@ this checkpoint defines its envelope, not a complete paint vocabulary.
 Verification: prepend `/workspace/basalt-tools/node_modules/@oven/bun-linux-x64/bin`
 to PATH; `bun run typecheck:core`; `bun run lint:biome`; `git diff --check`.
 The worktree's untracked `node_modules` symlink is local and must not be staged.
+
+2026-12-21T10:47Z | `e33730556` pushed | PASS final core typecheck, focused Biome lint, diff check | FAIL none | G1–G8 not run | Next: root integrates this code-only commit after `0e9062778`; then branch `basalt/slab` from combined integration. Boxes and query bands now retain all six existing Rectangle fields, preserving authoritative raw-pixel opposite edges without a floating-point equality assertion.
