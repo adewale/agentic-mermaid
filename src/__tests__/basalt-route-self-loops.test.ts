@@ -11,7 +11,7 @@ import { createRouteStorage, readRouteLaneInputs, type RouteStorage } from '../b
 import { createRouteSelfLoopRouter } from '../basalt/graph/route/self-loops.ts'
 import { createSelfLoopRouter } from '../layout/route-self-loops.ts'
 import { createLayoutRouteEdges } from '../layout/route-marker-clearance.ts'
-import type { PositionedNode, PositionedGroup, PositionedEdge, RouteBlocker } from '../types.ts'
+import type { PositionedNode, PositionedGroup, PositionedEdge, PortSide, RouteBlocker } from '../types.ts'
 import { routeBounds } from '../shape-footprint-crossing.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
@@ -58,7 +58,7 @@ function compare(state: RouteStorage) {
   const sourceReserved = new Set<PositionedEdge>(), actualReserved = new Set<number>(), sourceBlockers: RouteBlocker[] = [], actualBlockers: RouteBlocker[] = []
   const source = createSelfLoopRouter(new Map(oracle.nodes.map(node => [node.id, node])), oracle.groups, { nodes: oracle.nodes, edges: oracle.edges, style: input.style }, sourceBlockers, sourceReserved)
   const candidate = createRouteSelfLoopRouter(state, actualReserved, actualBlockers), loops = state.edges.map((edge, at) => ({ edge, at })).filter(({ edge }) => edge.presentation.source === edge.presentation.target)
-  const sides = []
+  const sides: Array<PortSide | null> = []
   for (const { at } of loops) {
     const side = source(oracle.edges[at]!)
     sides.push(candidate(at))
@@ -78,12 +78,12 @@ function compare(state: RouteStorage) {
     expect(state.edges[at]).toBe(row)
     const ref = state.sourceReferences(at)
     expect(ref.points).toBe(refs[at]!.points); expect(ref.label).toBe(refs[at]!.label)
-    for (const [index, point] of ref.vertices.entries()) expect(point).toBe(refs[at]!.vertices[index])
+    for (const [index, point] of ref.vertices.entries()) expect(point).toBe(refs[at]!.vertices[index]!)
   }
   // The source-copy14 lifetime discards its allocation factory on rollback;
   // retry with a new one, not a reused private rank/nest cache.
   const retry = createRouteSelfLoopRouter(state), repeat = state.checkpoint()
-  for (const { at } of loops) expect(retry(at)).toBe(sides[loops.findIndex(loop => loop.at === at)])
+  for (const { at } of loops) expect(retry(at)).toBe(sides[loops.findIndex(loop => loop.at === at)]!)
   state.rollback(repeat)
   return sides
 }
