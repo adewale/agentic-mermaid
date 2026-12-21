@@ -64,6 +64,35 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — genuine title projection verified
+
+- Integrated title controller `f32bae70f` and custody clarification `653ca411a`.
+  The default adapter delegates its original title-only/band projection without
+  changing subsequent strict/report findings. The owned consumer updates the
+  existing final canvas and appends its title anchor in the same slab, retaining
+  the genuine prepared block. Notes move by their frames before their final
+  centres and conditional leaders are recomputed by the existing drawing loop.
+- The actual supplied request determines title measurement, including explicit
+  default execution under an ambient host profile. Matching source/style does
+  not prove that this request produced earlier route geometry; the future joined
+  constructor must retain that pairing. This recipe is not a layout certificate.
+- Guarded clean-source comparison at `f32bae70f` executes the exact frozen
+  `9dd3e4736` private title block with its actual helpers: 44/44 exact across
+  22 default and 22 custom cases, including true empty graphs, widening,
+  multiline titles, fractional notes and 44 outer rollbacks. Evidence is
+  `/workspace/basalt-artifacts/origin/title-frozen-proof*`; full sequential
+  routing, findings/certification and viewport repair are outside that proof.
+- Root runtime `ab209e612` passes 161 focused tests (2,902 assertions), five-file
+  lint and all 656 original public SVG bytes. Canonical core initially found a
+  test-only missing width/height context; `cef8feba1` repairs that fixture.
+  Integration `0d7d0aa91` passes both canonical typechecks, the eight owning
+  tests (68 assertions), lint and diff checks. Production runtime is unchanged
+  by that test repair or the custody comment; earlier reports retain their SHA.
+- Evidence under `/workspace/basalt-evidence/`: `title-integration-tests.log`,
+  `public-svg-title-parity.{json,log}`, initial `title-typecheck.log`, corrected
+  `title-typecheck-fixed.log`, `title-test-fixture-fixed.log` and
+  `title-lint-final.log`. No family cutover or speed claim is made.
+
 ### 2026-12-21 — supplemental cold check covers the cache-hit input
 
 - The original in-order reference for `official/flowchart:flowchart.md#105`
