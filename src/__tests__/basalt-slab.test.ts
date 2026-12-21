@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
-import type { BoxInput, GeometryCheckpoint, GeometryUnit, GeometryView, PathInput, PointInput } from '../basalt/core/geometry.ts'
+import type { BoxInput, EllipseInput, GeometryCheckpoint, GeometryUnit, GeometryView, PathInput, PointInput, PrimitiveRef } from '../basalt/core/geometry.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createSpatialIndex } from '../basalt/core/index.ts'
 import { createGeometrySlab } from '../basalt/core/slab.ts'
@@ -52,7 +52,7 @@ describe('current route point replacement', () => {
     const shared = rows(slab), sharedRevision = slab.revision
     expect(() => slab.replacePathPoints(path, 3, [{ x: 2, y: 3 }])).toThrow('shared')
     expect(rows(slab)).toEqual(shared); expect(slab.revision).toBe(sharedRevision)
-    for (const [owner, role] of [[1, 'route'], [3, 'port']] as const) {
+    for (const [owner, role] of [[1, 'route'], [3, 'port'], [3, 'shape-vertex']] as const) {
       const at = slab.appendPoint({ owner, role, x: 20, y: 30 }), foreign = slab.appendPath({ owner: 3, pointStart: at, pointCount: 1 }), saved = rows(slab), epoch = slab.revision
       expect(() => slab.replacePathPoints(foreign, 3, [{ x: 40, y: 50 }])).toThrow('owner-bound')
       expect(rows(slab)).toEqual(saved); expect(slab.revision).toBe(epoch)
@@ -121,6 +121,7 @@ function rows(slab: GeometryView<GeometryUnit>) {
     boxes: Array.from({ length: slab.boxes.owner.length }, (_, i): BoxInput => ({ owner: slab.boxes.owner[i]!, role: slab.boxes.role[i]!, x: slab.boxes.x[i]!, y: slab.boxes.y[i]!, width: slab.boxes.width[i]!, height: slab.boxes.height[i]!, right: slab.boxes.right[i]!, bottom: slab.boxes.bottom[i]! })),
     points: Array.from({ length: slab.points.owner.length }, (_, i): PointInput => ({ owner: slab.points.owner[i]!, role: slab.points.role[i]!, x: slab.points.x[i]!, y: slab.points.y[i]! })),
     paths: Array.from({ length: slab.paths.owner.length }, (_, i): PathInput => ({ owner: slab.paths.owner[i]!, pointStart: slab.paths.pointStart[i]!, pointCount: slab.paths.pointCount[i]! })),
+    ellipses: Array.from({ length: slab.ellipses.owner.length }, (_, i): EllipseInput => ({ owner: slab.ellipses.owner[i]!, cx: slab.ellipses.cx[i]!, cy: slab.ellipses.cy[i]!, rx: slab.ellipses.rx[i]!, ry: slab.ellipses.ry[i]! })),
   }
 }
 
@@ -187,6 +188,35 @@ describe('Basalt identity and geometry ownership', () => {
     expect(createGeometrySlab('cell', identities()).identity).not.toBe(slab.identity)
   })
 
+  test('ellipse centers and radii retain exact custody, reject invalid writes and detach through nested rollback', () => {
+    const slab = createGeometrySlab('raw-pixel', identities()), input = { owner: 1, cx: 140.78, cy: 149.23, rx: 1 / 6, ry: 8.45 }
+    const at = slab.appendEllipse(input), snapshot = slab.snapshot(), before = rows(slab), epoch = slab.revision
+    input.cx = 99
+    expect(rows(snapshot).ellipses[at]).toEqual(before.ellipses[at]!)
+    for (const change of [{ owner: 100 }, { rx: -1 }, { ry: Infinity }, { cy: NaN }, { cx: Number.MAX_VALUE, rx: Number.MAX_VALUE }]) {
+      expect(() => slab.setEllipse(at, { ...before.ellipses[at]!, ...change })).toThrow()
+      expect(rows(slab)).toEqual(before); expect(slab.revision).toBe(epoch)
+    }
+    for (const view of [slab, snapshot]) {
+      expect(() => { (view.ellipses.cx as unknown as number[])[at] = 77 }).toThrow()
+      expect((view.ellipses.cx as unknown as { buffer?: unknown }).buffer).toBeUndefined()
+    }
+    const outer = slab.checkpoint()
+    slab.setEllipse(at, { owner: 1, cx: -3, cy: 5, rx: 7, ry: 9 })
+    const inner = slab.checkpoint()
+    slab.appendEllipse({ owner: 2, cx: 1, cy: 2, rx: 0, ry: 0 }); slab.commit(inner)
+    const changed = slab.revision; slab.rollback(outer)
+    expect(rows(slab)).toEqual(before); expect(slab.revision).toBeGreaterThan(changed)
+    expect(rows(snapshot)).toEqual(before)
+    const noop = slab.checkpoint(), unchanged = slab.revision
+    slab.setEllipse(at, before.ellipses[at]!); slab.rollback(noop); expect(slab.revision).toBe(unchanged)
+    const grid = createGeometrySlab('layout-grid', identities())
+    grid.appendEllipse({ owner: 1, cx: 2 ** 40, cy: -(2 ** 40), rx: 128, ry: 256 })
+    expect(grid.ellipses.cx[0]).toBe(2 ** 40)
+    expect(() => grid.appendEllipse({ owner: 1, cx: 0.5, cy: 0, rx: 1, ry: 1 })).toThrow()
+    expect(() => grid.appendEllipse({ owner: 1, cx: 0, cy: 0, rx: 0.5, ry: 1 })).toThrow()
+  })
+
   test('nested checkpoints retain inner commits for outer rollback and reject foreign/reused tokens', () => {
     const slab = createGeometrySlab('cell', identities()), other = createGeometrySlab('cell', identities())
     slab.appendPoint({ owner: 1, role: 'port', x: 2, y: 3 })
@@ -200,7 +230,7 @@ describe('Basalt identity and geometry ownership', () => {
     slab.commit(inner)
     const revision = slab.revision
     slab.rollback(outer)
-    expect(rows(slab)).toEqual({ boxes: [], points: [{ owner: 1, role: 'port', x: 2, y: 3 }], paths: [] })
+    expect(rows(slab)).toEqual({ boxes: [], points: [{ owner: 1, role: 'port', x: 2, y: 3 }], paths: [], ellipses: [] })
     expect(slab.revision).toBeGreaterThan(revision)
     expect(() => slab.rollback(outer)).toThrow()
     const noop = slab.checkpoint(), unchanged = slab.revision
@@ -228,13 +258,14 @@ describe('Basalt identity and geometry ownership', () => {
 })
 
 function bruteForce(model: ReturnType<typeof rows>, band: ReturnType<typeof rectangleFromSize>, contact: 'interior' | 'touching') {
-  const candidates: Array<{ kind: 'box' | 'point' | 'path'; index: number; x: number; y: number; right: number; bottom: number }> = []
+  const candidates: Array<{ kind: PrimitiveRef['kind']; index: number; x: number; y: number; right: number; bottom: number }> = []
   model.boxes.forEach((box, index) => candidates.push({ ...box, kind: 'box', index }))
   model.points.forEach((point, index) => candidates.push({ kind: 'point', index, x: point.x, y: point.y, right: point.x, bottom: point.y }))
   model.paths.forEach((path, index) => {
     const points = model.points.slice(path.pointStart, path.pointStart + path.pointCount)
     if (points.length) candidates.push({ kind: 'path', index, x: Math.min(...points.map(point => point.x)), y: Math.min(...points.map(point => point.y)), right: Math.max(...points.map(point => point.x)), bottom: Math.max(...points.map(point => point.y)) })
   })
+  model.ellipses.forEach((ellipse, index) => candidates.push({ kind: 'ellipse', index, x: ellipse.cx - ellipse.rx, y: ellipse.cy - ellipse.ry, right: ellipse.cx + ellipse.rx, bottom: ellipse.cy + ellipse.ry }))
   return candidates.filter(b => contact === 'interior'
     ? band.x < b.right && b.x < band.right && band.y < b.bottom && b.y < band.bottom
     : band.x <= b.right && b.x <= band.right && band.y <= b.bottom && b.y <= band.bottom).map(({ kind, index }) => ({ kind, index }))
@@ -278,7 +309,7 @@ describe('Basalt uniform-grid query bounds', () => {
     const item = fc.record({ x: fc.integer({ min: -1000, max: 1000 }), y: fc.integer({ min: -1000, max: 1000 }), width: fc.integer({ min: 0, max: 400 }), height: fc.integer({ min: 0, max: 400 }) })
     fc.assert(fc.property(fc.array(item, { maxLength: 80 }), fc.array(item, { minLength: 1, maxLength: 15 }), (items, queries) => {
       const slab = createGeometrySlab('raw-pixel', identities())
-      const model: ReturnType<typeof rows> = { boxes: [], points: [], paths: [] }
+      const model: ReturnType<typeof rows> = { boxes: [], points: [], paths: [], ellipses: [] }
       const index = createSpatialIndex(slab)
       items.forEach((item, i) => {
         const box: BoxInput = { owner: i % 4, role: i % 2 ? 'group' : 'label', ...rectangleFromSize(item.x / 100, item.y / 100, item.width / 100, item.height / 100) }
@@ -287,6 +318,8 @@ describe('Basalt uniform-grid query bounds', () => {
         slab.appendBox(box); model.boxes.push(box)
         slab.appendPoint(point); model.points.push(point)
         slab.appendPath(path); model.paths.push(path)
+        const ellipse: EllipseInput = { owner: i % 4, cx: item.x / 100, cy: item.y / 100, rx: item.width / 200, ry: item.height / 200 }
+        slab.appendEllipse(ellipse); model.ellipses.push(ellipse)
       })
       const check = () => {
         for (const query of queries) for (const contact of ['interior', 'touching'] as const) {
@@ -303,28 +336,33 @@ describe('Basalt uniform-grid query bounds', () => {
         slab.setBox(0, box); model.boxes[0] = box
         const path: PathInput = { owner: 3, pointStart: 0, pointCount: 0 }
         slab.setPath(0, path); model.paths[0] = path
+        const ellipse: EllipseInput = { owner: 1, cx: point.x, cy: point.y, rx: 0, ry: 0 }
+        slab.setEllipse(0, ellipse); model.ellipses[0] = ellipse
       }
       check()
       slab.rollback(token)
-      model.boxes = before.boxes; model.points = before.points; model.paths = before.paths
+      model.boxes = before.boxes; model.points = before.points; model.paths = before.paths; model.ellipses = before.ellipses
       check()
     }), fcParameters({ numRuns: 200 }))
   })
 })
 
 test('transaction traces match an ordinary row model through growth, nested commits and rollback', () => {
-  const operation = fc.record({ kind: fc.constantFrom('box', 'point', 'path', 'set-box', 'set-point', 'set-path', 'begin', 'commit', 'rollback'), a: fc.integer({ min: 0, max: 50 }), x: fc.integer({ min: -500, max: 500 }), y: fc.integer({ min: -500, max: 500 }), width: fc.integer({ min: 0, max: 100 }), height: fc.integer({ min: 0, max: 100 }) })
+  const operation = fc.record({ kind: fc.constantFrom('box', 'point', 'path', 'set-box', 'set-point', 'set-path', 'ellipse', 'set-ellipse', 'begin', 'commit', 'rollback'), a: fc.integer({ min: 0, max: 50 }), x: fc.integer({ min: -500, max: 500 }), y: fc.integer({ min: -500, max: 500 }), width: fc.integer({ min: 0, max: 100 }), height: fc.integer({ min: 0, max: 100 }) })
   fc.assert(fc.property(fc.constantFrom<GeometryUnit>('layout-grid', 'raw-pixel', 'cell'), fc.array(operation, { maxLength: 150 }), (unit, operations) => {
     const slab = createGeometrySlab(unit, identities())
-    let model: ReturnType<typeof rows> = { boxes: [], points: [], paths: [] }
+    let model: ReturnType<typeof rows> = { boxes: [], points: [], paths: [], ellipses: [] }
     const frames: Array<{ token: GeometryCheckpoint; rows: typeof model }> = []
     for (const op of operations) {
       const priorRevision = slab.revision, scale = unit === 'raw-pixel' ? 0.01 : 1
       const box: BoxInput = { owner: op.a % 4, role: op.a % 2 ? 'label' : 'node', ...rectangleFromEdges(op.x * scale, op.y * scale, (op.x + op.width) * scale, (op.y + op.height) * scale) }
+      const ellipse: EllipseInput = { owner: op.a % 4, cx: op.x * scale, cy: op.y * scale, rx: op.width * scale, ry: op.height * scale }
       const point: PointInput = { owner: op.a % 4, role: op.a % 2 ? 'port' : 'route', x: op.x * scale, y: op.y * scale }
       const start = op.a % (model.points.length + 1), path: PathInput = { owner: 3, pointStart: start, pointCount: model.points.length - start }
       switch (op.kind) {
         case 'box': slab.appendBox(box); model.boxes.push(box); break
+        case 'ellipse': slab.appendEllipse(ellipse); model.ellipses.push(ellipse); break
+        case 'set-ellipse': if (model.ellipses.length) { const at = op.a % model.ellipses.length; slab.setEllipse(at, ellipse); model.ellipses[at] = ellipse } break
         case 'point': slab.appendPoint(point); model.points.push(point); break
         case 'path': slab.appendPath(path); model.paths.push(path); break
         case 'set-box': if (model.boxes.length) { const at = op.a % model.boxes.length; slab.setBox(at, box); model.boxes[at] = box } break

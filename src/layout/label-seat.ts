@@ -1,3 +1,4 @@
+import { positionedCaptionAccess, type CaptionGeometry, type CaptionSeatAccess, type PositionedCaptionGraph } from './caption-geometry.ts'
 // The one seat rule for a graph edge caption. A caption sits on its own
 // route, on or within the on-route allowance beside one of its runs. Its
 // producer admits the seats whose paint is safe (clear of nodes, group
@@ -14,14 +15,14 @@ import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
-import { measureLabelConflicts, movingCaptionScore } from './label-conflicts.ts'
+import { measureLabelGeometryConflicts, movingCaptionScore, movingCaptionGeometryScore, type LabelConflictCounts } from './label-conflicts.ts'
 import { calculatePathMidpoint } from './geometry.ts'
 import type { LabelMetricsStyle } from './route-geometry.ts'
-import { sharedTrunkConflict } from './route-lanes.ts'
+import { sharedTrunkGeometryConflict } from './route-lanes.ts'
 import { captionOnRouteAllowance } from './route-values.ts'
 
 /** Match renderEdgeLabel's opaque halo, including thick-edge paint. */
-export function labelHaloPadding(edge: PositionedEdge, style: LabelMetricsStyle): number {
+export function labelHaloPadding(edge: Pick<PositionedEdge, 'style'>, style: LabelMetricsStyle): number {
   return labelHaloExtension(edge, style.lineWidth ?? 1)
 }
 
@@ -46,20 +47,26 @@ export function besideSeatMasks(edge: PositionedEdge, point: Point, edges: reado
 /** Owned label-only passes leave routes fixed. Reentrant host measurement
  * can replace peer geometry, so only the owned path reuses marker footprints. */
 export function labelPaintClearance(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, style: LabelMetricsStyle, work?: () => void) {
+  return labelGeometryPaintClearance(positionedCaptionAccess(positioned, style), style, work)
+}
+
+/** The existing simple caption clearance. This deliberately is not the
+ * stronger optional-movement paint sufficiency context. */
+export function labelGeometryPaintClearance<Node, Edge, Group>(access: CaptionGeometry<Node, Edge, Group>, style: LabelMetricsStyle, work?: () => void) {
   work?.()
   let markers: ReturnType<typeof graphEdgeMarkerPaintRegions> | undefined
-  const overlapsHeader = (pill: Rectangle, groups: readonly PositionedGroup[]): boolean => groups.some(group => {
+  const overlapsHeader = (pill: Rectangle, groups: readonly Group[]): boolean => groups.some(at => {
     work?.()
-    // Production retains the measured strip. An unmeasured group cannot
-    // establish a clear interior slot; keep its full extent conservative.
-    const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
-    return height > 0 && pill.x < group.x + group.width && pill.right > group.x
-      && pill.y < group.y + height && pill.bottom > group.y || overlapsHeader(pill, group.children)
+    const group = access.group(at), height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
+    return height > 0 && pill.x < group.x + group.width && pill.right > group.x && pill.y < group.y + height && pill.bottom > group.y || overlapsHeader(pill, access.children(at))
+  })
+  const currentMarkers = () => access.edges.flatMap(edge => {
+    work?.()
+    const data = access.edge(edge)
+    return graphEdgeMarkerPaintRegions({ ...data, points: access.points(edge) }, style)
   })
   const overlapsMarker = (pill: Rectangle): boolean => {
-    const current = customTextMeasurementActive()
-      ? positioned.edges.flatMap(edge => { work?.(); return graphEdgeMarkerPaintRegions(edge, style) })
-      : markers ??= positioned.edges.flatMap(edge => { work?.(); return graphEdgeMarkerPaintRegions(edge, style) })
+    const current = customTextMeasurementActive() ? currentMarkers() : markers ??= currentMarkers()
     for (const marker of current) {
       work?.()
       const box = marker.bounds
@@ -67,19 +74,15 @@ export function labelPaintClearance(positioned: { nodes: PositionedNode[]; edges
     }
     return false
   }
-  const clearPaintRectangle = (inner: Rectangle, halo: number, edge: PositionedEdge): Rectangle | undefined => {
+  const clearPaintRectangle = (inner: Rectangle, halo: number, edge: Edge): Rectangle | undefined => {
     work?.()
-    const pill = labelHaloRectangle(inner, halo)
-    // Own endpoint cards are obstacles too: a repair must not exchange a
-    // route-label ambiguity for hidden authored text or terminal symbols.
-    // Beside them the halo also leaves that end's marker and some line.
-    const lineWidth = style.lineWidth ?? 1
-    const sourceGap = labelEndpointClearance(edge, lineWidth, 'start') - halo, targetGap = labelEndpointClearance(edge, lineWidth, 'end') - halo
-    if (positioned.nodes.some(node => {
+    const pill = labelHaloRectangle(inner, halo), data = access.edge(edge), lineWidth = style.lineWidth ?? 1
+    const sourceGap = labelEndpointClearance(data, lineWidth, 'start') - halo, targetGap = labelEndpointClearance(data, lineWidth, 'end') - halo
+    if (access.nodes.some(at => {
       work?.()
-      const gap = Math.max(0, node.id === edge.source ? sourceGap : 0, node.id === edge.target ? targetGap : 0)
+      const node = access.shape(at), id = access.id(at), gap = Math.max(0, id === data.source ? sourceGap : 0, id === data.target ? targetGap : 0)
       return pill.x < node.x + node.width + gap && pill.right + gap > node.x && pill.y < node.y + node.height + gap && pill.bottom + gap > node.y
-    }) || overlapsHeader(pill, positioned.groups) || overlapsMarker(pill)) return undefined
+    }) || overlapsHeader(pill, access.groups) || overlapsMarker(pill)) return undefined
     return pill
   }
   return { overlapsMarker, clearPaintRectangle }
@@ -164,21 +167,28 @@ export function seatLabel(
   ownRunFirst = false,
   score?: ReturnType<typeof movingCaptionScore>,
 ): Point | undefined {
-  const original = edge.labelPosition
-  const involved = score ? undefined : new Set([graph.edges.indexOf(edge)])
+  return seatLabelGeometry(positionedCaptionAccess(graph, style), edge, style, candidates, admit, ownRunFirst, score)
+}
+
+export function seatLabelGeometry<Node, Edge, Group>(access: CaptionSeatAccess<Node, Edge, Group>, edge: Edge, style: LabelMetricsStyle, candidates: Iterable<Point>, admit: (point: Point) => boolean, ownRunFirst = false, score?: () => LabelConflictCounts): Point | undefined {
+  const original = access.label(edge), involved = score ? undefined : new Set([access.edges.indexOf(edge)])
   const best = leastCostSeat(candidates, admit, seat => {
-    edge.labelPosition = seat
-    const counts = score ? score() : measureLabelConflicts(graph, style, involved)
-    return [counts.labelLabel + counts.labelNode + counts.labelGroup, ownRunFirst && routeDistance(seat, edge.points) > ON_ROUTE ? 1 : 0, counts.labelEdge]
+    access.setLabel(edge, seat)
+    const counts = score ? score() : measureLabelGeometryConflicts(access, style, involved)
+    return [counts.labelLabel + counts.labelNode + counts.labelGroup, ownRunFirst && routeDistance(seat, access.points(edge)) > ON_ROUTE ? 1 : 0, counts.labelEdge]
   })
-  edge.labelPosition = best ?? original
+  access.setLabel(edge, best ?? original)
   return best
 }
 
 /** Internal search whose candidate iterator and admission predicate leave
  * all routes and peer labels fixed. Arbitrary callbacks use seatLabel live. */
 export function seatLayoutLabel(edge: PositionedEdge, graph: SeatGraph, style: LabelMetricsStyle, candidates: Iterable<Point>, admit: (point: Point) => boolean, ownRunFirst = false): Point | undefined {
-  return seatLabel(edge, graph, style, candidates, admit, ownRunFirst, movingCaptionScore(edge, graph, style))
+  return seatLayoutLabelGeometry(positionedCaptionAccess(graph, style), edge, style, candidates, admit, ownRunFirst)
+}
+
+export function seatLayoutLabelGeometry<Node, Edge, Group>(access: CaptionSeatAccess<Node, Edge, Group>, edge: Edge, style: LabelMetricsStyle, candidates: Iterable<Point>, admit: (point: Point) => boolean, ownRunFirst = false): Point | undefined {
+  return seatLabelGeometry(access, edge, style, candidates, admit, ownRunFirst, movingCaptionGeometryScore(access, edge, style))
 }
 
 /** The seat lies on one of the route's runs. */
@@ -197,7 +207,7 @@ export function routeDistance(point: Point, points: readonly Point[]): number {
   return distance
 }
 
-export type SeatGraph = { nodes: readonly PositionedNode[]; edges: readonly PositionedEdge[]; groups?: readonly PositionedGroup[] }
+export type SeatGraph = PositionedCaptionGraph
 
 /**
  * A producer that writes a route seats its caption on that route by the one
@@ -209,20 +219,23 @@ export type SeatGraph = { nodes: readonly PositionedNode[]; edges: readonly Posi
  * repair to give it a private channel.
  */
 export function seatCaption(edge: PositionedEdge, graph: SeatGraph, style: LabelMetricsStyle, preferred?: Point): void {
-  if (!edge.label || edge.points.length < 2) return
-  const midpoint = calculatePathMidpoint(edge.points), target = preferred ?? midpoint
-  edge.labelPosition = midpoint
-  const block = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
-  const allow = captionOnRouteAllowance(block)
-  const nearest = (seats: Point[]) => seats.map((seat, index) => ({ seat, index, distance: Math.hypot(seat.x - target.x, seat.y - target.y) }))
-    .sort((a, b) => a.distance - b.distance || a.index - b.index).map(entry => entry.seat)
-  const seats = [...(routeDistance(target, edge.points) <= ON_ROUTE ? [target] : []), ...nearest(routeSeats(edge.points)), ...nearest([...routeSeats(edge.points, allow - 1), ...routeSeats(edge.points, 1 - allow)])]
-  const edges = graph.edges as PositionedEdge[]
-  const offTrunk = (seat: Point): boolean => !sharedTrunkConflict(edge, edges, style, seat)
-  // Paint-safe seats first (halo clear of cards, headers and markers); where
-  // none is, any seat off a shared trunk.
-  const paint = labelPaintClearance({ nodes: graph.nodes as PositionedNode[], edges, groups: (graph.groups ?? []) as PositionedGroup[] }, style), halo = labelHaloPadding(edge, style)
-  if (seatLayoutLabel(edge, graph, style, seats, seat => offTrunk(seat) && !!paint.clearPaintRectangle(pillRectangle(seat.x, seat.y, block), halo, edge))) return
-  seatLayoutLabel(edge, graph, style, seats, offTrunk)
+  seatCaptionGeometry(positionedCaptionAccess(graph, style), edge, style, preferred)
 }
 
+/** Same midpoint, candidate families, tie order, simple clearance and explicit
+ * off-trunk fallback over actual storage. Failure retains the entry midpoint. */
+export function seatCaptionGeometry<Node, Edge, Group>(access: CaptionSeatAccess<Node, Edge, Group>, edge: Edge, style: LabelMetricsStyle, preferred?: Point): void {
+  const data = access.edge(edge)
+  if (!data.label || access.points(edge).length < 2) return
+  const midpoint = calculatePathMidpoint(access.points(edge)), target = preferred ?? midpoint
+  access.setLabel(edge, midpoint)
+  const block = data.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(data.label, data.labelContent), style), allow = captionOnRouteAllowance(block)
+  const nearest = (seats: Point[]) => seats.map((seat, index) => ({ seat, index, distance: Math.hypot(seat.x - target.x, seat.y - target.y) }))
+    .sort((a, b) => a.distance - b.distance || a.index - b.index).map(entry => entry.seat)
+  const points = access.points(edge)
+  const seats = [...(routeDistance(target, points) <= ON_ROUTE ? [target] : []), ...nearest(routeSeats(points)), ...nearest([...routeSeats(points, allow - 1), ...routeSeats(points, 1 - allow)])]
+  const offTrunk = (seat: Point): boolean => sharedTrunkGeometryConflict(edge, access.edges, value => access.edge(value), value => access.points(value), style, seat) === null
+  const paint = labelGeometryPaintClearance(access, style), halo = labelHaloPadding(data, style)
+  if (seatLayoutLabelGeometry(access, edge, style, seats, seat => offTrunk(seat) && !!paint.clearPaintRectangle(pillRectangle(seat.x, seat.y, block), halo, edge))) return
+  seatLayoutLabelGeometry(access, edge, style, seats, offTrunk)
+}

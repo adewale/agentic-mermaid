@@ -839,19 +839,27 @@ export function laneContextFor(
  * or null when the label is unambiguous.
  */
 export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[], style: LabelMetricsStyle, labelPosition = edge.labelPosition): PositionedEdge | null {
-  if (!edge.label || !labelPosition) return null
-  const m = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
+  return sharedTrunkGeometryConflict(edge, edges, value => value, value => value.points, style, labelPosition)
+}
+
+/** Same trunk/caption predicate over explicit roster handles and the exact
+ * authored stroke/occurrence fields. Invisible peers remain part of the rule. */
+export function sharedTrunkGeometryConflict<Edge>(edge: Edge, edges: readonly Edge[], read: (edge: Edge) => Pick<PositionedEdge, 'label' | 'labelBlock' | 'labelContent' | 'style' | 'inlineStyle' | 'edgeIndex'>, points: (edge: Edge) => readonly Point[], style: LabelMetricsStyle, labelPosition: Point | undefined): Edge | null {
+  const data = read(edge)
+  if (!data.label || !labelPosition) return null
+  const m = data.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(data.label, data.labelContent), style)
   const pill = pillRectangle(labelPosition.x, labelPosition.y, m)
   // A caption beside a trunk, its halo against the line (captionBesideOffset),
   // names it as much as one on it: across the trunk the pill reaches as far
   // as its halo does.
-  const lineWidth = style.lineWidth ?? 1, halo = labelHaloExtension(edge, lineWidth) + 2 * CAPTION_BESIDE_GAP, own = edgeStrokeWidth(edge, lineWidth)
+  const lineWidth = style.lineWidth ?? 1, halo = labelHaloExtension(data, lineWidth) + 2 * CAPTION_BESIDE_GAP, own = edgeStrokeWidth(data, lineWidth)
   for (const other of edges) {
-    if (other === edge || (edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex)) continue
-    const reach = halo + Math.max(own, edgeStrokeWidth(other, lineWidth)) / 2
-    for (let i = 1; i < other.points.length; i++) {
-      const a = other.points[i - 1]!,
-        b = other.points[i]!
+    if (other === edge || (data.edgeIndex !== undefined && read(other).edgeIndex === data.edgeIndex)) continue
+    const reach = halo + Math.max(own, edgeStrokeWidth(read(other), lineWidth)) / 2
+    const otherPoints = points(other)
+    for (let i = 1; i < otherPoints.length; i++) {
+      const a = otherPoints[i - 1]!,
+        b = otherPoints[i]!
       const vertical = Math.abs(a.x - b.x) < EPS
       const horizontal = Math.abs(a.y - b.y) < EPS
       if (!vertical && !horizontal) continue
@@ -864,9 +872,10 @@ export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[
       if (!hitsPill) continue
       // Shared trunk only when one of THIS edge's segments is collinear with the
       // other's; a plain perpendicular crossing is not.
-      for (let j = 1; j < edge.points.length; j++) {
-        const c = edge.points[j - 1]!,
-          d = edge.points[j]!
+      const ownPoints = points(edge)
+      for (let j = 1; j < ownPoints.length; j++) {
+        const c = ownPoints[j - 1]!,
+          d = ownPoints[j]!
         const sameAxis = vertical ? Math.abs(c.x - d.x) < EPS && Math.abs(c.x - a.x) < CLEARANCE : Math.abs(c.y - d.y) < EPS && Math.abs(c.y - a.y) < CLEARANCE
         if (!sameAxis) continue
         const cLo = vertical ? Math.min(c.y, d.y) : Math.min(c.x, d.x)
