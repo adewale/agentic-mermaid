@@ -984,18 +984,23 @@ function elkPortSide(side: 'N' | 'E' | 'S' | 'W'): 'NORTH' | 'EAST' | 'SOUTH' | 
  * faces (nodeSizes' centrePorts or centreFaces): the node's own port spacing,
  * else ELK_PORT_SPACING. Later passes keep its ends at least that far apart. */
 function reservedPortPitches(elk: ElkNode): Map<string, number> {
+  return placementPortPitches(elk, node => node.children ?? [], node => ({ id: node.id, layoutOptions: node.layoutOptions, individualSpacings: (node as { individualSpacings?: Record<string, string> }).individualSpacings }))
+}
+
+/** Same authored reservation over ordered local topology handles. */
+export function placementPortPitches<Node>(root: Node, children: (node: Node) => readonly Node[], input: (node: Node) => Pick<PlacementNodeInput, 'id' | 'layoutOptions' | 'individualSpacings'>): Map<string, number> {
   const pitches = new Map<string, number>()
-  const visit = (node: ElkNode): void => {
-    for (const child of node.children ?? []) {
-      const options = (child as { layoutOptions?: Record<string, string> }).layoutOptions ?? {}
+  const visit = (node: Node): void => {
+    for (const child of children(node)) {
+      const value = input(child), options = value.layoutOptions ?? {}
       if (Object.entries(options).some(([key, value]) => key.startsWith('elk.portAlignment.') && value === 'CENTER')) {
-        const spacing = Number((child as { individualSpacings?: Record<string, string> }).individualSpacings?.['elk.spacing.portPort'])
-        pitches.set(child.id, Number.isFinite(spacing) ? spacing : ELK_PORT_SPACING)
+        const spacing = Number(value.individualSpacings?.['elk.spacing.portPort'])
+        pitches.set(value.id, Number.isFinite(spacing) ? spacing : ELK_PORT_SPACING)
       }
       visit(child)
     }
   }
-  visit(elk)
+  visit(root)
   return pitches
 }
 
@@ -1755,9 +1760,15 @@ function stateNoteRoom(nodes: readonly PositionedNode[], groups: readonly Positi
   const frames: PositionedGroup[] = []
   const flatten = (gs: readonly PositionedGroup[]): void => { for (const g of gs) { frames.push(g); flatten(g.children) } }
   flatten(groups)
+  return stateNoteRoomFromFrames(nodes, frames, graph, style, noteGap)
+}
+
+/** Reserved note seats depend only on the actual current scalar frames. */
+export function stateNoteRoomFromFrames(nodes: readonly Pick<PositionedNode, 'id' | 'x' | 'y' | 'width' | 'height'>[], groups: readonly Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height'>[], graph: MermaidGraph, style: ResolvedRenderStyle, noteGap: number): Rectangle[] {
+  if (!graph.stateNotes?.length) return []
   const across = notesAcrossFlow(graph), stacks = across ? stateNoteStacks(graph, style) : undefined
   return graph.stateNotes.flatMap(spec => {
-    const anchor = nodes.find(n => n.id === spec.target) ?? frames.find(g => g.id === spec.target)
+    const anchor = nodes.find(n => n.id === spec.target) ?? groups.find(g => g.id === spec.target)
     if (!anchor) return []
     if (stacks) {
       const { outward, along } = stacks.get(noteSideKey(spec))!, x = anchor.x + (anchor.width - along) / 2

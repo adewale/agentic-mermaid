@@ -1,3 +1,4 @@
+import { bindLayoutRouteEligibility } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout-rubric.ts'
 import type { GraphPlacementInputObservation } from '../../../layout-engine.ts'
 import type { MermaidGraph, MermaidNode, MermaidSubgraph } from '../../../types.ts'
@@ -52,7 +53,9 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     const input = { owner, pointStart, pointCount: values.length }
     return geometry.appendPath(input)
   }
+  const eligibility = bindLayoutRouteEligibility(geometry, setup.style)
   const storage = {
+    ownsLayoutInputs: (): boolean => eligibility(storage.setup.style),
     placement, topology, graph, setup, geometry, index, portPoints,
     nodes: roster(nodes), groups: roster(groups), groupRoots: roster(groupRoots), edges: roster(edges),
     box, point, pathPoints,

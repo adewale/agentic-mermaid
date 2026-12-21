@@ -110,7 +110,7 @@ export function shapePorts(node: ShapeRoutingInput): Record<PortSide, Point> {
  * (|dx|/hw + |dy|/hh = 1). Diamond-only: every other shape keeps its four
  * cardinal ports via shapePorts(); this is a strictly additive attachment set.
  */
-export function diamondFacetPorts(node: PositionedNode): Record<DiamondFacet, Point> {
+export function diamondFacetPorts(node: ShapeRoutingInput): Record<DiamondFacet, Point> {
   const cx = node.x + node.width / 2
   const cy = node.y + node.height / 2
   const qw = node.width / 4
@@ -229,7 +229,7 @@ export function isStraightenable(node: PositionedNode): boolean {
   return boundary.kind !== 'envelope' && boundary.kind !== 'none'
 }
 
-export function hasFacetAttachments(node: PositionedNode): boolean {
+export function hasFacetAttachments(node: ShapeRoutingInput): boolean {
   const profile = shapeRoutingProfile(node)
   return profile.boundary.kind === 'polygon' && (['N', 'E', 'S', 'W'] as const).every(side => profile.sides[side].kind === 'dynamic')
 }

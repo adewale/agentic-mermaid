@@ -102,9 +102,9 @@ revision/provenance is required for a qualified report, as for the full oracle.
 
 ## Direct graph routing checkpoints
 
-`route.ts` compares the actual slab extraction, layer alignment and peer-sizing
-consumers against the same frozen flowchart/state source. It retains source
-occurrences, prepared text, hierarchy segments and presentation separately from
+`route.ts` compares the actual slab extraction, layer alignment, peer-sizing
+and port-lane consumers against the same frozen flowchart/state source. It retains
+source occurrences, prepared text, hierarchy segments and presentation separately from
 mutable raw-pixel boxes, paths and anchors. Shared controllers use the existing
 iteration order, arithmetic and shape/marker admission predicates. Candidate
 writes and rejected proposals use the slab journal; variable-length replacements
@@ -114,12 +114,25 @@ this makes no performance claim.
 
 ```sh
 bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference \
+  --reference-source /path/to/clean/reference-checkout \
   --out /workspace/basalt-evidence/direct-route.json
 ```
 
 Each retained checkpoint compares exact geometry and the source's before/after
-bend and straight-route measurements. The report explicitly covers only the
-first three stages; the remaining sixteen stages still need direct consumers.
+bend, straight-route, port-attachment and crossing measurements. The source
+checkout must be clean at the capture revision; its original rubric measures
+the retained source payload independently of the candidate's lifted helpers.
+The report explicitly covers only the first four stages; the remaining fifteen
+stages still need direct consumers.
+
+Ordinary caption shifts and terminal-slot seating are ported. The labelled
+off-outline endpoint-repair fallback currently fails closed until its caption-seat
+consumer is ported; no selected reference case entered that branch. This is an
+incomplete branch, and must be completed before family cutover can preserve all
+currently admitted inputs. Live crossing eligibility uses the same execution,
+effective-style identity and current custom-profile authority as default layout;
+it does not survive scope escape or a nested execution.
+
 Legacy downstream comparison checks source preservation and does not count as
 direct final geometry or G1. A case with no observed graph kernel is not run.
 

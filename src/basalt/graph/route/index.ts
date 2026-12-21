@@ -18,3 +18,5 @@ export function extractDirectRoutes(placement: DirectPlacement, topology: DenseP
 }
 
 export { equalizeRoutePeers } from './peers.ts'
+
+export { alignRoutePorts } from './ports.ts'

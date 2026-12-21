@@ -2,7 +2,7 @@ import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, P
 import { shiftRoute, shiftTerminalRun } from '../route-values.ts'
 import { diamondFacetPorts, labelRectangle, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
-import { pointOnRoutingBoundary, shapeRoutingProfile } from '../../shape-outline.ts'
+import { pointOnRoutingBoundary, shapeRoutingProfile, type ShapeRoutingInput } from '../../shape-outline.ts'
 import { layoutFlow, nodeCrossSize, nodeCrossStart, nodeMainStart, positionedNodeCenter, boxesWithinGap } from '../geometry.ts'
 
 export type FlowBox = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>
@@ -134,7 +134,7 @@ export function expandGroupsForMainShift(
 // Facet ports lie on the outline only of a diamond whose corners are its box's
 // side midpoints: a symbol drawn on a diamond's box (the hourglass) and a
 // flat-sided polygon (a notched card) have no facet there.
-export function isCardinalDiamond(node: PositionedNode): boolean {
+export function isCardinalDiamond(node: ShapeRoutingInput): boolean {
   const boundary = shapeRoutingProfile(node).boundary
   if (boundary.kind !== 'polygon' || boundary.points.length !== 4) return false
   const cx = node.x + node.width / 2, cy = node.y + node.height / 2
