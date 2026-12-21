@@ -97,6 +97,18 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   primary-label/frame obligation after reproducing the old containment failure;
   unrelated text, fixed canvas escape and unsupported frames remain distinct.
 
+**Cached routing boundary, independently classified at 16:06 UTC.** The not-run
+case is `official/flowchart:flowchart.md#105`, whose canonical model matches
+earlier example #81. Actual frozen `0821f8ee7` execution of #81→#105 observes
+17 passes/one placement on the miss, then zero passes/placements and a
+`positioned-layout` hit. Isolated #105 observes 17 passes/one placement on a
+miss. Both final geometry and semantic views exactly match the retained #105
+capture. These are separate observations in `route-cache-boundary-{inorder,isolated}.json`
+under `/workspace/basalt-evidence/`; no retained capture or production cache was
+changed. Earlier "no-kernel" shorthand describes the observed bypass, not an
+unsupported diagram. Direct cold/warm equivalence remains required before G1;
+filtered oracle runs must preserve or explicitly qualify their cache context.
+
 ### 2026-12-21 — hidden arrows and numeric Document output verified
 
 - Integrated certifier `e81170896` and writer `d866658a9`. The graph checker
