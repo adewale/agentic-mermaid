@@ -81,7 +81,7 @@ export function orthogonalShaftInk(edge: GraphPaintEdge, style: GraphPaintStyle)
 // Keep the projection in step with orthogonalShaftInk and shaftPaint.
 // A staged route can differ from edge.points. Even a frozen points array
 // may contain mutable coordinates.
-function shaftRevision(edge: PositionedEdge, points: Point[], style: GraphPaintStyle) {
+function shaftRevision(edge: GraphPaintEdge, points: Point[], style: GraphPaintStyle) {
   const xy: number[] = []
   for (const point of points) xy.push(point.x, point.y)
   return { points, xy, paint: edge.style, curve: edge.curve, animate: edge.animate,
@@ -89,45 +89,68 @@ function shaftRevision(edge: PositionedEdge, points: Point[], style: GraphPaintS
     radius: style.edgeBendRadius, color: style.edgeStrokeColor, line: style.lineWidth }
 }
 
-function sameShaft(prior: ReturnType<typeof shaftRevision>, edge: PositionedEdge, style: GraphPaintStyle): boolean {
+function sameShaft(prior: ReturnType<typeof shaftRevision>, edge: GraphPaintEdge, style: GraphPaintStyle, points = prior.points): boolean {
   if (prior.paint !== edge.style || prior.curve !== edge.curve || prior.animate !== edge.animate
     || prior.stroke !== edge.inlineStyle?.stroke || prior.width !== edge.inlineStyle?.['stroke-width']
     || prior.radius !== style.edgeBendRadius || prior.color !== style.edgeStrokeColor || prior.line !== style.lineWidth
-    || prior.xy.length !== 2 * prior.points.length) return false
-  for (let i = 0; i < prior.points.length; i++) {
-    const point = prior.points[i]!
+    || prior.xy.length !== 2 * points.length) return false
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i]!
     if (!Object.is(prior.xy[2 * i], point.x) || !Object.is(prior.xy[2 * i + 1], point.y)) return false
   }
   return true
 }
 
-type Shaft = ReturnType<typeof shaftRevision> & {
+type Shaft<Reference, Anchor, Revision> = ReturnType<typeof shaftRevision> & {
+  reference: Reference
   ink?: Rectangle[]
-  revision?: RecordRevision
-  anchor?: Point
+  revision?: Revision
+  anchor?: Anchor
   certificate?: PositionedEdge['routeCertificate']
   hasCertificate: boolean
 }
 
-const shaftWork = (edge: PositionedEdge, points: Point[]) => 16 + 16 * points.length + 4 * (edge.inlineStyle?.['stroke-width']?.length ?? 0)
+const shaftWork = (edge: GraphPaintEdge, points: Point[]) => 16 + 16 * points.length + 4 * (edge.inlineStyle?.['stroke-width']?.length ?? 0)
 
 /** Caller-owned inputs are measured live. The two layout finishers replace
  * only routes, anchors and certificates. Preserve their original budget misses
  * even for changes that don't affect ink. With an arbitrary payment callback
  * keep the complete charge validator. */
 export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintStyle, pay?: (units: number) => boolean, writes?: 'route-finishing') {
-  const retained = ownsLayoutRouteInputs(edges, style) ? new Map<PositionedEdge, Shaft>() : undefined
-  return (edge: PositionedEdge, points = edge.points): Rectangle[] | undefined => {
-    const cache = retained && ownsLayoutRouteInputs(edges, style) ? retained : undefined
+  return labelGeometryShafts({ read: (edge: PositionedEdge) => edge, owned: () => ownsLayoutRouteInputs(edges, style),
+    pointsReference: (_edge, points) => points, anchorReference: edge => edge.labelPosition,
+    hasCertificate: edge => 'routeCertificate' in edge,
+    revision: edge => recordRevision(edge, 'points'), sameRevision: (revision, edge) => sameRevision(revision, edge, 'points'),
+  }, style, pay, writes)
+}
+
+/** Geometry and source reference decisions have separate owners. An opaque
+ * publication token must distinguish same-coordinate replacements and roll
+ * back with its real producer; it is never inferred from numeric equality. */
+export interface LabelShaftGeometry<Edge, Reference, Anchor, Revision> {
+  read(edge: Edge): GraphPaintEdge & Pick<PositionedEdge, 'routeCertificate'>
+  owned(): boolean
+  pointsReference(edge: Edge, points: Point[]): Reference
+  anchorReference(edge: Edge): Anchor
+  hasCertificate(edge: Edge): boolean
+  revision(edge: Edge): Revision
+  sameRevision(revision: Revision, edge: Edge): boolean
+}
+
+export function labelGeometryShafts<Edge, Reference, Anchor, Revision>(access: LabelShaftGeometry<Edge, Reference, Anchor, Revision>, style: GraphPaintStyle, pay?: (units: number) => boolean, writes?: 'route-finishing') {
+  const retained = access.owned() ? new Map<Edge, Shaft<Reference, Anchor, Revision>>() : undefined
+  return (edge: Edge, points = access.read(edge).points): Rectangle[] | undefined => {
+    const data = access.read(edge), reference = access.pointsReference(edge, points)
+    const cache = retained && access.owned() ? retained : undefined
     const prior = cache?.get(edge)
-    const paid = prior?.points === points && (!pay || (prior.revision ? sameRevision(prior.revision, edge, 'points')
-      : prior.anchor === edge.labelPosition && prior.certificate === edge.routeCertificate && prior.hasCertificate === ('routeCertificate' in edge)))
-    if (paid && sameShaft(prior, edge, style)) return prior.ink
-    if (!paid && pay && !pay(shaftWork(edge, points))) return undefined
-    const ink = orthogonalShaftInk(points === edge.points ? edge : { ...edge, points }, style)
-    cache?.set(edge, { ...shaftRevision(edge, points, style), ink,
-      revision: pay && !writes ? recordRevision(edge, 'points') : undefined,
-      anchor: edge.labelPosition, certificate: edge.routeCertificate, hasCertificate: 'routeCertificate' in edge })
+    const paid = prior !== undefined && prior.reference === reference && (!pay || (prior.revision ? access.sameRevision(prior.revision, edge)
+      : prior.anchor === access.anchorReference(edge) && prior.certificate === data.routeCertificate && prior.hasCertificate === access.hasCertificate(edge)))
+    if (paid && sameShaft(prior, data, style, points)) return prior.ink
+    if (!paid && pay && !pay(shaftWork(data, points))) return undefined
+    const ink = orthogonalShaftInk(points === data.points ? data : { ...data, points }, style)
+    cache?.set(edge, { ...shaftRevision(data, points, style), reference, ink,
+      revision: pay && !writes ? access.revision(edge) : undefined,
+      anchor: access.anchorReference(edge), certificate: data.routeCertificate, hasCertificate: access.hasCertificate(edge) })
     return ink
   }
 }

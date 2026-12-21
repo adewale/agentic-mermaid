@@ -12,9 +12,12 @@ integration decisions and evidence; it is not a second backlog.
 - Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
   Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
   Its agent has resumed the writer lane for complete documents using the actual
-  route slab. Six numeric layout predicates are integrated; the certification
-  lane is tracing final caption settlement while route owns the next sequential
-  pass. The live-label model extension is frozen after verification.
+  route slab. Six numeric layout predicates and a bounded caption-placement unit
+  are integrated. Route owns the genuine route-contract producer dependency;
+  certification owns arrival controllers and is tracing remaining hard checks.
+  The model's reference-token extension is frozen; route owns its next actual
+  certificate-claim setter. The writer's paired rectangle constructor is integrated;
+  connected drawing is its next proposed unit.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -64,6 +67,83 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — paired direct rectangle requests verified end to end
+
+- Integrated source setup `e4e353ca7`/`807b3b590`, constructor `7f4d4ff91` and
+  ownership regression `529fa18d6`. The internal source-or-ParsedDiagram entry
+  owns actual admission, original enrolled hooks/backend, the single existing
+  parser, active measurement, effective layout options and direct placement
+  through existing applicable preparation, origin/canvas/title and final writing.
+  It invokes no observation hook, legacy whole layout or positioned adapter.
+- Default execution and the constructor share the original parser/setup,
+  reserved paint-margin context, pre-sizing text, conversion/routing scalars and
+  singleton predicate. The authored request/receipt metadata is not rewritten.
+  Sub8 inputs now use the actual effective8 authority. Same-name copied hooks
+  do not acquire original family enrollment; the captured request cannot be
+  exchanged for another state or measurement execution through this entry.
+- Clean source-bound frozen `9dd3e4736` proof matches all 480 backend bytes,
+  final bytes and original-column/owner/emitted-block joins: ten genuine sources,
+  six option/appearance combinations, default/custom metrics, source/parsed
+  inputs and two requests. All 160 padding0/sub8 cases match. No cache experiment
+  override is used; repeated results establish functional independence, not a
+  direct warm-cache implementation. Earlier failed/refused evidence is retained.
+- Root `2095e1b53` passes both canonical typechecks, 213 affected tests (20,086
+  assertions), nine-file lint/diff, all 656 original public SVG bytes and all
+  2,033 stage1–11 checkpoints with 223 stage10/11 outcomes. The original in-order
+  cache-hit row remains not run. A fresh process importing only the new module
+  also renders successfully. Source parser/callback/legacy-observer tripwire
+  tests protect the actual construction boundary.
+- Evidence: `/workspace/basalt-artifacts/writer/direct-constructor-frozen-*`;
+  report SHA256 `c7ea1389a4a097ecedf07ecb68f38d545009c8ed0699135aaa788aec1e6036d1`.
+  Root `/workspace/basalt-evidence/paired-constructor-*`,
+  `public-svg-paired-constructor-parity.*` and `route-paired-constructor.*`.
+  Connected/nonrectangle/group/note/media, strict/alternate/degraded layouts,
+  complete certification, viewport repair, caching/speed and public selection
+  remain unsupported or unverified. The older low-level tuple API still does
+  not attest prior measurement pairing; the new private constructor owns it.
+
+### 2026-12-21 — duplicate bands and bounded caption placement verified
+
+- Integrated duplicate-lane source `cdc86cf74` and binding `bceab06e2`.
+  Stage11 preserves directed-pair/span visibility, labelled inner rescue,
+  forward/back target buckets, bounded marker offsets, actual construction and
+  certificate presence. Local overlap counts roll back with real slab trials;
+  each pair reads its paths once per stable measurement, then discards them.
+  Real source10 track discharge controls skips, not a caller proof flag.
+- Integrated caption controllers/cache authority `cecdca820`/`f5165c068`,
+  source-reference tokens `7a064b536`, adapter clarity `69846c315` and bounded
+  placement `96d3fafcf`. Tokens distinguish actual arrays, vertices and anchors
+  without coordinates. Equal-valued copies retain the original shaft-versus-
+  label-cache distinctions. The first unavailable private-channel call returns
+  dependency-needed and rolls back the entire unit, including earlier seats.
+  This is independent caption placement on current inputs, not complete stage16.
+- Root `e85eddc9e` passes 976 affected tests (33,493 assertions), all 656 original
+  public SVG bytes, 2,033 stage1–11 checkpoints and 223 execution/skip outcomes
+  for each of stages10/11. The in-order positioned-cache-hit row remains not run.
+  Actual frozen `9dd3e4736` label functions match all 224 successful prefix1–9
+  callbacks across 217 sources; mermaid5094's first rank abort remains recorded
+  alongside its later actual admitted callback. No fallback is reconstructed.
+- Independent review matches total unowned paint-constructor work/admission on
+  all 224 callbacks. It also exposed a future-channel cache gap: a fresh equal-
+  coordinate alternative array incorrectly avoided the original 48-unit charge.
+  Local weak live-read tags/raw alternative identity repair `d8784f663` fixes it.
+  Current channel rollback had prevented that branch from completing; its real
+  geometry/certificate authority remains unfinished.
+- Initial canonical core found an optional-clearance return declaration and a
+  generic handle passed to a stroke helper. `8ebfa4747` uses actual metadata and
+  the correct optional type; root `5b4b4901a` passes both canonical typechecks.
+  Regression `45d71b327` distinguishes the incorrect20.15px scalar from20.65px;
+  root `1fd4a4709` passes core typecheck, nine owning tests (439 assertions),
+  ten-file lint/diff and cold105's nine checkpoints plus both no-write outcomes.
+  Earlier reports retain their actual revisions. Generic clipped-descriptor
+  identity and full stage17 remain explicitly unqualified.
+- Evidence under `/workspace/basalt-evidence/`: `duplicates-captions-*`,
+  `route-duplicates-captions{,-cold105}.{json,log}`,
+  `public-svg-duplicates-captions-parity.*`, `caption-prefix9-root-frozen-comparison.*`,
+  `caption-review-{unowned-totals,alternative-array}.*` and
+  `caption-{alternative,canonical}-repair-*`. Eight sequential route stages,
+  complete certification, direct warm caching and all G1–G8 cutovers remain open.
 
 ### 2026-12-21 — first complete documents borrow the actual route slab
 
