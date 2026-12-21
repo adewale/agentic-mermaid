@@ -71,6 +71,25 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — shared existing viewport/text envelope authorities
+
+- Integrated source-only `c817e3664`: default producers/certifier now share the
+  original extrema/noise/outward/aspect scalar, text-layout offsets, prepared
+  text occupied-band arithmetic and shape/text nonpainting predicates. Actual
+  inputs and default ordering remain unchanged; no new finishing policy or
+  ink evidence is introduced.
+- Root `0949d906b` passes both canonical checks, 741 affected tests (3,842
+  assertions), six-file lint/diff and all 656 original public SVG bytes.
+  Evidence: `/workspace/basalt-evidence/viewport-source-helpers-*` and
+  `public-svg-viewport-source-helpers-parity.*`.
+- The separate consumer is not integrated/qualified. Its initial all-raw trace
+  was disproved by four of 108 frozen final comparisons. Actual default direct
+  emission formats header and shape operands first, while stroke paint and
+  prepared text metrics/anchors stay raw; the shared scalar itself is unchanged.
+  Failed report SHA256 `971b09948f65e05ea7f6f89acc28f73b810e0cfd92f5a4492ede8ee01fe4ece6`
+  is retained. The consumer correction, actual final byte proof, authentic
+  sourceFrame compatibility and independent boundary review remain required.
+
 ### 2026-12-21 — numeric outer feedback, diamond backend and occurrence checks
 
 - Integrated `e44df00db`: the genuine producer-class/side-use recipe binds the
