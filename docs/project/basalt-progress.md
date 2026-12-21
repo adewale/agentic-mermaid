@@ -15,15 +15,16 @@ integration decisions and evidence; it is not a second backlog.
   integrated. Genuine BASE/audit/producer lane factories, both feedback
   components and the complete source self-loop lifecycle are integrated.
   Numeric loops and the whole central14 producer use constructor-captured
-  authority. The complete source obstacle/marker/inward sequence is shared;
-  certification is binding numeric stage15. Route owns the enclosing hard
-  violation-record allowance and joined arrivals12/13/14. These remain open.
+  authority. The complete numeric obstacle/marker/inward sequence is integrated;
+  certification is porting remaining label/route finishing16/17. Route owns
+  the enclosing hard violation-record allowance and joined arrivals12/13/14.
+  Complete sequential routing qualification remains open.
   The low-level same-slab writer supports flat connected classic numeric Flow
-  shapes, State pseudostates and ordinary nested group/header programs. Writer
-  is extending the existing viewport policy across this closed cohort.
-  The paired constructor remains unconnected plain/rounded only. Source viewport
-  expansion remains unconnected plain/rounded/classic Flow-diamond plus title;
-  other cohorts retain explicit fixed/unverified viewport status.
+  shapes, State pseudostates and ordinary nested group/header programs, with
+  existing source viewport finishing for the whole admitted program including
+  connectors/markers/companion labels/title. Writer is adding State attached
+  notes. The paired constructor remains unconnected plain/rounded only.
+  Unsupported complete programs stay fixed/unknown; paint stays unverified.
   Trident code/evidence is on `basalt/baseline`; the separate reviewed Fidelity
   collection is retained below. Full baseline qualification remains incomplete.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -74,6 +75,55 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — complete post-freeze binder and current-cohort viewport parity
+
+- Integrated facts `9194a09a7`/`e78a8fd92`, numeric15 `326363ca1` and viewport
+  `f78564d8d`/`36b5185f7`; production checkpoint `7cc56c74e`. Genuine merge
+  policy, actual extraction-phase group membership/side-header presence and
+  original undefined-claim publication come from existing private closures.
+  Review reproduced a new consumed-array custody gap: inherited flatMap or
+  constructor accessors were admitted. The exact consumed descriptors are now
+  admitted/retained with zero getter calls; partial readers remain usable.
+- Numeric15 runs the complete obstacle/header→marker→inward sequence using
+  actual source kernels, source-reference tags, terminal sharing, captions,
+  recertification and captured writes. It preserves accepted writes on source
+  callback failure; its caller owns the original candidate/trial journal.
+  Frozen9dd proof is 304/304 exact across genuine current-prefix1–9 inputs,
+  active/escaped/custom/group/handle0 controls, with all attempts/errors retained
+  and exact work/reference/rollback checks. This is component parity: joined
+  sequential14→15 remains unqualified. Evidence:
+  `/workspace/basalt-evidence/numeric-post-freeze-frozen-comparison.json`.
+- Source viewport policy now consumes the entire admitted classic/group graph
+  program, including connectors, raw source markers, companion labels and
+  title. Existing corrected-arc/ribbon/stroke/marker scalars and top-band
+  operands are shared unchanged. Whole compound summary paint remains separate
+  from child paints. Four unrounded extrema are diagnostic policy facts,
+  bound to the source tuple; they are not glyph/marker/filter ink certification.
+- Frozen9dd viewport matrices retain 472 rows: 464 admitted raw extrema,
+  decisions, backend/final bytes and joins match, plus eight previously retained
+  huge-coordinate controls refused by the actual original authorities.
+  All 88 group finals now match, closing the eight former wrapped-header
+  differences without erasing their old ledger. Expected extrema execute the
+  exact original private source block, with source offsets/hash retained;
+  final bytes come from the independent public finisher. Reports:
+  `/workspace/basalt-artifacts/writer/cohort-viewport-{classic,groups,connectors,boundaries}-report.json`.
+  Actual certainty checks also retain definite text/marker defects and source
+  frame uncertainty; unsupported whole programs stay fixed/unknown.
+- Root broad check: 760 passed/one fanout fixture cache failure in eight files;
+  public656 and thirteen-file lint/diff passed. The fixture now explicitly warms
+  public rendering then obtains fresh input through the genuine low-level
+  layout entry (red→green, no production cache change). A separate new writer
+  test passed a raw profile where a genuine measurement execution was required;
+  that test setup is corrected. At final `c9e8922f9`, both canonical checks and
+  130 affected route/writer tests (20,697 assertions) pass; both scoped controls
+  also pass. Source geometry is unchanged by the test repair. Original failure
+  logs remain under `postfreeze-viewport-*`, `fanout-fixture-cache-{red,green}`
+  and `viewport-genuine-custom-context` in the evidence directory.
+- Cold105 standalone producer supplemental is 1/1 exact, separate from the
+  original in-order cache-hit not-run (`route-whole-producer-cold105.json`).
+  Enclosing14 admission, complete label finishing/route sequence, State notes,
+  full certification/performance gates and every family cutover remain open.
+
 ### 2026-12-21 — ordinary groups and complete route-controller source boundaries
 
 - Group `d403212aa` is integrated as `307e184c6`; explicit generic typing
@@ -106,8 +156,7 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   producer entry for5094. Both sources reject attempt0 at rank6 and reach
   the producer on attempt1. The corrected join uses actual attempt IDs and
   retains the exact pre-prefix refusal separately. Earlier215/1/1 and
-  invalid-undefined snapshot reports remain. Evidence: `route-whole-producer-
-  frozen.json`, `route-whole-5094-diagnostic.json` and
+  invalid-undefined snapshot reports remain. Evidence: `route-whole-producer-frozen.json`, `route-whole-5094-diagnostic.json` and
   `route-whole-producer-attempt-join-mismatch.json` in the evidence directory.
   This is standalone producer parity, separate from joined14 qualification.
   Preserve-options testing caught two metadata-forwarding mistakes (12 versus
