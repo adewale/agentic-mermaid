@@ -107,7 +107,7 @@ revision/provenance is required for a qualified report, as for the full oracle.
 ## Direct graph routing checkpoints
 
 `route.ts` compares the actual slab extraction, layer alignment, peer-sizing
-port-lane, peer-centering, rank-distance, bundle, shape-clipping, symmetric-fanout and symmetric-parallel consumers against the same frozen flowchart/state source. It retains
+port-lane, peer-centering, rank-distance, bundle, shape-clipping, symmetric-fanout, symmetric-parallel and duplicate-lane consumers against the same frozen flowchart/state source. It retains
 source occurrences, prepared text, hierarchy segments and presentation separately from
 mutable raw-pixel boxes, paths and anchors. Shared controllers use the existing
 iteration order, arithmetic and shape/marker admission predicates. Candidate
@@ -142,6 +142,16 @@ also compares actual stage10 enablement. Disabled executions must preserve the
 post-fanout geometry and slab revision; absent source checkpoints cannot hide
 candidate writes.
 
+Duplicate lanes consume the actual preceding reservation decision. Their
+journalled proposals retain the original directed-pair/span overlap authority,
+local crossing allowance per repaired pair and single work budget shared across
+the bounded endpoint-offset trials. Numeric pair measurements borrow each path
+once and discard those reads before editing. Only integer contributions survive
+between writes; actual incident route writes and rollback update them. Labelled
+inner rescue retains the private marker-bound and label-peer semantics. Both
+enabled and skipped source11 executions compare the unconditional post-state;
+skips must leave the slab revision unchanged.
+
 ```sh
 bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference \
   --reference-source /path/to/clean/reference-checkout \
@@ -152,7 +162,7 @@ Each retained checkpoint compares exact geometry and the source's before/after
 bend, straight-route, port-attachment, crossing and peer-symmetry measurements. The source
 checkout must be clean at the capture revision; its original rubric measures
 the retained source payload independently of the candidate's lifted helpers.
-The report explicitly covers only the first ten stages; the remaining nine
+The report explicitly covers only the first eleven stages; the remaining eight
 stages still need direct consumers. Centering keeps the original bounded
 paint-support packing, source ordering and soft budgets. Its direct candidate
 stages real slab edits in a nested journal and republishes only the accepted
