@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { layoutGraphSync, withGraphPlacementInputObserver } from '../layout-engine.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { parseMermaid } from '../parser.ts'
-import { assessLayout, hardViolations, nodeBodiesOverlap, labelRouteRelation } from '../layout-rubric.ts'
+import { assessLayout, hardViolations, nodeBodiesOverlap, labelRouteRelation, measureRubricMetrics } from '../layout-rubric.ts'
 import { certifyCandidate } from '../layout/certification.ts'
 import { certifyGraphLayout } from '../basalt/certify/graph-layout.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
@@ -43,8 +44,8 @@ function project(state: RouteStorage): PositionedGraph {
     groups: state.groupRoots.map(group), edges: state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })) }
 }
 const fixtures = officialDiagrams(), flow = fixtures.find(fixture => fixture.source.trim() === 'flowchart LR\n    Start --> Stop')!, stateFixture = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#0')!
-const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments, labelOffRoute: m.labelOffRoute, unexplainedBends: m.unexplainedBends } }
-const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode', 'diagonalSegments', 'labelOffRoute', 'unexplainedBends'])
+const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments, labelOffRoute: m.labelOffRoute, unexplainedBends: m.unexplainedBends, indistinctOccurrences: m.indistinctOccurrences } }
+const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode', 'diagonalSegments', 'labelOffRoute', 'unexplainedBends', 'indistinctOccurrences'])
 const findings = (state: RouteStorage) => hardViolations(assessLayout(state.graph, project(state), state.setup.style)).filter(v => coveredKinds.has(v.metric)).map(v => {
   if (!v.targets) throw new Error(`Scoped old layout violation ${v.metric} has no actual targets`)
   return { kind: v.metric, targets: v.targets, detail: v.detail }
@@ -537,6 +538,7 @@ test('an outer claim accessor stays unknown beside a real geometric failure whil
   expect(failure).toBeUndefined()
   if (!result) throw new Error('No geometric receipt')
   expect(result.status).toBe('failed'); expect(result.metrics.nodeOverlaps).toBe(1); expect(result.checks.unverifiedClaims).toBe(1)
+  expect(result.checks.occurrences).toBe('unverified')
   const originalSource = state.graph.edges[0]!.source
   state.graph.edges[0]!.source = 'changed-source-association'
   expect(() => certifyGraphLayout(state)).toThrow('Route layout source or storage references changed')
@@ -545,4 +547,93 @@ test('an outer claim accessor stays unknown beside a real geometric failure whil
   Object.defineProperty(state, 'geometry', { value: actual(flow.source).geometry })
   expect(() => certifyGraphLayout(state)).toThrow('Route layout source or storage references changed')
   expect(invoked).toBe(0)
+})
+
+describe('Basalt bounded occurrence and actual terminal sharing obligation', () => {
+  const sameReferences = (state: RouteStorage, before: readonly ReturnType<RouteStorage['sourceReferences']>[]) => {
+    for (const [at, expected] of before.entries()) {
+      const current = state.sourceReferences(at)
+      expect(current.points).toBe(expected.points); expect(current.label).toBe(expected.label)
+      expect(current.vertices).toHaveLength(expected.vertices.length)
+      for (const [vertex, token] of expected.vertices.entries()) expect(current.vertices[vertex]).toBe(token)
+    }
+  }
+  const fixture = (id: string) => readFileSync(new URL(`../../eval/layout-compare/fixtures/${id}.mmd`, import.meta.url), 'utf8')
+  test('real2131 collapsed twins retain source order and strict half-pixel point distinctions', () => {
+    const state = actual(fixture('mermaid-2131')), pair = state.edges.map((edge, at) => ({ edge, at })).filter(({ edge }) => edge.presentation.source === 'state2' && edge.presentation.target === 'state1').slice(0, 2)
+    expect(pair).toHaveLength(2)
+    const points = state.pathPoints(pair[0]!.edge.path)
+    for (const shift of [0, 0.49, 0.5, 0.51]) {
+      const checkpoint = state.checkpoint()
+      state.setRoute(pair[1]!.at, points.map(point => ({ x: point.x + shift, y: point.y })))
+      const before = state.geometry.snapshot(), refs = state.edges.map((_, at) => state.sourceReferences(at)), rows = [...state.edges], checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'indistinctOccurrences')
+      expect(checked.checks.occurrences).toBe('complete')
+      expect(checked.metrics.indistinctOccurrences).toBe(shift < 0.5 ? 1 : 0)
+      expect(checked.violations.filter(v => v.kind === 'indistinctOccurrences')).toEqual(expected)
+      const projected = project(state), fullHard = hardViolations(assessLayout(state.graph, projected, state.setup.style))
+      expect(measureRubricMetrics(state.graph, projected, ['hard'], state.setup.style).hard).toBe(fullHard.filter(v => v.metric !== 'indistinctOccurrences').length)
+      expect(state.geometry.snapshot()).toEqual(before); for (const [at, row] of rows.entries()) expect(state.edges[at]).toBe(row); sameReferences(state, refs)
+      state.rollback(checkpoint)
+    }
+    expect(certifyGraphLayout(state).metrics.indistinctOccurrences).toBe(0)
+  })
+
+  test('real6337 named arrivals cannot share one marked endpoint while real82 unnamed fan-in can', () => {
+    for (const named of [true, false]) {
+      const source = named ? fixture('mermaid-6337') : fixtures.find(f => f.id === 'official/flowchart:flowchart.md#82')!.source, state = actual(source)
+      const ids = named ? ['ChatStore', 'GraphStore', 'ClientUI'] : ['b', 'c', 'd']
+      const first = state.edges.find(edge => edge.presentation.source === ids[0] && edge.presentation.target === ids[2])!, at = state.edges.findIndex(edge => edge.presentation.source === ids[1] && edge.presentation.target === ids[2]), edge = state.edges[at]!, points = state.pathPoints(edge.path)
+      points[points.length - 1] = state.pathPoints(first.path).at(-1)!
+      state.setRoute(at, points)
+      const checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'indistinctOccurrences')
+      expect(checked.checks.occurrences).toBe('complete')
+      expect(checked.violations.filter(v => v.kind === 'indistinctOccurrences')).toEqual(expected)
+      expect(expected.some(v => v.detail.includes('share one arrowhead'))).toBe(named)
+    }
+  })
+
+  test('pair conclusions survive later cancellation and each retry uses an unpoisoned fresh planner', () => {
+    const state = actual(fixture('mermaid-2131')), rows = state.edges.map((edge, at) => ({ edge, at })).filter(({ edge }) => edge.presentation.source === 'state2' && edge.presentation.target === 'state1')
+    for (const row of rows.slice(1)) state.setRoute(row.at, state.pathPoints(rows[0]!.edge.path))
+    const before = state.geometry.snapshot(), refs = state.edges.map((_, at) => state.sourceReferences(at)), complete = certifyGraphLayout(state)
+    expect(complete.metrics.indistinctOccurrences).toBe(3)
+    let incomplete = false, retained = false
+    for (let allowance = 0; allowance < complete.checks.operations; allowance++) {
+      const checked = certifyGraphLayout(state, { maxOperations: allowance })
+      expect(checked.checks.operations).toBeLessThanOrEqual(allowance)
+      expect(checked.checks.occurrences).toBe('unverified')
+      if (checked.metrics.indistinctOccurrences === 0) incomplete = true
+      if (checked.metrics.indistinctOccurrences > 0 && checked.metrics.indistinctOccurrences < 3) { retained = true; expect(checked.status).toBe('failed') }
+    }
+    expect(incomplete).toBe(true); expect(retained).toBe(true)
+    expect(certifyGraphLayout(state).metrics.indistinctOccurrences).toBe(3)
+    expect(state.geometry.snapshot()).toEqual(before); sameReferences(state, refs)
+  })
+})
+
+test('actual terminal sharing observer bills reindex, inherited style keys and class visits without publishing a partial pair', async () => {
+  const { assignTerminalRoster } = await import('../layout/terminal-assignment.ts'), { indistinctGeometryPairs } = await import('../layout/route-marker-clearance.ts')
+  const source = fixtures.find(f => f.id === 'official/flowchart:flowchart.md#82')!.source, produced = layoutGraphSync(parseMermaid(source)), selected = produced.edges.filter(e => ['b', 'c'].includes(e.source) && e.target === 'd')
+  expect(selected).toHaveLength(2)
+  // Deliberately changed source metadata tests the existing sharing arithmetic;
+  // it is not forged input to the authenticated numeric checker.
+  const rows = selected.map((edge, at) => ({ ...edge, inlineStyle: Object.assign(Object.create({ stroke: 'red' }), { 'stroke-width': '2' }), classNames: ['common', at ? 'last-b' : 'last-a'], points: edge.points.map(point => ({ ...point })) }))
+  rows[1]!.points[rows[1]!.points.length - 1] = { ...rows[0]!.points.at(-1)! }
+  const data = (at: number) => rows[at]!, points = (at: number) => rows[at]!.points, members = [0, 1], abort = Object.freeze({})
+  let visits = 0
+  const work = () => { visits++ }, complete: unknown[] = []
+  const expected = indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data, work), { work, completed: pair => complete.push(pair) })
+  expect(expected).toEqual([{ a: 0, b: 1, reason: 'arrowhead' }]); expect(complete).toEqual(expected)
+  expect(visits).toBeGreaterThanOrEqual(10)
+  for (let allowance = 0; allowance < visits; allowance++) {
+    let used = 0, failure: unknown
+    const completed: unknown[] = [], bounded = () => { if (used >= allowance) throw abort; used++ }
+    try { indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data, bounded), { work: bounded, completed: pair => completed.push(pair) }) } catch (error) { failure = error }
+    expect(failure).toBe(abort); expect(completed).toEqual([]); expect(used).toBe(allowance)
+  }
+  expect(indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data))).toEqual(expected)
+  rows[1]!.classNames[1] = 'last-a'
+  expect(indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data))).toEqual([])
+  rows[1]!.endMarker = 'cross'
+  expect(indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data))).toEqual([{ a: 0, b: 1, reason: 'arrowhead' }])
 })

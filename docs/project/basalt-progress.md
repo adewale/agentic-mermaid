@@ -11,18 +11,22 @@ integration decisions and evidence; it is not a second backlog.
   its last pushed commit, verification, limitations and next action.
 - Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
   Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
-  Its agent has resumed the writer lane for complete documents using the actual
-  route slab. Seven partial numeric layout predicates and a bounded caption-placement unit
-  are integrated. Route owns the genuine route-contract producer dependency;
-  certification owns arrival controllers and the shared bend/hitch predicates.
-  The complete authenticated lane view and genuine certificate setter/getter
-  are integrated; route is building the actual route-contract producer and
-  audit factory. Certification is sharing the actual marker-terminal repair.
-  The low-level writer supports flat connected plain/rounded rectangles; its
-  next unit is classic Flowchart diamonds. The paired constructor supports
-  unconnected plain/rounded requests and still refuses connections.
-  Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
-  finished and its retained results expose an exact-archive view-review gap.
+  Eight partial numeric layout predicates and bounded caption placement are
+  integrated. Genuine BASE/audit/producer lane factories, both feedback
+  components and the complete source self-loop lifecycle are integrated.
+  Numeric loops and the whole central14 producer use constructor-captured
+  authority. The complete numeric obstacle/marker/inward sequence is integrated;
+  certification is porting remaining label/route finishing16/17. Route owns
+  the enclosing hard violation-record allowance and joined arrivals12/13/14.
+  Complete sequential routing qualification remains open.
+  The low-level same-slab writer supports flat connected classic numeric Flow
+  shapes, State pseudostates and ordinary nested group/header programs, with
+  existing source viewport finishing for the whole admitted program including
+  connectors/markers/companion labels/title. Writer is adding State attached
+  notes. The paired constructor remains unconnected plain/rounded only.
+  Unsupported complete programs stay fixed/unknown; paint stays unverified.
+  Trident code/evidence is on `basalt/baseline`; the separate reviewed Fidelity
+  collection is retained below. Full baseline qualification remains incomplete.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
   `basalt/slab`, `basalt/text`, `basalt/bridge`.
 - Direct placement checkpoint is integrated from `basalt/place`; that lane is
@@ -70,6 +74,320 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — complete post-freeze binder and current-cohort viewport parity
+
+- Integrated facts `9194a09a7`/`e78a8fd92`, numeric15 `326363ca1` and viewport
+  `f78564d8d`/`36b5185f7`; production checkpoint `7cc56c74e`. Genuine merge
+  policy, actual extraction-phase group membership/side-header presence and
+  original undefined-claim publication come from existing private closures.
+  Review reproduced a new consumed-array custody gap: inherited flatMap or
+  constructor accessors were admitted. The exact consumed descriptors are now
+  admitted/retained with zero getter calls; partial readers remain usable.
+- Numeric15 runs the complete obstacle/header→marker→inward sequence using
+  actual source kernels, source-reference tags, terminal sharing, captions,
+  recertification and captured writes. It preserves accepted writes on source
+  callback failure; its caller owns the original candidate/trial journal.
+  Frozen9dd proof is 304/304 exact across genuine current-prefix1–9 inputs,
+  active/escaped/custom/group/handle0 controls, with all attempts/errors retained
+  and exact work/reference/rollback checks. This is component parity: joined
+  sequential14→15 remains unqualified. Evidence:
+  `/workspace/basalt-evidence/numeric-post-freeze-frozen-comparison.json`.
+- Source viewport policy now consumes the entire admitted classic/group graph
+  program, including connectors, raw source markers, companion labels and
+  title. Existing corrected-arc/ribbon/stroke/marker scalars and top-band
+  operands are shared unchanged. Whole compound summary paint remains separate
+  from child paints. Four unrounded extrema are diagnostic policy facts,
+  bound to the source tuple; they are not glyph/marker/filter ink certification.
+- Frozen9dd viewport matrices retain 472 rows: 464 admitted raw extrema,
+  decisions, backend/final bytes and joins match, plus eight previously retained
+  huge-coordinate controls refused by the actual original authorities.
+  All 88 group finals now match, closing the eight former wrapped-header
+  differences without erasing their old ledger. Expected extrema execute the
+  exact original private source block, with source offsets/hash retained;
+  final bytes come from the independent public finisher. Reports:
+  `/workspace/basalt-artifacts/writer/cohort-viewport-{classic,groups,connectors,boundaries}-report.json`.
+  Actual certainty checks also retain definite text/marker defects and source
+  frame uncertainty; unsupported whole programs stay fixed/unknown.
+- Root broad check: 760 passed/one fanout fixture cache failure in eight files;
+  public656 and thirteen-file lint/diff passed. The fixture now explicitly warms
+  public rendering then obtains fresh input through the genuine low-level
+  layout entry (red→green, no production cache change). A separate new writer
+  test passed a raw profile where a genuine measurement execution was required;
+  that test setup is corrected. At final `c9e8922f9`, both canonical checks and
+  130 affected route/writer tests (20,697 assertions) pass; both scoped controls
+  also pass. Source geometry is unchanged by the test repair. Original failure
+  logs remain under `postfreeze-viewport-*`, `fanout-fixture-cache-{red,green}`
+  and `viewport-genuine-custom-context` in the evidence directory.
+- Cold105 standalone producer supplemental is 1/1 exact, separate from the
+  original in-order cache-hit not-run (`route-whole-producer-cold105.json`).
+  Enclosing14 admission, complete label finishing/route sequence, State notes,
+  full certification/performance gates and every family cutover remain open.
+
+### 2026-12-21 — ordinary groups and complete route-controller source boundaries
+
+- Group `d403212aa` is integrated as `307e184c6`; explicit generic typing
+  `a2230ac46` preserves its runtime. The whole existing group program consumes
+  original frame/header/block/child handles, including inherited backdrop,
+  authored separate perimeters/dividers, nested wrappers and State's nonpainting
+  concurrency regions/separators. Semantic parents stay separate from globally
+  painted nodes; role-keyed node/group joins retain node-only marker backoff.
+  No recursive positioned-group model or parent repair is introduced.
+- Frozen9dd group proof: 88/88 raw geometry/header/text/paint/source joins and
+  backend bytes match. Independently attempted final outputs are 80 exact and
+  eight different, zero refusals. The eight protected wrapped-header cases
+  need the old viewport expansion and remain fixed/unverified here. Their
+  difference is retained, not counted as final parity. Report:
+  `/workspace/basalt-artifacts/writer/groups-writer-frozen-report.json`
+  (`5905da22591e40130aa6c4fbba4162ce4858491dbb095f29da38bf18b7c939ff`).
+  Paired admission and viewport policy remain narrower.
+- Whole central14 producer `0e281b0f9` is integrated as `f5599f6a8`. The
+  actual authored/fixed-point/late-loop/final-claim controller, endpoint CSR
+  and container scalar arithmetic are shared with the default source. One
+  genuine lane context supplies numeric straightening, feedback, loops,
+  captions, ports and actual claims. Late rejected repairs restore actual
+  journalled rows/references; retained pre-normalization geometry is only the
+  source-required recovery evidence. Frozen default-source comparison is
+  qualified 656/656 against `0821f8ee7` at exact `0e281b0f9`. The first valid
+  corrected standalone producer comparison matches 216 diagrams/223 actual
+  controller checkpoints, zero failures, plus one original cache-hit not-run.
+  Both full source captures match retained082. The first valid report
+  incorrectly compared a raw two-entry candidate ledger with one reached
+  producer entry for5094. Both sources reject attempt0 at rank6 and reach
+  the producer on attempt1. The corrected join uses actual attempt IDs and
+  retains the exact pre-prefix refusal separately. Earlier215/1/1 and
+  invalid-undefined snapshot reports remain. Evidence: `route-whole-producer-frozen.json`, `route-whole-5094-diagnostic.json` and
+  `route-whole-producer-attempt-join-mismatch.json` in the evidence directory.
+  This is standalone producer parity, separate from joined14 qualification.
+  Preserve-options testing caught two metadata-forwarding mistakes (12 versus
+  12.375px hook), corrected without changing source arithmetic. The initial
+  evaluation snapshot failure on undefined labels remains a harness diagnostic.
+- Source15 `fdd666e8d` is integrated as `17d74969f`: ALL obstacle/header
+  rerouting precedes actual marker and inward repairs. Required handle access
+  preserves source-local header bands, fallback order, delayed endpoint Gets,
+  trial/reference restoration and exact work charges. Frozen9dd comparison
+  matches nine cases, including an accessor-observed real row's ordered
+  read/write/work trace, on eight genuine preceding14 contexts. Title reseats
+  retain the observed zero titleBandRepairs distinction. Literal private rows
+  in both source namespaces have no constructed-bundle proof; actual inward
+  skip uses original membership. Existing genuine bundle recertification proof
+  remains separate. Evidence: `post-freeze-source-frozen-comparison.*`.
+- Root `17d74969f` passes 762 affected tests (34,321 assertions/nine files),
+  fifteen-file lint/diff and all 656 public SVG bytes. Initial static checks
+  found group inference plus two type-domain errors; `a2230ac46`/`85f14e8d1`
+  change annotations only. Both canonical checks pass at `85f14e8d1`. Initial
+  group run had 213 pass/one sandbox helper EPERM; the identical scoped
+  membership test passes with required permissions (one test/301 assertions).
+  Original failures and both retry outcomes remain. Root logs:
+  `/workspace/basalt-evidence/group-writer-*`, `groups-contracts-obstacles-*`,
+  `public-svg-group-writer-parity.*` and
+  `public-svg-groups-contracts-obstacles-parity.*`.
+- Enclosing hard metric, actual12/13/14 sequence, numeric15, remaining routes,
+  the eight final group viewport differences and full G1–G8 remain unfinished.
+
+### 2026-12-21 — genuine numeric self-loop lifecycle and producer publication
+
+- Integrated producer access `45acd4d4c`, loop binder `12b917eda` and required
+  private-write repair `32a248588` as root `134b3a1fc`. The existing private
+  lane-reader registry retains original route/label/claim, bundle-preservation,
+  source-copy and journal closures. Readonly lane facts expose no mutable
+  witness. Access requires the actual complete seal; replacement methods and
+  authored accessors cannot supply it.
+- One numeric loop factory retains genuine rank/nest/reservation state for one
+  source14 invocation. Actual shape/text/marker/conflict kernels consume the
+  same current slab and source-reference decisions; outer trial rollback
+  discards the factory. Handles0, group-frame fallback, owned-but-unstable and
+  escaped/custom scopes retain their separate source decisions. No certificate
+  is created by this component.
+- Final clean frozen9dd comparison matches 26/26 complete per-call decisions,
+  nested routes/anchors, reference replacements, reservations and blockers on
+  all nine enrolled loop sources plus custom/symbol/group/blocked controls.
+  `/workspace/basalt-evidence/numeric-self-loop-private-writer-frozen-comparison.json`
+  retains exact candidate `4bc0cc911b4e464da8142a324d24dc5044da576d` and clean
+  original9dd provenance. The earlier public-write checkpoint is preserved
+  as non-shippable evidence; the replacement-method regression is red there,
+  green with private writes and zero replacement invocations.
+- Root `134b3a1fc` passes 704 affected tests (14,442 assertions/five files)
+  and five-file lint/diff. Initial core failed two test-only indexed-reference
+  types; repo was not run. Root `0ce6bc571` adds explicit side-domain typing
+  and existing-reference assertions without changing runtime behavior. Both
+  canonical checks pass at that exact head. Logs:
+  `/workspace/basalt-evidence/numeric-self-loop-{typecheck,typecheck-fixed,tests,lint}.log`.
+  The invented disconnected blocked-test seed failed placement before routing;
+  its diagnostic remains, and only that seed changed to a connected invariant
+  control. No placement or routing policy changed.
+- Independent classic tiny-State-end review at `7d8c93924` found no defect:
+  exact frozen primitive/paint/body/bytes, foreign-owner refusal and stale
+  rollback recording were checked. Evidence: `classic-tiny-end-review.*` in
+  `/workspace/basalt-evidence`; two harness-only expectation failures remain.
+  Full central14/arrival settlement, stage15/remaining routing, complete
+  certification, performance qualification and family cutovers remain open.
+
+### 2026-12-21 — classic numeric node drawing on the shared slab
+
+- Integrated `f7bf5d54b` as `62977d5cb`: actual classic Flow outlines and State
+  start/end, fork/join, choice and history use the existing source outline,
+  label and wrapper programs with original frame/identity/block handles.
+  Compound child paints/order and original-body versus derived geometry remain
+  distinct even when cylinder operands coincide in Float64. No positioned
+  graph/Scene hydration or SVG geometry reconstruction is introduced.
+- Independent frozen9dd proof matches all 192 raw primitive/body/block joins;
+  backend and independently rendered final SVG match all 184 admitted cases.
+  Eight intentional huge-cylinder controls exceed the old renderer's admission
+  limits and remain raw-only, with its actual backend/final refusals retained.
+  Report: `/workspace/basalt-artifacts/writer/classic-writer-frozen-report.json`
+  (`e943b710e4da08bc37e562b00053809a672c0124f9db5e2d219ae251f7519def`).
+  Initial fixture/eligibility test failures and oracle refusal reports remain.
+- Root passes both canonical typechecks, 253 affected tests (26,574 assertions
+  across seven actual owning files), seven-file lint/diff and all 656 public
+  SVG bytes, zero failures/not-run. Evidence:
+  `/workspace/basalt-evidence/classic-cohort-*` and
+  `public-svg-classic-cohort-parity.*` at exact root `62977d5cb`.
+- Semantic/media/partial-frame nodes, groups and notes remain outside this
+  writer cohort. Paired constructor and viewport admission remain narrower;
+  this does not establish full G1, ink/certification, cache/speed or cutover.
+
+### 2026-12-21 — complete source loop lifecycle and authenticated paint facts
+
+- Integrated source `358902ad8`, facts `2a3d5c100` and guarded repeated-read
+  typing `2762969b7`. The entire loop router/nest planner/clearance lifecycle
+  shares required genuine callbacks. Ranks, reservations, earlier labels,
+  per-edge shaft-cache construction and exact copy/tie/fallback order remain;
+  pure shapePaintBounds replaces the two old synthetic shape-record calls.
+- Actual frozen9dd router comparison matches 23 lifecycle cases: all nine
+  enrolled loop sources in genuine owned/unowned scopes, active custom5876,
+  hourglass/symbol and blocked controls. Full per-call routes/anchors/sides,
+  replacements/reservations and ten blocked marker findings match. This is
+  the router boundary, not enclosing14 normalization/claims/budget.
+- The complete view now supplies genuine optional node blocks, group stroke
+  styles, consumed paint defaults and constructor-private metadata stability.
+  Maintained metadata-only projections preserve aliases without coordinates;
+  getter-free inherited fill/stroke/width guards do not weaken partial reads.
+  Ownership and metadata stability remain separate source short-circuits.
+  The all217/225-attempt availability probe is diagnostic, not G1 evidence.
+- Root `85966c5d9` passes 736 affected tests (10,758 assertions), owning lint
+  and all 656 public SVG bytes. Final `15817cdb0` passes both canonical checks;
+  its three type annotations retain original guarded repeated Get order. The
+  initial static failures remain logged. Evidence:
+  `/workspace/basalt-evidence/self-loop-source-facts-*`,
+  `public-svg-self-loop-source-facts-parity.*`, `self-loop-frozen-comparison.*`
+  and `route-loop-facts-all-development.json`.
+  Numeric loop binding, central14/enclosing allowance, full arrival/remaining
+  routing, broader output qualification and family cutovers remain unfinished.
+
+### 2026-12-21 — nearer-side feedback with live clearance handles
+
+- Integrated `1a66ef4a6`: the actual feedback shortener uses genuine producer
+  lane/label/marker/contact authorities and journalled path/anchor publication.
+  Source-ordered obstacle rosters hold only node/group handles; findings read
+  current scalar columns, preserving original grouping and handle0. The legacy
+  clearance-box snapshot API remains unchanged. No obstacle geometry mirror,
+  new predicate or execution limit is introduced.
+- Original/direct post9 component controls on four real issue diagrams match
+  decisions/routes/anchors, with actual admitted repairs and reference/journal
+  restoration. Clean frozen producer comparison is 656/656 exact against
+  `0821f8ee7`, zero failures/not-run. Root `d5d4f579b` passes both canonical
+  checks, 671 affected tests (7,385 assertions), seven-file lint/diff and all
+  656 public SVG bytes.
+- Evidence: `/workspace/basalt-evidence/near-feedback-*`,
+  `public-svg-near-feedback-parity.*` and
+  `route-feedback-shortener-producer-comparison.json`. This is a real source14
+  component, not its full controller, self-loop integration, enclosing hard
+  allowance or arrival settlement. Those and final G1–G8 remain open.
+
+### 2026-12-21 — source-compatible viewport finishing for unconnected graphs
+
+- Integrated consumer `67dfc2467`, corrected boundary `86cec94b1` and separate
+  uncertainty compatibility `c94ae3db7`. Authentic empty/flat unconnected
+  plain/rounded/classic-diamond documents and genuine titles now use the
+  existing source envelope policy. Actual direct-emission header/shape operands
+  are formatted first; stroke paint and prepared text placement/metrics stay
+  raw. Shared noise/floor/ceil/aspect arithmetic is unchanged. No Scene/graph
+  hydration, SVG parsing, source translation or new paint heuristic is used.
+- Expansion changes only the actual viewBox before hash/namespace/compaction,
+  with the original viewBox-after-style ordering. Backend/body/canvas/backdrop,
+  owners/blocks/columns and revision remain unchanged. Branded sourceFrame
+  retains the original formatted header separately from the actual expanded
+  root, preserving existing canvas uncertainty and known noncanvas faults.
+  Common-template shadow follows old primitive-envelope behavior; shadow/filter
+  ink and whole paint certification remain unverified. Connected/unsupported
+  contexts retain fixed/unrepaired output. No caller policy can be substituted.
+- Corrected clean frozen proof is 108/108 backend/final, 48/48 actual policy
+  decisions and original84 final outputs exact, including the prior18
+  differences. Report SHA256
+  `7129d363a94e0a980e306fbe22e74304a1dda7f6222535ca7a3403ff36db2ae6`.
+  Genuine paired proof is 36/36 backend/final/joins, including 12 zero-padding
+  cases, default/custom measurement and source/Parsed input without overrides;
+  report `0d0228471318d00117404856dbcba17f52b764f30bd2dcd9be620b7962e2d3b4`.
+  Natural 128px rectangle/32px diamond, fractional style, title and transparent
+  controls cover actual source expansion. Independent 128px/raw-noise probes
+  match frozen decisions/bytes and reject stale/substituted records.
+- Root `f7dbcb208` passes both canonical checks, 778 affected tests (30,575
+  assertions), seven-file lint/diff and all 656 public SVG bytes. Earlier18
+  differences and four failed108 rows remain retained. Unit Scene mode's
+  fractional header result is separately verified against frozen Scene mode;
+  the normal direct path uses its own unchanged operand boundary, without
+  environment toggles or pretending the two are byte-identical.
+- Evidence: `/workspace/basalt-evidence/viewport-policy-*`,
+  `public-svg-viewport-policy-parity.*`, `viewport-review-86cec.*`;
+  `/workspace/basalt-artifacts/writer/viewport-writer-corrected-frozen-*`,
+  `viewport-constructor-frozen-*`, earlier failure reports and mode controls.
+  Source14/full12–17, connected/broader finishing and primitives, full G3,
+  caches/speed, G1–G8 qualification and public cutovers remain open.
+
+### 2026-12-21 — shared existing viewport/text envelope authorities
+
+- Integrated source-only `c817e3664`: default producers/certifier now share the
+  original extrema/noise/outward/aspect scalar, text-layout offsets, prepared
+  text occupied-band arithmetic and shape/text nonpainting predicates. Actual
+  inputs and default ordering remain unchanged; no new finishing policy or
+  ink evidence is introduced.
+- Root `0949d906b` passes both canonical checks, 741 affected tests (3,842
+  assertions), six-file lint/diff and all 656 original public SVG bytes.
+  Evidence: `/workspace/basalt-evidence/viewport-source-helpers-*` and
+  `public-svg-viewport-source-helpers-parity.*`.
+- The separate consumer is not integrated/qualified. Its initial all-raw trace
+  was disproved by four of 108 frozen final comparisons. Actual default direct
+  emission formats header and shape operands first, while stroke paint and
+  prepared text metrics/anchors stay raw; the shared scalar itself is unchanged.
+  Failed report SHA256 `971b09948f65e05ea7f6f89acc28f73b810e0cfd92f5a4492ede8ee01fe4ece6`
+  is retained. The consumer correction, actual final byte proof, authentic
+  sourceFrame compatibility and independent boundary review remain required.
+
+### 2026-12-21 — numeric outer feedback, diamond backend and occurrence checks
+
+- Integrated `e44df00db`: the genuine producer-class/side-use recipe binds the
+  actual outer-feedback controller to live routes and journalled path/anchor
+  writes. Twelve four-rotation clear/node/crossing controls match source and
+  preserve actual ranges/references/claim presence through rollback. The complete
+  node reader now retains inherited stroke-width, with red→green/accessor-zero
+  controls; partial readers remain unchanged. No final14 claim is issued here.
+- Integrated classic diamond `9cc79aec4`: original six-field bodies, owners
+  and prepared blocks remain; only four source-ordered shape vertices and a
+  closed polygon paint span are appended, with separate source-box association.
+  Actual centre/half-size arithmetic is shared without reassociation. State
+  choices and paired-constructor diamonds remain refused; bbox ink is not claimed.
+- Diamond frozen proof has 84 exact backend/raw-vertex/role/ref/block results.
+  Final output is 66 exact and **18 different** because original finishing
+  expands the viewport; all are retained, not counted as passes. Report SHA256
+  `0e00df65752bc3333b48ab9ce21fcab29898409aaa9d206e79d204cebdd665dd`,
+  runner `66f67b71c4e629183b96f366816bc38e36253ded618e03afb3e88f999c105637`.
+  Existing viewport policy is being ported separately; this is not full G1.
+- Integrated `9dc3f28ab`/strict-identity tests `f27b1005b`: the unchanged pair
+  predicate and real terminal sharing can now bill actual visits and retain
+  only completed faults through private cancellation. Fresh planners are
+  discarded on abort. Real2131 strict-half-pixel twins, real6337 forbidden
+  sharing and real82 allowed fan-in agree with actual frozen source: 149/149
+  eight-metric/pair-record cases. Source14 hard-only allowance still omits this
+  separate G3 obligation; hitches and whole passed receipts remain unavailable.
+- Root `018fcd474` passes both canonical typechecks, 877 affected tests (29,989
+  assertions), affected-file lint/diff, all 656 public SVG bytes and 2,033
+  stage1–11 checkpoints plus 223 stage10/11 outcomes. The original cache-hit
+  row remains not run. Evidence: `/workspace/basalt-evidence/feedback-diamond-occurrence-*`, `public-svg-feedback-diamond-occurrence-parity.*`,
+  `route-feedback-diamond-occurrence.*`, `indistinct-frozen-comparison.*` and
+  `/workspace/basalt-artifacts/writer/diamond-writer-frozen-*`.
+  Source14 controller/self-loops/shortener and full12–17 sequencing, viewport
+  repair, broader primitives, whole certification and G1–G8 remain open.
 
 ### 2026-12-21 — actual outer-feedback source controller
 

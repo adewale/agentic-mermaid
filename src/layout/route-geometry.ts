@@ -182,7 +182,7 @@ export function invalidEndpointApproaches(edge: Pick<PositionedEdge, 'points'>, 
  * end stays, which certification and the audits accept. A self-loop's two
  * ends stand a loop apart on one face, which a small symbol's curve cannot
  * hold within the angle; its owner (route-self-loops) keeps the outward rule. */
-export function steepArrivals(edge: PositionedEdge, source?: PositionedNode, target?: PositionedNode): number {
+export function steepArrivals(edge: Pick<PositionedEdge, 'source' | 'target' | 'points' | 'hasArrowStart' | 'hasArrowEnd'>, source?: ShapeRoutingInput, target?: ShapeRoutingInput): number {
   if (edge.source === edge.target) return 0
   let steep = 0
   for (const [node, start] of [

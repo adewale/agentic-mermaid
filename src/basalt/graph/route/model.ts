@@ -1,4 +1,4 @@
-import { captureRouteLaneInputs, type RouteLaneInputs } from './lane-inputs.ts'
+import { captureRouteLaneInputs, type RouteLaneInputs, type RouteProducerAccess } from './lane-inputs.ts'
 import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
 import { bindLayoutRouteEligibility } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout-rubric.ts'
@@ -84,12 +84,20 @@ export function readRouteLayoutInputs(value: unknown): RouteLayoutInputs {
   if (!read) throw new TypeError('Layout checking requires authentic RouteStorage')
   return read()
 }
-const laneReaders = new WeakMap<object, () => RouteLaneInputs>()
+const laneReaders = new WeakMap<object, { read(): RouteLaneInputs; readonly producer: RouteProducerAccess }>()
 /** Complete lane facts require the actual constructor publication seal. */
 export function readRouteLaneInputs(value: unknown): RouteLaneInputs {
   const read = value !== null && typeof value === 'object' ? laneReaders.get(value) : undefined
   if (!read) throw new TypeError('Lane checking requires authentic RouteStorage')
-  return read()
+  return read.read()
+}
+/** Internal producer authority captures the constructor functions, never
+ * replaceable public methods or mutable witnesses on the readonly lane view. */
+export function readRouteProducerAccess(value: unknown): RouteProducerAccess {
+  const entry = value !== null && typeof value === 'object' ? laneReaders.get(value) : undefined
+  if (!entry) throw new TypeError('Route production requires authentic RouteStorage')
+  entry.read()
+  return entry.producer
 }
 function changedLayoutInputs(): never { throw new TypeError('Route layout source or storage references changed') }
 interface ResolvedDataField { readonly owner?: object; readonly value: unknown; readonly present: boolean }
@@ -326,10 +334,11 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       if (laneSealed) throw new TypeError('Route lane metadata is already sealed')
       laneSealed = true
       try {
-        const direction = resolveDataField(graph, 'direction'), keepDirection = retainDataFields(graph, ['direction'])
+        const direction = resolveDataField(graph, 'direction'), keepDirection = retainDataFields(graph, ['direction']), mergeEdges = resolveDataField(setup, 'mergeEdges'), keepMergeEdges = retainDataFields(setup, ['mergeEdges'])
+        if (typeof mergeEdges.value !== 'boolean') throw new TypeError('Complete route merge policy is unavailable')
         sealedLanes = captureRouteLaneInputs({ base: readRouteLayoutInputs(storage), graph, nodes, edges, groups, roots: groupRoots,
-          style: setupStyle, direction: direction.value as MermaidGraph['direction'], data: resolveDataField, retain: retainDataFields,
-          verifyBase() { readRouteLayoutInputs(storage); keepDirection() }, point, pathPoints, sourceReferences,
+          style: setupStyle, direction: direction.value as MermaidGraph['direction'], mergeEdges: mergeEdges.value, data: resolveDataField, retain: retainDataFields,
+          verifyBase() { readRouteLayoutInputs(storage); keepDirection(); keepMergeEdges() }, point, pathPoints, sourceReferences,
           hasConstructed, isBundled: at => bundleMembers.has(at), ownsInputs: () => eligibility(setupStyle),
         })
       } catch (error) { laneError = error }
@@ -507,9 +516,15 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     for (const verify of edgeGuards) verify()
     return inputs
   })
-  laneReaders.set(storage, () => {
-    if (!sealedLanes) throw laneError ?? new TypeError('Complete route lane facts are not sealed')
-    sealedLanes.verify(); return sealedLanes
+  laneReaders.set(storage, {
+    read() {
+      if (!sealedLanes) throw laneError ?? new TypeError('Complete route lane facts are not sealed')
+      sealedLanes.verify(); return sealedLanes
+    },
+    producer: Object.freeze({ setRoute: storage.setRoute, setLabel: storage.setLabel, setRouteCertificate: storage.setRouteCertificate, clearRouteCertificate: storage.clearRouteCertificate,
+      bundleBeforeRewrite: storage.bundleBeforeRewrite, retainBundleAfterRewrite: storage.retainBundleAfterRewrite,
+      beginSourceValueCopy: storage.beginSourceValueCopy, captureSourceAnchorDecisions: storage.captureSourceAnchorDecisions,
+      checkpoint: storage.checkpoint, commit: storage.commit, rollback: storage.rollback }),
   })
   return storage
 }

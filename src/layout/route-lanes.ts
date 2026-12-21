@@ -236,7 +236,11 @@ export function directLaneBlockers(
   ctx: LaneContext,
   axis: Axis = ctx.axis,
 ): RouteBlocker[] {
-  return collectLaneBlockers(edge, c, mainLo, mainHi, ctx, axis, false, true)
+  return directLaneGeometryBlockers(positionedLaneProofRead(ctx), edge, c, mainLo, mainHi, axis)
+}
+
+export function directLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, c: number, mainLo: number, mainHi: number, axis: Axis): RouteBlocker[] {
+  return collectLaneGeometryBlockers(read, edge, c, mainLo, mainHi, axis, false, true)
 }
 
 /** Repair candidates only need an existence proof. Stop at the first blocker;
@@ -244,13 +248,11 @@ export function directLaneBlockers(
 export function hasDirectLaneBlocker(
   edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, carriesLabel = true,
 ): boolean {
-  return collectLaneBlockers(edge, c, mainLo, mainHi, ctx, axis, true, carriesLabel)
+  return hasDirectLaneGeometryBlocker(positionedLaneProofRead(ctx), edge, c, mainLo, mainHi, axis, carriesLabel)
 }
 
-function collectLaneBlockers(edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, firstOnly: true, carriesLabel: boolean): boolean
-function collectLaneBlockers(edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, firstOnly: false, carriesLabel: boolean): RouteBlocker[]
-function collectLaneBlockers(edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, firstOnly: boolean, carriesLabel: boolean): RouteBlocker[] | boolean {
-  return collectLaneGeometryBlockers(positionedLaneProofRead(ctx), edge, c, mainLo, mainHi, axis, firstOnly, carriesLabel)
+export function hasDirectLaneGeometryBlocker<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, carriesLabel = true): boolean {
+  return collectLaneGeometryBlockers(read, edge, c, mainLo, mainHi, axis, true, carriesLabel)
 }
 
 function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, firstOnly: false, carriesLabel: boolean): RouteBlocker[]
@@ -593,9 +595,13 @@ export function countGeometryRouteCrossings<Node, Edge, Group>(read: LaneProofRe
  * TRIGGER a proof-gated repair; the repair's own checks are shape-exact.
  */
 export function routeThroughNodeBBox(edge: PositionedEdge, ctx: LaneContext): boolean {
-  for (const node of ctx.nodes) {
-    if (node.id === edge.source || node.id === edge.target) continue
-    if (routeEntersNodeBox(edge.points, node)) return true
+  return routeThroughNodeGeometry(positionedLaneProofRead(ctx), edge)
+}
+
+export function routeThroughNodeGeometry<Node, Edge>(read: Pick<LaneProofRead<Node, Edge, never>, 'nodes' | 'id' | 'shape' | 'edge' | 'points'>, edge: Edge): boolean {
+  for (const node of read.nodes) {
+    if (read.id(node) === read.edge(edge).source || read.id(node) === read.edge(edge).target) continue
+    if (routeEntersNodeBox(read.points(edge), read.shape(node))) return true
   }
   return false
 }
