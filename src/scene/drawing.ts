@@ -1,5 +1,5 @@
-import type { PositionedDiagram, RenderContext } from '../types.ts'
-import type { SceneDoc, SceneNode } from './ir.ts'
+import type { NodeShape, PositionedDiagram, RenderContext } from '../types.ts'
+import type { SceneDoc, SceneNode, SemanticChannels } from './ir.ts'
 import * as marks from './marks.ts'
 
 /** One lowering program, with a consumer selected before any marks are built. */
@@ -8,10 +8,25 @@ export interface DrawingDocument<T> extends Omit<SceneDoc, 'parts'> { parts: T[]
  * caller-supplied markup: consumers compile the shared theme/font resources.
  */
 export type CommonDocumentRecipe = Readonly<Omit<Parameters<typeof marks.documentOpen>[0], 'extraCss' | 'maxWidth'>>
+/** The current graph node's semantic wrapper, projected before serialization. */
+export interface GraphNodeGroupRecipe<T> {
+  readonly id: string
+  readonly publicId: string
+  readonly role: 'node' | 'note'
+  readonly className: string
+  readonly label: string
+  readonly shape: NodeShape
+  readonly semanticShape?: string
+  readonly href?: string
+  readonly floatingNoteId?: string
+  readonly channels?: SemanticChannels
+  readonly children: readonly { node: T; indent: number }[]
+}
 export type DrawingFactory<T> = {
   [K in 'shape' | 'text' | 'connector' | 'documentOpen' | 'documentContent' | 'documentText' | 'definitions' | 'documentClose']: (...args: Parameters<typeof marks[K]>) => T
 } & {
   commonDocumentOpen?(recipe: CommonDocumentRecipe): T
+  graphNodeGroup?(recipe: GraphNodeGroupRecipe<T>): T
   group(fields: Omit<Parameters<typeof marks.group>[0], 'children'> & { children: Array<{ node: T; indent: number }> }): T
   pathArtwork(fields: Parameters<typeof marks.pathArtwork>[0]): T
 }

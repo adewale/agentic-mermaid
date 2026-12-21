@@ -1,5 +1,7 @@
 import { escapeAttr, renderMultilineText, type PreparedTextEmission } from '../../multiline-utils.ts'
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
+import { authoredStrokeDasharray } from '../../graph-shape-style.ts'
+import { cssPixelLength } from '../../shared/css-pixel-length.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { safeCssFontFamily } from '../../shared/css-font.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../shared/prepared-text.ts'
@@ -12,7 +14,7 @@ import type { PaintList, WrittenPaint } from '../core/paint-evidence.ts'
 import { createGeometrySlab, slabUsesIdentityTable } from '../core/slab.ts'
 import type { IdentityEntry, IdentityTable } from '../core/tables.ts'
 
-export interface LeafPaint { readonly fill?: string; readonly stroke?: string; readonly strokeWidth?: string }
+export interface LeafPaint { readonly fill?: string; readonly stroke?: string; readonly strokeWidth?: string; readonly strokeDasharray?: string }
 export type WrittenIdentity = Readonly<Pick<IdentityEntry, 'id' | 'role'>>
 interface LeafBase { readonly owner: number; readonly identity?: number; readonly className?: string; readonly paint: LeafPaint; readonly diagnosticIdentity?: WrittenIdentity }
 export interface RectangleOperation extends LeafBase {
@@ -79,10 +81,14 @@ function keys(input: object, allowed: readonly string[]): void {
   if (Object.keys(input).some(key => !allowed.includes(key))) throw new TypeError('Unsupported writer field')
 }
 function capturePaint(input: LeafPaint): LeafPaint {
-  keys(input, ['fill', 'stroke', 'strokeWidth'])
-  const paint = { fill: input.fill, stroke: input.stroke, strokeWidth: input.strokeWidth }
+  keys(input, ['fill', 'stroke', 'strokeWidth', 'strokeDasharray'])
+  const paint = { fill: input.fill, stroke: input.stroke, strokeWidth: input.strokeWidth, strokeDasharray: input.strokeDasharray }
   for (const value of [paint.fill, paint.stroke]) if (value !== undefined && safeCssPaint(value) === undefined) throw new TypeError('Writer paint must be non-fetching safe CSS')
-  if (paint.strokeWidth !== undefined && (typeof paint.strokeWidth !== 'string' || !NUMERIC.test(paint.strokeWidth) || !Number.isFinite(Number(paint.strokeWidth)) || Number(paint.strokeWidth) < 0)) throw new TypeError('Writer stroke width must be finite and nonnegative')
+  if (paint.strokeWidth !== undefined) {
+    const value = typeof paint.strokeWidth === 'string' ? (NUMERIC.test(paint.strokeWidth) ? Number(paint.strokeWidth) : cssPixelLength(paint.strokeWidth)) : undefined
+    if (value === undefined || !Number.isFinite(value) || value < 0) throw new TypeError('Writer stroke width must be finite and nonnegative')
+  }
+  if (paint.strokeDasharray !== undefined && (typeof paint.strokeDasharray !== 'string' || authoredStrokeDasharray(paint.strokeDasharray) !== paint.strokeDasharray)) throw new TypeError('Writer dash list must be a canonical finite positive pattern')
   return Object.freeze(paint)
 }
 
@@ -145,7 +151,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
   for (const op of list.operations) {
     const numbers: Record<string, number> = {}
     const typography: Record<string, string> = {}
-    const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string } = {}
+    const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string; strokeDasharray?: string } = {}
     let publicIdentity: WrittenIdentity | undefined, emittedClass: string | undefined
     const attribute = (name: string, value: string | number): string => {
       if (typeof value === 'string' && (name === 'fill' || name === 'stroke') && resolveColor) {
@@ -153,9 +159,11 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
         if (safeCssPaint(value) === undefined) throw new TypeError('Resolved writer paint must remain non-fetching safe CSS')
       }
       const text = typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
-      if (typeof value === 'number' || name === 'stroke-width') numbers[name] = Number(text)
+      if (typeof value === 'number') numbers[name] = Number(text)
+      if (name === 'stroke-width') numbers[name] = cssPixelLength(text) ?? Number(text)
       if (name === 'fill' || name === 'stroke') writtenPaint[name] = text
       if (name === 'stroke-width') writtenPaint.strokeWidth = text
+      if (name === 'stroke-dasharray') writtenPaint.strokeDasharray = text
       if (name === 'font-family') typography.fontFamily = text
       if (name === 'font-size') typography.fontSize = text
       if (name === 'font-weight') typography.fontWeight = text
@@ -163,7 +171,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       return ` ${name}="${escapeAttr(text)}"`
     }
     const hooks = (): string => op.className !== undefined ? attribute('class', emittedClass = op.className) : ''
-    const paint = (): string => (op.paint.fill !== undefined ? attribute('fill', op.paint.fill) : '') + (op.paint.stroke !== undefined ? attribute('stroke', op.paint.stroke) : '') + (op.paint.strokeWidth !== undefined ? attribute('stroke-width', op.paint.strokeWidth) : '')
+    const paint = (): string => (op.paint.fill !== undefined ? attribute('fill', op.paint.fill) : '') + (op.paint.stroke !== undefined ? attribute('stroke', op.paint.stroke) : '') + (op.paint.strokeWidth !== undefined ? attribute('stroke-width', op.paint.strokeWidth) : '') + (op.paint.strokeDasharray !== undefined ? attribute('stroke-dasharray', op.paint.strokeDasharray) : '')
     const identity = (): string => {
       if (op.identity === undefined) return ''
       const entry = list.identities[op.identity]!

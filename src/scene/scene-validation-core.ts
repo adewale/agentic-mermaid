@@ -9,6 +9,7 @@ import { assertInertGroup } from './group-emission.ts'
 import { isRetainedPixelText } from '../shared/prepared-text.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { applyOutputSecurityPolicy } from '../output-security.ts'
+import { cssPixelLength } from '../shared/css-pixel-length.ts'
 import { safeCssPaint } from '../shared/css-color.ts'
 import { safeCssFontFamily } from '../shared/css-font.ts'
 import { parseExtensionId } from '../shared/extension-identity.ts'
@@ -137,7 +138,6 @@ const MAX_EXTERNAL_ID_LENGTH = 256
 const NAMESPACED_ROLE = /^[a-z0-9][a-z0-9._/-]*:[a-z0-9][a-z0-9._/-]*$/i
 const SAFE_DASH = /^(?:none|[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?(?:[\s,]+[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)*)$/
 const CONTROL_CHARACTER = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
-const NUMERIC_CSS_LENGTH = /^([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)(?:px)?$/
 const NUMERIC_CSS_VALUE = /^([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)$/
 const NUMERIC_CSS_REFERENCE = /^var\(--[a-z0-9_-]+(?:,\s*[-+]?\d*\.?\d+)?\)$/i
 const SVG_PATH_COMMANDS = 'MmLlHhVvCcSsQqTtAaZz'
@@ -331,8 +331,8 @@ function numericCss(
     return
   }
   const text = typeof value === 'string' ? value.trim() : undefined
-  const numericMatch = text?.match(options.length ? NUMERIC_CSS_LENGTH : NUMERIC_CSS_VALUE)
-  const parsed = typeof value === 'number' ? value : numericMatch ? Number(numericMatch[1]) : Number.NaN
+  const numericMatch = options.length ? undefined : text?.match(NUMERIC_CSS_VALUE)
+  const parsed = typeof value === 'number' ? value : options.length ? cssPixelLength(text!) ?? Number.NaN : numericMatch ? Number(numericMatch[1]) : Number.NaN
   if (!Number.isFinite(parsed)) {
     if (typeof value === 'string' && NUMERIC_CSS_REFERENCE.test(value.trim())) return
     add(diagnostics, 'SCENE_PAINT', path + suffix, `must be a finite number or safe numeric custom-property reference (received ${JSON.stringify(value)})`)
