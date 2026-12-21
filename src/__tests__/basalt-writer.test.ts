@@ -1776,6 +1776,13 @@ describe('Basalt whole-source viewport envelopes', () => {
         const producer = directDrawingOf(resolvedRenderExecutionPlanOf(oracle.request).family.lowerScene)
         if (!producer) throw new Error('Missing actual direct graph producer')
         const direct = drawDirect(producer, oracle, 'flowchart', sceneBackendContext(oracle.request).style, true), original = certifyDirectPaint(direct.header, direct.paint), output = writeFinalGraphSvg(recorded), backend = writeGraphDocument(recorded)
+        const extrema = { x0: 0, y0: 0, x1: direct.header.width, y1: direct.header.height }
+        for (const primitive of direct.paint.primitives) if (primitive.bounds) {
+          extrema.x0 = Math.min(extrema.x0, primitive.bounds.x); extrema.y0 = Math.min(extrema.y0, primitive.bounds.y)
+          extrema.x1 = Math.max(extrema.x1, primitive.bounds.right); extrema.y1 = Math.max(extrema.y1, primitive.bounds.bottom)
+        }
+        expect(output.viewport.sourcePolicy?.extrema).toEqual(extrema)
+        expect(Object.isFrozen(output.viewport.sourcePolicy?.extrema)).toBe(true)
         expect(output.viewport.sourcePolicy?.viewport).toEqual(original.viewport)
         expect(output.viewport.status).toBe('unverified')
         expect(output.viewport.sourceFrame).toEqual(backend.viewport.sourceFrame)

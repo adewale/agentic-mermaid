@@ -17,6 +17,8 @@ export interface GraphSourceViewportPolicy {
   readonly basis: 'existing-paint-envelope'
   readonly source: Readonly<{ identity: symbol; revision: number }>
   readonly expanded: boolean
+  /** Unrounded existing occupied-envelope extrema; not observed glyph ink. */
+  readonly extrema: Readonly<{ x0: number; y0: number; x1: number; y1: number }>
   readonly viewport: PaintViewport
 }
 
@@ -188,5 +190,5 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
   if (compound || wrappers.length) return undefined
   assertRecordedGraphSource(recorded)
   const decision = paintViewportFromExtrema(width, height, x0, y0, x1, y1)
-  return Object.freeze({ basis: 'existing-paint-envelope', source: Object.freeze({ identity: view.identity, revision: view.revision }), expanded: decision.repaired, viewport: decision.viewport })
+  return Object.freeze({ basis: 'existing-paint-envelope', source: Object.freeze({ identity: view.identity, revision: view.revision }), expanded: decision.repaired, extrema: Object.freeze({ x0, y0, x1, y1 }), viewport: decision.viewport })
 }
