@@ -71,6 +71,24 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — actual outer-feedback source controller
+
+- Integrated `7e47f4bbe`: the existing outer-feedback controller now accepts
+  real shape/route handles with required hop-copy, crossing, marker, label and
+  publication authorities. The legacy adapter stays lazy and preserves its
+  exact source spread boundaries, conservative paint envelope and arithmetic.
+  Node-box typing narrows only to fields already consumed by the source loop.
+- Clean frozen producer preservation is 656/656 against `0821f8ee7`, including
+  all downstream geometry and final/public views, with zero failures/not-run.
+  Root `5057ede87` passes both canonical checks, 592 route/feedback tests
+  (6,582 assertions), owning lint/diff and all 656 original public SVG bytes.
+- Evidence: `/workspace/basalt-evidence/outer-feedback-source-*`,
+  `public-svg-outer-feedback-source-parity.*` and
+  `route-outer-feedback-producer-comparison.json`. This source-only checkpoint
+  does not enroll numeric feedback or complete14. Review identified an absent/
+  inherited node stroke-width fact needed by the future numeric paint guard;
+  route owns a complete-reader-only correction, preserving partial reads.
+
 ### 2026-12-21 — bounded raw-bend mismatches with guarded unknown claims
 
 - Integrated `7502ca57d` and targeted repair `1a308d1b6`. The numeric checker
