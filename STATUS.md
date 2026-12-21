@@ -19,3 +19,18 @@ Core contracts/writer/Scene remain outside this lane. Follow plan §3 and §8.3.
   G1–G8 not run. Next: direct dense topology/slab builder, exact absolute-grid
   numeric sink, actual kernel-grid observation including cache/bypass, and schema
   enforcement so old captures cannot silently omit ports/labels.
+- 2026-12-21T12:15:04Z — Pushed code `0821f8ee7`: exact post-snap kernel-grid
+  observer and schema 2 capture, with cache-hit/miss/disabled and singleton
+  bypass kinds. Shared native graph/label/source-port/edge factories preserve
+  JSON input ordering and hosting rules. Passed canonical core and repo tsc,
+  targeted lint, unchanged elkjs differential/grid/cache and native scope tests:
+  12 tests / 1,782 assertions at canonical 60-second timeout. Earlier 5-second
+  differential invocation timed out under compiler load; no assertion mismatch,
+  unchanged test passed at canonical timeout. Bare repo check initially could
+  not fetch lane-local Trident under network sandbox; explicit existing f080
+  `TRIDENT_ROOT` check passed. Port-label active-cell trial hit existing solver
+  unsupported contract; no algorithm/fallback added. Clean detached reference
+  `/workspace/basalt-lanes/place-reference` at this code SHA is capturing the
+  full real corpus to `/workspace/basalt-evidence/place-kernel-reference`.
+  Next: freeze evidence, then shared target-based authored producer and direct
+  native dense topology/slab consumer. G1–G8 not run; no family cutover.
