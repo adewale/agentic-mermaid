@@ -385,3 +385,46 @@ test('an unproven rank reconnect restores the actual slab placement in the exist
   honorRouteRanks(state)
   expect(state.pathPoints(state.edges[0]!.path)).toEqual(routes[0]!)
 })
+
+test('constructed slab bundle evidence follows stable path ownership through label-row replacement and nested rollback', async () => {
+  const { clipEdgeToShape } = await import('../shape-clipping.ts')
+  const state = routeSource('flowchart LR\nA --> B\nA --> C')
+  const routes = [
+    [{ x: 20, y: 10 }, { x: 60, y: 10 }, { x: 60, y: 0 }, { x: 100, y: 0 }],
+    [{ x: 20, y: 10 }, { x: 60, y: 10 }, { x: 60, y: 40 }, { x: 100, y: 40 }],
+  ]
+  for (const [at, points] of routes.entries()) state.setRoute(at, points)
+  expect(state.hasConstructedBundle(0)).toBe(false)
+  const outer = state.checkpoint(), inner = state.checkpoint(), originalRow = state.edges[0]!
+  state.retainBundles([0, 1])
+  expect(state.isBundled(0)).toBe(true)
+  expect(state.hasConstructedBundle(0)).toBe(true)
+  state.setLabel(0, { x: 80, y: 0 })
+  expect(state.edges[0]).not.toBe(originalRow)
+  expect(state.hasConstructedBundle(0)).toBe(true)
+  state.commit(inner)
+  state.rollback(outer)
+  expect(state.edges[0]).toBe(originalRow)
+  expect(state.edges[0]!.label).toBeUndefined()
+  expect(state.isBundled(0)).toBe(false)
+  expect(state.isBundled(1)).toBe(false)
+  expect(state.hasConstructedBundle(0)).toBe(false)
+  state.retainBundles([0, 1])
+  const frame = state.checkpoint(), witness = state.bundleBeforeRewrite(0)
+  state.setRoute(0, routes[0]!.map(point => ({ x: point.x + 7, y: point.y - 3 })))
+  expect(state.hasConstructedBundle(0)).toBe(true)
+  const trial = state.checkpoint()
+  state.setRoute(0, state.pathPoints(state.edges[0]!.path).map((point, at) => ({ ...point, x: point.x + (at === 1 ? 1 : 0) })))
+  expect(state.hasConstructedBundle(0)).toBe(false)
+  expect(state.hasConstructedBundle(1)).toBe(true)
+  state.rollback(trial)
+  // Carry the witness through the actual permitted clipping operation.
+  const beforeClip = state.bundleBeforeRewrite(0)
+  state.setRoute(0, clipEdgeToShape(state.pathPoints(state.edges[0]!.path), { shape: 'rectangle', x: 97, y: -13, width: 20, height: 20 }, false))
+  state.retainBundleAfterRewrite(0, beforeClip)
+  expect(state.hasConstructedBundle(0)).toBe(true)
+  state.rollback(frame)
+  expect(state.pathPoints(state.edges[0]!.path)).toEqual(routes[0]!)
+  expect(state.hasConstructedBundle(0)).toBe(true)
+  expect(state.bundleBeforeRewrite(0)).toBe(witness)
+})
