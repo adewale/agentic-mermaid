@@ -39,6 +39,7 @@ import type { ElkHierarchySegment } from './layout/passes/elk-edges.ts'
 import { terminalHookLength } from './layout/route-geometry.ts'
 import { mergeUncertifiedLayout } from './layout/uncertified-layout.ts'
 import { graphCanvasBounds } from './layout/graph-canvas.ts'
+import { graphTitleProjection } from './layout/graph-title.ts'
 import { notesAcrossFlow, noteSideKey, stateNoteSize, stateNoteStacks, placeStateNoteGeometry } from './layout/state-note-seats.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from './layout-rubric.ts'
 import { measureRenderStage } from './render-stages.ts'
@@ -52,7 +53,7 @@ import { formatSvgNumber } from './shared/svg-number.ts'
 import { rectangleFromEdges, rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
 import type { ResolvedStateVisualConfig, StateRenderOptions } from './state/config.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
-import { diagramTitleBand, FLOWCHART_DOTTED_DASH, positionDiagramTitle, resolveRenderStyle, titleOnlyCanvas } from './styles.ts'
+import { diagramTitleBand, FLOWCHART_DOTTED_DASH, resolveRenderStyle } from './styles.ts'
 import type { DiamondFacet, Direction, MermaidEdge, MermaidGraph, MermaidNode, MermaidSubgraph, NodeShape, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, PositionedStateNote, RenderOptions, RouteClass } from './types.ts'
 import {
   alignLayerNodes,
@@ -2099,11 +2100,11 @@ function layoutGraphWithBudget(graph: MermaidGraph, options: LayoutEngineOptions
   // The title takes a band above everything the layout placed; the graph
   // moves down beneath it and the canvas widens to a title wider than it.
   const padding = options.padding ?? DEFAULTS.padding
-  if (positioned.width === 0 && positioned.height === 0) return Object.assign(positioned, titleOnlyCanvas(band, padding))
-  translatePositionedGraph(positioned, band.height)
-  positioned.height += band.height
-  positioned.width = Math.max(positioned.width, band.width + 2 * padding)
-  positioned.title = positionDiagramTitle(band, positioned.width, padding)
+  const projection = graphTitleProjection(band, positioned.width, positioned.height, padding, dy => translatePositionedGraph(positioned, dy))
+  if (projection.kind === 'title-only') return Object.assign(positioned, projection.canvas)
+  positioned.height = projection.canvas.height
+  positioned.width = projection.canvas.width
+  positioned.title = projection.canvas.title
   const findings = positionedGeometryFindings(positioned, style)
   if (findings.length === 0) return positioned
   // Report layout safety draws a title band whose only failures are drawable,
