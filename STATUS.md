@@ -164,3 +164,24 @@ PositionedGraph shadow or whole legacy pipeline wrapper. Follow plan§3/§8.3.
   authority (no hard=0). Child's read-only closure discovery complete; no extra
   code writer. Quiet baseline pending: source edits/read-only work only after
   this proof; no new heavy checks until root releases the quiet window.
+- 2026-12-21T14:48:46Z — Pushed consolidated stage4 proof log1c9b28550; bedd347d7 remains frozen/qualified. No failed current gates or active checks; next approved caption-seat/stage5 source work, heavy checks held for quiet window.
+- 2026-12-21T15:14:07Z — Pushed caption source b65e256ce. 60 focused tests/284 assertions, lint7/diff passed; development896 matched. Labelled repair now uses shared seating and journalled anchor creation; clean proof next. Root owns combined canonical; no stage5 arithmetic included and no compiler active.
+- 2026-12-21T15:20:01Z — Caption closure b65e256ce clean proof complete at
+  `/workspace/basalt-lanes/route-caption`. `bun eval/basalt/route.ts --reference
+  /workspace/basalt-evidence/place-kernel-reference --reference-source
+  /workspace/basalt-lanes/place-reference --out /workspace/basalt-evidence/route-caption-clean.json`:
+  qualified=true, both source statuses clean, 216 matched / 0 failed /
+  1 explicit no-kernel not-run, 896 exact stage1–4 snapshots and source metrics.
+  `bun eval/basalt/capture.ts --out /workspace/basalt-evidence/route-caption-producer-clean`
+  followed by `bun eval/basalt/compare.ts --oracle /workspace/basalt-evidence/place-kernel-reference
+  --candidate /workspace/basalt-evidence/route-caption-producer-clean --out
+  /workspace/basalt-evidence/route-caption-producer-comparison.json`:
+  qualified=true, both clean, 656 matched / 0 failed / 0 not-run; unchanged
+  kernel/pass/final/view geometry. Focused tests 60 passed / 284 assertions;
+  lint7/diff green. Root owns combined canonical core→repo on integrated source;
+  no lane compiler or active check. Labelled endpoint repair now shares actual
+  caption seating, including simple clearance→off-trunk retry and midpoint
+  retention; anchor append and metadata absence restore under nested rollback.
+  No G1–G8, family cutover or performance claim. Remaining15 routing stages.
+  Next approved stage5 numeric barycenter controller and packing candidate,
+  accepted symErr/bends budgets and exact rejection restoration of hard inputs.
