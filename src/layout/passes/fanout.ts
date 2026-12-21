@@ -3,12 +3,13 @@ import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGroup, P
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { graphReachability, layoutFlow, nodeCrossCenter, nodeMainStart, boxesWithinGap } from '../geometry.ts'
 import { flowForwardish, sameFlowLayer, nodeInsideFrames, flattenPositionedGroups, rectInsideGroup, expandGroupGeometryForMainShift, moveKeepsFrameContainment, isCardinalDiamond, sourceEmissionPort, targetFlowPort, symmetricOffsets, doglegBetween, routeClearOfNodes } from './shared.ts'
-import { terminalLabelRunLength, terminalLabelCorridorLength, assignBundledFanoutLabels } from './bundled-labels.ts'
+import { terminalLabelRunLength, terminalLabelCorridorLength, assignBundledFanoutLabels, assignBundledGeometryLabels } from './bundled-labels.ts'
 import { hasConstructedBundleRoute, retainConstructedBundleRoutes } from '../bundle-routes.ts'
 import { countPointPairCrossings } from '../../shared/edge-crossing-pair.ts'
 import { terminalHookLength } from '../route-geometry.ts'
 import { laneContextFor, straightLaneFor } from '../route-lanes.ts'
-import { labelPaintClearance } from '../label-seat.ts'
+import { labelGeometryPaintClearance, seatCaptionGeometry } from '../label-seat.ts'
+import { positionedCaptionAccess, type CaptionSeatAccess } from '../caption-geometry.ts'
 import { labelHaloExtension, labelRectangle } from '../../shared/edge-label-geometry.ts'
 import { labelSeatPaintContext } from '../graph-paint-support.ts'
 
@@ -22,22 +23,29 @@ function seatGroupedFanout(
   let work = 4_000_000
   const paint = labelSeatPaintContext(nodes, edges, groups, style, units => (work -= units) >= 0)
   if (!paint) return false
-  const clearance = labelPaintClearance({ nodes, edges, groups }, style)
+  return seatGroupedFanoutGeometry(proposed, positionedCaptionAccess({ nodes, edges, groups }, style), direction, style,
+    (edge, point, ignored) => paint.clear(edge, point, new Map(), undefined, ignored))
+}
+
+/** Current grouped fork label policy, over genuine route/anchor handles. */
+export function seatGroupedFanoutGeometry<Node, Edge, Group>(proposed: Array<{ edge: Edge; points: Point[] }>, access: CaptionSeatAccess<Node, Edge, Group>, direction: Direction, style: LabelMetricsStyle, paintClear: (edge: Edge, point: Point, ignored?: ReadonlySet<Edge>) => boolean): boolean {
+  const clearance = labelGeometryPaintClearance(access, style)
   const ignored = new Set(proposed.map(({ edge }) => edge))
-  const source = nodes.find(node => node.id === proposed[0]!.edge.source)!
-  const containers = flattenPositionedGroups(groups).filter(group => rectInsideGroup(source, group))
-  const admit = (edge: PositionedEdge, point: Point): boolean => {
-    const rect = labelRectangle({ ...edge, labelPosition: point }, style)
-    const halo = rect && clearance.clearPaintRectangle(rect, labelHaloExtension(edge, style.lineWidth ?? 1), edge)
+  const source = access.nodes.find(node => access.id(node) === access.edge(proposed[0]!.edge).source)!
+  const frames = function* (groups: readonly Group[]): Generator<Group> { for (const group of groups) { yield group; yield* frames(access.children(group)) } }
+  const containers = [...frames(access.groups)].map(access.group).filter(group => rectInsideGroup(access.shape(source), group))
+  const admit = (edge: Edge, point: Point): boolean => {
+    const rect = labelRectangle({ ...access.edge(edge), labelPosition: point }, style)
+    const halo = rect && clearance.clearPaintRectangle(rect, labelHaloExtension(access.edge(edge), style.lineWidth ?? 1), edge)
     return !!halo && containers.every(group => halo.x > group.x && halo.y > group.y
       && halo.right < group.x + group.width && halo.bottom < group.y + group.height)
-      && paint.clear(edge, point, new Map(), undefined, ignored)
+      && paintClear(edge, point, ignored)
   }
-  const complete = () => proposed.every(({ edge }) => !edge.label || !!edge.labelPosition && paint.clear(edge, edge.labelPosition, new Map()))
+  const complete = () => proposed.every(({ edge }) => !access.edge(edge).label || !!access.label(edge) && paintClear(edge, access.label(edge)!))
   const retained = proposed.every(({ edge, points }) => {
-    if (!edge.label) return true
-    if (!edge.labelPosition || !admit(edge, edge.labelPosition)) return false
-    const rect = labelRectangle(edge, style)!
+    if (!access.edge(edge).label) return true
+    if (!access.label(edge) || !admit(edge, access.label(edge)!)) return false
+    const rect = labelRectangle({ ...access.edge(edge), labelPosition: access.label(edge) }, style)!
     return points.some((b, i) => {
       if (!i) return false
       const a = points[i - 1]!
@@ -45,7 +53,7 @@ function seatGroupedFanout(
         || a.y === b.y && a.y >= rect.y && a.y <= rect.bottom && rect.x >= Math.min(a.x, b.x) && rect.right <= Math.max(a.x, b.x)
     })
   })
-  return retained && complete() || assignBundledFanoutLabels(proposed, { nodes, edges, groups }, direction, style, admit) && complete()
+  return retained && complete() || assignBundledGeometryLabels(proposed, { nodes: access.nodes.map(access.shape), edge: access.edge, setLabel: access.setLabel, seat: (edge, preferred) => seatCaptionGeometry(access, edge, style, preferred) }, direction, style, admit) && complete()
 }
 
 /** The forward edges of a fan-out the symmetric emitter owns, sorted by
