@@ -2155,7 +2155,7 @@ test('the joined numeric runner preserves the actual nineteen-stage source resul
     withLayoutPassObserver((pass, value) => {
       if (pass !== (notes ? 'placeStateNotes' : 'translateGeometryToNonNegativeOrigin')) return
       const context = value as LayoutPassContext
-      try { expect(actual[seen++]!).toEqual(snapshot({ nodes: context.nodes, edges: context.edges, groups: context.groups, notes: context.notes, frozen: context.frozen })) }
+      try { expect(actual[seen++]).toEqual(snapshot({ nodes: context.nodes, edges: context.edges, groups: context.groups, notes: context.notes, frozen: context.frozen })) }
       catch (error) { errors.push(error) }
     }, () => routeSource(source, (state, tracks) => {
       try {
