@@ -11,6 +11,7 @@ import { labelRectangle, labelHaloRectangle } from '../shared/edge-label-geometr
 import { labelHaloPadding } from '../layout/label-seat.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { PositionedEdge, Point } from '../types.ts'
+import type { Rectangle } from '../shared/rectangle.ts'
 
 function sourceTerminalInput(visit: (context: LayoutPassContext) => void) {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-3430.mmd', import.meta.url), 'utf8')
@@ -100,7 +101,7 @@ test('the actual moved-turn caption uses existing halo arithmetic and refuses bl
   const anchor = edge.labelPosition, points = extendTerminalRuns(edge.points, graphEdgeTerminalClearance(edge, style))!
   let calls = 0
   const read = { edges: [edge], points: (edge: PositionedEdge) => edge.points, label: (edge: PositionedEdge) => edge.labelPosition,
-    rectangle: (edge: PositionedEdge) => labelRectangle(edge, style), padding: (edge: PositionedEdge) => labelHaloPadding(edge, style), paintClear() { calls++; return true } }
+    rectangle: (edge: PositionedEdge) => labelRectangle(edge, style), padding: (edge: PositionedEdge) => labelHaloPadding(edge, style), paintClear(pill: Rectangle) { calls++; return pill } }
   const moved = captionKeptOffMovedTurnGeometry(read, edge, points)
   expect(moved).toBeDefined()
   expect(calls).toBe(1)
@@ -108,6 +109,6 @@ test('the actual moved-turn caption uses existing halo arithmetic and refuses bl
   expect(moved!.y - anchor.y).toBe(points[1]!.y - edge.points[1]!.y)
   const rect = labelRectangle({ ...edge, labelPosition: moved }, style)!, halo = labelHaloRectangle(rect, labelHaloPadding(edge, style))
   expect(points.slice(1, -1).some(p => p.x > halo.x && p.x < halo.right && p.y > halo.y && p.y < halo.bottom)).toBe(false)
-  expect(captionKeptOffMovedTurnGeometry({ ...read, paintClear() { return false } }, edge, points)).toBeUndefined()
+  expect(captionKeptOffMovedTurnGeometry({ ...read, paintClear() { return undefined } }, edge, points)).toBeUndefined()
   expect(edge.labelPosition).toBe(anchor)
 })

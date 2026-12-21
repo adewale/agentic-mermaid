@@ -1251,7 +1251,7 @@ export interface MovedTurnCaptionRead<Edge> {
   label(edge: Edge): Point | undefined
   rectangle(edge: Edge): Rectangle | null | undefined
   padding(edge: Edge): number
-  paintClear(pill: Rectangle, padding: number, edge: Edge): boolean
+  paintClear(pill: Rectangle, padding: number, edge: Edge): Rectangle | undefined
 }
 
 /** A terminal repair slides a turn along its neighbouring run. A caption
