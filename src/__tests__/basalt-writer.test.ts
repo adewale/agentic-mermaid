@@ -591,7 +591,7 @@ describe('Basalt complete closed graph document', () => {
       const eligible = !ctx.positioned.notes?.length && simpleGroups(ctx.positioned.groups) && ctx.positioned.nodes.every(node => {
         const outline = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0)
         const g = outline.geometry
-        const numeric = g.kind === 'rect' || g.kind === 'line' || g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'polygon' || g.kind === 'compound' && (g.children.length === 2 && g.children.every(child => child.kind === 'circle') || node.shape === 'subroutine' && g.children.length === 3 && g.children[0]!.kind === 'rect' && g.children[1]!.kind === 'line' && g.children[2]!.kind === 'line')
+        const numeric = g.kind === 'rect' || g.kind === 'line' || g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'polygon' || g.kind === 'compound' && (g.children.length === 2 && g.children.every(child => child.kind === 'circle') || node.shape === 'subroutine' && g.children.length === 3 && g.children[0]!.kind === 'rect' && g.children[1]!.kind === 'line' && g.children[2]!.kind === 'line' || node.shape === 'cylinder' && (node.semanticShape === undefined || node.semanticShape === 'cyl') && g.children.length === 5 && g.children[0]!.kind === 'ellipse' && g.children[1]!.kind === 'rect' && g.children[2]!.kind === 'line' && g.children[3]!.kind === 'line' && g.children[4]!.kind === 'ellipse')
         return numeric && (!outline.solid || node.shape === 'state-start' || node.shape === 'state-end') && node.shape !== 'state-note' && !node.icon && !node.image
       })
       if (!eligible) { expect(() => recordGraphDocument(ctx, fixture.source)).toThrow(); continue }
@@ -803,8 +803,43 @@ describe('Basalt complete closed graph document', () => {
       expect(points.x[surface.start]).toBe(event.compound!.childIndex === 1 ? moved.positioned.nodes[0]!.x + 8 : moved.positioned.nodes[0]!.x + moved.positioned.nodes[0]!.width - 8)
     }
   })
+  test('vertical database children retain back-to-front paint, exact arithmetic and first-only hooks', () => {
+    const sources = ['flowchart LR\n    id1[(Database)]', 'flowchart TD\nA@{ shape: cyl, label: "Database" }\nstyle A fill:#ddffdd,stroke:#116633,stroke-width:2.125px,stroke-dasharray:5px 2px']
+    for (const source of sources) for (const options of [{}, { compact: true, idPrefix: 'db-', shadow: true, transparent: true }] satisfies RenderOptions[]) {
+      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
+      const backend = writeGraphDocument(recorded, { pageBackdrop }), written = writeFinalGraphSvg(recorded, { pageBackdrop, compact: options.compact, idPrefix: options.idPrefix })
+      expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
+      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
+      expect(written.svg).toBe(renderMermaidSVG(source, options))
+      const children = written.emission.tape.filter(event => event.compound)
+      expect(children.map(event => event.kind)).toEqual(['surface', 'leaf', 'surface', 'surface', 'surface'])
+      expect(children.map(event => event.compound!.childIndex)).toEqual([0, 1, 2, 3, 4])
+      expect(children.every(event => event.compound!.childCount === 5)).toBe(true)
+      const facts = children.map(event => event.kind === 'leaf' ? written.components.labelLeaves!.observation.operations[event.operationIndex]! : event.kind === 'surface' ? written.surfaces[event.operationIndex]! : undefined)
+      expect(facts.map(fact => fact!.publicIdentity !== undefined)).toEqual([true, false, false, false, false])
+      expect(facts.map(fact => fact!.kind)).toEqual(['ellipse', 'rect', 'line', 'line', 'ellipse'])
+      const first = facts[0]!, last = facts[4]!
+      expect(facts[1]!.paint).toEqual({ fill: first.paint.fill, stroke: 'none' })
+      expect(facts[2]!.paint.fill).toBeUndefined(); expect(facts[3]!.paint.fill).toBeUndefined()
+      for (const at of [2, 3, 4]) expect(facts[at]!.paint.stroke).toBe(first.paint.stroke)
+      expect(last.paint).toEqual(first.paint)
+      for (const [index, event] of children.entries()) { expect(event.order).toBe(children[0]!.order + index); expect(event.ancestors).toBe(children[0]!.ancestors) }
+    }
+    const source = sources[0]!, ctx = graphContext(source), node = { ...ctx.positioned.nodes[0]!, x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }
+    const moved = { ...ctx, positioned: { ...ctx.positioned, nodes: [node] } }, recorded = recordGraphDocument(moved, source), written = writeGraphDocument(recorded)
+    expect(written.svg).toBe(DefaultBackend.render(lowerGraphScene(moved), sceneBackendContext(ctx.request)))
+    const ellipses = recorded.geometry.ellipses
+    expect(ellipses.cx[0]).toBe(node.x + node.width / 2); expect(ellipses.cy[0]).toBe(node.y + node.height - 7)
+    expect(ellipses.cy[1]).toBe(node.y + 7)
+    const rails = recorded.surfaces.filter(surface => surface.kind === 'line')
+    expect(rails.length).toBe(2)
+    for (const rail of rails) {
+      if (rail.kind !== 'line') throw new Error('Expected cylinder rail')
+      expect(recorded.geometry.points.y[rail.end]).toBe((node.y + 7) + (node.height - 14))
+    }
+  })
   test('unsupported artwork refuses the whole document while explicit copied-node recording remains available', () => {
-    for (const source of ['flowchart TD\nA[(Cylinder)] --> B', 'flowchart TD\nA[|borders:lt|Partial] --> B', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
+    for (const source of ['flowchart TD\nA@{shape: h-cyl,label: Horizontal} --> B', 'flowchart TD\nA@{shape: lin-cyl,label: Lined} --> B', 'flowchart TD\nA[|borders:lt|Partial] --> B', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
       const ctx = graphContext(source)
       expect(() => recordGraphDocument(ctx, source)).toThrow()
     }
