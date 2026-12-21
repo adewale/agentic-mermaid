@@ -243,7 +243,7 @@ export function seatSourceLaneGeometry<Node, Edge>(access: ArrivalGeometryAccess
     if (data(edge).style === 'invisible' || data(edge).source === data(edge).target || data(edge).curve) continue
     const points = simplifyPolyline(route(edge))
     if (points.length !== 4) continue
-    const [p0, p1, p2, p3] = points as [Point, Point, Point, Point]
+    const [p0, p1, p2, p3] = points as readonly [Point, Point, Point, Point]
     if (Math.abs(p0[along] - p1[along]) > 1e-6 || Math.abs(p1[main] - p2[main]) > 1e-6 || Math.abs(p2[along] - p3[along]) > 1e-6) continue
     const lane = p0[along], jog = lane - p3[along]
     if (Math.abs(jog) < EPS || Math.abs(jog) >= ARRIVAL_SLOT_PITCH || (p3[main] - p0[main]) * axis.sign <= 0) continue

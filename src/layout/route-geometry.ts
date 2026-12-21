@@ -304,7 +304,9 @@ function orthogonalTurn(a: Point, b: Point, c: Point): boolean {
  * collinear after their neighbors are removed — a single pass would leave a
  * phantom collinear point behind.
  */
-export function simplifyPolyline(points: Point[]): Point[] {
+export function simplifyPolyline(points: Point[]): Point[]
+export function simplifyPolyline(points: readonly Point[]): readonly Point[]
+export function simplifyPolyline(points: readonly Point[]): readonly Point[] {
   let current = points
   for (let iterations = 0; iterations < 8; iterations++) {
     if (current.length < 3) return current
