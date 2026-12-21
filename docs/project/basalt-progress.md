@@ -71,6 +71,34 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — complete source loop lifecycle and authenticated paint facts
+
+- Integrated source `358902ad8`, facts `2a3d5c100` and guarded repeated-read
+  typing `2762969b7`. The entire loop router/nest planner/clearance lifecycle
+  shares required genuine callbacks. Ranks, reservations, earlier labels,
+  per-edge shaft-cache construction and exact copy/tie/fallback order remain;
+  pure shapePaintBounds replaces the two old synthetic shape-record calls.
+- Actual frozen9dd router comparison matches 23 lifecycle cases: all nine
+  enrolled loop sources in genuine owned/unowned scopes, active custom5876,
+  hourglass/symbol and blocked controls. Full per-call routes/anchors/sides,
+  replacements/reservations and ten blocked marker findings match. This is
+  the router boundary, not enclosing14 normalization/claims/budget.
+- The complete view now supplies genuine optional node blocks, group stroke
+  styles, consumed paint defaults and constructor-private metadata stability.
+  Maintained metadata-only projections preserve aliases without coordinates;
+  getter-free inherited fill/stroke/width guards do not weaken partial reads.
+  Ownership and metadata stability remain separate source short-circuits.
+  The all217/225-attempt availability probe is diagnostic, not G1 evidence.
+- Root `85966c5d9` passes 736 affected tests (10,758 assertions), owning lint
+  and all 656 public SVG bytes. Final `15817cdb0` passes both canonical checks;
+  its three type annotations retain original guarded repeated Get order. The
+  initial static failures remain logged. Evidence:
+  `/workspace/basalt-evidence/self-loop-source-facts-*`,
+  `public-svg-self-loop-source-facts-parity.*`, `self-loop-frozen-comparison.*`
+  and `route-loop-facts-all-development.json`.
+  Numeric loop binding, central14/enclosing allowance, full arrival/remaining
+  routing, broader output qualification and family cutovers remain unfinished.
+
 ### 2026-12-21 — nearer-side feedback with live clearance handles
 
 - Integrated `1a66ef4a6`: the actual feedback shortener uses genuine producer
