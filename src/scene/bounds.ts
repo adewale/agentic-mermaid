@@ -647,6 +647,19 @@ export function emittedDefaultTextBands(input: EmittedDefaultTextPlacement): Rea
   return [bounds.x, bounds.y, bounds.width, bounds.height, bounds.right, bounds.bottom].every(Number.isFinite) ? { allocation, occupied: bounds } : undefined
 }
 
+type RawTextMetrics = Readonly<{ width: number; height: number }> | Readonly<{ width: number; height: number; offsetY: number }>
+function rawTextOccupiedBounds(metrics: RawTextMetrics, x: number, y: number, fontSize: number, anchor: 'start' | 'middle' | 'end', ink: Readonly<{ left: number; right: number; below: number }>): Rectangle {
+  const width = metrics.width
+  const x0 = anchor === 'middle' ? x - width / 2 : anchor === 'end' ? x - width : x
+  const offsetY = 'offsetY' in metrics ? metrics.offsetY : -fontSize * 0.35
+  return rectangleFromEdges(x0 - ink.left, y + offsetY - metrics.height / 2, x0 + width + ink.right, y + offsetY + metrics.height / 2 + ink.below)
+}
+/** Exact existing raw prepared-text envelope policy. This is not a final
+ * emitted-glyph or installed-face certificate; source metrics stay raw. */
+export function preparedTextSourceBounds(block: PixelTextBlock, metrics: RawTextMetrics, x: number, y: number, fontSize: number, anchor: 'start' | 'middle' | 'end', prepared: boolean, documentFont?: string): Rectangle {
+  return rawTextOccupiedBounds(metrics, x, y, fontSize, anchor, preparedTextInkAllowance(block, fontSize, prepared, documentFont))
+}
+
 /** World-space visual bounds for typed Scene geometry. Connector paths use
  * routed source points and include stroke, endpoint markers, and label bounds.
  * Text encloses the glyph ink of the bundled face `documentFont` resolves to
@@ -657,11 +670,9 @@ export function nodeWorldBounds(node: SceneNode, documentFont?: string): Rectang
   else if (node.kind === 'connector') local = connectorLocalBounds(node)
   else if (node.kind === 'text') {
     const metrics = node.textLayout ?? preparePixelText(node.text, { display: node.display, fontSize: node.fontSize, fontWeight: node.fontWeight ?? 500, letterSpacing: node.letterSpacing })
-    const width = metrics.width
-    const x0 = node.anchor === 'middle' ? node.x - width / 2 : node.anchor === 'end' ? node.x - width : node.x
-    const offsetY = 'offsetY' in metrics ? metrics.offsetY : -node.fontSize * 0.35
-    const ink = textInkAllowance(node, documentFont)
-    local = rectangleFromEdges(x0 - ink.left, node.y + offsetY - metrics.height / 2, x0 + width + ink.right, node.y + offsetY + metrics.height / 2 + ink.below)
+    local = node.block
+      ? preparedTextSourceBounds(node.block, metrics, node.x, node.y, node.fontSize, node.anchor, node.measurement === 'prepared', documentFont)
+      : rawTextOccupiedBounds(metrics, node.x, node.y, node.fontSize, node.anchor, textInkAllowance(node, documentFont))
   } else return undefined
   return local ? transformedBounds(local, node.transform) : undefined
 }
