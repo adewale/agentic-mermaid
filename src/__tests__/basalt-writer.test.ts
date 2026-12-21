@@ -1805,6 +1805,29 @@ function nativeNoteRequest(source: string, options: RenderOptions = {}, resoluti
 }
 
 describe('Basalt original attached State-note drawing', () => {
+  test('title callbacks cannot execute substituted note-target or public-roster getters before rejection', () => {
+    const source = '---\ntitle: GuardedNoteTitle\n---\nstateDiagram-v2\nA --> B\nnote right of A : Actual note'
+    for (const kind of ['target', 'roster'] as const) {
+      const value = nativeNoteRequest(source), row = value.state.notes[0]!, target = row.source.target, notes = value.state.notes, before = value.state.geometry.snapshot(), canvas = value.state.box(value.canvas)
+      const object = kind === 'target' ? row.source : value.state, key = kind === 'target' ? 'target' : 'notes', descriptor = Object.getOwnPropertyDescriptor(object, key)
+      let calls = 0, changed = false
+      const request = resolveRenderRequestForExecution(source, {}, 'svg', undefined, { textMeasurement: { id: `test:note-callback-getter-${kind}`, version: '1.0.0', measure: input => {
+        if (input.text.includes('GuardedNoteTitle') && !changed) { changed = true; Object.defineProperty(object, key, { configurable: true, get: () => { calls++; return kind === 'target' ? target : notes } }) }
+        return input.text.length * 13
+      } } })
+      try {
+        expect(() => recordRouteGraphDocument(value.state, value.canvas, request)).toThrow()
+        expect(changed).toBe(true)
+        expect(calls).toBe(0)
+        expect(value.state.box(value.canvas)).toEqual(canvas)
+        expect(Array.from(value.state.geometry.boxes.y)).toEqual(Array.from(before.boxes.y))
+        expect(Array.from(value.state.geometry.points.y)).toEqual(Array.from(before.points.y))
+      } finally { if (descriptor) Object.defineProperty(object, key, descriptor) }
+      expect(value.state.notes[0]).toBe(row)
+      expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).not.toThrow()
+    }
+  })
+
   test('genuine blocked leaders remain omitted and fractional custom/title preparations retain original operands', () => {
     const blockedSource = 'stateDiagram-v2\nA --> B\nnote right of A : Blocked side', blocked = nativeRouteRequest(blockedSource, {}, {}, state => {
       const anchor = state.nodes.find(node => node.source.id === 'A')!, blocker = state.nodes.find(node => node.source.id === 'B')!, box = state.box(anchor.box)
@@ -1861,7 +1884,7 @@ describe('Basalt original attached State-note drawing', () => {
       for (const [at, note] of value.state.notes.entries()) {
         expect(note.box).toBe(sourceRows[at]!.box); expect(note.textAnchor).toBe(sourceRows[at]!.textAnchor); expect(note.leader).toBe(sourceRows[at]!.leader); expect(note.textBlock).toBe(sourceRows[at]!.block)
         const label = recorded.labelList.operations.find(op => op.owner === note.owner && op.kind === 'prepared-text')
-        if (!label || label.kind !== 'prepared-text') throw new Error('Missing genuine note text')
+        if (!label || label.kind !== 'prepared-text' || note.textAnchor === undefined) throw new Error('Missing genuine note text/anchor')
         expect(label.primitive.index).toBe(note.textAnchor)
         expect(recorded.labelList.texts[label.text]).toBe(note.textBlock)
         const shape = recorded.surfaces.find(op => op.owner === note.owner && op.kind === 'polygon')
