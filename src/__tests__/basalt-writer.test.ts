@@ -69,6 +69,7 @@ describe('Basalt packet leaf writer', () => {
     expect(written.emission.writtenGeometry).toEqual({ identity: written.leaves.observation.geometry.identity, revision: written.leaves.observation.geometry.revision })
     expect(written.emission.root).toEqual({ width: rootAttributes.width!, height: rootAttributes.height!, viewBox: rootAttributes.viewBox!, style: rootAttributes.style!, className: rootAttributes.class! })
     expect(written.emission.sourcePalette).toBe(document.header.colors)
+    expect(written.emission.fontFamily).toBe(document.header.font)
     expect(written.emission.viewportRelation).toBe('fixed-unrepaired')
     expect(written.viewport.status).toBe('unverified')
     expect(written.emission.resourceIds).toEqual(['facts-bm-shadow'])
@@ -86,6 +87,9 @@ describe('Basalt packet leaf writer', () => {
       expect(actual.attributes['data-id'] === undefined ? undefined : { id: actual.attributes['data-id'], role: actual.attributes['data-role'] }).toEqual(occurrence.publicIdentity)
       expect(occurrence.className).toBe(actual.attributes.class)
       for (const attribute of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(actual.attributes[attribute]).toBeUndefined()
+      if (occurrence.kind === 'prepared-text') {
+        expect(observation.typography).toEqual({ fontSize: actual.attributes['font-size']!, fontWeight: actual.attributes['font-weight']!, ...(actual.attributes['font-family'] !== undefined ? { fontFamily: actual.attributes['font-family'] } : {}), ...(actual.attributes['letter-spacing'] !== undefined ? { letterSpacing: actual.attributes['letter-spacing'] } : {}) })
+      }
       if (occurrence.kind === 'rect') {
         expect(occurrence.diagnosticIdentity.id).toEndWith(':box')
         expect(occurrence.publicIdentity).toBeUndefined()
