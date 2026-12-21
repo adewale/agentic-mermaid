@@ -7,7 +7,7 @@ import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
 import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes, emitRouteFanouts } from '../basalt/graph/route/index.ts'
-import { createRouteStorage, readRouteLaneInputs, type RouteStorage } from '../basalt/graph/route/model.ts'
+import { createRouteStorage, readRouteLaneInputs, readRouteProducerAccess, type RouteStorage } from '../basalt/graph/route/model.ts'
 import { createRouteSelfLoopRouter } from '../basalt/graph/route/self-loops.ts'
 import { createSelfLoopRouter } from '../layout/route-self-loops.ts'
 import { createLayoutRouteEdges } from '../layout/route-marker-clearance.ts'
@@ -42,19 +42,19 @@ function actual(source: string, visit: (state: RouteStorage) => void) {
 
 /** Expected-only compatibility values for the actual source API. The numeric
  * factory never imports or consumes these positioned records. */
-function expected(state: RouteStorage) {
+function expected(state: RouteStorage, owned = true) {
   const input = readRouteLaneInputs(state), box = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
   const nodes: PositionedNode[] = state.nodes.map(row => ({ ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, classNames: row.classNames ? [...row.classNames] : undefined }))
   const group = (at: number): PositionedGroup => { const row = state.groups[at]!; return { ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, headerHeight: row.headerHeight, children: row.children.map(group) } }
   const groups = new Map<string, PositionedGroup>(), flatten = (g: PositionedGroup): void => { groups.set(g.id, g); for (const child of g.children) flatten(child) }
   for (const at of state.groupRoots) flatten(group(at))
-  const edges = createLayoutRouteEdges(input.style)
+  const edges: PositionedEdge[] = owned ? createLayoutRouteEdges(input.style) : []
   edges.push(...state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelPosition: row.label === undefined ? undefined : state.point(row.label), ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}) })))
   return { nodes, groups, edges, input }
 }
 
-function compare(state: RouteStorage) {
-  const oracle = expected(state), { input } = oracle, before = state.geometry.snapshot(), rows = [...state.edges], refs = state.edges.map((_, at) => state.sourceReferences(at)), checkpoint = state.checkpoint()
+function compare(state: RouteStorage, owned = true) {
+  const oracle = expected(state, owned), { input } = oracle, before = state.geometry.snapshot(), rows = [...state.edges], refs = state.edges.map((_, at) => state.sourceReferences(at)), checkpoint = state.checkpoint()
   const sourceReserved = new Set<PositionedEdge>(), actualReserved = new Set<number>(), sourceBlockers: RouteBlocker[] = [], actualBlockers: RouteBlocker[] = []
   const source = createSelfLoopRouter(new Map(oracle.nodes.map(node => [node.id, node])), oracle.groups, { nodes: oracle.nodes, edges: oracle.edges, style: input.style }, sourceBlockers, sourceReserved)
   const candidate = createRouteSelfLoopRouter(state, actualReserved, actualBlockers), loops = state.edges.map((edge, at) => ({ edge, at })).filter(({ edge }) => edge.presentation.source === edge.presentation.target)
@@ -122,6 +122,14 @@ test('real private ownership short-circuits false metadata stability and an esca
     Object.defineProperty(paint, key, { value: () => 1, configurable: true })
     try { expect(input.ownsInputs()).toBe(true); expect(input.metadataStable()).toBe(false); expect(compare(state)).toEqual(['E']) }
     finally { Reflect.deleteProperty(paint, key) }
+    readRouteProducerAccess(state).withPointCopy(() => {
+      expect(input.ownsInputs()).toBe(false)
+      expect(input.metadataStable()).toBe(true)
+      // The actual source array here is fresh and unregistered, even though
+      // the same original marker/text execution is still active.
+      expect(compare(state, false)).toEqual(['S'])
+    })
+    expect(input.ownsInputs()).toBe(true)
     escaped = state
   })
   if (!escaped) throw new Error('Expected actual private source scope')

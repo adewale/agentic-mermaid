@@ -112,7 +112,7 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
   for (const event of recorded.events) {
     if (event.kind === 'defs') continue
     if (event.kind === 'open') {
-      if (compound || event.wrapper.semanticShape !== undefined) return undefined
+      if (compound) return undefined
       wrappers.push(event.wrapper); continue
     }
     if (event.kind === 'close') { if (compound || !wrappers.length) return undefined; wrappers.pop(); continue }

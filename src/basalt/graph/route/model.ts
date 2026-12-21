@@ -1,6 +1,6 @@
 import { captureRouteLaneInputs, type RouteLaneInputs, type RouteProducerAccess } from './lane-inputs.ts'
 import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
-import { bindLayoutRouteEligibility } from '../../../layout/route-marker-clearance.ts'
+import { bindLayoutRouteEligibility, ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout-rubric.ts'
 import type { GraphPlacementInputObservation } from '../../../layout-engine.ts'
 import type { MermaidGraph, MermaidNode, MermaidSubgraph, PositionedEdge, StateNoteSpec } from '../../../types.ts'
@@ -374,6 +374,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const bundleJustifiesBends = (at: number): boolean => bundleMembers.has(at) && hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path))
   const bendContribution = (at: number): number => edges[at]!.presentation.style === 'invisible' || bundleJustifiesBends(at) ? 0 : routePointBends(geometry.paths.pointCount[edges[at]!.path]!)
   const eligibility = bindLayoutRouteEligibility(geometry, setup.style)
+  // A source private copy has its own actual, unregistered roster. Ownership
+  // remains a live execution/style/profile query, including in nested scopes.
+  let pointCopyRoster: readonly number[] | undefined
+  const ownsInputs = (style: typeof setup.style): boolean => pointCopyRoster === undefined ? eligibility(style) : ownsLayoutRouteInputs(pointCopyRoster, style)
   const sourceReferences = (at: number): Readonly<{ points: object; vertices: readonly object[]; label?: object }> => {
     const edge = edges[at]
     if (!edge) throw new RangeError('Unknown source route occurrence')
@@ -393,11 +397,11 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         sealedLanes = captureRouteLaneInputs({ base: readRouteLayoutInputs(storage), graph, nodes, edges, groups, roots: groupRoots,
           style: setupStyle, direction: direction.value as MermaidGraph['direction'], mergeEdges: mergeEdges.value, data: resolveDataField, retain: retainDataFields,
           verifyBase() { readRouteLayoutInputs(storage); keepDirection(); keepMergeEdges() }, point, pathPoints, sourceReferences,
-          hasConstructed, isBundled: at => bundleMembers.has(at), ownsInputs: () => eligibility(setupStyle),
+          hasConstructed, isBundled: at => bundleMembers.has(at), ownsInputs: () => ownsInputs(setupStyle),
         })
       } catch (error) { laneError = error }
     },
-    ownsLayoutInputs: (): boolean => eligibility(storage.setup.style),
+    ownsLayoutInputs: (): boolean => ownsInputs(storage.setup.style),
     placement, topology, graph, setup, geometry, index, portPoints,
     nodes: roster(nodes), groups: roster(groups), groupRoots: roster(groupRoots), edges: roster(edges), notes: roster(notes),
     box, point, pathPoints,
@@ -590,15 +594,53 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   }
   const noteInputs: RouteNoteInputs = Object.freeze({ geometry: readonlyGeometry, identities: placement.identities.entries, authored: authoredNotes, notes: storage.notes, verify: verifyNotes })
   layoutReaders.set(storage, { layout: readLayout, notes() { verifyNotes(); return noteInputs } })
+  const producer: RouteProducerAccess = Object.freeze({ setRoute: storage.setRoute, setLabel: storage.setLabel, setRouteCertificate: storage.setRouteCertificate, clearRouteCertificate: storage.clearRouteCertificate,
+    bundleBeforeRewrite: storage.bundleBeforeRewrite, retainBundleAfterRewrite: storage.retainBundleAfterRewrite,
+    beginSourceValueCopy: storage.beginSourceValueCopy, captureSourceAnchorDecisions: storage.captureSourceAnchorDecisions,
+    checkpoint: storage.checkpoint, commit: storage.commit, rollback: storage.rollback,
+    withPointCopy<T>(run: () => T, stage?: () => void): T {
+      const input = readRouteLaneInputs(storage), witnesses = edges.map((_, at) => producer.bundleBeforeRewrite(at))
+      const frame = producer.checkpoint(), previous = pointCopyRoster
+      const synchronous = <Value>(callback: () => Value): Value => {
+        const value = callback()
+        if (value !== null && typeof value === 'object' && 'then' in value && typeof value.then === 'function') {
+          void Promise.resolve(value).catch(() => {})
+          throw new TypeError('Private route copies must be synchronous')
+        }
+        return value
+      }
+      try {
+        if (stage) synchronous(stage)
+        input.verify()
+        pointCopyRoster = Object.freeze(edges.map((_, at) => at))
+        // This is the source's metadata spread, not another geometry model.
+        // Points are copied below through their genuine reference decisions;
+        // label values/absence and prepared blocks keep their original refs.
+        for (const [at, edge] of edges.entries()) {
+          const presentation = Object.freeze({ ...edge.presentation })
+          remember(() => { edges[at] = edge })
+          edges[at] = Object.freeze({ ...edge, presentation })
+        }
+        producer.beginSourceValueCopy().publish(() => true, () => false)
+        for (const [at, witness] of witnesses.entries()) producer.retainBundleAfterRewrite(at, witness)
+        input.verify()
+        return synchronous(run)
+      } finally {
+        try {
+          // A failed producer may leave its private recovery frame open. Only
+          // unwind children of this scope; the caller's earlier writes stay.
+          while (frames.at(-1) !== frame && frames.includes(frame)) producer.rollback(frames.at(-1)!)
+          if (frames.at(-1) === frame) producer.rollback(frame)
+        } finally { pointCopyRoster = previous }
+      }
+    },
+  })
   laneReaders.set(storage, {
     read() {
       if (!sealedLanes) throw laneError ?? new TypeError('Complete route lane facts are not sealed')
       sealedLanes.verify(); return sealedLanes
     },
-    producer: Object.freeze({ setRoute: storage.setRoute, setLabel: storage.setLabel, setRouteCertificate: storage.setRouteCertificate, clearRouteCertificate: storage.clearRouteCertificate,
-      bundleBeforeRewrite: storage.bundleBeforeRewrite, retainBundleAfterRewrite: storage.retainBundleAfterRewrite,
-      beginSourceValueCopy: storage.beginSourceValueCopy, captureSourceAnchorDecisions: storage.captureSourceAnchorDecisions,
-      checkpoint: storage.checkpoint, commit: storage.commit, rollback: storage.rollback }),
+    producer,
   })
   return storage
 }
