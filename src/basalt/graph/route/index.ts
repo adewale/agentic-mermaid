@@ -32,3 +32,5 @@ export { clipRouteShapes } from './clip.ts'
 export { emitRouteFanouts } from './fanout.ts'
 
 export { routeParallelLanes } from './parallel.ts'
+
+export { routeDuplicateLanes } from './duplicates.ts'

@@ -825,6 +825,9 @@ test.each([
     const certificates = state.edges.map(edge => Object.hasOwn(edge.presentation, 'routeCertificate')), constructed = state.edges.map((_, at) => state.hasConstructedBundle(at))
     const result = routes.routeParallelLanes(state, tracks)
     expect(result.ran).toBe(true); expect(result.tracksSeated).toBe(admitted)
+    const seated = state.geometry.snapshot()
+    expect(routes.routeDuplicateLanes(state, result)).toEqual({ ran: false })
+    expect(state.geometry.snapshot()).toEqual(seated)
     expect(result.after!.crossings).toBeLessThanOrEqual(result.before!.crossings)
     expect(result.after!.symErr).toBeLessThanOrEqual(result.before!.symErr)
     expect(state.edges.every(edge => state.pathPoints(edge.path).length === 2)).toBe(true)
@@ -884,5 +887,102 @@ test.each([
     expect(state.geometry.snapshot()).toEqual(before)
     expect(state.edges).toEqual(rows); expect(state.preContractMetrics).toEqual(contributions)
     expect(state.edges.map((_, at) => [state.isBundled(at), state.hasConstructedBundle(at)])).toEqual(ownership)
+  })
+})
+
+test.each([
+  readFileSync(new URL('../../eval/layout-compare/fixtures/beautiful-mermaid-133.mmd', import.meta.url), 'utf8'),
+  String.raw`flowchart BT
+  N0[\n0\]
+  N1[/n1\]
+  N2([n2])
+  N3[\n3/]
+  N4(n4)
+  N5[[n5]]
+  N3 --> N1
+  N4 --> N0
+  N1 --> N2
+  N4 --> N0
+  N4 --> N0
+  N5 --> N0`,
+])('actual duplicate-lane routes preserve source occurrence order, construction and overlap/crossing budgets', async source => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  const { hasConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
+  const { countEdgeCrossings, countParallelRouteOverlaps } = await import('../layout-rubric.ts')
+  const actual: Array<{ points: unknown; labels: unknown; certificates: boolean[]; ownership: unknown; metrics: unknown }> = []
+  let observed = 0
+  withLayoutPassObserver((pass, value) => {
+    if (pass !== 'applyParallelDuplicateLanes') return
+    const context = value as LayoutPassContext
+    expect(actual[observed++]!).toEqual({ points: context.edges.map(edge => edge.points), labels: context.edges.map(edge => edge.labelPosition), certificates: context.edges.map(edge => Object.hasOwn(edge, 'routeCertificate')), ownership: context.edges.map(edge => [context.bundled.has(edge), hasConstructedBundleRoute(edge)]), metrics: { crossings: countEdgeCrossings(context.edges), parallelOverlaps: countParallelRouteOverlaps(context.edges) } })
+  }, () => routeSource(source, (state, tracks) => {
+    routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+    const parallel = routes.routeParallelLanes(state, tracks), before = state.geometry.snapshot(), rows = [...state.edges], frame = state.checkpoint(), contributions = state.preContractMetrics
+    const result = routes.routeDuplicateLanes(state, parallel)
+    expect(result.ran).toBe(true)
+    expect(result.after!.parallelOverlaps).toBeLessThanOrEqual(result.before!.parallelOverlaps)
+    expect(result.after!.crossings - result.before!.crossings).toBeLessThanOrEqual(result.before!.parallelOverlaps - result.after!.parallelOverlaps)
+    expect(state.edges.filter((_, at) => state.isBundled(at) && state.hasConstructedBundle(at)).length).toBeGreaterThanOrEqual(2)
+    actual.push({ points: state.edges.map(edge => state.pathPoints(edge.path)), labels: state.edges.map(edge => edge.label === undefined ? undefined : state.point(edge.label)), certificates: state.edges.map(edge => Object.hasOwn(edge.presentation, 'routeCertificate')), ownership: state.edges.map((_, at) => [state.isBundled(at), state.hasConstructedBundle(at)]), metrics: result.after })
+    state.rollback(frame)
+    const after = state.geometry.snapshot()
+    expect({ points: after.points, paths: after.paths, boxes: after.boxes }).toEqual({ points: before.points, paths: before.paths, boxes: before.boxes })
+    expect(state.edges).toEqual(rows); expect(state.preContractMetrics).toEqual(contributions)
+  }))
+  expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
+})
+
+test('a simple edge disables duplicate routing without slab writes', async () => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  for (const source of ['flowchart LR\nX[No] --> Y[Duplicates]']) routeSource(source, (state, tracks) => {
+    routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+    const parallel = routes.routeParallelLanes(state, tracks), before = state.geometry.snapshot(), rows = [...state.edges], contributions = state.preContractMetrics
+    expect(routes.routeDuplicateLanes(state, parallel)).toEqual({ ran: false })
+    expect(state.geometry.snapshot()).toEqual(before); expect(state.edges).toEqual(rows); expect(state.preContractMetrics).toEqual(contributions)
+  })
+})
+
+test('blocked outer lanes retain the actual labelled inner rescue, private peer marker bounds and label seating', async () => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const { applySymmetricParallelEdgeLanes, applyParallelDuplicateLanes } = await import('../layout/passes/parallel-lanes.ts')
+  const { countEdgeCrossings, countParallelRouteOverlaps } = await import('../layout-rubric.ts')
+  const source = 'flowchart LR\nA[Source] -->|first| B[Target]\nA -->|second| B\nC[Upper]\nD[Lower]'
+  routeSource(source, (state, tracks) => {
+    // Robustness branch: mutable oracle-side records borrow genuine public
+    // metadata; both consumers receive independent numeric controls. Legacy
+    // output supplies no candidate coordinates or final direct geometry.
+    const output = layoutGraphSync(parseMermaid(source))
+    const legacy = { ...output, nodes: output.nodes.map(node => ({ ...node })), edges: output.edges.map(edge => ({ ...edge })) }, bundled = new Set<typeof output.edges[number]>()
+    routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+    const access = createRouteAccess(state), boxes = new Map([
+      ['A', { x: 0, y: 0, width: 100, height: 100 }], ['B', { x: 400, y: 0, width: 100, height: 100 }],
+      ['C', { x: 0, y: -200, width: 500, height: 199 }], ['D', { x: 0, y: 101, width: 500, height: 200 }],
+    ])
+    for (const node of legacy.nodes) Object.assign(node, boxes.get(node.id)!)
+    for (const at of access.nodes) access.setBox(at, boxes.get(access.id(at))!)
+    for (const edge of legacy.edges) { edge.points = [{ x: 100, y: 50 }, { x: 400, y: 50 }]; edge.labelPosition = { x: 250, y: 50 }; edge.routeCertificate = undefined }
+    for (const at of access.edges) { access.setPoints(at, [{ x: 100, y: 50 }, { x: 400, y: 50 }]); access.setLabel(at, { x: 250, y: 50 }); state.clearRouteCertificate(at) }
+    expect(tracks).toBeUndefined()
+    applySymmetricParallelEdgeLanes(legacy.nodes, legacy.edges, legacy.groups, state.graph, bundled, state.setup.style)
+    const parallel = routes.routeParallelLanes(state, tracks)
+    expect(parallel.tracksSeated).toBe(false)
+    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual(legacy.edges.map(edge => edge.points))
+    expect(legacy.edges.every(edge => edge.points.length === 2 && edge.points[0]!.y === 50)).toBe(true)
+    const before = state.geometry.snapshot(), rows = [...state.edges], frame = state.checkpoint()
+    applyParallelDuplicateLanes(legacy.nodes, legacy.edges, legacy.groups, state.graph, bundled, state.setup.style)
+    const result = routes.routeDuplicateLanes(state, parallel)
+    expect(result.ran).toBe(true)
+    expect(bundled.size).toBe(2)
+    expect(legacy.edges[0]!.labelPosition).not.toEqual(legacy.edges[1]!.labelPosition)
+    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual(legacy.edges.map(edge => edge.points))
+    expect(state.edges.map(edge => state.point(edge.label!))).toEqual(legacy.edges.map(edge => edge.labelPosition!))
+    expect(result.after).toEqual({ crossings: countEdgeCrossings(legacy.edges), parallelOverlaps: countParallelRouteOverlaps(legacy.edges) })
+    expect(state.edges.map((_, at) => state.isBundled(at) && state.hasConstructedBundle(at))).toEqual([true, true])
+    state.rollback(frame)
+    const after = state.geometry.snapshot()
+    expect({ points: after.points, paths: after.paths, boxes: after.boxes }).toEqual({ points: before.points, paths: before.paths, boxes: before.boxes }); expect(state.edges).toEqual(rows)
   })
 })
