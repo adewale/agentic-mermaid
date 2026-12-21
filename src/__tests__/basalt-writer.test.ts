@@ -1432,3 +1432,85 @@ describe('Basalt same-slab ordinary rounded rectangle writer', () => {
     }
   })
 })
+
+describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
+  test('paint vertices retain centre grouping, original six-field body and distinct written observations', () => {
+    const source = 'flowchart TD\nA{Fractional decision}', value = nativeRouteRequest(source), node = value.state.nodes[0]!
+    const body = { x: 1.1, y: 2.2, width: .2, height: .4, right: 1.31, bottom: 2.65 }
+    value.state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...body })
+    const checkpoint = value.state.checkpoint(), pointCount = value.state.geometry.points.x.length, pathCount = value.state.geometry.paths.owner.length
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), surface = recorded.surfaces.find(surface => surface.kind === 'polygon' && surface.owner === node.owner)
+    if (!surface || surface.kind !== 'polygon') throw new Error('Missing actual diamond polygon')
+    expect(surface.sourceBox).toBe(node.box)
+    expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
+    expect(value.state.box(node.box)).toEqual(body)
+    const start = recorded.geometry.paths.pointStart[surface.path]!, count = recorded.geometry.paths.pointCount[surface.path]!
+    expect(count).toBe(4)
+    const vertices = Array.from({ length: count }, (_, at) => {
+      expect(recorded.geometry.points.owner[start + at]).toBe(node.owner)
+      expect(recorded.geometry.points.role[start + at]).toBe('shape-vertex')
+      expect(recorded.geometry.points.active[start + at]).toBe(1)
+      return { x: recorded.geometry.points.x[start + at]!, y: recorded.geometry.points.y[start + at]! }
+    })
+    const outline = shapeOutline({ ...body, shape: 'diamond' }, { fill: 'none', stroke: 'none', strokeWidth: '0' }).geometry
+    if (outline.kind !== 'polygon') throw new Error('Current diamond source did not return a polygon')
+    expect(vertices).toEqual(outline.points)
+    expect(vertices[1]!.x).toBe(1.3000000000000003)
+    expect(vertices[1]!.x).not.toBe(body.x + body.width)
+    expect(vertices[1]!.x).not.toBe(body.right)
+    const text = recorded.labelList.operations.find(op => op.kind === 'prepared-text' && op.owner === node.owner)
+    if (!text || text.kind !== 'prepared-text') throw new Error('Missing genuine diamond text')
+    expect(recorded.labelList.texts[text.text]).toBe(node.labelBlock)
+    const written = writeGraphDocument(recorded), observed = written.surfaces.find(surface => surface.kind === 'polygon')
+    if (!observed) throw new Error('Missing actual written diamond')
+    expect(observed.sourceBox).toBe(node.box)
+    expect(written.emission.surfaceGeometry.identity).not.toBe(recorded.geometry.identity)
+    expect(written.emission.tape.find(event => event.kind === 'leaf' && event.labelObligation)?.labelObligation?.availableOperation).toBeUndefined()
+    const oracle = currentGraphWriterOracle(value, source, {}, recorded)
+    expect(written.svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+    value.state.rollback(checkpoint)
+    expect(value.state.geometry.points.x.length).toBe(pointCount)
+    expect(value.state.geometry.paths.owner.length).toBe(pathCount)
+    expect(value.state.box(node.box)).toEqual(body)
+    expect(isRecordedGraphDocument(recorded)).toBe(false)
+    expect(written.surfaces).toContain(observed)
+  })
+  test('real mixed decisions, markers, styled protected labels and genuine custom blocks keep current backend and final bytes', () => {
+    const sources = [
+      'flowchart TD\nA{Decision} -->|Yes| B[Action]\nA -->|No| C(Wait)',
+      '---\ntitle: Wider decision title\n---\nflowchart LR\nA{"<b>Protected</b><br/>var(--_line) 界"} o--o B[Plain]\nA x--x B\nstyle A fill:#ddffdd,stroke:#336633,stroke-width:3px,stroke-dasharray:5px 2px,rx:9999px,ry:9999px\nclick A "https://example.com/a?x=1&y=2"',
+    ]
+    const options = [{}, { style: { roles: { node: { cornerRadius: 7.125 }, edge: { bendRadius: 6.5 } } }, compact: true, idPrefix: 'diamond-', shadow: true, font: 'IBM Plex Sans' }] satisfies RenderOptions[]
+    for (const source of sources) for (const option of options) {
+      const value = nativeRouteRequest(source, option), checkpoint = value.state.checkpoint(), blocks = value.state.nodes.map(node => node.labelBlock)
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, option, recorded)
+      expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+      expect(writeFinalGraphSvg(recorded, { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled }).svg).toBe(writeFinalGraphSvg(recordGraphDocument(oracle, source), { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled }).svg)
+      expect(value.state.nodes.map(node => node.labelBlock)).toEqual(blocks)
+      const diamond = value.state.nodes.find(node => node.source.shape === 'diamond')!
+      expect(recorded.surfaces.find(surface => surface.kind === 'polygon' && surface.owner === diamond.owner)?.kind).toBe('polygon')
+      expect(recorded.labelList.operations.some(op => op.kind === 'rect' && op.primitive.index === diamond.box)).toBe(false)
+      value.state.rollback(checkpoint)
+      expect(() => writeGraphDocument(recorded)).toThrow()
+      expect(() => writeDirectRectangleSvg(source, option)).toThrow()
+    }
+    const custom = { id: 'diamond-custom', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => Array.from(text).length * fontSize * .713 }
+    const source = 'flowchart TD\nA{Custom measured decision} -->|Retained| B[Plain]', value = nativeRouteRequest(source, {}, { textMeasurement: custom })
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    for (const node of value.state.nodes) {
+      const op = recorded.labelList.operations.find(op => op.kind === 'prepared-text' && op.owner === node.owner)
+      if (!op || op.kind !== 'prepared-text') throw new Error('Missing current text')
+      expect(recorded.labelList.texts[op.text]).toBe(node.labelBlock)
+    }
+  })
+  test('late unsupported shapes and State choices refuse the whole request before paint publication', () => {
+    for (const source of ['flowchart TD\nA{Decision}\nB((Circle))', 'flowchart TD\nA@{shape: diam,label: Semantic}', 'stateDiagram-v2\nstate Choice <<choice>>\nChoice --> A']) {
+      const value = nativeRouteRequest(source), revision = value.state.geometry.revision, points = value.state.geometry.points.x.length, paths = value.state.geometry.paths.owner.length, owners = value.state.placement.identities.entries.length
+      expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
+      expect(value.state.geometry.revision).toBe(revision)
+      expect(value.state.geometry.points.x.length).toBe(points)
+      expect(value.state.geometry.paths.owner.length).toBe(paths)
+      expect(value.state.placement.identities.entries.length).toBe(owners)
+    }
+  })
+})

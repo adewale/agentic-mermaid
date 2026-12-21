@@ -4,7 +4,7 @@ import type { ConnectorDirection, MarkerDescriptor, SceneDoc, SceneNode, ScenePo
 import * as marks from './marks.ts'
 import type { ConnectorPathCommands } from './connector-geometry.ts'
 import type { DiagramColors } from '../theme.ts'
-import type { DocumentNodePathOperands } from '../shape-outline.ts'
+import type { diamondDrawingVertices, DocumentNodePathOperands } from '../shape-outline.ts'
 import type { MarkPaint } from './ir.ts'
 
 /** One lowering program, with a consumer selected before any marks are built. */
@@ -19,6 +19,12 @@ export type CommonDocumentRecipe = Readonly<Omit<Parameters<typeof marks.documen
 export interface GraphRectangleNodeFactory<T, Frame> {
   frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
   rectangle(marks: DrawingFactory<T>, reference: Frame, fields: Readonly<{ id: string; role: 'node'; rx: number; ry: number; paint: MarkPaint }>): T
+}
+/** Closed ordinary diamond producer; vertices are derived paint operands,
+ * while the frame reference remains the original semantic body. */
+export interface GraphDiamondNodeFactory<T, Frame> {
+  frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
+  diamond(marks: DrawingFactory<T>, reference: Frame, fields: Readonly<{ id: string; role: 'node'; vertices: ReturnType<typeof diamondDrawingVertices>; paint: MarkPaint }>): T
 }
 /** Source declarations are independent of routed numeric values and paint
  * ownership. The direct consumer supplies concrete current edge handles. */
