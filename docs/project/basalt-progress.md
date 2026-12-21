@@ -9,8 +9,9 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/slab`, `basalt/text`; Trident: `basalt/baseline`.
-  Completed foundation branches: `basalt/contracts`, `basalt/oracle`.
+- Active AM lane: `basalt/writer`; Trident: `basalt/baseline`.
+  Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
+  `basalt/slab`, `basalt/text`, `basalt/bridge`.
 - Initial source oracle: AM `9dd3e47360a3a96c0c10aabb943b342bb650a5bb`.
   Trident baseline work starts at `079b7c8`; no campaign is qualified yet.
 - This computer's Bun 1.4.4:
@@ -142,3 +143,78 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   has a detached reference checkout for build/pack. No quiet timings collected.
 - Next: finish baseline review/preparation, pause all writers for collection,
   then implement the writer at its concrete paint producer boundary.
+
+### 2026-12-21 — Node baseline retained; collector pin isolated
+
+- Trident published the partial Node collection in `basalt/baseline` at
+  `b08b516`: [retained evidence](https://github.com/adewale/trident/tree/basalt/baseline/results/basalt).
+  Original renderer source is `9dd3e4736`; no Basalt runtime path is selected.
+- Quiet A0/A1 collections ran 18 project repeats without timeouts or blocked
+  lanes. Raw corpus: 1,342 occurrences, 1,338 oracle-accepted. The five-peer
+  common-success panel contains 509 inputs; supplementary AM/Mermaid 13
+  comparison contains 1,334 inputs across 33 families. Keep these scopes
+  distinct. Browser, terminal and correctness qualification remain unfinished.
+- Review repaired actual worker-runtime matching, the family central
+  estimator and its observed A/A envelope. Flowchart replica ratio 1.6315 has
+  envelope 0.1369–6.0641. No overlapping peer execution was found; variability
+  remains unexplained and does not support small speed-gain claims. Final
+  reader repair `180b0f0` preserves legacy-v1 admission; raw timing calls did
+  not change. Do not recollect merely to chase a preferable result.
+- A trial global Trident pin advance failed the actual product command and
+  repository typecheck because about 30 legacy helper modules were removed
+  upstream. Restored the original product dependency; `bench --list --profile
+  full` passes. Approved the isolated Basalt collector described in plan §5.1;
+  its bridge lane is verifying both entry points without restoring old engines.
+- Writer source uses actual packet `DrawingFactory` leaves. Root review
+  found a cross-table owner join: index zero could name A in the slab's table
+  but B in the writer's supplied table. Shared core `346d94c07` exposes an
+  association check; the writer must reject that join before integration.
+  Full document writing and text-ink certification are still unfinished.
+
+### 2026-12-21 — isolated collector bridge integrated
+
+- Integrated `92b013179` with collector pin
+  `180b0f0bda6b6057704a990e13dc353882e7befc`.
+  `prepareTridentCheckout` acquires a clean, locked checkout without product
+  library registration; `eval/basalt/trident.ts` forwards directly to it.
+- Independent verification: seven existing/extended launcher tests, canonical
+  `bun run typecheck:repo`, focused Biome lint and diff checks passed. Actual
+  collector preparation and CI-safe `davebench:node --help` passed; before/after
+  link inspection confirmed the product library stayed at `f080278e`.
+- Source/API incompatibility from the attempted global pin advance is resolved
+  by isolation, not by restoring removed engines. No product benchmark command
+  or peer comparison is silently redirected to another implementation.
+- Next quiet collection: browser SVG/PNG and its AM replica, followed by the
+  remaining terminal/correctness evidence. Writer pauses after its tested
+  ownership fix so these timings do not overlap compilation or tests.
+
+### 2026-12-21 — leaf writer integrated; browser baseline retained
+
+- Integrated writer code `d278911674b4092cb94c0bb88917df0fb9812748`, using
+  actual packet `DrawingFactory` output. Rectangle and prepared-text leaves
+  match the existing independent Scene leaf writers byte for byte over real
+  packet examples, including inherited group ownership and styled geometry.
+- The recorder retains actual already-wrapped prepared blocks; it does not
+  reconstruct missing wrap options or remeasure them. Typed operations reject
+  arbitrary attributes and unsupported primitives. A slab/identity-table
+  association check fixes the reproduced same-index A/B ownership error;
+  that regression demonstrated red → green.
+- Independent combined verification: 13 writer/store tests, canonical
+  `bun run typecheck:core`, focused Biome lint and diff checks passed.
+  Rectangle observations retain post-format emitted numeric values.
+  **Limits:** no document/group shell, resource/style finishing, complete
+  glyph observations, execution provenance proof, paint certification or
+  public family cutover. Text observations explicitly remain incomplete.
+- Browser baseline was collected with implementation/checks paused:
+  A0 36 runs, 11:27:40–11:44:16 UTC; A1 six AM runs,
+  11:44:34–11:46:54 UTC. Zero timeouts or blocked lanes. Completion counts
+  matched per SVG/PNG repeat. A/A passed source/artifact/method/runtime checks
+  but remained noisy (flowchart SVG point 0.417, observed envelope 0.182–8.0).
+  No small-gain inference follows.
+- Retained browser evidence is published in Trident `55c2e9100d2c25cdb69c1b1dc325de8c69b8b23c`;
+  collector code stays pinned at `180b0f0`. The hourly checkpoint check used
+  GitHub directly during collection: active lane heads were all recent and
+  pushed; writer/bridge pauses were intentional. The timed machine stayed quiet.
+- Next: quiet terminal A0/A1, then remaining correctness/fidelity evidence and
+  the next concrete writer/placement implementation. No G1–G8 family gate
+  is claimed by a leaf-only writer or a baseline collection.

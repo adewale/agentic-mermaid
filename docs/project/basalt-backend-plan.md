@@ -410,8 +410,17 @@ Read from Trident's source at `781662e`; none of this has been run.
 4. **An A/A row.** One artifact prepared twice and reported as two rows, so
    every ratio can be read against that collection's noise.
 
-In this repository the `baseline` lane then advances `eval/trident/config.json`
-from `f080278e` to the Trident revision that carries these.
+For Basalt, pin the collector revision in `eval/basalt/trident-config.json` and
+invoke its CLI through `eval/basalt/trident.ts`. Share clean-checkout acquisition
+with `eval/trident/prepare.ts`, keeping product-library registration separate.
+
+**Integration correction, 21 December 2026:** advancing the existing
+`eval/trident/config.json` from `f080278e` broke product benchmark commands and
+the repository typecheck. Newer Trident deliberately deleted about 30 legacy
+helper modules those commands still use; this is not an import rename. Keep
+their existing pin until their own migration, and isolate Basalt's reviewed
+collector. Recreating the removed campaign engines is outside this rendering
+change. Both entry points must retain their CI policy and executable checks.
 
 ### 5.2 Procedure (one quiet machine, nothing else running)
 
