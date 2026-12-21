@@ -1,6 +1,6 @@
 import type { Point, RouteCertificate, RouteClass } from '../../../types.ts'
 import { axisFor, CLEARANCE, routeGeometrySideUse, type Axis } from '../../../layout/route-geometry.ts'
-import { countGeometryRouteCrossings, directLaneGeometryBlockers, diamondSpreadGeometryAssignment, diamondSpreadGeometryTargetPortConstraint, satisfiesGeometryDiamondSpreadTargetPortConstraint, searchLabelGeometrySlot, sharedTrunkGeometryConflict, tryStraightenGeometry, type LaneProofRead } from '../../../layout/route-lanes.ts'
+import { countGeometryRouteCrossings, directLaneGeometryBlockers, hasDirectLaneGeometryBlocker, diamondSpreadGeometryAssignment, diamondSpreadGeometryTargetPortConstraint, satisfiesGeometryDiamondSpreadTargetPortConstraint, searchLabelGeometrySlot, sharedTrunkGeometryConflict, tryStraightenGeometry, type LaneProofRead } from '../../../layout/route-lanes.ts'
 import { assignTerminalRoster, MIN_ARRIVAL_SLOT_PITCH } from '../../../layout/terminal-assignment.ts'
 import { geometryCandidateMarkerBlocker, geometryMarkerPeers } from '../../../layout/route-marker-clearance.ts'
 import { countOpposingRouteOverlaps } from '../../../shared/edge-overlaps.ts'
@@ -133,6 +133,12 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'prod
   return { read, axis, sideUse, edges, node: (name: string) => nodeMap.get(name), shape, edge: (at: number) => data(at), points: (at: number) => points(at), claim, bundleExempt,
     warning: (at: number) => warnings[at]!, verify: input.verify,
     label: (at: number) => label(at),
+    unlabelled(at: number): Subject {
+      const subject: Subject = Object.freeze({ owner: at })
+      probes.set(subject, { points: [], label: label(at), unlabelled: true })
+      return subject
+    },
+    blocked: (at: Member, coordinate: number, lo: number, hi: number, axis: Axis, carriesLabel?: boolean) => stablePoints(() => hasDirectLaneGeometryBlocker(read, at, coordinate, lo, hi, axis, carriesLabel)),
     hopBlockers(at: number, coordinate: number, lo: number, hi: number, axis: Axis) {
       input.verify()
       const subject: Subject = Object.freeze({ owner: at })

@@ -71,6 +71,113 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — complete source loop lifecycle and authenticated paint facts
+
+- Integrated source `358902ad8`, facts `2a3d5c100` and guarded repeated-read
+  typing `2762969b7`. The entire loop router/nest planner/clearance lifecycle
+  shares required genuine callbacks. Ranks, reservations, earlier labels,
+  per-edge shaft-cache construction and exact copy/tie/fallback order remain;
+  pure shapePaintBounds replaces the two old synthetic shape-record calls.
+- Actual frozen9dd router comparison matches 23 lifecycle cases: all nine
+  enrolled loop sources in genuine owned/unowned scopes, active custom5876,
+  hourglass/symbol and blocked controls. Full per-call routes/anchors/sides,
+  replacements/reservations and ten blocked marker findings match. This is
+  the router boundary, not enclosing14 normalization/claims/budget.
+- The complete view now supplies genuine optional node blocks, group stroke
+  styles, consumed paint defaults and constructor-private metadata stability.
+  Maintained metadata-only projections preserve aliases without coordinates;
+  getter-free inherited fill/stroke/width guards do not weaken partial reads.
+  Ownership and metadata stability remain separate source short-circuits.
+  The all217/225-attempt availability probe is diagnostic, not G1 evidence.
+- Root `85966c5d9` passes 736 affected tests (10,758 assertions), owning lint
+  and all 656 public SVG bytes. Final `15817cdb0` passes both canonical checks;
+  its three type annotations retain original guarded repeated Get order. The
+  initial static failures remain logged. Evidence:
+  `/workspace/basalt-evidence/self-loop-source-facts-*`,
+  `public-svg-self-loop-source-facts-parity.*`, `self-loop-frozen-comparison.*`
+  and `route-loop-facts-all-development.json`.
+  Numeric loop binding, central14/enclosing allowance, full arrival/remaining
+  routing, broader output qualification and family cutovers remain unfinished.
+
+### 2026-12-21 — nearer-side feedback with live clearance handles
+
+- Integrated `1a66ef4a6`: the actual feedback shortener uses genuine producer
+  lane/label/marker/contact authorities and journalled path/anchor publication.
+  Source-ordered obstacle rosters hold only node/group handles; findings read
+  current scalar columns, preserving original grouping and handle0. The legacy
+  clearance-box snapshot API remains unchanged. No obstacle geometry mirror,
+  new predicate or execution limit is introduced.
+- Original/direct post9 component controls on four real issue diagrams match
+  decisions/routes/anchors, with actual admitted repairs and reference/journal
+  restoration. Clean frozen producer comparison is 656/656 exact against
+  `0821f8ee7`, zero failures/not-run. Root `d5d4f579b` passes both canonical
+  checks, 671 affected tests (7,385 assertions), seven-file lint/diff and all
+  656 public SVG bytes.
+- Evidence: `/workspace/basalt-evidence/near-feedback-*`,
+  `public-svg-near-feedback-parity.*` and
+  `route-feedback-shortener-producer-comparison.json`. This is a real source14
+  component, not its full controller, self-loop integration, enclosing hard
+  allowance or arrival settlement. Those and final G1–G8 remain open.
+
+### 2026-12-21 — source-compatible viewport finishing for unconnected graphs
+
+- Integrated consumer `67dfc2467`, corrected boundary `86cec94b1` and separate
+  uncertainty compatibility `c94ae3db7`. Authentic empty/flat unconnected
+  plain/rounded/classic-diamond documents and genuine titles now use the
+  existing source envelope policy. Actual direct-emission header/shape operands
+  are formatted first; stroke paint and prepared text placement/metrics stay
+  raw. Shared noise/floor/ceil/aspect arithmetic is unchanged. No Scene/graph
+  hydration, SVG parsing, source translation or new paint heuristic is used.
+- Expansion changes only the actual viewBox before hash/namespace/compaction,
+  with the original viewBox-after-style ordering. Backend/body/canvas/backdrop,
+  owners/blocks/columns and revision remain unchanged. Branded sourceFrame
+  retains the original formatted header separately from the actual expanded
+  root, preserving existing canvas uncertainty and known noncanvas faults.
+  Common-template shadow follows old primitive-envelope behavior; shadow/filter
+  ink and whole paint certification remain unverified. Connected/unsupported
+  contexts retain fixed/unrepaired output. No caller policy can be substituted.
+- Corrected clean frozen proof is 108/108 backend/final, 48/48 actual policy
+  decisions and original84 final outputs exact, including the prior18
+  differences. Report SHA256
+  `7129d363a94e0a980e306fbe22e74304a1dda7f6222535ca7a3403ff36db2ae6`.
+  Genuine paired proof is 36/36 backend/final/joins, including 12 zero-padding
+  cases, default/custom measurement and source/Parsed input without overrides;
+  report `0d0228471318d00117404856dbcba17f52b764f30bd2dcd9be620b7962e2d3b4`.
+  Natural 128px rectangle/32px diamond, fractional style, title and transparent
+  controls cover actual source expansion. Independent 128px/raw-noise probes
+  match frozen decisions/bytes and reject stale/substituted records.
+- Root `f7dbcb208` passes both canonical checks, 778 affected tests (30,575
+  assertions), seven-file lint/diff and all 656 public SVG bytes. Earlier18
+  differences and four failed108 rows remain retained. Unit Scene mode's
+  fractional header result is separately verified against frozen Scene mode;
+  the normal direct path uses its own unchanged operand boundary, without
+  environment toggles or pretending the two are byte-identical.
+- Evidence: `/workspace/basalt-evidence/viewport-policy-*`,
+  `public-svg-viewport-policy-parity.*`, `viewport-review-86cec.*`;
+  `/workspace/basalt-artifacts/writer/viewport-writer-corrected-frozen-*`,
+  `viewport-constructor-frozen-*`, earlier failure reports and mode controls.
+  Source14/full12–17, connected/broader finishing and primitives, full G3,
+  caches/speed, G1–G8 qualification and public cutovers remain open.
+
+### 2026-12-21 — shared existing viewport/text envelope authorities
+
+- Integrated source-only `c817e3664`: default producers/certifier now share the
+  original extrema/noise/outward/aspect scalar, text-layout offsets, prepared
+  text occupied-band arithmetic and shape/text nonpainting predicates. Actual
+  inputs and default ordering remain unchanged; no new finishing policy or
+  ink evidence is introduced.
+- Root `0949d906b` passes both canonical checks, 741 affected tests (3,842
+  assertions), six-file lint/diff and all 656 original public SVG bytes.
+  Evidence: `/workspace/basalt-evidence/viewport-source-helpers-*` and
+  `public-svg-viewport-source-helpers-parity.*`.
+- The separate consumer is not integrated/qualified. Its initial all-raw trace
+  was disproved by four of 108 frozen final comparisons. Actual default direct
+  emission formats header and shape operands first, while stroke paint and
+  prepared text metrics/anchors stay raw; the shared scalar itself is unchanged.
+  Failed report SHA256 `971b09948f65e05ea7f6f89acc28f73b810e0cfd92f5a4492ede8ee01fe4ece6`
+  is retained. The consumer correction, actual final byte proof, authentic
+  sourceFrame compatibility and independent boundary review remain required.
+
 ### 2026-12-21 — numeric outer feedback, diamond backend and occurrence checks
 
 - Integrated `e44df00db`: the genuine producer-class/side-use recipe binds the

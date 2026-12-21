@@ -248,13 +248,11 @@ export function directLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRea
 export function hasDirectLaneBlocker(
   edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, carriesLabel = true,
 ): boolean {
-  return collectLaneBlockers(edge, c, mainLo, mainHi, ctx, axis, true, carriesLabel)
+  return hasDirectLaneGeometryBlocker(positionedLaneProofRead(ctx), edge, c, mainLo, mainHi, axis, carriesLabel)
 }
 
-function collectLaneBlockers(edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, firstOnly: true, carriesLabel: boolean): boolean
-function collectLaneBlockers(edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, firstOnly: false, carriesLabel: boolean): RouteBlocker[]
-function collectLaneBlockers(edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, firstOnly: boolean, carriesLabel: boolean): RouteBlocker[] | boolean {
-  return collectLaneGeometryBlockers(positionedLaneProofRead(ctx), edge, c, mainLo, mainHi, axis, firstOnly, carriesLabel)
+export function hasDirectLaneGeometryBlocker<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, carriesLabel = true): boolean {
+  return collectLaneGeometryBlockers(read, edge, c, mainLo, mainHi, axis, true, carriesLabel)
 }
 
 function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, firstOnly: false, carriesLabel: boolean): RouteBlocker[]
