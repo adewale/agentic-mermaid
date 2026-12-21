@@ -558,6 +558,68 @@ describe('Basalt complete closed graph document', () => {
       expect(writeFinalGraphSvg(recorded, { pageBackdrop: Boolean(backendContext.style), idPrefix: options.idPrefix, compact: options.compact, title: accessibility.title, description: accessibility.descr }).svg).toBe(before)
     }
   })
+  test('actual emitted tape binds post-format primitives, ancestry and scalar surfaces without reading source events', () => {
+    const source = 'flowchart TD\nsubgraph outer [Outer]\nsubgraph inner [Inner]\nA[Alpha] -->|X| B[Beta]\nend\nend\nstyle inner stroke:#123456,stroke-width:2px'
+    const ctx = graphContext(source, { style: { roles: { group: { cornerRadius: 7 }, edge: { bendRadius: 12 } } } }), recorded = recordGraphDocument(ctx, source), written = writeFinalGraphSvg(recorded)
+    const paints: Array<{ name: string; attributes: Record<string, string>; ancestors: Array<{ className: string; id?: string; role?: string }> }> = []
+    const stack: Array<{ className: string; id?: string; role?: string }> = []
+    const parser = new SaxesParser({ xmlns: false }); let defs = false
+    parser.on('opentag', tag => {
+      if (tag.name === 'defs') defs = true
+      if (tag.name === 'g') stack.push({ className: tag.attributes.class!, ...(tag.attributes['data-id'] !== undefined ? { id: tag.attributes['data-id'], role: tag.attributes['data-role'] } : {}) })
+      if (!defs && ['rect', 'line', 'path', 'text', 'polyline'].includes(tag.name)) paints.push({ name: tag.name, attributes: { ...tag.attributes }, ancestors: stack.map(value => ({ ...value })) })
+    })
+    parser.on('closetag', tag => { if (tag.name === 'g') stack.pop(); if (tag.name === 'defs') defs = false })
+    parser.write(written.svg).close()
+    const emitted = written.emission.tape.filter(event => (event.kind === 'leaf' || event.kind === 'surface' || event.kind === 'connector') && event.written)
+    expect(emitted.length).toBe(paints.length)
+    let lastOrder = -1, surfaces = 0
+    for (const [index, event] of emitted.entries()) {
+      if (event.kind !== 'leaf' && event.kind !== 'connector' && event.kind !== 'surface') throw new Error('Expected an emitted paint event')
+      expect(event.order).toBeGreaterThan(lastOrder); lastOrder = event.order
+      expect(event.source).toBe(written.source)
+      const actual = paints[index]!, ancestors: Array<{ className: string; id?: string; role?: string }> = []
+      for (let current = event.ancestors; current; current = current.parent) ancestors.unshift({ className: current.wrapper.presentation.className, ...(current.wrapper.publicIdentity ? { id: current.wrapper.publicIdentity.id, role: current.wrapper.publicIdentity.role } : {}) })
+      expect(ancestors).toEqual(actual.ancestors)
+      if (event.kind === 'surface') {
+        const fact = written.surfaces[event.operationIndex]!
+        expect(event.observed).toEqual({ identity: written.emission.surfaceGeometry.identity, revision: written.emission.surfaceGeometry.revision })
+        if (fact.geometry.kind === 'line') {
+          expect(actual.name).toBe('line')
+          for (const key of ['x1', 'y1', 'x2', 'y2'] as const) expect(fact.geometry[key]).toBe(Number(actual.attributes[key]))
+        } else {
+          const operands = actual.attributes.d!.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)!.map(Number)
+          expect(operands[0]).toBe(fact.geometry.topStart ?? fact.geometry.x)
+          expect(operands[1]).toBe(fact.geometry.y)
+          expect(operands[2]).toBe(fact.geometry.topEnd ?? fact.geometry.right)
+          const at = fact.primitive.index, boxes = written.emission.surfaceGeometry.boxes
+          expect({ x: boxes.x[at], y: boxes.y[at], right: boxes.right[at], bottom: boxes.bottom[at] }).toEqual({ x: fact.geometry.x, y: fact.geometry.y, right: fact.geometry.right, bottom: fact.geometry.bottom })
+        }
+        if (fact.paint.fill !== undefined) expect(fact.paint.fill).toBe(actual.attributes.fill)
+        if (fact.paint.stroke !== undefined) expect(fact.paint.stroke).toBe(actual.attributes.stroke)
+        if (fact.publicIdentity) expect(fact.publicIdentity).toEqual({ id: actual.attributes['data-id']!, role: actual.attributes['data-role']! })
+        surfaces++
+      } else if (event.kind === 'leaf') {
+        const op = written.components.labelLeaves!.observation.operations[event.operationIndex]!
+        expect(event.observed).toBe(written.emission.leafGeometry)
+        for (const [key, number] of Object.entries(op.numbers)) if (actual.attributes[key] !== undefined) expect(number).toBe(Number.parseFloat(actual.attributes[key]!))
+      } else expect(event.observed).toBe(written.emission.connectorGeometry)
+    }
+    expect(surfaces).toBeGreaterThan(1)
+    expect(() => (written.emission.tape as unknown[]).push({})).toThrow()
+    const otherSource = 'flowchart TD\nX --> Y', other = writeFinalGraphSvg(recordGraphDocument(graphContext(otherSource), otherSource))
+    expect(isConstructedGraphSvg({ ...written, emission: other.emission })).toBe(false)
+    expect(other.source.identity).not.toBe(written.source.identity)
+    expect(written.boundary).toBe('final')
+    const fractionalContext = { ...ctx, positioned: { ...ctx.positioned, width: 321.123456789012345, height: 234.987654321098765 } }
+    const fractional = recordGraphDocument(fractionalContext, source)
+    for (const output of [writeGraphDocument(fractional), writeFinalGraphSvg(fractional)]) {
+      const root = scanSvgStartTags(output.svg)[0]!, attrs = Object.fromEntries(root.attributes.map(attribute => [attribute.name, attribute.value]))
+      expect(output.viewport.width).toBe(Number(attrs.width))
+      expect(output.viewport.height).toBe(Number(attrs.height))
+      expect(output.viewport.width).not.toBe(fractionalContext.positioned.width)
+    }
+  })
   test('unsupported artwork refuses the whole document while explicit copied-node recording remains available', () => {
     for (const source of ['flowchart TD\nA{Decision} --> B', 'stateDiagram-v2\n[*] --> A', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
       const ctx = graphContext(source)
