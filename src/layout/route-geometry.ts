@@ -570,7 +570,7 @@ export function buildRouteLaneContext(
   finalLabelClearance = false,
 ): { ctx: LaneContext; axis: Axis } {
   const axis = axisFor(graph.direction)
-  const sideUse = routeGeometrySideUse(portGeometryRead(positioned), graph, classes, isBundleOwned, axis)
+  const sideUse = routeGeometrySideUse(portGeometryRead(positioned), graph.direction, classes, isBundleOwned, axis)
 
   return {
     axis,
@@ -594,8 +594,8 @@ function portGeometryRead(positioned: { nodes: PositionedNode[]; edges: Position
 }
 
 /** Same semantic-side occupancy, including exact constructed-bundle exclusions. */
-export function routeGeometrySideUse<Node, Edge>(access: RoutePortGeometryRead<Node, Edge>, graph: MermaidGraph, classes: readonly RouteClass[], isBundleOwned: (edge: Edge) => boolean, axis: Axis = axisFor(graph.direction)): Map<string, number> {
-  const sideUse = allocateGeometryRoutePorts(access, graph, classes, false).sideUse
+export function routeGeometrySideUse<Node, Edge>(access: RoutePortGeometryRead<Node, Edge>, direction: Direction, classes: readonly RouteClass[], isBundleOwned: (edge: Edge) => boolean, axis: Axis = axisFor(direction)): Map<string, number> {
+  const sideUse = allocateGeometryRoutePorts(access, direction, classes, false).sideUse
 
   for (const edge of access.edges) {
     if (!isBundleOwned(edge) || access.edge(edge).edgeIndex === undefined) continue
@@ -640,12 +640,12 @@ export function indexRouteNodes(nodes: readonly PositionedNode[]): Map<string, P
 }
 
 function allocateRoutePortsImpl(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[] }, graph: MermaidGraph, classes: RouteClass[], fullPlan: boolean): RoutePortAllocation {
-  return allocateGeometryRoutePorts(portGeometryRead(positioned), graph, classes, fullPlan)
+  return allocateGeometryRoutePorts(portGeometryRead(positioned), graph.direction, classes, fullPlan)
 }
 
 /** Existing source-ordered endpoint allocation over actual geometry handles. */
-export function allocateGeometryRoutePorts<Node, Edge>(access: RoutePortGeometryRead<Node, Edge>, graph: MermaidGraph, classes: readonly RouteClass[] = classifyRoutes(graph), fullPlan = true): RoutePortAllocation<Edge> {
-  const axis = axisFor(graph.direction)
+export function allocateGeometryRoutePorts<Node, Edge>(access: RoutePortGeometryRead<Node, Edge>, direction: Direction, classes: readonly RouteClass[], fullPlan = true): RoutePortAllocation<Edge> {
+  const axis = axisFor(direction)
   const nodeMap = new Map<string, Node>()
   access.nodes.forEach(node => nodeMap.set(access.id(node), node))
   const drafts: RoutePortEndpointDraft<Edge>[] = []

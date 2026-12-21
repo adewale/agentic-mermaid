@@ -70,6 +70,97 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — genuine lane recipes and whole inward source repair
+
+- Integrated `8558bc3c6` and owning claim guards `e8f811304`. Fresh BASE and
+  final-audit recipes use authentic sealed metadata, live slab geometry and
+  private construction. Their distinct label policies remain distinct. A
+  write-free straightening subject owns only temporary proposal points; peer
+  path reads live for one probe and are discarded before edits. Claim accessors
+  are refused without invocation. No full stage14 producer is supplied here.
+- Clean factory source preservation matches all 656 frozen `0821f8ee7`
+  producer captures, including placement, downstream passes, final geometry
+  and public view. Actual clear/blocked hitches, caption-policy distinction,
+  bundle, diamond and nested-State controls preserve rows/references. This is
+  source/factory evidence, not completed connected routing or full certification.
+- Integrated `6b1bdb1a1`, the complete source inward-approach controller and
+  exclusive local trial/title-band closure. Original trial-copy timing, cache
+  identity, candidate/tie/payment order and points→recertification→caption
+  publication remain. Four actual frozen comparisons include BOTH real3739
+  attempts at 285 work each and two zero-work controls; routes/claims/anchors,
+  counters and the entire charge sequence match.
+- Root production `9e9ee3b97` passes 663 affected tests (7,290 assertions),
+  six-file lint/diff, all 656 public SVG bytes and 2,033 stage1–11 checkpoints
+  plus 223 stage10/11 outcomes. The original cache-hit row remains not run.
+  Final `38f6729c6` passes both canonical checks after explicit genuine-claim
+  presence guards in two tests; initial static failures are retained.
+- Evidence: `/workspace/basalt-evidence/lanes-inward-*`,
+  `public-svg-lanes-inward-parity.*`, `route-lanes-inward.*`,
+  `route-contract-lanes-producer-comparison.json` and
+  `inward-approach-frozen-comparison.*`. Numeric inward binding/full15 still
+  requires genuine source14, its preceding obstacle component and remaining
+  semantic/terminal/work facts. The bounded checker cannot charge inside the
+  existing unbounded hitch probe; that coverage remains unknown until genuine
+  audit-only work hooks exist. Source14's execution policy is unchanged.
+
+### 2026-12-21 — rounded writer pair and genuine recertification
+
+- Integrated rounded pair `9b4da0f3f` and test-index narrowing `a7e283691`.
+  Ordinary rounded State/Flowchart nodes reuse their original slab body,
+  prepared block and semantic owner. The actual source radius selector retains
+  absent6 for rounded, absent0 for plain, explicit0, fractional radii and authored
+  override/clamp semantics. State's actual filtered outline metadata is used.
+  Existing plain APIs and the paired constructor's admission remain unchanged.
+- Clean final writer `a7e283691` matches actual frozen `9dd3e4736` in all 84
+  backend/final bytes, source-column/owner/block joins and block equivalences.
+  Current input capture explicitly disables the existing positioned cache to
+  obtain genuine producer inputs; the writer has no override. This is writer
+  evidence on the same current geometry, not cache or full routing qualification.
+  Report SHA256 `852cb7ec11d4d1aaa779b584912c9b81be55d325a278303263b94241baf15bd5`;
+  runner `a77c37c454f2fe64b4e268d0064552e93b4a0be89b584795292c89e1737441fb`.
+- Integrated `f9cbecb94`: actual rerouted-edge recertification reads the saved
+  claim in place, recomputes current bends/ports, retains assignment/blocker
+  references and optional loop side, and uses real private bundle construction.
+  Absent claims publish own undefined; bare bundle/straight claims downgrade
+  exactly as source. Eight frozen actual-function comparisons match full
+  certificates, reference-preservation flags, field presence and read traces.
+  This supplies source publication authority; numeric enrollment is still open.
+- Root production `d8145a210` passes 626 affected tests (25,084 assertions),
+  124 shape/prepared-family tests (702 assertions), seven-file lint and all 656
+  public SVG bytes. Final `72a300aff` passes both canonical typechecks; its
+  test-only guard narrows a known captured body index. The initial static error
+  is retained. A workspace reconnect preserved files/logs but lost the old
+  compiler handle; fresh serial checks record both explicit zero exits.
+- Evidence: `/workspace/basalt-artifacts/writer/rounded-writer-frozen-*`;
+  `/workspace/basalt-evidence/rounded-recertification-*`,
+  `public-svg-rounded-recertification-parity.*` and
+  `route-recertification-frozen-comparison.*`. Rounded/connected constructor
+  expansion, real14 and full12–17 sequencing, broader primitives, whole
+  certification, cache/speed, family gates and public selection remain open.
+
+### 2026-12-21 — marker-terminal source authority preserved
+
+- Integrated `d74ab929a` with exact return-type corrections `9fff9f4c4` and
+  `1f433f101`. The shared source15 component preserves authored skips/order,
+  the `1e-7` lead threshold, lazy BASE lane authority, approach/crossing/marker/
+  per-segment checks and `includeLabels=false`. A caption that cannot move
+  retains its anchor while the route repair still publishes and recertifies.
+- The actual unmodified mermaid3430 route repairs its end lead from 10 to
+  12.375 and retains genuine feedback port assignments. Clean actual-function
+  comparison against frozen `9dd3e4736` matches all seven real/seeded source
+  cases, including full claim/port output. The initial unavailable frozen
+  observation-hook attempt is retained; the successful comparison invokes the
+  actual old/new functions on the same genuine pre15 producer context.
+- Root `1600224fb` passes both canonical typechecks, 575 affected tests (6,638
+  assertions), owning lint/diff and all 656 original public SVG bytes. The
+  initial paint callback static mismatch is retained; the actual return is
+  rectangle-or-undefined, and endpoint approach authority returns a count.
+- Evidence: `/workspace/basalt-evidence/marker-terminal-source-*`,
+  `public-svg-marker-terminal-source-parity.*` and
+  `marker-terminal-frozen-comparison.*`. This is source-only: no numeric entry
+  or complete stage15 is claimed. Genuine BASE factory/recertification and the
+  surrounding obstacle/inward-approach components remain required.
+
 ### 2026-12-21 — connected same-slab writer and sealed lane facts
 
 - Integrated drawing source `50f27de35`, binding `fcf883b35`, exact marker-ID

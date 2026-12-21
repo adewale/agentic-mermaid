@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import type { ParallelTracks } from '../layout/rank-reservations.ts'
+import type { RouteClass } from '../types.ts'
 import type { LayoutPassContext } from '../layout-engine.ts'
 import { withLayoutPassObserver } from '../layout/pass.ts'
 import { withGraphPlacementInputObserver } from '../layout-engine.ts'
@@ -1007,8 +1008,8 @@ test('actual slab endpoint allocation preserves source slot order, semantic role
     routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
     const parallel = routes.routeParallelLanes(state, tracks); routes.routeDuplicateLanes(state, parallel)
     const access = createRouteAccess(state), classes = classifyRoutes(state.graph), snapshot = state.geometry.snapshot()
-    const plan = allocateGeometryRoutePorts(access, state.graph, classes)
-    const sideUse = routeGeometrySideUse(access, state.graph, classes, at => state.isBundled(at) && state.hasConstructedBundle(at))
+    const plan = allocateGeometryRoutePorts(access, state.graph.direction, classes)
+    const sideUse = routeGeometrySideUse(access, state.graph.direction, classes, at => state.isBundled(at) && state.hasConstructedBundle(at))
     expect(classes).toEqual(['primary-forward', 'primary-forward', 'feedback', 'self-loop'])
     expect(plan.byEdge.get(0)?.source?.role).toBe('flow-source')
     expect(plan.byEdge.get(2)?.source?.role).toBe('feedback-source')
@@ -1196,4 +1197,135 @@ test('missing genuine preparation stays unknown at the complete publication boun
     expect(readRouteLayoutInputs(raw).edges[0]!.labelBlock).toBeUndefined()
     expect(() => raw.sealLaneInputs()).toThrow('already sealed')
   })
+})
+
+test.each([false, true])('fresh direct audit and BASE probes match original lane decisions without publishing geometry (blocked=%s)', async blocked => {
+  const { createRouteAuditLanes, createRouteBaseLanes } = await import('../basalt/graph/route/contract-lanes.ts')
+  const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
+  const { findRouteHitches, findRouteHitchesGeometry } = await import('../route-finishing.ts')
+  const { laneContextFor, tryStraighten } = await import('../layout/route-lanes.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const source = `flowchart LR\nS[Audit source] --> T[Audit target]\nC[${blocked ? 'Audit blocker' : 'Audit clearance'}]`
+  routeSource(source, state => {
+    const graph = parseMermaid(source), output = layoutGraphSync(graph)
+    const positioned = { ...output, nodes: output.nodes.map(node => ({ ...node })), edges: output.edges.map(edge => ({ ...edge })) }
+    const boxes = new Map([['S', { x: 0, y: 0, width: 100, height: 100 }], ['T', { x: 300, y: 32, width: 100, height: 100 }], ['C', { x: blocked ? 150 : 1000, y: 0, width: 80, height: 132 }]])
+    const access = createRouteAccess(state)
+    for (const node of positioned.nodes) Object.assign(node, boxes.get(node.id)!)
+    for (const at of access.nodes) access.setBox(at, boxes.get(access.id(at))!)
+    const route = () => [{ x: 100, y: 50 }, { x: 200, y: 50 }, { x: 200, y: 82 }, { x: 300, y: 82 }]
+    positioned.edges[0]!.points = route(); state.setRoute(0, route())
+    state.setRouteCertificate(0, positioned.edges[0]!.routeCertificate!)
+    const before = state.geometry.snapshot(), references = state.sourceReferences(0), rows = [...state.edges]
+    const audit = createRouteAuditLanes(state), base = createRouteBaseLanes(state)
+    const expected = findRouteHitches(positioned, graph, state.setup.style)
+    expect(expected).toHaveLength(blocked ? 0 : 1)
+    expect(findRouteHitchesGeometry(audit).map(({ edge, deviationPx }) => ({ edge, deviationPx }))).toEqual(expected)
+    const { ctx, axis } = laneContextFor(positioned.nodes, positioned.edges, graph.direction, state.setup.style, positioned.groups)
+    const sourceNode = positioned.nodes.find(node => node.id === 'S')!, targetNode = positioned.nodes.find(node => node.id === 'T')!
+    const probe = { ...positioned.edges[0]!, points: route() }
+    expect(base.probe(0, base.node('S')!, base.node('T')!, route(), axis)).toBe(tryStraighten(probe, sourceNode, targetNode, ctx, axis, undefined, positioned.edges[0]!).applied)
+    expect(state.geometry.snapshot()).toEqual(before); expect(state.sourceReferences(0)).toEqual(references); expect(state.edges).toEqual(rows)
+    // A legitimate producer claim replacement must not lose the original
+    // authored occurrence warning identity retained by this read-only factory.
+    const checkpoint = state.checkpoint()
+    state.setRouteCertificate(0, positioned.edges[0]!.routeCertificate!)
+    expect(findRouteHitchesGeometry(audit).map(({ edge, deviationPx }) => ({ edge, deviationPx }))).toEqual(expected)
+    state.rollback(checkpoint)
+    let invoked = 0
+    const originalClaim = positioned.edges[0]!.routeCertificate
+    if (!originalClaim) throw new Error('Actual source did not issue its expected route claim')
+    const claim = Object.create(originalClaim)
+    Object.defineProperty(claim, 'routeClass', { get() { invoked++; return 'primary-forward' } })
+    const frame = state.checkpoint(); state.setRouteCertificate(0, claim)
+    expect(() => createRouteAuditLanes(state)).toThrow('Route claim accessors')
+    expect(() => audit.claim(0)).toThrow('Route claim accessors')
+    expect(invoked).toBe(0)
+    state.rollback(frame)
+    expect(state.geometry.snapshot()).toEqual(before); expect(state.sourceReferences(0)).toEqual(references)
+  })
+})
+
+test('BASE and final audit retain their distinct real caption clearance policies', async () => {
+  const { createRouteAuditLanes, createRouteBaseLanes } = await import('../basalt/graph/route/contract-lanes.ts')
+  const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
+  const { findRouteHitches, findRouteHitchesGeometry } = await import('../route-finishing.ts')
+  const { laneContextFor, tryStraighten } = await import('../layout/route-lanes.ts')
+  const { LABEL_PILL_PADDING } = await import('../shared/edge-label-geometry.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const source = 'flowchart LR\nS[Caption source] -->|handoff| T[Caption target]\nC[Clearance band]'
+  routeSource(source, state => {
+    const graph = parseMermaid(source), output = layoutGraphSync(graph)
+    const positioned = { ...output, nodes: output.nodes.map(node => ({ ...node })), edges: output.edges.map(edge => ({ ...edge })) }
+    const height = state.edges[0]!.labelBlock!.height, access = createRouteAccess(state)
+    const boxes = new Map([['S', { x: 0, y: 46, width: 100, height: 8 }], ['T', { x: 300, y: 46, width: 100, height: 8 }], ['C', { x: 100, y: 50 + height / 2 + LABEL_PILL_PADDING + 5, width: 200, height: 40 }]])
+    for (const node of positioned.nodes) Object.assign(node, boxes.get(node.id)!)
+    for (const at of access.nodes) access.setBox(at, boxes.get(access.id(at))!)
+    const route = () => [{ x: 100, y: 50 }, { x: 180, y: 50 }, { x: 180, y: 53 }, { x: 220, y: 53 }, { x: 220, y: 50 }, { x: 300, y: 50 }]
+    positioned.edges[0]!.points = route(); positioned.edges[0]!.labelPosition = { x: 200, y: 53 }
+    state.setRoute(0, route()); state.setLabel(0, { x: 200, y: 53 }); state.setRouteCertificate(0, positioned.edges[0]!.routeCertificate!)
+    const before = state.geometry.snapshot(), references = state.sourceReferences(0)
+    const base = createRouteBaseLanes(state), audit = createRouteAuditLanes(state), { ctx, axis } = laneContextFor(positioned.nodes, positioned.edges, graph.direction, state.setup.style, positioned.groups)
+    const probe = { ...positioned.edges[0]!, points: route() }
+    expect(tryStraighten(probe, positioned.nodes.find(node => node.id === 'S')!, positioned.nodes.find(node => node.id === 'T')!, ctx, axis, undefined, positioned.edges[0]!).applied).toBe(true)
+    expect(base.probe(0, base.node('S')!, base.node('T')!, route(), axis)).toBe(true)
+    expect(findRouteHitches(positioned, graph, state.setup.style)).toEqual([])
+    expect(findRouteHitchesGeometry(audit)).toEqual([])
+    expect(audit.probe(0, audit.node('S')!, audit.node('T')!, route(), axis)).toBe(false)
+    expect(state.geometry.snapshot()).toEqual(before); expect(state.sourceReferences(0)).toEqual(references)
+  })
+})
+
+test('fresh lane audit matches actual source fanout geometry over a real bundle, grouped diamond and nested state', async () => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  const { createRouteAuditLanes } = await import('../basalt/graph/route/contract-lanes.ts')
+  const { findRouteHitches, findRouteHitchesGeometry, hasBundleRouteExemption } = await import('../route-finishing.ts')
+  const { transferConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
+  const { buildRouteLaneContext } = await import('../layout/route-geometry.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const sources = [officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#82')!.source,
+    'flowchart LR\nsubgraph Group[Protected group]\nS{Lane decision} -->|left| A[Upper target]\nS -->|right| B[Lower target]\nend\nX[Foreign] --> Y[Peer]',
+    'stateDiagram-v2\nstate Active {\n[*] --> Idle\nIdle --> Busy: begin\nBusy --> Idle: return\n}\nActive --> Done']
+  let bundleExemptions = 0
+  for (const source of sources) {
+    let readingOracle = false, observed = 0
+    const actual: Array<{ hitches: unknown; sideUse: unknown; exemptions: boolean[] }> = []
+    let claims: ReturnType<typeof layoutGraphSync>['edges'] = []
+    withLayoutPassObserver((pass, value) => {
+      if (readingOracle || pass !== 'applySymmetricFanoutEmissions') return
+      const context = value as LayoutPassContext
+      // Source-only oracle projection; no source geometry enters the direct
+      // candidate. Preserve the source's genuine construction on this audit copy.
+      const edges = context.edges.map(edge => {
+        const copy = { ...edge, routeCertificate: claims.find(claim => claim.edgeIndex === edge.edgeIndex)?.routeCertificate }
+        transferConstructedBundleRoute(edge, copy)
+        return copy
+      })
+      const classes: RouteClass[] = []; for (const edge of edges) if (edge.edgeIndex !== undefined && edge.routeCertificate) classes[edge.edgeIndex] = edge.routeCertificate.routeClass
+      const oracle = { ...context, edges }, { ctx } = buildRouteLaneContext(oracle, context.graph, context.style, classes, hasBundleRouteExemption, true)
+      const expected = { hitches: findRouteHitches(oracle, context.graph, context.style), sideUse: [...ctx.sideUse!], exemptions: edges.map(hasBundleRouteExemption) }
+      expect(actual[observed++]!).toEqual(expected)
+      bundleExemptions += expected.exemptions.filter(Boolean).length
+    }, () => routeSource(source, state => {
+      readingOracle = true
+      try { claims = layoutGraphSync(parseMermaid(source)).edges } finally { readingOracle = false }
+      routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+      for (const [at, edge] of state.edges.entries()) {
+        const claim = claims.find(claim => claim.edgeIndex === edge.presentation.edgeIndex)?.routeCertificate
+        if (!claim) throw new Error('Actual source did not issue the expected occurrence claim')
+        state.setRouteCertificate(at, claim)
+      }
+      const before = state.geometry.snapshot(), references = state.edges.map((_, at) => state.sourceReferences(at)), rows = [...state.edges]
+      const audit = createRouteAuditLanes(state), constructed = state.hasConstructedBundle
+      state.hasConstructedBundle = () => false
+      try { actual.push({ hitches: findRouteHitchesGeometry(audit).map(({ edge, deviationPx }) => ({ edge, deviationPx })), sideUse: [...audit.sideUse], exemptions: audit.edges.map(at => audit.bundleExempt(at)) }) }
+      finally { state.hasConstructedBundle = constructed }
+      expect(state.geometry.snapshot()).toEqual(before); expect(state.edges.map((_, at) => state.sourceReferences(at))).toEqual(references); expect(state.edges).toEqual(rows)
+    }))
+    expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
+  }
+  expect(bundleExemptions).toBeGreaterThan(0)
 })
