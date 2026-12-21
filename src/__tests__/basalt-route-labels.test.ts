@@ -8,15 +8,22 @@ import { createPlacementTopology, compilePlacementTopology } from '../basalt/gra
 import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes, emitRouteFanouts } from '../basalt/graph/route/index.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
-import { labelGeometryShafts, labelShafts } from '../layout/graph-paint-support.ts'
+import { labelGeometryShafts, labelShafts, labelSeatPaintContext } from '../layout/graph-paint-support.ts'
 import { createLayoutRouteEdges } from '../layout/route-marker-clearance.ts'
+import { repairLabelsOnSharedTrunks, settleGraphEdgeLabels } from '../route-finishing.ts'
+import { createRouteAccess } from '../basalt/graph/route/access.ts'
+import { placeRouteCaptions, routeCaptionPaint } from '../basalt/graph/route/labels.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
+import type { PositionedGroup, PositionedNode } from '../types.ts'
+import { readFileSync } from 'node:fs'
 import { recordRevision, sameRevision } from '../shared/record-revision.ts'
 
 const fixtures = officialDiagrams(), labeled = fixtures.find(row => row.id === 'official/flowchart:flowchart.md#74')!
 function actual(source: string, visit?: (state: RouteStorage) => void): RouteStorage {
-  let selected: RouteStorage | undefined
+  let selected: RouteStorage | undefined, failure: unknown
   withGraphPlacementInputObserver(event => {
     if (selected) return
+    try {
     const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
     const groups = (values: typeof event.graph.subgraphs, parent?: number): void => {
       for (const group of values) { const at = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, at); groups(group.children, at) }
@@ -28,7 +35,9 @@ function actual(source: string, visit?: (state: RouteStorage) => void): RouteSto
     selected = extractDirectRoutes(placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding), dense, event.graph, event.routing).state
     alignRouteLayers(selected); equalizeRoutePeers(selected); alignRoutePorts(selected); centerRoutePeers(selected); honorRouteRanks(selected); bundleRoutePaths(selected); clipRouteShapes(selected); emitRouteFanouts(selected)
     visit?.(selected)
+    } catch (error) { failure = error }
   }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText)))
+  if (failure) throw failure
   if (!selected) throw new Error('Source did not produce a genuine direct prefix')
   return selected
 }
@@ -128,4 +137,96 @@ test('actual source publication decisions give the shared shaft cache the legacy
     edge.labelPosition = { ...saved }; state.setLabel(at, { ...saved }); inspect(true)
     state.rollback(frame); edge.labelPosition = saved; inspect(true); inspect(false)
   })
+})
+
+/** Evaluation-only expected input. The candidate consumes RouteStorage. */
+function expectedDrawing(state: RouteStorage) {
+  const box = (at: number) => { const { x, y, width, height } = state.box(at); return { x, y, width, height } }
+  const group = (at: number): PositionedGroup => { const row = state.groups[at]!; return { ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, headerHeight: row.headerHeight, children: row.children.map(group) } }
+  const edges = createLayoutRouteEdges(state.setup.style)
+  for (const [at, row] of state.edges.entries()) {
+    const points = state.pathPoints(row.path), vertex = state.sourceAnchorVertex(at)
+    edges.push({ ...row.presentation, points, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}), labelPosition: row.label === undefined ? undefined : vertex === undefined ? state.point(row.label) : points[vertex] })
+  }
+  const nodes: PositionedNode[] = state.nodes.map(row => ({ ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, classNames: row.classNames ? [...row.classNames] : undefined }))
+  return { nodes, edges, groups: state.groupRoots.map(group) }
+}
+
+test('all136 actual official prefixes share caption placement with the legacy adapters; the known State16 labels really move', () => {
+  for (const fixture of fixtures.filter(row => row.family === 'flowchart' || row.family === 'state')) actual(fixture.source, state => {
+    const expected = expectedDrawing(state), before = state.edges.map(row => row.label === undefined ? undefined : state.point(row.label))
+    repairLabelsOnSharedTrunks(expected, state.graph, state.setup.style); settleGraphEdgeLabels(expected, state.graph, state.setup.style)
+    expect(placeRouteCaptions(state)).toEqual({ status: 'completed' })
+    expect(state.edges.map(row => ({ points: state.pathPoints(row.path), labelPosition: row.label === undefined ? undefined : state.point(row.label) })))
+      .toEqual(expected.edges.map(row => ({ points: row.points, labelPosition: row.labelPosition })))
+    if (fixture.id === 'official/state:stateDiagram.md#16') {
+      expect([3, 6, 9].map(at => before[at]!.x)).toEqual([258.515625, 566.0859375, 878.96875])
+      expect([3, 6, 9].map(at => state.point(state.edges[at]!.label!).x)).toEqual([272.9859375, 580.3921875, 893.4546875])
+    }
+  })
+})
+
+test('a real source channel defect rolls back earlier actual seats and reports the unavailable dependency', () => {
+  const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-2131.mmd', import.meta.url), 'utf8')
+  actual(source, state => {
+    const from = state.nodes.find(row => row.source.id === 'state2')!, to = state.nodes.find(row => row.source.id === 'state1')!, other = state.nodes.find(row => row.source.id === 'state3')!
+    for (const [row, x, y] of [[from, 0, 0], [to, 220, 0], [other, 1000, 1000]] as const) state.geometry.setBox(row.box, { owner: row.owner, role: 'node', ...rectangleFromSize(x, y, 20, 20) })
+    for (const at of [2, 3, 4]) { state.setRoute(at, [{ x: 20, y: 10 }, { x: 220, y: 10 }]); state.setLabel(at, { x: 120, y: 10 }) }
+    state.setRoute(0, [{ x: 2000, y: 2000 }, { x: 2400, y: 2000 }, { x: 2400, y: 2400 }]); state.setLabel(0, { x: 2200, y: 2000 })
+    state.setRoute(7, [{ x: 2000, y: 2000 }, { x: 2400, y: 2000 }, { x: 2400, y: 1800 }]); state.setLabel(7, { x: 2400, y: 1900 })
+    const expected = expectedDrawing(state), before = state.geometry.snapshot(), refs = state.edges.map((_, at) => state.sourceReferences(at)), metrics = state.preContractMetrics
+    const earlier = { ...expected.edges[0]!.labelPosition! }, oldPaths = expected.edges.map(row => row.points)
+    repairLabelsOnSharedTrunks(expected, state.graph, state.setup.style)
+    expect(expected.edges[0]!.labelPosition).not.toEqual(earlier)
+    expect([2, 3].some(at => JSON.stringify(expected.edges[at]!.points) !== JSON.stringify(oldPaths[at]))).toBe(true)
+    const setLabel = state.setLabel, writes: number[] = []
+    state.setLabel = (at, point) => { writes.push(at); setLabel(at, point) }
+    expect(placeRouteCaptions(state)).toEqual({ status: 'dependency-needed', dependency: 'private-channel', edge: 2, owner: 2 })
+    expect(writes).toContain(0)
+    const after = state.geometry.snapshot()
+    expect({ ...after, revision: 0 }).toEqual({ ...before, revision: 0 })
+    expect(state.preContractMetrics).toEqual(metrics)
+    for (const [at, ref] of refs.entries()) {
+      expect(state.sourceReferences(at).points).toBe(ref.points)
+      expect(state.sourceReferences(at).label).toBe(ref.label)
+    }
+    state.setLabel = setLabel
+    // The frame was closed: an identical second attempt remains honest.
+    expect(placeRouteCaptions(state).status).toBe('dependency-needed')
+    expect({ ...state.geometry.snapshot(), revision: 0 }).toEqual({ ...before, revision: 0 })
+  })
+})
+
+test('an actual setter error restores the unit and escapes instead of becoming successful placement', () => {
+  actual(fixtures.find(row => row.id === 'official/state:stateDiagram.md#16')!.source, state => {
+    const before = state.geometry.snapshot(), setLabel = state.setLabel, error = new Error('actual caption writer fault')
+    state.setLabel = (at, point) => { setLabel(at, point); throw error }
+    expect(() => placeRouteCaptions(state)).toThrow(error)
+    expect({ ...state.geometry.snapshot(), revision: 0 }).toEqual({ ...before, revision: 0 })
+    state.setLabel = setLabel
+    expect(placeRouteCaptions(state)).toEqual({ status: 'completed' })
+  })
+})
+
+test('unowned non-fixed caption paint revisions see equal-coordinate vertex copies but omit anchor identity', () => {
+  const state = actual(labeled.source), at = state.edges.findIndex(row => row.presentation.label), expected = expectedDrawing(state), edge = expected.edges[at]!, access = createRouteAccess(state)
+  expect(access.ownsInputs()).toBe(false)
+  let oldWork = 0, numericWork = 0
+  const old = labelSeatPaintContext(expected.nodes, expected.edges, expected.groups, state.setup.style, units => { oldWork += units; return true })
+  const numeric = routeCaptionPaint(state, access, units => { numericWork += units; return true }, undefined, false)
+  if (!old || !numeric) throw new Error('Genuine default caption paint context was unavailable')
+  const inspect = (miss: boolean): void => {
+    const before = oldWork, numericBefore = numericWork
+    expect(numeric.label(at, access.label(at)!)).toEqual(old.label(edge, edge.labelPosition!))
+    expect(numericWork - numericBefore).toBe(oldWork - before)
+    expect(oldWork - before > 4).toBe(miss)
+  }
+  inspect(true); inspect(false)
+  const same = state.pathPoints(state.edges[at]!.path)
+  edge.points[0] = { ...edge.points[0]! }; same[0] = { ...same[0]! }; state.setRoute(at, same)
+  inspect(true); inspect(false)
+  edge.labelPosition = { ...edge.labelPosition! }; state.setLabel(at, { ...access.label(at)! })
+  inspect(false)
+  edge.points = edge.points.map(point => ({ ...point })); state.setRoute(at, state.pathPoints(state.edges[at]!.path).map(point => ({ ...point })))
+  inspect(true); inspect(false)
 })
