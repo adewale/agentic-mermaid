@@ -44,9 +44,11 @@ export type GraphWrapper = Readonly<{
   kind: 'node' | 'note' | 'subgraph' | 'concurrency-region' | 'edge-label'; owner: number; diagnosticId: string; publicId?: string;
   className?: string; label?: string; shape?: string; semanticShape?: string; href?: string; floatingNoteId?: string; parentId?: string; from?: string; to?: string; sourceChannels?: Readonly<{ status: 'start' | 'end' }>
 }>
-export type GraphSurface = Readonly<{ owner: number; identity?: number; paint: LeafPaint; className?: string; diagnosticIdentity?: Readonly<{ id: string; role: string }>; sourceSolidFill?: true; compound?: Readonly<{ childIndex: number; childCount: 2 }> }> &
+export type GraphSurface = Readonly<{ owner: number; identity?: number; paint: LeafPaint; className?: string; diagnosticIdentity?: Readonly<{ id: string; role: string }>; sourceSolidFill?: true; compound?: Readonly<{ childIndex: number; childCount: 2 | 3 }> }> &
   (Readonly<{ kind: 'line'; start: number; end: number }> | Readonly<{ kind: 'top-band'; box: number; radius: number }> | Readonly<{ kind: 'circle' | 'ellipse'; ellipse: number }> | Readonly<{ kind: 'polygon'; path: number }>)
-export type GraphEvent = Readonly<{ indent: number }> & (Readonly<{ kind: 'open'; wrapper: GraphWrapper }> | Readonly<{ kind: 'close' }> | Readonly<{ kind: 'defs' }> | Readonly<{ kind: 'leaf' | 'surface' | 'connector'; index: number }>)
+export interface GraphCompoundOccurrence { readonly diagnosticIdentity: Readonly<{ id: string; role: string }>; readonly childIndex: number; readonly childCount: 2 | 3 }
+/** Compound occurrence grouping is source custody, not a new SVG wrapper. */
+export type GraphEvent = Readonly<{ indent: number; compound?: GraphCompoundOccurrence }> & (Readonly<{ kind: 'open'; wrapper: GraphWrapper }> | Readonly<{ kind: 'close' }> | Readonly<{ kind: 'defs' }> | Readonly<{ kind: 'leaf' | 'surface' | 'connector'; index: number }>)
 export interface RecordedGraphDocument extends RecordedGraphConnectors {
   readonly header: CommonDocumentRecipe
   readonly labelList: LeafPaintList<'raw-pixel'>
@@ -203,7 +205,7 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
     connectorTokens.set(token, operations.at(-1)!)
     return token
   }
-  const appendLeaf = (token: LabelToken | BandToken, owner: number, compound?: Readonly<{ childIndex: number; childCount: 2 }>): Readonly<{ kind: 'leaf' | 'surface'; index: number }> => {
+  const appendLeaf = (token: LabelToken | BandToken, owner: number, compound?: Readonly<{ childIndex: number; childCount: 2 | 3 }>): Readonly<{ kind: 'leaf' | 'surface'; index: number }> => {
     if (token.kind === 'band') {
       const recipe = token.recipe
       only(recipe, ['id', 'x', 'y', 'width', 'height', 'radius', 'side', 'paint'])
@@ -244,7 +246,7 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
       if (geometry.kind === 'line' && options.document) {
         only(geometry, ['kind', 'x1', 'y1', 'x2', 'y2'])
         const start = point({ x: geometry.x1, y: geometry.y1 }, owner), end = point({ x: geometry.x2, y: geometry.y2 }, owner)
-        surfaces.push(Object.freeze({ kind: 'line', owner, identity, start, end, paint: captureLeafPaint(fields.paint), ...(attributes?.className ? { className: text(attributes.className) } : {}) }))
+        surfaces.push(Object.freeze({ kind: 'line', owner, ...(compound?.childIndex ? {} : { identity }), diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), ...(compound ? { compound: Object.freeze({ ...compound }) } : {}), start, end, paint: captureLeafPaint(fields.paint), ...(attributes?.className && !compound?.childIndex ? { className: text(attributes.className) } : {}) }))
         return { kind: 'surface', index: surfaces.length - 1 }
       }
       if (geometry.kind !== 'rect') refuse()
@@ -296,17 +298,8 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
     if (!Number.isSafeInteger(child.indent) || child.indent < 0) refuse()
     return { handle: requireHandle(child.node), indent: child.indent }
   })
-  const captureNodeGeometry = (geometry: Geometry): Geometry => {
-    if (geometry.kind === 'compound') {
-      only(geometry, ['kind', 'children'])
-      if (geometry.children.length !== 2 || geometry.children.some(child => child.kind !== 'circle')) refuse()
-      const children: Geometry[] = geometry.children.map(child => {
-        if (child.kind !== 'circle') refuse()
-        only(child, ['kind', 'cx', 'cy', 'r'])
-        return Object.freeze({ kind: 'circle' as const, cx: child.cx, cy: child.cy, r: child.r })
-      }); Object.freeze(children)
-      return Object.freeze({ kind: 'compound', children })
-    }
+  type AtomicNodeGeometry = Exclude<Geometry, { kind: 'compound' | 'path' | 'polyline' }>
+  const captureAtomicNodeGeometry = (geometry: Geometry): AtomicNodeGeometry => {
     if (geometry.kind === 'polygon') {
       only(geometry, ['kind', 'points'])
       const points = geometry.points.map(vertex => { only(vertex, ['x', 'y']); return Object.freeze({ x: vertex.x, y: vertex.y }) }); Object.freeze(points)
@@ -315,6 +308,18 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
     if (geometry.kind !== 'rect' && geometry.kind !== 'line' && geometry.kind !== 'circle' && geometry.kind !== 'ellipse') refuse()
     only(geometry, geometry.kind === 'rect' ? ['kind', 'x', 'y', 'width', 'height', 'rx', 'ry'] : geometry.kind === 'line' ? ['kind', 'x1', 'y1', 'x2', 'y2'] : geometry.kind === 'circle' ? ['kind', 'cx', 'cy', 'r'] : ['kind', 'cx', 'cy', 'rx', 'ry'])
     return Object.freeze({ ...geometry })
+  }
+  const captureNodeGeometry = (geometry: Geometry): Geometry => {
+    if (geometry.kind !== 'compound') return captureAtomicNodeGeometry(geometry)
+    only(geometry, ['kind', 'children'])
+    const children = geometry.children
+    const circlePair = children.length === 2 && children.every(child => child.kind === 'circle')
+    // Only these producer layouts are retained; the mixed case is also joined
+    // to its declared subroutine owner below, so partial-border boxes refuse.
+    const subroutine = children.length === 3 && children[0]!.kind === 'rect' && children[1]!.kind === 'line' && children[2]!.kind === 'line'
+    if (!circlePair && !subroutine) refuse()
+    const captured = children.map(captureAtomicNodeGeometry); Object.freeze(captured)
+    return Object.freeze({ kind: 'compound', children: captured })
   }
   const primitive = (token: LabelToken): GraphToken => {
     if (!options.document) return token
@@ -328,7 +333,7 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
     if (token.kind === 'shape') {
       const original = token.fields, geometry = captureNodeGeometry(original.geometry)
       if (original.solidFill !== undefined && original.solidFill !== true) refuse()
-      if (original.childPaints && (geometry.kind !== 'compound' || original.childPaints.length !== 2)) refuse()
+      if (original.childPaints && (geometry.kind !== 'compound' || original.childPaints.length !== geometry.children.length)) refuse()
       const childPaints = original.childPaints?.map(value => captureLeafPaint(value)); if (childPaints) Object.freeze(childPaints)
       return storePending({ kind: 'leaf', token: { kind: 'shape', fields: { ...common, geometry, ...(original.solidFill ? { solidFill: true } : {}), ...(childPaints ? { childPaints } : {}) } } })
     }
@@ -400,10 +405,13 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
         if (token.kind === 'shape' && token.fields.geometry.kind === 'compound') {
           const fields = token.fields, geometry = token.fields.geometry
           if (geometry.kind !== 'compound') refuse()
+          const childCount = geometry.children.length === 2 ? 2 : 3
+          if (childCount === 3 && nodeShapes.get(owner) !== 'subroutine') throw new TypeError('Only the actual subroutine producer admits this mixed compound')
           for (const [childIndex, child] of geometry.children.entries()) {
             const { childPaints, ...common } = fields
             const piece: LabelToken = { kind: 'shape', fields: { ...common, geometry: child, paint: childPaints?.[childIndex] ?? fields.paint } }
-            events.push(Object.freeze({ ...appendLeaf(piece, owner, { childIndex, childCount: 2 }), indent }))
+            const compound = Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount })
+            events.push(Object.freeze({ ...appendLeaf(piece, owner, compound), indent, compound }))
           }
         } else events.push(Object.freeze({ ...appendLeaf(token, owner), indent }))
         return
