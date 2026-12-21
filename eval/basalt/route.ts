@@ -34,7 +34,7 @@ export function routeGeometry(state: RouteStorage): Value {
   })
 }
 
-/** At stages1–2 no bundle/certificate producer has run. Count the frozen
+/** At stages1–3 no bundle/certificate producer has run. Count the frozen
  * source artifact independently of the candidate's maintained counters. */
 function referenceLayerMetrics(value: Value | undefined): { bends: number; straight: number } {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.edges)) throw new Error('Missing source metric boundary')
@@ -61,11 +61,12 @@ if (import.meta.main) {
   const sourceRevision = revision(root), dirty = trackedChanges(root), sources = new Map((await realDiagrams(root)).map(diagram => [diagram.id, diagram]))
   const selected = manifest.rows.filter(row => ['flowchart', 'state'].includes(row.family) && (!arg('--family') || row.family === arg('--family')) && (!arg('--id') || row.id.includes(arg('--id')!)))
   if (!selected.length) throw new Error('No flowchart/state reference diagrams selected')
-  type Attempt = { stages: Record<string, Value>; metrics?: { before: { bends: number; straight: number }; after: { bends: number; straight: number } }; error?: string; contacts?: { proposed: number; blocked: number; committed: number } }
+  const stages = ['extractEdgesRecursively', 'alignLayerNodes', 'equalizePeerNodeDimensions']
+  type Attempt = { stages: Record<string, Value>; metrics: Record<string, { before: { bends: number; straight: number }; after: { bends: number; straight: number } }>; error?: string; contacts?: { proposed: number; blocked: number; committed: number } }
   let pending: Attempt | undefined, byAttempt = new Map<number, Attempt>(), observed: PassSnapshot[] = [], source = ''
-  const adapter = await currentAdapter(root, undefined, checkpoint => { if (checkpoint.pass === 'initial' && pending) { byAttempt.set(checkpoint.attempt, pending); pending = undefined } if (checkpoint.pass === 'extractEdgesRecursively' || checkpoint.pass === 'alignLayerNodes') observed.push(checkpoint) })
+  const adapter = await currentAdapter(root, undefined, checkpoint => { if (checkpoint.pass === 'initial' && pending) { byAttempt.set(checkpoint.attempt, pending); pending = undefined } if (stages.includes(checkpoint.pass)) observed.push(checkpoint) })
   const probe = (event: GraphPlacementInputObservation): void => {
-    const attempt: Attempt = { stages: {} }; pending = attempt
+    const attempt: Attempt = { stages: {}, metrics: {} }; pending = attempt
     try {
       // Explicit private source-occurrence owners; no final public draw IDs.
       const identities = ids.createIdentityTable(source), canvas = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
@@ -77,8 +78,10 @@ if (import.meta.main) {
       const placed = direct.placeGraph(dense, { identities, root: canvas, edges }, event.reuse, event.singleNodePadding)
       const result = route.extractDirectRoutes(placed, dense, event.graph, event.routing)
       attempt.stages.extractEdgesRecursively = routeGeometry(result.state); attempt.contacts = result.contacts
-      attempt.metrics = route.alignRouteLayers(result.state)
+      attempt.metrics.alignLayerNodes = route.alignRouteLayers(result.state)
       attempt.stages.alignLayerNodes = routeGeometry(result.state)
+      attempt.metrics.equalizePeerNodeDimensions = route.equalizeRoutePeers(result.state)
+      attempt.stages.equalizePeerNodeDimensions = routeGeometry(result.state)
     } catch (error) { attempt.error = error instanceof Error ? `${error.name}: ${error.message}` : String(error) }
   }
   const rows = []
@@ -88,19 +91,19 @@ if (import.meta.main) {
     source = diagram.source; pending = undefined; byAttempt = new Map(); observed = []
     const actual = engine.withGraphPlacementInputObserver(probe, () => adapter.capture(diagram, manifest.options)), expected = JSON.parse(readFileSync(join(referenceRoot, row.file), 'utf8')) as Capture
     const legacyMismatch = difference(snapshot({ passes: expected.passes, final: expected.final, view: expected.view }), snapshot({ passes: actual.passes, final: actual.final, view: actual.view }))
-    const reference = expected.passes.filter(pass => pass.pass === 'extractEdgesRecursively' || pass.pass === 'alignLayerNodes')
+    const reference = expected.passes.filter(pass => stages.includes(pass.pass))
     const checkpoints = observed.map((checkpoint, at) => {
       const direct = byAttempt.get(checkpoint.attempt), geometry = direct?.stages[checkpoint.pass], mismatch = geometry === undefined ? undefined : difference(reference[at]?.geometry, geometry)
-      const before = expected.passes.find(pass => pass.attempt === reference[at]?.attempt && pass.pass === 'extractEdgesRecursively')?.geometry
-      const sourceMetrics = checkpoint.pass === 'alignLayerNodes' ? { before: referenceLayerMetrics(before), after: referenceLayerMetrics(reference[at]?.geometry) } : undefined
-      const metricDifference = sourceMetrics ? difference(snapshot(sourceMetrics), direct?.metrics ? snapshot(direct.metrics) : undefined) : undefined
-      return { attempt: checkpoint.attempt, pass: checkpoint.pass, status: !direct || geometry === undefined || mismatch || metricDifference ? 'failed' : 'matched', error: geometry === undefined ? direct?.error : undefined, contacts: checkpoint.pass === 'extractEdgesRecursively' ? direct?.contacts : undefined, ...(mismatch ? { mismatch } : {}), ...(sourceMetrics ? { sourceMetrics, metrics: direct?.metrics } : {}), ...(metricDifference ? { metricDifference } : {}) }
+      const prior = stages[stages.indexOf(checkpoint.pass) - 1], before = expected.passes.find(pass => pass.attempt === reference[at]?.attempt && pass.pass === prior)?.geometry
+      const sourceMetrics = prior ? { before: referenceLayerMetrics(before), after: referenceLayerMetrics(reference[at]?.geometry) } : undefined
+      const metrics = direct?.metrics[checkpoint.pass], metricDifference = sourceMetrics ? difference(snapshot(sourceMetrics), metrics ? snapshot(metrics) : undefined) : undefined
+      return { attempt: checkpoint.attempt, pass: checkpoint.pass, status: !direct || geometry === undefined || mismatch || metricDifference ? 'failed' : 'matched', error: geometry === undefined ? direct?.error : undefined, contacts: checkpoint.pass === 'extractEdgesRecursively' ? direct?.contacts : undefined, ...(mismatch ? { mismatch } : {}), ...(sourceMetrics ? { sourceMetrics, metrics } : {}), ...(metricDifference ? { metricDifference } : {}) }
     })
     const failed = Boolean(expected.error || actual.error || legacyMismatch || checkpoints.length !== reference.length || checkpoints.some(row => row.status === 'failed'))
     rows.push({ id: row.id, family: row.family, status: failed ? 'failed' : reference.length ? 'matched' : 'not-run', checkpoints, ...(legacyMismatch ? { legacyMismatch } : {}), ...(actual.error ? { error: actual.error } : {}) })
   }
   if (sourceRevision !== revision(root) || JSON.stringify(dirty) !== JSON.stringify(trackedChanges(root))) throw new Error('Producer checkout changed during route comparison')
-  const report = { scope: 'Direct extraction + alignLayerNodes stages only; remaining17stages not ported; no final direct/G1 claim', referenceRevision: manifest.revision, candidateRevision: sourceRevision, candidateDirty: dirty, qualified: manifest.dirty.length === 0 && manifest.adapterTracked === true && dirty.length === 0,
+  const report = { scope: 'Direct extraction + layer alignment + peer sizing stages only; remaining16stages not ported; no final direct/G1 claim', referenceRevision: manifest.revision, candidateRevision: sourceRevision, candidateDirty: dirty, qualified: manifest.dirty.length === 0 && manifest.adapterTracked === true && dirty.length === 0,
     matched: rows.filter(row => row.status === 'matched').length, failed: rows.filter(row => row.status === 'failed').length, notRun: rows.filter(row => row.status === 'not-run').length, checkpointsMatched: rows.flatMap(row => row.checkpoints).filter(row => row.status === 'matched').length, rows,
   }
   writeFileSync(arg('--out')!, JSON.stringify(report, null, 2)); console.log(JSON.stringify({ ...report, rows: undefined, out: resolve(arg('--out')!) }, null, 2))

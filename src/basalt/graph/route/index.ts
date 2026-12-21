@@ -16,3 +16,5 @@ export function extractDirectRoutes(placement: DirectPlacement, topology: DenseP
   const contacts = keepRouteGroupEndsOffCorners(state)
   return { state, contacts }
 }
+
+export { equalizeRoutePeers } from './peers.ts'

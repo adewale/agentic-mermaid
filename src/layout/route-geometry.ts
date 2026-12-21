@@ -98,7 +98,7 @@ export const HOOK_STUB_MIN = 8
 /** The four canonical connection points. Their cross coordinate stays on the
  * node centerline, while their main coordinate comes from the same production
  * outline authority used by paint and clipping. */
-export function shapePorts(node: PositionedNode): Record<PortSide, Point> {
+export function shapePorts(node: ShapeRoutingInput): Record<PortSide, Point> {
   return shapeCardinalPorts(node)
 }
 
