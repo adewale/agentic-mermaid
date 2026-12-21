@@ -165,3 +165,44 @@ packet bytes remain unchanged. A staging helper accidentally truncated only the
 uncommitted test working file; restored saved committed baseline, reapplied intended
 packet assertions and reran actual nine tests. An initial name filter ran zero tests
 and is not reported as validation. Pending connector source files are excluded.
+
+2026-12-21T13:26Z | `116d9b6f9` pushed | PASS 291 tests/5646 assertions in7owningsuites, six-file lint, diffcheck | FAIL none remaining | NOT RUN canonical core/repo and656fullpublicbyteproof (root owns combined queue), G1–G8 | Next: root independent source review+combined validation; source frozen, no CPU active.
+
+Connector producer/writer: shared actual marker resources/backoffs and actual
+final graph.edges loop retain <2-point skip, pair counting, source spelling,
+authored edge ID collision selection and companion-label lookup. The optional
+typed marker/connector hook avoids discarded defs strings and uses closed
+semantic fields, not raw SVG/CSS/attrs. Default path allocates no typed semantic
+closure or command recipe. Rounded/cubic producers retain their existing L/Q/C
+controls only for the selected consumer at creation, not from d/samples.
+
+Owned commands reference detached slab points: endpoints role route, off-curve
+controls role curve-control. No PathColumns pretend controls are polyline vertices.
+Candidate independently writes exact path punctuation/numeric spellings, polyline
+leaves, current marker polygon/circle/cross compound-lines, palette-resolved attrs,
+fixed/custom/backed-off definitions and namespaced IDs/URLs. Invisible operations
+retain source occurrence but expose written:false, no public DOM identity/route/ink.
+
+Validation command explicitly listed seven tests: basalt-writer, renderer,
+direct-scene-validation, crisp-drawing, arrowhead-terminal-clearance,
+flowchart-marker-raster, class-layout-backends. Writer itself is14tests2745assertions.
+Independent public byte oracle compares connector elements and marker-def spans
+from eight real flowchart + eight state fixtures, plus supported per-edge cubic
+metadata/animation, real requested rounded bends, marker kinds/colors/rgb/px/fixed
+widths, real diamond/circle/stadium backoffs, prefixes, compact/shadow, repeated
+pairs and node/edge ID collisions, invisible occurrences and protected labels.
+
+Initial false-negative oracle extraction used next-tag position in compact XML;
+fixed actual opening position. Initial bend/config coverage selected zero bends
+and an ineffective global curve config; corrected to actual role bend and modeled
+per-edge metadata. Actual compact shadow indentation mismatch fixed in emitter.
+Final focused/owning checks all pass. Canonical compiler is intentionally deferred
+to root's combined source, avoiding duplicate concurrent compiler work.
+
+This is connector LEAVES plus typed marker definitions. Visual companion labels
+must be explicitly excluded; a request for their output refuses until a typed
+pill/text hook exists. No complete visual edge/graph document, marker/curve ink,
+glyph/CSS visibility, viewport/security certificate, public selection or cutover.
+The existing source projection still computes old d/sampled metadata; candidate
+never reads it. No timing result, speed or G7 claim. Wait for root review before
+new implementation.
