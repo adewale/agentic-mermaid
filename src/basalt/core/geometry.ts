@@ -152,7 +152,7 @@ export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Un
 export type QueryBand = Rectangle
 
 /** Uniform-grid candidate lookup, not a shape-intersection or certification
- * verdict. Results match brute-force primitive bounds, in box/point/path then
+ * verdict. Results match brute-force primitive bounds, in box/point/path/ellipse then
  * row order. Path bounds enclose all its points; empty paths have no bounds.
  * Interior overlap uses rectanglesOverlap's predicate, including its treatment
  * of zero-size bounds inside a nonempty band. Touching also includes shared

@@ -19,6 +19,8 @@ type Chunk = Readonly<{ kind: 'plain' | 'text'; value: string }>
 type GeometryContext = Readonly<{ identity: symbol; revision: number }>
 export interface WrittenGraphWrapper {
   readonly ownAttributes: typeof ABSENT_OWN_SVG_PRESENTATION
+  /** Source terminal status; this is not an emitted presentation attribute. */
+  readonly sourceChannels?: Readonly<{ status: 'start' | 'end' }>
   readonly diagnosticIdentity: Readonly<{ id: string; role: string }>
   readonly declaredOwner: Readonly<{ index: number; id: string; role: string }>
   readonly publicIdentity?: Readonly<{ id: string; role: string }>
@@ -34,13 +36,19 @@ export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContex
   | Readonly<{ kind: 'leaf' | 'connector' | 'surface'; operationIndex: number; observed: GeometryContext; written: boolean }>
 )
 export interface WrittenGraphSurface {
-  readonly kind: 'line' | 'top-band'
+  readonly kind: 'line' | 'top-band' | 'circle' | 'ellipse' | 'polygon'
   readonly declaredOwner: number
   readonly sourceIndex: number
+  readonly diagnosticIdentity?: Readonly<{ id: string; role: string }>
+  /** Source shape hint and compound occurrence indices, never DOM attributes. */
+  readonly sourceSolidFill?: true
+  readonly compound?: Readonly<{ childIndex: number; childCount: 2 }>
   readonly publicIdentity?: Readonly<{ id: string; role: string }>
   /** Post-format operands actually serialized, never recovered by parsing d. */
   readonly geometry: Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }> | Readonly<{ kind: 'top-band'; x: number; y: number; right: number; bottom: number; radius: number; topStart?: number; topEnd?: number; shoulderY?: number }>
-  readonly primitive: Readonly<{ kind: 'box' | 'path'; index: number }>
+    | Readonly<{ kind: 'circle'; cx: number; cy: number; r: number }> | Readonly<{ kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }>
+    | Readonly<{ kind: 'polygon'; pointStart: number; pointCount: number; closed: true }>
+  readonly primitive: Readonly<{ kind: 'box' | 'path' | 'ellipse'; index: number }>
   readonly paint: LeafPaint
 }
 export interface GraphFinalDocumentContext {
@@ -75,7 +83,7 @@ function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument): {
   else if (kind === 'subgraph' || kind === 'concurrency-region') svg = `<g class="${presentation.className}" data-id="${escapeAttr(publicIdentity!.id)}"${kind === 'subgraph' ? ` data-region="subgraph" data-label="${escapeAttr(presentation.label!)}"` : ''}${presentation.parentId ? ` data-parent-id="${escapeAttr(presentation.parentId)}"` : ''} data-role="group">`
   else svg = `<g class="${presentation.className}" data-id="${escapeAttr(publicIdentity!.id)}" data-label="${escapeAttr(presentation.label!)}" data-shape="${escapeAttr(presentation.shape!)}"${presentation.semanticShape ? ` data-semantic-shape="${escapeAttr(presentation.semanticShape)}"` : ''}${presentation.href ? ` data-href="${escapeAttr(presentation.href)}" role="link" tabindex="0"` : ''}${presentation.floatingNoteId !== undefined ? ` data-floating-note-id="${escapeAttr(presentation.floatingNoteId)}"` : ''} data-role="${publicIdentity!.role}">`
   const owner = recorded.identities[wrapper.owner]!
-  return { svg, observation: Object.freeze({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, diagnosticIdentity: Object.freeze({ id: wrapper.diagnosticId, role: owner.role }), declaredOwner: Object.freeze({ index: wrapper.owner, id: owner.id, role: owner.role }), ...(publicIdentity ? { publicIdentity } : {}), presentation }) }
+  return { svg, observation: Object.freeze({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, ...(wrapper.sourceChannels ? { sourceChannels: wrapper.sourceChannels } : {}), diagnosticIdentity: Object.freeze({ id: wrapper.diagnosticId, role: owner.role }), declaredOwner: Object.freeze({ index: wrapper.owner, id: owner.id, role: owner.role }), ...(publicIdentity ? { publicIdentity } : {}), presentation }) }
 }
 function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, backdrop: boolean) {
   if (!isRecordedGraphDocument(recorded)) throw new TypeError('Graph document writer requires its recorded drawing')
@@ -128,14 +136,36 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     const op = recorded.surfaces[event.index]!, view = recorded.geometry
     const n = (value: number): number => Number(formatSvgNumber(value))
     let geometry: string, tag: string, facts: WrittenGraphSurface['geometry'], primitive: WrittenGraphSurface['primitive']
-    if (op.kind === 'line') {
+    if (op.kind === 'circle' || op.kind === 'ellipse') {
+      tag = op.kind
+      const ellipse = view.ellipses
+      if (ellipse.owner[op.ellipse] !== op.owner || op.kind === 'circle' && ellipse.rx[op.ellipse] !== ellipse.ry[op.ellipse]) throw new TypeError('Invalid owner-bound circle or ellipse')
+      const cx = n(ellipse.cx[op.ellipse]!), cy = n(ellipse.cy[op.ellipse]!), rx = n(ellipse.rx[op.ellipse]!), ry = n(ellipse.ry[op.ellipse]!)
+      geometry = attribute('cx', cx) + attribute('cy', cy)
+      if (op.kind === 'circle') { geometry += attribute('r', rx); facts = Object.freeze({ kind: 'circle', cx, cy, r: rx }) }
+      else { geometry += attribute('rx', rx) + attribute('ry', ry); facts = Object.freeze({ kind: 'ellipse', cx, cy, rx, ry }) }
+      primitive = Object.freeze({ kind: 'ellipse', index: surfaceSlab.appendEllipse({ owner: op.owner, cx, cy, rx, ry }) })
+    } else if (op.kind === 'polygon') {
+      tag = 'polygon'
+      const start = view.paths.pointStart[op.path]!, count = view.paths.pointCount[op.path]!
+      if (view.paths.owner[op.path] !== op.owner || count < 3) throw new TypeError('Invalid owner-bound polygon span')
+      const pointStart = surfaceSlab.points.x.length, values: string[] = []
+      for (let at = start; at < start + count; at++) {
+        if (view.points.owner[at] !== op.owner || view.points.active[at] !== 1 || view.points.role[at] !== 'shape-vertex') throw new TypeError('Polygon requires current owner-bound shape vertices')
+        const x = n(view.points.x[at]!), y = n(view.points.y[at]!)
+        values.push(`${x},${y}`); surfaceSlab.appendPoint({ owner: op.owner, role: 'shape-vertex', x, y })
+      }
+      geometry = attribute('points', values.join(' '))
+      facts = Object.freeze({ kind: 'polygon', pointStart, pointCount: count, closed: true })
+      primitive = Object.freeze({ kind: 'path', index: surfaceSlab.appendPath({ owner: op.owner, pointStart, pointCount: count }) })
+    } else if (op.kind === 'line') {
       tag = 'line'
       facts = Object.freeze({ kind: 'line', x1: n(view.points.x[op.start]!), y1: n(view.points.y[op.start]!), x2: n(view.points.x[op.end]!), y2: n(view.points.y[op.end]!) })
       geometry = attribute('x1', facts.x1) + attribute('y1', facts.y1) + attribute('x2', facts.x2) + attribute('y2', facts.y2)
       const start = surfaceSlab.appendPoint({ owner: op.owner, role: 'route', x: facts.x1, y: facts.y1 })
       surfaceSlab.appendPoint({ owner: op.owner, role: 'route', x: facts.x2, y: facts.y2 })
       primitive = Object.freeze({ kind: 'path', index: surfaceSlab.appendPath({ owner: op.owner, pointStart: start, pointCount: 2 }) })
-    } else {
+    } else if (op.kind === 'top-band') {
       tag = 'path'
       const x = view.boxes.x[op.box]!, y = view.boxes.y[op.box]!, width = view.boxes.width[op.box]!, height = view.boxes.height[op.box]!, r = Math.max(0, Math.min(op.radius, width / 2, height))
       facts = Object.freeze({ kind: 'top-band', x: n(x), y: n(y), right: n(x + width), bottom: n(y + height), radius: n(r), ...(r > 0 ? { topStart: n(x + r), topEnd: n(x + width - r), shoulderY: n(y + r) } : {}) })
@@ -143,7 +173,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
         : `M${facts.topStart},${facts.y} H${facts.topEnd} A${facts.radius},${facts.radius} 0 0 1 ${facts.right},${facts.shoulderY} V${facts.bottom} H${facts.x} V${facts.shoulderY} A${facts.radius},${facts.radius} 0 0 1 ${facts.topStart},${facts.y} Z`
       geometry = attribute('d', d)
       primitive = Object.freeze({ kind: 'box', index: surfaceSlab.appendBox({ owner: op.owner, role: 'group', ...rectangleFromEdges(facts.x, facts.y, facts.right, facts.bottom) }) })
-    }
+    } else throw new TypeError('Unsupported graph surface')
     let attrs = op.className ? attribute('class', op.className) : ''
     attrs += geometry
     const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string; strokeDasharray?: string } = {}
@@ -151,11 +181,11 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       const value = op.paint[key]
       if (value !== undefined) { attrs += attribute(name, value); writtenPaint[key] = formatSvgNumericAttribute(name, final && (key === 'fill' || key === 'stroke') ? palette.attribute(value) ?? value : value) }
     }
-    const identity = recorded.identities[op.identity]!
-    const publicIdentity = hasDomSvgIdentityRole(identity.role) ? Object.freeze({ id: identity.id, role: identity.role }) : undefined
+    const identity = op.identity !== undefined ? recorded.identities[op.identity]! : undefined
+    const publicIdentity = identity && hasDomSvgIdentityRole(identity.role) ? Object.freeze({ id: identity.id, role: identity.role }) : undefined
     if (publicIdentity) attrs += attribute('data-id', publicIdentity.id) + attribute('data-role', publicIdentity.role)
     plain(`<${tag}${attrs} />`)
-    surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, primitive, paint: Object.freeze(writtenPaint) }))
+    surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: Object.freeze({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, primitive, paint: Object.freeze(writtenPaint) }))
     tape.push(Object.freeze({ kind: 'surface', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: surfaces.length - 1, observed: surfaceContext, written: true }))
   }
   if (ancestors) throw new TypeError('Graph writer retained an unclosed wrapper')
