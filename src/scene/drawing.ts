@@ -21,7 +21,7 @@ export interface GraphRectangleNodeFactory<T, Frame> {
   rectangle(marks: DrawingFactory<T>, reference: Frame, fields: Readonly<{ id: string; role: 'node'; rx: number; ry: number; paint: MarkPaint }>): T
 }
 /** Source declarations are independent of routed numeric values and paint
- * ownership. The native consumer supplies concrete current edge handles. */
+ * ownership. The direct consumer supplies concrete current edge handles. */
 export type GraphEdgeDrawingMetadata = Readonly<Pick<PositionedEdge, 'id' | 'source' | 'target' | 'label' | 'labelContent' | 'style' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker' | 'curve' | 'animate' | 'animation' | 'inlineStyle'>> & { readonly classNames?: readonly string[] }
 export interface GraphEdgeDrawingFactory<T, Ref> {
   metadata(reference: Ref): GraphEdgeDrawingMetadata
