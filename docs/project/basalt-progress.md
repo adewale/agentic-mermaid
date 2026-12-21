@@ -11,7 +11,7 @@ integration decisions and evidence; it is not a second backlog.
   its last pushed commit, verification, limitations and next action.
 - Active AM lanes: `basalt/origin`, `basalt/route`, `basalt/certify`.
   The writer lane is paused after its decorated-rectangle checkpoint; its
-  agent owns the independent origin stage in a separate worktree.
+  agent owns the independent origin/note stages in a separate worktree.
   Certification is resuming on the full graph writer's emitted facts, after the
   baseline archive review in Trident `basalt/view-review`.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
@@ -64,6 +64,56 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — clipping, independent origin and label containment verified
+
+- Integrated route `ea1f038f4`: the existing duplicate-filter/trim/source-clip/
+  target-clip sequence is shared without changing geometry or construction
+  renewal order. Lazy endpoint-approach contributions and actual attachment
+  readings enforce the source conditional budgets and required-pass failure
+  behavior. Root `5b5af0daa` passes 324 affected tests (2,019 assertions), six-file
+  lint/diff checks and all 1,789 stage 1–8 checkpoints, including frozen original
+  budgets and post-clip ownership, across 216 executions. The previously
+  classified positioned-cache-hit case remains explicitly not-run.
+- Integrated origin `e678a8b6f` and `94b3ad3f3`: current body/contact/reserved
+  frame, live route and label rows translate through the existing journals and
+  write seams. Body opposite edges preserve moved-corner-plus-size arithmetic;
+  auxiliary rectangles preserve their six authoritative fields. Actual bundle
+  proof, invalidation, Float64 cancellation, contribution and rollback controls
+  pass; translation never renews a proof. Root's origin/routing suite passes
+  26 tests (316 assertions). This is an independent stage-eighteen unit, not
+  sequential G1 before stages 9–17 exist.
+- Review rejected the initial hand-copied frozen translation test. Repository
+  tests now use the actual current scalar compatibility entry plus explicit
+  invariants. The separate guarded helper calls actual clean original `9dd3e4736`:
+  all 36 comparisons across 18 real current inputs/negative-minimum variants
+  match at clean origin `94b3ad3f3`. Helper/report/log are under
+  `/workspace/basalt-artifacts/origin/`; no old output populates the candidate.
+- Integrated certifier `e0ec4f21c`: exact primary/frame child tokens bind the
+  whole-node semantic allocation obligation to a genuine written rectangle.
+  Transparent frames can bind; unsupported paths/compounds stay unbound without
+  new writer refusals. The existing 0.5px predicate checks declared and emitted
+  allocations. Formatting ambiguity and whole-canvas repair uncertainty remain
+  unverified. Root reproduced two long-decimal inputs with byte-identical SVG
+  but opposite old raw outcomes; neither is promoted to a new definite fault.
+- Combined clean root `d2802961f` passes canonical core/repository typechecks,
+  49 writer/paint tests (25,121 assertions), eight-file lint/diff checks, all 656
+  frozen-original public SVG comparisons and exact backend/public output for
+  185/217 graph inputs (32 explicit refusals, zero repairs/failures). Independent
+  actual-writer confirmation fails the narrowed-frame defect, keeps viewport-only
+  escape unknown, and keeps both formatting-boundary cases unknown.
+- Evidence: `clip-integration-tests.log`, `route-clip-integration.json`,
+  `origin-integration-tests.log`, `clip-origin-label-*.log`,
+  `public-svg-clip-origin-label-parity.json`, `graph-document-label-corpus.json`
+  and `graph-label-confirmation-d280/observations.json` in
+  `/workspace/basalt-evidence/`. Earlier route/frozen reports retain their tested
+  revisions. Eleven sequential stages and all whole-family gates/cutovers remain
+  open; no timings are inferred from these functional checks.
+- Next behavior: route nine's real fan-out/predictor closure, independent state
+  note placement, and seeded overlap/detached-endpoint layout checks. Changes to
+  the shared route model are serialized: certificate field presence, then a
+  minimal constructor-owned read boundary, then note roster/journals. Other
+  lane files remain disjoint; no additional agent or reporting layer is added.
+
 ### 2026-12-21 — decorated rectangles and seventh route stage verified
 
 - Integrated writer `d4226b43a`: only the actual divided/lined/window-pane
@@ -96,6 +146,18 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   1–17 before claiming sequential parity. Certification is adding a token-bound
   primary-label/frame obligation after reproducing the old containment failure;
   unrelated text, fixed canvas escape and unsupported frames remain distinct.
+
+**Cached routing boundary, independently classified at 16:06 UTC.** The not-run
+case is `official/flowchart:flowchart.md#105`, whose canonical model matches
+earlier example #81. Actual frozen `0821f8ee7` execution of #81→#105 observes
+17 passes/one placement on the miss, then zero passes/placements and a
+`positioned-layout` hit. Isolated #105 observes 17 passes/one placement on a
+miss. Both final geometry and semantic views exactly match the retained #105
+capture. These are separate observations in `route-cache-boundary-{inorder,isolated}.json`
+under `/workspace/basalt-evidence/`; no retained capture or production cache was
+changed. Earlier "no-kernel" shorthand describes the observed bypass, not an
+unsupported diagram. Direct cold/warm equivalence remains required before G1;
+filtered oracle runs must preserve or explicitly qualify their cache context.
 
 ### 2026-12-21 — hidden arrows and numeric Document output verified
 

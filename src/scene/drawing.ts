@@ -24,6 +24,11 @@ export interface GraphNodeGroupRecipe<T> {
   readonly href?: string
   readonly floatingNoteId?: string
   readonly channels?: SemanticChannels
+  /** Exact primary label and frame children, not an owner/text-name heuristic. */
+  readonly labelChild?: T
+  readonly frameChild?: T
+  /** Existing projection's semantic whole-node frame; never paint/ink evidence. */
+  readonly labelObligation?: Readonly<{ id: string; frame: 'node'; available: Readonly<{ x: number; y: number; width: number; height: number }> }>
   readonly children: readonly { node: T; indent: number }[]
 }
 /** Current companion-label wrapper around halo, pill and prepared text. */
