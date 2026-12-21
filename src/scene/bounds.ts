@@ -624,7 +624,7 @@ export interface EmittedDefaultTextPlacement {
   readonly fontWeight: string
   readonly letterSpacing?: string
 }
-export function emittedDefaultTextOccupiedBounds(input: EmittedDefaultTextPlacement): Rectangle | undefined {
+export function emittedDefaultTextBands(input: EmittedDefaultTextPlacement): Readonly<{ allocation: Rectangle; occupied: Rectangle }> | undefined {
   const { block } = input
   if (!hasDefaultPixelTextMeasurement(block) || block.lineBlocks.length !== 1 || block.monospace || block.letterSpacing !== 0) return undefined
   const line = block.lineBlocks[0]!, text = line.runs.map(run => run.text).join('')
@@ -641,9 +641,10 @@ export function emittedDefaultTextOccupiedBounds(input: EmittedDefaultTextPlacem
   const width = block.width * (advance / retainedAdvance), height = block.height * (fontSize / block.fontSize)
   const left = input.anchor === 'middle' ? x - width / 2 : input.anchor === 'end' ? x - width : x
   const centre = y + dy - fontSize * 0.35
+  const allocation = rectangleFromEdges(left, centre - height / 2, left + width, centre + height / 2)
   const ink = preparedTextInkAllowance(block, fontSize, true, input.fontFamily, advance, fontSize, fontWeight)
   const bounds = rectangleFromEdges(left - ink.left, centre - height / 2, left + width + ink.right, centre + height / 2 + ink.below)
-  return [bounds.x, bounds.y, bounds.width, bounds.height, bounds.right, bounds.bottom].every(Number.isFinite) ? bounds : undefined
+  return [bounds.x, bounds.y, bounds.width, bounds.height, bounds.right, bounds.bottom].every(Number.isFinite) ? { allocation, occupied: bounds } : undefined
 }
 
 /** World-space visual bounds for typed Scene geometry. Connector paths use

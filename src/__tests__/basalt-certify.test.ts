@@ -8,6 +8,7 @@ import { recordPacketDocument } from '../basalt/svg/packet-recorder.ts'
 import { writeFinalPacketSvg } from '../basalt/svg/final-packet.ts'
 import { preparePixelText, pixelTextLine, transferRetainedPixelText, hasDefaultPixelTextMeasurement } from '../shared/prepared-text.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
+import { projectPacketPositioned } from '../packet/projection.ts'
 import { lowerPacketScene } from '../packet/renderer.ts'
 import type { PositionedPacketDiagram } from '../packet/types.ts'
 import { resolvedFamilyRenderContextOf, type ResolvedRenderRequest } from '../render-contract.ts'
@@ -25,9 +26,9 @@ function context(source: string, renderOptions: RenderOptions = {}): RenderConte
   return { positioned: artifact.positioned as PositionedPacketDiagram, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request), request: artifact.request }
 }
 function write(ctx: RenderContext<PositionedPacketDiagram>, source: string) { return writeFinalPacketSvg(recordPacketDocument(ctx, source)) }
-function oldCheck(ctx: RenderContext<PositionedPacketDiagram>) {
+function oldCheck(ctx: RenderContext<PositionedPacketDiagram>, labels = false) {
   const scene = lowerPacketScene(ctx)
-  return certifyDirectPaint(scene, inspectScenePaintGeometry(scene), undefined, { fixedViewport: true })
+  return certifyDirectPaint(scene, inspectScenePaintGeometry(scene), labels ? projectPacketPositioned({ positioned: ctx.positioned, options: {} }) : undefined, { fixedViewport: true })
 }
 function cardIssues(receipt: ReturnType<typeof oldCheck>) {
   return receipt.issues.filter(issue => issue.code === 'POTENTIAL_OCCLUSION' && issue.message.startsWith('Later solid card artwork')).map(issue => ({ id: issue.id, by: issue.by }))
@@ -78,6 +79,34 @@ describe('Basalt packet emitted paint certification boundary', () => {
         // decimal spelling. SVG attribute readback below is independent.
         for (const coordinate of ['x', 'y', 'right', 'bottom'] as const) expect(textBoxes[coordinate][row]!).toBeCloseTo(expected[coordinate], 8)
       })
+      const projection = projectPacketPositioned({ positioned: ctx.positioned, options: {} })
+      const obligations = output.emission.occurrences.filter(row => row.labelObligation)
+      expect(obligations.map(row => row.labelObligation!.id)).toEqual(projection.nodes.filter(row => row.label?.trim()).map(row => row.id))
+      expect(checked.receipt.checks.labels).toBe(obligations.length)
+      const dom = new JSDOM('')
+      try {
+        const xml = new dom.window.DOMParser().parseFromString(output.svg, 'image/svg+xml'), root = xml.documentElement
+        for (const occurrence of obligations) {
+          const obligation = occurrence.labelObligation!, prior = projection.nodes.find(row => row.id === obligation.id)!
+          expect(obligation.available).toEqual({ x: 0, y: 0, width: Number(root.getAttribute('width')), height: Number(root.getAttribute('height')) })
+          const sourceFrame = { x: prior.labelContainer!.x, y: prior.labelContainer!.y, width: prior.labelContainer!.w, height: prior.labelContainer!.h }
+          for (const coordinate of ['x', 'y', 'width', 'height'] as const) expect(obligation.available[coordinate]).toBeCloseTo(sourceFrame[coordinate], 8)
+          const op = output.leaves.observation.operations[occurrence.operationIndex]!, emitted = op.textEmission!.find(row => row.kind === 'root')!
+          const group = [...xml.querySelectorAll('g')].find(row => row.getAttribute('data-id') === obligation.id)!, text = group.querySelector('text')!
+          // Actual field-label child, not the owner's bit labels or a name rule.
+          expect(emitted.x).toBe(text.getAttribute('x')!)
+          expect(emitted.y).toBe(text.getAttribute('y')!)
+          const index = checked.texts.operationIndices.indexOf(occurrence.operationIndex)
+          if (index >= 0) {
+            const allocation = checked.texts.allocation.boxes, expected = prior.labelBounds!
+            expect(allocation.x[index]!).toBeCloseTo(expected.x, 8)
+            expect(allocation.y[index]!).toBeCloseTo(expected.y, 8)
+            expect(allocation.width[index]!).toBeCloseTo(expected.w, 8)
+            expect(allocation.height[index]!).toBeCloseTo(expected.h, 8)
+          }
+        }
+      } finally { dom.window.close() }
+      expect(checked.receipt.issues.filter(issue => issue.code === 'LABEL_CONTAINMENT')).toEqual(oldCheck(ctx, true).issues.filter(issue => issue.code === 'LABEL_CONTAINMENT'))
       expect(cardIssues(checked.receipt)).toEqual(cardIssues(oldCheck(ctx)))
       expect(checked.receipt.status).toBe('unverified')
       expect(checked.receipt.outputDigest).toBeUndefined()
@@ -193,6 +222,63 @@ describe('Basalt packet emitted paint certification boundary', () => {
     expect(checked.receipt.status).not.toBe('passed')
     const customIndex = checked.output.emission.occurrences.find(row => row.diagnosticIdentity.id === id)!.operationIndex
     expect(checked.texts.operationIndices).not.toContain(customIndex)
+  })
+
+  test('declared packet canvas catches a genuinely emitted clipped field label without changing its rectangle', () => {
+    const { source, ctx } = twoFields(), field = ctx.positioned.fields[0]!, before = write(ctx, source)
+    const original = field.labelBlock
+    field.labelBlock = preparePixelText(original.prepared, { fontSize: ctx.positioned.width, fontWeight: original.fontWeight, fontFamily: original.fontFamily, display: original.prepared.display })
+    const output = write(ctx, source), checked = certifyPacketPaint(output), prior = oldCheck(ctx, true)
+    // The real source spelling remains, but a seeded layout forgot to wrap
+    // its genuine preparation. The actual writer accepts this negative case.
+    expect(field.labelBlock.prepared.source).toBe(original.prepared.source)
+    expect(svgRectangles(output.svg)).toEqual(svgRectangles(before.svg))
+    expect(checked.receipt.issues.filter(issue => issue.code === 'LABEL_CONTAINMENT' && issue.id === field.id)).toEqual(prior.issues.filter(issue => issue.code === 'LABEL_CONTAINMENT' && issue.id === field.id))
+    expect(checked.receipt.issues.some(issue => issue.code === 'LABEL_CONTAINMENT' && issue.id === field.id)).toBe(true)
+    expect(checked.receipt.status).toBe('failed')
+    const declared = output.emission.occurrences.find(row => row.labelObligation?.id === field.id)!
+    expect(declared.labelObligation!.available).toEqual({ x: 0, y: 0, width: output.viewport.width, height: output.viewport.height })
+    expect(checked.texts.operationIndices).toContain(declared.operationIndex)
+  })
+
+  test('allocation tolerance and glyph-only overflow retain the existing unknown distinction', () => {
+    for (const overflow of [0, 0.49, 0.51]) {
+      const { source, ctx } = twoFields(), field = ctx.positioned.fields[0]!
+      field.x = field.labelBlock.width / 2 - field.width / 2 - overflow
+      const checked = certifyPacketPaint(write(ctx, source)), prior = oldCheck(ctx, true)
+      const failed = checked.receipt.issues.some(issue => issue.code === 'LABEL_CONTAINMENT' && issue.id === field.id)
+      expect(failed).toBe(overflow > 0.5)
+      expect(failed).toBe(prior.issues.some(issue => issue.code === 'LABEL_CONTAINMENT' && issue.id === field.id))
+      expect(checked.receipt.status).not.toBe('passed')
+    }
+    // Generated soundness case, outside the four real-diagram cohort: Inter's
+    // initial j reaches left of its allocation. An envelope overhang alone
+    // cannot manufacture the current allocation-containment failure.
+    const source = 'packet\n+8: "j"\n+8: "Payload"', ctx = context(source), field = ctx.positioned.fields[0]!
+    field.x = field.labelBlock.width / 2 - field.width / 2 + 0.1
+    const output = write(ctx, source), checked = certifyPacketPaint(output), occurrence = output.emission.occurrences.find(row => row.labelObligation?.id === field.id)!
+    const index = checked.texts.operationIndices.indexOf(occurrence.operationIndex)
+    expect(checked.texts.allocation.boxes.x[index]!).toBeGreaterThan(0)
+    expect(checked.texts.geometry.boxes.x[index]!).toBeLessThan(-0.5)
+    expect(checked.receipt.issues.some(issue => issue.code === 'LABEL_CONTAINMENT' && issue.id === field.id)).toBe(false)
+    expect(oldCheck(ctx, true).issues.some(issue => issue.code === 'LABEL_CONTAINMENT' && issue.id === field.id)).toBe(false)
+    expect(checked.receipt.status).toBe('unverified')
+  })
+
+  test('an available declaration cannot authorize custom, shaped or resource-dependent allocation geometry', () => {
+    for (const mode of ['custom', 'shaped', 'shadow'] as const) {
+      const real = twoFields(mode === 'shadow' ? { shadow: true } : {})
+      const source = mode === 'shaped' ? 'packet\n+8: "界"\n+8: "Payload"' : real.source
+      const ctx = mode === 'shaped' ? context(source) : real.ctx, field = ctx.positioned.fields[0]!, original = field.labelBlock
+      const prepare = () => preparePixelText(original.prepared, { fontSize: ctx.positioned.width, fontWeight: original.fontWeight, fontFamily: original.fontFamily, display: original.prepared.display })
+      const execution = createTextMeasurementExecution({ id: 'test:custom-containment', version: '1.0.0', measure: () => 30 }, 'Inter')
+      field.labelBlock = mode === 'custom' ? withTextMeasurementExecution(execution, prepare) : prepare()
+      const output = write(ctx, source), checked = certifyPacketPaint(output)
+      expect(output.emission.occurrences.some(row => row.labelObligation?.id === field.id)).toBe(true)
+      expect(checked.receipt.issues.some(issue => issue.code === 'LABEL_CONTAINMENT' && issue.id === field.id)).toBe(false)
+      expect(checked.receipt.issues.some(issue => issue.code === 'UNMEASURED_PAINT' && issue.id === field.id)).toBe(true)
+      expect(checked.receipt.status).not.toBe('passed')
+    }
   })
 
   test('foreign output, unresolved paint/resources and exhausted work cannot acquire a pass', () => {
