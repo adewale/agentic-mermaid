@@ -7,7 +7,8 @@ import type { IdentityEntry, IdentityTable } from './tables.ts'
 export function createIdentityTable(source: string): IdentityTable {
   const entries: IdentityEntry[] = []
   const byRole = new Map<SceneRole, Map<string, number>>()
-  let roster: readonly IdentityEntry[] = Object.freeze([])
+  const reject = (): never => { throw new TypeError('Identity roster is read-only') }
+  const roster: readonly IdentityEntry[] = new Proxy(entries, { set: reject, defineProperty: reject, deleteProperty: reject, setPrototypeOf: reject, preventExtensions: reject })
   const find = (id: string, role: SceneRole): number | undefined => byRole.get(role)?.get(id)
   const reference = (value: number | undefined): void => {
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 0 || value >= entries.length)) throw new RangeError('Identity reference is outside this table')
@@ -38,7 +39,6 @@ export function createIdentityTable(source: string): IdentityTable {
       let names = byRole.get(entry.role)
       if (!names) { names = new Map(); byRole.set(entry.role, names) }
       names.set(entry.id, index)
-      roster = Object.freeze([...entries])
       return index
     },
   })
