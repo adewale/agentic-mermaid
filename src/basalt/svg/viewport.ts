@@ -112,12 +112,23 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
   for (const event of recorded.events) {
     if (event.kind === 'defs') continue
     if (event.kind === 'open') {
-      if (compound || event.wrapper.kind === 'note' || event.wrapper.semanticShape !== undefined) return undefined
+      if (compound || event.wrapper.semanticShape !== undefined) return undefined
       wrappers.push(event.wrapper); continue
     }
     if (event.kind === 'close') { if (compound || !wrappers.length) return undefined; wrappers.pop(); continue }
     if (event.kind === 'connector') {
-      if (compound || wrappers.length) return undefined
+      if (compound) return undefined
+      if (event.noteLeader) {
+        const op = recorded.noteLeaders[event.index], wrapper = wrappers.at(-1)
+        if (!op || wrappers.length !== 1 || wrapper?.kind !== 'note' || wrapper.owner !== op.owner) return undefined
+        const start = view.paths.pointStart[op.path], count = view.paths.pointCount[op.path], points: ScenePoint[] = []
+        if (start === undefined || count === undefined || count < 2 || view.paths.owner[op.path] !== op.owner) return undefined
+        for (let at = start; at < start + count; at++) { const p = point(at, op.owner, 'route', true); if (!p) return undefined; points.push(p) }
+        const local = geometryBounds({ kind: 'polyline', points }), extent = paintedStrokeExtent(op.paint, count !== 2)
+        if (!local || extent === undefined || !include(connectorPaintEnvelope(local, extent, false, Number.parseFloat(op.paint.strokeWidth), []))) return undefined
+        continue
+      }
+      if (wrappers.length) return undefined
       const op = recorded.operations[event.index]
       if (!op) return undefined
       if (op.metadata.style === 'invisible') continue

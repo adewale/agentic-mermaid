@@ -1,5 +1,5 @@
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphNumericNodeFactory, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphNumericNodeFactory, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -134,7 +134,7 @@ export function lowerGraphDrawing<T>(
   for (const note of graph.notes ?? []) {
     const anchor = graph.nodes.some(node => node.id === note.target) ? 'node' : 'group'
     const connector = drawnStateNoteConnector(graph, note)
-    parts.push(renderStateNote(marks, note, font, style, connector ? { points: connector, role: anchor } : undefined))
+    parts.push(renderStateNoteFromSource<T, PositionedStateNote>(marks, positionedStateNoteFactory, note, font, style, connector ? { points: connector, role: anchor } : undefined))
   }
 
   parts.push(marks.documentClose())
@@ -550,60 +550,38 @@ function regionSeparators<T, Ref>(reference: Ref, access: GraphGroupDrawingFacto
 // on the declared side of its state by placeStateNotes.
 // ============================================================================
 
-function renderStateNote<T>(marks: DrawingFactory<T>, note: PositionedStateNote, font: string, style: ResolvedRenderStyle, connector?: { points: Point[]; role: 'node' | 'group' }): T {
+const positionedStateNoteFactory = {
+  metadata: (note: PositionedStateNote) => note,
+  frame: (note: PositionedStateNote) => note,
+  anchor: (note: PositionedStateNote) => ({ x: note.x + note.width / 2, y: note.y + note.height / 2 }),
+  shape<T>(marks: DrawingFactory<T>, _note: PositionedStateNote, fields: Parameters<DrawingFactory<T>['shape']>[0]): T { return marks.shape(fields) },
+  text<T>(marks: DrawingFactory<T>, _note: PositionedStateNote, fields: Parameters<DrawingFactory<T>['text']>[0]): T { return marks.text(fields) },
+  leader<T>(marks: DrawingFactory<T>, _note: PositionedStateNote, recipe: GraphStateNoteLeaderRecipe): T {
+    return marks.connector({
+      id: recipe.id, role: 'edge', geometry: { kind: 'polyline', points: recipe.points }, lineStyle: 'dashed', paint: recipe.paint,
+      endpoints: { from: recipe.from, to: recipe.to, start: { owner: { id: recipe.from, role: recipe.targetRole } }, end: { owner: { id: recipe.to, role: 'note' } } },
+      attributes: { className: 'state-note-connector' },
+    })
+  },
+}
+
+/** Whole original State-note drawing program. Derived fold vertices and
+ * existing prepared text/leader authority are selected before serialization. */
+export function renderStateNoteFromSource<T, Ref>(marks: DrawingFactory<T>, source: GraphStateNoteDrawingFactory<T, Ref>, reference: Ref, font: string, style: ResolvedRenderStyle, connector?: { points: Point[]; role: 'node' | 'group' }): T {
   void font
-  const { x, y, width: w, height: h } = note
+  const note = source.metadata(reference), { x, y, width: w, height: h } = source.frame(reference)
   const rawFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
   const rawStroke = style.groupBorderColor ?? 'var(--_node-stroke)'
   const rawTextColor = style.edgeTextColor ?? 'var(--_text-sec)'
   const textBlock = note.textBlock ?? graphTextBlock(resolveLabelContent(note.text, note.textContent), style, 'note')
-  const displayText = textBlock.text
-  const sceneId = `state-note:${note.id}`
-
-  return marks.group({
-    id: sceneId,
-    role: 'note',
-    open: `<g class="state-note" data-id="${escapeAttr(note.id)}" data-target="${escapeAttr(note.target)}" data-side="${note.side}">`,
-    close: '</g>',
-    children: [
-      // The dashed connector joins the note to its own state, the meaning
-      // the terminal's dashed leader carries.
-      ...(connector ? [{
-        indent: 2,
-        node: marks.connector({
-          id: `${sceneId}:connector`,
-          role: 'edge',
-          geometry: { kind: 'polyline', points: connector.points },
-          lineStyle: 'dashed',
-          paint: { stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox), strokeDasharray: '4 3' },
-          endpoints: { from: note.target, to: sceneId, start: { owner: { id: note.target, role: connector.role } }, end: { owner: { id: sceneId, role: 'note' } } },
-          attributes: { className: 'state-note-connector' },
-        }),
-      }] : []),
-      {
-        indent: 2,
-        node: marks.shape({
-          id: `${sceneId}:rect`,
-          role: 'note',
-          geometry: { kind: 'polygon', points: noteOutline(x, y, w, h) },
-          paint: { fill: rawFill, stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox) },
-        }),
-      },
-      {
-        indent: 2,
-        node: marks.text({
-          id: `${sceneId}:text`,
-          role: 'label',
-          text: displayText, block: textBlock,
-          x: x + w / 2,
-          y: y + h / 2,
-          fontSize: style.edgeLabelFontSize,
-          anchor: 'middle',
-          paint: { fill: rawTextColor },
-        }),
-      },
-    ],
-  })
+  const displayText = textBlock.text, sceneId = `state-note:${note.id}`
+  const children: Array<{ indent: number; node: T }> = []
+  if (connector) children.push({ indent: 2, node: source.leader(marks, reference, { id: `${sceneId}:connector`, from: note.target, to: sceneId, targetRole: connector.role, points: connector.points, paint: { stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox), strokeDasharray: '4 3' } }) })
+  children.push({ indent: 2, node: source.shape(marks, reference, { id: `${sceneId}:rect`, role: 'note', geometry: { kind: 'polygon', points: noteOutline(x, y, w, h) }, paint: { fill: rawFill, stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox) } }) })
+  const anchor = source.anchor(reference)
+  children.push({ indent: 2, node: source.text(marks, reference, { id: `${sceneId}:text`, role: 'label', text: displayText, block: textBlock, x: anchor.x, y: anchor.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint: { fill: rawTextColor } }) })
+  if (marks.graphStateNoteGroup) return marks.graphStateNoteGroup({ id: sceneId, publicId: note.id, target: note.target, side: note.side, children })
+  return marks.group({ id: sceneId, role: 'note', open: `<g class="state-note" data-id="${escapeAttr(note.id)}" data-target="${escapeAttr(note.target)}" data-side="${note.side}">`, close: '</g>', children })
 }
 
 // ============================================================================
