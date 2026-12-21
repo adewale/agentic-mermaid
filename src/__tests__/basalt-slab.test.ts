@@ -7,6 +7,106 @@ import { createGeometrySlab } from '../basalt/core/slab.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 
+describe('current route point replacement', () => {
+  test('replaces the real two-to-four point route without moving unrelated references or indexing retired points', () => {
+    const slab = createGeometrySlab('raw-pixel', identities())
+    const port = slab.appendPoint({ owner: 1, role: 'port', x: -1.3, y: 1 / 6 })
+    const label = slab.appendPoint({ owner: 3, role: 'text-anchor', x: 32, y: 64 })
+    // beautiful-mermaid-64, B2→B, before/after peer equalization.
+    const before = [{ x: 635.5078125, y: 113.890625 }, { x: 635.5078125, y: 141.8125 }]
+    const next = [{ x: 738.0234375, y: 113.890625 }, { x: 738.0234375, y: 127.8515625 }, { x: 337.9375, y: 127.8515625 }, { x: 337.9375, y: 141.8125 }]
+    const oldStart = slab.points.x.length
+    for (const point of before) slab.appendPoint({ owner: 3, role: 'route', ...point })
+    const path = slab.appendPath({ owner: 3, pointStart: oldStart, pointCount: 2 }), snapshot = slab.snapshot(), index = createSpatialIndex(slab)
+    slab.replacePathPoints(path, 3, next)
+    const start = slab.paths.pointStart[path]!
+    expect(slab.paths.owner[path]).toBe(3)
+    expect(slab.paths.pointCount[path]).toBe(4)
+    expect(Array.from({ length: 4 }, (_, i) => ({ x: slab.points.x[start + i], y: slab.points.y[start + i] }))).toEqual(next)
+    expect([slab.points.active[oldStart], slab.points.active[oldStart + 1]]).toEqual([0, 0])
+    expect([snapshot.points.active[oldStart], snapshot.points.active[oldStart + 1]]).toEqual([1, 1])
+    expect([slab.points.x[port], slab.points.y[port], slab.points.role[port], slab.points.active[port]]).toEqual([-1.3, 1 / 6, 'port', 1])
+    expect([slab.points.x[label], slab.points.y[label], slab.points.role[label], slab.points.active[label]]).toEqual([32, 64, 'text-anchor', 1])
+    const hits = index.query(rectangleFromSize(635, 113, 1, 1), 'touching')
+    expect(hits.some(hit => hit.kind === 'point' && (hit.index === oldStart || hit.index === oldStart + 1))).toBe(false)
+    expect(hits).toContainEqual({ kind: 'path', index: path })
+    next[0]!.x = -99
+    expect(slab.points.x[start]).toBe(738.0234375)
+    const unchanged = slab.revision
+    expect(() => slab.appendPath({ owner: 3, pointStart: oldStart, pointCount: 2 })).toThrow('retired')
+    expect(() => slab.setPath(path, { owner: 3, pointStart: oldStart, pointCount: 2 })).toThrow('retired')
+    expect(() => slab.setPoint(oldStart, { owner: 3, role: 'route', x: 0, y: 0 })).toThrow('retired')
+    expect(() => { (slab.points.active as unknown as number[])[oldStart] = 1 }).toThrow()
+    expect(slab.revision).toBe(unchanged)
+  })
+
+  test('validates the whole batch and rejects foreign, shared or non-route ownership before mutation', () => {
+    const slab = createGeometrySlab('cell', identities())
+    for (const x of [0, 10]) slab.appendPoint({ owner: 3, role: 'route', x, y: 0 })
+    const path = slab.appendPath({ owner: 3, pointStart: 0, pointCount: 2 })
+    const before = rows(slab), revision = slab.revision
+    for (const run of [() => slab.replacePathPoints(path, 1, [{ x: 1, y: 2 }]), () => slab.replacePathPoints(path, 3, [{ x: 5, y: 6 }, { x: NaN, y: 0 }]), () => slab.replacePathPoints(path, 3, [{ x: 0.5, y: 0 }])]) {
+      expect(run).toThrow(); expect(rows(slab)).toEqual(before); expect(slab.revision).toBe(revision)
+    }
+    slab.appendPath({ owner: 3, pointStart: 0, pointCount: 1 })
+    const shared = rows(slab), sharedRevision = slab.revision
+    expect(() => slab.replacePathPoints(path, 3, [{ x: 2, y: 3 }])).toThrow('shared')
+    expect(rows(slab)).toEqual(shared); expect(slab.revision).toBe(sharedRevision)
+    for (const [owner, role] of [[1, 'route'], [3, 'port']] as const) {
+      const at = slab.appendPoint({ owner, role, x: 20, y: 30 }), foreign = slab.appendPath({ owner: 3, pointStart: at, pointCount: 1 }), saved = rows(slab), epoch = slab.revision
+      expect(() => slab.replacePathPoints(foreign, 3, [{ x: 40, y: 50 }])).toThrow('owner-bound')
+      expect(rows(slab)).toEqual(saved); expect(slab.revision).toBe(epoch)
+    }
+  })
+
+  test('nested resizing restores ranges, liveness, coordinates and index results on outer rollback', () => {
+    const slab = createGeometrySlab('raw-pixel', identities())
+    for (const x of [0.1, 1 / 6]) slab.appendPoint({ owner: 3, role: 'route', x, y: 0 })
+    const path = slab.appendPath({ owner: 3, pointStart: 0, pointCount: 2 }), original = rows(slab), index = createSpatialIndex(slab), band = rectangleFromSize(-100, -100, 200, 200)
+    const oldHits = index.query(band, 'touching'), outer = slab.checkpoint()
+    slab.replacePathPoints(path, 3, [{ x: 10, y: 20 }, { x: 30, y: 40 }, { x: 50, y: 60 }, { x: 70, y: 80 }])
+    const appended = slab.paths.pointStart[path]!, inner = slab.checkpoint()
+    slab.replacePathPoints(path, 3, [{ x: -5, y: -6 }]); slab.commit(inner)
+    index.query(band, 'touching')
+    const changed = slab.revision
+    slab.rollback(outer)
+    expect(rows(slab)).toEqual(original)
+    expect([slab.points.active[0], slab.points.active[1]]).toEqual([1, 1])
+    expect(slab.points.x[appended]).toBeUndefined()
+    expect(slab.revision).toBeGreaterThan(changed)
+    expect(index.query(band, 'touching')).toEqual(oldHits)
+    const noop = slab.checkpoint(), epoch = slab.revision
+    slab.replacePathPoints(path, 3, original.points.map(({ x, y }) => ({ x, y })))
+    slab.rollback(noop); expect(slab.revision).toBe(epoch)
+  })
+
+  test('resizing and rollback preserve an independent model of current paths and spatial membership', () => {
+    const coordinate = fc.record({ x: fc.integer({ min: -100, max: 100 }), y: fc.integer({ min: -100, max: 100 }) })
+    const operation = fc.record({ path: fc.integer({ min: 0, max: 1 }), values: fc.array(coordinate, { maxLength: 6 }), rollback: fc.boolean() })
+    fc.assert(fc.property(fc.array(operation, { maxLength: 20 }), operations => {
+      const ids = identities(); ids.intern({ id: 'B->A', role: 'edge', from: 2, to: 1 })
+      const slab = createGeometrySlab('raw-pixel', ids), index = createSpatialIndex(slab), band = rectangleFromSize(-1000, -1000, 2000, 2000)
+      slab.appendPoint({ owner: 1, role: 'port', x: -50, y: -50 })
+      let model = [[{ x: 0, y: 0 }, { x: 10, y: 0 }], [{ x: 100, y: 100 }, { x: 110, y: 100 }]]
+      for (const [at, values] of model.entries()) { const pointStart = slab.points.x.length; for (const value of values) slab.appendPoint({ owner: 3 + at, role: 'route', ...value }); slab.appendPath({ owner: 3 + at, pointStart, pointCount: values.length }) }
+      const check = (expected: typeof model) => {
+        expected.forEach((values, at) => { const start = slab.paths.pointStart[at]!; expect(slab.paths.pointCount[at]).toBe(values.length); expect(Array.from({ length: values.length }, (_, i) => ({ x: slab.points.x[start + i], y: slab.points.y[start + i] }))).toEqual(values) })
+        const hits = index.query(band, 'touching')
+        const actual = hits.filter(hit => hit.kind === 'point').map(hit => [slab.points.owner[hit.index], slab.points.x[hit.index], slab.points.y[hit.index]]).map(value => JSON.stringify(value)).sort()
+        const wanted = [[1, -50, -50], ...expected.flatMap((values, at) => values.map(value => [3 + at, value.x, value.y]))].map(value => JSON.stringify(value)).sort()
+        expect(actual).toEqual(wanted)
+        expect(hits.filter(hit => hit.kind === 'path').map(hit => hit.index)).toEqual(expected.flatMap((values, at) => values.length ? [at] : []))
+      }
+      for (const op of operations) {
+        const frame = slab.checkpoint(), next = model.map((values, at) => at === op.path ? op.values : values)
+        slab.replacePathPoints(op.path, 3 + op.path, op.values); check(next)
+        if (op.rollback) slab.rollback(frame); else { slab.commit(frame); model = next }
+        check(model)
+      }
+    }), fcParameters({ numRuns: 40 }))
+  })
+})
+
 function identities() {
   const ids = createIdentityTable('group A B A-->B')
   ids.intern({ id: 'group', role: 'group', source: { start: 0, end: 5 } })
