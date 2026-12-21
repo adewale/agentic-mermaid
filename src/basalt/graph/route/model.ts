@@ -77,12 +77,29 @@ export interface RouteLayoutInputs {
   /** Actual resolved request line width; missing is not defaulted by readers. */
   readonly lineWidth?: number
 }
-const layoutReaders = new WeakMap<object, () => RouteLayoutInputs>()
+/** Notes are a separate authored relation, not part of graph-route metrics.
+ * Rows/handles remain live through the constructor journal; no geometry copy
+ * or earlier measurement-execution attestation is provided here. */
+export interface RouteNoteInputs {
+  readonly geometry: GeometryView<'raw-pixel'>
+  readonly identities: readonly IdentityEntry[]
+  readonly authored: readonly Readonly<{ sourceIndex: number; owner: number; source: Readonly<StateNoteSpec> }>[]
+  readonly notes: readonly RouteNote[]
+  verify(): void
+}
+const layoutReaders = new WeakMap<object, { layout(): RouteLayoutInputs; notes(): RouteNoteInputs }>()
 /** A constructor-owned numeric read boundary, not a structural certificate. */
 export function readRouteLayoutInputs(value: unknown): RouteLayoutInputs {
   const read = value !== null && typeof value === 'object' ? layoutReaders.get(value) : undefined
   if (!read) throw new TypeError('Layout checking requires authentic RouteStorage')
-  return read()
+  return read.layout()
+}
+/** Read the original constructor's private note/source roster. Replaceable
+ * public arrays and same-index foreign rows cannot publish these facts. */
+export function readRouteNoteInputs(value: unknown): RouteNoteInputs {
+  const read = value !== null && typeof value === 'object' ? layoutReaders.get(value) : undefined
+  if (!read) throw new TypeError('Note drawing requires authentic RouteStorage')
+  return read.notes()
 }
 const laneReaders = new WeakMap<object, { read(): RouteLaneInputs; readonly producer: RouteProducerAccess }>()
 /** Complete lane facts require the actual constructor publication seal. */
@@ -140,7 +157,44 @@ function retainDataFields(value: object, keys: readonly PropertyKey[], exactKeys
 export function createRouteStorage(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup) {
   // Identity interning is intentionally outside all geometry attempts. A
   // missing anchor can retain its authored semantic identity without rows.
-  const noteSources = graph.stateNotes ?? [], noteOwners = Object.freeze(noteSources.map(source => placement.identities.intern({ id: source.id, role: 'note' })))
+  // Resolve the actual consumed Get without invoking authored accessors.
+  // Unsupported note facts do not disable the established partial reader.
+  let noteSources: StateNoteSpec[] = [], noteError: unknown
+  const noteGuards: Array<() => void> = []
+  try {
+    const field = resolveDataField(graph, 'stateNotes')
+    noteGuards.push(retainDataFields(graph, ['stateNotes']))
+    if (field.value !== undefined) {
+      if (!Array.isArray(field.value)) throw new TypeError('Note source roster is unavailable')
+      const values = field.value
+      const length = resolveDataField(values, 'length').value
+      if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) throw new TypeError('Note source roster is unavailable')
+      const keys: PropertyKey[] = [...Object.getOwnPropertyNames(values), 'length', Symbol.iterator]
+      if (resolveDataField(values, Symbol.iterator).value !== Array.prototype[Symbol.iterator]) throw new TypeError('Note source iteration is unavailable')
+      for (let at = 0; at < length; at++) {
+        keys.push(String(at))
+        const source = resolveDataField(values, String(at)).value
+        if (!source || typeof source !== 'object') throw new TypeError('Note source is unavailable')
+        const id = resolveDataField(source, 'id').value, target = resolveDataField(source, 'target').value, side = resolveDataField(source, 'side').value, text = resolveDataField(source, 'text').value, content = resolveDataField(source, 'textContent').value
+        if (typeof id !== 'string' || typeof target !== 'string' || side !== 'left' && side !== 'right' || typeof text !== 'string') throw new TypeError('Note source is unavailable')
+        noteGuards.push(retainDataFields(source, ['id', 'target', 'side', 'text', 'textContent']))
+        if (content !== undefined) {
+          if (!content || typeof content !== 'object' || typeof resolveDataField(content, 'value').value !== 'string') throw new TypeError('Note text source is unavailable')
+          const authored = resolveDataField(content, 'authored').value
+          if (authored !== undefined && typeof authored !== 'string') throw new TypeError('Note text source is unavailable')
+          noteGuards.push(retainDataFields(content, ['value', 'authored', 'prepared']))
+        }
+      }
+      noteGuards.push(retainDataFields(values, keys, true))
+      noteSources = values
+    }
+  } catch (error) { noteError = error }
+  const verifyNoteSources = (): void => {
+    if (noteError !== undefined) throw noteError
+    for (const keep of noteGuards) keep()
+  }
+  const noteOwners = Object.freeze(noteError === undefined ? Array.from({ length: noteSources.length }, (_, at) => placement.identities.intern({ id: noteSources[at]!.id, role: 'note' })) : [])
+
   const geometry = createGeometrySlab('raw-pixel', placement.identities)
   const old = placement.geometry
   for (let at = 0; at < old.boxes.owner.length; at++) geometry.appendBox({ owner: old.boxes.owner[at]!, role: old.boxes.role[at]!, x: old.boxes.x[at]! / 128, y: old.boxes.y[at]! / 128, width: old.boxes.width[at]! / 128, height: old.boxes.height[at]! / 128, right: old.boxes.right[at]! / 128, bottom: old.boxes.bottom[at]! / 128 })
@@ -391,8 +445,9 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     },
     addGroup(value: RouteGroup, parent?: number): number { const at = groups.length; groups.push(Object.freeze(value)); if (parent === undefined) groupRoots.push(at); return at },
     addNote(sourceIndex: number, targetKind: 'node' | 'group', targetOwner: number, frame: Rectangle, textBlock: PixelTextBlock, across: boolean): number {
+      verifyNoteSources()
       const source = noteSources[sourceIndex], owner = noteOwners[sourceIndex], target = placement.identities.entries[targetOwner]
-      if (!Number.isSafeInteger(sourceIndex) || !source || owner === undefined || graph.stateNotes !== noteSources || notes.some(note => note.sourceIndex === sourceIndex)) throw new RangeError('Unknown or repeated authored note')
+      if (!Number.isSafeInteger(sourceIndex) || !source || owner === undefined || notes.some(note => note.sourceIndex === sourceIndex)) throw new RangeError('Unknown or repeated authored note')
       if (!target || target.role !== targetKind || target.id !== source.target) throw new TypeError('Note target does not match its actual anchor owner')
       if (!isRetainedPixelText(textBlock) || !isImmutablePixelTextPart(textBlock)) throw new TypeError('Note requires its retained immutable prepared block')
       const at = notes.length, box = geometry.appendBox({ owner, role: 'region', ...frame })
@@ -509,13 +564,32 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const readonlyGeometry: GeometryView<'raw-pixel'> = Object.freeze({ identity: geometry.identity, unit: geometry.unit, get revision() { return geometry.revision }, boxes: geometry.boxes, points: geometry.points, paths: geometry.paths, ellipses: geometry.ellipses })
   const inputs: RouteLayoutInputs = Object.freeze({ geometry: readonlyGeometry, index, identities: placement.identities.entries, nodes: roster(layoutNodes), edges: roster(layoutEdges), ...(lineWidth !== undefined ? { lineWidth } : {}) })
   const verifyStorage = retainDataFields(storage, ['geometry', 'index', 'placement', 'topology', 'graph', 'setup', 'nodes', 'groups', 'groupRoots', 'edges', 'portPoints'])
-  layoutReaders.set(storage, () => {
+  const readLayout = (): RouteLayoutInputs => {
     verifyStorage(); verifyGraph(); verifySetupStyle(); verifyLineWidth()
     if (nodes.length !== layoutNodes.length || edges.length !== layoutEdges.length) changedLayoutInputs()
     for (const verify of nodeGuards) verify()
     for (const verify of edgeGuards) verify()
     return inputs
-  })
+  }
+  const keepPublicNotes = retainDataFields(storage, ['notes'])
+  const authoredNotes = Object.freeze(noteError === undefined ? Array.from({ length: noteSources.length }, (_, sourceIndex) => Object.freeze({ sourceIndex, owner: noteOwners[sourceIndex]!, source: noteSources[sourceIndex]! })) : [])
+  const verifyNotes = (): void => {
+    readLayout(); verifyNoteSources(); keepPublicNotes()
+    const seen = new Set<number>()
+    for (const row of notes) {
+      const declaration = authoredNotes[row.sourceIndex], target = placement.identities.entries[row.targetOwner]
+      if (!declaration || seen.has(row.sourceIndex) || row.source !== declaration.source || row.owner !== declaration.owner || placement.identities.entries[row.owner]?.role !== 'note' || placement.identities.entries[row.owner]?.id !== declaration.source.id || !target || target.role !== row.targetKind || target.id !== declaration.source.target || geometry.boxes.owner[row.box] !== row.owner || geometry.boxes.role[row.box] !== 'region' || !isRetainedPixelText(row.textBlock) || !isImmutablePixelTextPart(row.textBlock)) changedLayoutInputs()
+      if (row.textAnchor !== undefined && (geometry.points.active[row.textAnchor] !== 1 || geometry.points.owner[row.textAnchor] !== row.owner || geometry.points.role[row.textAnchor] !== 'text-anchor')) changedLayoutInputs()
+      if (row.leader !== undefined) {
+        const start = geometry.paths.pointStart[row.leader], count = geometry.paths.pointCount[row.leader]
+        if (geometry.paths.owner[row.leader] !== row.owner || start === undefined || count === undefined) changedLayoutInputs()
+        for (let at = start; at < start + count; at++) if (geometry.points.active[at] !== 1 || geometry.points.owner[at] !== row.owner || geometry.points.role[at] !== 'route') changedLayoutInputs()
+      }
+      seen.add(row.sourceIndex)
+    }
+  }
+  const noteInputs: RouteNoteInputs = Object.freeze({ geometry: readonlyGeometry, identities: placement.identities.entries, authored: authoredNotes, notes: storage.notes, verify: verifyNotes })
+  layoutReaders.set(storage, { layout: readLayout, notes() { verifyNotes(); return noteInputs } })
   laneReaders.set(storage, {
     read() {
       if (!sealedLanes) throw laneError ?? new TypeError('Complete route lane facts are not sealed')
