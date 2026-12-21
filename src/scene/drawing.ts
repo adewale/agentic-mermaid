@@ -24,6 +24,16 @@ export interface GraphNodeGroupRecipe<T> {
   readonly channels?: SemanticChannels
   readonly children: readonly { node: T; indent: number }[]
 }
+/** Current companion-label wrapper around halo, pill and prepared text. */
+export interface GraphEdgeLabelGroupRecipe<T> {
+  readonly id: string
+  readonly connectorSceneId: string
+  readonly connector: T
+  readonly from: string
+  readonly to: string
+  readonly label: string
+  readonly children: readonly { node: T; indent: number }[]
+}
 /** Actual graph resources and final-order edge metadata; no raw SVG/attrs. */
 export interface GraphMarkerDefinitionsRecipe {
   readonly id: 'defs'
@@ -55,6 +65,7 @@ export type DrawingFactory<T> = {
 } & {
   commonDocumentOpen?(recipe: CommonDocumentRecipe): T
   graphNodeGroup?(recipe: GraphNodeGroupRecipe<T>): T
+  graphEdgeLabelGroup?(recipe: GraphEdgeLabelGroupRecipe<T>): T
   graphMarkerDefinitions?(recipe: GraphMarkerDefinitionsRecipe): T
   graphConnector?(recipe: GraphConnectorRecipe): T
   group(fields: Omit<Parameters<typeof marks.group>[0], 'children'> & { children: Array<{ node: T; indent: number }> }): T

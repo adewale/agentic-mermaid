@@ -4,7 +4,7 @@ import { ARROW_HEAD } from './styles.ts'
 import type { MarkerDescriptor } from './scene/ir.ts'
 import { prepareMarkerTerminals } from './scene/marker-terminals.ts'
 import { tipAnchoredArrow } from './scene/marker-resources.ts'
-import { connectorContourSemantics, projectConnectorPath, projectRoundedConnectorPath, type ConnectorPathProjection, type ConnectorPathProjectionSegment } from './scene/connector-geometry.ts'
+import { connectorContourSemantics, connectorPathContours, projectConnectorPath, roundedConnectorCommands, serializeConnectorPathCommands, type ConnectorPathCommands, type ConnectorPathProjection, type ConnectorPathProjectionSegment } from './scene/connector-geometry.ts'
 import { connectorMarkerPaintRegions, type ConnectorMarkerPaintRegion } from './scene/bounds.ts'
 import { canonicalTextDigest } from './render-contract.ts'
 
@@ -116,15 +116,13 @@ export function graphEdgeTerminalClearance(edge: Pick<PositionedEdge, 'style' | 
   }
 }
 
-function pointsToCurveProjection(points: Point[], retainCommands: boolean): ConnectorPathProjection {
+function graphCurveCommands(points: Point[]): ConnectorPathCommands {
   const first = points[0]!
-  let d = `M ${first.x} ${first.y}`
   const segments: ConnectorPathProjectionSegment[] = []
   for (let index = 1; index < points.length; index++) {
     const previous = points[index - 1]!
     const point = points[index]!
     const mx = (previous.x + point.x) / 2
-    d += ` C ${mx} ${previous.y}, ${mx} ${point.y}, ${point.x} ${point.y}`
     segments.push({
       kind: 'cubic',
       control1: { x: mx, y: previous.y },
@@ -132,19 +130,22 @@ function pointsToCurveProjection(points: Point[], retainCommands: boolean): Conn
       end: point,
     })
   }
-  const projection = projectConnectorPath(d, first, segments)
-  return retainCommands ? { ...projection, commands: { syntax: 'cubic', start: first, segments } } : projection
+  return { syntax: 'cubic', start: first, segments }
 }
 
 /** The same typed path drives marker tangents during placement and lowering. */
-export function graphEdgePathProjection(edge: PositionedEdge, style: { edgeBendRadius?: number; lineWidth?: number }, retainCommands = false): ConnectorPathProjection | undefined {
-  return edge.curve ? pointsToCurveProjection(edge.points, retainCommands)
-    : (style.edgeBendRadius ?? 0) > 0 ? projectRoundedConnectorPath(edge.points, style.edgeBendRadius!, { terminalClearance: graphEdgeTerminalClearance(edge, style), retainCommands }) : undefined
+export function graphEdgePathCommands(edge: PositionedEdge, style: { edgeBendRadius?: number; lineWidth?: number }): ConnectorPathCommands | undefined {
+  return edge.curve ? graphCurveCommands(edge.points)
+    : (style.edgeBendRadius ?? 0) > 0 ? roundedConnectorCommands(edge.points, style.edgeBendRadius!, { terminalClearance: graphEdgeTerminalClearance(edge, style) }) : undefined
+}
+export function graphEdgePathProjection(edge: PositionedEdge, style: { edgeBendRadius?: number; lineWidth?: number }): ConnectorPathProjection | undefined {
+  const commands = graphEdgePathCommands(edge, style)
+  return commands ? projectConnectorPath(serializeConnectorPathCommands(commands), commands.start, commands.segments) : undefined
 }
 
 /** Reserve painted endpoint resources before opaque labels are moved. These
  * are the renderer's marker factories, including fixed custom-width heads. */
-export function graphEdgeMarkerPaintRegions(edge: PositionedEdge, style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, includeHull = true): ConnectorMarkerPaintRegion[] {
+export function graphEdgeMarkerPaintRegions(edge: PositionedEdge, style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, includeHull = true, endpointOnly = false): ConnectorMarkerPaintRegion[] {
   if (edge.style === 'invisible' || edge.points.length < 2 || !edge.hasArrowStart && !edge.hasArrowEnd) return []
   const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
   const fixed = !!edge.inlineStyle?.['stroke-width']
@@ -156,13 +157,18 @@ export function graphEdgeMarkerPaintRegions(edge: PositionedEdge, style: { lineW
   const startPair = edge.hasArrowStart ? pair(edge.startMarker) : undefined
   const start = startPair?.[1]
   const end = edge.hasArrowEnd ? (startPair && (edge.startMarker ?? 'arrow') === (edge.endMarker ?? 'arrow') ? startPair : pair(edge.endMarker))[0] : undefined
-  const projection = graphEdgePathProjection(edge, style)
-  const geometry = projection?.geometry ?? { kind: 'polyline' as const, points: edge.points }
+  const commands = endpointOnly ? graphEdgePathCommands(edge, style) : undefined
+  const projection = endpointOnly ? undefined : graphEdgePathProjection(edge, style)
+  // This two-point proxy serves endpoint marker anchors ONLY. Exact derivative
+  // contours provide orientation; it is never exposed as curve/stroke geometry.
+  const geometry = commands ? { kind: 'polyline' as const, points: [commands.start, commands.segments.at(-1)?.end ?? commands.start] }
+    : projection?.geometry ?? { kind: 'polyline' as const, points: edge.points }
+  const contours = commands ? connectorPathContours(commands.start, commands.segments) : projection?.contours ?? connectorContourSemantics(geometry, false)
   // This query owns only marker paint. Use the same resources, path and
   // contour authority as lowering, without admitting a discarded Scene mark
   // (identity, hit geometry, terminal projection and immutable snapshots).
   return connectorMarkerPaintRegions({
-    route: { geometry, closed: false, contours: projection?.contours ?? connectorContourSemantics(geometry, false) },
+    route: { geometry, closed: false, contours },
     stroke: { width: edge.inlineStyle?.['stroke-width'] ?? String((style.lineWidth ?? 1) * (edge.style === 'thick' ? 2 : 1)) },
     markers: { start, mid: [], end },
   }, undefined, includeHull)
@@ -201,11 +207,11 @@ function insideBoundary(boundary: ShapeRoutingBoundary, p: Point): boolean {
  * hidden: on a face square to the route the symbol already clears it (0),
  * but on a slant (a diamond's facet) or a curve one side of it would sink
  * under the fill. Arrowheads read with their tip hidden and keep their seat. */
-export function graphEdgeSymbolBackoff(edge: PositionedEdge, style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, nodeAt: (id: string) => PositionedNode | undefined): { start: number; end: number } {
+export function graphEdgeSymbolBackoff(edge: PositionedEdge, style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, nodeAt: (id: string) => PositionedNode | undefined, endpointOnly = false): { start: number; end: number } {
   const backoff = { start: 0, end: 0 }
   const symbol = (marker: EdgeMarker | undefined) => marker === 'circle' || marker === 'cross'
   if (!(edge.hasArrowStart && symbol(edge.startMarker)) && !(edge.hasArrowEnd && symbol(edge.endMarker))) return backoff
-  for (const region of graphEdgeMarkerPaintRegions(edge, style)) {
+  for (const region of graphEdgeMarkerPaintRegions(edge, style, true, endpointOnly)) {
     if (region.position === 'mid' || !region.hull || !symbol(region.position === 'start' ? edge.startMarker : edge.endMarker)) continue
     const node = nodeAt(region.position === 'start' ? edge.source : edge.target)
     const [end, adjacent] = region.position === 'start' ? [edge.points[0], edge.points[1]] : [edge.points.at(-1), edge.points.at(-2)]
