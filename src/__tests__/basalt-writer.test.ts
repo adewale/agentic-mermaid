@@ -1343,6 +1343,16 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     try { expect(isRecordedGraphDocument(recorded)).toBe(false); expect(() => writeGraphDocument(recorded)).toThrow() } finally { classes.pop() }
     expect(isRecordedGraphDocument(recorded)).toBe(true)
   })
+  test('circle/cross resource backoff reads the owned six-field endpoint frames despite a replaced public helper', () => {
+    const source = 'flowchart LR\nA o--o B\nA x--x B', original = nativeRouteRequest(source), changed = nativeRouteRequest(source)
+    const baseline = recordRouteGraphDocument(original.state, original.canvas, original.request), sourceBoxes = changed.state.geometry.snapshot().boxes
+    const box = changed.state.box
+    changed.state.box = index => { const frame = box(index); return { x: frame.x - 6, y: frame.y - 6, width: frame.width + 12, height: frame.height + 12, right: frame.right + 6, bottom: frame.bottom + 6 } }
+    const recorded = recordRouteGraphDocument(changed.state, changed.canvas, changed.request)
+    expect(recorded.markers.map(marker => marker.id)).toEqual(baseline.markers.map(marker => marker.id))
+    expect(writeGraphDocument(recorded).svg).toBe(writeGraphDocument(baseline).svg)
+    for (const key of ['x', 'y', 'width', 'height', 'right', 'bottom'] as const) expect([...changed.state.geometry.boxes[key]]).toEqual([...sourceBoxes[key]])
+  })
   test('actual route and prepared anchor handles retain semantic owners independently from printed edge IDs', () => {
     const source = 'flowchart LR\nA[Alpha] named@-->|Retained label| B[Beta]', value = nativeRouteRequest(source), before = value.state.edges.map(edge => ({ path: edge.path, anchor: edge.label, block: edge.labelBlock }))
     const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, {}, recorded)

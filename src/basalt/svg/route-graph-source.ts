@@ -165,7 +165,11 @@ export function lowerRouteRectangleDrawing<T>(marks: DrawingFactory<T>, rectangl
   const references = input.edges.map(edge => edge.reference), nodesById = new Map(input.nodes.map(node => [node.metadata.id, node]))
   const resources = graphConnectorResourcesFromSource(references, edges, id => {
     const node = nodesById.get(id)
-    return node ? { ...state.box(node.box), shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle } : undefined
+    if (!node) return undefined
+    const boxes = state.geometry.boxes, at = node.box
+    // Authenticated source columns, including producer-owned corners. A
+    // replaceable convenience method cannot supply marker placement geometry.
+    return { x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]!, right: boxes.right[at]!, bottom: boxes.bottom[at]!, shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle }
   }, style, true)
   const parts = [drawGraphDocumentHeader(marks, width, height, colors, font, transparent), drawGraphMarkerDefinitions(marks, resources.markerResources, colors)]
   if (input.title) {
