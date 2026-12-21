@@ -25,7 +25,7 @@ import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoffFromRo
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
 import { labelOutsideShape, shapeLabelCenter, rectangleLabelCenter } from './shape-label-room.ts'
 import { noteOutline } from './note-outline.ts'
-import { documentNodeOutline, rectangleDrawingRadii, shapeSurfacePaint, applyShapeStrokeDash, paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
+import { documentNodeOutline, rectangleDrawingRadii, rectangleShapeRadius, shapeSurfacePaint, applyShapeStrokeDash, paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
 import { drawnStateNoteConnector } from './state-note-connector.ts'
@@ -822,10 +822,15 @@ function renderGraphEdgeLabel<T, Ref>(marks: DrawingFactory<T>, source: GraphEdg
  */
 export type GraphNodeDrawingMetadata = Pick<PositionedNode, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle' | 'href' | 'floatingNoteId' | 'icon' | 'image' | 'imageFrame'> & { readonly classNames?: readonly string[] }
 
-/** Closed ordinary-rectangle admission, shared by default and numeric drawing. */
-export function isPlainRectangleNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): boolean {
-  return node.shape === 'rectangle' && node.semanticShape === undefined && node.icon === undefined && node.image === undefined && node.imageFrame === undefined
+/** Closed ordinary rectangle pair. Semantic/media/partial-border producers
+ * still select their existing independent geometry programs. */
+export function isOrdinaryRectangularNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): node is Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'> & { shape: 'rectangle' | 'rounded' } {
+  return (node.shape === 'rectangle' || node.shape === 'rounded') && node.semanticShape === undefined && node.icon === undefined && node.image === undefined && node.imageFrame === undefined
     && (node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
+}
+/** Compatibility admission remains plain-rectangle only. */
+export function isPlainRectangleNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): boolean {
+  return node.shape === 'rectangle' && isOrdinaryRectangularNode(node)
 }
 const positionedRectangleFactory = {
   frame: (node: PositionedNode) => node,
@@ -843,9 +848,15 @@ export function plainRectangleChildIds(id: string): { shape: string; label: stri
  * discarded primitive or a PositionedNode to select its existing rectangle. */
 export function renderPlainRectangleNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphRectangleNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
   if (!isPlainRectangleNode(node)) throw new TypeError('Plain rectangle producer requires its closed source subset')
+  return renderOrdinaryRectangularNode<T, Frame>(marks, factory, reference, node, style, colors, includeInteraction)
+}
+
+/** Actual pair paint/label/wrapper authority over either source frame kind. */
+export function renderOrdinaryRectangularNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphRectangleNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+  if (!isOrdinaryRectangularNode(node)) throw new TypeError('Rectangle pair producer requires its closed source subset')
   const frame = factory.frame(reference), paint = nodeShapePaint(node.inlineStyle, style), selectedPaint = shapeSurfacePaint(paint)
   if (paint.strokeDasharray !== undefined) applyShapeStrokeDash(selectedPaint, paint.strokeDasharray)
-  const radii = rectangleDrawingRadii(node.inlineStyle, frame.width, frame.height, style.cornerRadius ?? 0)
+  const radii = rectangleDrawingRadii(node.inlineStyle, frame.width, frame.height, rectangleShapeRadius(node.shape, style.cornerRadius))
   const ids = plainRectangleChildIds(node.id)
   const shape = factory.rectangle(marks, reference, { id: ids.shape, role: 'node', rx: radii.rx, ry: radii.ry, paint: selectedPaint })
   const ink = nodeTextInk(node, style, colors), block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
@@ -855,7 +866,7 @@ export function renderPlainRectangleNode<T, Frame>(marks: DrawingFactory<T>, fac
 }
 
 export function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: string, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
-  if (isPlainRectangleNode(node)) return renderPlainRectangleNode<T, PositionedNode>(marks, positionedRectangleFactory, node, node, style, colors, includeInteraction)
+  if (isOrdinaryRectangularNode(node)) return renderOrdinaryRectangularNode<T, PositionedNode>(marks, positionedRectangleFactory, node, node, style, colors, includeInteraction)
   const shape = renderNodeShape(marks, node, style)
   const ink = nodeTextInk(node, style, colors)
   const label = renderNodeLabel(marks, node, font, style, ink)
