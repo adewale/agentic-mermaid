@@ -48,6 +48,24 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 
 ## Integration record
 
+### 2026-12-21 — first emitted-paint consumer integrated
+
+- Integrated certify `7ba966b36`: packet rectangle painted bounds in a separate
+  raw-pixel slab, indexed broad-phase queries and the existing exact card
+  overlap/ownership predicate. The checker reads authentic emitted numbers,
+  order and context; it never substitutes the recorder's source coordinates.
+- Root's combined writer/certify tests passed (14 tests, 2,288 assertions).
+  Four real packet diagrams under two styles agree with independent SVG
+  readback and current card checks; rounded numbers, thick-stroke contacts,
+  ownership exemptions, fixed viewport overflow and bounded-work refusals are
+  exercised. Focused lint/diff and combined canonical core/repository
+  typechecks passed on `a38c32316`.
+- Whole-drawing certification remains unverified. Rectangle-envelope overlap
+  and fixed unrepaired canvas overflow retain the current unverified meaning;
+  text anchors do not prove glyph ink. No G3, strict rendering, cutover or
+  performance claim. Next certificate work targets emitted occupied text and
+  actual hidden-text/containment conclusions.
+
 ### 2026-12-21 — emitted packet facts and retained Fidelity outcome
 
 - Integrated writer `4c5c4473a`: exact immutable output authentication, bound
