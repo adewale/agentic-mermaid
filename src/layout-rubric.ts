@@ -577,6 +577,14 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
   }
 }
 
+/** Point-count contributions after the established visibility, bundle and
+ * certificate exclusions. Shape/paint exclusions stay with their owner. */
+export function routePointBends(pointCount: number, nestedSelfLoop = false): number {
+  const bends = Math.max(0, pointCount - 2)
+  return nestedSelfLoop ? Math.min(bends, 2) : bends
+}
+export function routePointStraight(pointCount: number): number { return Number(pointCount === 2) }
+
 /** Requested pass-budget metrics share the final rubric's predicates without
  * running unrelated hard checks, collision pairs or label/hitch searches. */
 export function measureRubricMetrics(
@@ -605,12 +613,11 @@ export function measureRubricMetrics(
         const nested = nestedSelfLoops(positioned.edges)
         result.bends = positioned.edges.reduce((sum, edge) => {
           if (edge.style === 'invisible' || (edge.routeCertificate ? hasBundleRouteExemption(edge) : bundled.has(edge) && hasConstructedBundleRoute(edge))) return sum
-          const bends = Math.max(0, edge.points.length - 2)
-          return sum + (nested.has(edge) ? Math.min(bends, 2) : bends)
+          return sum + routePointBends(edge.points.length, nested.has(edge))
         }, 0)
         break
       }
-      case 'straight': result.straight = positioned.edges.filter(edge => edge.style !== 'invisible' && edge.points.length === 2).length; break
+      case 'straight': result.straight = positioned.edges.filter(edge => edge.style !== 'invisible' && routePointStraight(edge.points.length) === 1).length; break
     }
   }
   return result

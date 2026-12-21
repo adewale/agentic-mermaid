@@ -1,6 +1,6 @@
 import { authoredRectRadii } from './graph-shape-style.ts'
-import { inkCrossings, outermostInk, shapeRoutingProfile } from './shape-outline.ts'
-import type { Point, PositionedNode } from './types.ts'
+import { inkCrossings, outermostInk, shapeRoutingProfile, type ShapeRoutingInput } from './shape-outline.ts'
+import type { Point } from './types.ts'
 
 /** Final-geometry policy for route endpoints after every producer and repair
  * has run. Exact shapes are restated here rather than read from the
@@ -23,7 +23,7 @@ export interface RenderedEndpointContact {
  * declares no boundary and is therefore not misreported as an exact painted
  * contact. */
 export function renderedEndpointContact(
-  node: PositionedNode,
+  node: ShapeRoutingInput,
   point: Point,
   tolerance = 1.5,
 ): RenderedEndpointContact {
@@ -105,7 +105,7 @@ export function renderedEndpointContact(
   }
 }
 
-function semanticPolygonVertices(node: PositionedNode): Point[] | null {
+function semanticPolygonVertices(node: ShapeRoutingInput): Point[] | null {
   const { x, y, width: w, height: h } = node
   const right = x + w, bottom = y + h, cx = x + w / 2, cy = y + h / 2
   switch (node.semanticShape) {
@@ -131,7 +131,7 @@ function semanticPolygonVertices(node: PositionedNode): Point[] | null {
   }
 }
 
-function basePolygonVertices(node: PositionedNode): Point[] {
+function basePolygonVertices(node: ShapeRoutingInput): Point[] {
   const { x, y, width: w, height: h } = node
   const right = x + w, bottom = y + h, cy = y + h / 2
   const inset = w * .15
@@ -144,7 +144,7 @@ function basePolygonVertices(node: PositionedNode): Point[] {
   }
 }
 
-function onEnvelopeContact(node: PositionedNode, ink: readonly (readonly Point[])[], point: Point, tolerance: number): boolean {
+function onEnvelopeContact(node: ShapeRoutingInput, ink: readonly (readonly Point[])[], point: Point, tolerance: number): boolean {
   // Where an arrowhead rests: the outermost ink under its width, on a lane
   // of either axis, from the side of the box centre the end is on.
   const centre = { x: node.x + node.width / 2, y: node.y + node.height / 2 }
@@ -175,7 +175,7 @@ function onRect(point: Point, x: number, y: number, width: number, height: numbe
     (onHorizontal && point.x >= x - tolerance && point.x <= x + width + tolerance)
 }
 
-function onRoundedRect(node: PositionedNode, point: Point, rx: number, ry: number, tolerance: number): boolean {
+function onRoundedRect(node: ShapeRoutingInput, point: Point, rx: number, ry: number, tolerance: number): boolean {
   // Measure from the nearest sides, then from the centre of their arc.
   const dx = Math.min(point.x - node.x, node.x + node.width - point.x)
   const dy = Math.min(point.y - node.y, node.y + node.height - point.y)
@@ -220,7 +220,7 @@ function onPolygon(point: Point, vertices: readonly Point[], tolerance: number):
   return best <= tolerance
 }
 
-function onCylinder(node: PositionedNode, point: Point, tolerance: number): boolean {
+function onCylinder(node: ShapeRoutingInput, point: Point, tolerance: number): boolean {
   const cx = node.x + node.width / 2
   const cy = node.y + node.height / 2
   const halfWidth = node.width / 2
