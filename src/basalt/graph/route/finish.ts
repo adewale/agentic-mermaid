@@ -81,7 +81,7 @@ function shortenRouteExcursions(context: RouteCaptionContext): void {
         hasCertificate: at => typeof at === 'number' ? 'routeCertificate' in input.edges[at]!.presentation : 'routeCertificate' in subject(at).metadata,
         revision: at => recordRevision(route(at), 'points'), sameRevision: (prior, at) => sameRevision(prior, route(at), 'points'),
       }, input.style, pay, 'route-finishing')
-      return measureLabelGeometryPaint({ ...access, edge: route, stable: context.stable, owned: input.ownsInputs,
+      return measureLabelGeometryPaint<number, Member, number, ReturnType<typeof recordRevision>>({ ...access, edge: route, stable: context.stable, owned: input.ownsInputs,
         revision: at => typeof at === 'number' ? context.revision(at) : recordRevision(route(at), 'labelPosition'),
         sameRevision: (prior, at) => typeof at === 'number' ? context.sameRevision(prior, at) : sameRevision(prior, route(at), 'labelPosition'),
       }, input.style, pay, (at, points) => shafts(envelope(at), points))
