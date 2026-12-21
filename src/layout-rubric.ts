@@ -433,6 +433,13 @@ export function assessLayout(graph: MermaidGraph, positioned: PositionedGraph, s
   return assessLayoutGeometry(graph, positioned, style, true)
 }
 
+/** Existing hard rubric body-box predicate; shape/paint do not exempt a pair. */
+export function nodeBodiesOverlap(a: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, b: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>): boolean {
+  const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+  const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+  return ox > 0.5 && oy > 0.5
+}
+
 function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, style: ResolvedRenderStyle, withSoftMetrics: boolean): RubricResult {
   // Built without severity, then enriched + sorted by impact at the return.
   const violations: Array<Omit<RubricViolation, 'severity'>> = []
@@ -558,9 +565,7 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
   for (let i = 0; i < positioned.nodes.length; i++) {
     for (let j = i + 1; j < positioned.nodes.length; j++) {
       const a = positioned.nodes[i]!, b = positioned.nodes[j]!
-      const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
-      const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
-      if (ox > 0.5 && oy > 0.5) {
+      if (nodeBodiesOverlap(a, b)) {
         nodeOverlaps++
         violations.push({ metric: 'nodeOverlaps', detail: `${a.id} overlaps ${b.id}`, targets: [a.id, b.id] })
       }
