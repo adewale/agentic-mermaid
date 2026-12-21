@@ -1800,6 +1800,7 @@ function reservePlacementStateNoteRoom<Node, Edge>(elkGraph: Node, graph: Mermai
 /** Scalar adapter over the existing positioned objects. The same numeric
  * seat controller also serves direct slab placement; no graph is copied. */
 function placeStateNotes(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, style: ResolvedRenderStyle, layoutPadding: number, noteGap: number): PositionedStateNote[] {
+  if (!graph.stateNotes?.length) return []
   const flatGroups: PositionedGroup[] = []
   const flatten = (values: PositionedGroup[]): void => { for (const group of values) { flatGroups.push(group); flatten(group.children) } }
   flatten(groups)

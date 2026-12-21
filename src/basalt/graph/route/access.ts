@@ -3,6 +3,7 @@ import { invalidEndpointApproaches } from '../../../layout/route-geometry.ts'
 import { portAttachment, portGeometryCounts } from '../../../layout-rubric.ts'
 import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../../../shared/rectangle.ts'
+import type { FlowBox } from '../../../layout/passes/shared.ts'
 import type { Point } from '../../../types.ts'
 import type { RouteStorage } from './model.ts'
 
@@ -83,6 +84,17 @@ export function createRouteAccess(state: RouteStorage) {
     writePair(old.lo, old.hi, next); crossings += next - old.value
     remember(() => { writePair(old.lo, old.hi, old.value); crossings += old.value - next })
   }
+  const setBox = (at: number, value: FlowBox): void => {
+    const node = state.nodes[at]!, old = state.box(node.box), dx = value.x - old.x, dy = value.y - old.y
+    state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(value.x, value.y, value.width, value.height) })
+    for (const portAt of state.placement.nodes[node.placed]!.ports) {
+      const port = state.placement.ports[portAt]!, row = state.portPoints[portAt]!, point = state.point(row)
+      state.translateBox(port.box, dx, dy)
+      state.geometry.setPoint(row, { owner: node.owner, role: 'port', x: point.x + dx, y: point.y + dy })
+    }
+    for (const labelAt of state.placement.nodes[node.placed]!.labels) state.translateBox(state.placement.labels[labelAt]!.box, dx, dy)
+    for (const edge of incident.get(id(at)) ?? []) { refreshAttachments(edge); refreshApproaches(edge) }
+  }
   const base: PortLaneStorage<number, number, number> = {
     nodes, edges, groups: state.groupRoots, id, shape, edge: data, points,
     label: at => { const row = state.edges[at]!.label; return row === undefined ? undefined : state.point(row) },
@@ -128,7 +140,7 @@ export function createRouteAccess(state: RouteStorage) {
   measured = counts.measured; attached = counts.attached
   for (const at of edges) attachments[at] = endAttachments(at)
   for (const at of edges) for (const other of routeNeighbors(points(at))) if (other > at) refreshPair(at, other)
-  return { ...portLaneJournal(base), endpointApproaches,
+  return { ...portLaneJournal(base), endpointApproaches, setBox,
     setGroupBox(at: number, value: { x: number; y: number; width: number; height: number }) {
       const group = state.groups[at]!, old = state.box(group.box), dx = value.x - old.x, dy = value.y - old.y
       state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...rectangleFromSize(value.x, value.y, value.width, value.height) })

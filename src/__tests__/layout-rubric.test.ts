@@ -33,6 +33,21 @@ it('port scoring includes the four text-box fallbacks and keeps both endpoints o
   expect(portEndpointRate({ nodes: [node], edges })).toBe(0.75)
 })
 
+it('port sampling honors source and target route changes before either endpoint is scored', () => {
+  const node = { id: 'A', label: 'A', shape: 'rectangle' as const, semanticShape: 'text', x: 10, y: 20, width: 80, height: 30 }
+  const loop = parseMermaid('flowchart LR\nA-->A').edges[0]!, missing = { x: 1000, y: 1000 }, last = { x: 90, y: 35 }
+  let current = [missing, missing]
+  const first = { get x(): number { current[1] = missing; return 50 }, y: 20 }
+  const edge = { ...loop,
+    get source(): string { current = [first, missing]; return 'A' },
+    get target(): string { current = [missing, last]; return 'A' },
+    get points() { return current },
+  }
+  // Both valid points are observable only in the original source→first→target
+  // →last order, and the first point invalidates a deferred target sample.
+  expect(portEndpointRate({ nodes: [node], edges: [edge] })).toBe(1)
+})
+
 // Facet ports belong to a diamond drawn across its box; an hourglass on a
 // diamond base seats only its cardinal ports, labelled or not, so an end at a
 // box facet point is not on a designated port.

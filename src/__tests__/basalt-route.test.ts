@@ -513,3 +513,73 @@ test('official state0 clips final-state contacts to their frozen raw coordinates
   const restored = state.geometry.snapshot()
   expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths })
 })
+
+test('grouped lane prediction reads genuine slab handles, invisible channels and live endpoint shapes', async () => {
+  const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
+  const { straightGeometryLaneFor, laneSearchGeometry } = await import('../layout/route-lanes.ts')
+  const { assignTerminalRoster } = await import('../layout/terminal-assignment.ts')
+  const { axisFor } = await import('../layout/route-geometry.ts')
+  const state = routeSource('flowchart LR\nsubgraph G\nA --> B\nA --> C\nend\nX ~~~ Y')
+  const frames: Record<string, [number, number]> = { A: [0, 0], B: [100, 0], C: [100, 100], X: [1000, 1000], Y: [1100, 1000] }
+  for (const node of state.nodes) {
+    const [x, y] = frames[state.placement.nodes[node.placed]!.id]!
+    state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(x, y, 20, 20) })
+  }
+  const group = state.groups[0]!
+  state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...rectangleFromSize(-20, -100, 200, 400) })
+  const access = createRouteAccess(state), node = (id: string) => access.nodes.find(at => access.id(at) === id)!, edge = (from: string, to: string) => access.edges.find(at => access.edge(at).source === from && access.edge(at).target === to)!
+  const main = edge('A', 'B'), hidden = edge('X', 'Y')
+  access.setPoints(main, [{ x: 20, y: 10 }, { x: 60, y: 10 }, { x: 100, y: 10 }])
+  access.setPoints(edge('A', 'C'), [{ x: 20, y: 20 }, { x: 60, y: 20 }, { x: 60, y: 110 }, { x: 100, y: 110 }])
+  access.setPoints(hidden, [{ x: 1020, y: 1010 }, { x: 1100, y: 1010 }])
+  const read = { ...access, style: state.setup.style, terminals: () => assignTerminalRoster(access.edges, access.edge) }, axis = axisFor('LR')
+  expect(straightGeometryLaneFor(read, main, node('A'), node('B'), axis)).toBe(10)
+  // Invisible shafts remain channel obstacles even though crossing counts omit them.
+  const blocker = Array.from({ length: 21 }, (_, at) => [{ x: at % 2 ? 80 : 40, y: at }, { x: at % 2 ? 40 : 80, y: at }]).flat()
+  access.setPoints(hidden, blocker)
+  expect(straightGeometryLaneFor(read, main, node('A'), node('B'), axis)).toBeNull()
+  const search = laneSearchGeometry(read, main, node('A'), node('B'), axis)!
+  expect(search.isPortLane(10)).toBe(true)
+  access.setAxis(node('A'), 'y', 30); access.setAxis(node('B'), 'y', 30)
+  expect(search.isPortLane(10)).toBe(false)
+  expect(search.isPortLane(40)).toBe(true)
+})
+
+test('official flowchart106 fanout writes raw fractional slab routes and journals construction plus certificate presence', async () => {
+  const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } = await import('../basalt/graph/route/index.ts')
+  const { emitSymmetricFanoutGeometry } = await import('../layout/passes/fanout.ts')
+  const { assignBundledGeometryLabels } = await import('../layout/passes/bundled-labels.ts')
+  const { routeFanoutAccess } = await import('../basalt/graph/route/fanout.ts')
+  const { seatCaptionGeometry } = await import('../layout/label-seat.ts')
+  const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#106')!.source
+  routeSource(source, state => {
+    alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state); bundleRoutePaths(state); clipRouteShapes(state)
+    const access = routeFanoutAccess(state, proposed => {
+      // This frozen real producer case has no captions. Execute the actual
+      // assignment rule rather than an always-accept label surrogate.
+      expect(proposed.every(({ edge }) => !access.edge(edge).label)).toBe(true)
+      const ok = assignBundledGeometryLabels(proposed, {
+        nodes: access.nodes.map(access.shape), edge: access.edge,
+        setLabel: access.setLabel, seat: (edge, preferred) => seatCaptionGeometry(access, edge, state.setup.style, preferred),
+      }, state.graph.direction, state.setup.style)
+      return ok ? proposed.map(({ edge }) => access.label(edge)) : undefined
+    })
+    const before = state.geometry.snapshot(), rows = [...state.edges], original = state.edges.map(edge => state.pathPoints(edge.path)), metrics = state.preContractMetrics, frame = state.checkpoint()
+    expect(original[0]![0]!.y).toBe(84.7578125)
+    emitSymmetricFanoutGeometry(access, state.graph, state.setup.style)
+    // Independent source082 post-fanout coordinates, including unrounded thirds.
+    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual([
+      [{ x: 100, y: 84.75520833333333 }, { x: 124, y: 84.75520833333333 }, { x: 124, y: 58.453125 }, { x: 148, y: 58.453125 }],
+      [{ x: 100, y: 97.05729166666666 }, { x: 124, y: 97.05729166666666 }, { x: 124, y: 123.359375 }, { x: 148, y: 123.359375 }],
+    ])
+    expect(state.edges.map((_, at) => state.isBundled(at) && state.hasConstructedBundle(at))).toEqual([true, true])
+    expect(state.edges.every(edge => Object.hasOwn(edge.presentation, 'routeCertificate'))).toBe(true)
+    expect(state.preContractMetrics.bends).toBe(0)
+    state.rollback(frame)
+    const restored = state.geometry.snapshot()
+    expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths })
+    expect(state.edges).toEqual(rows)
+    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual(original)
+    expect(state.preContractMetrics).toEqual(metrics)
+  })
+})
