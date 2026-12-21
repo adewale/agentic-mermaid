@@ -17,6 +17,9 @@ export interface RouteProducerAccess {
   retainBundleAfterRewrite(at: number, before: BundleRouteGeometry | undefined): void
   beginSourceValueCopy(): { publish(pointsChanged: (at: number) => boolean, labelChanged: (at: number) => boolean): void }
   captureSourceAnchorDecisions(): () => void
+  /** Source12/13's unregistered, points-only private copy. Nothing is
+   * published outside this synchronous scope, including on failure. */
+  withPointCopy<T>(run: () => T, stage?: () => void): T
   checkpoint(): RouteCheckpoint
   commit(frame: RouteCheckpoint): void
   rollback(frame: RouteCheckpoint): void
