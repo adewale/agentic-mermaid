@@ -107,7 +107,7 @@ revision/provenance is required for a qualified report, as for the full oracle.
 ## Direct graph routing checkpoints
 
 `route.ts` compares the actual slab extraction, layer alignment, peer-sizing
-port-lane and peer-centering consumers against the same frozen flowchart/state source. It retains
+port-lane, peer-centering and rank-distance consumers against the same frozen flowchart/state source. It retains
 source occurrences, prepared text, hierarchy segments and presentation separately from
 mutable raw-pixel boxes, paths and anchors. Shared controllers use the existing
 iteration order, arithmetic and shape/marker admission predicates. Candidate
@@ -126,7 +126,7 @@ Each retained checkpoint compares exact geometry and the source's before/after
 bend, straight-route, port-attachment, crossing and peer-symmetry measurements. The source
 checkout must be clean at the capture revision; its original rubric measures
 the retained source payload independently of the candidate's lifted helpers.
-The report explicitly covers only the first five stages; the remaining fourteen
+The report explicitly covers only the first six stages; the remaining thirteen
 stages still need direct consumers. Centering keeps the original bounded
 paint-support packing, source ordering and soft budgets. Its direct candidate
 stages real slab edits in a nested journal and republishes only the accepted
@@ -140,6 +140,15 @@ frozen source's original hard rubric independently reads both before/after
 payloads in evaluation; production does not add an unused hard sweep.
 Symmetry is currently measured over the actual numeric roster before/after;
 this checkpoint makes no incremental-counter or G7 claim.
+
+Rank distance preserves authored classification, scope units, monotone shove
+and overlap ordering, bottom-up container insets, exact section-stretch/contact
+arithmetic and bounded reconnect search. The direct path writes actual body and
+group frames, source contacts, route ranges and anchors. Indexed candidates
+retain the original narrow overlap/frame predicates, including prior active
+pairs that part after movement. Nested journals implement both the placement
+`unmoved` fallback and the routes-only occurrence retry; existing refusal and
+prepared-text fallback behavior remain unchanged.
 
 Ordinary caption shifts, terminal-slot seating and labelled off-outline repair
 share the existing source rules. Caption seating uses simple paint clearance,
