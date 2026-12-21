@@ -70,6 +70,29 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — marker-terminal source authority preserved
+
+- Integrated `d74ab929a` with exact return-type corrections `9fff9f4c4` and
+  `1f433f101`. The shared source15 component preserves authored skips/order,
+  the `1e-7` lead threshold, lazy BASE lane authority, approach/crossing/marker/
+  per-segment checks and `includeLabels=false`. A caption that cannot move
+  retains its anchor while the route repair still publishes and recertifies.
+- The actual unmodified mermaid3430 route repairs its end lead from 10 to
+  12.375 and retains genuine feedback port assignments. Clean actual-function
+  comparison against frozen `9dd3e4736` matches all seven real/seeded source
+  cases, including full claim/port output. The initial unavailable frozen
+  observation-hook attempt is retained; the successful comparison invokes the
+  actual old/new functions on the same genuine pre15 producer context.
+- Root `1600224fb` passes both canonical typechecks, 575 affected tests (6,638
+  assertions), owning lint/diff and all 656 original public SVG bytes. The
+  initial paint callback static mismatch is retained; the actual return is
+  rectangle-or-undefined, and endpoint approach authority returns a count.
+- Evidence: `/workspace/basalt-evidence/marker-terminal-source-*`,
+  `public-svg-marker-terminal-source-parity.*` and
+  `marker-terminal-frozen-comparison.*`. This is source-only: no numeric entry
+  or complete stage15 is claimed. Genuine BASE factory/recertification and the
+  surrounding obstacle/inward-approach components remain required.
+
 ### 2026-12-21 — connected same-slab writer and sealed lane facts
 
 - Integrated drawing source `50f27de35`, binding `fcf883b35`, exact marker-ID
