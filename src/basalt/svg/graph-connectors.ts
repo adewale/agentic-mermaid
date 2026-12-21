@@ -25,7 +25,7 @@ type Route = Readonly<{ kind: 'polyline'; points: readonly number[] }> | Readonl
 type Metadata = Omit<GraphConnectorRecipe, 'geometry' | 'stroke' | 'markers' | 'classNames'> & { readonly classNames: readonly string[] }
 interface Operation { readonly identity: number; readonly metadata: Metadata; readonly route: Route; readonly stroke?: GraphConnectorRecipe['stroke']; readonly markerStart?: string; readonly markerEnd?: string }
 type MarkerGeometry = Readonly<{ kind: 'polygon'; points: readonly Readonly<{ x: number; y: number }>[] }> | Readonly<{ kind: 'circle'; cx: number; cy: number; r: number }> | Readonly<{ kind: 'compound'; lines: readonly Readonly<{ x1: number; y1: number; x2: number; y2: number }>[] }>
-interface Marker { readonly id: string; readonly width: number; readonly height: number; readonly refX: number; readonly refY: number; readonly units?: 'strokeWidth' | 'userSpaceOnUse'; readonly geometry: MarkerGeometry; readonly paint: Readonly<MarkPaint> }
+interface Marker { readonly id: string; readonly declaredShape: 'arrow' | 'circle' | 'cross'; readonly width: number; readonly height: number; readonly refX: number; readonly refY: number; readonly units?: 'strokeWidth' | 'userSpaceOnUse'; readonly geometry: MarkerGeometry; readonly paint: Readonly<MarkPaint> }
 type ConnectorToken = Readonly<{ kind: 'connector'; index: number }>
 type LabelToken = { kind: 'shape'; fields: Parameters<DrawingFactory<never>['shape']>[0] } | { kind: 'text'; fields: Parameters<DrawingFactory<never>['text']>[0] }
 type GraphHandle = Readonly<{ kind: 'graph-ref' }>
@@ -77,6 +77,33 @@ export interface RecordedGraphConnectors {
   readonly labelList?: LeafPaintList<'raw-pixel'>
   readonly labelGroups: readonly LabelGroup[]
 }
+// These are emitted attribute absences, not computed CSS or inherited paint.
+const MARKER_ELEMENT_ABSENCE = Object.freeze({ transform: 'absent', style: 'absent', className: 'absent', opacity: 'absent', fillOpacity: 'absent', strokeOpacity: 'absent', filter: 'absent', display: 'absent', visibility: 'absent', clipPath: 'absent', mask: 'absent', vectorEffect: 'absent', paintOrder: 'absent', strokeDasharray: 'absent', strokeDashoffset: 'absent', strokeMiterlimit: 'absent' } as const)
+const MARKER_CONTAINER_ABSENCE = Object.freeze({ ...MARKER_ELEMENT_ABSENCE, viewBox: 'absent', preserveAspectRatio: 'absent', overflow: 'absent', fill: 'absent', stroke: 'absent', strokeWidth: 'absent', strokeLinecap: 'absent', strokeLinejoin: 'absent' } as const)
+const CONNECTOR_OWN_ABSENCE = Object.freeze({ transform: 'absent', style: 'absent', opacity: 'absent', fillOpacity: 'absent', strokeOpacity: 'absent', filter: 'absent', display: 'absent', visibility: 'absent', clipPath: 'absent', mask: 'absent', vectorEffect: 'absent', paintOrder: 'absent', strokeLinecap: 'absent', strokeLinejoin: 'absent', strokeMiterlimit: 'absent', strokeDashoffset: 'absent', markerMid: 'absent' } as const)
+type WrittenMarkerPaint = Readonly<Pick<MarkPaint, 'fill' | 'stroke' | 'strokeWidth' | 'strokeLinecap' | 'strokeLinejoin'>>
+export interface WrittenMarkerElement {
+  readonly geometry: Readonly<{ kind: 'polygon'; points: readonly Readonly<{ x: number; y: number }>[] }> | Readonly<{ kind: 'circle'; cx: number; cy: number; r: number }> | Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }>
+  readonly paint: WrittenMarkerPaint
+  readonly ownAttributes: typeof MARKER_ELEMENT_ABSENCE & Readonly<{ fill?: 'absent'; stroke?: 'absent'; strokeWidth?: 'absent'; strokeLinecap?: 'absent'; strokeLinejoin?: 'absent' }>
+}
+export interface WrittenMarkerDefinition {
+  readonly id: string
+  /** Source semantic selector only; actual geometry and paint are below. */
+  readonly declaredShape: 'arrow' | 'circle' | 'cross'
+  /** Actual serialized numeric operands in the resource's local frame. */
+  readonly width: number
+  readonly height: number
+  readonly refX: number
+  readonly refY: number
+  readonly orient: 'auto'
+  readonly coordinateSpace: 'marker-local'
+  /** Omission is retained separately from the SVG markerUnits default. */
+  readonly units: Readonly<{ attribute?: 'strokeWidth' | 'userSpaceOnUse'; effective: 'strokeWidth' | 'userSpaceOnUse' }>
+  readonly ownAttributes: typeof MARKER_CONTAINER_ABSENCE
+  readonly elements: readonly WrittenMarkerElement[]
+}
+export interface WrittenMarkerBinding { readonly definition: number; readonly id: string }
 export interface WrittenGraphConnectors {
   readonly definitions: string
   readonly connectors: readonly string[]
@@ -87,8 +114,10 @@ export interface WrittenGraphConnectors {
   readonly source: Readonly<{ identity: symbol; revision: number }>
   readonly observation: Readonly<{
     geometry: GeometryView<'raw-pixel'>
-    operations: readonly Readonly<{ diagnosticId: string; declaredOwner: number; written: boolean; publicIdentity?: Readonly<{ id: string; role: 'edge'; from: string; to: string }>; route?: Route; stroke?: Readonly<{ color: string; width: string; numericWidth: number; dash?: string }>; markerStart?: string; markerEnd?: string }>[]
+    operations: readonly Readonly<{ diagnosticId: string; declaredOwner: number; written: boolean; className?: string; fill?: 'none'; ownAttributes?: typeof CONNECTOR_OWN_ABSENCE; markerStartBinding?: WrittenMarkerBinding; markerEndBinding?: WrittenMarkerBinding; publicIdentity?: Readonly<{ id: string; role: 'edge'; from: string; to: string }>; route?: Route; stroke?: Readonly<{ color: string; width: string; numericWidth: number; dash?: string }>; markerStart?: string; markerEnd?: string }>[]
     resourceIds: readonly string[]
+    boundary: 'backend' | 'final'
+    markerDefinitions: readonly WrittenMarkerDefinition[]
   }>
   readonly limitations: readonly string[]
 }
@@ -109,6 +138,8 @@ function paint(input: MarkPaint): Readonly<MarkPaint> {
 function captureMarker(marker: MarkerDescriptor): Marker {
   only(marker, ['id', 'shape', 'size', 'ref', 'geometry', 'paint', 'units', 'orient'])
   if (!marker.size || !marker.ref || !marker.geometry || marker.orient !== 'auto') refuse()
+  const declaredShape = marker.shape
+  if (declaredShape !== 'arrow' && declaredShape !== 'circle' && declaredShape !== 'cross') refuse()
   only(marker.size, ['width', 'height']); only(marker.ref, ['x', 'y'])
   const width = finite(marker.size.width, true), height = finite(marker.size.height, true)
   if (!width || !height || marker.units !== undefined && marker.units !== 'strokeWidth' && marker.units !== 'userSpaceOnUse') refuse()
@@ -130,7 +161,7 @@ function captureMarker(marker: MarkerDescriptor): Marker {
       return Object.freeze({ x1: finite(line.x1), y1: finite(line.y1), x2: finite(line.x2), y2: finite(line.y2) })
     })) })
   } else refuse()
-  return Object.freeze({ id: text(marker.id), width, height, refX: finite(marker.ref.x), refY: finite(marker.ref.y), ...(marker.units ? { units: marker.units } : {}), geometry: captured, paint: paint(marker.paint ?? {}) })
+  return Object.freeze({ id: text(marker.id), declaredShape, width, height, refX: finite(marker.ref.x), refY: finite(marker.ref.y), ...(marker.units ? { units: marker.units } : {}), geometry: captured, paint: paint(marker.paint ?? {}) })
 }
 
 /** Record the actual shared final-order graph edge loop. This consumer requests
@@ -473,21 +504,57 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
   const identities = { source: '', entries: recorded.identities, find: () => undefined, intern: (): never => { throw new Error('Written connector identities are fixed') } }
   const written = createGeometrySlab('raw-pixel', identities)
   const observations: Array<WrittenGraphConnectors['observation']['operations'][number]> = []
-  const attribute = (name: string, value: string | number): string => {
+  const attributeValue = (name: string, value: string | number): string => {
     if (final && (name === 'fill' || name === 'stroke')) { value = colors.attribute(String(value)) ?? value; if (safeCssPaint(String(value)) === undefined) refuse() }
-    return ` ${name}="${escapeAttr(typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value))}"`
+    return typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
   }
-  const markerAttribute = final ? attribute : (name: string, value: string | number): string => ` ${name}="${escapeAttr(String(value))}"`
-  const markerPaint = (value: Readonly<MarkPaint>): string => (value.fill !== undefined ? markerAttribute('fill', value.fill) : '') + (value.stroke !== undefined ? markerAttribute('stroke', value.stroke) : '') + (value.strokeWidth !== undefined ? markerAttribute('stroke-width', value.strokeWidth) : '') + (value.strokeLinecap !== undefined ? markerAttribute('stroke-linecap', value.strokeLinecap) : '') + (value.strokeLinejoin !== undefined ? markerAttribute('stroke-linejoin', value.strokeLinejoin) : '')
+  const attribute = (name: string, value: string | number): string => ` ${name}="${escapeAttr(attributeValue(name, value))}"`
+  const markerValue = (name: string, value: string | number): string => final ? attributeValue(name, value) : String(value)
+  const markerDefinitions: WrittenMarkerDefinition[] = [], markerBindings = new Map<string, WrittenMarkerBinding>()
   const newline = compact ? '' : '\n', outer = compact ? '' : '  ', inner = compact ? '' : '    '
   const resources = recorded.markers.map(marker => {
-    let open = `${outer}<marker` + markerAttribute('id', resourceId(marker.id)) + markerAttribute('markerWidth', marker.width) + markerAttribute('markerHeight', marker.height) + markerAttribute('refX', marker.refX) + markerAttribute('refY', marker.refY) + markerAttribute('orient', 'auto')
+    const id = resourceId(marker.id), numbers: Record<string, number> = {}
+    // Formatting and fact capture happen at the same actual attribute emission.
+    const markerAttribute = (name: string, value: string | number): string => {
+      const emitted = markerValue(name, value)
+      if (typeof value === 'number') numbers[name] = Number(emitted)
+      return ` ${name}="${escapeAttr(emitted)}"`
+    }
+    let open = `${outer}<marker` + markerAttribute('id', id) + markerAttribute('markerWidth', marker.width) + markerAttribute('markerHeight', marker.height) + markerAttribute('refX', marker.refX) + markerAttribute('refY', marker.refY) + markerAttribute('orient', 'auto')
     if (marker.units) open += markerAttribute('markerUnits', marker.units)
-    const geometry = marker.geometry, paint = markerPaint(marker.paint)
-    const elements: string[] = []
-    if (geometry.kind === 'polygon') elements.push(`${inner}<polygon` + markerAttribute('points', geometry.points.map(p => `${final ? formatSvgNumber(p.x) : String(p.x)} ${final ? formatSvgNumber(p.y) : String(p.y)}`).join(', ')) + paint + ' />')
-    else if (geometry.kind === 'circle') elements.push(`${inner}<circle` + markerAttribute('cx', geometry.cx) + markerAttribute('cy', geometry.cy) + markerAttribute('r', geometry.r) + paint + ' />')
-    else for (const line of geometry.lines) elements.push(`${inner}<line` + markerAttribute('x1', line.x1) + markerAttribute('y1', line.y1) + markerAttribute('x2', line.x2) + markerAttribute('y2', line.y2) + paint + ' />')
+    const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string; strokeLinecap?: 'round'; strokeLinejoin?: 'round' } = {}
+    let paint = ''
+    for (const [key, name] of [['fill', 'fill'], ['stroke', 'stroke'], ['strokeWidth', 'stroke-width'], ['strokeLinecap', 'stroke-linecap'], ['strokeLinejoin', 'stroke-linejoin']] as const) {
+      const source = marker.paint[key]
+      if (source === undefined) continue
+      const emitted = markerValue(name, source)
+      if (key === 'strokeLinecap' || key === 'strokeLinejoin') { if (emitted !== 'round') refuse(); writtenPaint[key] = emitted }
+      else writtenPaint[key] = emitted
+      paint += ` ${name}="${escapeAttr(emitted)}"`
+    }
+    Object.freeze(writtenPaint)
+    const ownAttributes = Object.freeze({ ...MARKER_ELEMENT_ABSENCE, ...(writtenPaint.fill === undefined ? { fill: 'absent' as const } : {}), ...(writtenPaint.stroke === undefined ? { stroke: 'absent' as const } : {}), ...(writtenPaint.strokeWidth === undefined ? { strokeWidth: 'absent' as const } : {}), ...(writtenPaint.strokeLinecap === undefined ? { strokeLinecap: 'absent' as const } : {}), ...(writtenPaint.strokeLinejoin === undefined ? { strokeLinejoin: 'absent' as const } : {}) })
+    const geometry = marker.geometry, elements: string[] = [], facts: WrittenMarkerElement[] = []
+    const element = (svg: string, geometry: WrittenMarkerElement['geometry']): void => {
+      elements.push(svg + paint + ' />')
+      facts.push(Object.freeze({ geometry, paint: writtenPaint, ownAttributes }))
+    }
+    if (geometry.kind === 'polygon') {
+      const points = geometry.points.map(p => {
+        const x = markerValue('x', p.x), y = markerValue('y', p.y)
+        return { printed: `${x} ${y}`, value: Object.freeze({ x: Number(x), y: Number(y) }) }
+      })
+      element(`${inner}<polygon` + markerAttribute('points', points.map(p => p.printed).join(', ')), Object.freeze({ kind: 'polygon', points: Object.freeze(points.map(p => p.value)) }))
+    } else if (geometry.kind === 'circle') {
+      const svg = `${inner}<circle` + markerAttribute('cx', geometry.cx) + markerAttribute('cy', geometry.cy) + markerAttribute('r', geometry.r)
+      element(svg, Object.freeze({ kind: 'circle', cx: numbers.cx!, cy: numbers.cy!, r: numbers.r! }))
+    } else for (const line of geometry.lines) {
+      const svg = `${inner}<line` + markerAttribute('x1', line.x1) + markerAttribute('y1', line.y1) + markerAttribute('x2', line.x2) + markerAttribute('y2', line.y2)
+      element(svg, Object.freeze({ kind: 'line', x1: numbers.x1!, y1: numbers.y1!, x2: numbers.x2!, y2: numbers.y2! }))
+    }
+    const definition = markerDefinitions.length
+    markerDefinitions.push(Object.freeze({ id, declaredShape: marker.declaredShape, width: numbers.markerWidth!, height: numbers.markerHeight!, refX: numbers.refX!, refY: numbers.refY!, orient: 'auto', coordinateSpace: 'marker-local', units: Object.freeze({ ...(marker.units ? { attribute: marker.units } : {}), effective: marker.units ?? 'strokeWidth' }), ownAttributes: MARKER_CONTAINER_ABSENCE, elements: Object.freeze(facts) }))
+    markerBindings.set(marker.id, Object.freeze({ definition, id }))
     return [open + '>', ...elements, `${outer}</marker>`].join(newline)
   })
   const shadow = buildShadowDefs(recorded.colors).replace('id="bm-shadow"', `id="${resourceId('bm-shadow')}"`)
@@ -515,7 +582,8 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
       }
       route = Object.freeze({ kind: 'path', syntax: path.syntax, start: pointRefs.get(path.start)!, commands: Object.freeze(path.commands.map((command): Command => command.kind === 'line' ? Object.freeze({ kind: 'line', end: pointRefs.get(command.end)! }) : command.kind === 'quadratic' ? Object.freeze({ kind: 'quadratic', control: pointRefs.get(command.control)!, end: pointRefs.get(command.end)! }) : Object.freeze({ kind: 'cubic', control1: pointRefs.get(command.control1)!, control2: pointRefs.get(command.control2)!, end: pointRefs.get(command.end)! }))) })
     }
-    let svg = `<${op.route.kind}` + attribute('class', ['edge', ...meta.classNames].join(' ')) + attribute('data-style', meta.style) + attribute('data-arrow-start', String(meta.hasArrowStart)) + attribute('data-arrow-end', String(meta.hasArrowEnd))
+    const className = ['edge', ...meta.classNames].join(' ')
+    let svg = `<${op.route.kind}` + attribute('class', className) + attribute('data-style', meta.style) + attribute('data-arrow-start', String(meta.hasArrowStart)) + attribute('data-arrow-end', String(meta.hasArrowEnd))
     if (meta.hasArrowStart) svg += attribute('data-marker-start', meta.startMarker!)
     if (meta.hasArrowEnd) svg += attribute('data-marker-end', meta.endMarker!)
     if (meta.label) svg += attribute('data-label', meta.label)
@@ -523,14 +591,20 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     if (meta.animation) svg += attribute('data-animate', 'true') + attribute('data-animation', meta.animation)
     svg += attribute(op.route.kind === 'path' ? 'd' : 'points', value) + attribute('fill', 'none') + attribute('stroke', op.stroke!.color) + attribute('stroke-width', op.stroke!.width)
     if (op.stroke!.dash) svg += attribute('stroke-dasharray', op.stroke!.dash)
-    if (op.markerStart) svg += attribute('marker-start', `url(#${resourceId(op.markerStart)})`)
-    if (op.markerEnd) svg += attribute('marker-end', `url(#${resourceId(op.markerEnd)})`)
+    const binding = (sourceId: string): WrittenMarkerBinding => {
+      const value = markerBindings.get(sourceId)
+      if (!value) throw new TypeError('Connector marker has no emitted definition')
+      return value
+    }
+    const markerStartBinding = op.markerStart ? binding(op.markerStart) : undefined, markerEndBinding = op.markerEnd ? binding(op.markerEnd) : undefined
+    if (markerStartBinding) svg += attribute('marker-start', `url(#${markerStartBinding.id})`)
+    if (markerEndBinding) svg += attribute('marker-end', `url(#${markerEndBinding.id})`)
     svg += attribute('data-relationship', 'flowchart-edge') + attribute('data-direction', meta.direction) + attribute('data-id', meta.publicId) + attribute('data-role', 'edge') + attribute('data-from', meta.from) + attribute('data-to', meta.to)
     const accessibility = relationAccessibility({ id: meta.publicId, role: 'edge', from: meta.from, to: meta.to }, meta.accessibleLabel, meta.direction)!
     svg += attribute('role', accessibility.role) + attribute('aria-roledescription', accessibility.roleDescription) + attribute('aria-label', accessibility.label) + ' />'
     output.push(svg)
     const width = formatSvgNumericAttribute('stroke-width', op.stroke!.width), color = final ? colors.attribute(op.stroke!.color) ?? op.stroke!.color : op.stroke!.color
-    observations.push(Object.freeze({ diagnosticId: meta.id, declaredOwner: op.identity, written: true, publicIdentity: Object.freeze({ id: meta.publicId, role: 'edge', from: meta.from, to: meta.to }), route, stroke: Object.freeze({ color, width, numericWidth: cssPixelLength(width)!, ...(op.stroke!.dash ? { dash: formatSvgNumericAttribute('stroke-dasharray', op.stroke!.dash) } : {}) }), ...(op.markerStart ? { markerStart: resourceId(op.markerStart) } : {}), ...(op.markerEnd ? { markerEnd: resourceId(op.markerEnd) } : {}) }))
+    observations.push(Object.freeze({ diagnosticId: meta.id, declaredOwner: op.identity, written: true, className, fill: 'none', ownAttributes: CONNECTOR_OWN_ABSENCE, publicIdentity: Object.freeze({ id: meta.publicId, role: 'edge', from: meta.from, to: meta.to }), route, stroke: Object.freeze({ color, width, numericWidth: cssPixelLength(width)!, ...(op.stroke!.dash ? { dash: formatSvgNumericAttribute('stroke-dasharray', op.stroke!.dash) } : {}) }), ...(markerStartBinding ? { markerStart: markerStartBinding.id, markerStartBinding } : {}), ...(markerEndBinding ? { markerEnd: markerEndBinding.id, markerEndBinding } : {}) }))
   }
   const labelLeaves = recorded.labelList ? writeLeaves(recorded.labelList, final ? recorded.colors : undefined) : undefined
   const labels = recorded.labelGroups.map(group => {
@@ -546,5 +620,5 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     chunks.push(structural(pending))
     return chunks.join('')
   })
-  return Object.freeze({ definitions, connectors: Object.freeze(output), labels: Object.freeze(labels), ...(labelLeaves ? { labelLeaves } : {}), labelGroups: recorded.labelGroups, source: Object.freeze({ identity: recorded.geometry.identity, revision: recorded.geometry.revision }), observation: Object.freeze({ geometry: written.snapshot(), operations: Object.freeze(observations), resourceIds: Object.freeze([...recorded.markers.map(marker => resourceId(marker.id)), ...(shadow ? [resourceId('bm-shadow')] : [])]) }), limitations: Object.freeze(['Connector leaves, typed marker definitions and optionally selected visual companion-label groups; no graph document shell, node/group surfaces or public output selection.', 'Written route commands retain actual formatted endpoints and separate off-curve controls. No curve/marker ink, CSS visibility, glyph, viewport or whole-output security certification is claimed.']) })
+  return Object.freeze({ definitions, connectors: Object.freeze(output), labels: Object.freeze(labels), ...(labelLeaves ? { labelLeaves } : {}), labelGroups: recorded.labelGroups, source: Object.freeze({ identity: recorded.geometry.identity, revision: recorded.geometry.revision }), observation: Object.freeze({ boundary: final ? 'final' : 'backend', markerDefinitions: Object.freeze(markerDefinitions), geometry: written.snapshot(), operations: Object.freeze(observations), resourceIds: Object.freeze([...recorded.markers.map(marker => resourceId(marker.id)), ...(shadow ? [resourceId('bm-shadow')] : [])]) }), limitations: Object.freeze(['Connector leaves, typed marker definitions and optionally selected visual companion-label groups; no graph document shell, node/group surfaces or public output selection.', 'Written route commands retain actual formatted endpoints and separate off-curve controls. No curve/marker ink, CSS visibility, glyph, viewport or whole-output security certification is claimed.']) })
 }
