@@ -65,6 +65,43 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — first complete documents borrow the actual route slab
+
+- Integrated rectangle source kernel `3bd018d86` and direct document `4774605d5`.
+  Empty or flat unconnected ordinary rectangles now produce complete backend
+  and final documents from authentic route storage. Body operations retain the
+  original box handles and column objects; node label anchors are appended in
+  that slab. The private constructor creates the title from its captured actual
+  request and retains it privately, rather than accepting a caller recipe.
+- Review restored the original unspecified-radius-to-zero fallback. It also
+  caught a full source-column copy in the old leaf recorder: the direct path now
+  borrows actual readonly columns and identity roster, with revision/association
+  checks before and after emission. Mutations, value-restoring rollback and
+  owner-table growth invalidate a record. Legacy packet/positioned capture keeps
+  its snapshot behavior. Unsupported rosters, diagnostic collisions and repeated
+  publication do not append geometry or rename semantic owners; failures roll
+  back title and paint together. Formatted output observations remain separate.
+- Root runtime `2187e91b2` passes 133 affected tests (24,132 assertions), all 656
+  original public SVG bytes, and the existing legacy graph writer's 185 backend/
+  final cases with 32 explicit refusals. Initial canonical core found readonly
+  metadata and generic inference declarations; type-only repair `81ae3e0c4`
+  fixes them. Input-capture test correction `c46303bb7` uses actual public
+  positioning. Root `dde98d26f` passes both canonical typechecks, 36 writer tests
+  (17,381 assertions), nine-file lint and diff checks.
+- Guarded frozen `9dd3e4736` comparison matches 56 backend/final byte pairs and
+  original-column joins. Its existing position-cache experiment override is
+  explicit: this is forced-cold writer evidence. Six additional fresh-process
+  controls use default cache settings and match empty/titled/singleton backend
+  and final output. The initial 56-case failure report is retained: twelve cases
+  had captured unreserved padding instead of the public producer's effective
+  padding. Corrected evidence retains fourteen sub8 cases as refused/unverified
+  without writes, alongside supported fractional-padding cases.
+- Evidence: `/workspace/basalt-artifacts/writer/native-{frozen,default-cache}-report.json`
+  and retained proof scripts/logs; root `/workspace/basalt-evidence/direct-writer-*`,
+  `public-svg-direct-writer-parity.*` and `graph-document-direct-writer-corpus.*`.
+  Rounded/other shapes, connections, groups, notes, media, viewport repair, prior
+  measurement pairing, direct warm-cache behavior and family cutover remain open.
+
 ### 2026-12-21 — parallel lanes and reserved-track discharge verified
 
 - Integrated source controllers `74c0d6a6e` and direct binding `b92c8a389`.
