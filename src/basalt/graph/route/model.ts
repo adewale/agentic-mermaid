@@ -57,7 +57,13 @@ export interface RouteLayoutEdge {
   readonly to: number
   readonly path: number
   readonly sourceIndex: number
-  readonly presentation: Readonly<Pick<RouteEdge['presentation'], 'id' | 'source' | 'target' | 'edgeIndex' | 'style'>>
+  readonly presentation: Readonly<Pick<RouteEdge['presentation'], 'id' | 'source' | 'target' | 'edgeIndex' | 'style' | 'label'>>
+  /** Original constructor-owned immutable preparation, never remeasured here. */
+  readonly labelBlock?: PixelTextBlock
+  /** Current private text-anchor handle; row replacements/rollback stay live. */
+  readonly label?: number
+  /** Only resolved source inline stroke-width, not a complete paint style. */
+  readonly inlineStrokeWidth?: string
 }
 export interface RouteLayoutInputs {
   readonly geometry: GeometryView<'raw-pixel'>
@@ -65,6 +71,8 @@ export interface RouteLayoutInputs {
   readonly identities: readonly IdentityEntry[]
   readonly nodes: readonly RouteLayoutNode[]
   readonly edges: readonly RouteLayoutEdge[]
+  /** Actual resolved request line width; missing is not defaulted by readers. */
+  readonly lineWidth?: number
 }
 const layoutReaders = new WeakMap<object, () => RouteLayoutInputs>()
 /** A constructor-owned numeric read boundary, not a structural certificate. */
@@ -124,6 +132,8 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const layoutNodes: RouteLayoutNode[] = [], layoutEdges: RouteLayoutEdge[] = []
   const nodeGuards: Array<() => void> = [], edgeGuards: Array<() => void> = []
   const verifyGraph = retainDataFields(graph, ['nodes', 'edges']), graphNodes = graph.nodes, graphEdges = graph.edges
+  const verifySetupStyle = retainDataFields(setup, ['style']), setupStyle = setup.style, verifyLineWidth = retainDataFields(setupStyle, ['lineWidth'])
+  const sourceLineWidth = setupStyle.lineWidth, lineWidth = typeof sourceLineWidth === 'number' && Number.isFinite(sourceLineWidth) ? sourceLineWidth : undefined
   const captureNode = (row: RouteNode): void => {
     const source = row.source, style = row.inlineStyle, verifySource = retainDataFields(source, ['id', 'shape', 'semanticShape', 'borders'])
     // ShapeRoutingInput reads rx/ry through Get, including hidden/inherited
@@ -153,22 +163,45 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const captureEdge = (row: RouteEdge): void => {
     const source = graphEdges[row.sourceIndex], presentation = row.presentation
     if (!source) changedLayoutInputs()
-    const verifySource = retainDataFields(source, ['id', 'source', 'target', 'style']), verifyPresentation = retainDataFields(presentation, ['id', 'source', 'target', 'edgeIndex', 'style'])
+    const verifySource = retainDataFields(source, ['id', 'source', 'target', 'style', 'label']), verifyPresentation = retainDataFields(presentation, ['id', 'source', 'target', 'edgeIndex', 'style', 'label', 'inlineStyle'])
+    const inlineStyle = presentation.inlineStyle, verifyStroke = inlineStyle && retainDataFields(inlineStyle, ['stroke-width'])
+    const inlineStrokeWidth = inlineStyle?.['stroke-width']
+    if (inlineStrokeWidth !== undefined && typeof inlineStrokeWidth !== 'string') changedLayoutInputs()
+    const block = row.labelBlock
+    let labelBlock: PixelTextBlock | undefined
+    if (block && isImmutablePixelTextPart(block) && isRetainedPixelText(block)) {
+      // Transferable retention alone cannot turn a frozen caller copy (or
+      // another immutable text part) into an actual prepared pixel block.
+      const unit = Object.getOwnPropertyDescriptor(block, 'unit'), width = Object.getOwnPropertyDescriptor(block, 'width'), height = Object.getOwnPropertyDescriptor(block, 'height')
+      if (unit && 'value' in unit && unit.value === 'px' && width && 'value' in width && typeof width.value === 'number' && Number.isFinite(width.value) && width.value >= 0
+        && height && 'value' in height && typeof height.value === 'number' && Number.isFinite(height.value) && height.value >= 0) labelBlock = block
+    }
+    const at = layoutEdges.length, occurrence = bundleTokens[at]
+    const currentLabel = (): number | undefined => {
+      const actual = edges[at]
+      // This existing private token only prevents a stale getter surviving
+      // append/rollback ABA; it is not a bundle or route proof.
+      if (!actual || bundleTokens[at] !== occurrence || actual.owner !== row.owner || actual.path !== row.path || actual.sourceIndex !== row.sourceIndex || actual.labelBlock !== block) changedLayoutInputs()
+      const label = actual.label
+      if (label !== undefined && (!Number.isSafeInteger(label) || geometry.points.active[label] !== 1 || geometry.points.owner[label] !== row.owner || geometry.points.role[label] !== 'text-anchor')) changedLayoutInputs()
+      return label
+    }
     const read: RouteLayoutEdge = Object.freeze({ owner: row.owner, from: row.from, to: row.to, path: row.path, sourceIndex: row.sourceIndex,
-      presentation: Object.freeze({ id: presentation.id, source: presentation.source, target: presentation.target, edgeIndex: presentation.edgeIndex, style: presentation.style }) })
-    const at = layoutEdges.length
+      presentation: Object.freeze({ id: presentation.id, source: presentation.source, target: presentation.target, edgeIndex: presentation.edgeIndex, style: presentation.style, label: presentation.label }),
+      ...(labelBlock ? { labelBlock } : {}), get label() { return currentLabel() }, ...(inlineStrokeWidth !== undefined ? { inlineStrokeWidth } : {}) })
     edgeGuards.push(() => {
-      verifySource(); verifyPresentation()
+      verifySource(); verifyPresentation(); verifyStroke?.()
       const actual = edges[at], identity = placement.identities.entries[row.owner]
       if (!actual || graphEdges[row.sourceIndex] !== source || actual.owner !== row.owner || actual.from !== row.from || actual.to !== row.to || actual.path !== row.path || actual.sourceIndex !== row.sourceIndex
         || geometry.paths.owner[row.path] !== row.owner || identity?.from !== row.from || identity.to !== row.to) changedLayoutInputs()
       // Label/certificate edits replace rows and may replace the presentation;
       // all immutable occurrence fields still have to match their add boundary.
-      for (const key of ['id', 'source', 'target', 'edgeIndex', 'style'] as const) {
+      for (const key of ['id', 'source', 'target', 'edgeIndex', 'style', 'label', 'inlineStyle'] as const) {
         const before = resolveDataField(presentation, key), field = resolveDataField(actual.presentation, key)
         const owner = before.owner === presentation ? actual.presentation : before.owner
-        if (Object.getPrototypeOf(actual.presentation) !== Object.getPrototypeOf(presentation) || field.present !== before.present || field.owner !== owner || field.value !== read.presentation[key]) changedLayoutInputs()
+        if (Object.getPrototypeOf(actual.presentation) !== Object.getPrototypeOf(presentation) || field.present !== before.present || field.owner !== owner || field.value !== before.value) changedLayoutInputs()
       }
+      currentLabel()
     })
     layoutEdges.push(read)
   }
@@ -391,10 +424,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     rollback(frame: RouteCheckpoint): void { if (frames.at(-1) !== frame) throw new Error('Route checkpoint must close in LIFO order'); geometry.rollback(frame.geometry); frames.pop(); for (let at = journal.length - 1; at >= frame.start; at--) journal[at]!(); journal.length = frame.start },
   }
   const readonlyGeometry: GeometryView<'raw-pixel'> = Object.freeze({ identity: geometry.identity, unit: geometry.unit, get revision() { return geometry.revision }, boxes: geometry.boxes, points: geometry.points, paths: geometry.paths, ellipses: geometry.ellipses })
-  const inputs: RouteLayoutInputs = Object.freeze({ geometry: readonlyGeometry, index, identities: placement.identities.entries, nodes: roster(layoutNodes), edges: roster(layoutEdges) })
+  const inputs: RouteLayoutInputs = Object.freeze({ geometry: readonlyGeometry, index, identities: placement.identities.entries, nodes: roster(layoutNodes), edges: roster(layoutEdges), ...(lineWidth !== undefined ? { lineWidth } : {}) })
   const verifyStorage = retainDataFields(storage, ['geometry', 'index', 'placement', 'topology', 'graph', 'setup', 'nodes', 'groups', 'groupRoots', 'edges', 'portPoints'])
   layoutReaders.set(storage, () => {
-    verifyStorage(); verifyGraph()
+    verifyStorage(); verifyGraph(); verifySetupStyle(); verifyLineWidth()
     if (nodes.length !== layoutNodes.length || edges.length !== layoutEdges.length) changedLayoutInputs()
     for (const verify of nodeGuards) verify()
     for (const verify of edgeGuards) verify()
