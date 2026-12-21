@@ -15,6 +15,7 @@ import { createGeometrySlab, slabUsesIdentityTable } from '../core/slab.ts'
 import type { IdentityEntry, IdentityTable } from '../core/tables.ts'
 
 export interface LeafPaint { readonly fill?: string; readonly stroke?: string; readonly strokeWidth?: string; readonly strokeDasharray?: string }
+export const ABSENT_OWN_SVG_PRESENTATION = Object.freeze({ transform: 'absent', opacity: 'absent', display: 'absent', visibility: 'absent', paintOrder: 'absent' } as const)
 export type WrittenIdentity = Readonly<Pick<IdentityEntry, 'id' | 'role'>>
 interface LeafBase { readonly owner: number; readonly identity?: number; readonly className?: string; readonly paint: LeafPaint; readonly diagnosticIdentity?: WrittenIdentity }
 export interface RectangleOperation extends LeafBase {
@@ -39,6 +40,8 @@ export interface LeafPaintList<Unit extends PixelGeometryUnit> extends PaintList
   readonly texts: readonly PixelTextBlock[]
 }
 export interface WrittenLeafOperation {
+  /** Actual absence of own attributes, not computed CSS presentation. */
+  readonly ownAttributes: typeof ABSENT_OWN_SVG_PRESENTATION
   readonly kind: 'rect' | 'prepared-text'
   readonly owner: number
   readonly primitive: LeafOperation['primitive']
@@ -205,7 +208,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     }
     leaves.push(svg)
     const declared = list.identities[op.owner]!
-    observed.push(Object.freeze({ kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : {}), declaredOwner: Object.freeze({ index: op.owner, id: declared.id, role: declared.role }), ...(publicIdentity ? { publicIdentity } : {}), ...(emittedClass !== undefined ? { className: emittedClass } : {}), complete: op.kind === 'rect', numbers: Object.freeze(numbers), paint: Object.freeze(writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: Object.freeze(textEmission), typography: Object.freeze({ fontSize: typography.fontSize!, fontWeight: typography.fontWeight!, ...(typography.fontFamily !== undefined ? { fontFamily: typography.fontFamily } : {}), ...(typography.letterSpacing !== undefined ? { letterSpacing: typography.letterSpacing } : {}) }) } : {}) }))
+    observed.push(Object.freeze({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : {}), declaredOwner: Object.freeze({ index: op.owner, id: declared.id, role: declared.role }), ...(publicIdentity ? { publicIdentity } : {}), ...(emittedClass !== undefined ? { className: emittedClass } : {}), complete: op.kind === 'rect', numbers: Object.freeze(numbers), paint: Object.freeze(writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: Object.freeze(textEmission), typography: Object.freeze({ fontSize: typography.fontSize!, fontWeight: typography.fontWeight!, ...(typography.fontFamily !== undefined ? { fontFamily: typography.fontFamily } : {}), ...(typography.letterSpacing !== undefined ? { letterSpacing: typography.letterSpacing } : {}) }) } : {}) }))
   }
   return Object.freeze({ svg: leaves.join('\n'), leaves: Object.freeze(leaves), source: Object.freeze({ identity: list.geometry.identity, revision: list.geometry.revision }), observation: Object.freeze({ geometry: emitted.snapshot(), operations: Object.freeze(observed) }), limitations: Object.freeze(['Leaf output only; document shell, style/font resources, accessibility injection, namespaces and final security policy are not implemented by this leaf emitter.', 'Prepared text observations include actual root/line/fragment attributes; descendant glyph ink and independent paint certification remain unverified.', 'Retained prepared-block ownership does not establish measurement execution/profile provenance.']) })
 }

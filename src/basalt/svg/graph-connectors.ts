@@ -91,6 +91,7 @@ export interface WrittenGraphConnectors {
   readonly limitations: readonly string[]
 }
 const owned = new WeakSet<object>()
+const ownedDocuments = new WeakSet<object>()
 function refuse(): never { throw new TypeError('Unsupported graph connector or marker presentation') }
 function only(value: object, keys: readonly string[]): void { if (Object.keys(value).some(key => !keys.includes(key))) refuse() }
 function text(value: string): string { if (typeof value !== 'string' || xmlCarriableText(value) !== value) refuse(); return value }
@@ -387,14 +388,15 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
   const labelList = options.visualLabels ? createLeafPaintList(slab, identities, texts, labelOperations) : undefined
   const result = Object.freeze({ geometry: labelList?.geometry ?? slab.snapshot(), identities: labelList?.identities ?? Object.freeze([...identities.entries]), operations: Object.freeze(operations), markers: Object.freeze(markers), colors, ...(labelList ? { labelList } : {}), labelGroups: Object.freeze(labelGroups), ...(options.document ? { header: header!, events: Object.freeze(events), surfaces: Object.freeze(surfaces) } : {}) })
   owned.add(result)
+  if (options.document) ownedDocuments.add(result)
   return result
 }
 
 /** The actual current-order connector slice; explicit visual label selection. */
-export function recordGraphConnectors(context: RenderContext<PositionedGraph>, source: string, options: Readonly<{ visualLabels: boolean }>): RecordedGraphConnectors { return recordGraph(context, source, options) }
+export function recordGraphConnectors(context: RenderContext<PositionedGraph>, source: string, options: Readonly<{ visualLabels: boolean }>): RecordedGraphConnectors { only(options, ['visualLabels']); return recordGraph(context, source, { visualLabels: options.visualLabels }) }
 /** Entire admitted drawing, one producer invocation and one request store. */
 export function recordGraphDocument(context: RenderContext<PositionedGraph>, source: string): RecordedGraphDocument { return recordGraph(context, source, { visualLabels: true, document: true }) as RecordedGraphDocument }
-export function isRecordedGraphDocument(value: unknown): value is RecordedGraphDocument { return value !== null && typeof value === 'object' && owned.has(value) && 'events' in value }
+export function isRecordedGraphDocument(value: unknown): value is RecordedGraphDocument { return value !== null && typeof value === 'object' && ownedDocuments.has(value) }
 
 /** Independent typed connector + marker emission. No Scene construction, raw d
  * admission, SVG reparsing or old whole-document finishing is used. */
