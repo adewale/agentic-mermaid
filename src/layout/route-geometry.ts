@@ -7,7 +7,7 @@ import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { type RouteChannelGeometry } from '../shared/route-channel-geometry.ts'
 import type { AnyPort, DiamondFacet, Direction, MermaidGraph, MermaidSubgraph, Point, PortSemanticRole, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteClass, RoutePortAssignment } from '../types.ts'
 import { isOutwardShapeApproach } from '../shape-clipping.ts'
-import { pointOnRoutingBoundary, pointOnShapeSide, shapeCardinalPorts, shapeRoutingProfile } from '../shape-outline.ts'
+import { pointOnRoutingBoundary, pointOnShapeSide, shapeCardinalPorts, shapeRoutingProfile, type ShapeRoutingInput } from '../shape-outline.ts'
 import { curvedFaceBand } from './curved-face-band.ts'
 import { renderedEndpointContact } from '../rendered-endpoint-diagnostics.ts'
 import { labelRectangle } from '../shared/edge-label-geometry.ts'
@@ -98,7 +98,7 @@ export const HOOK_STUB_MIN = 8
 /** The four canonical connection points. Their cross coordinate stays on the
  * node centerline, while their main coordinate comes from the same production
  * outline authority used by paint and clipping. */
-export function shapePorts(node: PositionedNode): Record<PortSide, Point> {
+export function shapePorts(node: ShapeRoutingInput): Record<PortSide, Point> {
   return shapeCardinalPorts(node)
 }
 
@@ -110,7 +110,7 @@ export function shapePorts(node: PositionedNode): Record<PortSide, Point> {
  * (|dx|/hw + |dy|/hh = 1). Diamond-only: every other shape keeps its four
  * cardinal ports via shapePorts(); this is a strictly additive attachment set.
  */
-export function diamondFacetPorts(node: PositionedNode): Record<DiamondFacet, Point> {
+export function diamondFacetPorts(node: ShapeRoutingInput): Record<DiamondFacet, Point> {
   const cx = node.x + node.width / 2
   const cy = node.y + node.height / 2
   const qw = node.width / 4
@@ -150,7 +150,7 @@ export function portAt(node: PositionedNode, pt: Point): AnyPort | undefined {
  * its boundary. Position alone cannot prove a usable attachment: a horizontal
  * shaft ending at a rectangle's north port is tangent to its painted border.
  * Conservative envelopes have no exact approach proof and are excluded. */
-export function invalidEndpointApproaches(edge: PositionedEdge, source?: PositionedNode, target?: PositionedNode): number {
+export function invalidEndpointApproaches(edge: Pick<PositionedEdge, 'points'>, source?: ShapeRoutingInput, target?: ShapeRoutingInput): number {
   let invalid = 0
   for (const [node, start] of [
     [source, true],
@@ -202,7 +202,7 @@ export function steepArrivals(edge: PositionedEdge, source?: PositionedNode, tar
 /** Remove a shaft that runs along its own node border before leaving it.
  * Keeping the last boundary point preserves the outward segment, while a
  * second clip of the tangent run can reverse it through the node instead. */
-export function trimBoundaryEndpointRuns(edge: PositionedEdge, source?: PositionedNode, target?: PositionedNode): void {
+export function trimBoundaryEndpointRuns(edge: Pick<PositionedEdge, 'points'>, source?: ShapeRoutingInput, target?: ShapeRoutingInput): void {
   for (const [node, start] of [
     [source, true],
     [target, false],
@@ -229,7 +229,7 @@ export function isStraightenable(node: PositionedNode): boolean {
   return boundary.kind !== 'envelope' && boundary.kind !== 'none'
 }
 
-export function hasFacetAttachments(node: PositionedNode): boolean {
+export function hasFacetAttachments(node: ShapeRoutingInput): boolean {
   const profile = shapeRoutingProfile(node)
   return profile.boundary.kind === 'polygon' && (['N', 'E', 'S', 'W'] as const).every(side => profile.sides[side].kind === 'dynamic')
 }

@@ -8,7 +8,7 @@ import { resolveRenderStyle } from '../../styles.ts'
 import { routeBreaksHeader } from '../../graph-group-header.ts'
 import { doglegBetween, hookedElbow, routeClearOfNodes, segmentClearOfNodes } from './shared.ts'
 import { invalidEndpointApproaches, PORT_TOLERANCE, steepArrivals, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
-import { pointOnRoutingBoundary, shapeRoutingProfile } from '../../shape-outline.ts'
+import { pointOnRoutingBoundary, shapeRoutingProfile, type ShapeRoutingInput } from '../../shape-outline.ts'
 import { isOutwardShapeApproach } from '../../shape-clipping.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
 import { TITLE_ARRIVAL_GAP } from '../graph-measurement.ts'
@@ -41,24 +41,36 @@ const DEFAULT_STYLE: LabelMetricsStyle = resolveRenderStyle({})
  */
 export function reanchorOffOutlineEndpoints(nodes: PositionedNode[], edges: PositionedEdge[], graph: Pick<MermaidGraph, 'direction'>, style: LabelMetricsStyle = DEFAULT_STYLE, seatGraph: SeatGraph = { nodes, edges }): void {
   const nodeMap = new Map(nodes.map(n => [n.id, n]))
-  const f = layoutFlow(graph.direction)
   for (const edge of edges) {
     if (edge.source === edge.target || edge.points.length < 2) continue
     const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
     if (!source || !target) continue
-    const srcOff = !onShapeOutline(source, edge.points[0]!)
-    const tgtOff = !onShapeOutline(target, edge.points[edge.points.length - 1]!)
-    if (!srcOff && !tgtOff) continue
-    const start = shapePorts(source)[f.sourceSide]
-    const end = shapePorts(target)[f.targetSide]
-    const elbow = hookedElbow(start[f.main], end[f.main], terminalHookLength(style, edge, 'start'), terminalHookLength(style, edge, 'end'))
-    const route = doglegBetween(start, end, graph.direction, elbow)
-    if (!routeClearOfNodes(route, nodes, new Set([edge.source, edge.target]))) continue
+    const route = offOutlineRoute(source, target, edge.points, graph.direction, edge, style,
+      points => routeClearOfNodes(points, nodes, new Set([edge.source, edge.target])))
+    if (!route) continue
     const savedCert = edge.routeCertificate
     edge.points = route
     recertifyReroutedEdge(edge, savedCert, source, target)
     seatCaption(edge, seatGraph, style)
   }
+}
+
+/** Existing point proposal, independent of label seating and certification.
+ * Those default consumers only update their own label/certificate fields. */
+export function offOutlineRoute(
+  source: ShapeRoutingInput, target: ShapeRoutingInput, points: readonly Point[], direction: MermaidGraph['direction'],
+  edge: Parameters<typeof terminalHookLength>[1], style: LabelMetricsStyle, clear: (points: Point[]) => boolean,
+): Point[] | undefined {
+  if (points.length < 2) return undefined
+  const f = layoutFlow(direction)
+  const srcOff = !onShapeOutline(source, points[0]!)
+  const tgtOff = !onShapeOutline(target, points[points.length - 1]!)
+  if (!srcOff && !tgtOff) return undefined
+  const start = shapePorts(source)[f.sourceSide]
+  const end = shapePorts(target)[f.targetSide]
+  const elbow = hookedElbow(start[f.main], end[f.main], terminalHookLength(style, edge, 'start'), terminalHookLength(style, edge, 'end'))
+  const route = doglegBetween(start, end, direction, elbow)
+  return clear(route) ? route : undefined
 }
 
 /**

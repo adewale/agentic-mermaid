@@ -1,0 +1,125 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { join, resolve } from 'node:path'
+import { realDiagrams } from '../quality/real-diagrams.ts'
+import { currentAdapter, difference, revision, snapshot, trackedChanges, type Capture, type PassSnapshot, type Value } from './oracle.ts'
+import type { RouteStorage } from '../../src/basalt/graph/route/model.ts'
+import type { GraphPlacementInputObservation } from '../../src/layout-engine.ts'
+import type { RenderOptions, PositionedGraph } from '../../src/types.ts'
+import { ownedLabelContent } from '../../src/layout/positioned-values.ts'
+
+/** Evaluation projection only. Runtime route consumers read slab primitives;
+ * this does not create a positioned runtime or run any legacy route pass. */
+export function routeGeometry(state: RouteStorage): Value {
+  const { placement } = state
+  const rectangle = (at: number) => { const { x, y, width, height } = state.box(at); return { x, y, width, height } }
+  const group = (at: number): unknown => {
+    const value = state.groups[at]!, source = value.source
+    return { id: placement.nodes[value.placed]!.id, label: source.label ?? '', labelBlock: value.labelBlock,
+      ...(source.labelContent ? { labelContent: ownedLabelContent(source.labelContent) } : {}), ...rectangle(value.box), children: value.children.map(group),
+      ...(source.headerMinHeight !== undefined ? { headerMinHeight: source.headerMinHeight } : {}), ...(source.concurrencyRegion ? { concurrencyRegion: true } : {}),
+      ...(value.inlineStyle ? { inlineStyle: value.inlineStyle } : {}), headerHeight: value.headerHeight,
+    }
+  }
+  return snapshot({
+    nodes: state.nodes.map(value => { const source = value.source; return { id: placement.nodes[value.placed]!.id, label: source.label,
+      ...(source.labelContent ? { labelContent: ownedLabelContent(source.labelContent) } : {}), labelBlock: value.labelBlock, shape: source.shape,
+      ...(source.borders !== undefined ? { borders: source.borders } : {}), ...(source.floatingNoteId !== undefined ? { floatingNoteId: source.floatingNoteId } : {}), ...(source.semanticShape !== undefined ? { semanticShape: source.semanticShape } : {}),
+      ...rectangle(value.box), inlineStyle: value.inlineStyle, classNames: value.classNames,
+      ...(source.icon ? { icon: source.icon } : {}), ...(source.image ? { image: source.image } : {}), ...(source.imageFrame ? { imageFrame: source.imageFrame } : {}), ...(source.iconForm ? { iconForm: source.iconForm } : {}), ...(source.href ? { href: source.href } : {}),
+      ...(value.iconFallbackBlock ? { iconFallbackBlock: value.iconFallbackBlock } : {}),
+    } }),
+    edges: state.edges.map(value => ({ ...value.presentation, points: state.pathPoints(value.path), labelPosition: value.label === undefined ? undefined : state.point(value.label), ...(value.labelBlock ? { labelBlock: value.labelBlock } : {}) })),
+    groups: state.groupRoots.map(group), notes: [], frozen: false,
+  })
+}
+
+/** At stages1–3 no bundle/certificate producer has run. Count the frozen
+ * source artifact independently of the candidate's maintained counters. */
+function referenceLayerMetrics(value: Value | undefined): { bends: number; straight: number } {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.edges)) throw new Error('Missing source metric boundary')
+  let bends = 0, straight = 0
+  for (const edge of value.edges) {
+    if (!edge || typeof edge !== 'object' || Array.isArray(edge) || !Array.isArray(edge.points)) throw new Error('Missing source metric route')
+    if (edge.routeCertificate !== undefined) throw new Error('Pre-contract metric source unexpectedly has a certificate')
+    if (edge.style !== 'invisible') { bends += Math.max(0, edge.points.length - 2); if (edge.points.length === 2) straight++ }
+  }
+  return { bends, straight }
+}
+
+if (import.meta.main) {
+  const arg = (name: string) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] }
+  if (!arg('--reference') || !arg('--out') || !arg('--reference-source')) throw new Error('Usage: bun eval/basalt/route.ts --reference schema2-capture --out report.json --reference-source frozen-checkout [--root checkout] [--id substring] [--family flowchart|state]')
+  const root = resolve(arg('--root') ?? join(import.meta.dir, '../..')), referenceRoot = resolve(arg('--reference')!)
+  const manifest = JSON.parse(readFileSync(join(referenceRoot, 'manifest.json'), 'utf8')) as { schema: number; revision: string; dirty: string[]; adapterTracked: boolean; options: RenderOptions; rows: { id: string; family: string; sourceSha256: string; file: string }[] }
+  if (manifest.schema !== 2) throw new Error('Route comparison requires frozen schema2 input')
+  const engine = await import(resolve(root, 'src/layout-engine.ts')) as typeof import('../../src/layout-engine.ts')
+  const topologyModule = await import(resolve(root, 'src/basalt/graph/place/topology.ts')) as typeof import('../../src/basalt/graph/place/topology.ts')
+  const direct = await import(resolve(root, 'src/basalt/graph/place/direct.ts')) as typeof import('../../src/basalt/graph/place/direct.ts')
+  const ids = await import(resolve(root, 'src/basalt/core/ids.ts')) as typeof import('../../src/basalt/core/ids.ts')
+  const route = await import(resolve(root, 'src/basalt/graph/route/index.ts')) as typeof import('../../src/basalt/graph/route/index.ts')
+  const referenceSource = resolve(arg('--reference-source')!), referenceSourceRevision = revision(referenceSource), referenceSourceDirty = trackedChanges(referenceSource)
+  if (referenceSourceRevision !== manifest.revision || referenceSourceDirty.length) throw new Error('Frozen metric source must be clean at the reference revision')
+  // Measure the retained SOURCE payload using its original, independently
+  // frozen rubric. This is evaluation-only; no legacy graph is candidate output.
+  const referenceRubric = await import(resolve(referenceSource, 'src/layout-rubric.ts')) as typeof import('../../src/layout-rubric.ts')
+  const referenceMetrics = (value: Value | undefined) => {
+    const counts = referenceLayerMetrics(value), positioned = value as unknown as PositionedGraph
+    if (!Array.isArray(positioned.nodes)) throw new Error('Missing source node metric boundary')
+    return { ...counts, portRate: referenceRubric.portEndpointRate(positioned, true), crossings: referenceRubric.countEdgeCrossings(positioned.edges) }
+  }
+  const sourceRevision = revision(root), dirty = trackedChanges(root), sources = new Map((await realDiagrams(root)).map(diagram => [diagram.id, diagram]))
+  const selected = manifest.rows.filter(row => ['flowchart', 'state'].includes(row.family) && (!arg('--family') || row.family === arg('--family')) && (!arg('--id') || row.id.includes(arg('--id')!)))
+  if (!selected.length) throw new Error('No flowchart/state reference diagrams selected')
+  const stages = ['extractEdgesRecursively', 'alignLayerNodes', 'equalizePeerNodeDimensions', 'alignPortLanes']
+  type Attempt = { stages: Record<string, Value>; metrics: Record<string, { before: { bends: number; straight: number; portRate?: number; crossings?: number }; after: { bends: number; straight: number; portRate?: number; crossings?: number } }>; error?: string; contacts?: { proposed: number; blocked: number; committed: number } }
+  let pending: Attempt | undefined, byAttempt = new Map<number, Attempt>(), observed: PassSnapshot[] = [], source = ''
+  const adapter = await currentAdapter(root, undefined, checkpoint => { if (checkpoint.pass === 'initial' && pending) { byAttempt.set(checkpoint.attempt, pending); pending = undefined } if (stages.includes(checkpoint.pass)) observed.push(checkpoint) })
+  const probe = (event: GraphPlacementInputObservation): void => {
+    const attempt: Attempt = { stages: {}, metrics: {} }; pending = attempt
+    try {
+      // Explicit private source-occurrence owners; no final public draw IDs.
+      const identities = ids.createIdentityTable(source), canvas = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
+      const groups = (values: typeof event.graph.subgraphs, parent?: number): void => { for (const group of values) { const owner = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, owner); groups(group.children, owner) } }
+      groups(event.graph.subgraphs)
+      for (const id of event.graph.nodes.keys()) identities.intern({ id, role: 'node', parent: parents.get(id) })
+      const edges = event.graph.edges.map((edge, index) => identities.intern({ id: edge.id ?? `source-edge:${index}`, role: 'edge', from: identities.find(edge.source, 'node') ?? identities.find(edge.source, 'group'), to: identities.find(edge.target, 'node') ?? identities.find(edge.target, 'group') }))
+      const { target, topology } = topologyModule.createPlacementTopology(), prepared = event.produce(target), dense = topologyModule.compilePlacementTopology(topology, prepared.elkGraph)
+      const placed = direct.placeGraph(dense, { identities, root: canvas, edges }, event.reuse, event.singleNodePadding)
+      const result = route.extractDirectRoutes(placed, dense, event.graph, event.routing)
+      attempt.stages.extractEdgesRecursively = routeGeometry(result.state); attempt.contacts = result.contacts
+      attempt.metrics.alignLayerNodes = route.alignRouteLayers(result.state)
+      attempt.stages.alignLayerNodes = routeGeometry(result.state)
+      attempt.metrics.equalizePeerNodeDimensions = route.equalizeRoutePeers(result.state)
+      attempt.stages.equalizePeerNodeDimensions = routeGeometry(result.state)
+      attempt.metrics.alignPortLanes = route.alignRoutePorts(result.state)
+      attempt.stages.alignPortLanes = routeGeometry(result.state)
+    } catch (error) { attempt.error = error instanceof Error ? `${error.name}: ${error.message}` : String(error) }
+  }
+  const rows = []
+  for (const row of selected) {
+    const diagram = sources.get(row.id)
+    if (!diagram || createHash('sha256').update(diagram.source).digest('hex') !== row.sourceSha256) throw new Error('Reference source differs: ' + row.id)
+    source = diagram.source; pending = undefined; byAttempt = new Map(); observed = []
+    const actual = engine.withGraphPlacementInputObserver(probe, () => adapter.capture(diagram, manifest.options)), expected = JSON.parse(readFileSync(join(referenceRoot, row.file), 'utf8')) as Capture
+    const legacyMismatch = difference(snapshot({ passes: expected.passes, final: expected.final, view: expected.view }), snapshot({ passes: actual.passes, final: actual.final, view: actual.view }))
+    const reference = expected.passes.filter(pass => stages.includes(pass.pass))
+    const checkpoints = observed.map((checkpoint, at) => {
+      const direct = byAttempt.get(checkpoint.attempt), geometry = direct?.stages[checkpoint.pass], mismatch = geometry === undefined ? undefined : difference(reference[at]?.geometry, geometry)
+      const prior = stages[stages.indexOf(checkpoint.pass) - 1], before = expected.passes.find(pass => pass.attempt === reference[at]?.attempt && pass.pass === prior)?.geometry
+      const metricSource = checkpoint.pass === 'alignPortLanes' ? referenceMetrics : referenceLayerMetrics
+      const sourceMetrics = prior ? { before: metricSource(before), after: metricSource(reference[at]?.geometry) } : undefined
+      const metrics = direct?.metrics[checkpoint.pass], metricDifference = sourceMetrics ? difference(snapshot(sourceMetrics), metrics ? snapshot(metrics) : undefined) : undefined
+      return { attempt: checkpoint.attempt, pass: checkpoint.pass, status: !direct || geometry === undefined || mismatch || metricDifference ? 'failed' : 'matched', error: geometry === undefined ? direct?.error : undefined, contacts: checkpoint.pass === 'extractEdgesRecursively' ? direct?.contacts : undefined, ...(mismatch ? { mismatch } : {}), ...(sourceMetrics ? { sourceMetrics, metrics } : {}), ...(metricDifference ? { metricDifference } : {}) }
+    })
+    const failed = Boolean(expected.error || actual.error || legacyMismatch || checkpoints.length !== reference.length || checkpoints.some(row => row.status === 'failed'))
+    rows.push({ id: row.id, family: row.family, status: failed ? 'failed' : reference.length ? 'matched' : 'not-run', checkpoints, ...(legacyMismatch ? { legacyMismatch } : {}), ...(actual.error ? { error: actual.error } : {}) })
+  }
+  if (sourceRevision !== revision(root) || JSON.stringify(dirty) !== JSON.stringify(trackedChanges(root))) throw new Error('Producer checkout changed during route comparison')
+  if (referenceSourceRevision !== revision(referenceSource) || JSON.stringify(referenceSourceDirty) !== JSON.stringify(trackedChanges(referenceSource))) throw new Error('Frozen metric source changed during comparison')
+  const report = { referenceSourceRevision, referenceSourceDirty, scope: 'Direct extraction + layer alignment + peer sizing + port lanes only; remaining15stages not ported; no final direct/G1 claim', referenceRevision: manifest.revision, candidateRevision: sourceRevision, candidateDirty: dirty, qualified: manifest.dirty.length === 0 && manifest.adapterTracked === true && dirty.length === 0,
+    matched: rows.filter(row => row.status === 'matched').length, failed: rows.filter(row => row.status === 'failed').length, notRun: rows.filter(row => row.status === 'not-run').length, checkpointsMatched: rows.flatMap(row => row.checkpoints).filter(row => row.status === 'matched').length, rows,
+  }
+  writeFileSync(arg('--out')!, JSON.stringify(report, null, 2)); console.log(JSON.stringify({ ...report, rows: undefined, out: resolve(arg('--out')!) }, null, 2))
+  if (!report.qualified || report.failed) process.exitCode = 1
+}

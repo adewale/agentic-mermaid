@@ -1,4 +1,5 @@
 import type { ElkNode } from 'elkjs'
+import { elkPlacementTarget, type PlacementTarget } from '../basalt/graph/place/target.ts'
 import type { GraphLayoutHints, MermaidGraph } from '../types.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
 
@@ -8,10 +9,14 @@ function invalidHint(reason: string): never {
 
 /** Hints only change layout metadata. Authored nodes and relationships are never removed. */
 export function applyLayoutHints(root: ElkNode, graph: MermaidGraph, hints?: GraphLayoutHints): void {
+  applyPlacementHints(root, graph, hints, elkPlacementTarget)
+}
+
+export function applyPlacementHints<Node, Edge>(root: Node, graph: MermaidGraph, hints: GraphLayoutHints | undefined, target: PlacementTarget<Node, Edge>): void {
   if (!hints) return
-  const nodes = new Map<string, { node: ElkNode; parent: ElkNode }>()
-  const visit = (parent: ElkNode) => {
-    for (const node of parent.children ?? []) { nodes.set(node.id, { node, parent }); visit(node) }
+  const nodes = new Map<string, { node: Node; parent: Node }>()
+  const visit = (parent: Node) => {
+    for (const node of target.children(parent) ?? []) { nodes.set(target.node(node).id, { node, parent }); visit(node) }
   }
   visit(root)
   const requireNode = (id: string) => {
@@ -19,18 +24,18 @@ export function applyLayoutHints(root: ElkNode, graph: MermaidGraph, hints?: Gra
     if (!entry || !graph.nodes.has(id)) invalidHint(`unknown node "${id}"`)
     return entry
   }
-  const rankedParents = new Set<ElkNode>()
+  const rankedParents = new Set<Node>()
   if (hints.ranks) {
     for (const [id, rank] of Object.entries(hints.ranks)) {
       const { node, parent } = requireNode(id)
       if (!Number.isSafeInteger(rank) || rank < 0 || rank > 10000) invalidHint(`rank for "${id}" must be an integer in [0,10000]`)
       rankedParents.add(parent)
-      parent.layoutOptions = { ...parent.layoutOptions, 'elk.partitioning.activate': 'true' }
-      node.layoutOptions = { ...node.layoutOptions, 'elk.partitioning.partition': String(rank) }
+      target.node(parent).layoutOptions = { ...target.node(parent).layoutOptions, 'elk.partitioning.activate': 'true' }
+      target.node(node).layoutOptions = { ...target.node(node).layoutOptions, 'elk.partitioning.partition': String(rank) }
     }
   }
-  for (const parent of rankedParents) for (const node of parent.children ?? []) {
-    node.layoutOptions = { 'elk.partitioning.partition': '0', ...node.layoutOptions }
+  for (const parent of rankedParents) for (const node of target.children(parent) ?? []) {
+    target.node(node).layoutOptions = { 'elk.partitioning.partition': '0', ...target.node(node).layoutOptions }
   }
   const grouped = new Set<string>()
   for (const ids of hints.adjacent ?? []) {
@@ -42,10 +47,10 @@ export function applyLayoutHints(root: ElkNode, graph: MermaidGraph, hints?: Gra
       if (grouped.has(id)) invalidHint('a node cannot repeat in adjacency groups')
       grouped.add(id)
     }
-    const children = parent.children!
+    const children = target.children(parent)!
     const first = Math.min(...entries.map(entry => children.indexOf(entry.node)))
-    parent.children = [...children.slice(0, first), ...entries.map(entry => entry.node), ...children.slice(first).filter(node => !ids.includes(node.id))]
-    parent.layoutOptions = { ...parent.layoutOptions, 'elk.layered.crossingMinimization.forceNodeModelOrder': 'true' }
+    target.setChildren(parent, [...children.slice(0, first), ...entries.map(entry => entry.node), ...children.slice(first).filter(node => !ids.includes(target.node(node).id))])
+    target.node(parent).layoutOptions = { ...target.node(parent).layoutOptions, 'elk.layered.crossingMinimization.forceNodeModelOrder': 'true' }
   }
   const edgeIndices = edgeSelectorIndices(graph.edges)
   const preferred = new Set((hints.shortEdges ?? []).map(id => {
@@ -53,12 +58,12 @@ export function applyLayoutHints(root: ElkNode, graph: MermaidGraph, hints?: Gra
     if (index === undefined) invalidHint(`unknown edge "${id}"`)
     return index
   }))
-  const prioritize = (container: ElkNode) => {
-    for (const edge of container.edges ?? []) {
-      const match = /^e(\d+)(?:_|$)/.exec(edge.id)
-      if (match && preferred.has(Number(match[1]))) edge.layoutOptions = { ...edge.layoutOptions, 'elk.layered.priority.shortness': '100', 'elk.layered.priority.direction': '100' }
+  const prioritize = (container: Node) => {
+    for (const edge of target.edges(container) ?? []) {
+      const match = /^e(\d+)(?:_|$)/.exec(target.edge(edge).id)
+      if (match && preferred.has(Number(match[1]))) target.edge(edge).layoutOptions = { ...target.edge(edge).layoutOptions, 'elk.layered.priority.shortness': '100', 'elk.layered.priority.direction': '100' }
     }
-    container.children?.forEach(prioritize)
+    target.children(container)?.forEach(prioritize)
   }
   prioritize(root)
 }

@@ -18,7 +18,7 @@ export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
 
 import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from './types.ts'
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT } from './route-finishing.ts'
-import { shapeRoutingProfile } from './shape-outline.ts'
+import { shapeRoutingProfile, type ShapeRoutingInput } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { hasFacetAttachments } from './layout/route-geometry.ts'
 import { graphTextBlock } from './graph-text.ts'
@@ -141,7 +141,7 @@ function nearPort(p: Point, x: number, y: number): boolean {
   return Math.abs(x - p.x) <= 0.5 && Math.abs(y - p.y) <= 0.5
 }
 
-function onDesignatedPort(node: PositionedNode, p: Point): boolean {
+function onDesignatedPort(node: ShapeRoutingInput, p: Point): boolean {
   // Scoring needs no writable route points. Snapshot all four preferences
   // before reading the endpoint, including envelope and no-outline fallbacks.
   const { sides } = shapeRoutingProfile(node)
@@ -158,13 +158,13 @@ function onDesignatedPort(node: PositionedNode, p: Point): boolean {
 }
 
 /** Whether a point lies on the rendered outline, within `tol` px. */
-export function onShapeOutline(node: PositionedNode, p: Point, tol = 1.5): boolean {
+export function onShapeOutline(node: ShapeRoutingInput, p: Point, tol = 1.5): boolean {
   const contact = renderedEndpointContact(node, p, tol)
   return contact.policy === 'none' || contact.onBoundary
 }
 
 /** Shared visible-route predicate, also used by public quality measurement. */
-export function countEdgeCrossings(edges: readonly PositionedEdge[], involved?: ReadonlySet<number>): number {
+export function countEdgeCrossings(edges: readonly Pick<PositionedEdge, 'style' | 'points'>[], involved?: ReadonlySet<number>): number {
   return countPolylineCrossings(edges.map(edge => ({ points: edge.points, visible: edge.style !== 'invisible' })), involved)
 }
 
@@ -195,21 +195,31 @@ export function countParallelRouteOverlaps(edges: readonly InkEdge[], involved?:
 }
 
 export function portEndpointRate(positioned: Pick<PositionedGraph, 'nodes' | 'edges'>, visibleOnly = false): number {
-  const nodes = new Map(positioned.nodes.map(node => [node.id, node]))
+  const counts = portGeometryCounts(positioned.nodes, positioned.edges, node => node.id, node => node, edge => edge, edge => edge.points, visibleOnly)
+  return counts.measured === 0 ? 1 : counts.attached / counts.measured
+}
+
+/** Same roster and endpoint accounting over genuine shape/route inputs. */
+export function portGeometryCounts<Node, Edge>(nodes: readonly Node[], edges: readonly Edge[], id: (node: Node) => string, shape: (node: Node) => ShapeRoutingInput, metadata: (edge: Edge) => Pick<PositionedEdge, 'source' | 'target' | 'style'>, points: (edge: Edge) => readonly Point[], visibleOnly = false): { measured: number; attached: number } {
+  const nodeMap = new Map(nodes.map(node => [id(node), node]))
   let measured = 0, attached = 0
-  const measure = (id: string, point: Point | undefined) => {
-    const node = nodes.get(id)
-    if (!node) return
-    measured++
-    if (point && onDesignatedPort(node, point)) attached++
+  const measure = (name: string, point: Point | undefined) => {
+    const node = nodeMap.get(name)
+    if (node === undefined) return
+    measured++; attached += portAttachment(shape(node), point)
   }
-  for (const edge of positioned.edges) {
-    if (visibleOnly && edge.style === 'invisible') continue
-    const source = edge.source, first = edge.points[0], target = edge.target, last = edge.points.at(-1)
-    measure(source, first)
-    measure(target, last)
+  for (const edge of edges) {
+    const value = metadata(edge)
+    if (visibleOnly && value.style === 'invisible') continue
+    const route = points(edge)
+    measure(value.source, route[0]); measure(value.target, route.at(-1))
   }
-  return measured === 0 ? 1 : attached / measured
+  return { measured, attached }
+}
+
+/** Current designated-port predicate, shared by maintained end counts. */
+export function portAttachment(node: ShapeRoutingInput, point: Point | undefined): number {
+  return Number(!!point && onDesignatedPort(node, point))
 }
 
 function pointToSegmentDistance(p: Point, a: Point, b: Point): number {
@@ -577,6 +587,14 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
   }
 }
 
+/** Point-count contributions after the established visibility, bundle and
+ * certificate exclusions. Shape/paint exclusions stay with their owner. */
+export function routePointBends(pointCount: number, nestedSelfLoop = false): number {
+  const bends = Math.max(0, pointCount - 2)
+  return nestedSelfLoop ? Math.min(bends, 2) : bends
+}
+export function routePointStraight(pointCount: number): number { return Number(pointCount === 2) }
+
 /** Requested pass-budget metrics share the final rubric's predicates without
  * running unrelated hard checks, collision pairs or label/hitch searches. */
 export function measureRubricMetrics(
@@ -585,7 +603,7 @@ export function measureRubricMetrics(
   requested: readonly RubricMetric[],
   style: ResolvedRenderStyle,
   bundled: ReadonlySet<PositionedEdge> = new Set(),
-  crossings: typeof countEdgeCrossings = countEdgeCrossings,
+  crossings: (edges: readonly PositionedEdge[], involved?: ReadonlySet<number>) => number = countEdgeCrossings,
 ): PassMetrics {
   const result: PassMetrics = {}
   for (const metric of requested) {
@@ -605,12 +623,11 @@ export function measureRubricMetrics(
         const nested = nestedSelfLoops(positioned.edges)
         result.bends = positioned.edges.reduce((sum, edge) => {
           if (edge.style === 'invisible' || (edge.routeCertificate ? hasBundleRouteExemption(edge) : bundled.has(edge) && hasConstructedBundleRoute(edge))) return sum
-          const bends = Math.max(0, edge.points.length - 2)
-          return sum + (nested.has(edge) ? Math.min(bends, 2) : bends)
+          return sum + routePointBends(edge.points.length, nested.has(edge))
         }, 0)
         break
       }
-      case 'straight': result.straight = positioned.edges.filter(edge => edge.style !== 'invisible' && edge.points.length === 2).length; break
+      case 'straight': result.straight = positioned.edges.filter(edge => edge.style !== 'invisible' && routePointStraight(edge.points.length) === 1).length; break
     }
   }
   return result

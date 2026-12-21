@@ -1,4 +1,4 @@
-import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
+import { graphEdgeMarkerPaintRegions, type GraphRouteInput } from '../graph-connectors.ts'
 import { routeScratch, withRouteScratch } from './route-scratch.ts'
 import { packedBounds } from './route-neighborhood.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
@@ -7,11 +7,11 @@ import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import type { Point, PositionedEdge, RouteBlocker } from '../types.ts'
 import { recordRevision, sameRevision, type RecordRevision } from '../shared/record-revision.ts'
 import type { LabelMetricsStyle, LaneContext } from './route-geometry.ts'
-import { terminalAssignment } from './terminal-assignment.ts'
+import { terminalAssignment, type TerminalAssignment, type TerminalPresentation } from './terminal-assignment.ts'
 
 type MarkerRegion = ReturnType<typeof graphEdgeMarkerPaintRegions>[number]
 
-function markerView(edge: PositionedEdge, style: LabelMetricsStyle, includeHull = true): { regions: MarkerRegion[]; points: Point[]; directional: boolean } {
+function markerView(edge: GraphRouteInput, style: LabelMetricsStyle, includeHull = true): { regions: MarkerRegion[]; points: Point[]; directional: boolean } {
   const points = edge.points.map(point => ({ x: Number(formatSvgNumber(point.x)), y: Number(formatSvgNumber(point.y)) }))
   const multiple = edge.style === 'thick' ? 2 : 1
   const lineWidth = Number(formatSvgNumber((style.lineWidth ?? 1) * multiple)) / multiple
@@ -34,14 +34,14 @@ function markerView(edge: PositionedEdge, style: LabelMetricsStyle, includeHull 
 /** Complete written marker supports for optional placement admission. Share
  * the same width/endpoint projection and curved orientation envelope used by
  * route preference guards, rather than preparing a second marker view. */
-export function routeMarkerPaintRegions(edge: PositionedEdge, style: LabelMetricsStyle): MarkerRegion[] | undefined {
+export function routeMarkerPaintRegions(edge: GraphRouteInput, style: LabelMetricsStyle): MarkerRegion[] | undefined {
   if (edge.style === 'invisible' || !edge.hasArrowStart && !edge.hasArrowEnd) return []
   if (!mappingKnown(edge, style)) return undefined
   const { regions } = markerView(edge, style)
   return regions.length === Number(Boolean(edge.hasArrowStart)) + Number(Boolean(edge.hasArrowEnd)) && regions.every(measured) ? regions : undefined
 }
 
-function mappingKnown(edge: PositionedEdge, style: LabelMetricsStyle): boolean {
+function mappingKnown(edge: GraphRouteInput, style: LabelMetricsStyle): boolean {
   if (!edge.points.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) return false
   if (style.edgeBendRadius !== undefined && !(Number.isFinite(style.edgeBendRadius) && style.edgeBendRadius >= 0)) return false
   // Authored widths select fixed user-space marker resources. Otherwise SVG
@@ -119,20 +119,25 @@ function separated(a: MarkerRegion, b: MarkerRegion): boolean {
  * occurrence drawn exactly on its twin, or one arrowhead standing for arrivals
  * the terminal assignment does not let share it. */
 export function indistinctOccurrencePairs(edges: readonly PositionedEdge[]): Array<{ a: PositionedEdge; b: PositionedEdge; reason: 'twin' | 'arrowhead' }> {
-  const byTarget = new Map<string, PositionedEdge[]>()
+  return indistinctGeometryPairs(edges, edge => edge, edge => edge.points, terminalAssignment(edges))
+}
+
+/** The existing occurrence predicate over explicit roster handles. */
+export function indistinctGeometryPairs<Edge>(edges: readonly Edge[], data: (edge: Edge) => TerminalPresentation, points: (edge: Edge) => readonly Point[], terminals: TerminalAssignment<Edge>): Array<{ a: Edge; b: Edge; reason: 'twin' | 'arrowhead' }> {
+  const byTarget = new Map<string, Edge[]>()
   for (const edge of edges) {
-    if (edge.style === 'invisible' || edge.source === edge.target || edge.points.length < 2) continue
-    const group = byTarget.get(edge.target)
+    const value = data(edge)
+    if (value.style === 'invisible' || value.source === value.target || points(edge).length < 2) continue
+    const group = byTarget.get(value.target)
     if (group) group.push(edge)
-    else byTarget.set(edge.target, [edge])
+    else byTarget.set(value.target, [edge])
   }
   const near = (p: Point, q: Point) => Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5
-  const pairs: Array<{ a: PositionedEdge; b: PositionedEdge; reason: 'twin' | 'arrowhead' }> = []
-  const terminals = terminalAssignment(edges)
+  const pairs: Array<{ a: Edge; b: Edge; reason: 'twin' | 'arrowhead' }> = []
   for (const group of byTarget.values()) for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
-    const a = group[i]!, b = group[j]!
-    if (a.source === b.source && a.points.length === b.points.length && a.points.every((point, k) => near(point, b.points[k]!))) pairs.push({ a, b, reason: 'twin' })
-    else if (a.hasArrowEnd && b.hasArrowEnd && near(a.points.at(-1)!, b.points.at(-1)!) && !terminals.shares(a, b, 'end')) pairs.push({ a, b, reason: 'arrowhead' })
+    const a = group[i]!, b = group[j]!, ap = points(a), bp = points(b)
+    if (data(a).source === data(b).source && ap.length === bp.length && ap.every((point, k) => near(point, bp[k]!))) pairs.push({ a, b, reason: 'twin' })
+    else if (data(a).hasArrowEnd && data(b).hasArrowEnd && near(ap.at(-1)!, bp.at(-1)!) && !terminals.shares(a, b, 'end')) pairs.push({ a, b, reason: 'arrowhead' })
   }
   return pairs
 }
@@ -174,7 +179,7 @@ interface MarkerPeers {
   paint?: Pick<LabelMetricsStyle, 'lineWidth' | 'edgeStrokeColor' | 'edgeBendRadius'>
   writes?: Set<number>
 }
-let markerExecutions: WeakMap<readonly PositionedEdge[], MarkerPeers> | undefined
+let markerExecutions: WeakMap<object, MarkerPeers> | undefined
 
 /** Geometry reuse belongs to one synchronous layout, never to caller identity.
  * Nested layouts restore their parent's index even when a producer throws. */
@@ -194,11 +199,24 @@ export function createLayoutRouteEdges(style: LabelMetricsStyle): PositionedEdge
   return edges
 }
 
+/** Bind genuinely request-owned geometry to this exact live execution.
+ * An escaped binding, nested execution or changed style/profile cannot reuse
+ * the parent's admission eligibility. Raw calls outside a scope stay false. */
+export function bindLayoutRouteEligibility(owner: object, style: LabelMetricsStyle): (currentStyle: LabelMetricsStyle) => boolean {
+  const execution = markerExecutions
+  execution?.set(owner, { entries: [], layoutStyle: style })
+  return currentStyle => execution !== undefined && markerExecutions === execution && currentStyle === style && ownsLayoutRouteOwner(owner, currentStyle)
+}
+
+function ownsLayoutRouteOwner(owner: object, style: LabelMetricsStyle): boolean {
+  const ownedStyle = markerExecutions?.get(owner)?.layoutStyle
+  return ownedStyle !== undefined && ownedStyle === style && !customTextMeasurementActive()
+}
+
 /** Geometry consumers can reuse reads only inside their own write-free
  * interval on this roster and style. Host measurements keep live geometry. */
 export function ownsLayoutRouteInputs(peers: readonly PositionedEdge[], style: LabelMetricsStyle): boolean {
-  const ownedStyle = markerExecutions?.get(peers)?.layoutStyle
-  return ownedStyle !== undefined && ownedStyle === style && !customTextMeasurementActive()
+  return ownsLayoutRouteOwner(peers, style)
 }
 
 // The broad phase must include the arithmetic uncertainty used by separated().

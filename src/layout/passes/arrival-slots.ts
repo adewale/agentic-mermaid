@@ -14,14 +14,15 @@
 import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
 import { clipEdgeToShape } from '../../shape-clipping.ts'
-import { captionRidesRun, segmentDistance, shiftLabel } from '../route-values.ts'
-import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, type TerminalEnd, type TerminalSlot, type TerminalAssignment } from '../terminal-assignment.ts'
+import { captionRidesRun, segmentDistance } from '../route-values.ts'
+import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, type TerminalEnd, type TerminalSlot, type TerminalAssignment, type TerminalPresentation } from '../terminal-assignment.ts'
 import { simplifyPolyline, type LabelMetricsStyle } from '../route-geometry.ts'
 import { laneContextFor, laneSearch, proveLane } from '../route-lanes.ts'
 import { misleadingSharedArrivals, routeCandidateMarkerBlocker } from '../route-marker-clearance.ts'
 import { addsLabelConflicts } from '../label-conflicts.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite, transferConstructedBundleRoute } from '../bundle-routes.ts'
-import { measureRouteContacts } from '../../shared/edge-crossings.ts'
+import type { ShapeRoutingInput } from '../../shape-outline.ts'
+import { countPolylineCrossings, measureRouteContacts } from '../../shared/edge-crossings.ts'
 import { crossingProposals } from '../route-crossings.ts'
 import { routeClearOfNodes } from './shared.ts'
 import { curvedFaceBand } from '../curved-face-band.ts'
@@ -34,7 +35,8 @@ const near = (a: Point, b: Point) => Math.abs(a.x - b.x) < EPS && Math.abs(a.y -
 /** A route read from its `end` terminal: the terminal last, so one rule seats
  * arrivals and departures. */
 const fromFar = (points: readonly Point[], end: TerminalEnd): readonly Point[] => end === 'end' ? points : points.toReversed()
-const terminalPoint = (edge: PositionedEdge, end: TerminalEnd): Point => end === 'end' ? edge.points.at(-1)! : edge.points[0]!
+const terminalAt = (points: readonly Point[], end: TerminalEnd): Point => end === 'end' ? points.at(-1)! : points[0]!
+const terminalPoint = (edge: PositionedEdge, end: TerminalEnd): Point => terminalAt(edge.points, end)
 
 /** Seat the arrivals of `edges` that meet `placed` routes at one point of a
  * target. Every visible arrival ending there joins the plan, placed or not. */
@@ -48,66 +50,133 @@ export function seatMeetingDepartures(nodes: readonly PositionedNode[], edges: r
   seatMeetingTerminals(nodes, edges, placed, terminals, 'start')
 }
 
+/** Geometry access shared by positioned routes and dense local handles. Each
+ * checkpoint rolls back setter writes made while trying one slot plan. */
+export interface TerminalGeometryAccess<Node, Edge> {
+  nodes: readonly Node[]
+  edges: readonly Edge[]
+  id(node: Node): string
+  shape(node: Node): ShapeRoutingInput
+  edge(edge: Edge): TerminalPresentation
+  points(edge: Edge): readonly Point[]
+  label(edge: Edge): Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>
+  setPoints(edge: Edge, points: Point[]): void
+  setLabel(edge: Edge, label: Point | undefined): void
+  checkpoint(): () => void
+  crossingScore?(group: readonly Edge[]): () => number
+}
+
 function seatMeetingTerminals(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], placed: readonly PositionedEdge[], terminals: TerminalAssignment, end: TerminalEnd): void {
-  const nodeMap = new Map(nodes.map(node => [node.id, node]))
-  const owner = (edge: PositionedEdge) => end === 'end' ? edge.target : edge.source
-  const counts = (edge: PositionedEdge) => edge.style !== 'invisible' && edge.source !== edge.target && edge.points.length >= 2
-  const incident = new Map<string, PositionedEdge[]>()
-  for (const edge of edges) {
+  let undo: Array<() => void> | undefined
+  const access: TerminalGeometryAccess<PositionedNode, PositionedEdge> = {
+    nodes, edges, id: node => node.id, shape: node => node, edge: edge => edge,
+    points: edge => edge.points, label: edge => edge,
+    setPoints(edge, points) {
+      const saved = edge.points
+      undo?.push(() => { edge.points = saved })
+      edge.points = points
+    },
+    setLabel(edge, label) {
+      const saved = edge.labelPosition
+      undo?.push(() => { edge.labelPosition = saved })
+      edge.labelPosition = label
+    },
+    checkpoint() {
+      const previous = undo, writes: Array<() => void> = []
+      undo = writes
+      return () => {
+        for (let at = writes.length - 1; at >= 0; at--) writes[at]!()
+        undo = previous
+      }
+    },
+    crossingScore(group) {
+      // The index captures the prior bounds; the score reads trial rows and
+      // queries both footprints while setters expose this plan.
+      const score = crossingProposals(edges, group), unchanged = new Map<PositionedEdge, PositionedEdge>()
+      return () => score(unchanged)
+    },
+  }
+  seatMeetingGeometry(access, placed, terminals, end)
+}
+
+/** Seat meeting terminals with the same face, slot and crossing rules over
+ * local handles; only the winning points and captions are published. */
+export function seatMeetingGeometry<Node, Edge>(access: TerminalGeometryAccess<Node, Edge>, placed: readonly Edge[], terminals: TerminalAssignment<Edge>, end: TerminalEnd = 'end'): void {
+  const nodeMap = new Map(access.nodes.map(node => [access.id(node), node]))
+  const owner = (edge: Edge) => end === 'end' ? access.edge(edge).target : access.edge(edge).source
+  const tip = (edge: Edge, at: TerminalEnd) => terminalAt(access.points(edge), at)
+  const counts = (edge: Edge) => {
+    const presentation = access.edge(edge)
+    return presentation.style !== 'invisible' && presentation.source !== presentation.target && access.points(edge).length >= 2
+  }
+  const incident = new Map<string, Edge[]>()
+  for (const edge of access.edges) {
     const id = owner(edge), group = incident.get(id)
     if (group) group.push(edge)
     else incident.set(id, [edge])
   }
-  const meetings: PositionedEdge[][] = [], met = new Set<PositionedEdge>()
+  const meetings: Edge[][] = [], met = new Set<Edge>()
   for (const edge of placed) {
     if (!counts(edge) || met.has(edge)) continue
-    const at = terminalPoint(edge, end)
-    const meeting = (incident.get(owner(edge)) ?? []).filter(other => counts(other) && near(terminalPoint(other, end), at))
+    const at = tip(edge, end)
+    const meeting = (incident.get(owner(edge)) ?? []).filter(other => counts(other) && near(tip(other, end), at))
     for (const other of meeting) met.add(other)
     if (meeting.length > 1) meetings.push(meeting)
   }
   for (const meeting of meetings) {
     const node = nodeMap.get(owner(meeting[0]!))
-    if (!node) continue
-    // The face runs across the terminal run; slots move along it. So a
-    // meeting plans only among ends whose terminal runs share one axis: one
-    // crossing the outline along the other axis is on another face, and
-    // plans with the ends that share its axis.
+    if (node === undefined) continue
+    // Terminal runs on different axes enter different faces.
     for (const along of ['x', 'y'] as const) {
-      const group = meeting.filter(other => faceAxis(other, end) === along)
-      if (group.length >= 2) seatFace(group, along, node, edges, terminals, end)
+      const group = meeting.filter(other => terminalFaceAxis(access.points(other), end) === along)
+      if (group.length >= 2) seatFace(access, group, along, access.shape(node), terminals, end)
     }
   }
 }
 
-function seatFace(group: readonly PositionedEdge[], along: 'x' | 'y', node: PositionedNode, edges: readonly PositionedEdge[], terminals: TerminalAssignment, end: TerminalEnd): void {
-  const at = terminalPoint(group[0]!, end)
+function seatFace<Node, Edge>(access: TerminalGeometryAccess<Node, Edge>, group: readonly Edge[], along: 'x' | 'y', node: ShapeRoutingInput, terminals: TerminalAssignment<Edge>, end: TerminalEnd): void {
+  const at = terminalAt(access.points(group[0]!), end)
   const lo = node[along] + FACE_MARGIN, hi = node[along] + (along === 'x' ? node.width : node.height) - FACE_MARGIN
-  const face = (reach: number) => terminals.terminalSlots(group, { port: at[along], reach, approach: edge => terminalPoint(edge, end === 'end' ? 'start' : 'end')[along] }, end)
+  const face = (reach: number) => terminals.terminalSlots(group, { port: at[along], reach, approach: edge => terminalAt(access.points(edge), end === 'end' ? 'start' : 'end')[along] }, end)
   // Marked ends on a curved face take slots inside its band, where they meet
   // the outline within the arrival angle. A plan the band cannot hold at the
   // least pitch spreads over the whole face, as on a straight one.
-  const band = group.some(edge => marked(edge, end)) ? markedBand(node, along, at) : undefined
+  const band = group.some(edge => marked(access.edge(edge), end)) ? markedBand(node, along, at) : undefined
   const banded = band ? face(Math.min(at[along] - band[0], band[1] - at[along], at[along] - lo, hi - at[along])) : []
   const plans = banded.length ? banded : face(Math.min(at[along] - lo, hi - at[along]))
   if (plans.length < 2 && plans[0]?.every(slot => slot.offset === 0)) return
-  const score = crossingProposals(edges, group)
-  let best: { copies: Map<PositionedEdge, PositionedEdge>; crossings: number } | undefined
+  const members = new Set(group), involved = new Set(access.edges.flatMap((edge, index) => members.has(edge) ? [index] : []))
+  const score = access.crossingScore?.(group) ?? (() => countPolylineCrossings(access.edges.map(edge => ({ points: access.points(edge), visible: access.edge(edge).style !== 'invisible' })), involved))
+  const original = new Map(group.map(edge => {
+    const caption = access.label(edge)
+    return [edge, { points: access.points(edge), caption: { labelPosition: caption.labelPosition, labelBlock: caption.labelBlock } }] as const
+  }))
+  let best: { copies: Map<Edge, TerminalGeometry>; crossings: number } | undefined
   for (const plan of plans) {
-    const copies = new Map<PositionedEdge, PositionedEdge>()
-    for (const { members, offset } of plan) if (offset !== 0) for (const edge of members) {
-      const copy = { ...edge }
-      if (slideTerminalRun(copy, node, along, offset, end)) copies.set(edge, copy)
+    const rollback = access.checkpoint(), copies = new Map<Edge, TerminalGeometry>()
+    let crossings: number
+    try {
+      for (const { members, offset } of plan) if (offset !== 0) for (const edge of members) {
+        const saved = original.get(edge)!
+        const moved = slideTerminalGeometry(saved.points, saved.caption, node, along, offset, end)
+        if (moved) {
+          access.setPoints(edge, moved.points)
+          access.setLabel(edge, moved.labelPosition)
+          copies.set(edge, moved)
+        }
+      }
+      crossings = score()
+    } finally {
+      rollback()
     }
-    const crossings = score(copies)
     if (!best || crossings < best.crossings) best = { copies, crossings }
     // Plans are in preference order. No later plan can beat the first
     // crossing-free placement, including on the tie break.
     if (crossings === 0) break
   }
   if (best) for (const [edge, copy] of best.copies) {
-    edge.points = copy.points
-    edge.labelPosition = copy.labelPosition
+    access.setPoints(edge, copy.points)
+    access.setLabel(edge, copy.labelPosition)
   }
 }
 
@@ -345,11 +414,11 @@ export function joinTerminal(edge: PositionedEdge, node: PositionedNode, at: Poi
   return false
 }
 
-const marked = (edge: PositionedEdge, end: TerminalEnd): boolean => end === 'end' ? !!edge.hasArrowEnd : !!edge.hasArrowStart
+const marked = (edge: TerminalPresentation, end: TerminalEnd): boolean => end === 'end' ? !!edge.hasArrowEnd : !!edge.hasArrowStart
 
 /** The band of `node`'s curved face through `at` (curvedFaceBand) that
  * slots running `along` it keep to, or undefined on a straight face. */
-function markedBand(node: PositionedNode, along: 'x' | 'y', at: Point): readonly [number, number] | undefined {
+function markedBand(node: ShapeRoutingInput, along: 'x' | 'y', at: Point): readonly [number, number] | undefined {
   const side = along === 'y' ? (at.x < node.x + node.width / 2 ? 'W' : 'E') : (at.y < node.y + node.height / 2 ? 'N' : 'S')
   return curvedFaceBand(node, side)
 }
@@ -357,7 +426,11 @@ function markedBand(node: PositionedNode, along: 'x' | 'y', at: Point): readonly
 /** The axis of the face a route's `end` terminal run crosses: `x` along a
  * vertical run, `y` along a horizontal one, none along a slanted one. */
 function faceAxis(edge: PositionedEdge, end: TerminalEnd): 'x' | 'y' | undefined {
-  const points = fromFar(edge.points, end)
+  return terminalFaceAxis(edge.points, end)
+}
+
+function terminalFaceAxis(route: readonly Point[], end: TerminalEnd): 'x' | 'y' | undefined {
+  const points = fromFar(route, end)
   const at = points.at(-1)!, before = points.at(-2)!
   if (Math.abs(before.x - at.x) < 1e-9) return 'x'
   return Math.abs(before.y - at.y) < 1e-9 ? 'y' : undefined
@@ -369,12 +442,22 @@ function faceAxis(edge: PositionedEdge, end: TerminalEnd): 'x' | 'y' | undefined
  * the moved run (captionRidesRun) moves with it. Reports whether the run
  * moved. */
 function slideTerminalRun(edge: PositionedEdge, node: PositionedNode, along: 'x' | 'y', offset: number, end: TerminalEnd = 'end'): boolean {
-  const points = fromFar(edge.points, end), tip = points.at(-1)!
+  const moved = slideTerminalGeometry(edge.points, edge, node, along, offset, end)
+  if (!moved) return false
+  edge.points = moved.points
+  if (moved.labelPosition !== edge.labelPosition) edge.labelPosition = moved.labelPosition
+  return true
+}
+
+interface TerminalGeometry { points: Point[]; labelPosition: Point | undefined }
+
+function slideTerminalGeometry(route: readonly Point[], caption: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, node: ShapeRoutingInput, along: 'x' | 'y', offset: number, end: TerminalEnd): TerminalGeometry | undefined {
+  const points = fromFar(route, end), tip = points.at(-1)!
   const across: 'x' | 'y' = along === 'x' ? 'y' : 'x'
   const at = (acrossValue: number, alongValue: number): Point => across === 'x' ? { x: acrossValue, y: alongValue } : { x: alongValue, y: acrossValue }
   let first = points.length - 1
   while (first > 0 && points[first - 1]![along] === tip[along]) first--
-  if (first > 0 && points[first - 1]![across] !== points[first]![across]) return false
+  if (first > 0 && points[first - 1]![across] !== points[first]![across]) return undefined
   const middle = (points[0]![across] + tip[across]) / 2
   let moved = first === 0
     ? [points[0]!, at(middle, tip[along]), at(middle, tip[along] + offset), at(tip[across], tip[along] + offset)]
@@ -383,15 +466,13 @@ function slideTerminalRun(edge: PositionedEdge, node: PositionedNode, along: 'x'
     // A curved or slanted face: run on toward the centre and clip there.
     const centre = node[across] + (across === 'x' ? node.width : node.height) / 2
     moved = clipEdgeToShape([...moved.slice(0, -1), { ...moved.at(-1)!, [across]: centre }], node, false)
-    if (!onShapeOutline(node, moved.at(-1)!)) return false
+    if (!onShapeOutline(node, moved.at(-1)!)) return undefined
   }
   // The moved run: the collinear tail, or a straight route's half past its
   // new dogleg. A caption at the dogleg is on both halves and stays.
-  const label = edge.labelPosition
+  const label = caption.labelPosition
   const rides = first === 0
-    ? !!label && Math.abs(label[across] - middle) > EPS && captionRidesRun(edge, [points[0]!, at(middle, tip[along]), tip], 1, 2, along)
-    : captionRidesRun(edge, points, first, points.length - 1, along)
-  edge.points = end === 'end' ? moved : moved.toReversed()
-  if (rides) shiftLabel(edge, along, offset)
-  return true
+    ? !!label && Math.abs(label[across] - middle) > EPS && captionRidesRun(caption, [points[0]!, at(middle, tip[along]), tip], 1, 2, along)
+    : captionRidesRun(caption, points, first, points.length - 1, along)
+  return { points: end === 'end' ? moved : moved.toReversed(), labelPosition: rides && label ? { ...label, [along]: label[along] + offset } : label }
 }

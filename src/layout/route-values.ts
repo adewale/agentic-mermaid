@@ -11,6 +11,7 @@ import type { Point, PositionedEdge } from '../types.ts'
 import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
 
 type Axis = 'x' | 'y'
+type RouteGeometry = Pick<PositionedEdge, 'points' | 'labelPosition'>
 
 /** How far a caption's centre may sit from its own route: half its pill plus
  * four pixels, the rubric's labelOffRoute bound. */
@@ -31,7 +32,7 @@ const ON_RUN = 0.5
  * as one seated on it, so every pass that moves a run across moves such a
  * caption with it; one seated on the segment the move stretches stays on
  * that segment. The run is `route[first..last]`, collinear on `cross`. */
-export function captionRidesRun(edge: PositionedEdge, route: readonly Point[], first: number, last: number, cross: Axis): boolean {
+export function captionRidesRun(edge: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, route: readonly Point[], first: number, last: number, cross: Axis): boolean {
   const label = edge.labelPosition
   if (!label) return false
   const main: Axis = cross === 'x' ? 'y' : 'x'
@@ -54,24 +55,24 @@ export function segmentDistance(p: Point, a: Point, b: Point): number {
 }
 
 /** Translate a whole route and its caption. */
-export function translateRoute(edge: PositionedEdge, dx: number, dy: number): void {
+export function translateRoute(edge: RouteGeometry, dx: number, dy: number): void {
   if (dx === 0 && dy === 0) return
   edge.points = edge.points.map(point => ({ ...point, x: point.x + dx, y: point.y + dy }))
   if (edge.labelPosition) edge.labelPosition = { ...edge.labelPosition, x: edge.labelPosition.x + dx, y: edge.labelPosition.y + dy }
 }
 
 /** Translate a whole route and its caption along one axis. */
-export function shiftRoute(edge: PositionedEdge, axis: Axis, delta: number): void {
+export function shiftRoute(edge: RouteGeometry, axis: Axis, delta: number): void {
   translateRoute(edge, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
 }
 
 /** Move only the caption along one axis. */
-export function shiftLabel(edge: PositionedEdge, axis: Axis, delta: number): void {
+export function shiftLabel(edge: RouteGeometry, axis: Axis, delta: number): void {
   if (edge.labelPosition) edge.labelPosition = { ...edge.labelPosition, [axis]: edge.labelPosition[axis] + delta }
 }
 
 /** Seat the caption at `value` on one axis. */
-export function setLabelAxis(edge: PositionedEdge, axis: Axis, value: number): void {
+export function setLabelAxis(edge: RouteGeometry, axis: Axis, value: number): void {
   if (edge.labelPosition) edge.labelPosition = { ...edge.labelPosition, [axis]: value }
 }
 
@@ -81,7 +82,7 @@ export function setLabelAxis(edge: PositionedEdge, axis: Axis, value: number): v
  * leaves the run. A caption riding that run (captionRidesRun) follows it.
  * `anchorFar` keeps the far endpoint in place.
  */
-export function shiftTerminalRun(edge: PositionedEdge, fromEnd: boolean, cross: Axis, delta: number, anchorFar = false): void {
+export function shiftTerminalRun(edge: RouteGeometry & Pick<PositionedEdge, 'labelBlock'>, fromEnd: boolean, cross: Axis, delta: number, anchorFar = false): void {
   const points = edge.points
   if (points.length === 0) return
   const start = fromEnd ? points.length - 1 : 0, step = fromEnd ? -1 : 1, far = fromEnd ? 0 : points.length - 1

@@ -19,13 +19,14 @@ export interface NumericColumn {
 }
 
 export type BoxRole = 'node' | 'group' | 'label' | 'marker' | 'region'
-export type PointRole = 'route' | 'port' | 'text-anchor'
+/** Curve controls locate off-curve construction data, not painted route ink. */
+export type PointRole = 'route' | 'curve-control' | 'port' | 'text-anchor'
 export type PrimitiveRef =
   | Readonly<{ kind: 'box'; index: number }>
   | Readonly<{ kind: 'point'; index: number }>
   | Readonly<{ kind: 'path'; index: number }>
 
-/** Half-open active ranges [0, length), with no spare-capacity entries exposed.
+/** Half-open allocated ranges [0, length), with no spare capacity exposed.
  * Owners are dense indices into the request's IdentityTable. Every column in a
  * table has the same length. Existing rows keep their indices; rollback
  * invalidates references to rows appended after its checkpoint.
@@ -47,6 +48,10 @@ export interface BoxColumns {
 export interface PointColumns {
   readonly owner: NumericColumn
   readonly role: readonly PointRole[]
+  /** 1 for current points, 0 for retired route slots. Retired coordinates are
+   * retained for stable references and rollback, never spatial-query results.
+   */
+  readonly active: NumericColumn
   readonly x: NumericColumn
   readonly y: NumericColumn
 }
@@ -109,6 +114,12 @@ export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Un
   setPoint(index: number, input: PointInput): void
   appendPath(input: PathInput): number
   setPath(index: number, input: PathInput): void
+  /** Atomically replace an exclusively owned route's points, preserving its
+   * path row. Existing port/text/box references do not move. Changed-size
+   * ranges retire their former slots; shared or foreign ranges refuse.
+   * Inputs and ownership validate before any geometry/revision change.
+   */
+  replacePathPoints(index: number, owner: number, points: readonly Readonly<{ x: number; y: number }>[]): void
   /** Detached copies of active storage; future slab writes cannot change them. */
   snapshot(): GeometryView<Unit>
   /** Checkpoints are nested, closed in LIFO order, and cannot cross slabs. */

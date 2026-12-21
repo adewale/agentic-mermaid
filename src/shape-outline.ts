@@ -8,6 +8,9 @@ import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
 import { visitTypedPathSegments } from './scene/bounds.ts'
 import { BRACE_DEPTH, CLOUD_SIDE, DISK_BAND, DISPLAY_END, DISPLAY_POINT, DIVIDED_BAND, DOCUMENT_STACK_OFFSET, H_CYL_CAP, LABEL_ROOM, MANUAL_INPUT_RISE, PANE_BAND, STACK_OFFSET, STORED_DATA_CURVE } from './shape-label-room.ts'
 
+/** The exact source shape fields routing/outline arithmetic reads. */
+export type ShapeRoutingInput = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle'>
+
 /** Boundary consumed by routing. `envelope` is an explicit conservative
  * contract for open/decorated Bezier symbols: its box is what lanes and
  * obstacles see, never presented as the painted silhouette. Contact is still
@@ -66,7 +69,7 @@ interface CachedShapeRoutingProfile {
 /** Route proofs ask for the same node profile many times. Positioned nodes do
  * move during layout, so identity alone is not a safe cache key: retain a weak
  * per-node entry and reuse it only while every field of the node is unchanged. */
-const ROUTING_PROFILE_CACHE = new WeakMap<PositionedNode, CachedShapeRoutingProfile>()
+const ROUTING_PROFILE_CACHE = new WeakMap<ShapeRoutingInput, CachedShapeRoutingProfile>()
 
 interface Paint { fill: string; stroke: string; strokeWidth: string; strokeDasharray?: string }
 
@@ -78,7 +81,7 @@ const polygon = (points: Point[], paint: Paint): RenderedShapeOutline => ({
   routing: { kind: 'polygon', points },
 })
 const path = (
-  node: PositionedNode,
+  node: ShapeRoutingInput,
   d: string,
   paint: Paint,
   options: { fill?: 'normal' | 'none'; reason?: string } = {},
@@ -97,7 +100,7 @@ const path = (
  * boundary so a new shape cannot silently update only one consumer.
  */
 export function shapeOutline(
-  node: PositionedNode,
+  node: ShapeRoutingInput,
   paint: Paint,
   cornerRadius?: number,
 ): RenderedShapeOutline {
@@ -117,7 +120,7 @@ export function shapeOutline(
   return shape
 }
 
-function buildShapeOutline(node: PositionedNode, paint: Paint, cornerRadius?: number): RenderedShapeOutline {
+function buildShapeOutline(node: ShapeRoutingInput, paint: Paint, cornerRadius?: number): RenderedShapeOutline {
   const semantic = semanticOutline(node, paint)
   if (semantic) return semantic
   const { x, y, width: w, height: h } = node
@@ -199,7 +202,7 @@ function buildShapeOutline(node: PositionedNode, paint: Paint, cornerRadius?: nu
  * curved/irregular sides use their cardinal point, and diamond facets retain a
  * bounded dynamic span. Envelopes and unenclosed text are explicit non-proofs.
  */
-export function shapeRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
+export function shapeRoutingProfile(node: ShapeRoutingInput): ShapeRoutingProfile {
   const cached = ROUTING_PROFILE_CACHE.get(node)
   if (cached && sameRevision(cached.revision, node)) return cached.profile
   // A node revised in a field the outline does not read (a label, a route
@@ -221,7 +224,7 @@ export function shapeRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
 /** Authored strings can contain separators or spell "undefined". Frame them
  * by length and keep numbers distinct under the same Object.is rule as the
  * per-node revision. Unexpected values bypass sharing across nodes. */
-function outlineKey(node: PositionedNode): string | undefined {
+function outlineKey(node: ShapeRoutingInput): string | undefined {
   let key = ''
   for (const value of [node.shape, node.semanticShape, node.x, node.y, node.width, node.height, node.borders, node.inlineStyle?.rx, node.inlineStyle?.ry]) {
     if (value === undefined) key += '?'
@@ -238,7 +241,7 @@ function outlineKey(node: PositionedNode): string | undefined {
 const PROFILE_BY_OUTLINE = new Map<string, ShapeRoutingProfile>()
 const PROFILE_BY_OUTLINE_LIMIT = 4096
 
-function buildRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
+function buildRoutingProfile(node: ShapeRoutingInput): ShapeRoutingProfile {
   const boundary = shapeOutline(node, { fill: '', stroke: '', strokeWidth: '' }).routing
   const fallback = boxCardinalPorts(node)
   // The freshly built boundary is private to this profile until all four sides are complete.
@@ -269,7 +272,7 @@ function buildRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
 /** Cardinal-point projection used by ELK and certificate metadata. For
  * envelope/none policies these are layout fallbacks, not painted-outline
  * certificates; callers that need proof must inspect `shapeRoutingProfile`. */
-export function shapeCardinalPorts(node: PositionedNode): ShapeCardinalPorts {
+export function shapeCardinalPorts(node: ShapeRoutingInput): ShapeCardinalPorts {
   const profile = shapeRoutingProfile(node)
   return {
     // Routes own and later translate their point objects. Never let that
@@ -643,7 +646,7 @@ function boxCardinalPorts(box: { x: number; y: number; width: number; height: nu
   }
 }
 
-function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutline | null {
+function semanticOutline(node: ShapeRoutingInput, paint: Paint): RenderedShapeOutline | null {
   const { x, y, width: w, height: h } = node
   const right = x + w, bottom = y + h, cx = x + w / 2, cy = y + h / 2
   switch (node.semanticShape) {
@@ -811,7 +814,7 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
   }
 }
 
-function rect(node: PositionedNode, paint: Paint, radius: number): RenderedShapeOutline {
+function rect(node: ShapeRoutingInput, paint: Paint, radius: number): RenderedShapeOutline {
   const { x, y, width, height } = node
   const radii = authoredRectRadii(node.inlineStyle, width, height)
   return {
@@ -843,7 +846,7 @@ function cylinder(x: number, y: number, w: number, h: number, paint: Paint): Ren
 /** A cylinder with a band just below its top rim. The band is the front
  * half of an ellipse: a fill-only strip painted over its back half (inset by
  * half a stroke so the walls stay whole) hides that half before the top cap. */
-function diskStorage(node: PositionedNode, paint: Paint): RenderedShapeOutline {
+function diskStorage(node: ShapeRoutingInput, paint: Paint): RenderedShapeOutline {
   const base = cylinder(node.x, node.y, node.width, node.height, paint)
   if (base.geometry.kind !== 'compound' || base.routing.kind !== 'cylinder') return base
   const pieces = base.geometry.children, paints = base.childPaints!
@@ -882,13 +885,13 @@ const LOOP_LIMIT_CUT = 10
 
 /** The box a fixed-size symbol paints in (its label sits beside it, inside the
  * node box), or undefined for a shape drawn across its whole box. */
-export function symbolPaintBox(node: PositionedNode): { x: number; y: number; width: number; height: number } | undefined {
+export function symbolPaintBox(node: ShapeRoutingInput): { x: number; y: number; width: number; height: number } | undefined {
   const room = node.semanticShape === undefined ? undefined : LABEL_ROOM[node.semanticShape]
   return room?.kind === 'symbol' ? symbolBox(node, room) : undefined
 }
 
 /** The box a symbol occupies: centred in its node box. */
-function symbolBox(node: PositionedNode, room: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
+function symbolBox(node: ShapeRoutingInput, room: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
   return { x: node.x + (node.width - room.width) / 2, y: node.y + (node.height - room.height) / 2, width: room.width, height: room.height }
 }
 
@@ -903,16 +906,16 @@ const SHAPES_WITHOUT_NODE_FILL: ReadonlySet<string> = new Set([
 ])
 
 /** Whether a node's outline paints the node's fill, so its label sits on it. */
-export function paintsNodeFill(node: Pick<PositionedNode, 'shape' | 'semanticShape'>): boolean {
+export function paintsNodeFill(node: Pick<ShapeRoutingInput, 'shape' | 'semanticShape'>): boolean {
   return !SHAPES_WITHOUT_NODE_FILL.has(node.semanticShape ?? node.shape)
 }
-function openPath(node: PositionedNode, d: string, paint: Paint): RenderedShapeOutline {
+function openPath(node: ShapeRoutingInput, d: string, paint: Paint): RenderedShapeOutline {
   const value = path(node, d, paint, { fill: 'none', reason: 'open symbol has no enclosing painted boundary' })
   value.routing = { kind: 'envelope', x: node.x, y: node.y, width: node.width, height: node.height, reason: 'open symbol routes to its layout envelope' }
   return value
 }
 /** A rectangle with interior rules: the box, then its rules painted on it. */
-function decoratedRect(node: PositionedNode, rules: Geometry[], paint: Paint): RenderedShapeOutline {
+function decoratedRect(node: ShapeRoutingInput, rules: Geometry[], paint: Paint): RenderedShapeOutline {
   const { x, y, width, height } = node
   return {
     geometry: { kind: 'compound', children: [{ kind: 'rect', x, y, width, height }, ...rules] },

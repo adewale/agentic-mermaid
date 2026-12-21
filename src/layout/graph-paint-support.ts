@@ -7,7 +7,7 @@ import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../
 import type { Geometry, MarkPaint } from '../scene/ir.ts'
 import { inflateRectangle, rectangleFromEdges, rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
-import { graphEdgePathProjection } from '../graph-connectors.ts'
+import { graphEdgePathProjection, type GraphRouteInput } from '../graph-connectors.ts'
 import { expandSceneBounds, paintedStrokeExtent, visitTypedPathSegments } from '../scene/bounds.ts'
 import { ownsLayoutRouteInputs, routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
@@ -15,6 +15,7 @@ import { pillMeetsGroupFrame } from './label-conflicts.ts'
 import { labelRectangle, labelHaloExtension, labelHaloMeetsShaft, labelHaloRectangle } from '../shared/edge-label-geometry.ts'
 import { MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, type LabelMetricsStyle } from './route-geometry.ts'
 import { recordRevision, sameRevision, type RecordRevision } from '../shared/record-revision.ts'
+export type GraphPaintEdge = GraphRouteInput & Pick<PositionedEdge, 'animate' | 'label' | 'labelContent' | 'labelBlock' | 'labelPosition'>
 export type GraphPaintStyle = LabelMetricsStyle & { nodeLineWidth?: number; cornerRadius?: number; nodeFillColor?: string; nodeBorderColor?: string }
 // An optional move needs a sufficient separator, and boxesMeet's error term
 // already covers the renderer's decimal emission, so body and header ink is
@@ -31,7 +32,7 @@ export const boxesMeet = (a: Rectangle, b: Rectangle): boolean => {
   return !Number.isFinite(error) || a.x < b.right + error && b.x < a.right + error && a.y < b.bottom + error && b.y < a.bottom + error
 }
 
-function shaftPaint(edge: PositionedEdge, style: GraphPaintStyle): MarkPaint {
+function shaftPaint(edge: GraphPaintEdge, style: GraphPaintStyle): MarkPaint {
   return { stroke: edge.inlineStyle?.stroke ?? style.edgeStrokeColor ?? 'var(--_line)',
     strokeWidth: formatSvgNumericAttribute('stroke-width', edge.inlineStyle?.['stroke-width'] ?? String((style.lineWidth ?? 1) * (edge.style === 'thick' ? 2 : 1))) }
 }
@@ -44,12 +45,12 @@ function shaftPaint(edge: PositionedEdge, style: GraphPaintStyle): MarkPaint {
  * route entering or leaving the group, edge to edge beside the title
  * (crossesHeaderBesideTitle). Placement admission reads this for every
  * staged shaft. */
-export function shaftBreaksHeader(shaft: Rectangle, band: Rectangle, group: PositionedGroup, points: readonly Point[], style: object): boolean {
+export function shaftBreaksHeader(shaft: Rectangle, band: Rectangle, group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock'>, points: readonly Point[], style: object): boolean {
   return boxesMeet(shaft, band) && !(shaft.right - shaft.x < shaft.bottom - shaft.y && points.length > 1
     && crossesHeaderBesideTitle(group, points[0]!, points.at(-1)!, (shaft.x + shaft.right) / 2, shaft.y, shaft.bottom, style))
 }
 
-export function orthogonalShaftInk(edge: PositionedEdge, style: GraphPaintStyle): Rectangle[] | undefined {
+export function orthogonalShaftInk(edge: GraphPaintEdge, style: GraphPaintStyle): Rectangle[] | undefined {
   if (edge.style === 'invisible') return []
   if (edge.curve || style.edgeBendRadius || edge.animate || edge.style === 'dotted') return undefined
   const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
@@ -133,7 +134,7 @@ export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintS
 /** Optional movement needs a sufficient separator, not another collision
  * certifier. Unknown paint/geometry or overlapping conservative supports keep
  * the original layout; every segment and endpoint resource is retained. */
-export function edgeInk(edge: PositionedEdge, style: GraphPaintStyle, work: () => boolean, writtenShafts?: Rectangle[]): { shafts: Rectangle[]; markers: NonNullable<ReturnType<typeof routeMarkerPaintRegions>>; label?: Rectangle } | undefined {
+export function edgeInk(edge: GraphPaintEdge, style: GraphPaintStyle, work: () => boolean, writtenShafts?: Rectangle[]): { shafts: Rectangle[]; markers: NonNullable<ReturnType<typeof routeMarkerPaintRegions>>; label?: Rectangle } | undefined {
   if (edge.style === 'invisible') return { shafts: [], markers: [] }
   if (edge.points.length > MAX_PREFERENCE_NODES * MAX_PREFERENCE_EDGES) return undefined
   if (style.edgeBendRadius !== undefined && !(Number.isFinite(style.edgeBendRadius) && style.edgeBendRadius >= 0)) return undefined

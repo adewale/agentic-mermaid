@@ -69,7 +69,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
   if (unit !== 'layout-grid' && unit !== 'raw-pixel' && unit !== 'cell') throw new TypeError('Unknown slab unit')
   const identity = Symbol('geometry slab')
   const boxes = new Columns(['owner', 'x', 'y', 'width', 'height', 'right', 'bottom'] as const)
-  const points = new Columns(['owner', 'x', 'y'] as const)
+  const points = new Columns(['owner', 'x', 'y', 'active'] as const)
   const paths = new Columns(['owner', 'pointStart', 'pointCount'] as const)
   const boxRoles: BoxRole[] = [], pointRoles: PointRole[] = []
   const boxView: BoxColumns = Object.freeze({ ...boxes.view, role: readonlyRoles(boxRoles) })
@@ -92,16 +92,17 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
     if (!['node', 'group', 'label', 'marker', 'region'].includes(row.role) || row.width < 0 || row.height < 0 || row.right < row.x || row.bottom < row.y) throw new RangeError('Invalid box dimensions, edges or role')
     return row
   }
-  const point = (input: PointInput): PointInput => {
-    const row: PointInput = { owner: input.owner, role: input.role, x: input.x, y: input.y }
+  const point = (input: PointInput) => {
+    const row = { owner: input.owner, role: input.role, x: input.x, y: input.y, active: 1 }
     owner(row.owner); coordinate(row.x); coordinate(row.y)
-    if (row.role !== 'route' && row.role !== 'port' && row.role !== 'text-anchor') throw new RangeError('Invalid point role')
+    if (row.role !== 'route' && row.role !== 'curve-control' && row.role !== 'port' && row.role !== 'text-anchor') throw new RangeError('Invalid point role')
     return row
   }
   const path = (input: PathInput): PathInput => {
     const row = { owner: input.owner, pointStart: input.pointStart, pointCount: input.pointCount }
     owner(row.owner)
     if (!Number.isSafeInteger(row.pointStart) || !Number.isSafeInteger(row.pointCount) || row.pointStart < 0 || row.pointCount < 0 || row.pointStart > points.length || row.pointCount > points.length - row.pointStart) throw new RangeError('Invalid path point range')
+    for (let at = row.pointStart; at < row.pointStart + row.pointCount; at++) if (points.view.active[at] !== 1) throw new RangeError('Path references a retired point')
     return row
   }
   const close = (token: GeometryCheckpoint): number => {
@@ -136,6 +137,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
     },
     setPoint(at, input) {
       index(at, points.length)
+      if (points.view.active[at] !== 1) throw new RangeError('Cannot write a retired point')
       const row = point(input)
       if (points.same(at, row) && pointRoles[at] === row.role) return
       const old = points.read(at), role = pointRoles[at]!
@@ -153,6 +155,42 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
       if (paths.same(at, row)) return
       const old = paths.read(at)
       paths.write(at, row); changed(() => paths.write(at, old))
+    },
+    replacePathPoints(at, expectedOwner, values) {
+      index(at, paths.length); owner(expectedOwner)
+      const oldPath = paths.read(at)
+      if (oldPath.owner !== expectedOwner) throw new RangeError('Path replacement owner disagrees with its path')
+      const count = values.length
+      if (!Number.isSafeInteger(count) || count < 0) throw new RangeError('Invalid replacement point count')
+      const next: ReturnType<typeof point>[] = []
+      for (let i = 0; i < count; i++) next.push(point({ owner: expectedOwner, role: 'route', x: values[i]!.x, y: values[i]!.y }))
+      const end = oldPath.pointStart + oldPath.pointCount
+      const prior: ReturnType<typeof points.read>[] = []
+      for (let i = oldPath.pointStart; i < end; i++) {
+        const row = points.read(i)
+        if (row.active !== 1 || row.owner !== expectedOwner || pointRoles[i] !== 'route') throw new RangeError('Path replacement requires current owner-bound route points')
+        prior.push(row)
+      }
+      for (let other = 0; other < paths.length; other++) {
+        if (other === at) continue
+        const row = paths.read(other)
+        if (oldPath.pointCount && row.pointCount && oldPath.pointStart < row.pointStart + row.pointCount && row.pointStart < end) throw new RangeError('Cannot replace a shared path point range')
+      }
+      if (count === oldPath.pointCount) {
+        if (next.every((row, i) => points.same(oldPath.pointStart + i, row))) return
+        next.forEach((row, i) => points.write(oldPath.pointStart + i, row))
+        changed(() => prior.forEach((row, i) => points.write(oldPath.pointStart + i, row)))
+        return
+      }
+      const oldLength = points.length
+      prior.forEach((row, i) => points.write(oldPath.pointStart + i, { ...row, active: 0 }))
+      for (const row of next) { points.append(row); pointRoles.push('route') }
+      paths.write(at, { owner: expectedOwner, pointStart: oldLength, pointCount: count })
+      changed(() => {
+        points.truncate(oldLength); pointRoles.length = oldLength
+        prior.forEach((row, i) => points.write(oldPath.pointStart + i, row))
+        paths.write(at, oldPath)
+      })
     },
     snapshot(): GeometryView<Unit> {
       return Object.freeze({

@@ -1,3 +1,4 @@
+import type { PortLaneRead } from './port-access.ts'
 import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { graphReachability, layoutFlow, nodeCrossCenter, nodeMainStart, boxesWithinGap } from '../geometry.ts'
@@ -47,48 +48,36 @@ function seatGroupedFanout(
   return retained && complete() || assignBundledFanoutLabels(proposed, { nodes, edges, groups }, direction, style, admit) && complete()
 }
 
-/** The ids of every group enclosing `node`, outermost first. */
-function containingGroups(node: PositionedNode, groups: PositionedGroup[]): string {
-  return flattenPositionedGroups(groups).filter(group => rectInsideGroup(node, group)).map(group => group.id).join('\u0000')
-}
-
 /** The forward edges of a fan-out the symmetric emitter owns, sorted by
  * target cross centre, or undefined. A rectangle or diamond source emits to
  * 2–3 rectangle leaves fed only by it, peers on one rank that do not reach
  * each other; a grouped rectangle source owns only targets in its groups.
  * `raw` is the source's forward edges. */
-export function symmetricFanout(
-  source: PositionedNode,
-  raw: readonly PositionedEdge[],
-  edges: readonly PositionedEdge[],
-  nodeMap: ReadonlyMap<string, PositionedNode>,
-  groups: PositionedGroup[],
-  direction: Direction,
-  reaches: (from: string, to: string) => boolean,
-): PositionedEdge[] | undefined {
+export function symmetricFanout(source: PositionedNode, raw: readonly PositionedEdge[], edges: readonly PositionedEdge[], nodeMap: ReadonlyMap<string, PositionedNode>, groups: PositionedGroup[], direction: Direction, reaches: (from: string, to: string) => boolean): PositionedEdge[] | undefined {
+  return symmetricFanoutGeometry({ nodes: [...nodeMap.values()], edges, groups, id: node => node.id, shape: node => node, edge: edge => edge, group: group => group, children: group => group.children }, source, raw, direction, reaches)
+}
+
+/** Current symmetric emitter ownership, over actual frames and authored
+ * relationship metadata. Local handles are independent of public draw IDs. */
+export function symmetricFanoutGeometry<Node, Edge, Group>(access: Pick<PortLaneRead<Node, Edge, Group>, 'nodes' | 'edges' | 'groups' | 'id' | 'shape' | 'edge' | 'group' | 'children'>, source: Node, raw: readonly Edge[], direction: Direction, reaches: (from: string, to: string) => boolean): Edge[] | undefined {
   if (raw.length < 2 || raw.length > 3) return undefined
-  if (source.shape !== 'rectangle' && source.shape !== 'diamond') return undefined
-  const routeOnly = !isCardinalDiamond(source) && nodeInsideGroups(source, groups)
-  const sorted = [...raw].sort((a, b) => nodeCrossCenter(nodeMap.get(a.target)!, direction) - nodeCrossCenter(nodeMap.get(b.target)!, direction))
-  const targets = sorted.map(e => nodeMap.get(e.target)!).filter(Boolean)
+  const shape = (node: Node) => access.shape(node), id = (node: Node) => access.id(node), data = (edge: Edge) => access.edge(edge)
+  if (shape(source).shape !== 'rectangle' && shape(source).shape !== 'diamond') return undefined
+  const groups: Group[] = []
+  const flatten = (items: readonly Group[]) => { for (const group of items) { groups.push(group); flatten(access.children(group)) } }
+  flatten(access.groups)
+  const contains = (node: Node) => groups.filter(group => rectInsideGroup(shape(node), access.group(group)))
+  const routeOnly = !isCardinalDiamond(shape(source)) && contains(source).length > 0
+  const nodeMap = new Map(access.nodes.map(node => [id(node), node]))
+  const sorted = [...raw].sort((a, b) => nodeCrossCenter(shape(nodeMap.get(data(a).target)!), direction) - nodeCrossCenter(shape(nodeMap.get(data(b).target)!), direction))
+  const targets = sorted.map(edge => nodeMap.get(data(edge).target)).filter((node): node is Node => node !== undefined)
   if (targets.length !== sorted.length) return undefined
-  const scope = routeOnly ? containingGroups(source, groups) : ''
-  // Grouped rectangle forks retain placement; diamond forks may propose new
-  // placement, subject to the enclosure checks in placementClear below.
-  if (!targets.every(t => t.shape === 'rectangle' && (routeOnly ? containingGroups(t, groups) === scope : isCardinalDiamond(source) || !nodeInsideGroups(t, groups)))) return undefined
-  // Same-rank gate. Fan-out targets drift apart on the main axis when their
-  // label widths differ ("warnings" 97px vs "ok" 60px → ~32px apart), so the
-  // tolerance must clear that width-driven drift to see them as peers — while
-  // staying below layerSpacing (48) so genuinely different ranks are still
-  // rejected. The peer confirmation just below is the real safety net, so
-  // loosening this gate cannot equalize non-peers. (Equalizing such peers is
-  // exactly the symmetry the diamond/"warnings"/"ok" fan-out wants; verified
-  // byte-identical on the corpus, which has no fan-out in the 28–40px band.)
-  if (!sameFlowLayer(targets, direction, 40)) return undefined
-  if (!targets.every(t => edges.every(e => e.source !== t.id && (e.target !== t.id || e.source === source.id)))) return undefined
-  for (let i = 0; i < targets.length; i++) for (let j = 0; j < targets.length; j++) {
-    if (i !== j && reaches(targets[i]!.id, targets[j]!.id)) return undefined
-  }
+  const scope = (node: Node) => contains(node).map(group => access.group(group).id).join('\u0000')
+  const home = routeOnly ? scope(source) : ''
+  if (!targets.every(target => shape(target).shape === 'rectangle' && (routeOnly ? scope(target) === home : isCardinalDiamond(shape(source)) || contains(target).length === 0))) return undefined
+  if (!sameFlowLayer(targets.map(shape), direction, 40)) return undefined
+  if (!targets.every(target => access.edges.every(edge => data(edge).source !== id(target) && (data(edge).target !== id(target) || data(edge).source === id(source))))) return undefined
+  for (let i = 0; i < targets.length; i++) for (let j = 0; j < targets.length; j++) if (i !== j && reaches(id(targets[i]!), id(targets[j]!))) return undefined
   return sorted
 }
 

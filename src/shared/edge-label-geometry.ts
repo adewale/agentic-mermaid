@@ -104,7 +104,7 @@ export function labelHaloMeetsShaft(halo: Rectangle, shaft: Rectangle): boolean 
   return dx * dx + dy * dy < r * r
 }
 
-export function labelRectangle(edge: PositionedEdge, style: Parameters<typeof graphEdgeTextBlock>[1]): Rectangle | null {
+export function labelRectangle(edge: Pick<PositionedEdge, 'label' | 'labelContent' | 'labelBlock' | 'labelPosition'>, style: Parameters<typeof graphEdgeTextBlock>[1]): Rectangle | null {
   if (!edge.label || !edge.labelPosition) return null
   const block = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
   return pillRectangle(edge.labelPosition.x, edge.labelPosition.y, block)

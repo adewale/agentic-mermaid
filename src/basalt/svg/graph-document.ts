@@ -1,0 +1,214 @@
+import { decodeXML } from 'entities'
+import { escapeAttr } from '../../multiline-utils.ts'
+import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
+import { canonicalizeSceneNodeSerialization, indentLines } from '../../scene/serialization.ts'
+import { safeCssPaint } from '../../shared/css-color.ts'
+import { createGeometrySlab } from '../core/slab.ts'
+import type { GeometryView } from '../core/geometry.ts'
+import { rectangleFromEdges } from '../../shared/rectangle.ts'
+import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
+import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
+import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
+import { buildStyleBlock, createCommonPaletteCssResolver, svgOpenTag, svgRootStyle } from '../../theme.ts'
+import { isRecordedGraphDocument, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type WrittenGraphConnectors } from './graph-connectors.ts'
+import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
+
+export interface GraphDocumentOptions { readonly pageBackdrop?: boolean }
+export interface GraphFinalOptions extends GraphDocumentOptions { readonly idPrefix?: string; readonly compact?: boolean; readonly title?: string; readonly description?: string }
+type Chunk = Readonly<{ kind: 'plain' | 'text'; value: string }>
+type GeometryContext = Readonly<{ identity: symbol; revision: number }>
+export interface WrittenGraphWrapper {
+  readonly ownAttributes: typeof ABSENT_OWN_SVG_PRESENTATION
+  readonly diagnosticIdentity: Readonly<{ id: string; role: string }>
+  readonly declaredOwner: Readonly<{ index: number; id: string; role: string }>
+  readonly publicIdentity?: Readonly<{ id: string; role: string }>
+  /** Actually emitted closed wrapper fields, not computed CSS. */
+  readonly presentation: Readonly<{ kind: GraphWrapper['kind']; className: string; label?: string; shape?: string; semanticShape?: string; href?: string; floatingNoteId?: string; parentId?: string; from?: string; to?: string }>
+}
+/** Immutable enclosing-wrapper chain avoids copying ancestors per occurrence. */
+export interface GraphEmittedAncestor { readonly wrapper: WrittenGraphWrapper; readonly parent?: GraphEmittedAncestor }
+export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContext; ancestors?: GraphEmittedAncestor }> & (
+  | Readonly<{ kind: 'open' | 'close'; wrapper: WrittenGraphWrapper }>
+  | Readonly<{ kind: 'defs'; resourceIds: readonly string[] }>
+  | Readonly<{ kind: 'backdrop'; width: number; height: number; fill: string }>
+  | Readonly<{ kind: 'leaf' | 'connector' | 'surface'; operationIndex: number; observed: GeometryContext; written: boolean }>
+)
+export interface WrittenGraphSurface {
+  readonly kind: 'line' | 'top-band'
+  readonly declaredOwner: number
+  readonly sourceIndex: number
+  readonly publicIdentity?: Readonly<{ id: string; role: string }>
+  /** Post-format operands actually serialized, never recovered by parsing d. */
+  readonly geometry: Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }> | Readonly<{ kind: 'top-band'; x: number; y: number; right: number; bottom: number; radius: number; topStart?: number; topEnd?: number; shoulderY?: number }>
+  readonly primitive: Readonly<{ kind: 'box' | 'path'; index: number }>
+  readonly paint: LeafPaint
+}
+export interface GraphFinalDocumentContext {
+  /** Actual shared style-builder argument; not installed/computed face proof. */
+  readonly fontFamilyTemplate: string
+  readonly styling: Readonly<{ kind: 'common-graph'; shadow: boolean; fontImport: boolean }>
+  readonly root: Readonly<{ width: string; height: string; viewBox: string; style: string; className: string }>
+  /** Character data exactly as emitted, including XML entity spelling. */
+  readonly scopedCss: string
+  readonly ownAttributes: typeof ABSENT_OWN_SVG_PRESENTATION
+}
+export interface WrittenGraphDocument {
+  readonly svg: string
+  readonly boundary: 'backend' | 'final'
+  readonly components: WrittenGraphConnectors
+  readonly source: WrittenGraphConnectors['source']
+  readonly surfaces: readonly WrittenGraphSurface[]
+  readonly emission: Readonly<{ identity: symbol; source: GeometryContext; document?: GraphFinalDocumentContext; leafGeometry: GeometryContext; connectorGeometry: GeometryContext; surfaceGeometry: GeometryView<'raw-pixel'>; tape: readonly GraphEmittedEvent[] }>
+  readonly viewport: Readonly<{ status: 'unverified'; relation: 'fixed-unrepaired'; x: 0; y: 0; width: number; height: number }>
+  readonly limitations: readonly string[]
+}
+const outputs = new WeakSet<object>()
+export function isConstructedGraphSvg(value: unknown): value is WrittenGraphDocument { return value !== null && typeof value === 'object' && outputs.has(value) }
+function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument): { svg: string; observation: WrittenGraphWrapper } {
+  const kind = wrapper.kind
+  const className = kind === 'edge-label' || kind === 'subgraph' || kind === 'concurrency-region' ? kind : wrapper.className!
+  const presentation = Object.freeze({ kind, className,
+    ...(wrapper.label !== undefined ? { label: sanitizeDisplayLines(wrapper.label) } : {}), ...(wrapper.shape !== undefined ? { shape: wrapper.shape } : {}), ...(wrapper.semanticShape ? { semanticShape: wrapper.semanticShape } : {}), ...(wrapper.href ? { href: wrapper.href } : {}), ...(wrapper.floatingNoteId !== undefined ? { floatingNoteId: wrapper.floatingNoteId } : {}), ...(wrapper.parentId ? { parentId: wrapper.parentId } : {}), ...(wrapper.from !== undefined ? { from: wrapper.from } : {}), ...(wrapper.to !== undefined ? { to: wrapper.to } : {}) })
+  const publicIdentity = kind === 'edge-label' ? undefined : Object.freeze({ id: wrapper.publicId!, role: kind === 'subgraph' || kind === 'concurrency-region' ? 'group' : kind })
+  let svg: string
+  if (kind === 'edge-label') svg = `<g class="${presentation.className}" data-from="${escapeAttr(presentation.from!)}" data-to="${escapeAttr(presentation.to!)}" data-label="${escapeAttr(presentation.label!)}">`
+  else if (kind === 'subgraph' || kind === 'concurrency-region') svg = `<g class="${presentation.className}" data-id="${escapeAttr(publicIdentity!.id)}"${kind === 'subgraph' ? ` data-region="subgraph" data-label="${escapeAttr(presentation.label!)}"` : ''}${presentation.parentId ? ` data-parent-id="${escapeAttr(presentation.parentId)}"` : ''} data-role="group">`
+  else svg = `<g class="${presentation.className}" data-id="${escapeAttr(publicIdentity!.id)}" data-label="${escapeAttr(presentation.label!)}" data-shape="${escapeAttr(presentation.shape!)}"${presentation.semanticShape ? ` data-semantic-shape="${escapeAttr(presentation.semanticShape)}"` : ''}${presentation.href ? ` data-href="${escapeAttr(presentation.href)}" role="link" tabindex="0"` : ''}${presentation.floatingNoteId !== undefined ? ` data-floating-note-id="${escapeAttr(presentation.floatingNoteId)}"` : ''} data-role="${publicIdentity!.role}">`
+  const owner = recorded.identities[wrapper.owner]!
+  return { svg, observation: Object.freeze({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, diagnosticIdentity: Object.freeze({ id: wrapper.diagnosticId, role: owner.role }), declaredOwner: Object.freeze({ index: wrapper.owner, id: owner.id, role: owner.role }), ...(publicIdentity ? { publicIdentity } : {}), presentation }) }
+}
+function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, backdrop: boolean) {
+  if (!isRecordedGraphDocument(recorded)) throw new TypeError('Graph document writer requires its recorded drawing')
+  const components = writeGraphConnectors(recorded, { idPrefix: prefix, boundary: final ? 'final' : 'backend' })
+  const palette = createCommonPaletteCssResolver(recorded.colors), chunks: Chunk[] = []
+  const surfaces: WrittenGraphSurface[] = [], tape: GraphEmittedEvent[] = []
+  const identities = { source: '', entries: recorded.identities, find: () => undefined, intern: (): never => { throw new Error('Written graph owners are fixed') } }
+  const surfaceSlab = createGeometrySlab('raw-pixel', identities)
+  const source = components.source
+  const leafGeometry = Object.freeze({ identity: components.labelLeaves!.observation.geometry.identity, revision: components.labelLeaves!.observation.geometry.revision })
+  const connectorGeometry = Object.freeze({ identity: components.observation.geometry.identity, revision: components.observation.geometry.revision })
+  // Bound once after emission, before any output escapes; all entries refer to
+  // the same final immutable surface snapshot revision.
+  const surfaceContext = { identity: surfaceSlab.identity, revision: 0 }
+  let ancestors: GraphEmittedAncestor | undefined
+  const plain = (value: string): void => { chunks.push({ kind: 'plain', value }) }
+  const attribute = (name: string, value: string | number): string => {
+    if (final && (name === 'fill' || name === 'stroke')) { value = palette.attribute(String(value)) ?? value; if (safeCssPaint(String(value)) === undefined) throw new TypeError('Unsafe resolved graph paint') }
+    return ` ${name}="${escapeAttr(typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value))}"`
+  }
+  if (backdrop && !recorded.header.transparent) {
+    const width = Number(formatSvgNumber(recorded.header.width)), height = Number(formatSvgNumber(recorded.header.height)), fill = final ? palette.attribute('var(--bg)') ?? 'var(--bg)' : 'var(--bg)'
+    plain(`\n<rect width="${width}" height="${height}" fill="${escapeAttr(fill)}" data-backdrop="page" />`)
+    tape.push(Object.freeze({ kind: 'backdrop', order: tape.length, source, width, height, fill }))
+  }
+  for (const event of recorded.events) {
+    plain('\n' + ' '.repeat(event.indent))
+    if (event.kind === 'open') {
+      const written = writeWrapper(event.wrapper, recorded); plain(written.svg)
+      tape.push(Object.freeze({ kind: 'open', order: tape.length, source, ...(ancestors ? { ancestors } : {}), wrapper: written.observation }))
+      ancestors = Object.freeze({ wrapper: written.observation, ...(ancestors ? { parent: ancestors } : {}) })
+      continue
+    }
+    if (event.kind === 'close') {
+      if (!ancestors) throw new TypeError('Graph writer closed no active wrapper')
+      const current = ancestors; ancestors = current.parent
+      plain('</g>'); tape.push(Object.freeze({ kind: 'close', order: tape.length, source, ...(ancestors ? { ancestors } : {}), wrapper: current.wrapper })); continue
+    }
+    if (event.kind === 'defs') {
+      plain(indentLines(components.definitions, event.indent).slice(event.indent)); tape.push(Object.freeze({ kind: 'defs', order: tape.length, source, resourceIds: components.observation.resourceIds })); continue
+    }
+    if (event.kind === 'connector') {
+      plain(indentLines(components.connectors[event.index]!, event.indent).slice(event.indent))
+      tape.push(Object.freeze({ kind: 'connector', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: event.index, observed: connectorGeometry, written: components.observation.operations[event.index]!.written })); continue
+    }
+    if (event.kind === 'leaf') {
+      chunks.push({ kind: recorded.labelList.operations[event.index]!.kind === 'prepared-text' ? 'text' : 'plain', value: indentLines(components.labelLeaves!.leaves[event.index]!, event.indent).slice(event.indent) })
+      tape.push(Object.freeze({ kind: 'leaf', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: event.index, observed: leafGeometry, written: true })); continue
+    }
+    const op = recorded.surfaces[event.index]!, view = recorded.geometry
+    const n = (value: number): number => Number(formatSvgNumber(value))
+    let geometry: string, tag: string, facts: WrittenGraphSurface['geometry'], primitive: WrittenGraphSurface['primitive']
+    if (op.kind === 'line') {
+      tag = 'line'
+      facts = Object.freeze({ kind: 'line', x1: n(view.points.x[op.start]!), y1: n(view.points.y[op.start]!), x2: n(view.points.x[op.end]!), y2: n(view.points.y[op.end]!) })
+      geometry = attribute('x1', facts.x1) + attribute('y1', facts.y1) + attribute('x2', facts.x2) + attribute('y2', facts.y2)
+      const start = surfaceSlab.appendPoint({ owner: op.owner, role: 'route', x: facts.x1, y: facts.y1 })
+      surfaceSlab.appendPoint({ owner: op.owner, role: 'route', x: facts.x2, y: facts.y2 })
+      primitive = Object.freeze({ kind: 'path', index: surfaceSlab.appendPath({ owner: op.owner, pointStart: start, pointCount: 2 }) })
+    } else {
+      tag = 'path'
+      const x = view.boxes.x[op.box]!, y = view.boxes.y[op.box]!, width = view.boxes.width[op.box]!, height = view.boxes.height[op.box]!, r = Math.max(0, Math.min(op.radius, width / 2, height))
+      facts = Object.freeze({ kind: 'top-band', x: n(x), y: n(y), right: n(x + width), bottom: n(y + height), radius: n(r), ...(r > 0 ? { topStart: n(x + r), topEnd: n(x + width - r), shoulderY: n(y + r) } : {}) })
+      const d = r === 0 ? `M${facts.x},${facts.y} H${facts.right} V${facts.bottom} H${facts.x} Z`
+        : `M${facts.topStart},${facts.y} H${facts.topEnd} A${facts.radius},${facts.radius} 0 0 1 ${facts.right},${facts.shoulderY} V${facts.bottom} H${facts.x} V${facts.shoulderY} A${facts.radius},${facts.radius} 0 0 1 ${facts.topStart},${facts.y} Z`
+      geometry = attribute('d', d)
+      primitive = Object.freeze({ kind: 'box', index: surfaceSlab.appendBox({ owner: op.owner, role: 'group', ...rectangleFromEdges(facts.x, facts.y, facts.right, facts.bottom) }) })
+    }
+    let attrs = op.className ? attribute('class', op.className) : ''
+    attrs += geometry
+    const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string; strokeDasharray?: string } = {}
+    for (const [key, name] of [['fill', 'fill'], ['stroke', 'stroke'], ['strokeWidth', 'stroke-width'], ['strokeDasharray', 'stroke-dasharray']] as const) {
+      const value = op.paint[key]
+      if (value !== undefined) { attrs += attribute(name, value); writtenPaint[key] = formatSvgNumericAttribute(name, final && (key === 'fill' || key === 'stroke') ? palette.attribute(value) ?? value : value) }
+    }
+    const identity = recorded.identities[op.identity]!
+    const publicIdentity = hasDomSvgIdentityRole(identity.role) ? Object.freeze({ id: identity.id, role: identity.role }) : undefined
+    if (publicIdentity) attrs += attribute('data-id', publicIdentity.id) + attribute('data-role', publicIdentity.role)
+    plain(`<${tag}${attrs} />`)
+    surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, primitive, paint: Object.freeze(writtenPaint) }))
+    tape.push(Object.freeze({ kind: 'surface', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: surfaces.length - 1, observed: surfaceContext, written: true }))
+  }
+  if (ancestors) throw new TypeError('Graph writer retained an unclosed wrapper')
+  plain('\n</svg>')
+  surfaceContext.revision = surfaceSlab.revision; Object.freeze(surfaceContext)
+  return { components, chunks, surfaces: Object.freeze(surfaces), final,
+    emission: Object.freeze({ identity: Symbol('graph document emission'), source, leafGeometry, connectorGeometry, surfaceGeometry: surfaceSlab.snapshot(), tape: Object.freeze(tape) }) }
+}
+function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, document?: GraphFinalDocumentContext): WrittenGraphDocument {
+  const written = Object.freeze({ svg, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, source: output.components.source, surfaces: output.surfaces, emission: document ? Object.freeze({ ...output.emission, document }) : output.emission,
+    viewport: Object.freeze({ status: 'unverified' as const, relation: 'fixed-unrepaired' as const, x: 0 as const, y: 0 as const, width: Number(formatSvgNumber(recorded.header.width)), height: Number(formatSvgNumber(recorded.header.height)) }),
+    limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'Fixed/unrepaired viewport, glyph/curve/marker ink, computed CSS visibility, layout certification and final output-security admission remain unverified.']) })
+  outputs.add(written)
+  return written
+}
+/** Exact default backend document boundary for the admitted graph subset. */
+export function writeGraphDocument(recorded: RecordedGraphDocument, options: GraphDocumentOptions = {}): WrittenGraphDocument {
+  if (Object.keys(options).some(key => key !== 'pageBackdrop') || options.pageBackdrop !== undefined && typeof options.pageBackdrop !== 'boolean') throw new TypeError('Unsupported graph backend option')
+  const output = body(recorded, false, '', options.pageBackdrop ?? false), recipe = recorded.header
+  const open = canonicalizeSceneNodeSerialization(svgOpenTag(recipe.width, recipe.height, recipe.colors, recipe.transparent)) + '\n' + buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport)
+  return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output)
+}
+/** Static final construction, without old finishing scans or certificate reuse.
+ * Public-byte equivalence requires an unchanged viewport; repairs are not inferred. */
+export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: GraphFinalOptions = {}): WrittenGraphDocument {
+  if (Object.keys(options).some(key => !['idPrefix', 'compact', 'pageBackdrop', 'title', 'description'].includes(key))) throw new TypeError('Unsupported graph finishing option')
+  const prefix = options.idPrefix ?? '', compact = options.compact ?? false
+  if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean' || options.pageBackdrop !== undefined && typeof options.pageBackdrop !== 'boolean' || options.title !== undefined && typeof options.title !== 'string' || options.description !== undefined && typeof options.description !== 'string') throw new TypeError('Invalid graph finishing option')
+  const output = body(recorded, true, prefix, options.pageBackdrop ?? false), recipe = recorded.header, colors = createCommonPaletteCssResolver(recipe.colors)
+  const width = formatSvgNumber(recipe.width), height = formatSvgNumber(recipe.height)
+  let css = colors.css(buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport).slice(7, -8))
+  const shadowId = 'bm-shadow'.startsWith(prefix) ? 'bm-shadow' : prefix + 'bm-shadow'
+  if (shadowId !== 'bm-shadow' && css.includes('url(#bm-shadow)')) css = escapeAttr(decodeXML(css.replace(/\r\n?/g, '\n')).replaceAll('url(#bm-shadow)', `url(#${shadowId})`))
+  const rootStyle = colors.css(svgRootStyle(recipe.colors, recipe.transparent))
+  let attrs = ` xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="${rootStyle}"`
+  const text = (value: string): string => sanitizeDisplayLines(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  let accessibility = ''
+  if (options.title) { attrs += ` role="img" aria-labelledby="${prefix}svg-title"`; accessibility += `<title id="${prefix}svg-title">${text(options.title)}</title>` }
+  if (options.description) { if (!options.title) attrs += ' role="img"'; attrs += ` aria-describedby="${prefix}svg-desc"`; accessibility += `<desc id="${prefix}svg-desc">${text(options.description)}</desc>` }
+  const hash = createSvgStyleScopeHash(); hash.append(`<svg${attrs}>${accessibility}\n<style>${css}</style>`)
+  for (const chunk of output.chunks) hash.append(chunk.value)
+  const scope = SVG_STYLE_SCOPE_PREFIX + hash.finish(), root = `<svg${attrs} class="${scope}">`, scopedCss = scopeCss(css, scope), style = `<style>${scopedCss}</style>`
+  const document: GraphFinalDocumentContext = Object.freeze({ fontFamilyTemplate: recipe.font,
+    styling: Object.freeze({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(shadowId), fontImport: css.includes('@import ') }),
+    root: Object.freeze({ width, height, viewBox: `0 0 ${width} ${height}`, style: rootStyle, className: scope }), scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
+  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, document)
+  const chunks: string[] = [], structural = (value: string): string => value.replace(/>\s*\r?\n\s*</g, '><')
+  let pending = root
+  const protectedChunk = (value: string): void => { chunks.push(structural(pending), value); pending = '' }
+  if (options.title) protectedChunk(`<title id="${prefix}svg-title">${text(options.title)}</title>`)
+  if (options.description) protectedChunk(`<desc id="${prefix}svg-desc">${text(options.description)}</desc>`)
+  pending += '\n'; protectedChunk(style)
+  for (const chunk of output.chunks) { if (chunk.kind === 'text') protectedChunk(chunk.value); else pending += chunk.value }
+  chunks.push(structural(pending))
+  return result(recorded, chunks.join(''), output, document)
+}

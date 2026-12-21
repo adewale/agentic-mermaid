@@ -26,7 +26,12 @@ import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import type { DiagramColors } from '../theme.ts'
-import type { RenderContext, RenderOptions } from '../types.ts'
+import { writeGraphDocument, writeFinalGraphSvg, isConstructedGraphSvg } from '../basalt/svg/graph-document.ts'
+import { lowerGraphScene, lowerGraphDrawing } from '../renderer.ts'
+import { recordGraphDocument, isRecordedGraphDocument, recordGraphConnectors, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
+import { recordGraphNode, writeGraphNode } from '../basalt/svg/graph-node.ts'
+import { shapeOutline } from '../shape-outline.ts'
+import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
 
 function context(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedPacketDiagram> & { request: ResolvedRenderRequest } {
   const parsed = parseRegisteredMermaid(source)
@@ -233,6 +238,11 @@ describe('Basalt packet leaf writer', () => {
     expect(written.source.revision).not.toBe(slab.revision)
     expect(written.svg).toContain('data-id="A&lt;&amp;&quot;&#10;B"')
     expect(written.svg).toContain('fill="var(--_node-fill)"')
+    for (const width of ['1.', '+1e0', ' .5px ']) {
+      const scalar = writeLeaves(createLeafPaintList(slab, ids, [], [{ kind: 'rect', primitive: { kind: 'box', index: 0 }, owner, paint: { strokeWidth: width } }]))
+      expect(scalar.observation.operations[0]!.numbers['stroke-width']).toBe(Number.parseFloat(width))
+      expect(scalar.observation.operations[0]!.paint.strokeWidth).toBe(width)
+    }
     expect(() => { (observation.numbers as Record<string, number>).x = 99 }).toThrow()
     expect(() => { (written.observation.geometry.boxes.x as unknown as number[])[0] = 99 }).toThrow()
   })
@@ -293,5 +303,350 @@ describe('Basalt packet leaf writer', () => {
     const point = slab.appendPoint({ owner, role: 'port', x: 1, y: 1 }), block = preparePixelText('A', { fontSize: 13, fontWeight: 400 })
     expect(() => createLeafPaintList(slab, ids, [block], [{ kind: 'prepared-text', owner, primitive: { kind: 'point', index: point }, text: 0, anchor: 'start', paint: { fill: '#123' } }])).toThrow('role')
     expect(() => writeLeaves({ geometry: slab.snapshot(), identities: ids.entries, texts: [], operations: [op] })).toThrow('owned paint list')
+  })
+})
+
+function graphContext(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedGraph> & { request: ResolvedRenderRequest } {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+  const artifact = positionFamilyArtifact(parsed.value, { output: 'svg', renderOptions })
+  if (!artifact || (parsed.value.kind !== 'flowchart' && parsed.value.kind !== 'state')) throw new Error('Expected a positioned real graph')
+  return { positioned: artifact.positioned as PositionedGraph, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request), request: artifact.request }
+}
+
+/** Oracle-only raw subtree extraction. Candidate never reads/reparses old SVG. */
+function publicNodeSubtrees(svg: string): Map<string, string> {
+  const result = new Map<string, string>(), parser = new SaxesParser({ xmlns: false })
+  const starts: Array<{ start: number; id?: string }> = []
+  let start = 0
+  parser.on('opentagstart', () => { start = svg.lastIndexOf('<', parser.position) })
+  parser.on('opentag', tag => {
+    starts.push({ start, ...(tag.name === 'g' && /(?:^| )node(?: |$)/.test(tag.attributes.class ?? '') ? { id: tag.attributes['data-id'] } : {}) })
+  })
+  parser.on('closetag', () => { const open = starts.pop()!; if (open.id !== undefined) result.set(open.id, svg.slice(open.start, parser.position)) })
+  parser.write(svg).close()
+  return result
+}
+
+describe('Basalt real graph rectangular node writer', () => {
+  test('real flowchart/state node subtrees equal public bytes and keep actual owner and printed identities separate', () => {
+    const fixtures = extractOfficialCorpus()
+    const chosen = ['flowchart', 'state'].flatMap(family => fixtures.filter(fixture => fixture.family === family).slice(0, 8))
+    const counts = new Map<string, number>()
+    for (const fixture of chosen) {
+      const ctx = graphContext(fixture.source), publicNodes = publicNodeSubtrees(renderMermaidSVG(fixture.source))
+      for (const node of ctx.positioned.nodes) {
+        const geometry = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0).geometry
+        if (geometry.kind !== 'rect') { expect(() => recordGraphNode(ctx, node, fixture.source)).toThrow(); continue }
+        const recorded = recordGraphNode(ctx, node, fixture.source), written = writeGraphNode(recorded, ctx.colors)
+        expect(written.svg).toBe(publicNodes.get(node.id)!)
+        expect(written.diagnosticIdentity.id).toBe(`node:${node.id}`)
+        expect(written.publicIdentity.id).toBe(node.id)
+        expect(written.leaves.observation.operations[0]!.publicIdentity?.id).toBe(`node-shape:${node.id}`)
+        for (const op of written.leaves.observation.operations) expect(op.declaredOwner.id).toBe(node.id)
+        const textOp = recorded.list.operations.find(op => op.kind === 'prepared-text')
+        if (textOp?.kind === 'prepared-text') expect(recorded.list.texts[textOp.text]).toBe(node.labelBlock!)
+        counts.set(fixture.family, (counts.get(fixture.family) ?? 0) + 1)
+      }
+    }
+    expect(counts.get('flowchart')).toBeGreaterThan(10)
+    expect(counts.get('state')).toBeGreaterThan(5)
+  })
+  test('producer metadata, safe hrefs, wrapped typography, rounded geometry, px widths and dashes retain exact public bytes', () => {
+    const sources = [
+      'flowchart LR\nA["Protected var(--_node-fill) url(#bm-shadow) & <b>Read</b> 界 é"] --> B("Rounded<br/>second line")\nclassDef hot fill:#ccffcc,stroke:#116633,stroke-width:3px,stroke-dasharray:5px 2px,color:#003300\nclass A hot\nstyle B rx:12px,ry:6\nclick A "https://example.com/a?x=1&y=2"',
+      'flowchart TD\nA@{ shape: rect, label: "Semantic metadata" } --> B([Stadium])\nstyle A stroke-width:1.2500000000001px,stroke-dasharray:3 1',
+      'stateDiagram-v2\nA : A long state display label\nB : Second line\nA --> B\nclassDef hot fill:#ffdddd,stroke:#333,stroke-width:2px\nclass A hot',
+    ]
+    for (const source of sources) for (const options of [{}, { security: 'strict', font: 'IBM Plex Sans', transparent: true }] satisfies RenderOptions[]) {
+      const ctx = graphContext(source, options), publicNodes = publicNodeSubtrees(renderMermaidSVG(source, options))
+      for (const node of ctx.positioned.nodes) {
+        const mutable = { ...node }, recorded = recordGraphNode(ctx, mutable, source), written = writeGraphNode(recorded, ctx.colors)
+        expect(written.svg).toBe(publicNodes.get(node.id)!)
+        const first = written.leaves.observation.operations[0]!
+        expect(Number.isFinite(first.numbers['stroke-width'])).toBe(true)
+        if (node.inlineStyle?.['stroke-width']) expect(first.numbers['stroke-width']).toBe(Number.parseFloat(first.paint.strokeWidth!))
+        if (node.href) expect(written.svg.includes('data-href=')).toBe(options.security !== 'strict')
+        expect(() => writeGraphNode({ ...recorded })).toThrow('recorded node')
+        expect(written.leaves.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
+        mutable.label = 'changed after recording'
+        expect(writeGraphNode(recorded, ctx.colors).svg).toBe(written.svg)
+      }
+    }
+  })
+  test('unsupported nonrectangular artwork and unsafe authored paint refuse instead of disappearing', () => {
+    const source = 'flowchart TD\nA{Decision} --> B((Circle))'
+    const ctx = graphContext(source)
+    for (const node of ctx.positioned.nodes) expect(() => recordGraphNode(ctx, node, source)).toThrow('rectangular shape')
+    const boxSource = 'flowchart TD\nA[Box]', box = graphContext(boxSource), node = box.positioned.nodes[0]!
+    expect(() => recordGraphNode(box, { ...node, href: 'javascript:alert(1)' }, boxSource)).toThrow('safe inert href')
+    expect(() => recordGraphNode(box, { ...node, inlineStyle: { fill: 'url(https://evil.invalid/paint)' } }, boxSource)).toThrow('safe CSS')
+    expect(() => recordGraphNode(box, { ...node, inlineStyle: { 'stroke-width': 'calc(1px + 2px)' } }, boxSource)).toThrow('stroke width')
+  })
+})
+
+function publicConnectorParts(svg: string): { definitions: string; connectors: string[]; labels: string[] } {
+  const parser = new SaxesParser({ xmlns: false }), starts: Array<{ start: number; kind?: 'definitions' | 'connector' | 'label' }> = []
+  let start = 0, definitions = ''
+  const connectors: string[] = [], labels: string[] = []
+  parser.on('opentagstart', () => { start = svg.lastIndexOf('<', parser.position - 1) })
+  parser.on('opentag', tag => starts.push({ start, ...(tag.name === 'defs' ? { kind: 'definitions' as const } : tag.name === 'g' && tag.attributes.class === 'edge-label' ? { kind: 'label' as const } : /(?:^| )edge(?: |$)/.test(tag.attributes.class ?? '') ? { kind: 'connector' as const } : {}) }))
+  parser.on('closetag', () => {
+    const open = starts.pop()!, bytes = svg.slice(open.start, parser.position)
+    if (open.kind === 'definitions') definitions = bytes
+    if (open.kind === 'connector') connectors.push(bytes)
+    if (open.kind === 'label') labels.push(bytes)
+  })
+  parser.write(svg).close()
+  return { definitions, connectors, labels }
+}
+
+describe('Basalt actual graph connector and marker writer', () => {
+  test('real current-order connector leaves and resources match final public bytes without reconstructing sampled curves', () => {
+    const fixtures = extractOfficialCorpus()
+    const chosen = ['flowchart', 'state'].flatMap(family => fixtures.filter(fixture => fixture.family === family).slice(0, 8))
+    let count = 0, quadratics = 0
+    for (const fixture of chosen) {
+      const options = { style: { roles: { edge: { bendRadius: 12 } } } }
+      const ctx = graphContext(fixture.source, options), recorded = recordGraphConnectors(ctx, fixture.source, { visualLabels: false })
+      const written = writeGraphConnectors(recorded), oracle = publicConnectorParts(renderMermaidSVG(fixture.source, options))
+      expect(written.definitions).toBe(oracle.definitions)
+      expect(written.connectors.filter(Boolean)).toEqual(oracle.connectors)
+      expect(written.observation.operations.length).toBe(ctx.positioned.edges.filter(edge => edge.points.length >= 2).length)
+      for (const op of written.observation.operations) {
+        expect(op.written).toBe(op.route !== undefined)
+        if (op.route?.kind === 'path') for (const command of op.route.commands) if (command.kind === 'quadratic') {
+          expect(written.observation.geometry.points.role[command.control]).toBe('curve-control')
+          expect(written.observation.geometry.points.role[command.end]).toBe('route')
+          quadratics++
+        }
+      }
+      expect(written.observation.geometry.paths.owner.length).toBe(0)
+      expect(written.source).toEqual({ identity: recorded.geometry.identity, revision: recorded.geometry.revision })
+      count += oracle.connectors.length
+    }
+    expect(count).toBeGreaterThan(20)
+    expect(quadratics).toBeGreaterThan(0)
+  })
+  test('curves, marker kinds, colors, fixed widths, backoffs, namespaces and semantic metadata retain exact bytes', () => {
+    const sources = [
+      'flowchart TD\nA{Decision} x--x B((Circle))\nA o--o C([Stadium])\nB o--x C',
+      'flowchart LR\nA[Alpha] o--o B[Beta]\nB x--x C[Gamma]\nC <--> A\nA -.-> C\nB ==> A\nC ~~~ B\nlinkStyle 0 stroke:#ff0000,stroke-width:3px\nlinkStyle 1 stroke:rgb(10 20 30),stroke-width:2px',
+      'flowchart TD\nA e1@--> B\nA e2@--> B\nA A@--> C\nB --> B\nclassDef hot stroke:#ff0000,stroke-width:2px\nclass e1 hot',
+      'flowchart LR\nA[Start] curve@--> B[Middle] --> C[End]\nC --> A\ncurve@{ curve: basis, animate: true, animation: fast }',
+      'flowchart TD\nA -->|Protected & <b>bold</b> var(--_line) url(#arrowhead)| B',
+    ]
+    let controls = 0, invisible = 0, backedOff = 0
+    for (const source of sources) for (const options of [{}, { idPrefix: 'edges-', compact: true, shadow: true }, { style: { roles: { edge: { bendRadius: 12 } } } }] satisfies RenderOptions[]) {
+      const ctx = graphContext(source, options), recorded = recordGraphConnectors(ctx, source, { visualLabels: false })
+      const written = writeGraphConnectors(recorded, { idPrefix: options.idPrefix, compact: options.compact }), oracle = publicConnectorParts(renderMermaidSVG(source, options))
+      expect(written.definitions).toBe(oracle.definitions)
+      expect(written.connectors.filter(Boolean)).toEqual(oracle.connectors)
+      for (const op of written.observation.operations) {
+        if (!op.written) { expect(op.publicIdentity).toBeUndefined(); expect(op.route).toBeUndefined(); invisible++; continue }
+        if (op.markerStart) expect(written.observation.resourceIds).toContain(op.markerStart)
+        if (op.markerEnd) expect(written.observation.resourceIds).toContain(op.markerEnd)
+        if (op.route?.kind === 'path') for (const command of op.route.commands) if (command.kind === 'cubic') {
+          for (const at of [command.control1, command.control2]) expect(written.observation.geometry.points.role[at]).toBe('curve-control')
+          controls++
+        }
+      }
+      backedOff += written.observation.resourceIds.filter(id => id.includes('-back')).length
+      expect(() => writeGraphConnectors({ ...recorded })).toThrow('recorded drawing')
+      expect(written.labels).toEqual([])
+      expect(writeGraphConnectors(recordGraphConnectors(ctx, source, { visualLabels: true }), { idPrefix: options.idPrefix, compact: options.compact }).labels).toEqual(oracle.labels)
+    }
+    expect(controls).toBeGreaterThan(0)
+    expect(invisible).toBeGreaterThan(0)
+    expect(backedOff).toBeGreaterThan(0)
+  })
+})
+
+
+describe('Basalt actual companion edge labels', () => {
+  test('halo, pill and retained text match the actual later public label pass including authored connector ID differences', () => {
+    const fixtures = extractOfficialCorpus()
+    const sources = ['flowchart', 'state'].flatMap(family => fixtures.filter(fixture => fixture.family === family).slice(0, 8).map(fixture => fixture.source))
+    sources.push(
+      'flowchart LR\nA named@-->|"Read <b>bold</b><br/>second line 界 é"| B\nA -->|مرحبا| C\nnamed@{ curve: basis, animate: true }',
+      'flowchart TD\nA A@-->|"Protected var(--_line) url(#arrowhead) &amp;"| B\nA -->|second| B',
+      'stateDiagram-v2\nA --> B : first<br/>second & value\nB --> A : return',
+      'flowchart TD\nA ~~~|Still labeled| B',
+    )
+    let labels = 0, retained = 0, distinct = 0, invisible = 0
+    for (const source of sources) for (const options of [{}, { idPrefix: 'labels-', compact: true, shadow: true, font: 'IBM Plex Sans', style: { roles: { edge: { bendRadius: 12, fontSize: 15 } } } }] satisfies RenderOptions[]) {
+      const ctx = graphContext(source, options), recorded = recordGraphConnectors(ctx, source, { visualLabels: true }), written = writeGraphConnectors(recorded, { idPrefix: options.idPrefix, compact: options.compact })
+      const oracle = publicConnectorParts(renderMermaidSVG(source, options))
+      expect(written.labels).toEqual(oracle.labels)
+      expect(written.connectors.filter(Boolean)).toEqual(oracle.connectors)
+      expect(written.definitions).toBe(oracle.definitions)
+      expect(written.labelLeaves!.source).toEqual(written.source)
+      for (const [index, group] of recorded.labelGroups.entries()) {
+        const sourceOp = recorded.operations.find(op => op.metadata.id === group.connectorSceneId && op.metadata.publicId === group.connectorPublicId)!
+        expect(sourceOp).toBeDefined()
+        expect(recorded.identities[group.owner]!.id).toBe(group.id)
+        const wrapper = scanSvgStartTags(written.labels[index]!)[0]!
+        expect(wrapper.attributes.some(attribute => attribute.name === 'data-id' || attribute.name === 'data-role')).toBe(false)
+        if (group.connectorPublicId !== group.connectorSceneId) distinct++
+        if (sourceOp.metadata.style === 'invisible') invisible++
+        const textOp = recorded.labelList!.operations.slice(group.first, group.first + group.count).find(op => op.kind === 'prepared-text')!
+        if (textOp.kind !== 'prepared-text') throw new Error('Missing actual label preparation')
+        const block = recorded.labelList!.texts[textOp.text]!
+        expect(ctx.positioned.edges.some(edge => edge.labelBlock === block)).toBe(true)
+        retained++
+      }
+      expect(written.labelLeaves!.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
+      labels += oracle.labels.length
+    }
+    expect(labels).toBeGreaterThan(10)
+    expect(retained).toBe(labels)
+    expect(distinct).toBeGreaterThan(0)
+    expect(invisible).toBeGreaterThan(0)
+  })
+})
+
+
+describe('Basalt complete closed graph document', () => {
+  test('real corpus requests in the closed subset preserve complete backend and unchanged-viewport public documents', () => {
+    const fixtures = extractOfficialCorpus(), chosen = ['flowchart', 'state'].flatMap(family => fixtures.filter(fixture => fixture.family === family).slice(0, 8))
+    const simpleGroups = (groups: PositionedGraph['groups']): boolean => groups.every(group => !group.poolLane && !group.sideHeader && simpleGroups(group.children))
+    let admitted = 0, publicExact = 0
+    for (const fixture of chosen) {
+      const ctx = graphContext(fixture.source)
+      const eligible = !ctx.positioned.notes?.length && simpleGroups(ctx.positioned.groups) && ctx.positioned.nodes.every(node => {
+        const outline = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0)
+        return outline.geometry.kind === 'rect' && !outline.solid && !node.icon && !node.image
+      })
+      if (!eligible) { expect(() => recordGraphDocument(ctx, fixture.source)).toThrow(); continue }
+      const recorded = recordGraphDocument(ctx, fixture.source), context = sceneBackendContext(ctx.request), backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(context.style) })
+      expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), context)); admitted++
+      const publicSvg = renderMermaidSVG(fixture.source), root = scanSvgStartTags(publicSvg)[0]!
+      const viewBox = root.attributes.find(attribute => attribute.name === 'viewBox')!.value
+      const available = `0 0 ${recorded.header.width} ${recorded.header.height}`
+      if (viewBox === available) {
+        const accessibility = ctx.request.source.accessibility
+        expect(writeFinalGraphSvg(recorded, { title: accessibility.title, description: accessibility.descr, pageBackdrop: Boolean(context.style) }).svg).toBe(publicSvg)
+        publicExact++
+      }
+    }
+    expect(admitted).toBeGreaterThan(2)
+    expect(publicExact).toBeGreaterThan(2)
+  })
+  test('actual one-request graph documents match independent backend and fixed-viewport public bytes', () => {
+    const sources = [
+      'flowchart TD\nA[Start] -->|continue| B(Finish)',
+      'flowchart LR\nsubgraph outer [Outer & title]\nsubgraph inner [Inner]\nA[Alpha] --> B(Beta)\nend\nC[Gamma]\nend\nB named@-->|"<b>Read</b><br/>界 é"| C\nnamed@{ curve: basis }',
+      'flowchart TD\nsubgraph g [Authored fill]\nA --> B\nend\nstyle g fill:#ddffdd,stroke:#116633,stroke-width:2px,stroke-dasharray:3 1',
+      '---\ntitle: Display title\n---\nstateDiagram-v2\nA : Alpha\nB : Beta\nA --> B : advance',
+    ]
+    for (const source of sources) for (const options of [{}, { compact: true, idPrefix: 'full-', shadow: true, transparent: true, font: 'IBM Plex Sans', style: { roles: { group: { cornerRadius: 7 }, edge: { bendRadius: 12 } } } }] satisfies RenderOptions[]) {
+      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), backendContext = sceneBackendContext(ctx.request)
+      const backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(backendContext.style) })
+      expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
+      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
+      const accessibility = ctx.request.source.accessibility
+      const final = writeFinalGraphSvg(recorded, { pageBackdrop: Boolean(backendContext.style), idPrefix: options.idPrefix, compact: options.compact, title: accessibility.title, description: accessibility.descr })
+      expect(final.svg).toBe(renderMermaidSVG(source, options))
+      expect(final.viewport.status).toBe('unverified')
+      const rootTag = scanSvgStartTags(final.svg)[0]!, rootAttributes = Object.fromEntries(rootTag.attributes.map(attribute => [attribute.name, attribute.value]))
+      expect(final.emission.document!.root).toEqual({ width: rootAttributes.width!, height: rootAttributes.height!, viewBox: rootAttributes.viewBox!, style: rootAttributes.style!, className: rootAttributes.class! })
+      expect(final.emission.document!.fontFamilyTemplate).toBe(recorded.header.font)
+      expect(final.emission.document!.scopedCss).toBe(final.svg.slice(final.svg.indexOf('<style>') + 7, final.svg.indexOf('</style>')))
+      expect(final.emission.document!.styling).toEqual({ kind: 'common-graph', shadow: Boolean(options.shadow), fontImport: false })
+      expect(backend.emission.document).toBeUndefined()
+      for (const name of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(rootAttributes[name]).toBeUndefined()
+      expect(recorded.labelList.geometry).toBe(recorded.geometry)
+      expect(recorded.labelList.identities).toBe(recorded.identities)
+      expect(final.components.source.identity).toBe(recorded.geometry.identity)
+      expect(isConstructedGraphSvg(final)).toBe(true)
+      expect(isConstructedGraphSvg({ ...final })).toBe(false)
+      const before = final.svg
+      expect(() => (recorded.events as unknown[]).push({})).toThrow()
+      expect(writeFinalGraphSvg(recorded, { pageBackdrop: Boolean(backendContext.style), idPrefix: options.idPrefix, compact: options.compact, title: accessibility.title, description: accessibility.descr }).svg).toBe(before)
+    }
+  })
+  test('actual emitted tape binds post-format primitives, ancestry and scalar surfaces without reading source events', () => {
+    const source = 'flowchart TD\nsubgraph outer [Outer]\nsubgraph inner [Inner]\nA[Alpha] -->|X| B[Beta]\nend\nend\nstyle inner stroke:#123456,stroke-width:2px'
+    const ctx = graphContext(source, { style: { roles: { group: { cornerRadius: 7 }, edge: { bendRadius: 12 } } } }), recorded = recordGraphDocument(ctx, source), written = writeFinalGraphSvg(recorded)
+    const paints: Array<{ name: string; attributes: Record<string, string>; ancestors: Array<{ className: string; id?: string; role?: string }> }> = []
+    const stack: Array<{ className: string; id?: string; role?: string }> = []
+    const parser = new SaxesParser({ xmlns: false }); let defs = false
+    parser.on('opentag', tag => {
+      if (tag.name === 'defs') defs = true
+      if (tag.name === 'g') stack.push({ className: tag.attributes.class!, ...(tag.attributes['data-id'] !== undefined ? { id: tag.attributes['data-id'], role: tag.attributes['data-role'] } : {}) })
+      if (!defs && ['rect', 'line', 'path', 'text', 'polyline'].includes(tag.name)) paints.push({ name: tag.name, attributes: { ...tag.attributes }, ancestors: stack.map(value => ({ ...value })) })
+    })
+    parser.on('closetag', tag => { if (tag.name === 'g') stack.pop(); if (tag.name === 'defs') defs = false })
+    parser.write(written.svg).close()
+    const emitted = written.emission.tape.filter(event => (event.kind === 'leaf' || event.kind === 'surface' || event.kind === 'connector') && event.written)
+    expect(emitted.length).toBe(paints.length)
+    let lastOrder = -1, surfaces = 0
+    for (const [index, event] of emitted.entries()) {
+      if (event.kind !== 'leaf' && event.kind !== 'connector' && event.kind !== 'surface') throw new Error('Expected an emitted paint event')
+      expect(event.order).toBeGreaterThan(lastOrder); lastOrder = event.order
+      expect(event.source).toBe(written.source)
+      const actual = paints[index]!, ancestors: Array<{ className: string; id?: string; role?: string }> = []
+      for (let current = event.ancestors; current; current = current.parent) ancestors.unshift({ className: current.wrapper.presentation.className, ...(current.wrapper.publicIdentity ? { id: current.wrapper.publicIdentity.id, role: current.wrapper.publicIdentity.role } : {}) })
+      expect(ancestors).toEqual(actual.ancestors)
+      if (event.kind === 'surface') {
+        const fact = written.surfaces[event.operationIndex]!
+        expect(event.observed).toEqual({ identity: written.emission.surfaceGeometry.identity, revision: written.emission.surfaceGeometry.revision })
+        if (fact.geometry.kind === 'line') {
+          expect(actual.name).toBe('line')
+          for (const key of ['x1', 'y1', 'x2', 'y2'] as const) expect(fact.geometry[key]).toBe(Number(actual.attributes[key]))
+        } else {
+          const operands = actual.attributes.d!.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)!.map(Number)
+          expect(operands[0]).toBe(fact.geometry.topStart ?? fact.geometry.x)
+          expect(operands[1]).toBe(fact.geometry.y)
+          expect(operands[2]).toBe(fact.geometry.topEnd ?? fact.geometry.right)
+          const at = fact.primitive.index, boxes = written.emission.surfaceGeometry.boxes
+          expect({ x: boxes.x[at], y: boxes.y[at], right: boxes.right[at], bottom: boxes.bottom[at] }).toEqual({ x: fact.geometry.x, y: fact.geometry.y, right: fact.geometry.right, bottom: fact.geometry.bottom })
+        }
+        if (fact.paint.fill !== undefined) expect(actual.attributes.fill).toBe(fact.paint.fill)
+        if (fact.paint.stroke !== undefined) expect(actual.attributes.stroke).toBe(fact.paint.stroke)
+        if (fact.publicIdentity) expect(fact.publicIdentity).toEqual({ id: actual.attributes['data-id']!, role: actual.attributes['data-role']! })
+        surfaces++
+      } else if (event.kind === 'leaf') {
+        const op = written.components.labelLeaves!.observation.operations[event.operationIndex]!
+        expect(event.observed).toBe(written.emission.leafGeometry)
+        expect(op.ownAttributes).toEqual({ transform: 'absent', opacity: 'absent', display: 'absent', visibility: 'absent', paintOrder: 'absent' })
+        for (const name of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(actual.attributes[name]).toBeUndefined()
+        for (const [key, number] of Object.entries(op.numbers)) if (actual.attributes[key] !== undefined) expect(number).toBe(Number.parseFloat(actual.attributes[key]!))
+      } else expect(event.observed).toBe(written.emission.connectorGeometry)
+    }
+    expect(surfaces).toBeGreaterThan(1)
+    expect(() => (written.emission.tape as unknown[]).push({})).toThrow()
+    const otherSource = 'flowchart TD\nX --> Y', other = writeFinalGraphSvg(recordGraphDocument(graphContext(otherSource), otherSource))
+    expect(isConstructedGraphSvg({ ...written, emission: other.emission })).toBe(false)
+    expect(other.source.identity).not.toBe(written.source.identity)
+    expect(written.boundary).toBe('final')
+    const fractionalContext = { ...ctx, positioned: { ...ctx.positioned, width: 321.123456789012345, height: 234.987654321098765 } }
+    const fractional = recordGraphDocument(fractionalContext, source)
+    for (const output of [writeGraphDocument(fractional), writeFinalGraphSvg(fractional)]) {
+      const root = scanSvgStartTags(output.svg)[0]!, attrs = Object.fromEntries(root.attributes.map(attribute => [attribute.name, attribute.value]))
+      expect(output.viewport.width).toBe(Number(attrs.width))
+      expect(output.viewport.height).toBe(Number(attrs.height))
+      expect(output.viewport.width).not.toBe(fractionalContext.positioned.width)
+    }
+  })
+  test('unsupported artwork refuses the whole document while explicit copied-node recording remains available', () => {
+    for (const source of ['flowchart TD\nA{Decision} --> B', 'stateDiagram-v2\n[*] --> A', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
+      const ctx = graphContext(source)
+      expect(() => recordGraphDocument(ctx, source)).toThrow()
+    }
+    const source = 'flowchart TD\nA[Original]', ctx = graphContext(source), supplied = { ...ctx.positioned.nodes[0]!, label: 'Copied mutable node' }
+    expect(() => recordGraphNode(ctx, supplied, source)).not.toThrow()
+    expect(() => recordGraphConnectors(ctx, source, { visualLabels: true, document: true } as never)).toThrow()
+    expect(() => recordGraphConnectors(ctx, source, { visualLabels: true, document: false } as never)).toThrow()
+    const connectorOnly = recordGraphConnectors(ctx, source, { visualLabels: true })
+    const original = Object.getOwnPropertyDescriptor(Object.prototype, 'events')
+    try {
+      Object.defineProperty(Object.prototype, 'events', { configurable: true, value: [] })
+      expect(isRecordedGraphDocument(connectorOnly)).toBe(false)
+    } finally {
+      if (original) Object.defineProperty(Object.prototype, 'events', original)
+      else Reflect.deleteProperty(Object.prototype, 'events')
+    }
+
   })
 })

@@ -1,5 +1,5 @@
-import { pointOnRoutingBoundary, shapeRoutingProfile, type EndFront, type ShapeRoutingBoundary } from './shape-outline.ts'
-import type { Point, PositionedNode } from './types.ts'
+import { pointOnRoutingBoundary, shapeRoutingProfile, type EndFront, type ShapeRoutingInput, type ShapeRoutingBoundary } from './shape-outline.ts'
+import type { Point } from './types.ts'
 
 /** The widest angle, in degrees, between an end's shaft and the outward
  * normal of a curved outline at its contact. Past it an arrowhead lies along
@@ -13,7 +13,7 @@ export const MAX_ARRIVAL_ANGLE = 40
  * This is the one approach rule: invalidEndpointApproaches asks it for every
  * route the passes, contracts and rubric judge, and the post-freeze approach
  * repair moves an end that fails it. Envelopes make no such claim. */
-export function isOutwardShapeApproach(node: PositionedNode, endpoint: Point, adjacent: Point, tolerance = 1e-6, marked = false): boolean | undefined {
+export function isOutwardShapeApproach(node: ShapeRoutingInput, endpoint: Point, adjacent: Point, tolerance = 1e-6, marked = false): boolean | undefined {
   const boundary = shapeRoutingProfile(node).boundary
   if (boundary.kind === 'envelope' || boundary.kind === 'none') return undefined
   return outwardContact(boundary, endpoint, adjacent, tolerance, marked ? MAX_ARRIVAL_ANGLE : 90)
@@ -103,7 +103,7 @@ function hasExteriorPrefix(boundary: ShapeRoutingBoundary, a: Point, b: Point): 
  * first exterior shaft returns immediately, so later excursions and self-loop
  * returns are untouched. If no exact exit exists, leave it for certification
  * to reject instead of manufacturing a port. */
-export function trimOccludedShapeEndpoint(points: Point[], node: PositionedNode, isStart: boolean): Point[] {
+export function trimOccludedShapeEndpoint(points: Point[], node: ShapeRoutingInput, isStart: boolean): Point[] {
   if (points.length < 2) return points
   const boundary = shapeRoutingProfile(node).boundary
   if (boundary.kind === 'envelope' || boundary.kind === 'none') return points
@@ -138,7 +138,7 @@ export function trimOccludedShapeEndpoint(points: Point[], node: PositionedNode,
 }
 
 /** Clip an ELK endpoint to the routing boundary paired with its painted shape. */
-export function clipEdgeToShape(points: Point[], node: PositionedNode, isStart: boolean, front: EndFront = 'box'): Point[] {
+export function clipEdgeToShape(points: Point[], node: ShapeRoutingInput, isStart: boolean, front: EndFront = 'box'): Point[] {
   if (points.length < 2) return points
   const boundary = shapeRoutingProfile(node).boundary
   // ELK already routes box-shaped nodes to their exact painted boundary. A
@@ -159,11 +159,11 @@ export function clipEdgeToShape(points: Point[], node: PositionedNode, isStart: 
 
 /** Whether an end is seated on ink that may lie inside the node's box: an
  * envelope's painted line work, or a square bar narrower than its box. */
-export function seatsInsideBox(boundary: ShapeRoutingBoundary, node: PositionedNode): boolean {
+export function seatsInsideBox(boundary: ShapeRoutingBoundary, node: ShapeRoutingInput): boolean {
   return boundary.kind === 'envelope' || boundary.kind === 'rect' && !boundary.rx && !fillsBox(boundary, node)
 }
 
-function fillsBox(rect: { x: number; y: number; width: number; height: number }, node: PositionedNode): boolean {
+function fillsBox(rect: { x: number; y: number; width: number; height: number }, node: ShapeRoutingInput): boolean {
   return Math.abs(rect.x - node.x) <= 1e-6 && Math.abs(rect.y - node.y) <= 1e-6
     && Math.abs(rect.width - node.width) <= 1e-6 && Math.abs(rect.height - node.height) <= 1e-6
 }
@@ -172,7 +172,7 @@ function fillsBox(rect: { x: number; y: number; width: number; height: number },
 // direction: a route may bend inside the box before it leaves, and reading
 // that bend would seat the end on the far side, across the node. An end
 // inside the box names its side only by the segment that leaves the box.
-function seatFromBoxFace(points: Point[], node: PositionedNode, boundary: ShapeRoutingBoundary, isStart: boolean, front: EndFront): Point[] {
+function seatFromBoxFace(points: Point[], node: ShapeRoutingInput, boundary: ShapeRoutingBoundary, isStart: boolean, front: EndFront): Point[] {
   const ordered = isStart ? points : [...points].reverse()
   const end = ordered[0]!, next = ordered[1]!
   const tol = 1e-3
@@ -200,7 +200,7 @@ function seatFromBoxFace(points: Point[], node: PositionedNode, boundary: ShapeR
 }
 
 // Only a genuine miss may fall back to the current, unambiguous box-port side.
-function clipWithBoxSide(endpoint: Point, adjacent: Point, node: PositionedNode, boundary: ShapeRoutingBoundary): Point {
+function clipWithBoxSide(endpoint: Point, adjacent: Point, node: ShapeRoutingInput, boundary: ShapeRoutingBoundary): Point {
   const contact = clip(endpoint, adjacent, boundary)
   if (contact !== null) return contact
   const tol = 1e-6
