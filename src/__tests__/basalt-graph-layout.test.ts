@@ -37,13 +37,16 @@ function actual(source: string): RouteStorage {
 function project(state: RouteStorage): PositionedGraph {
   const box = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
   const group = (at: number): PositionedGroup => { const row = state.groups[at]!; return { ...row.source, ...box(row.box), labelBlock: row.labelBlock, headerHeight: row.headerHeight, inlineStyle: row.inlineStyle, children: row.children.map(group) } }
-  return { ...box(state.placement.root), nodes: state.nodes.map(row => ({ ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, classNames: row.classNames })),
+  return { ...box(state.placement.root), nodes: state.nodes.map(row => ({ ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, classNames: row.classNames ? [...row.classNames] : undefined })),
     groups: state.groupRoots.map(group), edges: state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })) }
 }
 const fixtures = officialDiagrams(), flow = fixtures.find(fixture => fixture.source.trim() === 'flowchart LR\n    Start --> Stop')!, stateFixture = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#0')!
 const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches } }
 const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches'])
-const findings = (state: RouteStorage) => hardViolations(assessLayout(state.graph, project(state), state.setup.style)).filter(v => coveredKinds.has(v.metric)).map(v => ({ kind: v.metric, targets: v.targets, detail: v.detail }))
+const findings = (state: RouteStorage) => hardViolations(assessLayout(state.graph, project(state), state.setup.style)).filter(v => coveredKinds.has(v.metric)).map(v => {
+  if (!v.targets) throw new Error(`Scoped old layout violation ${v.metric} has no actual targets`)
+  return { kind: v.metric, targets: v.targets, detail: v.detail }
+})
 function detach(state: RouteStorage): void {
   const at = state.edges.findIndex(edge => edge.presentation.style !== 'invisible' && state.nodes.some(node => node.owner === edge.to)), edge = state.edges[at]!, node = state.nodes.find(node => node.owner === edge.to)!, box = state.box(node.box), points = state.pathPoints(edge.path)
   points[points.length - 1] = { x: box.x + box.width / 2, y: box.y + box.height / 2 }; state.setRoute(at, points)
