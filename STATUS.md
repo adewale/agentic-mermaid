@@ -206,3 +206,39 @@ glyph/CSS visibility, viewport/security certificate, public selection or cutover
 The existing source projection still computes old d/sampled metadata; candidate
 never reads it. No timing result, speed or G7 claim. Wait for root review before
 new implementation.
+
+2026-12-21T13:43Z | `6e6ad26a6` pushed | PASS292tests5985assertions/7owningsuites, finalwriter15tests3084assertions, six-file lint/diff | FAIL none remaining | NOT RUN canonical core/repo/full656defaultbytes (root owns afterroute slot), G1–G8 | Next: root independent review+combined validation. Source frozen, no CPU active.
+
+The selected connector path now chooses numeric commands before serialization:
+roundedConnectorCommands and graph cubic controls contain no d formatting or
+flattening. Actual legacy projection consumers call compatibility serialization
+and sampling with unchanged controls/derivative contour math. Selected typed
+marker resource/backoff path uses only exact endpoint anchors plus derivative
+contours, never presenting its two-point proxy as full curve/stroke geometry.
+Default marker/layout projection remains complete. Obsolete retainCommands
+flag/projection commands retention is removed; new writer alone formats typed d.
+
+Actual companion label pass now uses the existing returned edgeSceneIds, label
+truthiness and order after all connectors. A selected-only map carries the exact
+connector token into its later label recipe. Owned recorder private WeakMap joins
+that token to the current operation, not index0, string prefix or inferred ID.
+Halo/pill rectangles and genuine already-wrapped PixelTextBlocks use the same slab,
+identity roster and snapshot. Candidate emits typed wrapper, leaves, indentation,
+resolved paints and protected text compaction directly. labelGroup ownership and
+connectorPublicId remain source declarations; actual edge-label wrapper emits
+neither data-id nor data-role. The independent byte oracle caught and corrected
+that mistaken initial role assumption. No ownership is inferred from absent DOM IDs.
+
+Checks: bun test basalt-writer, renderer, direct-scene-validation, crisp-drawing,
+arrowhead-terminal-clearance, flowchart-marker-raster, class-layout-backends:
+292 passed/5985 assertions. Final focused writer after avoiding a duplicate slab
+snapshot passed15/3084. Six changed source/test files linted; diffcheck passed.
+Actual public label group/connector/defs bytes match over8realflowchart+8state
+fixtures plus rich/wrapped/Unicode/RTL/protected text, authored edge ID differences
+and collision, rounded/cubic/thick/invisible-with-label, font/style/compact/shadow/
+idPrefix cases. Old visual-label refusal expectation replaced by actual bytes.
+
+This completes selected visual edge COMPONENTS, not a whole graph document.
+No default output selection/cutover, marker/curve/glyph ink, computed CSS visibility,
+viewport or output-security certificate is claimed. No inherited old certification,
+performance timing, speed/G7 or complete single-writer claim. Wait root review.
