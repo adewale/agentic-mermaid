@@ -2082,3 +2082,58 @@ test('arrival settlement invokes the real raw contract producer inside the actua
     }, () => layoutGraphSync(parseMermaid(source)))
   }
 })
+
+test('real source12 and source13 controllers settle genuine private routes and preserve their distinct publications', async () => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  const { seatRouteSourceLanes, exchangeRouteArrivals } = await import('../basalt/graph/route/arrivals.ts')
+  const { seatArrivalsOnSourceLanes, exchangeCrossedArrivals } = await import('../layout/passes/arrival-slots.ts')
+  const { applyRouteContracts } = await import('../route-contracts.ts')
+  const { terminalAssignment } = await import('../layout/terminal-assignment.ts')
+  const { createLayoutRouteEdges } = await import('../layout/route-marker-clearance.ts')
+  const { transferConstructedBundleRoute, hasConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
+  const { measureRubricMetrics } = await import('../layout-rubric.ts')
+  const { countPolylineCrossings } = await import('../shared/edge-crossings.ts')
+  const { LAYOUT_PIPELINE, layoutGraphSync } = await import('../layout-engine.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { normalizeMermaidSource } = await import('../mermaid-source.ts')
+  const sources = [officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#97')!.source, readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-6337.mmd', import.meta.url), 'utf8')]
+  let sourceSeats = 0, exchanges = 0, trials = 0
+  for (const source of sources) {
+    const actual: unknown[][] = [], failures: unknown[] = []
+    let seen = 0
+    withLayoutPassObserver((pass, borrowed) => {
+      if (pass !== 'applySymmetricFanoutEmissions') return
+      try {
+        const context = borrowed as LayoutPassContext, edges = createLayoutRouteEdges(context.style), bundled = new Set<typeof edges[number]>()
+        for (const edge of context.edges) { const copy = { ...edge }; edges.push(copy); transferConstructedBundleRoute(edge, copy); if (context.bundled.has(edge)) bundled.add(copy) }
+        const expected = { ...context, nodes: context.nodes.map(node => ({ ...node })), edges, bundled, terminals: terminalAssignment(edges) }
+        for (const id of ['applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes']) { const step = LAYOUT_PIPELINE.find(step => step.id === id)!; if (!step.enabled || step.enabled(expected)) step.run(expected) }
+        const metric = () => measureRubricMetrics(context.graph, { nodes: expected.nodes, edges, groups: expected.groups, width: 0, height: 0 }, ['bends', 'crossings'], context.style, bundled)
+        const geometry = () => ({ paths: edges.map(edge => edge.points), labels: edges.map(edge => edge.labelPosition), claims: edges.map(edge => edge.routeCertificate), ownClaims: edges.map(edge => Object.hasOwn(edge, 'routeCertificate')), bundled: edges.map(edge => bundled.has(edge)), constructed: edges.map(hasConstructedBundleRoute), metrics: metric() })
+        const settle = (copies: typeof edges, selected: ReadonlySet<typeof edges[number]>) => {
+          trials++
+          applyRouteContracts({ nodes: expected.nodes.map(node => ({ ...node })), edges: copies, groups: expected.groups, terminals: terminalAssignment(copies) }, context.graph, selected, context.style)
+        }
+        const before = JSON.stringify(edges.map(edge => edge.points))
+        seatArrivalsOnSourceLanes(expected.nodes, edges, expected.groups, context.graph.direction, bundled, context.style, settle)
+        if (JSON.stringify(edges.map(edge => edge.points)) !== before) sourceSeats++
+        const seated = geometry(), crossingBefore = JSON.stringify(edges.map(edge => edge.points))
+        exchangeCrossedArrivals(expected.nodes, edges, expected.groups, bundled, context.style, settle)
+        if (JSON.stringify(edges.map(edge => edge.points)) !== crossingBefore) exchanges++
+        expect(actual[seen++]!).toEqual([seated, geometry()])
+      } catch (error) { failures.push(error) }
+    }, () => routeSource(source, (state, tracks) => {
+      routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+      const parallel = routes.routeParallelLanes(state, tracks); routes.routeDuplicateLanes(state, parallel)
+      const input = readRouteLaneInputs(state), handles = input.edges.map((_, at) => at)
+      const geometry = () => ({ paths: input.edges.map(edge => input.pathPoints(edge.path)), labels: input.edges.map(edge => edge.label === undefined ? undefined : input.point(edge.label)), claims: input.edges.map(edge => edge.routeCertificate), ownClaims: input.edges.map(edge => Object.hasOwn(edge.presentation, 'routeCertificate')), bundled: handles.map(input.isBundled), constructed: handles.map(input.hasConstructed), metrics: { bends: state.preContractMetrics.bends, crossings: countPolylineCrossings(handles.map(at => ({ points: input.pathPoints(input.edges[at]!.path), visible: input.edges[at]!.presentation.style !== 'invisible' }))) } })
+      seatRouteSourceLanes(state)
+      const seated = geometry()
+      exchangeRouteArrivals(state)
+      actual.push([seated, geometry()])
+    }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText))))
+    if (failures.length) throw failures[0]
+    expect(seen).toBe(actual.length); expect(seen).toBeGreaterThan(0)
+  }
+  expect(sourceSeats).toBeGreaterThan(0); expect(exchanges).toBeGreaterThan(0); expect(trials).toBeGreaterThan(0)
+})
