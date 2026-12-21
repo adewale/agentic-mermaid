@@ -9,8 +9,9 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/slab`, `basalt/text`; Trident: `basalt/baseline`.
-  Completed foundation branches: `basalt/contracts`, `basalt/oracle`.
+- Active AM lane: `basalt/writer`; Trident: `basalt/baseline`.
+  Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
+  `basalt/slab`, `basalt/text`, `basalt/bridge`.
 - Initial source oracle: AM `9dd3e47360a3a96c0c10aabb943b342bb650a5bb`.
   Trident baseline work starts at `079b7c8`; no campaign is qualified yet.
 - This computer's Bun 1.4.4:
@@ -169,3 +170,20 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   but B in the writer's supplied table. Shared core `346d94c07` exposes an
   association check; the writer must reject that join before integration.
   Full document writing and text-ink certification are still unfinished.
+
+### 2026-12-21 — isolated collector bridge integrated
+
+- Integrated `92b013179` with collector pin
+  `180b0f0bda6b6057704a990e13dc353882e7befc`.
+  `prepareTridentCheckout` acquires a clean, locked checkout without product
+  library registration; `eval/basalt/trident.ts` forwards directly to it.
+- Independent verification: seven existing/extended launcher tests, canonical
+  `bun run typecheck:repo`, focused Biome lint and diff checks passed. Actual
+  collector preparation and CI-safe `davebench:node --help` passed; before/after
+  link inspection confirmed the product library stayed at `f080278e`.
+- Source/API incompatibility from the attempted global pin advance is resolved
+  by isolation, not by restoring removed engines. No product benchmark command
+  or peer comparison is silently redirected to another implementation.
+- Next quiet collection: browser SVG/PNG and its AM replica, followed by the
+  remaining terminal/correctness evidence. Writer pauses after its tested
+  ownership fix so these timings do not overlap compilation or tests.

@@ -1,5 +1,23 @@
 # Basalt oracle and diagnostics
 
+## Pinned public-artifact collector
+
+`trident-config.json` pins Basalt's reviewed collector independently of the
+product diagnostics' older library API. Preparation verifies its clean source
+and locked dependencies without replacing product-library links.
+
+```sh
+bun eval/basalt/trident.ts --prepare-only
+bun eval/basalt/trident.ts davebench:node --help
+```
+
+The launcher forwards collector commands and their exit status. Collection is
+local-only; static preparation and help are CI-safe. Artifact/corpus selection,
+A/A calibration and remaining qualification follow
+[the plan](../../docs/project/basalt-backend-plan.md#5-baseline-with-trident).
+
+## Exact geometry oracle
+
 The oracle copies the **actual** current pipeline's native positioned payload,
 its public family view, and every enabled graph pass after its contracts and
 rollback complete. Each graph attempt has a distinct number; the `initial`

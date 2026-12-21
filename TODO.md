@@ -60,7 +60,8 @@ route-contract extraction preserves the existing pipeline manifest and order.
   accumulated smaller improvements are acceptable, so each cutover must be
   faster than what it replaces; Phase A must reproduce today's geometry
   exactly. Trident §5.1 prerequisites are implemented on `basalt/baseline`;
-  collector review, the quiet baseline campaign and pin advancement remain open.
+  the isolated Basalt collector is pinned and reviewed. Partial Node evidence is
+  retained; browser, terminal and correctness baseline qualification remain open.
   Work lands on `basalt-backend`;
   each family still on the old path is listed under "Open transitions" from
   its first cutover until the old path is deleted.
