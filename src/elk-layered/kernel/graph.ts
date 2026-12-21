@@ -13,7 +13,7 @@ export interface LayoutLabel {
   originalLabelEdge?: LayoutEdge
   endLabelEdge?: LayoutEdge
   labelSide?: 'UNKNOWN' | 'ABOVE' | 'BELOW' | 'INLINE'
-  data: object
+  data: object | null
   text: string | null
   active: boolean
   inputX: number
@@ -85,7 +85,7 @@ export interface SkippedLayoutEdge {
   containerGraph?: LayoutGraph
   containerId?: string | null
   noLayout: true
-  data: object
+  data: object | null
   options: Options
   sourceLabels: LayoutLabel[]
 }
@@ -170,7 +170,7 @@ export interface LayoutGraph {
   phaseOptions?: Options
   random?: import('./random.ts').Random
   parentNode?: LayoutNode
-  data: object
+  data: object | null
   id: string | null
   nodes: LayoutNode[]
   edges: LayoutEdge[]
@@ -211,9 +211,17 @@ export function importGraph(data: object, reuse?: LayerReuse): LayoutGraph {
     if (isJsonObject(child)) nodes.push(importNode(child, index))
   }
   const graph: LayoutGraph = { data, id, nodes, edges: [], sourceEdges: [], containedEdges: [], options, labels, padding: paddingOption(options, { top: 12, right: 12, bottom: 12, left: 12 }), offsetX: 0, offsetY: 0, maxModelOrderNodes: 0, modelOrderGroupCount: 0, direction, x, y, width, height }
-  const ids = new Map<string | number, LayoutNode>(), portIds = new Map<string | number, LayoutPort>(), graphs: LayoutGraph[] = []
+  const ids = new Map<string | number, LayoutNode>(), portIds = new Map<string | number, LayoutPort>()
   const register = (nodes: LayoutNode[]): void => { for (const node of nodes) { if (node.key !== null) ids.set(node.key, node); for (const port of node.sourcePorts) if (port.key !== null) portIds.set(port.key, port); register(node.children) } }
   register(nodes)
+  return initializeLayoutGraph(graph, reuse, current => importEdges(current, ids, portIds))
+}
+
+/** Shared hierarchy/port/model-order initialization, independent of JSON access.
+ * Frontends connect their own edges after all hierarchy graphs exist, in the
+ * same root-first traversal used by the original importer. */
+export function initializeLayoutGraph(graph: LayoutGraph, reuse: LayerReuse | undefined, connectEdges: (graph: LayoutGraph) => void): LayoutGraph {
+  const graphs: LayoutGraph[] = []
   const buildGraphs = (current: LayoutGraph, inherited: 'SEPARATE_CHILDREN' | 'INCLUDE_CHILDREN', compoundRoot?: LayoutGraph): void => {
     current.reuse = reuse
     const requested = enumOption(current.options, 'hierarchyHandling', ['INHERIT', 'SEPARATE_CHILDREN', 'INCLUDE_CHILDREN'] as const, 'INHERIT')
@@ -237,16 +245,36 @@ export function importGraph(data: object, reuse?: LayerReuse): LayoutGraph {
     }
   }
   buildGraphs(graph, 'SEPARATE_CHILDREN')
-  for (const current of graphs) { importEdges(current, ids, portIds); assignModelOrder(current) }
+  for (const current of graphs) { connectEdges(current); assignModelOrder(current) }
   for (const current of graphs) if (current.nodes.some(node => node.nestedGraph !== undefined) && (current.parentNode === undefined || current.parentNode.nestedGraph !== current)) assignCompoundModelOrder(current)
   return graph
 }
+export interface LayoutNodeInput {
+  data: object | null
+  id: string
+  key: string | number | null
+  sourceIndex: number
+  options: Options
+  individualSpacings: Options
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Scalar native input; source iteration/port/child order is owned by its frontend. */
+export function createLayoutNode(input: LayoutNodeInput): LayoutNode {
+  const { data, id, key, sourceIndex, options, individualSpacings, x, y, width, height } = input
+  const crossingMinimizationGroupId = integerOption(options, 'layered.considerModelOrder.groupModelOrder.crossingMinimizationId', 0)
+  const node: LayoutNode = { padding: { top: 0, right: 0, bottom: 0, left: 0 }, minimumSize: vectorOption(options, 'nodeSize.minimum'), position: optionalVectorOption(options, 'position'), crossingMinimizationGroupId, crossingMinimizationGroupIdentity: crossingMinimizationGroupId >= -128 && crossingMinimizationGroupId <= 127 ? crossingMinimizationGroupId : {}, margin: { top: 0, right: 0, bottom: 0, left: 0 }, individualSpacings, type: 'NORMAL', portConstraints: enumOption(options, 'portConstraints', ['UNDEFINED', 'FREE', 'FIXED_SIDE', 'FIXED_ORDER', 'FIXED_RATIO', 'FIXED_POS'] as const, 'FREE'), data, id, key, sourceIndex, options, x, y, width, height, ports: [], sourcePorts: [], labels: [], sourceLabels: [], children: [], rank: 0, priority: integerOption(options, 'priority', 0), noLayout: booleanOption(options, 'noLayout', false) }
+  return node
+}
+
 function importNode(data: JsonObject, sourceIndex: number): LayoutNode {
   const key = elementKey(data), id = primitiveString(readMember(data, 'id')) ?? ''
   const options = importOptions(data), individualSpacings = readIndividualSpacings(data)
   const x = numberMember(data, 'x'), y = numberMember(data, 'y'), width = numberMember(data, 'width'), height = numberMember(data, 'height')
-  const crossingMinimizationGroupId = integerOption(options, 'layered.considerModelOrder.groupModelOrder.crossingMinimizationId', 0)
-  const node: LayoutNode = { padding: { top: 0, right: 0, bottom: 0, left: 0 }, minimumSize: vectorOption(options, 'nodeSize.minimum'), position: optionalVectorOption(options, 'position'), crossingMinimizationGroupId, crossingMinimizationGroupIdentity: crossingMinimizationGroupId >= -128 && crossingMinimizationGroupId <= 127 ? crossingMinimizationGroupId : {}, margin: { top: 0, right: 0, bottom: 0, left: 0 }, individualSpacings, type: 'NORMAL', portConstraints: enumOption(options, 'portConstraints', ['UNDEFINED', 'FREE', 'FIXED_SIDE', 'FIXED_ORDER', 'FIXED_RATIO', 'FIXED_POS'] as const, 'FREE'), data, id, key, sourceIndex, options, x, y, width, height, ports: [], sourcePorts: [], labels: [], sourceLabels: [], children: [], rank: 0, priority: integerOption(options, 'priority', 0), noLayout: booleanOption(options, 'noLayout', false) }
+  const node = createLayoutNode({ data, id, key, sourceIndex, options, individualSpacings, x, y, width, height })
   const portData = arrayMember(data, 'ports')
   if (portData !== null) for (let index = 0; index < portData.length; index++) { const port = jsonValue(portData[index]); if (isJsonObject(port)) node.ports.push(importPort(port, node)) }
   node.sourcePorts = node.ports.slice()
@@ -276,6 +304,7 @@ function importLabels(data: object): LayoutLabel[] {
 function readIndividualSpacings(data: object): Options { const raw = objectMember(data, 'individualSpacings'); return raw === null ? new Map() : importOptionObject(raw) }
 
 function importEdges(graph: LayoutGraph, ids: Map<string | number, LayoutNode>, portIds: Map<string | number, LayoutPort>): void {
+  if (graph.data === null) throw new Error('JSON graph did not exist in input')
   const edgeData = arrayMember(graph.data, 'edges')
   if (edgeData === null) return
   for (let index = 0; index < edgeData.length; index++) {
