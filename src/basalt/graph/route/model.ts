@@ -334,10 +334,11 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       if (laneSealed) throw new TypeError('Route lane metadata is already sealed')
       laneSealed = true
       try {
-        const direction = resolveDataField(graph, 'direction'), keepDirection = retainDataFields(graph, ['direction'])
+        const direction = resolveDataField(graph, 'direction'), keepDirection = retainDataFields(graph, ['direction']), mergeEdges = resolveDataField(setup, 'mergeEdges'), keepMergeEdges = retainDataFields(setup, ['mergeEdges'])
+        if (typeof mergeEdges.value !== 'boolean') throw new TypeError('Complete route merge policy is unavailable')
         sealedLanes = captureRouteLaneInputs({ base: readRouteLayoutInputs(storage), graph, nodes, edges, groups, roots: groupRoots,
-          style: setupStyle, direction: direction.value as MermaidGraph['direction'], data: resolveDataField, retain: retainDataFields,
-          verifyBase() { readRouteLayoutInputs(storage); keepDirection() }, point, pathPoints, sourceReferences,
+          style: setupStyle, direction: direction.value as MermaidGraph['direction'], mergeEdges: mergeEdges.value, data: resolveDataField, retain: retainDataFields,
+          verifyBase() { readRouteLayoutInputs(storage); keepDirection(); keepMergeEdges() }, point, pathPoints, sourceReferences,
           hasConstructed, isBundled: at => bundleMembers.has(at), ownsInputs: () => eligibility(setupStyle),
         })
       } catch (error) { laneError = error }
@@ -520,7 +521,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       if (!sealedLanes) throw laneError ?? new TypeError('Complete route lane facts are not sealed')
       sealedLanes.verify(); return sealedLanes
     },
-    producer: Object.freeze({ setRoute: storage.setRoute, setLabel: storage.setLabel, setRouteCertificate: storage.setRouteCertificate,
+    producer: Object.freeze({ setRoute: storage.setRoute, setLabel: storage.setLabel, setRouteCertificate: storage.setRouteCertificate, clearRouteCertificate: storage.clearRouteCertificate,
       bundleBeforeRewrite: storage.bundleBeforeRewrite, retainBundleAfterRewrite: storage.retainBundleAfterRewrite,
       beginSourceValueCopy: storage.beginSourceValueCopy, captureSourceAnchorDecisions: storage.captureSourceAnchorDecisions,
       checkpoint: storage.checkpoint, commit: storage.commit, rollback: storage.rollback }),
