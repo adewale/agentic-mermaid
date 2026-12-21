@@ -18,9 +18,9 @@ export function createRouteFeedbackProducer(state: RouteStorage, lanes: ReturnTy
     setPoints: producer.setRoute, setLabel: producer.setLabel,
   }
   return {
-    tighten(at: number): boolean { return tightenOuterFeedbackGeometry(common, at) },
+    tighten(at: number): boolean { return tightenOuterFeedbackGeometry<number, number>(common, at) },
     shorten(at: number, source: number, target: number): boolean {
-      return shortenFeedbackRouteGeometry({ ...common,
+      return shortenFeedbackRouteGeometry<number, number, number, ReturnType<typeof lanes.unlabelled>>({ ...common,
         groups: input.groupRoots.map(at => count + at), children: at => input.groups[at - count]!.children.map(child => count + child),
         group: at => body(input.groups[at - count]!.box), obstacle: at => body(at < count ? input.nodes[at]!.box : input.groups[at - count]!.box),
         clearanceWorse: (at, points) => routeClearanceGeometryFindings([ink(at, points)], clearance).length > routeClearanceGeometryFindings([ink(at, lanes.points(at))], clearance).length,
