@@ -1171,55 +1171,108 @@ export function settleCaptionGeometry<Node, Edge, Group>(input: CaptionSettlemen
 /** Restore endpoint lead lost by late obstacle/port rewrites. Runs before label
  * seating; the final closer retains its bend-removal-only contract. */
 export function repairMarkerTerminals(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: Pick<MermaidGraph, 'direction'>, style: LabelMetricsStyle): void {
-  let terminalContext: ReturnType<typeof laneContextFor> | undefined
-  for (const edge of positioned.edges) {
-    if (edge.style === 'invisible' || edge.points.length < 3 || !edge.hasArrowStart && !edge.hasArrowEnd) continue
-    const clearance = graphEdgeTerminalClearance(edge, style)
-    if (terminalRunLength(edge.points, true) + 1e-7 >= clearance.start && terminalRunLength(edge.points, false) + 1e-7 >= clearance.end) continue
-    const points = extendTerminalRuns(edge.points, clearance)
+  repairMarkerTerminalGeometry<PositionedNode, PositionedEdge>({
+    edges: positioned.edges, edge: edge => edge, points: edge => edge.points,
+    clearance: edge => graphEdgeTerminalClearance(edge, style),
+    extend: (edge, clearance) => extendTerminalRuns(edge.points, clearance),
+    base() {
+      const { ctx } = laneContextFor(positioned.nodes, positioned.edges, graph.direction, style, positioned.groups)
+      return {
+        source: edge => ctx.nodes.find(node => node.id === edge.source),
+        target: edge => ctx.nodes.find(node => node.id === edge.target),
+        invalidApproaches: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points }, source, target),
+        addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
+        markersClear: (edge, points) => routeCandidateMarkersClear(edge, points, positioned.edges, style),
+        blocked: (edge, a, b, axis) => hasDirectLaneBlocker(edge, a[axis.cross], Math.min(a[axis.main], b[axis.main]), Math.max(a[axis.main], b[axis.main]), ctx, axis, false),
+      }
+    },
+    caption: (edge, points) => captionKeptOffMovedTurnGeometry({
+      edges: positioned.edges, points: edge => edge.points, label: edge => edge.labelPosition,
+      rectangle: edge => labelRectangle(edge, style), padding: edge => labelHaloPadding(edge, style),
+      paintClear: (pill, padding, edge) => labelPaintClearance(positioned, style).clearPaintRectangle(pill, padding, edge),
+    }, edge, points),
+    publish(edge, points, caption, source, target) {
+      edge.points = points
+      if (caption) edge.labelPosition = caption
+      recertifyReroutedEdge(edge, edge.routeCertificate, source, target)
+    },
+  })
+}
+
+/** Required genuine BASE lane authority; the final/audit lane policy is not
+ * interchangeable with the producer's lazy source context. */
+export interface MarkerTerminalLane<Node, Edge> {
+  source(edge: Edge): Node | undefined
+  target(edge: Edge): Node | undefined
+  invalidApproaches(edge: Edge, points: Point[], source: Node | undefined, target: Node | undefined): number
+  addsCrossings(edge: Edge, points: Point[]): boolean
+  markersClear(edge: Edge, points: Point[]): boolean
+  blocked(edge: Edge, a: Point, b: Point, axis: Axis): boolean
+}
+export interface MarkerTerminalRead<Node, Edge> {
+  readonly edges: readonly Edge[]
+  edge(edge: Edge): Pick<PositionedEdge, 'style' | 'hasArrowStart' | 'hasArrowEnd'>
+  points(edge: Edge): readonly Point[]
+  clearance(edge: Edge): { start: number; end: number }
+  extend(edge: Edge, clearance: { start: number; end: number }): Point[] | undefined
+  base(): MarkerTerminalLane<Node, Edge>
+  caption(edge: Edge, points: Point[]): Point | undefined
+  publish(edge: Edge, points: Point[], caption: Point | undefined, source: Node | undefined, target: Node | undefined): void
+}
+
+/** Unchanged source selection and admission sequence. No default/fallback
+ * lane context, certificate synthesis or numeric enrollment is supplied. */
+export function repairMarkerTerminalGeometry<Node, Edge>(read: MarkerTerminalRead<Node, Edge>): void {
+  let terminalContext: MarkerTerminalLane<Node, Edge> | undefined
+  for (const edge of read.edges) {
+    if (read.edge(edge).style === 'invisible' || read.points(edge).length < 3 || !read.edge(edge).hasArrowStart && !read.edge(edge).hasArrowEnd) continue
+    const clearance = read.clearance(edge)
+    if (terminalRunLength(read.points(edge), true) + 1e-7 >= clearance.start && terminalRunLength(read.points(edge), false) + 1e-7 >= clearance.end) continue
+    const points = read.extend(edge, clearance)
     if (!points) continue
-    terminalContext ??= laneContextFor(positioned.nodes, positioned.edges, graph.direction, style, positioned.groups)
-    const { ctx } = terminalContext
-    const source = ctx.nodes.find(node => node.id === edge.source), target = ctx.nodes.find(node => node.id === edge.target)
-    const candidate = { ...edge, points }
-    if (invalidEndpointApproaches(candidate, source, target) || routeAddsCrossings(points, edge, ctx) || !routeCandidateMarkersClear(edge, points, positioned.edges, style)) continue
-    // The caption is not a lane property of each run: label seating runs
-    // next and settles it on the repaired route. Asking every run to carry
-    // it refused every labelled route, whose terminal run is always shorter.
+    terminalContext ??= read.base()
+    const source = terminalContext.source(edge), target = terminalContext.target(edge)
+    if (terminalContext.invalidApproaches(edge, points, source, target) || terminalContext.addsCrossings(edge, points) || !terminalContext.markersClear(edge, points)) continue
+    // Captions settle next; they are not a lane property of every run.
     let clear = true
     for (let i = 1; i < points.length && clear; i++) {
       const a = points[i - 1]!, b = points[i]!, axis = axisFor(a.x === b.x ? 'TB' : 'LR')
-      clear = !hasDirectLaneBlocker(edge, a[axis.cross], Math.min(a[axis.main], b[axis.main]), Math.max(a[axis.main], b[axis.main]), ctx, axis, false)
+      clear = !terminalContext.blocked(edge, a, b, axis)
     }
     if (!clear) continue
-    const caption = captionKeptOffMovedTurn(edge, points, positioned, style)
-    edge.points = points
-    if (caption) edge.labelPosition = caption
-    recertifyReroutedEdge(edge, edge.routeCertificate, source, target)
+    const caption = read.caption(edge, points)
+    read.publish(edge, points, caption, source, target)
   }
 }
 
-/** A terminal repair slides a turn along its neighbouring run. When that
- * brings the turn under the route's own caption halo, the caption slides with
- * it, so the repair does not hide the bend it drew; a caption that cannot
- * move clear stays where it was. */
-function captionKeptOffMovedTurn(edge: PositionedEdge, points: readonly Point[], positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, style: LabelMetricsStyle): Point | undefined {
-  const rect = labelRectangle(edge, style), seat = edge.labelPosition
+export interface MovedTurnCaptionRead<Edge> {
+  readonly edges: readonly Edge[]
+  points(edge: Edge): readonly Point[]
+  label(edge: Edge): Point | undefined
+  rectangle(edge: Edge): Rectangle | null | undefined
+  padding(edge: Edge): number
+  paintClear(pill: Rectangle, padding: number, edge: Edge): Rectangle | undefined
+}
+
+/** A terminal repair slides a turn along its neighbouring run. A caption
+ * that cannot move clear stays where it was; it does not veto the route. */
+export function captionKeptOffMovedTurnGeometry<Edge>(read: MovedTurnCaptionRead<Edge>, edge: Edge, points: readonly Point[]): Point | undefined {
+  const rect = read.rectangle(edge), seat = read.label(edge)
   if (!rect || !seat) return undefined
-  const padding = labelHaloPadding(edge, style)
+  const padding = read.padding(edge)
   const masks = (halo: Rectangle, p: Point) => p.x > halo.x && p.x < halo.right && p.y > halo.y && p.y < halo.bottom
   const halo = labelHaloRectangle(rect, padding)
   for (let i = 1; i < points.length - 1; i++) {
-    const before = edge.points[i]!, after = points[i]!
+    const before = read.points(edge)[i]!, after = points[i]!
     if (before.x === after.x && before.y === after.y || !masks(halo, after) || masks(halo, before)) continue
     const dx = after.x - before.x, dy = after.y - before.y, moved = { x: seat.x + dx, y: seat.y + dy }
-    if (seatOnRoute(seat, edge.points) && !seatOnRoute(moved, points)) return undefined
+    if (seatOnRoute(seat, read.points(edge)) && !seatOnRoute(moved, points)) return undefined
     const pill = rectangleFromSize(rect.x + dx, rect.y + dy, rect.width, rect.height), next = labelHaloRectangle(pill, padding)
-    if (points.slice(1, -1).some(p => masks(next, p)) || !labelPaintClearance(positioned, style).clearPaintRectangle(pill, padding, edge)) return undefined
-    if (positioned.edges.some(other => {
-      const r = other !== edge && labelRectangle(other, style)
+    if (points.slice(1, -1).some(p => masks(next, p)) || !read.paintClear(pill, padding, edge)) return undefined
+    if (read.edges.some(other => {
+      const r = other !== edge && read.rectangle(other)
       if (!r) return false
-      const o = labelHaloRectangle(r, labelHaloPadding(other, style))
+      const o = labelHaloRectangle(r, read.padding(other))
       return Math.min(next.right, o.right) > Math.max(next.x, o.x) && Math.min(next.bottom, o.bottom) > Math.max(next.y, o.y)
     })) return undefined
     return moved

@@ -16,7 +16,7 @@ import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
 import { clipEdgeToShape } from '../../shape-clipping.ts'
 import { captionRidesRun, segmentDistance } from '../route-values.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, type TerminalEnd, type TerminalSlot, type TerminalAssignment, type TerminalPresentation } from '../terminal-assignment.ts'
-import { simplifyPolyline, type LabelMetricsStyle } from '../route-geometry.ts'
+import { simplifyPolyline, type Axis, type LabelMetricsStyle } from '../route-geometry.ts'
 import { laneContextFor, laneSearch, proveLane } from '../route-lanes.ts'
 import { misleadingSharedArrivals, routeCandidateMarkerBlocker } from '../route-marker-clearance.ts'
 import { addsLabelConflicts } from '../label-conflicts.ts'
@@ -200,40 +200,63 @@ function seatFace<Node, Edge>(access: TerminalGeometryAccess<Node, Edge>, group:
  * arrowheads and no two routes from different sources share more runs than
  * without it. */
 export function seatArrivalsOnSourceLanes(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], direction: Direction, bundled: ReadonlySet<PositionedEdge>, style: LabelMetricsStyle, settle?: (copies: PositionedEdge[], bundled: ReadonlySet<PositionedEdge>) => void): void {
-  /** `routes` (index-aligned with `edges`) as the route contracts would
-   * settle them, on copies carrying the bundle ownership a publish keeps. */
-  const settled = (routes: readonly PositionedEdge[]): PositionedEdge[] => {
-    const copies = routes.map((route, at) => {
-      const copy = { ...route, points: route.points.map(point => ({ ...point })) }, live = edges[at]!
-      const owned = bundleRouteBeforeRewrite(live)
-      transferConstructedBundleRoute(live, copy)
-      retainBundleRouteAfterRewrite(copy, owned)
-      return copy
-    })
-    settle!(copies, new Set(copies.filter((_, at) => bundled.has(edges[at]!))))
-    return copies
-  }
+  const access = positionedArrivalAccess(nodes, edges, groups, bundled, style, settle, direction)
+  seatSourceLaneGeometry(access)
+}
+
+export type ArrivalReadings = { arrowheads: Map<string, number>; runs: number }
+export type ArrivalProposal<Edge> = ReadonlyMap<Edge, TerminalGeometry>
+/** The two source controllers' actual geometry and trial dependencies. Only
+ * the legacy adapter preserves the pre-existing optional-settle entry point;
+ * direct execution must bind the genuine required stage14 producer. */
+export interface ArrivalGeometryAccess<Node, Edge> {
+  nodes: readonly Node[]
+  edges: readonly Edge[]
+  axis?: Axis
+  targets: ReadonlySet<string>
+  id(node: Node): string
+  shape(node: Node): ShapeRoutingInput
+  edge(edge: Edge): TerminalPresentation
+  points(edge: Edge): readonly Point[]
+  label(edge: Edge): Point | undefined
+  bundled(edge: Edge): boolean
+  exchangeCopy(edge: Edge, points: Point[]): TerminalGeometry
+  slide(edge: Edge, target: Node, along: 'x' | 'y', offset: number): TerminalGeometry | undefined
+  straight(edge: Edge, source: Node, target: Node, lane: number, axis: Axis, proposal: ArrivalProposal<Edge>): TerminalGeometry | undefined
+  clearNodes(edge: Edge, points: Point[]): boolean
+  markerBlocked(proposal: ArrivalProposal<Edge>, involved: ReadonlySet<number>): boolean
+  crossings(proposal?: ArrivalProposal<Edge>, involved?: ReadonlySet<number>): number
+  misleading(proposal?: ArrivalProposal<Edge>): number
+  labelConflicts(proposal: ArrivalProposal<Edge>, involved: ReadonlySet<number>): boolean
+  settledReadings?(proposal?: ArrivalProposal<Edge>): ArrivalReadings
+  settledCrossings(proposal: ArrivalProposal<Edge> | undefined, involved: ReadonlySet<number>): number
+  publish(edge: Edge, geometry: TerminalGeometry, retainBundle: boolean): void
+}
+
+/** Existing source-lane trial order over actual authored handles. */
+export function seatSourceLaneGeometry<Node, Edge>(access: ArrivalGeometryAccess<Node, Edge>): void {
+  const { nodes, edges } = access, data = access.edge, route = access.points
   let reference: { arrowheads: Map<string, number>; runs: number } | undefined
-  const { axis } = laneContextFor(nodes, edges, direction, style, groups)
+  const axis = access.axis!
   const { main, cross: along } = axis
-  const nodeMap = new Map(nodes.map(node => [node.id, node]))
+  const nodeMap = new Map(nodes.map(node => [access.id(node), node]))
   for (const [index, edge] of edges.entries()) {
-    if (edge.style === 'invisible' || edge.source === edge.target || edge.curve) continue
-    const points = simplifyPolyline(edge.points)
+    if (data(edge).style === 'invisible' || data(edge).source === data(edge).target || data(edge).curve) continue
+    const points = simplifyPolyline(route(edge))
     if (points.length !== 4) continue
-    const [p0, p1, p2, p3] = points as [Point, Point, Point, Point]
+    const [p0, p1, p2, p3] = points as readonly [Point, Point, Point, Point]
     if (Math.abs(p0[along] - p1[along]) > 1e-6 || Math.abs(p1[main] - p2[main]) > 1e-6 || Math.abs(p2[along] - p3[along]) > 1e-6) continue
     const lane = p0[along], jog = lane - p3[along]
     if (Math.abs(jog) < EPS || Math.abs(jog) >= ARRIVAL_SLOT_PITCH || (p3[main] - p0[main]) * axis.sign <= 0) continue
-    const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
-    if (!source || !target) continue
-    const band = edge.hasArrowEnd ? markedBand(target, along, p3) : undefined
-    const lo = Math.max(target[along] + FACE_MARGIN, band?.[0] ?? -Infinity), hi = Math.min(target[along] + (along === 'x' ? target.width : target.height) - FACE_MARGIN, band?.[1] ?? Infinity)
+    const source = nodeMap.get(data(edge).source), target = nodeMap.get(data(edge).target)
+    if (source === undefined || target === undefined) continue
+    const band = data(edge).hasArrowEnd ? markedBand(access.shape(target), along, p3) : undefined
+    const lo = Math.max(access.shape(target)[along] + FACE_MARGIN, band?.[0] ?? -Infinity), hi = Math.min(access.shape(target)[along] + (along === 'x' ? access.shape(target).width : access.shape(target).height) - FACE_MARGIN, band?.[1] ?? Infinity)
     if (lane < lo || lane > hi) continue
     // The face's other ends: arrivals and departures on the same face line.
-    const face = edges.flatMap(other => other === edge || other.style === 'invisible' || other.points.length < 2 ? [] : (['start', 'end'] as const).flatMap(end => {
-      const tip = terminalPoint(other, end)
-      return (end === 'end' ? other.target : other.source) === edge.target && Math.abs(tip[main] - p3[main]) < EPS && faceAxis(other, end) === along
+    const face = edges.flatMap(other => other === edge || data(other).style === 'invisible' || route(other).length < 2 ? [] : (['start', 'end'] as const).flatMap(end => {
+      const tip = terminalAt(route(other), end)
+      return (end === 'end' ? data(other).target : data(other).source) === data(edge).target && Math.abs(tip[main] - p3[main]) < EPS && terminalFaceAxis(route(other), end) === along
         ? [{ other, end, at: tip[along] }] : []
     }))
     // An arrowhead shared with another arrival stays where they meet.
@@ -245,51 +268,41 @@ export function seatArrivalsOnSourceLanes(nodes: PositionedNode[], edges: Positi
       if (slot && Math.abs(slot.at - end.at) < EPS) slot.ends.push(end)
       else slots.push({ ends: [end], at: end.at })
     }
-    const moves: Array<{ other: PositionedEdge; offset: number }> = []
+    const moves: Array<{ other: Edge; offset: number }> = []
     let previous = lane, movable = true
     for (const slot of slots) {
       if ((slot.at - previous) * ahead >= MIN_ARRIVAL_SLOT_PITCH) break
       const next = previous + ahead * MIN_ARRIVAL_SLOT_PITCH
       // Only private bent arrivals step aside; a departure, a constructed
       // bundle lane or a straight route keeps its place, and the move fails.
-      if (next < lo || next > hi || slot.ends.some(end => end.end !== 'end' || bundled.has(end.other) || simplifyPolyline(end.other.points).length < 3)) { movable = false; break }
+      if (next < lo || next > hi || slot.ends.some(end => end.end !== 'end' || access.bundled(end.other) || simplifyPolyline(route(end.other)).length < 3)) { movable = false; break }
       for (const end of slot.ends) moves.push({ other: end.other, offset: next - slot.at })
       previous = next
     }
     if (!movable) continue
-    const staged = edges.slice(), involved = new Set([index])
+    const staged = new Map<Edge, TerminalGeometry>(), involved = new Set([index])
     for (const { other, offset } of moves) {
-      const moved = { ...other }, at = edges.indexOf(other)
-      if (!slideTerminalRun(moved, target, along, offset) || !routeClearOfNodes(moved.points, nodes, new Set([other.source, other.target]))) { movable = false; break }
-      staged[at] = moved
+      const moved = access.slide(other, target, along, offset), at = edges.indexOf(other)
+      if (!moved || !access.clearNodes(other, moved.points)) { movable = false; break }
+      staged.set(other, moved)
       involved.add(at)
     }
     if (!movable) continue
-    const { ctx } = laneContextFor(nodes, staged, direction, style, groups)
-    const search = laneSearch(edge, source, target, ctx, axis, lane)
-    if (!search || search.emptyRelaxed) continue
-    const proven = proveLane(edge, source, target, lane, ctx, axis, search)
-    if ('blockers' in proven) continue
-    staged[index] = { ...edge, points: [proven.start, proven.end], ...(edge.label ? { labelPosition: proven.slot ?? undefined } : {}) }
-    if ([...involved].some(at => routeCandidateMarkerBlocker(edges[at]!, staged[at]!.points, staged, style, staged[at]))) continue
-    if (countEdgeCrossings(staged, involved) > countEdgeCrossings(edges, involved)) continue
-    if (misleadingSharedArrivals(staged) > misleadingSharedArrivals(edges)) continue
-    if (addsLabelConflicts({ nodes, edges, groups }, staged, style, involved)) continue
+    const straight = access.straight(edge, source, target, lane, axis, staged)
+    if (!straight) continue
+    staged.set(edge, straight)
+    if (access.markerBlocked(staged, involved)) continue
+    if (access.crossings(staged, involved) > access.crossings(undefined, involved)) continue
+    if (access.misleading(staged) > access.misleading()) continue
+    if (access.labelConflicts(staged, involved)) continue
     let outcome: typeof reference
     // Merging and riding need another source's arrival at this target.
-    if (settle && edges.some(other => other.target === edge.target && other.source !== edge.source && other.style !== 'invisible')) {
-      reference ??= settledReadings(settled(edges))
-      outcome = settledReadings(settled(staged))
+    if (access.settledReadings && edges.some(other => data(other).target === data(edge).target && data(other).source !== data(edge).source && data(other).style !== 'invisible')) {
+      reference ??= access.settledReadings()
+      outcome = access.settledReadings(staged)
       if ([...reference.arrowheads].some(([target, count]) => (outcome!.arrowheads.get(target) ?? 0) < count) || outcome.runs > reference.runs) continue
     }
-    for (const at of involved) {
-      const original = edges[at]!, next = staged[at]!
-      // Removing the jog keeps a constructed lane's ownership.
-      const owned = bundleRouteBeforeRewrite(original)
-      original.points = next.points
-      original.labelPosition = next.labelPosition
-      retainBundleRouteAfterRewrite(original, owned)
-    }
+    for (const at of involved) access.publish(edges[at]!, staged.get(edges[at]!)!, true)
     reference = outcome
   }
 }
@@ -308,40 +321,28 @@ export function seatArrivalsOnSourceLanes(nodes: PositionedNode[], edges: Positi
  * nodes and other markers and add no caption conflict or indistinct
  * arrival. */
 export function exchangeCrossedArrivals(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], bundled: ReadonlySet<PositionedEdge>, style: LabelMetricsStyle, settle?: (copies: PositionedEdge[], bundled: ReadonlySet<PositionedEdge>) => void): void {
-  const targets = new Map<string, PositionedNode>(nodes.map(node => [node.id, node]))
-  const frame = (group: PositionedGroup): void => {
-    if (!targets.has(group.id)) targets.set(group.id, { id: group.id, label: '', shape: 'rectangle', x: group.x, y: group.y, width: group.width, height: group.height })
-    group.children.forEach(frame)
-  }
-  groups.forEach(frame)
-  const settledCrossings = (routes: readonly PositionedEdge[], involved: ReadonlySet<number>): number => {
-    if (!settle) return countEdgeCrossings(routes, involved)
-    const copies = routes.map((route, at) => {
-      const copy = { ...route, points: route.points.map(point => ({ ...point })) }, live = edges[at]!
-      const owned = bundleRouteBeforeRewrite(live)
-      transferConstructedBundleRoute(live, copy)
-      retainBundleRouteAfterRewrite(copy, owned)
-      return copy
-    })
-    settle(copies, new Set(copies.filter((_, at) => bundled.has(edges[at]!))))
-    return countEdgeCrossings(copies, involved)
-  }
-  const arrives = (edge: PositionedEdge) => edge.style !== 'invisible' && edge.source !== edge.target && !edge.curve && !bundled.has(edge) && targets.has(edge.target)
+  exchangeArrivalGeometry(positionedArrivalAccess(nodes, edges, groups, bundled, style, settle))
+}
+
+/** Same authored pair order and settled crossing comparison over live handles. */
+export function exchangeArrivalGeometry<Node, Edge>(access: ArrivalGeometryAccess<Node, Edge>): void {
+  const { edges } = access, data = access.edge, points = access.points
+  const arrives = (edge: Edge) => data(edge).style !== 'invisible' && data(edge).source !== data(edge).target && !data(edge).curve && !access.bundled(edge) && access.targets.has(data(edge).target)
   /** `edge` leaving its source as `from` does and arriving as `by` does. */
-  const exchanged = (edge: PositionedEdge, from: readonly Point[], by: readonly Point[], byEdge: PositionedEdge, along: 'x' | 'y'): PositionedEdge => {
+  const exchanged = (edge: Edge, from: readonly Point[], by: readonly Point[], byEdge: Edge, along: 'x' | 'y'): TerminalGeometry => {
     const across = along === 'x' ? 'y' : 'x'
     const corner = { ...by[1]!, [across]: from[0]![across] } as Point
     const points = [{ ...from[0]! }, corner, ...by.slice(2).map(point => ({ ...point }))]
-    const next: PositionedEdge = { ...edge, points }
+    const next = access.exchangeCopy(edge, points)
     // A caption keeps its own run: on the run leaving the source, or on the
     // matching run of the route it now takes.
-    const label = edge.labelPosition
+    const label = access.label(edge)
     if (label) {
       const ridden = from.findIndex((point, i) => i > 0 && segmentDistance(label, from[i - 1]!, point) <= EPS)
       if (ridden > 1) {
         const [p, q] = [by[ridden - 1]!, by[ridden]!], axis: 'x' | 'y' = p.x === q.x ? 'y' : 'x', fixed = axis === 'x' ? 'y' : 'x'
         const lo = Math.min(p[axis], q[axis]), hi = Math.max(p[axis], q[axis])
-        next.labelPosition = { ...label, [fixed]: p[fixed], [axis]: label[axis] >= lo && label[axis] <= hi ? label[axis] : byEdge.labelPosition?.[axis] ?? (lo + hi) / 2 } as Point
+        next.labelPosition = { ...label, [fixed]: p[fixed], [axis]: label[axis] >= lo && label[axis] <= hi ? label[axis] : access.label(byEdge)?.[axis] ?? (lo + hi) / 2 } as Point
       }
     }
     return next
@@ -350,34 +351,112 @@ export function exchangeCrossedArrivals(nodes: PositionedNode[], edges: Position
     if (!arrives(a)) continue
     for (let j = i + 1; j < edges.length; j++) {
       const b = edges[j]!
-      if (b.target !== a.target || !arrives(b)) continue
-      const along = faceAxis(a, 'end')
-      if (!along || faceAxis(b, 'end') !== along) continue
+      if (data(b).target !== data(a).target || !arrives(b)) continue
+      const along = terminalFaceAxis(points(a), 'end')
+      if (!along || terminalFaceAxis(points(b), 'end') !== along) continue
       const across = along === 'x' ? 'y' : 'x'
-      const routeA = simplifyPolyline(a.points), routeB = simplifyPolyline(b.points)
+      const routeA = simplifyPolyline(points(a)), routeB = simplifyPolyline(points(b))
       const tipA = routeA.at(-1)!, tipB = routeB.at(-1)!
       // Both leave their sources along the face and turn once toward it.
       if (routeA.length < 3 || routeA.length !== routeB.length || Math.abs(tipA[across] - tipB[across]) > 1e-6 || Math.abs(tipA[along] - tipB[along]) < EPS) continue
       if ([routeA, routeB].some(route => Math.abs(route[0]![across] - route[1]![across]) > 1e-6 || Math.abs(route[1]![along] - route[2]![along]) > 1e-6)) continue
       if (Math.sign(routeB[1]![along] - routeA[0]![along]) !== Math.sign(routeA[1]![along] - routeA[0]![along]) || Math.sign(routeA[1]![along] - routeB[0]![along]) !== Math.sign(routeB[1]![along] - routeB[0]![along])) continue
       const involved = new Set([i, j])
-      const before = countEdgeCrossings(edges, involved)
+      const before = access.crossings(undefined, involved)
       if (before === 0) continue
       const movedA = exchanged(a, routeA, routeB, b, along), movedB = exchanged(b, routeB, routeA, a, along)
-      if (!routeClearOfNodes(movedA.points, nodes, new Set([a.source, a.target])) || !routeClearOfNodes(movedB.points, nodes, new Set([b.source, b.target]))) continue
-      const staged = edges.slice()
-      staged[i] = movedA; staged[j] = movedB
-      if (countEdgeCrossings(staged, involved) >= before) continue
-      if ([i, j].some(at => routeCandidateMarkerBlocker(edges[at]!, staged[at]!.points, staged, style, staged[at]))) continue
-      if (misleadingSharedArrivals(staged) > misleadingSharedArrivals(edges)) continue
-      if (addsLabelConflicts({ nodes, edges, groups }, staged, style, involved)) continue
-      if (settledCrossings(staged, involved) >= settledCrossings(edges, involved)) continue
-      for (const [at, next] of [[i, movedA], [j, movedB]] as const) {
-        const original = edges[at]!
-        original.points = next.points
-        original.labelPosition = next.labelPosition
-      }
+      if (!access.clearNodes(a, movedA.points) || !access.clearNodes(b, movedB.points)) continue
+      const staged = new Map<Edge, TerminalGeometry>([[a, movedA], [b, movedB]])
+      if (access.crossings(staged, involved) >= before) continue
+      if (access.markerBlocked(staged, involved)) continue
+      if (access.misleading(staged) > access.misleading()) continue
+      if (access.labelConflicts(staged, involved)) continue
+      if (access.settledCrossings(staged, involved) >= access.settledCrossings(undefined, involved)) continue
+      access.publish(a, movedA, false)
+      access.publish(b, movedB, false)
     }
+  }
+}
+
+function positionedArrivalAccess(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], bundled: ReadonlySet<PositionedEdge>, style: LabelMetricsStyle,
+  settle: ((copies: PositionedEdge[], bundled: ReadonlySet<PositionedEdge>) => void) | undefined, direction?: Direction): ArrivalGeometryAccess<PositionedNode, PositionedEdge> {
+  const records = new WeakMap<TerminalGeometry, PositionedEdge>()
+  const views = new WeakMap<ArrivalProposal<PositionedEdge>, { entries: Array<[PositionedEdge, TerminalGeometry]>; edges: PositionedEdge[] }>()
+  const staged = (proposal?: ArrivalProposal<PositionedEdge>): PositionedEdge[] => {
+    if (!proposal) return edges
+    const entries = [...proposal], previous = views.get(proposal)
+    if (previous && previous.entries.length === entries.length && previous.entries.every(([edge, geometry], index) => edge === entries[index]![0] && geometry === entries[index]![1])) return previous.edges
+    const copies = edges.slice()
+    for (const [edge, geometry] of entries) copies[edges.indexOf(edge)] = records.get(geometry)!
+
+    views.set(proposal, { entries, edges: copies })
+    return copies
+  }
+  const settled = (proposal?: ArrivalProposal<PositionedEdge>): PositionedEdge[] => {
+    const copies = staged(proposal).map((route, at) => {
+      const copy = { ...route, points: route.points.map(point => ({ ...point })) }, live = edges[at]!
+      const owned = bundleRouteBeforeRewrite(live)
+      transferConstructedBundleRoute(live, copy)
+      retainBundleRouteAfterRewrite(copy, owned)
+      return copy
+    })
+    settle!(copies, new Set(copies.filter((_, at) => bundled.has(edges[at]!))))
+    return copies
+  }
+  const targets = new Map<string, PositionedNode>(direction === undefined ? nodes.map(node => [node.id, node]) : [])
+  const frame = (group: PositionedGroup): void => {
+    if (!targets.has(group.id)) targets.set(group.id, { id: group.id, label: '', shape: 'rectangle', x: group.x, y: group.y, width: group.width, height: group.height })
+    group.children.forEach(frame)
+  }
+  if (direction === undefined) groups.forEach(frame)
+  const axis = direction === undefined ? undefined : laneContextFor(nodes, edges, direction, style, groups).axis
+  return { nodes, edges, axis, targets: new Set(targets.keys()), id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
+    bundled: edge => bundled.has(edge),
+    exchangeCopy(edge, points) {
+      // Source13's real spread happens before its later live caption read.
+      // Trial admission and publication share this exact copied record.
+      const copy = { ...edge, points }
+      const geometry: TerminalGeometry = { points: copy.points,
+        get labelPosition() { return copy.labelPosition },
+        set labelPosition(point) { copy.labelPosition = point },
+      }
+      records.set(geometry, copy)
+      return geometry
+    },
+    slide(edge, target, along, offset) {
+      const moved = { ...edge }
+      if (!slideTerminalRun(moved, target, along, offset)) return undefined
+      const geometry = { points: moved.points, labelPosition: moved.labelPosition }
+      records.set(geometry, moved)
+      return geometry
+    },
+    straight(edge, source, target, lane, axis, proposal) {
+      const { ctx } = laneContextFor(nodes, staged(proposal), direction!, style, groups)
+      const search = laneSearch(edge, source, target, ctx, axis, lane)
+      if (!search || search.emptyRelaxed) return undefined
+      const proven = proveLane(edge, source, target, lane, ctx, axis, search)
+      if ('blockers' in proven) return undefined
+      const moved = { ...edge, points: [proven.start, proven.end], ...(edge.label ? { labelPosition: proven.slot ?? undefined } : {}) }
+      const geometry = { points: moved.points, labelPosition: moved.labelPosition }
+      records.set(geometry, moved)
+      return geometry
+    },
+    clearNodes: (edge, points) => routeClearOfNodes(points, nodes, new Set([edge.source, edge.target])),
+    markerBlocked: (proposal, involved) => {
+      const copies = staged(proposal)
+      return [...involved].some(at => !!routeCandidateMarkerBlocker(edges[at]!, copies[at]!.points, copies, style, copies[at]))
+    },
+    crossings: (proposal, involved) => countEdgeCrossings(staged(proposal), involved),
+    misleading: proposal => misleadingSharedArrivals(staged(proposal)),
+    labelConflicts: (proposal, involved) => addsLabelConflicts({ nodes, edges, groups }, staged(proposal), style, involved),
+    settledReadings: settle ? proposal => settledReadings(settled(proposal)) : undefined,
+    settledCrossings: (proposal, involved) => countEdgeCrossings(settle ? settled(proposal) : staged(proposal), involved),
+    publish(edge, geometry, retain) {
+      const owned = retain ? bundleRouteBeforeRewrite(edge) : undefined
+      edge.points = geometry.points
+      edge.labelPosition = geometry.labelPosition
+      if (retain) retainBundleRouteAfterRewrite(edge, owned)
+    },
   }
 }
 
@@ -385,15 +464,23 @@ export function exchangeCrossedArrivals(nodes: PositionedNode[], edges: Position
  * each target, and the runs shared by routes from different sources (a
  * shared run reads as one route, so a route seems to leave the other's
  * source; routes from one source may run together). */
-function settledReadings(routes: readonly PositionedEdge[]): { arrowheads: Map<string, number>; runs: number } {
+function settledReadings(routes: readonly PositionedEdge[]): ArrivalReadings {
+  return settledArrivalReadings(routes, route => route, route => route.points)
+}
+
+/** The same settled arrowhead/run reading over the producer's actual handles;
+ * this does not settle routes or authorize a certificate. */
+export function settledArrivalReadings<Edge>(routes: readonly Edge[], read: (edge: Edge) => Pick<TerminalPresentation, 'hasArrowEnd' | 'style' | 'source' | 'target'>,
+  points: (edge: Edge) => readonly Point[]): ArrivalReadings {
   const heads = new Map<string, Point[]>()
   for (const route of routes) {
-    if (!route.hasArrowEnd || route.style === 'invisible' || route.source === route.target || route.points.length < 2) continue
-    const tip = route.points.at(-1)!, seen = heads.get(route.target)
-    if (!seen) heads.set(route.target, [tip])
+    const data = read(route)
+    if (!data.hasArrowEnd || data.style === 'invisible' || data.source === data.target || points(route).length < 2) continue
+    const tip = points(route).at(-1)!, seen = heads.get(data.target)
+    if (!seen) heads.set(data.target, [tip])
     else if (!seen.some(point => near(point, tip))) seen.push(tip)
   }
-  const runs = measureRouteContacts(routes.map((route, at) => ({ points: route.points, visible: route.style !== 'invisible', ends: [route.source, `\0${at}`] as const }))).overlaps
+  const runs = measureRouteContacts(routes.map((route, at) => ({ points: points(route), visible: read(route).style !== 'invisible', ends: [read(route).source, `\0${at}`] as const }))).overlaps
   return { arrowheads: new Map([...heads].map(([target, tips]) => [target, tips.length])), runs }
 }
 
@@ -463,7 +550,7 @@ function slideTerminalRun(edge: PositionedEdge, node: PositionedNode, along: 'x'
   return true
 }
 
-interface TerminalGeometry { points: Point[]; labelPosition: Point | undefined }
+export interface TerminalGeometry { points: Point[]; labelPosition: Point | undefined }
 
 function slideTerminalGeometry(route: readonly Point[], caption: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, node: ShapeRoutingInput, along: 'x' | 'y', offset: number, end: TerminalEnd): TerminalGeometry | undefined {
   const points = fromFar(route, end), tip = points.at(-1)!
