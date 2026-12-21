@@ -2,7 +2,7 @@ import { escapeAttr, escapeDisplayAttr } from '../../multiline-utils.ts'
 import { lowerGraphConnectorDrawing, lowerGraphDrawing } from '../../renderer.ts'
 import { isSafeActionHref } from '../../output-security.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
-import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe } from '../../scene/drawing.ts'
+import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
 import { indentLines } from '../../scene/serialization.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
@@ -35,6 +35,7 @@ type ChildHandle = Readonly<{ handle: GraphHandle; indent: number }>
 type PendingGraphItem =
   | { kind: 'leaf'; token: LabelToken }
   | { kind: 'band'; metadata: GraphHeaderBandRecipe }
+  | { kind: 'document-path'; metadata: GraphDocumentNodePathRecipe }
   | { kind: 'connector'; metadata: GraphConnectorRecipe }
   | { kind: 'node-group'; metadata: Omit<GraphNodeGroupRecipe<never>, 'children'>; children: readonly ChildHandle[] }
   | { kind: 'subgraph-group'; metadata: Omit<GraphSubgraphGroupRecipe<never>, 'children'>; children: readonly ChildHandle[] }
@@ -44,8 +45,19 @@ export type GraphWrapper = Readonly<{
   kind: 'node' | 'note' | 'subgraph' | 'concurrency-region' | 'edge-label'; owner: number; diagnosticId: string; publicId?: string;
   className?: string; label?: string; shape?: string; semanticShape?: string; href?: string; floatingNoteId?: string; parentId?: string; from?: string; to?: string; sourceChannels?: Readonly<{ status: 'start' | 'end' }>
 }>
+/** Fixed official Document command operands, each referencing a point row. */
+export interface DocumentNodePathRefs {
+  readonly kind: 'document-path'
+  readonly start: number
+  readonly topRight: number
+  readonly rightShoulder: number
+  readonly firstControl: number
+  readonly middle: number
+  readonly secondControl: number
+  readonly leftShoulder: number
+}
 export type GraphSurface = Readonly<{ owner: number; identity?: number; paint: LeafPaint; className?: string; diagnosticIdentity?: Readonly<{ id: string; role: string }>; sourceSolidFill?: true; compound?: Readonly<{ childIndex: number; childCount: 2 | 3 | 5 }> }> &
-  (Readonly<{ kind: 'line'; start: number; end: number }> | Readonly<{ kind: 'top-band'; box: number; radius: number }> | Readonly<{ kind: 'circle' | 'ellipse'; ellipse: number }> | Readonly<{ kind: 'polygon'; path: number }>)
+  (DocumentNodePathRefs | Readonly<{ kind: 'line'; start: number; end: number }> | Readonly<{ kind: 'top-band'; box: number; radius: number }> | Readonly<{ kind: 'circle' | 'ellipse'; ellipse: number }> | Readonly<{ kind: 'polygon'; path: number }>)
 export interface GraphCompoundOccurrence { readonly diagnosticIdentity: Readonly<{ id: string; role: string }>; readonly childIndex: number; readonly childCount: 2 | 3 | 5 }
 /** Compound occurrence grouping is source custody, not a new SVG wrapper. */
 export type GraphEvent = Readonly<{ indent: number; compound?: GraphCompoundOccurrence }> & (Readonly<{ kind: 'open'; wrapper: GraphWrapper }> | Readonly<{ kind: 'close' }> | Readonly<{ kind: 'defs' }> | Readonly<{ kind: 'leaf' | 'surface' | 'connector'; index: number }>)
@@ -182,7 +194,7 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
   const pending: PendingGraphItem[] = []
   const events: GraphEvent[] = [], surfaces: GraphSurface[] = []
   const textIndices = new Map<PixelTextBlock, number>()
-  const nodeShapes = new Map<number, string>(), verticalCylinders = new Set<number>()
+  const nodeShapes = new Map<number, string>(), verticalCylinders = new Set<number>(), documentNodes = new Set<number>()
   let header: CommonDocumentRecipe | undefined
   const operations: Operation[] = [], markers: Marker[] = [], originalMarkers = new Map<string, MarkerDescriptor>()
   let colors: Readonly<DiagramColors> | undefined
@@ -385,6 +397,14 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
     connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,
     documentClose: () => options.document ? storePending({ kind: 'close' }) : refuse(),
     ...(options.document ? {
+      graphDocumentNodePath: (recipe: GraphDocumentNodePathRecipe) => {
+        only(recipe, ['id', 'role', 'geometry', 'paint'])
+        const geometry = recipe.geometry
+        only(geometry, ['kind', 'start', 'topRight', 'rightShoulder', 'firstControl', 'middle', 'secondControl', 'leftShoulder'])
+        if (recipe.role !== 'node' || geometry.kind !== 'document-path') refuse()
+        const vertex = (value: Readonly<{ x: number; y: number }>) => { only(value, ['x', 'y']); return Object.freeze({ x: finite(value.x), y: finite(value.y) }) }
+        return storePending({ kind: 'document-path', metadata: { id: text(recipe.id), role: 'node', paint: captureLeafPaint(recipe.paint), geometry: Object.freeze({ kind: 'document-path', start: vertex(geometry.start), topRight: vertex(geometry.topRight), rightShoulder: vertex(geometry.rightShoulder), firstControl: vertex(geometry.firstControl), middle: vertex(geometry.middle), secondControl: vertex(geometry.secondControl), leftShoulder: vertex(geometry.leftShoulder) }) } })
+      },
       graphDocumentOpen: (recipe: CommonDocumentRecipe) => { if (header) refuse(); header = captureCommonHeader(recipe); return storePending({ kind: 'header' }) },
       graphNodeGroup: (recipe: GraphNodeGroupRecipe<GraphToken | null>) => {
         if (recipe.shape === 'state-note') refuse()
@@ -417,6 +437,7 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
         const owner = identities.intern({ id: recipe.publicId, role, ...(parent !== undefined ? { parent } : {}), classNames })
         if (item.kind === 'node-group') {
           nodeShapes.set(owner, item.metadata.shape)
+          if (item.metadata.semanticShape === 'doc') documentNodes.add(owner)
           if (item.metadata.shape === 'cylinder' && (item.metadata.semanticShape === undefined || item.metadata.semanticShape === 'cyl')) verticalCylinders.add(owner)
         }
         for (const child of item.children) declare(child.handle, owner)
@@ -430,6 +451,14 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
       if (item.kind === 'connector') {
         const actual = connector(item.metadata); pendingConnectors.set(handle, actual)
         events.push(Object.freeze({ kind: 'connector', index: actual.index, indent })); return
+      }
+      if (item.kind === 'document-path') {
+        if (owner === undefined || !documentNodes.has(owner)) throw new TypeError('Document path requires its declared document node owner')
+        const recipe = item.metadata, geometry = recipe.geometry
+        const identity = identities.intern({ id: recipe.id, role: recipe.role, parent: owner })
+        const vertex = (value: Readonly<{ x: number; y: number }>) => slab.appendPoint({ owner, role: 'shape-vertex', x: value.x, y: value.y })
+        const surface: GraphSurface = Object.freeze({ kind: 'document-path', owner, identity, diagnosticIdentity: Object.freeze({ id: recipe.id, role: recipe.role }), paint: recipe.paint, start: vertex(geometry.start), topRight: vertex(geometry.topRight), rightShoulder: vertex(geometry.rightShoulder), firstControl: point(geometry.firstControl, owner, true), middle: vertex(geometry.middle), secondControl: point(geometry.secondControl, owner, true), leftShoulder: vertex(geometry.leftShoulder) })
+        surfaces.push(surface); events.push(Object.freeze({ kind: 'surface', index: surfaces.length - 1, indent })); return
       }
       if (item.kind === 'leaf' || item.kind === 'band') {
         const token = item.kind === 'leaf' ? item.token : { kind: 'band' as const, recipe: item.metadata }
