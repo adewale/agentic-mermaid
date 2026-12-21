@@ -1,15 +1,18 @@
 import { execFileSync } from 'node:child_process'
 import { isAbsolute, relative, resolve } from 'node:path'
+import type { ElkNode } from 'elkjs'
 import type { RealDiagram } from '../quality/real-diagrams.ts'
 import type { LayoutPassContext } from '../../src/layout-engine.ts'
 import type { RenderOptions } from '../../src/types.ts'
 
 export type Value = null | boolean | number | string | Value[] | { [key: string]: Value }
 export interface PassSnapshot { attempt: number; pass: string; geometry: Value }
+export interface PlacementSnapshot { kind: string; geometry: Value }
 export interface Capture {
   id: string
   family?: string
   passes: PassSnapshot[]
+  placements: PlacementSnapshot[]
   final?: Value
   view?: Value
   error?: string
@@ -42,6 +45,29 @@ export function snapshot(value: unknown): Value {
   throw new Error(`Unsupported snapshot value: ${typeof value}`)
 }
 
+/** The exact post-snap kernel boundary, before family repairs/extraction. Source
+ * rosters retain order and identities; ports/labels cannot disappear behind a
+ * final positioned graph. Cache disposition is recorded alongside geometry. */
+export function placementGeometry(graph: ElkNode): Value {
+  const shape = (value: object): Record<string, unknown> => {
+    const result: Record<string, unknown> = {}
+    if ('id' in value) result.id = value.id
+    for (const key of ['x', 'y', 'width', 'height']) result[key] = (value as Record<string, unknown>)[key] ?? 0
+    return result
+  }
+  const labels = (values: ElkNode['labels']) => (values ?? []).map(value => ({ ...shape(value), text: value.text }))
+  const node = (value: ElkNode): unknown => ({
+    ...shape(value), labels: labels(value.labels),
+    ports: (value.ports ?? []).map(port => ({ ...shape(port), labels: labels(port.labels) })),
+    edges: (value.edges ?? []).map(edge => ({
+      id: edge.id, sources: edge.sources, targets: edge.targets, container: edge.container,
+      labels: labels(edge.labels), sections: edge.sections, junctionPoints: edge.junctionPoints,
+    })),
+    children: (value.children ?? []).map(node),
+  })
+  return snapshot(node(graph))
+}
+
 /** The precise producer revision, not the revision of the harness invoking it. */
 export function revision(root: string): string {
   return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
@@ -68,11 +94,13 @@ export function adapterIsTracked(root: string, adapter: string): boolean {
 export async function currentAdapter(root: string): Promise<OracleAdapter> {
   const core = await import(resolve(root, 'src/agent/core.ts')) as typeof import('../../src/agent/core.ts')
   const family = await import(resolve(root, 'src/agent/family-layouts.ts')) as typeof import('../../src/agent/family-layouts.ts')
+  const placement = await import(resolve(root, 'src/elk-instance.ts')) as typeof import('../../src/elk-instance.ts')
+  if (typeof placement.withElkPlacementObserver !== 'function') throw new Error(`Checkout ${root} has no kernel-grid observation hook; use a revision containing schema 2 placement capture`)
   const passes = await import(resolve(root, 'src/layout/pass.ts')) as typeof import('../../src/layout/pass.ts')
   if (typeof passes.withLayoutPassObserver !== 'function') throw new Error(`Checkout ${root} has no pass observation hook; use a revision containing the Basalt oracle hook`)
   return {
     capture(diagram, options) {
-      const result: Capture = { id: diagram.id, family: diagram.family, passes: [] }
+      const result: Capture = { id: diagram.id, family: diagram.family, passes: [], placements: [] }
       const attempts = new Map<object, number>()
       try {
         passes.withLayoutPassObserver((pass, context) => {
@@ -81,6 +109,8 @@ export async function currentAdapter(root: string): Promise<OracleAdapter> {
           result.passes.push({ attempt: attempts.get(context)!, pass, geometry: snapshot({
             nodes: graph.nodes, edges: graph.edges, groups: graph.groups, notes: graph.notes, frozen: graph.frozen,
           }) })
+        }, () => placement.withElkPlacementObserver(event => {
+          result.placements.push({ kind: event.kind, geometry: placementGeometry(event.graph) })
         }, () => {
           const parsed = core.parseRegisteredMermaid(diagram.source)
           if (!parsed.ok) throw new Error(parsed.error.map(error => error.message).join('; '))
@@ -94,7 +124,7 @@ export async function currentAdapter(root: string): Promise<OracleAdapter> {
           result.final = snapshot(geometry)
           const { paintCertification, certificates, ...view } = artifact.rendered
           result.view = snapshot(view)
-        })
+        }))
       } catch (error) {
         result.error = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
       }

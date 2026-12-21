@@ -10,6 +10,34 @@ import { elkSolver } from './elk-solver.ts'
 import { observeCache } from './performance-observations.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from './shared/layout-grid.ts'
 
+export type ElkPlacementKind = 'cache-hit' | 'cache-miss' | 'cache-disabled' | 'single-node'
+export interface ElkPlacementObservation { readonly kind: ElkPlacementKind; readonly graph: ElkNode }
+type ElkPlacementObserver = (event: ElkPlacementObservation) => void
+let placementObserver: ElkPlacementObserver | undefined
+
+/** Diagnostic-only synchronous scope. Copy geometry in the callback; no live
+ * layout object or observer survives the scope, including failures/reentrancy. */
+export function withElkPlacementObserver<T>(observer: ElkPlacementObserver, run: () => T): T {
+  const previous = placementObserver
+  placementObserver = observer
+  try {
+    const result = run()
+    if (result !== null && typeof result === 'object' && 'then' in result && typeof result.then === 'function') {
+      void Promise.resolve(result).catch(() => {})
+      throw new TypeError('ELK placement observation scopes must be synchronous')
+    }
+    return result
+  } finally { placementObserver = previous }
+}
+
+/** Called only after the boundary has snapped all boxes, ports and routes. */
+export function observeElkPlacement(graph: ElkNode, kind: ElkPlacementKind): void {
+  const observer = placementObserver
+  if (!observer) return
+  placementObserver = undefined
+  try { observer({ graph, kind }) } finally { placementObserver = observer }
+}
+
 export function elkLayoutSync(graph: ElkNode, reuse?: LayerReuse): ElkNode {
   return measureRenderStage('elk', () => cachedElkLayout(fitElkSizesToLayoutGrid(graph), reuse))
 }
@@ -105,10 +133,10 @@ const elkResults = new WeightedLru<string, ElkNode>(ELK_CACHE_MAX_ENTRIES, ELK_C
 
 function cachedElkLayout(graph: ElkNode, reuse?: LayerReuse): ElkNode {
   assertLayoutGraphWork(graph)
-  if (!ELK_CACHE_ENABLED) { observeCache('elk-layout', 'bypass', 'disabled'); return layoutElkGraph(graph, reuse) }
+  if (!ELK_CACHE_ENABLED) { observeCache('elk-layout', 'bypass', 'disabled'); const result = layoutElkGraph(graph, reuse); observeElkPlacement(result, 'cache-disabled'); return result }
   const key = elkGraphKey(graph)
   const cached = elkResults.get(key)
-  if (cached) { observeCache('elk-layout', 'hit'); return structuredClone(cached) }
+  if (cached) { observeCache('elk-layout', 'hit'); const result = structuredClone(cached); observeElkPlacement(result, 'cache-hit'); return result }
   observeCache('elk-layout', 'miss')
   const result = layoutElkGraph(graph, reuse)
   if (key.length <= ELK_CACHE_MAX_KEY_UNITS) {
@@ -116,6 +144,7 @@ function cachedElkLayout(graph: ElkNode, reuse?: LayerReuse): ElkNode {
     if (weight <= ELK_CACHE_MAX_RESIDENCY) elkResults.set(key, structuredClone(result), weight)
     else observeCache('elk-layout', 'store-skipped', 'weight-limit')
   } else observeCache('elk-layout', 'store-skipped', 'key-limit')
+  observeElkPlacement(result, 'cache-miss')
   return result
 }
 
