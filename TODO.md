@@ -45,16 +45,18 @@ route-contract extraction preserves the existing pipeline manifest and order.
   [campaign preservation contract](docs/design/system/performance-campaign.md).
 
 - [ ] **PERF-2 — Basalt: one end-to-end rendering pipeline for every family**
-  (`owner-decision`, proposed 2026-12-21). The
+  (`todo`, owner approved the plan's direction 2026-12-21). The
   [plan](docs/project/basalt-backend-plan.md) states the contract, the Trident
   baseline procedure against Mermaid 12 and 13, Pele, Beautiful Mermaid and
   Zombie Mermaid, the gates and the sub-agent lanes. Nothing is implemented.
-  Before work starts the owner files the tracking issue and settles the
-  decisions in the plan's §10: the parallel-agent limit for the family waves,
-  the "comparable to Mermaid 13" threshold, the identical-geometry rule for
-  Phase A and the Trident changes. Work lands on `basalt-backend`; each family
-  still on the old path is listed under "Open transitions" from its first
-  cutover until the old path is deleted.
+  Owner decisions: no tracking issue on this one occasion, so this entry is
+  the record; the parallel-agent limit is raised to six writers for the
+  family waves of this work only; parity with Mermaid 13 is the ideal and
+  accumulated smaller improvements are acceptable, so each cutover must be
+  faster than what it replaces. Open: the Trident changes in the plan's §5.1
+  and the identical-geometry rule for Phase A. Work lands on `basalt-backend`;
+  each family still on the old path is listed under "Open transitions" from
+  its first cutover until the old path is deleted.
 
 - [ ] **DEC-6 — Decide the hosted `execute` boundary from usage evidence**
   (`owner-decision`, [#204](https://github.com/adewale/agentic-mermaid/issues/204)).

@@ -38,9 +38,12 @@ names Scene paint backends (`src/scene/backend.ts`), so code and documents say
   the oracle, so aesthetics cannot drift unnoticed. This is the main
   difference from the retired PR #449 backend, which needed a
   non-inferiority argument it never completed.
-- **The target.** Comparable to Mermaid 13: time ratio ≤ 1.25 (geometric mean
-  across families on Trident's common-success subset), no family above 2.0,
-  with certification on and no loss on any correctness gate (§6).
+- **The target.** The ideal is comparable to Mermaid 13: time ratio ≤ 1.25
+  (geometric mean across families on Trident's common-success subset), no
+  family above 2.0. The owner will settle for accumulated smaller
+  improvements, so the ratio is reported, not gated: every cutover must be
+  faster than what it replaces, with certification on and no loss on any
+  correctness gate (§6).
 - **Theoretical best.** About 3× faster than Mermaid 13 per warm render in
   TypeScript, about 1.5–2.3× with Agentic Mermaid's certification retained
   (§7).
@@ -338,8 +341,8 @@ Mermaid 1.1.3 and Zombie Mermaid 5.17.0 against its pinned Mermaid oracle
 (12.3.0). It does not yet measure Mermaid 13 or current Agentic Mermaid main. This
 repository pins an older Trident (`f080278e`, `eval/trident/config.json`); the
 `baseline` lane advances that pin.
-This plan reads "BM" as lukilabs/beautiful-mermaid and "ZM" as
-dfadler/zombie-mermaid.
+"BM" is lukilabs/beautiful-mermaid and "ZM" is dfadler/zombie-mermaid
+(confirmed by the owner).
 
 Published today ([RESULTS.md](https://github.com/adewale/trident/blob/main/RESULTS.md),
 whole-corpus passes over 1,338 accepted documentation examples; times compare
@@ -356,21 +359,49 @@ only within one collection and are not equal-work):
 A separate 29 November collection measured Agentic Mermaid HEAD `927b907` at
 1,332 completions, 4.191 s for SVG, and 126/127 on both Drawing lanes.
 
-### 5.1 Changes Trident needs (separate repository, separate change)
+### 5.1 Changes wanted in Trident (separate repository, separate change)
 
-1. **Mermaid 13 as a ranked peer while the oracle stays on 12.x.** The catalog
-   has one node per repository and the Mermaid node is the language reference.
-   Add a second node (for example `mermaid-js/mermaid@13`, adapter `mermaid`,
-   version `13.0.0`, role `peer`, its own comparison name). The browser
-   adapter loads `dist/mermaid.min.js`, which 13.0.0 still ships; that was
-   checked in the published package and not yet run. The oracle pin in
-   `tool-versions.json` must not follow npm `latest` to 13.
-2. **A Node lane for Mermaid 13.** It renders without a DOM, so unlike
-   Mermaid 12 it can join the Node comparison (`bench:peers` here).
-3. **Equal-work timing.** Report median time per family over the examples
-   every compared project completes, beside the whole-corpus totals. Confirm
-   first whether per-input times are retained in `results.json`.
-4. **Zombie Mermaid 5.18.0** is on npm; `versions` picks it up.
+Read from Trident's source at `781662e`; none of this has been run.
+
+1. **Mermaid 13 as a measured project beside the 12.3.0 oracle.** Today one
+   catalog node, `mermaid-js/mermaid`, is both the oracle and Mermaid's row,
+   and four places key on that id: `refreshBenchmarkVersions` holds it at the
+   oracle pin, `npmArtifact` installs it from the oracle directory and
+   refuses any other version, candidates are refused for it, and
+   `canonicalBenchmarkTool` maps the npm package name `mermaid` to it, so a
+   13.0.0 claim under that name fails `assertBenchmarkToolVersion`. Wanted:
+   - a second catalog node for the 13.x release line, with its own id and
+     display name, `benchmark.adapter: "mermaid"`, package `mermaid`, version
+     `13.0.0`, a relation other than `root` (which marks the oracle in
+     `support.ts`) and outputs `svg`, `terminal` (13 has `format: 'ascii'`)
+     and `parse`;
+   - that node prepared through the ordinary npm path, in its own cache
+     directory, never from the oracle install;
+   - its version claims keyed by its node id, so the oracle check still binds
+     only `mermaid-js/mermaid`.
+
+   The browser adapter needs no change: it loads `dist/mermaid.min.js`, which
+   13.0.0 still ships, and calls `initialize` and `render`, whose signatures
+   13 keeps. The ZenUML addon stays attached to the oracle only.
+2. **Per-input times, and an equal-work comparison.** `DavebenchRun` keeps
+   `totalMs` and the positions of failed inputs, not each input's duration.
+   Whole-corpus totals therefore mix speed with how many examples a project
+   completes. Wanted: each run retains per-input milliseconds in plan order,
+   and the report adds, per diagram family, the median time over the inputs
+   that every compared project completed in every run, with the count of
+   inputs behind each cell. Whole-corpus ranking is unchanged.
+3. **A Node SVG lane.** DaveBench times SVG through Chromium. Agentic
+   Mermaid's main callers are a CLI, an MCP server and agents in Node, and
+   Mermaid 13, Pele, Beautiful Mermaid and Zombie Mermaid all render without
+   a DOM. Wanted: the same corpus, warm-up and admission through each
+   project's public API in a persistent Node process, reported as its own
+   boundary and never merged with the browser rows. Mermaid 12 is absent from
+   this lane.
+4. **An A/A row.** One artifact prepared twice and reported as two rows, so
+   every ratio can be read against that collection's noise.
+
+In this repository the `baseline` lane then advances `eval/trident/config.json`
+from `f080278e` to the Trident revision that carries these.
 
 ### 5.2 Procedure (one quiet machine, nothing else running)
 
@@ -404,15 +435,15 @@ follow Trident's README at `781662e`; check `--help` at the pinned revision.
 | Question | Measure | Owner |
 | --- | --- | --- |
 | Does it render? | DaveBench completions, SVG / PNG / terminal | Trident |
-| How fast, warm? | Median ms per family on the common-success subset; whole-corpus seconds | Trident (§5.1 item 3) |
+| How fast, warm? | Median ms per family on the common-success subset, browser and Node; whole-corpus seconds | Trident (§5.1 items 2 and 3) |
 | How fast, cold? | Fresh process or page to first consumed SVG; requested bytes, gzip | Trident, `bench:release:browser` |
 | Is the drawing right? | Drawing Correctness labels and source obligations; `drawing:structure` | Trident |
 | How does it look? | `layout:observe` crossings and overlaps; `quality:report`; `track` | Trident; this repository |
 | Where does our time go? | Stage shares per family (`bench:pipeline`), allocations, heap | this repository |
 | How fast is an edit? | Re-render after one typed mutation, per family | this repository (new measurement) |
 
-Each collection carries an A/A control (the same artifact twice) so a ratio is
-read against the machine's noise. Results stay outside Git in this repository;
+Each collection carries the A/A row (§5.1 item 4) so a ratio is read against
+the machine's noise. Results stay outside Git in this repository;
 Trident's `results/` is where retained campaigns live. Benchmarks do not run in
 CI.
 
@@ -429,13 +460,15 @@ revision. A lane reports each as passed, failed or not run.
 | G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
-| G7 speed | Warm median for the family ≤ 2.0× Mermaid 13 on the common-success subset, and faster than the current pipeline on every real diagram measured. |
+| G7 speed | Faster than the current pipeline for the family: a lower warm median on the common-success subset and no real diagram slower beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. |
 | G8 payload | Compressed startup and lazy payloads within the existing ceilings, measured on the actual request graph. |
 
-**Programme target** (after the last cutover): Agentic Mermaid ÷ Mermaid 13
-warm time ≤ 1.25 as a geometric mean across families, no family above 2.0;
-stretch ≤ 1.0. Cold start and heap no worse than today. The threshold is the
-owner's to set (§10).
+**Programme target** (owner decision, 21 December 2026). The ideal is Agentic
+Mermaid ÷ Mermaid 13 warm time ≤ 1.25 as a geometric mean across families, no
+family above 2.0. It is not a gate. Smaller improvements that accumulate are
+acceptable, so each cutover ships on its own once it passes G1–G8, and the
+ratio is tracked from the baseline to show how far the total has moved. Cold
+start and heap must be no worse than today.
 
 During the build, Basalt is selected by an internal switch that is not a
 render option, not a package export and not documented for users. It leaves no
@@ -454,8 +487,8 @@ Four bounds, from loosest to most honest.
 
 So the theoretical best a new pipeline could give us over Mermaid 13 is about
 3× per warm render, and about 1.5–2.3× once it does everything Agentic Mermaid
-promises. The committed target is parity, because the distance from today is
-already 3.5–11× on small diagrams.
+promises. The plan's ideal is parity, not either of those, because the
+distance from today is already 3.5–11× on small diagrams.
 
 Three places where the gain could exceed the warm-render ratio, none measured
 yet:
@@ -528,11 +561,11 @@ Lanes in one wave touch disjoint directories. Anything shared lives in
 needs a core change pushes a proposal commit and stops on that item.
 
 **Concurrency.** `CLAUDE.md` limits parallel agents to two or three on
-disjoint files. Waves 0–2 fit that as written, with three writers each. Waves
-3–5 are where a larger swarm pays: family ports are independent, each in its
-own directory, worktree and branch. This plan therefore asks the owner to
-raise the limit for those waves (§10). Until that is granted, every wave runs
-three writers and the family waves take more rounds.
+disjoint files. Waves 0–2 and 6–7 keep that limit, with three writers each.
+For waves 3–5 the owner raised it on 21 December 2026, for this work only:
+family ports are independent, each in its own directory, worktree and branch,
+so those waves run one writer per kit, at most six at a time. The general
+rule in `CLAUDE.md` is unchanged.
 
 ### 8.3 Commit and push protocol (every lane, no exceptions)
 
@@ -592,8 +625,10 @@ aesthetics is not asked of a lane agent in Phase A.
 | A3 | Terminal, Scene adapter, deletion, release qualification | Programme target measured on Trident; old path removed; `TODO.md` transition entries gone |
 | B | Geometry-changing work (cheaper placement for small graphs, incremental layout on edit) | Not authorised by this plan. Each item needs real-diagram evidence under `docs/contributing/diagram-quality.md` |
 
-If A1 does not bring flowchart within 2× Mermaid 13 with G1 intact, stop and
-report before staffing A2. That is the plan's one go/no-go point.
+After A1, report flowchart's and state's ratios to Mermaid 13 and to the
+current pipeline before staffing A2. Continue while each cutover is faster
+than what it replaces. Stop and report if a correctness gate cannot be met, or
+if a family's Basalt path is not faster than its current one.
 
 ## 10. Risks and owner decisions
 
@@ -607,22 +642,26 @@ report before staffing A2. That is the plan's one go/no-go point.
   reads the values the writer emitted, and the current string-based
   certifiers remain a differential oracle in tests until the last cutover.
 - *Parity with identical geometry may be out of reach on large graphs.* The
-  19 passes do more work than Pele's router. §9's go/no-go tests this on
-  flowchart first.
+  19 passes do more work than Pele's router. The A1 report measures this on
+  flowchart first; falling short of parity does not stop the work while each
+  cutover still improves on the current pipeline.
 - *Two pipelines for too long.* Cutover deletes the old path per family, and
   `TODO.md` lists each family still on it.
 - *Shared-container timings mislead.* Only the bench role publishes numbers.
 
-**Decisions for the owner**
+**Owner decisions, 21 December 2026**
 
-1. File the tracking issue this work closes (or ask for it to be filed).
-2. Raise the parallel-agent limit for waves 3–5, or keep three writers.
-3. Accept "≤ 1.25× Mermaid 13, no family above 2.0×" as "comparable", or set
-   another threshold.
-4. Accept Phase A's identical-geometry rule, with Phase B out of scope.
-5. Authorise the Trident changes in §5.1; this session can read that
-   repository and cannot push to it.
-6. Confirm "BM" and "ZM" as read in §5.
+1. No tracking issue for this work, on this one occasion. PERF-2 in `TODO.md`
+   is its record.
+2. The parallel-agent limit is raised for waves 3–5 (§8.2).
+3. Parity with Mermaid 13 is the ideal; accumulated smaller improvements are
+   acceptable (§6).
+4. The Trident changes are described in §5.1 for the owner to consider; none
+   is made yet.
+5. "BM" and "ZM" are read correctly (§5).
+
+**Still open.** Phase A's identical-geometry rule, with Phase B out of scope,
+is this plan's proposal and has not been confirmed.
 
 ## 11. Sources
 
