@@ -217,7 +217,7 @@ function ownsLayoutRouteOwner(owner: object, style: LabelMetricsStyle): boolean 
 
 /** Geometry consumers can reuse reads only inside their own write-free
  * interval on this roster and style. Host measurements keep live geometry. */
-export function ownsLayoutRouteInputs(peers: readonly PositionedEdge[], style: LabelMetricsStyle): boolean {
+export function ownsLayoutRouteInputs(peers: readonly unknown[], style: LabelMetricsStyle): boolean {
   return ownsLayoutRouteOwner(peers, style)
 }
 

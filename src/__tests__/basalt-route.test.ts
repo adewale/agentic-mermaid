@@ -583,3 +583,32 @@ test('official flowchart106 fanout writes raw fractional slab routes and journal
     expect(state.preContractMetrics).toEqual(metrics)
   })
 })
+
+test('grouped caption fanout preserves the source paint charge and retained seats through actual slab trials', async () => {
+  const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes, emitRouteFanouts } = await import('../basalt/graph/route/index.ts')
+  const { fanoutMetadataStable } = await import('../basalt/graph/route/fanout-labels.ts')
+  const source = 'flowchart LR\nsubgraph G\nA-->|alpha|B\nA-->|a significantly longer caption|C\nend'
+  routeSource(source, state => {
+    alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state); bundleRoutePaths(state); clipRouteShapes(state)
+    const routes = state.edges.map(edge => state.pathPoints(edge.path)), anchors = state.edges.map(edge => edge.label === undefined ? undefined : state.point(edge.label))
+    let units = 0
+    expect(fanoutMetadataStable(state, routes, anchors, count => { units += count; return true })).toBe(true)
+    // Original082 genuine staged-peer stability walk:1146 units. This is an
+    // owning branch test, not an enrolled corpus diagram or a G1 claim.
+    expect(units).toBe(1146)
+    let remaining = 1145
+    expect(fanoutMetadataStable(state, routes, anchors, count => (remaining -= count) >= 0)).toBe(false)
+    const before = state.geometry.snapshot(), rows = [...state.edges], frame = state.checkpoint(), metrics = emitRouteFanouts(state)
+    expect(metrics.after.bends).toBe(0)
+    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual([
+      [{ x: 116, y: 128.75520833333334 }, { x: 147.00966796875, y: 128.75520833333334 }, { x: 147.00966796875, y: 102.453125 }, { x: 371.25, y: 102.453125 }],
+      [{ x: 116, y: 141.05729166666666 }, { x: 147.00966796875, y: 141.05729166666666 }, { x: 147.00966796875, y: 167.359375 }, { x: 371.25, y: 167.359375 }],
+    ])
+    expect(state.edges.map(edge => state.point(edge.label!))).toEqual([{ x: 243.625, y: 101.609375 }, { x: 243.625, y: 166.515625 }])
+    expect(state.edges.map((_, at) => state.isBundled(at) && state.hasConstructedBundle(at))).toEqual([true, true])
+    state.rollback(frame)
+    const restored = state.geometry.snapshot()
+    expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths })
+    expect(state.edges).toEqual(rows)
+  })
+})
