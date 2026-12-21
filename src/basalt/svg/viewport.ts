@@ -54,6 +54,12 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
     }
     const op = recorded.surfaces[index]
     if (!op) return undefined
+    if (op.kind === 'image-landscape') {
+      const points = op.vertices.map(at => point(at, op.owner, 'shape-vertex', true))
+      if (points.some(p => !p)) return undefined
+      const pathEnvelope = pointEnvelopeBounds(points.filter((p): p is ScenePoint => p !== undefined))
+      return pathEnvelope ? { owner: op.owner, pathEnvelope, paint: op.paint } : undefined
+    }
     if (op.kind === 'semantic-path') {
       const points: ScenePoint[] = []
       const read = (at: number, role: 'shape-vertex' | 'curve-control') => {
