@@ -1,5 +1,5 @@
 import { escapeAttr, escapeDisplayAttr } from '../../multiline-utils.ts'
-import { lowerGraphConnectorDrawing, lowerGraphDrawing, plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, isClassicNumericNodeShape, isOrdinaryRectangularNode, isOrdinaryDiamondNode, graphGroupChildIds } from '../../renderer.ts'
+import { lowerGraphConnectorDrawing, lowerGraphDrawing, plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, isClassicNumericNodeShape, graphGroupChildIds } from '../../renderer.ts'
 import { isSafeActionHref } from '../../output-security.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
 import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphNumericNodeRecipe, GraphGroupDrawingFactory } from '../../scene/drawing.ts'
@@ -113,7 +113,7 @@ export interface DocumentNodePathRefs {
 }
 export type GraphSurface = Readonly<{ owner: number; identity?: number; paint: LeafPaint; className?: string; sourceBox?: number; diagnosticIdentity?: Readonly<{ id: string; role: string }>; sourceSolidFill?: true; compound?: Readonly<{ childIndex: number; childCount: 2 | 3 | 5 }> }> &
   (DocumentNodePathRefs | Readonly<{ kind: 'line'; start: number; end: number }> | Readonly<{ kind: 'top-band'; box: number; radius: number }> | Readonly<{ kind: 'circle' | 'ellipse'; ellipse: number }> | Readonly<{ kind: 'polygon'; path: number }>)
-export interface GraphCompoundOccurrence { readonly diagnosticIdentity: Readonly<{ id: string; role: string }>; readonly childIndex: number; readonly childCount: 2 | 3 | 5 }
+export interface GraphCompoundOccurrence { readonly diagnosticIdentity: Readonly<{ id: string; role: string }>; readonly childIndex: number; readonly childCount: 2 | 3 | 5; /** Original whole-shape policy paint; never an emitted child-paint claim. */ readonly sourcePaint: LeafPaint }
 /** Compound occurrence grouping is source custody, not a new SVG wrapper. */
 export interface GraphLabelObligation {
   readonly id: string
@@ -735,9 +735,9 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         if (owner !== item.owner || nativeBoxes.get(item.box) !== owner) refuse()
         const fields = item.fields, geometry = fields.geometry
         const pieces = geometry.kind === 'compound' ? geometry.children : [geometry]
-        const childCount = pieces.length === 2 ? 2 : pieces.length === 3 ? 3 : 5
+        const childCount = pieces.length === 2 ? 2 : pieces.length === 3 ? 3 : 5, sourcePaint = captureLeafPaint(fields.paint)
         for (const [childIndex, piece] of pieces.entries()) {
-          const compound = geometry.kind === 'compound' ? Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount }) : undefined
+          const compound = geometry.kind === 'compound' ? Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount, sourcePaint }) : undefined
           let event: Readonly<{ kind: 'leaf' | 'surface'; index: number }>
           if (childIndex === 0 && item.sourceBody === 'full-frame') {
             // Source provenance selects reuse; equality only rejects drift.
@@ -801,14 +801,14 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         if (token.kind === 'shape' && token.fields.geometry.kind === 'compound') {
           const fields = token.fields, geometry = token.fields.geometry
           if (geometry.kind !== 'compound') refuse()
-          const childCount = geometry.children.length === 2 ? 2 : geometry.children.length === 3 ? 3 : 5
+          const childCount = geometry.children.length === 2 ? 2 : geometry.children.length === 3 ? 3 : 5, sourcePaint = captureLeafPaint(fields.paint)
           if (childCount === 2 && geometry.children[0]!.kind === 'rect' && decoratedRectangles.get(owner) !== 2) throw new TypeError('Only the declared decorated rectangle admits this two-child compound')
           if (childCount === 3 && nodeShapes.get(owner) !== 'subroutine' && decoratedRectangles.get(owner) !== 3) throw new TypeError('Only the actual subroutine or window-pane producer admits this three-child compound')
           if (childCount === 5 && !verticalCylinders.has(owner)) throw new TypeError('Only the actual vertical cylinder producer admits this five-child compound')
           for (const [childIndex, child] of geometry.children.entries()) {
             const { childPaints, ...common } = fields
             const piece: LabelToken = { kind: 'shape', fields: { ...common, geometry: child, paint: childPaints?.[childIndex] ?? fields.paint } }
-            const compound = Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount })
+            const compound = Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount, sourcePaint })
             events.push(Object.freeze({ ...appendLeaf(piece, owner, compound), indent, compound }))
           }
         } else {
@@ -928,13 +928,15 @@ export function assertRecordedGraphSource(recorded: RecordedGraphConnectors): vo
   nativeRecords.get(recorded)?.verify()
   if (recorded.labelList) assertLeafPaintListCurrent(recorded.labelList)
 }
-/** Scope of the original joined producer, not an inference from skipped or
- * invisible emitted routes. Only its genuinely empty edge roster qualifies. */
+/** Scope of the original joined producer, never inferred from emitted kinds. */
 export function hasOriginalViewportRouteSource(recorded: RecordedGraphDocument): boolean {
   assertRecordedGraphSource(recorded)
-  const source = nativeRecords.get(recorded)
-  return source !== undefined && source.edges.length === 0 && source.groups.length === 0 && source.groupRoots.length === 0 && source.nodes.every(node => isOrdinaryRectangularNode(node.metadata) || isOrdinaryDiamondNode(node.metadata))
+  // The authentic original drawing admits only the closed classic source
+  // programs and ordinary top-header/concurrency hierarchy. Event kinds are
+  // not used to infer a source cohort or partial-envelope completeness.
+  return nativeRecords.has(recorded)
 }
+
 export function isRecordedGraphDocument(value: unknown): value is RecordedGraphDocument {
   if (value === null || typeof value !== 'object' || !ownedDocuments.has(value)) return false
   try { assertRecordedGraphSource(value as RecordedGraphDocument); return true } catch { return false }

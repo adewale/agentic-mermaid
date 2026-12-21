@@ -1,3 +1,4 @@
+import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
 import { decodeXML } from 'entities'
 import { escapeAttr } from '../../multiline-utils.ts'
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
@@ -197,8 +198,8 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       primitive = undefined
     } else if (op.kind === 'top-band') {
       tag = 'path'
-      const x = view.boxes.x[op.box]!, y = view.boxes.y[op.box]!, width = view.boxes.width[op.box]!, height = view.boxes.height[op.box]!, r = Math.max(0, Math.min(op.radius, width / 2, height))
-      facts = Object.freeze({ kind: 'top-band', x: n(x), y: n(y), right: n(x + width), bottom: n(y + height), radius: n(r), ...(r > 0 ? { topStart: n(x + r), topEnd: n(x + width - r), shoulderY: n(y + r) } : {}) })
+      const p = topRoundedRectOperands(view.boxes.x[op.box]!, view.boxes.y[op.box]!, view.boxes.width[op.box]!, view.boxes.height[op.box]!, op.radius), { x, y, r } = p
+      facts = Object.freeze({ kind: 'top-band', x: n(x), y: n(y), right: n(p.right), bottom: n(p.bottom), radius: n(r), ...(r > 0 ? { topStart: n(p.topStart), topEnd: n(p.topEnd), shoulderY: n(p.shoulderY) } : {}) })
       const d = r === 0 ? `M${facts.x},${facts.y} H${facts.right} V${facts.bottom} H${facts.x} Z`
         : `M${facts.topStart},${facts.y} H${facts.topEnd} A${facts.radius},${facts.radius} 0 0 1 ${facts.right},${facts.shoulderY} V${facts.bottom} H${facts.x} V${facts.shoulderY} A${facts.radius},${facts.radius} 0 0 1 ${facts.topStart},${facts.y} Z`
       geometry = attribute('d', d)
