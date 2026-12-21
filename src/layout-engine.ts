@@ -44,9 +44,9 @@ import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countPara
 import { measureRenderStage } from './render-stages.ts'
 import { resolvedSubgraphDirections, subgraphsLiningUpChildren } from './flowchart/subgraph-direction.ts'
 import type { LabelMetricsStyle } from './route-contracts.ts'
-import { applyRouteContracts, classifyRoutes, closeRouteContracts, diamondFacetPorts, labelRectangle, PORT_EXACT, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, settleGraphEdgeLabels, shapePorts, simplifyPolyline, trimBoundaryEndpointRuns } from './route-contracts.ts'
+import { applyRouteContracts, classifyRoutes, closeRouteContracts, diamondFacetPorts, labelRectangle, PORT_EXACT, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, settleGraphEdgeLabels, shapePorts, simplifyPolyline } from './route-contracts.ts'
 import type { InternalStyleFace } from './scene/style-registry.ts'
-import { clipEdgeToShape } from './shape-clipping.ts'
+import { clippedRoutePoints } from './layout/passes/clipping.ts'
 import { anticipateCrossingCounts } from './shared/edge-crossings.ts'
 import { formatSvgNumber } from './shared/svg-number.ts'
 import { rectangleFromEdges, rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
@@ -1588,13 +1588,8 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
       const nodeMap = new Map(c.nodes.map(n => [n.id, n]))
       for (const edge of c.edges) {
         const bundle = c.bundled.has(edge) ? bundleRouteBeforeRewrite(edge) : undefined
-        // Remove zero-length shafts, but preserve every nonzero approach vector.
-        edge.points = edge.points.filter((point, index, points) => index === 0 || point.x !== points[index - 1]!.x || point.y !== points[index - 1]!.y)
-        const sourceNode = nodeMap.get(edge.source)
-        const targetNode = nodeMap.get(edge.target)
-        trimBoundaryEndpointRuns(edge, sourceNode, targetNode)
-        if (sourceNode) edge.points = clipEdgeToShape(edge.points, sourceNode, true)
-        if (targetNode) edge.points = clipEdgeToShape(edge.points, targetNode, false)
+        // Remove zero-length shafts, trim boundary runs, then clip the two ends.
+        edge.points = clippedRoutePoints(edge.points, nodeMap.get(edge.source), nodeMap.get(edge.target))
         retainBundleRouteAfterRewrite(edge, bundle)
       }
     },
