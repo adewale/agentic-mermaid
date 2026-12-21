@@ -171,16 +171,21 @@ export function countEdgeCrossings(edges: readonly Pick<PositionedEdge, 'style' 
 /** Same-endpoint parallel routes sharing visible collinear ink cannot be
  * distinguished along that span. Endpoint distance alone does not prove this. */
 export function countParallelRouteOverlaps(edges: readonly InkEdge[], involved?: ReadonlySet<number>): number {
-  const pairs = new Map<string, Array<{ edge: InkEdge; index: number }>>()
+  return countGeometryParallelRouteOverlaps(edges, edge => edge, edge => edge.points, involved)
+}
+
+/** Same visible directed-pair/span authority over actual route handles. */
+export function countGeometryParallelRouteOverlaps<Edge>(edges: readonly Edge[], data: (edge: Edge) => Pick<InkEdge, 'source' | 'target' | 'style'>, points: (edge: Edge) => readonly Point[], involved?: ReadonlySet<number>): number {
+  const pairs = new Map<string, Array<{ edge: Edge; index: number }>>()
   edges.forEach((edge, index) => {
-    if (edge.style === 'invisible' || edge.source === edge.target) return
-    const key = JSON.stringify([edge.source, edge.target])
+    if (data(edge).style === 'invisible' || data(edge).source === data(edge).target) return
+    const key = JSON.stringify([data(edge).source, data(edge).target])
     const group = pairs.get(key) ?? []
     group.push({ edge, index }); pairs.set(key, group)
   })
-  const sharesSpan = (a: InkEdge, b: InkEdge): boolean => {
-    for (let i = 1; i < a.points.length; i++) for (let j = 1; j < b.points.length; j++) {
-      const p = a.points[i - 1]!, q = a.points[i]!, r = b.points[j - 1]!, s = b.points[j]!
+  const sharesSpan = (a: Edge, b: Edge): boolean => {
+    for (let i = 1; i < points(a).length; i++) for (let j = 1; j < points(b).length; j++) {
+      const p = points(a)[i - 1]!, q = points(a)[i]!, r = points(b)[j - 1]!, s = points(b)[j]!
       if (Math.abs(p.x - q.x) <= 0.01 && Math.abs(r.x - s.x) <= 0.01 && Math.abs(p.x - r.x) <= 0.5 && Math.min(Math.max(p.y, q.y), Math.max(r.y, s.y)) - Math.max(Math.min(p.y, q.y), Math.min(r.y, s.y)) > 1) return true
       if (Math.abs(p.y - q.y) <= 0.01 && Math.abs(r.y - s.y) <= 0.01 && Math.abs(p.y - r.y) <= 0.5 && Math.min(Math.max(p.x, q.x), Math.max(r.x, s.x)) - Math.max(Math.min(p.x, q.x), Math.min(r.x, s.x)) > 1) return true
     }
