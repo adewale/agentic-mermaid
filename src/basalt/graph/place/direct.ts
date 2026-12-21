@@ -1,0 +1,198 @@
+import { directElkSolver } from '../../../elk-solver.ts'
+import type { LayerReuse, LayoutGraph, LayoutLabel, LayoutNode, LayoutPort } from '../../../elk-layered/kernel/graph.ts'
+import type { GeometrySlab } from '../../core/geometry.ts'
+import type { IdentityTable } from '../../core/tables.ts'
+import { createGeometrySlab } from '../../core/slab.ts'
+import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../../shared/layout-grid.ts'
+import type { DensePlacementTopology } from './topology.ts'
+import { singleLeafOuterSize, type PlacementOwner } from './target.ts'
+
+export interface PlacementOwners {
+  readonly identities: IdentityTable
+  readonly root: number
+  /** Dense semantic edge owners in original source occurrence order. */
+  readonly edges: readonly number[]
+}
+export interface PlacedLabel { readonly id?: string; readonly text?: string; readonly frame: number; readonly box: number }
+export interface PlacedPort { readonly id: string; readonly node: number; readonly box: number; readonly point: number; readonly labels: readonly number[] }
+export interface PlacedNode {
+  readonly id: string
+  readonly owner: number
+  readonly parent?: number
+  readonly box: number
+  readonly children?: readonly number[]
+  readonly edges?: readonly number[]
+  readonly labels: readonly number[]
+  readonly ports: readonly number[]
+}
+export interface PlacedEdge {
+  readonly id: string
+  readonly owner: number
+  readonly host: number
+  readonly sources: readonly number[]
+  readonly targets: readonly number[]
+  readonly container: number
+  readonly labels: readonly number[]
+  readonly path?: number
+  readonly junctions: readonly number[]
+  readonly incomingShape?: number
+  readonly outgoingShape?: number
+}
+/** Retained placement is numeric slab geometry plus ordered local references.
+ * No kernel objects, JSON result tree or PositionedGraph escapes this boundary. */
+export interface DirectPlacement {
+  readonly identities: IdentityTable
+  readonly geometry: GeometrySlab<'layout-grid'>
+  readonly root: number
+  readonly nodes: readonly PlacedNode[]
+  readonly ports: readonly PlacedPort[]
+  readonly labels: readonly PlacedLabel[]
+  readonly edges: readonly PlacedEdge[]
+}
+
+type Frame = { x: number; y: number; snappedX: number; snappedY: number }
+const origin: Frame = { x: 0, y: 0, snappedX: 0, snappedY: 0 }
+
+/** Build directly from dense authored topology. The solver's floating scratch
+ * and emission addition order stay unchanged; only final geometry enters slab. */
+export function placeGraph(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse, singleNodePadding?: number): DirectPlacement {
+  if (singleNodePadding !== undefined) return placeSingleNode(topology, owners, singleNodePadding)
+  const root = topology.root
+  const solver = directElkSolver(), slab = createGeometrySlab('layout-grid', owners.identities)
+  const ownerAt = (at: number | undefined): number => {
+    if (at === undefined || !Number.isSafeInteger(at) || at < 0 || at >= owners.identities.entries.length) throw new RangeError('Placement owner is outside the identity table')
+    return at
+  }
+  const nodeOwner = (owner: PlacementOwner): number => owner.kind === 'root' ? ownerAt(owners.root)
+    : owner.kind === 'empty-body' ? ownerAt(owners.identities.find(owner.group, 'group'))
+      : ownerAt(owners.identities.find(owner.id, owner.kind))
+  const nodeOwners = topology.nodes.map(row => nodeOwner(row.owner))
+  const nodes: LayoutNode[] = [], nodeHandles = new Map<LayoutNode, number>()
+  const parentHandles: Array<number | undefined> = [], nodeLabels: number[][] = [], nodePorts: number[][] = []
+  const portInputs: Array<{ id: string; node: number; labels: number[] }> = []
+  const labelInputs: Array<{ id?: string; text?: string; frame: number; owner: number; port: boolean }> = []
+  const labelHandles = new Map<LayoutLabel, number>(), portHandles = new Map<LayoutPort, number>()
+  const labelBoxes: number[] = [], nodeBoxes: number[] = [], portBoxes: number[] = [], portPoints: number[] = []
+  const frames: Frame[] = [], edgeHandles = new Map<object, number>(), edgeLabels: number[][] = []
+  const placedEdges: PlacedEdge[] = []
+  const shapes: Array<LayoutNode | LayoutPort> = []
+  const labels = (values: typeof topology.nodes[number]['input']['labels'], frame: number, owner: number, port = false): { values: LayoutLabel[]; handles: number[] } => {
+    const handles: number[] = []
+    const result = (values ?? []).map(input => {
+      const label = solver.createLabel({ data: null, text: input.text ?? null, options: solver.readOptions(input.layoutOptions ?? {}), x: input.x ?? 0, y: input.y ?? 0, width: port ? input.width ?? 0 : fitSizeToLayoutGrid(input.width ?? 0), height: port ? input.height ?? 0 : fitSizeToLayoutGrid(input.height ?? 0) })
+      const at = labelInputs.length
+      labelInputs.push({ id: input.id, text: input.text, frame, owner, port }); labelHandles.set(label, at); handles.push(at)
+      return label
+    })
+    return { values: result, handles }
+  }
+  const create = (handle: number, sourceIndex: number, parent?: LayoutNode): LayoutNode => {
+    const row = topology.nodes[handle]!, input = row.input
+    const node = solver.createNode({ data: null, id: input.id, key: handle, sourceIndex, options: solver.readOptions(input.layoutOptions ?? {}), individualSpacings: solver.readOptions(input.individualSpacings ?? {}), x: input.x ?? 0, y: input.y ?? 0, width: fitSizeToLayoutGrid(input.width ?? 0), height: fitSizeToLayoutGrid(input.height ?? 0) })
+    nodes[handle] = node; nodeHandles.set(node, handle)
+    if (parent) { node.parent = parent; parentHandles[handle] = nodeHandles.get(parent)! }
+    shapes[handle] = node
+    nodePorts[handle] = []
+    for (const [index, inputPort] of (input.ports ?? []).entries()) {
+      const sourceLabels = labels(inputPort.labels, handle, nodeOwners[handle]!, true)
+      const key = topology.nodePorts[handle]![index]!
+      const port = solver.createSourcePort({ data: null, id: inputPort.id, key, options: solver.readOptions(inputPort.layoutOptions ?? {}), sourceLabels: sourceLabels.values, x: inputPort.x ?? 0, y: inputPort.y ?? 0, width: fitSizeToLayoutGrid(inputPort.width ?? 0), height: fitSizeToLayoutGrid(inputPort.height ?? 0) }, node)
+      const at = portInputs.length
+      portInputs.push({ id: inputPort.id, node: handle, labels: sourceLabels.handles }); portHandles.set(port, at); nodePorts[handle]!.push(at)
+      node.sourcePorts.push(port)
+      // Authored noLayout ports stay in the source roster but not phase arrays.
+      if (solver.portActive(port)) node.ports.push(port)
+      shapes[key] = port
+    }
+    const sourceLabels = labels(input.labels, handle, nodeOwners[handle]!)
+    node.sourceLabels = sourceLabels.values; node.labels = node.sourceLabels.filter(label => label.active); nodeLabels[handle] = sourceLabels.handles
+    for (const [index, child] of (row.children ?? []).entries()) node.children.push(create(child, index, node))
+    return node
+  }
+  const rootRow = topology.nodes[root]
+  if (!rootRow || rootRow.owner.kind !== 'root') throw new Error('Placement root is not a root handle')
+  const rootLabels = labels(rootRow.input.labels, root, nodeOwners[root]!)
+  nodeLabels[root] = rootLabels.handles; nodePorts[root] = []
+  const graph = solver.createGraph({ data: null, id: rootRow.input.id, nodes: (rootRow.children ?? []).map((child, index) => { const node = create(child, index); parentHandles[child] = root; return node }), options: solver.readOptions(rootRow.input.layoutOptions ?? {}), labels: rootLabels.values, x: rootRow.input.x ?? 0, y: rootRow.input.y ?? 0, width: fitSizeToLayoutGrid(rootRow.input.width ?? 0), height: fitSizeToLayoutGrid(rootRow.input.height ?? 0) })
+  const scopeHandle = (scope: LayoutGraph): number => scope.ownerNode ? nodeHandles.get(scope.ownerNode)! : root
+  solver.initializeGraph(graph, reuse, scope => {
+    const handle = scopeHandle(scope)
+    for (const at of topology.nodes[handle]!.edges ?? []) {
+      const row = topology.edges[at]!, input = row.input
+      const owner = ownerAt(owners.edges[row.sourceIndex])
+      if (owners.identities.entries[owner]!.role !== 'edge') throw new TypeError('Placement edge owner must have edge role')
+      const sourceLabels = labels(input.labels, handle, owner)
+      edgeLabels[at] = sourceLabels.handles
+      const edge = solver.connectEdge(scope, { data: null, id: input.id, identifier: input.id, sources: topology.sources[at]!.map(handle => shapes[handle]!), targets: topology.targets[at]!.map(handle => shapes[handle]!), options: solver.readOptions(input.layoutOptions ?? {}), sourceLabels: sourceLabels.values })
+      edgeHandles.set(edge, at)
+    }
+  })
+  solver.layout(graph)
+  const box = (value: { x: number; y: number; width: number; height: number }, frame: Frame, computed: boolean, owner: number, role: 'region' | 'node' | 'group' | 'label', portLabel = false): { at: number; frame: Frame } => {
+    if (portLabel) throw new Error('Direct placement does not yet retain unsnapped port-label geometry')
+    const x = frame.x + value.x, y = frame.y + value.y, left = snapToLayoutGrid(x), top = snapToLayoutGrid(y)
+    const width = computed || fitSizeToLayoutGrid(value.width) !== value.width ? snapToLayoutGrid(x + value.width) - left : value.width
+    const height = computed || fitSizeToLayoutGrid(value.height) !== value.height ? snapToLayoutGrid(y + value.height) - top : value.height
+    const at = slab.appendBox({ owner, role, x: left * 128, y: top * 128, width: width * 128, height: height * 128, right: (left + width) * 128, bottom: (top + height) * 128 })
+    return { at, frame: { x, y, snappedX: left, snappedY: top } }
+  }
+  solver.emit(graph, {
+    shape(element, value, kind, scope) {
+      if (kind === 'graph') { const placed = box(value, origin, true, nodeOwners[root]!, 'region'); nodeBoxes[root] = placed.at; frames[root] = placed.frame; return }
+      if (kind === 'node') {
+        const handle = nodeHandles.get(element as LayoutNode)!, row = topology.nodes[handle]!
+        const placed = box(value, frames[scopeHandle(scope)]!, !!row.children?.length, nodeOwners[handle]!, row.owner.kind === 'node' ? 'node' : row.owner.kind === 'group' ? 'group' : 'region')
+        nodeBoxes[handle] = placed.at; frames[handle] = placed.frame; return
+      }
+      if (kind === 'port') {
+        const at = portHandles.get(element as LayoutPort)!, input = portInputs[at]!, frame = frames[input.node]!
+        const placed = box(value, frame, false, nodeOwners[input.node]!, 'region')
+        portBoxes[at] = placed.at
+        portPoints[at] = slab.appendPoint({ owner: nodeOwners[input.node]!, role: 'port', x: placed.frame.snappedX * 128, y: placed.frame.snappedY * 128 }); return
+      }
+      const at = labelHandles.get(element as LayoutLabel)!, input = labelInputs[at]!
+      labelBoxes[at] = box(value, frames[input.frame]!, false, input.owner, 'label', input.port).at
+    },
+    edge(edge, value, scope) {
+      const at = edgeHandles.get(edge)!, row = topology.edges[at]!, owner = ownerAt(owners.edges[row.sourceIndex]), frame = frames[scopeHandle(scope)]!
+      let path: number | undefined
+      const point = (value: { x: number; y: number }): number => slab.appendPoint({ owner, role: 'route', x: snapToLayoutGrid(frame.x + value.x) * 128, y: snapToLayoutGrid(frame.y + value.y) * 128 })
+      const junctions: number[] = []
+      if (value) {
+        const points = [value.startPoint, ...value.bendPoints(), value.endPoint], pointStart = slab.points.x.length
+        for (const value of points) point(value)
+        path = slab.appendPath({ owner, pointStart, pointCount: points.length })
+        for (const junction of value.junctionPoints() ?? []) junctions.push(point(junction))
+      }
+      placedEdges[at] = Object.freeze({ id: row.input.id, owner, host: scopeHandle(scope), sources: Object.freeze([...topology.sources[at]!]), targets: Object.freeze([...topology.targets[at]!]), container: scopeHandle(edge.containerGraph ?? scope), labels: Object.freeze(edgeLabels[at]!), ...(path !== undefined ? { path } : {}), junctions: Object.freeze(junctions), ...(value ? { incomingShape: value.incomingShape as number, outgoingShape: value.outgoingShape as number } : {}) })
+    },
+  })
+  for (const at of topology.nodes.keys()) if (nodeBoxes[at] === undefined) throw new Error('Direct kernel omitted an authored node')
+  for (const at of topology.edges.keys()) if (!placedEdges[at]) throw new Error('Direct kernel omitted an authored edge')
+  return Object.freeze({ identities: owners.identities, geometry: slab, root,
+    nodes: Object.freeze(topology.nodes.map((row, at) => Object.freeze({ id: row.input.id, owner: nodeOwners[at]!, parent: parentHandles[at], box: nodeBoxes[at]!, ...(row.children ? { children: Object.freeze([...row.children]) } : {}), ...(row.edges ? { edges: Object.freeze([...row.edges]) } : {}), labels: Object.freeze(nodeLabels[at]!), ports: Object.freeze(nodePorts[at]!) }))),
+    ports: Object.freeze(portInputs.map((input, at) => Object.freeze({ ...input, box: portBoxes[at]!, point: portPoints[at]!, labels: Object.freeze(input.labels) }))),
+    labels: Object.freeze(labelInputs.map((input, at) => Object.freeze({ ...(input.id !== undefined ? { id: input.id } : {}), ...(input.text !== undefined ? { text: input.text } : {}), frame: input.frame, box: labelBoxes[at]! }))),
+    edges: Object.freeze(placedEdges),
+  })
+}
+
+
+/** Same established bypass, without resolving the deferred kernel provider. */
+function placeSingleNode(topology: DensePlacementTopology, owners: PlacementOwners, padding: number): DirectPlacement {
+  const root = topology.root, row = topology.nodes[root]!, child = row.children?.[0]
+  if (child === undefined || row.children?.length !== 1 || topology.edges.length || topology.ports.length || row.input.labels?.length || topology.nodes[child]!.children?.length) throw new Error('Direct singleton placement requires one unconnected leaf')
+  const input = topology.nodes[child]!, identity = input.owner.kind === 'node' ? owners.identities.find(input.owner.id, 'node') : undefined
+  if (identity === undefined) throw new Error('Direct singleton leaf has no semantic owner')
+  const slab = createGeometrySlab('layout-grid', owners.identities), width = fitSizeToLayoutGrid(input.input.width ?? 0), height = fitSizeToLayoutGrid(input.input.height ?? 0), outer = singleLeafOuterSize(width, height, padding)
+  const append = (owner: number, role: 'region' | 'node' | 'label', x: number, y: number, width: number, height: number): number => slab.appendBox({ owner, role, x: x * 128, y: y * 128, width: width * 128, height: height * 128, right: (x + width) * 128, bottom: (y + height) * 128 })
+  const rootX = row.input.x ?? 0, rootY = row.input.y ?? 0, rootLeft = snapToLayoutGrid(rootX), rootTop = snapToLayoutGrid(rootY), nodeX = rootX + padding, nodeY = rootY + padding
+  const rootBox = append(owners.root, 'region', rootLeft, rootTop, snapToLayoutGrid(rootX + outer.width) - rootLeft, snapToLayoutGrid(rootY + outer.height) - rootTop), left = snapToLayoutGrid(nodeX), top = snapToLayoutGrid(nodeY)
+  const childBox = append(identity, 'node', left, top, width, height)
+  const labels: PlacedLabel[] = (input.input.labels ?? []).map(value => Object.freeze({ id: value.id, text: value.text, frame: child, box: append(identity, 'label', snapToLayoutGrid(nodeX + (value.x ?? 0)), snapToLayoutGrid(nodeY + (value.y ?? 0)), fitSizeToLayoutGrid(value.width ?? 0), fitSizeToLayoutGrid(value.height ?? 0)) }))
+  const nodes: PlacedNode[] = []
+  nodes[root] = Object.freeze({ id: row.input.id, owner: owners.root, box: rootBox, children: Object.freeze([child]), edges: Object.freeze([]), labels: Object.freeze([]), ports: Object.freeze([]) })
+  nodes[child] = Object.freeze({ id: input.input.id, owner: identity, parent: root, box: childBox, labels: Object.freeze(labels.map((_, i) => i)), ports: Object.freeze([]) })
+  if (nodes.length !== topology.nodes.length || topology.nodes.some((_, at) => !nodes[at])) throw new Error('Direct singleton topology has unreachable nodes')
+  return Object.freeze({ identities: owners.identities, geometry: slab, root, nodes: Object.freeze(nodes), labels: Object.freeze(labels), ports: Object.freeze([]), edges: Object.freeze([]) })
+}

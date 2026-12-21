@@ -68,6 +68,38 @@ projection; a public-view-only match is insufficient. Adapters outside the
 selected checkout or absent from Git are marked unqualified. Adapter
 dependencies must also belong to the candidate revision when making a gate claim.
 
+## Direct graph placement
+
+`place.ts` checks the flowchart/state direct builder against a frozen schema 2
+reference. It observes the actual family-prepared graph and options, including
+current degradation overrides, and supplies a target closure to the same
+maintained authored-input rules. The direct target records flat local handles,
+resolves endpoints once, builds the existing kernel model without an ElkNode
+input/output tree or stringified result cache, and retains placement in an
+identity-bound grid slab. The unconnected-leaf path shares the existing size
+arithmetic and avoids resolving the kernel provider. Diagnostic probes receive
+private numeric LayerReuse copies and cannot change the legacy candidate's reuse.
+
+```sh
+bun eval/basalt/place.ts --reference /workspace/basalt-evidence/place-kernel-reference \
+  --out /workspace/basalt-evidence/direct-placement.json
+```
+
+The report distinguishes **direct kernel placement** from the downstream
+checks, which still execute the legacy pipeline. It does not claim a family
+cutover or G1–G8. Its private source-occurrence identity table is diagnostic;
+production `placeGraph` accepts the caller's existing semantic identity table
+and explicit root/edge owner indices. Public Scene identity admission and direct
+slab downstream passes remain separate integration work. Class/ER/requirement
+have different producers and are not covered by these two builders.
+
+The direct slab consumer currently refuses port-label geometry rather than
+rounding or dropping it. The frozen flowchart/state portfolio contains 900
+source ports and no port labels across its 224 checkpoints; this limitation
+therefore affects none of those observed cases. Existing kernel unsupported
+cells remain unsupported; this lane changes no placement algorithm. Clean
+revision/provenance is required for a qualified report, as for the full oracle.
+
 ## Stage and typed-edit diagnostic
 
 ```sh
