@@ -515,7 +515,9 @@ describe('Basalt complete closed graph document', () => {
       const ctx = graphContext(fixture.source)
       const eligible = !ctx.positioned.notes?.length && simpleGroups(ctx.positioned.groups) && ctx.positioned.nodes.every(node => {
         const outline = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0)
-        return outline.geometry.kind === 'rect' && !outline.solid && !node.icon && !node.image
+        const g = outline.geometry
+        const numeric = g.kind === 'rect' || g.kind === 'line' || g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'polygon' || g.kind === 'compound' && g.children.length === 2 && g.children.every(child => child.kind === 'circle')
+        return numeric && (!outline.solid || node.shape === 'state-start' || node.shape === 'state-end') && node.shape !== 'state-note' && !node.icon && !node.image
       })
       if (!eligible) { expect(() => recordGraphDocument(ctx, fixture.source)).toThrow(); continue }
       const recorded = recordGraphDocument(ctx, fixture.source), context = sceneBackendContext(ctx.request), backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(context.style) })
@@ -535,6 +537,8 @@ describe('Basalt complete closed graph document', () => {
   test('actual one-request graph documents match independent backend and fixed-viewport public bytes', () => {
     const sources = [
       'flowchart TD\nA[Start] -->|continue| B(Finish)',
+      'flowchart LR\nA((Ready)) --> D{Proceed?}\nD --> E(-Result-)\nE --> F(((Double)))',
+      'stateDiagram-v2\n[*] --> Idle\nIdle --> [*]',
       'flowchart LR\nsubgraph outer [Outer & title]\nsubgraph inner [Inner]\nA[Alpha] --> B(Beta)\nend\nC[Gamma]\nend\nB named@-->|"<b>Read</b><br/>界 é"| C\nnamed@{ curve: basis }',
       'flowchart TD\nsubgraph g [Authored fill]\nA --> B\nend\nstyle g fill:#ddffdd,stroke:#116633,stroke-width:2px,stroke-dasharray:3 1',
       '---\ntitle: Display title\n---\nstateDiagram-v2\nA : Alpha\nB : Beta\nA --> B : advance',
@@ -566,7 +570,7 @@ describe('Basalt complete closed graph document', () => {
     }
   })
   test('actual emitted tape binds post-format primitives, ancestry and scalar surfaces without reading source events', () => {
-    const source = 'flowchart TD\nsubgraph outer [Outer]\nsubgraph inner [Inner]\nA[Alpha] -->|X| B[Beta]\nend\nend\nstyle inner stroke:#123456,stroke-width:2px'
+    const source = 'flowchart TD\nsubgraph outer [Outer]\nsubgraph inner [Inner]\nA[Alpha] -->|X| B[Beta]\nB --> C((Round))\nC --> D(-Oval-)\nD --> E{Choice}\nend\nend\nstyle inner stroke:#123456,stroke-width:2px'
     const ctx = graphContext(source, { style: { roles: { group: { cornerRadius: 7 }, edge: { bendRadius: 12 } } } }), recorded = recordGraphDocument(ctx, source), written = writeFinalGraphSvg(recorded)
     const paints: Array<{ name: string; attributes: Record<string, string>; ancestors: Array<{ className: string; id?: string; role?: string }> }> = []
     const stack: Array<{ className: string; id?: string; role?: string }> = []
@@ -574,7 +578,7 @@ describe('Basalt complete closed graph document', () => {
     parser.on('opentag', tag => {
       if (tag.name === 'defs') defs = true
       if (tag.name === 'g') stack.push({ className: tag.attributes.class!, ...(tag.attributes['data-id'] !== undefined ? { id: tag.attributes['data-id'], role: tag.attributes['data-role'] } : {}) })
-      if (!defs && ['rect', 'line', 'path', 'text', 'polyline'].includes(tag.name)) paints.push({ name: tag.name, attributes: { ...tag.attributes }, ancestors: stack.map(value => ({ ...value })) })
+      if (!defs && ['rect', 'line', 'path', 'text', 'polyline', 'circle', 'ellipse', 'polygon'].includes(tag.name)) paints.push({ name: tag.name, attributes: { ...tag.attributes }, ancestors: stack.map(value => ({ ...value })) })
     })
     parser.on('closetag', tag => { if (tag.name === 'g') stack.pop(); if (tag.name === 'defs') defs = false })
     parser.write(written.svg).close()
@@ -594,13 +598,27 @@ describe('Basalt complete closed graph document', () => {
         if (fact.geometry.kind === 'line') {
           expect(actual.name).toBe('line')
           for (const key of ['x1', 'y1', 'x2', 'y2'] as const) expect(fact.geometry[key]).toBe(Number(actual.attributes[key]))
-        } else {
+        } else if (fact.geometry.kind === 'top-band') {
           const operands = actual.attributes.d!.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)!.map(Number)
           expect(operands[0]).toBe(fact.geometry.topStart ?? fact.geometry.x)
           expect(operands[1]).toBe(fact.geometry.y)
           expect(operands[2]).toBe(fact.geometry.topEnd ?? fact.geometry.right)
           const at = fact.primitive.index, boxes = written.emission.surfaceGeometry.boxes
           expect({ x: boxes.x[at], y: boxes.y[at], right: boxes.right[at], bottom: boxes.bottom[at] }).toEqual({ x: fact.geometry.x, y: fact.geometry.y, right: fact.geometry.right, bottom: fact.geometry.bottom })
+        }
+        if (fact.geometry.kind === 'circle' || fact.geometry.kind === 'ellipse') {
+          expect(actual.name).toBe(fact.geometry.kind)
+          expect(Number(actual.attributes.cx)).toBe(fact.geometry.cx); expect(Number(actual.attributes.cy)).toBe(fact.geometry.cy)
+          const table = written.emission.surfaceGeometry.ellipses, at = fact.primitive.index
+          expect(table.cx[at]).toBe(fact.geometry.cx); expect(table.cy[at]).toBe(fact.geometry.cy)
+          if (fact.geometry.kind === 'circle') { expect(Number(actual.attributes.r)).toBe(fact.geometry.r); expect(table.rx[at]).toBe(fact.geometry.r); expect(table.ry[at]).toBe(fact.geometry.r) }
+          else { expect(Number(actual.attributes.rx)).toBe(fact.geometry.rx); expect(Number(actual.attributes.ry)).toBe(fact.geometry.ry); expect(table.rx[at]).toBe(fact.geometry.rx); expect(table.ry[at]).toBe(fact.geometry.ry) }
+        } else if (fact.geometry.kind === 'polygon') {
+          const geometry = written.emission.surfaceGeometry, start = fact.geometry.pointStart, count = fact.geometry.pointCount
+          const actualVertices = actual.attributes.points!.split(/\s+/).map(pair => pair.split(',').map(Number))
+          expect(Array.from({ length: count }, (_, i) => [geometry.points.x[start + i], geometry.points.y[start + i]])).toEqual(actualVertices)
+          for (let i = start; i < start + count; i++) { expect(geometry.points.owner[i]).toBe(fact.declaredOwner); expect(geometry.points.role[i]).toBe('shape-vertex'); expect(geometry.points.active[i]).toBe(1) }
+          expect(fact.geometry.closed).toBe(true)
         }
         if (fact.paint.fill !== undefined) expect(actual.attributes.fill).toBe(fact.paint.fill)
         if (fact.paint.stroke !== undefined) expect(actual.attributes.stroke).toBe(fact.paint.stroke)
@@ -629,8 +647,38 @@ describe('Basalt complete closed graph document', () => {
       expect(output.viewport.width).not.toBe(fractionalContext.positioned.width)
     }
   })
+  test('circle arithmetic and two-circle terminals retain original operands and per-child identity/paint', () => {
+    const source = 'flowchart TD\nA((Circle))', ctx = graphContext(source)
+    for (const size of [0, 60]) {
+      const positioned = { ...ctx.positioned, nodes: [{ ...ctx.positioned.nodes[0]!, x: -29.876543210987656, y: 140.78, width: size, height: size }] }
+      const moved = { ...ctx, positioned }, recorded = recordGraphDocument(moved, source), written = writeGraphDocument(recorded)
+      expect(written.svg).toBe(DefaultBackend.render(lowerGraphScene(moved), sceneBackendContext(ctx.request)))
+      const circle = written.surfaces.find(surface => surface.geometry.kind === 'circle')!
+      if (circle.geometry.kind !== 'circle') throw new Error('Missing circle facts')
+      const originalCenter = positioned.nodes[0]!.x + size / 2
+      expect(recorded.geometry.ellipses.cx[0]).toBe(originalCenter)
+      expect(circle.geometry.r).toBe(size / 2)
+      if (size) {
+        const roundedBoundsCenter = (Number((originalCenter - size / 2).toPrecision(12)) + Number((originalCenter + size / 2).toPrecision(12))) / 2
+        expect(circle.geometry.cx).not.toBe(roundedBoundsCenter)
+      }
+    }
+    const stateSource = 'stateDiagram-v2\n[*] --> Idle\nIdle --> [*]', state = graphContext(stateSource), result = writeFinalGraphSvg(recordGraphDocument(state, stateSource))
+    expect(result.svg).toBe(renderMermaidSVG(stateSource))
+    const pair = result.surfaces.filter(surface => surface.compound)
+    expect(pair.length).toBe(2)
+    expect(pair.map(surface => surface.compound!.childIndex)).toEqual([0, 1])
+    expect(pair[0]!.declaredOwner).toBe(pair[1]!.declaredOwner)
+    expect(pair[0]!.diagnosticIdentity).toEqual(pair[1]!.diagnosticIdentity)
+    expect(pair[0]!.publicIdentity).toBeDefined(); expect(pair[1]!.publicIdentity).toBeUndefined()
+    expect(pair[0]!.paint.fill).toBe('none'); expect(pair[0]!.paint.strokeWidth).toBe('1.5')
+    expect(pair[1]!.paint.stroke).toBe('none'); expect(pair[1]!.paint.fill).toBe(pair[0]!.paint.stroke!)
+    const statuses = result.emission.tape.flatMap(event => event.kind === 'open' && event.wrapper.sourceChannels ? [event.wrapper.sourceChannels.status] : [])
+    expect(statuses).toEqual(['start', 'end'])
+    expect(result.svg).not.toContain('data-status=')
+  })
   test('unsupported artwork refuses the whole document while explicit copied-node recording remains available', () => {
-    for (const source of ['flowchart TD\nA{Decision} --> B', 'stateDiagram-v2\n[*] --> A', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
+    for (const source of ['flowchart TD\nA[(Cylinder)] --> B', 'flowchart TD\nA[[Subroutine]] --> B', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
       const ctx = graphContext(source)
       expect(() => recordGraphDocument(ctx, source)).toThrow()
     }
