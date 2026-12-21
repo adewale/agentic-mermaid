@@ -1351,7 +1351,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     const recorded = recordRouteGraphDocument(changed.state, changed.canvas, changed.request)
     expect(recorded.markers.map(marker => marker.id)).toEqual(baseline.markers.map(marker => marker.id))
     expect(writeGraphDocument(recorded).svg).toBe(writeGraphDocument(baseline).svg)
-    for (const key of ['x', 'y', 'width', 'height', 'right', 'bottom'] as const) expect([...changed.state.geometry.boxes[key]]).toEqual([...sourceBoxes[key]])
+    for (const key of ['x', 'y', 'width', 'height', 'right', 'bottom'] as const) expect(Array.from(changed.state.geometry.boxes[key])).toEqual(Array.from(sourceBoxes[key]))
   })
   test('actual route and prepared anchor handles retain semantic owners independently from printed edge IDs', () => {
     const source = 'flowchart LR\nA[Alpha] named@-->|Retained label| B[Beta]', value = nativeRouteRequest(source), before = value.state.edges.map(edge => ({ path: edge.path, anchor: edge.label, block: edge.labelBlock }))
