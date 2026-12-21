@@ -28,7 +28,7 @@ import { scanSvgStartTags } from '../svg-structure.ts'
 import type { DiagramColors } from '../theme.ts'
 import { writeGraphDocument, writeFinalGraphSvg, isConstructedGraphSvg } from '../basalt/svg/graph-document.ts'
 import { lowerGraphScene, lowerGraphDrawing } from '../renderer.ts'
-import { recordGraphDocument, recordGraphConnectors, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
+import { recordGraphDocument, isRecordedGraphDocument, recordGraphConnectors, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
 import { recordGraphNode, writeGraphNode } from '../basalt/svg/graph-node.ts'
 import { shapeOutline } from '../shape-outline.ts'
 import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
@@ -548,6 +548,13 @@ describe('Basalt complete closed graph document', () => {
       const final = writeFinalGraphSvg(recorded, { pageBackdrop: Boolean(backendContext.style), idPrefix: options.idPrefix, compact: options.compact, title: accessibility.title, description: accessibility.descr })
       expect(final.svg).toBe(renderMermaidSVG(source, options))
       expect(final.viewport.status).toBe('unverified')
+      const rootTag = scanSvgStartTags(final.svg)[0]!, rootAttributes = Object.fromEntries(rootTag.attributes.map(attribute => [attribute.name, attribute.value]))
+      expect(final.emission.document!.root).toEqual({ width: rootAttributes.width!, height: rootAttributes.height!, viewBox: rootAttributes.viewBox!, style: rootAttributes.style!, className: rootAttributes.class! })
+      expect(final.emission.document!.fontFamilyTemplate).toBe(recorded.header.font)
+      expect(final.emission.document!.scopedCss).toBe(final.svg.slice(final.svg.indexOf('<style>') + 7, final.svg.indexOf('</style>')))
+      expect(final.emission.document!.styling).toEqual({ kind: 'common-graph', shadow: Boolean(options.shadow), fontImport: false })
+      expect(backend.emission.document).toBeUndefined()
+      for (const name of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(rootAttributes[name]).toBeUndefined()
       expect(recorded.labelList.geometry).toBe(recorded.geometry)
       expect(recorded.labelList.identities).toBe(recorded.identities)
       expect(final.components.source.identity).toBe(recorded.geometry.identity)
@@ -602,6 +609,8 @@ describe('Basalt complete closed graph document', () => {
       } else if (event.kind === 'leaf') {
         const op = written.components.labelLeaves!.observation.operations[event.operationIndex]!
         expect(event.observed).toBe(written.emission.leafGeometry)
+        expect(op.ownAttributes).toEqual({ transform: 'absent', opacity: 'absent', display: 'absent', visibility: 'absent', paintOrder: 'absent' })
+        for (const name of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(actual.attributes[name]).toBeUndefined()
         for (const [key, number] of Object.entries(op.numbers)) if (actual.attributes[key] !== undefined) expect(number).toBe(Number.parseFloat(actual.attributes[key]!))
       } else expect(event.observed).toBe(written.emission.connectorGeometry)
     }
@@ -627,5 +636,17 @@ describe('Basalt complete closed graph document', () => {
     }
     const source = 'flowchart TD\nA[Original]', ctx = graphContext(source), supplied = { ...ctx.positioned.nodes[0]!, label: 'Copied mutable node' }
     expect(() => recordGraphNode(ctx, supplied, source)).not.toThrow()
+    expect(() => recordGraphConnectors(ctx, source, { visualLabels: true, document: true } as never)).toThrow()
+    expect(() => recordGraphConnectors(ctx, source, { visualLabels: true, document: false } as never)).toThrow()
+    const connectorOnly = recordGraphConnectors(ctx, source, { visualLabels: true })
+    const original = Object.getOwnPropertyDescriptor(Object.prototype, 'events')
+    try {
+      Object.defineProperty(Object.prototype, 'events', { configurable: true, value: [] })
+      expect(isRecordedGraphDocument(connectorOnly)).toBe(false)
+    } finally {
+      if (original) Object.defineProperty(Object.prototype, 'events', original)
+      else Reflect.deleteProperty(Object.prototype, 'events')
+    }
+
   })
 })
