@@ -1,4 +1,5 @@
 import type { ElkNode } from 'elkjs'
+import { elkPlacementTarget, type PlacementTarget } from '../basalt/graph/place/target.ts'
 import type { MermaidGraph, Point, PositionedEdge, PositionedNode } from '../types.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
@@ -32,6 +33,11 @@ export interface ParallelTracks {
  * Keep curves, other endpoints, groups and custom-sized cards on the general
  * path. Never replace a caller's larger spacing. */
 export function reserveRankCorridors(elk: ElkNode, graph: MermaidGraph, style: ResolvedRenderStyle, forward: (index: number) => boolean): ParallelTracks | undefined {
+  return reservePlacementRankCorridors(elk, graph, style, forward, elkPlacementTarget)
+}
+
+export function reservePlacementRankCorridors<Node, Edge>(root: Node, graph: MermaidGraph, style: ResolvedRenderStyle, forward: (index: number) => boolean, target: PlacementTarget<Node, Edge>): ParallelTracks | undefined {
+  const elk = target.node(root)
   const first = graph.edges[0]
   if (!first || graph.subgraphs.length) return undefined
   const spacing = 'elk.layered.spacing.nodeNodeBetweenLayers'
@@ -72,12 +78,12 @@ export function reserveRankCorridors(elk: ElkNode, graph: MermaidGraph, style: R
   const margin = Math.max(style.cornerRadius ?? 0, head, stroke / 2) + CLEARANCE
   const face = (count - 1) * pitch + 2 * margin
   // Avoid inflating small nodes to the size of a paragraph.
-  if (!elk.children?.every(node => face <= 2 * node[across]!)) return undefined
+  if (!target.children(root)?.every(node => face <= 2 * target.node(node)[across]!)) return undefined
   const gap = Math.max(distance, lead + 2 * row + CLEARANCE + tail)
   if (!Number.isFinite(gap + face)) return undefined
-  for (const node of elk.children) node[across] = Math.max(node[across]!, face)
+  for (const node of target.children(root)!) target.node(node)[across] = Math.max(target.node(node)[across]!, face)
   // Each centre-label dummy gets two rank gaps, one on either side.
-  const dummy = Math.max(0, ...elk.edges!.map(edge => edge.labels?.[0]?.[along] ?? 0))
+  const dummy = Math.max(0, ...target.edges(root)!.map(edge => target.edge(edge).labels?.[0]?.[along] ?? 0))
   widen((gap - dummy) / 2)
   return { face, pitch, gap, row, lead, tail }
 }

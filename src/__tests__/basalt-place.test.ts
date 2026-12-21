@@ -101,3 +101,78 @@ test('single-leaf placement is observed after grid fitting before positioned ext
   expect(kinds).toEqual(['single-node'])
   expect(positioned.nodes).toHaveLength(1)
 })
+
+test('dense placement retains declared ownership, source ports, hierarchy routes and exact boxes in slab', async () => {
+  const { parseMermaid } = await import('../parser.ts')
+  const { prepareGraphPlacement } = await import('../layout-engine.ts')
+  const { elkPlacementTarget } = await import('../basalt/graph/place/target.ts')
+  const { createPlacementTopology, compilePlacementTopology } = await import('../basalt/graph/place/topology.ts')
+  const { placeGraph } = await import('../basalt/graph/place/direct.ts')
+  const { createIdentityTable } = await import('../basalt/core/ids.ts')
+  const { elkLayoutSync } = await import('../elk-instance.ts')
+  const source = 'flowchart TD\nsubgraph Sales\ndirection LR\nroot["東京 Christmas"] bought@-->|Get money| B[Go shopping]\nB retry@--> root\nend\nC arrive@--> root'
+  const graph = parseMermaid(source), identities = createIdentityTable(source)
+  const canvas = identities.intern({ id: 'root', role: 'chrome' }), group = identities.intern({ id: 'Sales', role: 'group' })
+  for (const [id] of graph.nodes) identities.intern({ id, role: 'node', ...(id !== 'C' ? { parent: group } : {}) })
+  const owners = graph.edges.map(edge => identities.intern({ id: edge.id!, role: 'edge', from: identities.find(edge.source, 'node'), to: identities.find(edge.target, 'node') }))
+  const { target, topology } = createPlacementTopology(), prepared = prepareGraphPlacement(graph, {}, target)
+  const dense = compilePlacementTopology(topology, prepared.elkGraph)
+  const placed = placeGraph(dense, { identities, root: canvas, edges: owners })
+  const reference = elkLayoutSync(prepareGraphPlacement(graph, {}, elkPlacementTarget).elkGraph)
+  const boxes = placed.geometry.boxes
+  const visit = (node: typeof reference, parentX: number, parentY: number, root = false): void => {
+    const actual = root ? placed.nodes[placed.root]! : placed.nodes.find(value => value.id === node.id && value !== placed.nodes[placed.root])!
+    const x = parentX + (node.x ?? 0), y = parentY + (node.y ?? 0)
+    expect([boxes.x[actual.box]! / 128, boxes.y[actual.box]! / 128, boxes.width[actual.box]! / 128, boxes.height[actual.box]! / 128]).toEqual([x, y, node.width!, node.height!])
+    expect(identities.entries[actual.owner]!.id).toBe(node.id)
+    for (const [index, port] of (node.ports ?? []).entries()) {
+      const actualPort = placed.ports[actual.ports[index]!]!
+      expect(actualPort.id).toBe(port.id)
+      expect(boxes.owner[actualPort.box]).toBe(actual.owner)
+      expect([boxes.x[actualPort.box]! / 128, boxes.y[actualPort.box]! / 128]).toEqual([x + port.x!, y + port.y!])
+    }
+    for (const edge of node.edges ?? []) {
+      const actualEdge = placed.edges.find(value => value.id === edge.id)!, path = actualEdge.path!
+      const start = placed.geometry.paths.pointStart[path]!, count = placed.geometry.paths.pointCount[path]!
+      const section = edge.sections![0]!
+      expect(Array.from({ length: count }, (_, i) => [placed.geometry.points.x[start + i]! / 128, placed.geometry.points.y[start + i]! / 128])).toEqual([section.startPoint, ...(section.bendPoints ?? []), section.endPoint].map(point => [x + point.x, y + point.y]))
+      expect(identities.entries[actualEdge.owner]!.role).toBe('edge')
+      expect(placed.nodes[actualEdge.container]!.id).toBe(edge.container!)
+    }
+    for (const child of node.children ?? []) visit(child, x, y)
+  }
+  visit(reference, 0, 0, true)
+  expect(identities.entries[placed.nodes[placed.root]!.owner]!.role).toBe('chrome')
+  expect(placed.nodes.find(node => node.id === 'root' && node !== placed.nodes[placed.root])!.owner).toBe(identities.find('root', 'node')!)
+  expect(dense.sources.flat().every(handle => Number.isSafeInteger(handle))).toBe(true)
+  expect(placed.ports.length).toBeGreaterThan(0)
+})
+
+
+test('actual placement input diagnostics isolate reuse, nesting, reentrancy and failed scopes', async () => {
+  const { withGraphPlacementInputObserver, layoutGraphSync } = await import('../layout-engine.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const source = 'flowchart TD\nsubgraph Sales\nA --> B\nend\nC --> A'
+  let outer = 0, inner = 0
+  withGraphPlacementInputObserver(event => {
+    outer++
+    if (event.reuse) {
+      expect(event.reuse.slots.has('diagnostic-only')).toBe(false)
+      event.reuse.slots.set('diagnostic-only', [123])
+    }
+    // No recursive input observation from a callback-triggered layout.
+    layoutGraphSync(parseMermaid('flowchart TD\nChristmas'))
+  }, () => {
+    layoutGraphSync(parseMermaid(source), { graphLayout: { quality: 'balanced' } })
+    withGraphPlacementInputObserver(() => { inner++ }, () => layoutGraphSync(parseMermaid('flowchart TD\nChristmas')))
+    expect(() => withGraphPlacementInputObserver(() => {}, () => { throw Error('stop') })).toThrow('stop')
+    layoutGraphSync(parseMermaid('flowchart TD\nChristmas'))
+  })
+  expect(outer).toBeGreaterThan(1)
+  expect(inner).toBe(1)
+  const seen = outer
+  expect(() => withGraphPlacementInputObserver(() => {}, () => Promise.reject(Error('async')))).toThrow('must be synchronous')
+  expect(() => withGraphPlacementInputObserver(async () => {}, () => layoutGraphSync(parseMermaid('flowchart TD\nChristmas')))).toThrow()
+  layoutGraphSync(parseMermaid('flowchart TD\nChristmas'))
+  expect(outer).toBe(seen)
+})
