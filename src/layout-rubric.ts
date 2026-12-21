@@ -364,7 +364,7 @@ export function peerGeometryBarycenterDelta<Node, Edge>(access: {
   shape(node: Node): Pick<PositionedNode, 'x' | 'y' | 'width' | 'height' | 'shape'>
   edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target'>
   inside(node: Node): boolean
-}, graph: MermaidGraph): number {
+}, graph: Readonly<{ edges: readonly { source: string; target: string }[]; direction: MermaidGraph['direction'] }>): number {
   const reaches = graphReachability(graph.edges)
   const nodeMap = new Map(access.nodes.map(n => [access.id(n), n]))
   const bySource = new Map<string, Node[]>()

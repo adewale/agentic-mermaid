@@ -4,7 +4,7 @@ import type { RouteContacts } from '../shared/edge-crossings.ts'
 import { layoutOptimization } from './optimization-context.ts'
 import { labelRectangle } from '../route-contracts.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
-import type { MermaidGraph, MermaidSubgraph, PositionedGraph, PositionedGroup, Point } from '../types.ts'
+import type { MermaidGraph, MermaidSubgraph, MermaidNode, MermaidEdge, PositionedGraph, PositionedGroup, Point } from '../types.ts'
 import { LayoutPassContractError, withinLayoutPreferenceBudget } from './pass.ts'
 export { MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, withinLayoutPreferenceBudget } from './pass.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
@@ -100,6 +100,21 @@ export interface CertificationFinding {
 
 const findingTexts = (findings: readonly CertificationFinding[]): string[] => findings.map(finding => finding.text)
 
+/** Only the authored fields consumed by final correspondence/membership. */
+export interface LayoutAuthoredGroup {
+  readonly id: string
+  readonly label: string
+  readonly labelContent?: MermaidSubgraph['labelContent']
+  readonly nodeIds: readonly string[]
+  readonly children: readonly LayoutAuthoredGroup[]
+}
+export interface LayoutAuthoredGraph {
+  readonly nodes: ReadonlyMap<string, Readonly<Pick<MermaidNode, 'label' | 'labelContent'>>>
+  readonly edges: readonly Readonly<Pick<MermaidEdge, 'id' | 'source' | 'target' | 'label' | 'labelContent' | 'style' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker'>>[]
+  readonly subgraphs: readonly LayoutAuthoredGroup[]
+}
+export type LayoutMeaningStyle = Pick<ResolvedRenderStyle, 'nodeTextTransform' | 'edgeTextTransform' | 'groupTextTransform'>
+
 export interface FinalLayoutRead<Node, Edge, Group, Note> {
   readonly nodes: readonly Node[]
   readonly edges: readonly Edge[]
@@ -153,7 +168,7 @@ function correspondenceViolations(graph: MermaidGraph, positioned: PositionedGra
 }
 
 /** The complete existing authored-meaning gate over actual source rosters. */
-export function layoutCorrespondenceFindings<Node, Edge, Group, Note>(graph: MermaidGraph, read: FinalLayoutRead<Node, Edge, Group, Note>, style: ResolvedRenderStyle): CertificationFinding[] {
+export function layoutCorrespondenceFindings<Node, Edge, Group, Note>(graph: LayoutAuthoredGraph, read: FinalLayoutRead<Node, Edge, Group, Note>, style: LayoutMeaningStyle): CertificationFinding[] {
   const failures: CertificationFinding[] = []
   const fail = (text: string): void => { failures.push({ text }) }
   const retainedText = (id: string, label: DisplayTextInput, block: PixelTextBlock | undefined, role: 'node' | 'edge' | 'group'): void => {
@@ -178,9 +193,9 @@ export function layoutCorrespondenceFindings<Node, Edge, Group, Note>(graph: Mer
   }
   const expectedGroups = new Map<string, string>(),
     actualGroups = new Map<string, string>()
-  const authoredGroups = new Map<string, MermaidSubgraph>(),
+  const authoredGroups = new Map<string, LayoutAuthoredGroup>(),
     positionedGroups = new Map<string, Group>()
-  const expected = (groups: MermaidSubgraph[], parent = ''): void => {
+  const expected = (groups: readonly LayoutAuthoredGroup[], parent = ''): void => {
     for (const group of groups) {
       expectedGroups.set(group.id, parent)
       authoredGroups.set(group.id, group)
@@ -269,9 +284,9 @@ function retainAuthoredMembership(graph: MermaidGraph, positioned: PositionedGra
   retainLayoutMembership(graph, { get groups() { return positioned.groups }, groupId: group => group.id, children: group => group.children, membership: group => group.nodeIds, retainMembership(group, members) { group.nodeIds = members } })
 }
 
-export function retainLayoutMembership<Node, Edge, Group, Note>(graph: MermaidGraph, read: Pick<FinalLayoutRead<Node, Edge, Group, Note>, 'groups' | 'groupId' | 'children' | 'membership' | 'retainMembership'>): void {
-  const authored = new Map<string, MermaidSubgraph>()
-  const collect = (groups: MermaidSubgraph[]): void => {
+export function retainLayoutMembership<Node, Edge, Group, Note>(graph: LayoutAuthoredGraph, read: Pick<FinalLayoutRead<Node, Edge, Group, Note>, 'groups' | 'groupId' | 'children' | 'membership' | 'retainMembership'>): void {
+  const authored = new Map<string, LayoutAuthoredGroup>()
+  const collect = (groups: readonly LayoutAuthoredGroup[]): void => {
     for (const group of groups) {
       authored.set(group.id, group)
       collect(group.children)
