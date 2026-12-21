@@ -10,9 +10,9 @@ import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
 import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } from '../basalt/graph/route/index.ts'
-import type { RouteStorage } from '../basalt/graph/route/model.ts'
+import { createRouteStorage, readRouteLayoutInputs, type RouteStorage } from '../basalt/graph/route/model.ts'
 import { edgeStrokeWidth, labelHaloExtension, CAPTION_BESIDE_GAP } from '../shared/edge-label-geometry.ts'
-import { isImmutablePixelTextPart } from '../shared/prepared-text.ts'
+import { isImmutablePixelTextPart, transferRetainedPixelText } from '../shared/prepared-text.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 import type { PositionedGraph, PositionedGroup } from '../types.ts'
 
@@ -43,8 +43,8 @@ function project(state: RouteStorage): PositionedGraph {
     groups: state.groupRoots.map(group), edges: state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })) }
 }
 const fixtures = officialDiagrams(), flow = fixtures.find(fixture => fixture.source.trim() === 'flowchart LR\n    Start --> Stop')!, stateFixture = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#0')!
-const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments } }
-const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode', 'diagonalSegments'])
+const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments, labelOffRoute: m.labelOffRoute } }
+const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode', 'diagonalSegments', 'labelOffRoute'])
 const findings = (state: RouteStorage) => hardViolations(assessLayout(state.graph, project(state), state.setup.style)).filter(v => coveredKinds.has(v.metric)).map(v => {
   if (!v.targets) throw new Error(`Scoped old layout violation ${v.metric} has no actual targets`)
   return { kind: v.metric, targets: v.targets, detail: v.detail }
@@ -381,5 +381,70 @@ describe('Basalt existing label-route computation prerequisite', () => {
     expect(labelRouteRelation(input(state, 0), edge.labelBlock!, style)!.beside).toBe(true)
     reads = 0
     expect(hardViolations(assessLayout(state.graph, project(state), style)).filter(v => v.metric === 'labelOffRoute')).toEqual([])
+  })
+})
+
+
+describe('Basalt authenticated label layout client', () => {
+  const labeledFlow = fixtures.find(fixture => fixture.id === 'official/flowchart:flowchart.md#74')!, labeledState = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#13')!
+  test('live actual anchors reproduce the independently recorded label-only failures and accepted near seat', () => {
+    for (const [fixture, shift, failed] of [[labeledFlow, 30, true], [labeledState, 30, false], [labeledState, 60, true]] as const) {
+      const state = actual(fixture.source), at = state.edges.findIndex(edge => edge.presentation.label && edge.label !== undefined), edge = state.edges[at]!, view = readRouteLayoutInputs(state), row = view.edges[at]!, anchor = state.point(edge.label!), points = state.pathPoints(edge.path), before = certifyGraphLayout(state)
+      expect(before.metrics.labelOffRoute).toBe(0)
+      state.setLabel(at, Math.abs(points[0]!.y - points[1]!.y) <= 0.01 ? { x: anchor.x, y: anchor.y + shift } : { x: anchor.x + shift, y: anchor.y })
+      state.clearRouteCertificate(at)
+      const checked = certifyGraphLayout(state)
+      expect(view.edges[at]).toBe(row)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.metrics.labelOffRoute).toBe(failed ? 1 : 0)
+      expect(checked.violations.filter(v => v.kind === 'labelOffRoute')).toEqual(findings(state).filter(v => v.kind === 'labelOffRoute'))
+      expect(checked.checks.unverifiedLabels).toBe(0)
+      expect(checked.status).toBe(failed ? 'failed' : 'unverified')
+      expect(state.pathPoints(edge.path)).toEqual(points)
+    }
+  })
+
+  test('missing preparation, anchor or line-width facts never acquire a fallback label pass', () => {
+    const base = actual(labeledFlow.source), original = base.edges[0]!, { path: _path, label: _label, ...metadata } = original, points = base.pathPoints(original.path), anchor = base.point(original.label!)
+    const fake = Object.freeze({ ...original.labelBlock! })
+    transferRetainedPixelText(original.labelBlock!, fake)
+    const descriptors = Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(base.setup.style)).filter(([key]) => key !== 'lineWidth'))
+    for (const missing of ['block', 'anchor', 'width', 'forged'] as const) {
+      const setup = missing === 'width' ? { ...base.setup, style: Object.create(null, descriptors) } : base.setup
+      const state = createRouteStorage(base.placement, base.topology, base.graph, setup)
+      state.addEdge({ ...metadata, ...(missing === 'block' ? { labelBlock: undefined } : missing === 'forged' ? { labelBlock: fake } : {}) }, points, missing === 'anchor' ? undefined : anchor)
+      const checked = certifyGraphLayout(state)
+      expect(checked.metrics.labelOffRoute).toBe(0)
+      expect(checked.checks.labels).toBe(1)
+      expect(checked.checks.unverifiedLabels).toBe(1)
+      expect(checked.status).toBe('unverified')
+    }
+  })
+
+  test('authentic multiline and shaped allocations remain layout facts rather than glyph-ink claims', () => {
+    for (const source of ['flowchart LR\nA -->|"first<br/>second"| B', 'flowchart LR\nA -->|مرحبا| B']) {
+      const state = actual(source), row = readRouteLayoutInputs(state).edges[0]!, checked = certifyGraphLayout(state)
+      expect(row.labelBlock).toBe(state.edges[0]!.labelBlock)
+      expect(checked.checks.labels).toBe(1)
+      expect(checked.checks.unverifiedLabels).toBe(0)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.status).not.toBe('passed')
+    }
+  })
+
+  test('incomplete label scans stay unknown and a completed failure survives later exhaustion', () => {
+    const state = actual(labeledState.source), at = state.edges.findIndex(edge => edge.presentation.label && edge.label !== undefined), edge = state.edges[at]!, anchor = state.point(edge.label!)
+    state.setLabel(at, { x: anchor.x + 60, y: anchor.y })
+    const full = certifyGraphLayout(state)
+    expect(full.metrics.labelOffRoute).toBe(1)
+    let incomplete = false, retainedFailure = false
+    for (let allowance = 0; allowance < full.checks.operations; allowance++) {
+      const partial = certifyGraphLayout(state, { maxOperations: allowance })
+      expect(partial.checks.operations).toBeLessThanOrEqual(allowance)
+      if (partial.checks.unverifiedLabels && partial.metrics.labelOffRoute === 0 && partial.status === 'unverified') incomplete = true
+      if (partial.metrics.labelOffRoute === 1 && partial.checks.exhausted && partial.status === 'failed') retainedFailure = true
+    }
+    expect(incomplete).toBe(true)
+    expect(retainedFailure).toBe(true)
   })
 })
