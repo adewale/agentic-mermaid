@@ -1,7 +1,8 @@
-import type { Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteClass, RouteInvariant } from '../types.ts'
-import { shapeRoutingProfile } from '../shape-outline.ts'
+import type { Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker, RouteClass, RouteInvariant } from '../types.ts'
+import { shapeRoutingProfile, type ShapeRoutingInput } from '../shape-outline.ts'
+import type { Rectangle } from '../shared/rectangle.ts'
 import { labelRectangle } from '../shared/edge-label-geometry.ts'
-import { EPS, CLEARANCE, shapePorts, invalidEndpointApproaches, isStraightenable, type Axis, axisPoint, simplifyPolyline, attachSpan, anchorMain, type LaneContext, setRoutePoints, facingSide } from './route-geometry.ts'
+import { EPS, CLEARANCE, shapePorts, invalidEndpointApproaches, isStraightenable, type Axis, axisPoint, simplifyPolyline, attachSpan, anchorMain, type LaneContext, type LabelMetricsStyle, setRoutePoints, facingSide } from './route-geometry.ts'
 import { directLaneBlockers, findLabelSlot, countRouteCrossings, hasDirectLaneBlocker, routeAddsCrossings, routeEntersNodeBox, routePairContact, sharedTrunkConflict } from './route-lanes.ts'
 import { laneMarkerBlocker } from './route-marker-clearance.ts'
 import { paintedStrokeExtent } from '../scene/bounds.ts'
@@ -23,9 +24,47 @@ import { clearanceBoxes, routeClearanceFindings } from '../route-clearance.ts'
  * segment was already proven by ELK; the one NEW segment is lane-proved.
  */
 export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nodeMap: ReadonlyMap<string, PositionedNode>): boolean {
-    const points = simplifyPolyline(edge.points)
+  return tightenOuterFeedbackGeometry({ get nodes() { return ctx.nodes }, get edges() { return ctx.edges }, get axis() { return ctx.axis }, get style() { return ctx.style },
+    id: node => node.id, shape: node => node, node: id => nodeMap.get(id), edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
+    hopBlockers(edge, coordinate, lo, hi, axis) { const probe: PositionedEdge = { ...edge, points: [], label: undefined }; return directLaneBlockers(probe, coordinate, lo, hi, ctx, axis) },
+    sharedTrunk: edge => Boolean(sharedTrunkConflict(edge, ctx.edges, ctx.style)), pill: edge => labelRectangle(edge, ctx.style),
+    crossings: (edge, points) => countRouteCrossings(points, edge, ctx), addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
+    invalidApproaches: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points }, source, target),
+    markerBlocker: (edge, points) => laneMarkerBlocker(ctx, edge, points),
+    setPoints: (edge, points) => setRoutePoints(ctx, edge, points), setLabel: (edge, position) => { edge.labelPosition = position },
+    findLabelSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx),
+  }, edge)
+}
+
+/** Actual scalar/handle authority consumed by the outer-feedback controller.
+ * Required callbacks retain the source's copy, paint and publication boundaries. */
+export interface TightenFeedbackAccess<Node, Edge> {
+  readonly nodes: readonly Node[]
+  readonly edges: readonly Edge[]
+  readonly axis: Axis
+  readonly style: LabelMetricsStyle
+  id(node: Node): string
+  shape(node: Node): ShapeRoutingInput
+  node(id: string): Node | undefined
+  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'inlineStyle' | 'label'>
+  points(edge: Edge): Point[]
+  label(edge: Edge): Point | undefined
+  hopBlockers(edge: Edge, coordinate: number, lo: number, hi: number, axis: Axis): readonly RouteBlocker[]
+  sharedTrunk(edge: Edge): boolean
+  pill(edge: Edge): Rectangle | null
+  crossings(edge: Edge, points: Point[]): number
+  addsCrossings(edge: Edge, points: Point[]): boolean
+  invalidApproaches(edge: Edge, points: Point[], source: Node | undefined, target: Node | undefined): number
+  markerBlocker(edge: Edge, points: Point[]): RouteBlocker | undefined
+  setPoints(edge: Edge, points: Point[]): void
+  setLabel(edge: Edge, position: Point): void
+  findLabelSlot(edge: Edge, start: Point, end: Point): Point | null
+}
+
+export function tightenOuterFeedbackGeometry<Node, Edge>(read: TightenFeedbackAccess<Node, Edge>, edge: Edge): boolean {
+    const points = simplifyPolyline(read.points(edge))
     if (points.length < 4) return false
-    const graphAxis = ctx.axis
+    const graphAxis = read.axis
     const crossOf = (pt: Point) => pt[graphAxis.cross]
     const mainOf = (pt: Point) => pt[graphAxis.main]
     // A laterally displaced target can be farther from the source than the
@@ -44,7 +83,7 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
     const run = [points[runStart]!, points[runStart + 1]!]
     const runDir = Math.sign(mainOf(run[1]!) - mainOf(run[0]!))
     const p0 = points[0]!
-    const source = ctx.nodes.find(n => n.id === edge.source)
+    const source = read.nodes.find(n => read.id(n) === read.edge(edge).source)
     const inRunRange = (m: number) => runDir > 0
       ? m >= mainOf(run[0]!) - EPS && m < mainOf(run[1]!) - EPS
       : m <= mainOf(run[0]!) + EPS && m > mainOf(run[1]!) + EPS
@@ -56,9 +95,8 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
         : { main: 'x', cross: 'y', sign: fromCross < extreme ? 1 : -1 }
       // The label rides the channel run, not the hop — strip it so the
       // own-label capacity check doesn't demand the pill fit on a short hop.
-      const probe: PositionedEdge = { ...edge, points: [], label: undefined }
-      return directLaneBlockers(probe, mainCoord,
-        Math.min(fromCross, extreme), Math.max(fromCross, extreme), ctx, hopAxis).length === 0
+      return read.hopBlockers(edge, mainCoord,
+        Math.min(fromCross, extreme), Math.max(fromCross, extreme), hopAxis).length === 0
     }
     const buildRoute = (mainCoord: number, fromCross: number, startOnBoundary: Point): Point[] => {
       const hopPoint: Point = axisPoint(graphAxis, mainCoord, extreme)
@@ -72,15 +110,15 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
     // diamond's exact South/North vertex (a rectangle's side midpoint). One
     // short hop from the port to the channel is proven; the run truncation
     // reuses existing, already-proven channel geometry.
-    if (source && isStraightenable(source)) {
-      const srcCrossLo = source[graphAxis.cross]
+    if (source !== undefined && isStraightenable(read.shape(source))) {
+      const srcCrossLo = read.shape(source)[graphAxis.cross]
       // The exact channel-facing port from shapePorts: the bbox side midpoint
       // for the symmetric shapes, the slant midpoint / flag point for the
       // slanted family — never a bare bbox coordinate off the outline.
       const side: PortSide = graphAxis.cross === 'y'
         ? (extreme > srcCrossLo ? 'S' : 'N')
         : (extreme > srcCrossLo ? 'E' : 'W')
-      const port = shapePorts(source)[side]
+      const port = shapePorts(read.shape(source))[side]
       const portCross = port[graphAxis.cross]
       const portMain = port[graphAxis.main]
       if (inRunRange(portMain) && hopClear(portMain, portCross)) {
@@ -89,12 +127,12 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
     }
     // Variant 1b — the shape spans the channel itself: exit straight off the
     // channel-facing facet AT the channel height (no hop at all).
-    if (!tightened && source) {
+    if (!tightened && source !== undefined) {
       const facingRun: 1 | -1 = runDir === graphAxis.sign ? 1 : -1
-      const span = attachSpan(source, graphAxis, facingRun)
-      const attachment = shapeRoutingProfile(source).sides[facingSide(graphAxis, facingRun)]
+      const span = attachSpan(read.shape(source), graphAxis, facingRun)
+      const attachment = shapeRoutingProfile(read.shape(source)).sides[facingSide(graphAxis, facingRun)]
       if (attachment.kind === 'dynamic' && span && extreme >= span.lo - EPS && extreme <= span.hi + EPS) {
-        const anchorM = anchorMain(source, extreme, graphAxis, facingRun)
+        const anchorM = anchorMain(read.shape(source), extreme, graphAxis, facingRun)
         if (anchorM !== null && inRunRange(anchorM) && hopClear(anchorM, extreme)) {
           const boundary: Point = axisPoint(graphAxis, anchorM, extreme)
           tightened = buildRoute(anchorM, extreme, boundary)
@@ -111,13 +149,13 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
     // Siblings retry together: an inner return can vacate the outer return's
     // hop without adding a crossing or another bend.
     if (!tightened && runStart === 2 && Math.abs(crossOf(points[1]!) - crossOf(p0)) < EPS &&
-      ctx.edges.some(other => other.source === edge.source && other !== edge && sharedTrunkConflict(other, ctx.edges, ctx.style))) {
+      read.edges.some(other => read.edge(other).source === read.edge(edge).source && other !== edge && read.sharedTrunk(other))) {
       const outward = Math.sign(mainOf(points[1]!) - mainOf(p0))
       const candidates = [mainOf(p0) + outward * 12]
-      for (const other of ctx.edges) {
+      for (const other of read.edges) {
         if (other === edge) continue
-        for (const point of other.points) candidates.push(mainOf(point) + outward * 12)
-        const pill = labelRectangle(other, ctx.style)
+        for (const point of read.points(other)) candidates.push(mainOf(point) + outward * 12)
+        const pill = read.pill(other)
         if (pill) candidates.push((graphAxis.main === 'x' ? pill.x + (outward > 0 ? pill.width : 0) : pill.y + (outward > 0 ? pill.height : 0)) + outward * (CLEARANCE + EPS))
       }
       candidates.sort((a, b) => (a - b) * outward)
@@ -128,7 +166,7 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
         const stub = graphAxis.main === 'x' ? { x: coordinate, y: crossOf(p0) } : { x: crossOf(p0), y: coordinate }
         const hop = graphAxis.main === 'x' ? { x: coordinate, y: extreme } : { x: extreme, y: coordinate }
         const candidate = [p0, stub, hop, ...points.slice(runStart + 1)]
-        if (countRouteCrossings(candidate, edge, ctx) > countRouteCrossings(points, edge, ctx)) continue
+        if (read.crossings(edge, candidate) > read.crossings(edge, points)) continue
         tightened = candidate
         break
       }
@@ -146,14 +184,14 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
           break
         }
       }
-      const target = ctx.nodes.find(n => n.id === edge.target)
-      if (rs >= 0 && rs + 1 < base.length - 1 && target && isStraightenable(target)) {
-        const tCrossLo = target[graphAxis.cross]
+      const target = read.nodes.find(n => read.id(n) === read.edge(edge).target)
+      if (rs >= 0 && rs + 1 < base.length - 1 && target !== undefined && isStraightenable(read.shape(target))) {
+        const tCrossLo = read.shape(target)[graphAxis.cross]
         // Exact channel-facing port via shapePorts (see the head variant).
         const side: PortSide = graphAxis.cross === 'y'
           ? (extreme > tCrossLo ? 'S' : 'N')
           : (extreme > tCrossLo ? 'E' : 'W')
-        const port = shapePorts(target)[side]
+        const port = shapePorts(read.shape(target))[side]
         const portCross = port[graphAxis.cross]
         const portMain = port[graphAxis.main]
         const runA = base[rs]!, runB = base[rs + 1]!
@@ -174,18 +212,19 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
     // point). Keep the proven exterior excursion unless both new shafts are
     // usable contacts; a coordinate alone is not a port proof.
     const normalized = simplifyPolyline(tightened)
-    const target = nodeMap.get(edge.target)
-    if (invalidEndpointApproaches({ ...edge, points: normalized }, source, target) > 0) return false
+    const target = read.node(read.edge(edge).target)
+    if (read.invalidApproaches(edge, normalized, source, target) > 0) return false
     // Lane queries exempt both endpoint nodes to admit real contacts. That
     // exemption cannot cover a new hop through the opposite endpoint, nor a
     // nonterminal run along its painted border. Check the complete proposal,
     // omitting only each node's own contact leg. The same guard covers head,
     // stub and tail variants; unknown stroke support keeps the original route.
-    const edgeWidth = edge.inlineStyle?.['stroke-width'] ?? String((ctx.style.lineWidth ?? STROKE_WIDTHS.connector) * (edge.style === 'thick' ? 2 : 1))
+    const edgeWidth = read.edge(edge).inlineStyle?.['stroke-width'] ?? String((read.style.lineWidth ?? STROKE_WIDTHS.connector) * (read.edge(edge).style === 'thick' ? 2 : 1))
     const shaftExtent = paintedStrokeExtent({ stroke: 'black', strokeWidth: formatSvgNumericAttribute('stroke-width', edgeWidth) }, true)
-    if (!source || !target || shaftExtent === undefined) return false
-    const clearanceBox = (node: PositionedNode): PositionedNode | undefined => {
-      const width = node.inlineStyle?.['stroke-width'] ?? String(ctx.style.nodeLineWidth ?? STROKE_WIDTHS.innerBox)
+    if (source === undefined || target === undefined || shaftExtent === undefined) return false
+    const clearanceBox = (member: Node): ShapeRoutingInput | undefined => {
+      const node = read.shape(member)
+      const width = node.inlineStyle?.['stroke-width'] ?? String(read.style.nodeLineWidth ?? STROKE_WIDTHS.innerBox)
       const outlineExtent = paintedStrokeExtent({ stroke: 'black', strokeWidth: formatSvgNumericAttribute('stroke-width', width) }, true)
       if (outlineExtent === undefined) return undefined
       const padding = Math.max(CLEARANCE, outlineExtent + shaftExtent) + EPS
@@ -199,16 +238,16 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
     if (!sourceBox || !targetBox || routeEntersNodeBox(normalized.slice(1), sourceBox)
       || routeEntersNodeBox(normalized.slice(0, -1), targetBox)) return false
     // Same rule as straightening: tightening may never increase crossings.
-    if (routeAddsCrossings(normalized, edge, ctx)) return false
-    if (laneMarkerBlocker(ctx, edge, normalized)) return false
-    const before = edge.points
-    setRoutePoints(ctx, edge, normalized)
+    if (read.addsCrossings(edge, normalized)) return false
+    if (read.markerBlocker(edge, normalized)) return false
+    const before = read.points(edge)
+    read.setPoints(edge, normalized)
     // Re-place the label if its pill sat on a removed segment.
-    if (edge.label && edge.labelPosition) {
-      const lp = edge.labelPosition
-      const onRoute = edge.points.some((pt, i) => {
+    if (read.edge(edge).label && read.label(edge)) {
+      const lp = read.label(edge)!
+      const onRoute = read.points(edge).some((pt, i) => {
         if (i === 0) return false
-        const a = edge.points[i - 1]!, b = pt
+        const a = read.points(edge)[i - 1]!, b = pt
         const xLo = Math.min(a.x, b.x) - 1, xHi = Math.max(a.x, b.x) + 1
         const yLo = Math.min(a.y, b.y) - 1, yHi = Math.max(a.y, b.y) + 1
         return lp.x >= xLo && lp.x <= xHi && lp.y >= yLo && lp.y <= yHi
@@ -216,22 +255,22 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
       if (!onRoute) {
         // The channel run survives tightening: find it on the new route.
         let slot: Point | null = null
-        for (let i = 1; i < edge.points.length; i++) {
-          const a = edge.points[i - 1]!, b = edge.points[i]!
+        for (let i = 1; i < read.points(edge).length; i++) {
+          const a = read.points(edge)[i - 1]!, b = read.points(edge)[i]!
           if (Math.abs(crossOf(a) - extreme) < EPS && Math.abs(crossOf(b) - extreme) < EPS) {
-            slot = findLabelSlot(edge, a, b, ctx)
+            slot = read.findLabelSlot(edge, a, b)
             break
           }
         }
         if (slot) {
-          edge.labelPosition = slot
+          read.setLabel(edge, slot)
         } else {
-          setRoutePoints(ctx, edge, before) // no honest label slot on the tightened loop: keep ELK's
+          read.setPoints(edge, before) // no honest label slot on the tightened loop: keep ELK's
           return false
         }
       }
     }
-    return JSON.stringify(edge.points) !== JSON.stringify(before)
+    return JSON.stringify(read.points(edge)) !== JSON.stringify(before)
   }
 
 /**
