@@ -185,3 +185,35 @@ PositionedGraph shadow or whole legacy pipeline wrapper. Follow plan§3/§8.3.
   No G1–G8, family cutover or performance claim. Remaining15 routing stages.
   Next approved stage5 numeric barycenter controller and packing candidate,
   accepted symErr/bends budgets and exact rejection restoration of hard inputs.
+- 2026-12-21T15:29:40Z — Pushed stage5 source checkpoint30a1d586d. Focused294
+  tests /1563 assertions, lint11 and diff passed. Development216 diagrams /
+  1120 stage1–5 snapshots and original soft/hard readings match; one explicit
+  no-kernel not-run. No canonical compiler active; root will check combined
+  source. Clean freeze `/workspace/basalt-lanes/route-center`; qualified source
+  and full656 legacy proof next. No G1/G7/family cutover claim.
+- 2026-12-21T15:31:25Z — Clean stage5 proof complete at30a1d586d. Command:
+  `bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference
+  --reference-source /workspace/basalt-lanes/place-reference --out
+  /workspace/basalt-evidence/route-center-clean.json` — qualified=true, both
+  source statuses clean,216 matched /0 failed /1 explicit no-kernel not-run;
+  1120 exact stage1–5 snapshots and independently frozen source symErr/bends
+  and hard before/after readings. Accepted source policy is preserved, including
+  pele-110 hard0→4 while symErr34→0; no extra hard admission. Owning mixed
+  free-fanout proposal would worsen symmetry100→200; actual rejection restores
+  all box/point/activity/path columns, caption/metadata, prepared references and
+  original hard reading. Shared rubric retains strict body-gap eligibility,
+  distinct from controller center-distance preference. Actual symmetry currently
+  sweeps numeric rosters; no incremental-counter/G7 claim. Source default keeps
+  private candidate allocation and full publication; direct stages/replays sparse
+  actual journal writes, no PositionedGraph import. Frozen clean worktree
+  `/workspace/basalt-lanes/route-center`; `bun eval/basalt/capture.ts --out
+  /workspace/basalt-evidence/route-center-producer-clean` then `bun eval/basalt/compare.ts
+  --oracle /workspace/basalt-evidence/place-kernel-reference --candidate
+  /workspace/basalt-evidence/route-center-producer-clean --out
+  /workspace/basalt-evidence/route-center-producer-comparison.json`:
+  qualified=true,both clean,656 matched /0 failed /0 not-run. Focused294 tests /
+  1563 assertions and lint11/diff green. Root owns next combined canonical
+  compiler; no lane compiler/check active. Remaining14 route stages; no
+  G1–G8/family cutover/performance claim. Next APPROVED stage6 rank-distance
+  handle/numeric controller, existing collision ordering, group regrowth,
+  contact-preserving reconnect/seating and true prepared-text fallback.
