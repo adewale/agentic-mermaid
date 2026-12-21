@@ -36,6 +36,17 @@ export function measureRouteArrivalMetrics(storage: unknown, withBends: boolean)
   return { ...(withBends ? { bends } : {}), crossings }
 }
 
+/** Source17 asks only for straight routes and bends, in this order. */
+export function measureRouteFinishingMetrics(storage: unknown): { straight: number; bends: number } {
+  const input = readRouteLaneInputs(storage), revision = input.geometry.revision, edges = input.edges.map((_, at) => at), paths = new Map<number, Point[]>()
+  const points = (at: number): Point[] => { let value = paths.get(at); if (!value) { value = input.pathPoints(input.edges[at]!.path); paths.set(at, value) }; return value }
+  const straight = edges.reduce((sum, at) => sum + (input.edges[at]!.presentation.style !== 'invisible' ? routePointStraight(input.geometry.paths.pointCount[input.edges[at]!.path]!) : 0), 0)
+  const bends = bendCount(input, edges, points)
+  input.verify()
+  if (input.geometry.revision !== revision) throw new TypeError('Layout geometry changed during finishing measurement')
+  return { straight, bends }
+}
+
 /** All actual source14 budget readings, in the source request order. Path
  * scratch is local to this write-free measurement and never survives edits. */
 export function measureRouteContractMetrics(storage: unknown): RouteContractMetrics {

@@ -1,6 +1,6 @@
 import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphNumericNodeFactory, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -26,7 +26,7 @@ import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoffFromRo
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
 import { labelOutsideShape, shapeLabelCenter, rectangleLabelCenter } from './shape-label-room.ts'
 import { noteOutline } from './note-outline.ts'
-import { diamondDrawingVertices, documentNodeOutline, rectangleDrawingRadii, rectangleShapeRadius, shapeSurfacePaint, applyShapeStrokeDash, paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
+import { diamondDrawingVertices, documentNodeOutline, semanticNodePathOutline, isSemanticPathShape, rectangleDrawingRadii, rectangleShapeRadius, shapeSurfacePaint, applyShapeStrokeDash, paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
 import { drawnStateNoteConnector } from './state-note-connector.ts'
@@ -843,6 +843,9 @@ export function isNumericSemanticNode(node: Pick<GraphNodeDrawingMetadata, 'shap
   if (node.semanticShape !== undefined) return NUMERIC_SEMANTIC_PROGRAMS.has(node.semanticShape) && FLOWCHART_V11_SHAPES[node.semanticShape]?.geometry === node.shape
   return node.shape === 'rectangle' && node.borders !== undefined && !['l', 'r', 't', 'b'].every(side => node.borders!.includes(side))
 }
+export function isSemanticPathNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame'>): boolean {
+  return node.icon === undefined && node.image === undefined && node.imageFrame === undefined && isSemanticPathShape(node.semanticShape) && FLOWCHART_V11_SHAPES[node.semanticShape!]?.geometry === node.shape
+}
 /** Source provenance, never a coordinate-equality rule. Semantic symbol and
  * cylinder/stack bodies remain derived even when Float64 makes them coincide. */
 export function numericNodeUsesSourceFrame(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape'>): boolean {
@@ -936,6 +939,14 @@ export function renderNumericSemanticNode<T, Frame>(marks: DrawingFactory<T>, fa
   const frame = factory.frame(reference)
   const fields = nodeOutlineFields({ x: frame.x, y: frame.y, width: frame.width, height: frame.height, shape: node.shape, semanticShape: node.semanticShape, borders: node.borders, inlineStyle: node.inlineStyle }, node.id, style)
   const shape = factory.outline(marks, reference, fields, numericNodeUsesSourceFrame(node) ? 'full-frame' : 'derived')
+  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction)
+}
+/** Complete original semantic path program on a constructor-owned frame. */
+export function renderSemanticPathNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphSemanticPathNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+  if (!isSemanticPathNode(node)) throw new TypeError('Semantic path producer requires its closed source cohort')
+  const frame = factory.frame(reference), selected = semanticNodePathOutline({ ...frame, shape: node.shape, semanticShape: node.semanticShape, inlineStyle: node.inlineStyle, borders: node.borders }, nodeShapePaint(node.inlineStyle, style), true)
+  if (!selected) throw new TypeError('Missing semantic path source program')
+  const shape = factory.path(marks, reference, { id: plainRectangleChildIds(node.id).shape, role: 'node', ...selected })
   return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction)
 }
 function renderFrameNodeLabel<T>(marks: DrawingFactory<T>, node: GraphNodeDrawingMetadata, frame: Readonly<{ x: number; y: number; width: number; height: number }>, shape: T, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {

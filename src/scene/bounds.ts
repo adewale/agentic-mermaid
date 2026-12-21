@@ -11,7 +11,7 @@ import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { joinMayMiter } from './stroke-joins.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 
-function pointsBounds(points: Array<{ x: number; y: number }>): Rectangle | undefined {
+export function pointEnvelopeBounds(points: readonly Readonly<{ x: number; y: number }>[]): Rectangle | undefined {
   if (points.length === 0) return undefined
   return rectangleFromEdges(
     Math.min(...points.map(point => point.x)),
@@ -187,7 +187,7 @@ export function geometryBounds(geometry: Geometry): Rectangle | undefined {
     case 'ellipse': return rectangleFromEdges(geometry.cx - geometry.rx, geometry.cy - geometry.ry, geometry.cx + geometry.rx, geometry.cy + geometry.ry)
     case 'line': return rectangleFromEdges(Math.min(geometry.x1, geometry.x2), Math.min(geometry.y1, geometry.y2), Math.max(geometry.x1, geometry.x2), Math.max(geometry.y1, geometry.y2))
     case 'polygon':
-    case 'polyline': return pointsBounds(geometry.points)
+    case 'polyline': return pointEnvelopeBounds(geometry.points)
     case 'compound': {
       let bounds: Rectangle | undefined
       for (const child of geometry.children) {
@@ -430,7 +430,7 @@ function numericStrokeWidth(width: string | number): number {
 function connectorLocalBounds(node: ConnectorMark): Rectangle | undefined {
   const geometry = node.route.geometry
   let local = geometry.kind === 'path'
-    ? pointsBounds(geometry.points)
+    ? pointEnvelopeBounds(geometry.points)
     : geometryBounds(geometry)
   if (!local) return undefined
 
@@ -704,7 +704,7 @@ export function transformedBounds(box: Rectangle, transform?: SceneTransform): R
   }
   const corners = [[x00, y00], [x01, y01], [x10, y10], [x11, y11]]
     .map(([x, y]) => transformPoint({ x: x!, y: y! }, m))
-  return corners.every(point => Number.isFinite(point.x) && Number.isFinite(point.y)) ? pointsBounds(corners) : undefined
+  return corners.every(point => Number.isFinite(point.x) && Number.isFinite(point.y)) ? pointEnvelopeBounds(corners) : undefined
 }
 
 function composedTransform(parent: SceneTransform | undefined, child: SceneTransform | undefined): SceneTransform | undefined {
@@ -867,12 +867,34 @@ export function nodePaintBounds(node: SceneNode, parentTransform?: SceneTransfor
   return paintBounds(node, parentTransform, documentFont)
 }
 
+/** Existing path/compound envelope paint policy. Callers retain genuine
+ * formatted operands; controls are envelope points, never polyline vertices. */
+export function pathEnvelopePaintBounds(local: Rectangle, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
+  if (transform && !inverseMatrix(transformMatrix(transform))) return undefined
+  return paintedPathEnvelope(local, paint, childPaints, conditionalPaint, transform)
+}
+function paintedPathEnvelope(local: Rectangle, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
+  let base: Rectangle | undefined
+  for (const piecePaint of [paint, ...childPaints ?? []]) {
+    const extent = paintedStrokeExtent(piecePaint, true)
+    const box = extent === undefined ? undefined : paintedBox(local, extent, piecePaint.vectorEffect === 'non-scaling-stroke', transform)
+    if (!box) return undefined
+    base = base ? unionSceneBounds(base, box) : box
+  }
+  if (!conditionalPaint) return base
+  const alternate = paintedStrokeExtent(conditionalPaint, true)
+  if (!base || alternate === undefined) return undefined
+  const alternateBounds = paintedBox(local, alternate, conditionalPaint.vectorEffect === 'non-scaling-stroke', transform)
+  return alternateBounds ? unionSceneBounds(base, alternateBounds) : undefined
+}
+
 /** Current shape paint bounds over genuine geometry and paint inputs.
  * No mark identity, document, label or admission record is constructed. */
 export function shapePaintBounds(geometry: Geometry, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
   if (transform && !inverseMatrix(transformMatrix(transform))) return undefined
   const local = geometryBounds(geometry)
   if (!local) return undefined
+  if (geometry.kind === 'path' || geometry.kind === 'compound') return paintedPathEnvelope(local, paint, childPaints, conditionalPaint, transform)
   const open = ['polygon', 'polyline', 'path', 'compound'].includes(geometry.kind)
   // A compound's pieces may stroke more widely than its summary paint.
   let base: Rectangle | undefined

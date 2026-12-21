@@ -2137,3 +2137,41 @@ test('real source12 and source13 controllers settle genuine private routes and p
   }
   expect(sourceSeats).toBeGreaterThan(0); expect(exchanges).toBeGreaterThan(0); expect(trials).toBeGreaterThan(0)
 })
+
+test('the joined numeric runner preserves the actual nineteen-stage source result and optional note decision', async () => {
+  const { runRouteGraphStages, runRouteStateNoteStage } = await import('../basalt/graph/route/pipeline.ts')
+  const { routeGeometry } = await import('../../eval/basalt/route.ts')
+  const { snapshot } = await import('../../eval/basalt/oracle.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const sources = [
+    { source: 'flowchart LR\nA[Joined source] -->|joined caption| B[Joined target]\nB --> C[Joined last]', notes: false },
+    { source: 'stateDiagram-v2\nJoinedIdle --> JoinedActive\nnote left of JoinedIdle : Actual joined note', notes: true },
+    { source: readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-2131.mmd', import.meta.url), 'utf8'), notes: false },
+  ]
+  for (const { source, notes } of sources) {
+    const actual: unknown[] = [], errors: unknown[] = []
+    let seen = 0
+    withLayoutPassObserver((pass, value) => {
+      if (pass !== (notes ? 'placeStateNotes' : 'translateGeometryToNonNegativeOrigin')) return
+      const context = value as LayoutPassContext
+      try { expect(actual[seen++]).toEqual(snapshot({ nodes: context.nodes, edges: context.edges, groups: context.groups, notes: context.notes, frozen: context.frozen })) }
+      catch (error) { errors.push(error) }
+    }, () => routeSource(source, (state, tracks) => {
+      try {
+        if (!notes) {
+          const before = state.geometry.snapshot()
+          expect(runRouteStateNoteStage(state)).toEqual({ ran: false, notes: [] })
+          expect(state.geometry.snapshot()).toEqual(before)
+        }
+        const result = runRouteGraphStages(state, tracks)
+        expect(result.notes.ran).toBe(notes)
+        expect(result.notes.notes.length).toBe(notes ? 1 : 0)
+        expect(Number.isInteger(result.titleBandRepairs)).toBe(true)
+        actual.push(routeGeometry(state, true))
+      } catch (error) { errors.push(error) }
+    }, () => layoutGraphSync(parseMermaid(source))))
+    if (errors.length) throw errors[0]
+    expect(seen).toBe(actual.length); expect(seen).toBeGreaterThan(0)
+  }
+})

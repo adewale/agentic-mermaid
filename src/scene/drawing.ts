@@ -4,7 +4,7 @@ import type { ConnectorDirection, MarkerDescriptor, SceneDoc, SceneNode, ScenePo
 import * as marks from './marks.ts'
 import type { ConnectorPathCommands } from './connector-geometry.ts'
 import type { DiagramColors } from '../theme.ts'
-import type { diamondDrawingVertices, DocumentNodePathOperands } from '../shape-outline.ts'
+import type { diamondDrawingVertices, DocumentNodePathOperands, NumericSemanticNodePathOutline } from '../shape-outline.ts'
 import type { MarkPaint } from './ir.ts'
 import type { graphGroupHeader } from '../graph-group-header.ts'
 
@@ -144,6 +144,12 @@ export interface GraphDocumentNodePathRecipe {
   readonly role: 'node'
   readonly geometry: DocumentNodePathOperands
   readonly paint: Readonly<MarkPaint>
+}
+/** Closed source program on one actual frame; no arbitrary path command API. */
+export interface GraphSemanticPathNodeRecipe extends NumericSemanticNodePathOutline { readonly id: string; readonly role: 'node' }
+export interface GraphSemanticPathNodeFactory<T, Frame> {
+  frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
+  path(marks: DrawingFactory<T>, reference: Frame, fields: GraphSemanticPathNodeRecipe): T
 }
 /** Actual graph resources and final-order edge metadata; no raw SVG/attrs. */
 export interface GraphMarkerDefinitionsRecipe {

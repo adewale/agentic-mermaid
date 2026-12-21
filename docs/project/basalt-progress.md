@@ -18,14 +18,17 @@ integration decisions and evidence; it is not a second backlog.
   authority. The complete numeric obstacle/marker/inward sequence is integrated;
   numeric label/route finishing16/17 is integrated as component behavior. The
   actual14 hard-record/metric allowance and arrivals12/13 with genuine
-  private-copy execution are integrated. Route is joining the complete1–19
-  sequence; final candidate lifecycle and full sequence qualification remain open.
+  private-copy execution are integrated. The complete stage 1–19 routing
+  sequence is integrated and frozen-source comparisons pass; numeric final
+  candidate/canvas/title production and warm direct-cache qualification remain
+  open. The source final-candidate lifecycle is shared; its authenticated numeric
+  final facts and full receipt are being implemented.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
   existing source viewport finishing for the whole admitted program including
   connectors/markers/companion labels/title and attached State notes. Writer is
-  adding the remaining closed semantic path programs; the numeric semantic
-  and partial-border cohort is integrated. The paired
+  reviewing the remaining media programs; closed numeric semantic paths and
+  the numeric semantic/partial-border cohort are integrated. The paired
   constructor remains unconnected plain/rounded only.
   Unsupported complete programs stay fixed/unknown; paint stays unverified.
   Trident code/evidence is on `basalt/baseline`; the separate reviewed Fidelity
@@ -77,6 +80,60 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — Full route sequence, source candidate lifecycle and semantic paths
+
+- Integrated route runner `7e34fa7fc` (root `d79f7b367`): actual stages 2–19
+  follow direct extraction, with the original required stage 17 straight/bend
+  allowance and constructor-authenticated optional notes. Clean frozen source
+  comparison matches 3,598 checkpoints across 216 diagrams and 223 each
+  parallel/duplicate/note execution outcomes, with zero failures. The original
+  warm 105 cache hit remains not-run. Separate cold 105 matches 16/16 executed checkpoints and all three
+  execution outcomes (zero failures/not-run); source 656/656 matches kernel,
+  passes, final geometry and public views.
+  Final candidate, canvas/title join and direct warm cache remain unqualified.
+- Integrated source certification lifecycle `df14ad251` (root `3ed17c5fa`):
+  actual correspondence, base/header checks, full soft/final rubric, strategy
+  selection, drawable fallback and retained receipt use required handle reads.
+  Legacy entry points remain genuine source adapters. The 262 focused tests
+  pass (4,439 assertions). Frozen9dd comparison has 141 exact semantic rows,
+  including full assessments, records, scores, callbacks and receipts; 140 are
+  strict matches. One franken14 trace changes Get order with identical 1,395
+  visits/counts. A clean pre-unit `0c1f3dba7` comparison is strict-exact for all
+  1,395 visits/order and behavior: this difference predates this unit. Both
+  original and pre-unit evidence remain, with no unrelated repair.
+  Numeric final facts/full receipt are still being implemented separately;
+  bounded partial G3 and paint status stay unchanged.
+- Integrated closed paths `53413a634`/`d2047a3c0` (root `c3e09cc5e`/
+  `fd4d28a59`): all 12 maintained programs retain fixed operands, original
+  templates, same-slab vertex/control refs, labels/identity and source boxes.
+  Three document sheets keep their order; multi-M programs stay one path;
+  move-only text retains its identity. Viewport uses the original point/control
+  envelope and full corrected A ellipse, then the original compound paint loop.
+  Clean frozen proof: 19 sources / 152 raw rows exact; 144 backend/public final/
+  extrema/decision rows exact. Eight huge rows have both old-boundary refusals
+  and are raw-only. Report SHA256
+  `37e4b4f997db9d5c77a1501356ebb46bd748b6a2c89e9f3b77ad30cac0f809d2`.
+  Prior 344-row cohort rerun at the same clean revision preserves its 336 raw,
+  328 full matches and exact refusal categories with zero differences.
+- Independent three-case path review at clean `d2047a3c0` finds no defect in
+  delay/brace/tag/line/document-stack/text interactions. A tall narrow delay
+  exercises the expanded full ellipse, so an endpoint-only bound would fail;
+  raw operands, child paint/order, source joins, bytes and viewport all match.
+  This is bounded review, with viewport ink still unverified.
+- Combined root `d79f7b367`: 1,042 tests / 29,681 assertions across nine
+  affected files pass with the canonical 30s timeout; Biome passes all 19 changed
+  TypeScript files; default public SVG is 656/656 exact, zero failures/not-run.
+  Initial core typecheck found one test-only non-null assertion narrowing
+  unknown to `{}` while the independent source snapshot permits null. Root
+  `809dd6fd9` removes that assertion, retaining equality and occurrence checks;
+  scoped joined-runner control passes (1 test / 22 assertions), as does Biome.
+  Canonical `typecheck:core` then pinned `typecheck:repo` both pass at
+  runtime head `809dd6fd9`. Evidence prefixes under
+  `/workspace/basalt-evidence`: `route-all19-*`, `candidate-source-*`,
+  `semantic-path-interaction-review.*`, `route-candidate-path-integration-*`.
+  Writer frozen reports remain in `/workspace/basalt-artifacts/writer`.
+  No paired-admission widening, family cutover, timing or G1–G8 completion claim.
 
 ### 2026-12-21 — Actual arrival controllers and numeric semantic cohort
 
