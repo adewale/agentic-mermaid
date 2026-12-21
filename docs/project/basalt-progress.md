@@ -142,3 +142,30 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   has a detached reference checkout for build/pack. No quiet timings collected.
 - Next: finish baseline review/preparation, pause all writers for collection,
   then implement the writer at its concrete paint producer boundary.
+
+### 2026-12-21 — Node baseline retained; collector pin isolated
+
+- Trident published the partial Node collection in `basalt/baseline` at
+  `b08b516`: [retained evidence](https://github.com/adewale/trident/tree/basalt/baseline/results/basalt).
+  Original renderer source is `9dd3e4736`; no Basalt runtime path is selected.
+- Quiet A0/A1 collections ran 18 project repeats without timeouts or blocked
+  lanes. Raw corpus: 1,342 occurrences, 1,338 oracle-accepted. The five-peer
+  common-success panel contains 509 inputs; supplementary AM/Mermaid 13
+  comparison contains 1,334 inputs across 33 families. Keep these scopes
+  distinct. Browser, terminal and correctness qualification remain unfinished.
+- Review repaired actual worker-runtime matching, the family central
+  estimator and its observed A/A envelope. Flowchart replica ratio 1.6315 has
+  envelope 0.1369–6.0641. No overlapping peer execution was found; variability
+  remains unexplained and does not support small speed-gain claims. Final
+  reader repair `180b0f0` preserves legacy-v1 admission; raw timing calls did
+  not change. Do not recollect merely to chase a preferable result.
+- A trial global Trident pin advance failed the actual product command and
+  repository typecheck because about 30 legacy helper modules were removed
+  upstream. Restored the original product dependency; `bench --list --profile
+  full` passes. Approved the isolated Basalt collector described in plan §5.1;
+  its bridge lane is verifying both entry points without restoring old engines.
+- Writer source uses actual packet `DrawingFactory` leaves. Root review
+  found a cross-table owner join: index zero could name A in the slab's table
+  but B in the writer's supplied table. Shared core `346d94c07` exposes an
+  association check; the writer must reject that join before integration.
+  Full document writing and text-ink certification are still unfinished.
