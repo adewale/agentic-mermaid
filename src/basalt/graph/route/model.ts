@@ -83,9 +83,14 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     },
     setLabel(at: number, value: { x: number; y: number } | undefined): void {
       const edge = edges[at]!
-      if (value && edge.label !== undefined) { geometry.setPoint(edge.label, { owner: edge.owner, role: 'text-anchor', ...value }); return }
+      if (value && edge.label !== undefined) { geometry.setPoint(edge.label, { owner: edge.owner, role: 'text-anchor', x: value.x, y: value.y }); return }
+      if (value && edge.label === undefined) {
+        const label = geometry.appendPoint({ owner: edge.owner, role: 'text-anchor', x: value.x, y: value.y })
+        remember(() => { edges[at] = edge })
+        edges[at] = Object.freeze({ ...edge, label }); return
+      }
       if (!value && edge.label === undefined) return
-      throw new Error('Label presence changes require active primitive storage')
+      throw new Error('Label removal requires active primitive storage')
     },
     translateBox(at: number, dx: number, dy: number): void {
       const before = box(at)

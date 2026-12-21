@@ -125,13 +125,14 @@ the retained source payload independently of the candidate's lifted helpers.
 The report explicitly covers only the first four stages; the remaining fifteen
 stages still need direct consumers.
 
-Ordinary caption shifts and terminal-slot seating are ported. The labelled
-off-outline endpoint-repair fallback currently fails closed until its caption-seat
-consumer is ported; no selected reference case entered that branch. This is an
-incomplete branch, and must be completed before family cutover can preserve all
-currently admitted inputs. Live crossing eligibility uses the same execution,
-effective-style identity and current custom-profile authority as default layout;
-it does not survive scope escape or a nested execution.
+Ordinary caption shifts, terminal-slot seating and labelled off-outline repair
+share the existing source rules. Caption seating uses simple paint clearance,
+then explicitly retries off-trunk seats; it retains the installed midpoint when
+both searches fail. Missing anchors append owned text points and journalled
+edge metadata, so nested rollback restores absence without a removal shortcut.
+Live cache eligibility uses the same execution, effective-style identity and
+current custom-profile authority as default layout; it does not survive scope
+escape or a nested execution.
 
 Legacy downstream comparison checks source preservation and does not count as
 direct final geometry or G1. A case with no observed graph kernel is not run.
