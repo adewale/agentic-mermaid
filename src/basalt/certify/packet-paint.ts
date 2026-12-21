@@ -1,4 +1,4 @@
-import { emittedDefaultTextOccupiedBounds, paintedStrokeExtent } from '../../scene/bounds.ts'
+import { emittedDefaultTextBands, paintedStrokeExtent } from '../../scene/bounds.ts'
 import type { SceneOwner } from '../../scene/ir.ts'
 import { MAX_OCCLUSION_OPERATIONS, MAX_OCCLUSION_PAIRS, type PaintCertificationIssue, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { MIN_DEVICE_SCALE } from '../../scene/stroke-joins.ts'
@@ -19,7 +19,8 @@ export interface PacketPaintCheck {
    * These are broad-phase boxes, never a glyph or opaque-ink witness.
    */
   readonly rectangles: Readonly<{ geometry: GeometryView<'raw-pixel'>; operationIndices: readonly number[] }>
-  readonly texts: Readonly<{ geometry: GeometryView<'raw-pixel'>; operationIndices: readonly number[] }>
+  /** Occupied glyph envelope and the separate current projection allocation. */
+  readonly texts: Readonly<{ geometry: GeometryView<'raw-pixel'>; allocation: GeometryView<'raw-pixel'>; operationIndices: readonly number[] }>
   readonly receipt: PaintLayoutCertification
 }
 interface RectangleRow {
@@ -39,11 +40,12 @@ const sameOwner = (a: SceneOwner, b: SceneOwner): boolean => a.id === b.id && a.
 const absentPaint = (paint: string | undefined): boolean => paint === 'none' || paint === 'transparent' || paint !== undefined && tryParseCssColor(paint)?.[3] === 0
 const knownPaint = (paint: string | undefined): boolean => paint === undefined || absentPaint(paint) || tryParseCssColor(paint) !== null
 const finite = (box: Rectangle): boolean => [box.x, box.y, box.width, box.height, box.right, box.bottom].every(Number.isFinite) && box.width >= 0 && box.height >= 0
-const contains = (a: Rectangle, b: Rectangle): boolean => a.x <= b.x + 1e-6 && a.y <= b.y + 1e-6 && a.right >= b.right - 1e-6 && a.bottom >= b.bottom - 1e-6
+const contains = (a: Rectangle, b: Rectangle, tolerance = 1e-6): boolean => a.x <= b.x + tolerance && a.y <= b.y + tolerance && a.right >= b.right - tolerance && a.bottom >= b.bottom - tolerance
 
 /** Packet-only paint check from authentic post-format observations. A later
  * opaque rectangle interior can prove a supported default-measured ASCII
- * label fully hidden. Card intersections, fixed-canvas overflow and all
+ * label fully hidden. Declared allocation escape uses the current packet
+ * document-band predicate. Card intersections, fixed-canvas overflow and all
  * unsupported text/resources remain unknown; this slice cannot pass the
  * whole drawing or select strict rendering.
  */
@@ -68,9 +70,9 @@ export function certifyPacketPaint(output: ConstructedPacketSvg, options: { read
     || output.emission.sourceGeometry.identity !== output.leaves.source.identity || output.emission.sourceGeometry.revision !== output.leaves.source.revision) throw new TypeError('Packet emission has mismatched geometry identity or revision')
   const viewport = Object.freeze({ x: output.viewport.x, y: output.viewport.y, width: output.viewport.width, height: output.viewport.height })
   const canvas = rectangleFromSize(viewport.x, viewport.y, viewport.width, viewport.height)
-  const identities = createIdentityTable(''), painted = createGeometrySlab('raw-pixel', identities), occupiedText = createGeometrySlab('raw-pixel', identities)
+  const identities = createIdentityTable(''), painted = createGeometrySlab('raw-pixel', identities), occupiedText = createGeometrySlab('raw-pixel', identities), allocatedText = createGeometrySlab('raw-pixel', identities)
   const rows: RectangleRow[] = [], texts: TextRow[] = []
-  let operations = 0, pairs = 0, exhausted = false, measured = 0, nonPainting = 0, textGap = false
+  let operations = 0, pairs = 0, exhausted = false, measured = 0, nonPainting = 0, textGap = false, labels = 0
   const work = (): boolean => {
     if (operations >= maxOperations) { exhausted = true; return false }
     operations++
@@ -89,19 +91,36 @@ export function certifyPacketPaint(output: ConstructedPacketSvg, options: { read
     if (op.kind === 'prepared-text') {
       const root = op.textEmission?.find(emission => emission.kind === 'root'), typography = op.typography
       const fill = op.paint.fill === undefined ? [0, 0, 0, 1] : tryParseCssColor(op.paint.fill)
-      const bounds = knownContext && defaultPresentation && root?.strategy === 'continuous-fit' && root.y !== undefined && root.dy !== undefined && root.textLength !== undefined && typography
+      const bands = knownContext && defaultPresentation && root?.strategy === 'continuous-fit' && root.y !== undefined && root.dy !== undefined && root.textLength !== undefined && typography
         && fill && fill[3]! > 0 && (op.paint.stroke === undefined || absentPaint(op.paint.stroke))
-        ? emittedDefaultTextOccupiedBounds({ block: root.block, x: root.x, y: root.y, dy: root.dy, textLength: root.textLength, anchor: root.anchor, ...typography, fontFamily: typography.fontFamily ?? output.emission.fontFamily }) : undefined
-      if (bounds && finite(bounds)) {
+        ? emittedDefaultTextBands({ block: root.block, x: root.x, y: root.y, dy: root.dy, textLength: root.textLength, anchor: root.anchor, ...typography, fontFamily: typography.fontFamily ?? output.emission.fontFamily }) : undefined
+      const bounds = bands?.occupied
+      if (bands && bounds && finite(bounds)) {
         const owner = occurrence.declaredOwner
         const ownerIndex = identities.find(owner.id, owner.role) ?? identities.intern({ id: owner.id, role: owner.role })
         occupiedText.appendBox({ owner: ownerIndex, role: 'label', ...bounds })
+        allocatedText.appendBox({ owner: ownerIndex, role: 'label', ...bands.allocation })
         texts.push(Object.freeze({ operationIndex: occurrence.operationIndex, id: occurrence.diagnosticIdentity.id, order: occurrence.order, bounds }))
         measured++
         if (!contains(canvas, bounds)) issue({ code: 'UNMEASURED_PAINT', id: occurrence.diagnosticIdentity.id, message: 'Paint bounds reach past a canvas the output does not repair; whether ink is clipped is unverified' })
       } else {
         if (!textGap) issue({ code: 'UNMEASURED_PAINT', id: occurrence.diagnosticIdentity.id, message: 'Text lacks supported default-execution, emitted placement, bundled-face or continuous-fit facts' })
         textGap = true
+      }
+      const obligation = occurrence.labelObligation
+      if (obligation) {
+        labels++
+        const available = obligation.available
+        if (obligation.frame !== 'document' || available.x !== viewport.x || available.y !== viewport.y || available.width !== viewport.width || available.height !== viewport.height) {
+          issue({ code: 'OUTPUT_SCOPE', id: obligation.id, message: 'Declared packet label frame is not bound to the emitted document viewport' })
+        } else if (!bands || !finite(bands.allocation)) {
+          issue({ code: 'UNMEASURED_PAINT', id: obligation.id, message: 'Declared packet label has no supported emitted allocation band' })
+        } else if (!contains(rectangleFromSize(available.x, available.y, available.width, available.height), bands.allocation, 0.5)) {
+          // Existing packet projection declares the whole document, not the
+          // field/padding room. Its current predicate checks the allocation;
+          // a conservative glyph-envelope overhang alone is not this defect.
+          issue({ code: 'LABEL_CONTAINMENT', id: obligation.id, message: 'Retained text extends beyond its declared available region' }, true)
+        }
       }
       continue
     }
@@ -171,15 +190,15 @@ export function certifyPacketPaint(output: ConstructedPacketSvg, options: { read
   if (exhausted) {
     // Keep the bounded-work limit visible even if other diagnostics filled
     // the issue allowance. Every uninspected occurrence remains unmeasured.
-    if (issues.length === 64) issues.splice(issues.findLastIndex(issue => issue.code !== 'TEXT_OCCLUDED'), 1)
+    if (issues.length === 64) issues.splice(issues.findLastIndex(issue => issue.code !== 'TEXT_OCCLUDED' && issue.code !== 'LABEL_CONTAINMENT'), 1)
     issue({ code: 'CHECK_BUDGET', message: 'Packet rectangle checking exhausted its operation or candidate-pair allowance' })
   }
   const receipt: PaintLayoutCertification = Object.freeze({
     version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : 'unverified', viewport, attempts: 1, repairs: Object.freeze([]),
     coverage: Object.freeze({ measured, unmeasured: output.leaves.observation.operations.length - measured - nonPainting, preparedText: texts.length, fallbackText: 0, conditional: 0 }),
-    checks: Object.freeze({ primitives: output.leaves.observation.operations.length, labels: texts.length, occlusionPairs: pairs, maxOcclusionPairs: maxPairs, operations, maxOperations, markers: 0 }),
+    checks: Object.freeze({ primitives: output.leaves.observation.operations.length, labels, occlusionPairs: pairs, maxOcclusionPairs: maxPairs, operations, maxOperations, markers: 0 }),
     issues: Object.freeze(issues), minimumDeviceScale: MIN_DEVICE_SCALE,
-    limitations: Object.freeze(['Emitted rectangle envelopes, ordered card ownership and full cover of supported default-measured single-line ASCII text are checked. Rounded corners are not treated as solid ink.', 'Text bands reuse the current bundled Inter glyph-allowance model; a different installed face is outside this proof. Custom profiles, shaping, fragments, other faces and resources remain unverified.', 'The constructed packet viewport is fixed and unrepaired. Label containment, endpoints, markers and a complete paint certificate remain unverified.', 'Spatial indexing supplies envelope candidates only; no performance or whole-drawing correctness claim.']),
+    limitations: Object.freeze(['Emitted rectangle envelopes, ordered card ownership, declared field-label allocations and full cover of supported default-measured single-line ASCII text are checked. Rounded corners are not treated as solid ink.', 'Text bands reuse the current bundled Inter glyph-allowance model; a different installed face is outside this proof. Custom profiles, shaping, fragments, other faces and resources remain unverified.', 'The constructed packet viewport is fixed and unrepaired. Only explicitly declared packet field-label allocation frames are checked; endpoints, markers and a complete paint certificate remain unverified.', 'Spatial indexing supplies envelope candidates only; no performance or whole-drawing correctness claim.']),
   })
-  return Object.freeze({ output, source: output.leaves.source, observation: Object.freeze({ identity: observed.identity, revision: observed.revision }), rectangles: Object.freeze({ geometry, operationIndices: Object.freeze(rows.map(row => row.operationIndex)) }), texts: Object.freeze({ geometry: occupiedText.snapshot(), operationIndices: Object.freeze(texts.map(row => row.operationIndex)) }), receipt })
+  return Object.freeze({ output, source: output.leaves.source, observation: Object.freeze({ identity: observed.identity, revision: observed.revision }), rectangles: Object.freeze({ geometry, operationIndices: Object.freeze(rows.map(row => row.operationIndex)) }), texts: Object.freeze({ geometry: occupiedText.snapshot(), allocation: allocatedText.snapshot(), operationIndices: Object.freeze(texts.map(row => row.operationIndex)) }), receipt })
 }
