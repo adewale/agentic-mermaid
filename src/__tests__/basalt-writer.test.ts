@@ -26,7 +26,8 @@ import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPol
 import type { SceneNode } from '../scene/ir.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
-import type { DrawingProducer } from '../scene/drawing.ts'
+import { directDrawingOf, type DrawingProducer } from '../scene/drawing.ts'
+import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
@@ -1515,7 +1516,7 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
   })
 })
 
-describe('Basalt bounded raw-source viewport policy', () => {
+describe('Basalt bounded source viewport policy', () => {
   test('a genuine admitted thick rectangle preserves original body bytes while matching the existing repaired final root', () => {
     const source = 'flowchart TD\nA[Action]\nstyle A stroke-width:128px'
     const written = writeDirectRectangleSvg(source)
@@ -1558,7 +1559,7 @@ describe('Basalt bounded raw-source viewport policy', () => {
     const value = nativeRouteRequest(source, {}, { textMeasurement: custom }), block = value.state.nodes[0]!.labelBlock
     const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded)
     expect(recorded.labelList.texts).toContain(block)
-    expect(written.viewport.sourcePolicy?.basis).toBe('raw-source-paint-envelope')
+    expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
     expect(written.viewport.status).toBe('unverified')
   })
   test('noise and outward rounding use raw operands while connected contexts stay explicitly fixed and stale records refuse', () => {
@@ -1581,4 +1582,20 @@ describe('Basalt bounded raw-source viewport policy', () => {
     expect(output.viewport.sourcePolicy).toBeUndefined()
     expect(() => writeFinalGraphSvg(recordGraphDocument(graphContext('flowchart TD\nA'), 'flowchart TD\nA'), { viewport: { x: -1, y: -1, width: 999, height: 999 } } as never)).toThrow()
   })
+})
+
+
+test('existing viewport policy uses actual written header and shape fields with raw text for fractional style context', () => {
+  const source = 'flowchart TD\nA[Action]\nstyle A stroke-width:128px'
+  const options = { style: { roles: { node: { cornerRadius: 7.125 }, edge: { bendRadius: 6.5 } } }, shadow: true, idPrefix: 'written-viewport-', compact: true, font: 'IBM Plex Sans', transparent: true, padding: 13.141592653589793 } satisfies RenderOptions
+  const written = writeDirectRectangleSvg(source, options), context = graphContext(source, options)
+  // Unit preload deliberately selects the separate asserted Scene route. This
+  // compatibility oracle executes the actual original direct producer instead.
+  const producer = directDrawingOf(resolvedRenderExecutionPlanOf(context.request).family.lowerScene)
+  if (!producer) throw new Error('Missing original graph drawing producer')
+  const direct = drawDirect(producer, context, 'flowchart', sceneBackendContext(context.request).style, true)
+  const original = certifyDirectPaint(direct.header, direct.paint)
+  expect(written.viewport.sourcePolicy?.viewport).toEqual(original.viewport)
+  expect(written.viewport.width).toBe(284.587204728)
+  expect(written.viewport.sourceFrame.width).toBe(108.329092654)
 })
