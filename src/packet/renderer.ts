@@ -9,7 +9,18 @@ import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedPacketDiagram } from './types.ts'
 
-export function lowerPacketDrawing<T>(marks: DrawingFactory<T>, { positioned: diagram, colors, resolved }: RenderContext<PositionedPacketDiagram>): DrawingDocument<T> {
+/** Source-owned recipe of the packet field wrapper currently written below. */
+export interface PacketFieldGroupRecipe<T> {
+  readonly id: string
+  readonly fieldId: string
+  readonly start: number
+  readonly end: number
+  readonly label: string
+  readonly children: readonly T[]
+}
+export type PacketDrawingFactory<T> = DrawingFactory<T> & { packetFieldGroup?(recipe: PacketFieldGroupRecipe<T>): T }
+
+export function lowerPacketDrawing<T>(marks: PacketDrawingFactory<T>, { positioned: diagram, colors, resolved }: RenderContext<PositionedPacketDiagram>): DrawingDocument<T> {
   const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace)
   const transparent = resolved.renderOptions.transparent ?? false
   const parts: T[] = []
@@ -43,11 +54,13 @@ export function lowerPacketDrawing<T>(marks: DrawingFactory<T>, { positioned: di
     ]
     for (const [index, bit] of field.bitLabels.entries())
       children.push(marks.text({ id: `${field.id}:bit-${index}`, role: 'label', text: bit.text, block: bit.block, x: bit.x, y: bit.y, fontSize: bit.block.fontSize, fontWeight: bit.block.fontWeight, anchor: bit.anchor, paint: { fill: style.edgeTextColor ?? 'var(--_text-muted)' } }))
-    parts.push(
+    const label = preparedDisplayTextValue(field.labelBlock.prepared)
+    if (marks.packetFieldGroup) parts.push(marks.packetFieldGroup({ id: field.id, fieldId: field.fieldId, start: field.start, end: field.end, label, children }))
+    else parts.push(
       marks.group({
         id: field.id,
         role: 'node',
-        open: `<g data-id="${escapeAttr(field.id)}" data-field-id="${escapeAttr(field.fieldId)}" data-start="${field.start}" data-end="${field.end}" data-field-label="${escapeAttr(preparedDisplayTextValue(field.labelBlock.prepared))}">`,
+        open: `<g data-id="${escapeAttr(field.id)}" data-field-id="${escapeAttr(field.fieldId)}" data-start="${field.start}" data-end="${field.end}" data-field-label="${escapeAttr(label)}">`,
         close: '</g>',
         children: children.map(node => ({ node, indent: 2 })),
       }),
