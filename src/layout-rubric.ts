@@ -16,7 +16,7 @@ export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
  * geometry, so a port or clipping regression cannot hide itself.
  */
 
-import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from './types.ts'
+import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, RouteInvariant } from './types.ts'
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT } from './route-finishing.ts'
 import { shapeRoutingProfile, type ShapeRoutingInput } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
@@ -473,6 +473,12 @@ export function labelRouteRelation(e: Pick<PositionedEdge, 'source' | 'target' |
   return complete ? { best, allow, beside } : undefined
 }
 
+/** Exact hard claim/geometry mismatch. `bends` is the raw point-count
+ * contribution, not the rendered/format-aware bendCount. */
+export function hasUnexplainedRouteBends(bends: number, invariant: RouteInvariant | undefined): boolean {
+  return bends > 0 && invariant === 'straight'
+}
+
 function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, style: ResolvedRenderStyle, withSoftMetrics: boolean): RubricResult {
   // Built without severity, then enriched + sorted by impact at the return.
   const violations: Array<Omit<RubricViolation, 'severity'>> = []
@@ -519,7 +525,7 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
       maxBends = Math.max(maxBends, counted)
     }
 
-    if (bends > 0 && e.routeCertificate?.invariant === 'straight') {
+    if (bends > 0 && hasUnexplainedRouteBends(bends, e.routeCertificate?.invariant)) {
       unexplainedBends += bends
       violations.push({ metric: 'unexplainedBends', detail: `${id} certified straight with ${bends} bends`, targets: [target] })
     }
