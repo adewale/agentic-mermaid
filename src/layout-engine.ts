@@ -35,7 +35,7 @@ import type { MarginInfo } from './layout/geometry.ts'
 import { calculatePathMidpoint, DEFAULTS, findSubgraph, flattenGroupBounds, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossSize, nodeCrossStart, nodeMainCenter, nodeMainSize, nodeMainStart, pointAtPathDistance, polylineLength, positionedNodeCenter, boxesWithinGap } from './layout/geometry.ts'
 import type { LayoutPass, PassContextBase, PassMetrics, RubricMetric } from './layout/pass.ts'
 import { runPipeline } from './layout/pass.ts'
-import { finishPositionedGraph, ownedLabelContent } from './layout/positioned-values.ts'
+import { finishPositionedGraph, graphNodeMetadata, graphGroupMetadata } from './layout/positioned-values.ts'
 import type { ElkHierarchySegment } from './layout/passes/elk-edges.ts'
 import { terminalHookLength } from './layout/route-geometry.ts'
 import { mergeUncertifiedLayout } from './layout/uncertified-layout.ts'
@@ -2412,20 +2412,8 @@ function extractNodesAndGroups(
 
       const mermaidSg = findSubgraph(graph.subgraphs, child.id)
       const paint = mermaidSg?.stateComposite ? resolveClassInlineStyle(child.id, graph) : resolveNodeInlineStyle(child.id, graph)
-      groups.push({
-        id: child.id,
-        label: mermaidSg?.label ?? '',
-        ...(titles?.get(child.id) ? { labelBlock: titles.get(child.id)! } : {}),
-        ...(mermaidSg?.labelContent ? { labelContent: ownedLabelContent(mermaidSg.labelContent) } : {}),
-        x,
-        y,
-        width,
-        height,
-        children: childGroups,
-        ...(mermaidSg?.headerMinHeight === undefined ? {} : { headerMinHeight: mermaidSg.headerMinHeight }),
-        ...(mermaidSg?.concurrencyRegion ? { concurrencyRegion: true as const } : {}),
-        ...(paint ? { inlineStyle: paint } : {}),
-      })
+      const metadata = graphGroupMetadata(child.id, mermaidSg, titles?.get(child.id), paint)
+      groups.push({ ...metadata.beforeGeometry, x, y, width, height, children: childGroups, ...metadata.afterGeometry })
     } else {
       // This is a leaf node
       const mNode = graph.nodes.get(child.id)
@@ -2442,27 +2430,8 @@ function extractNodesAndGroups(
         const assigned = graph.classAssignments.get(child.id)
         const classNames = assigned ? assigned.split(/\s+/).filter(Boolean) : undefined
 
-        nodes.push({
-          id: child.id,
-          label: mNode.label,
-          ...(mNode.labelContent ? { labelContent: ownedLabelContent(mNode.labelContent) } : {}),
-          ...(mNode.labelBlock ? { labelBlock: mNode.labelBlock } : {}),
-          shape: mNode.shape,
-          ...(mNode.borders !== undefined ? { borders: mNode.borders } : {}),
-          ...(mNode.floatingNoteId !== undefined ? { floatingNoteId: mNode.floatingNoteId } : {}),
-          ...(mNode.semanticShape !== undefined ? { semanticShape: mNode.semanticShape } : {}),
-          x,
-          y,
-          width,
-          height,
-          inlineStyle,
-          classNames,
-          ...(mNode.icon ? { icon: mNode.icon } : {}),
-          ...(mNode.image ? { image: mNode.image } : {}),
-          ...(mNode.imageFrame ? { imageFrame: mNode.imageFrame } : {}),
-          ...(mNode.iconForm ? { iconForm: mNode.iconForm } : {}),
-          ...(mNode.href ? { href: mNode.href } : {}),
-        })
+        const metadata = graphNodeMetadata(child.id, mNode, inlineStyle, classNames)
+        nodes.push({ ...metadata.beforeGeometry, x, y, width, height, ...metadata.afterGeometry })
       }
 
       // Also check for nested children (shouldn't happen for leaf nodes, but be safe)
