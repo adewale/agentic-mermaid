@@ -48,6 +48,41 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 
 ## Integration record
 
+### 2026-12-21 — first route stage, graph nodes and hidden-text proof
+
+- Integrated route `a3070580a`: direct placement feeds raw-pixel route storage,
+  explicit hierarchy joins, authored state-region ordering and group-corner
+  contacts. The same math serves the legacy producer. Current point-count
+  preserving proposals edit slab rows and roll back in place; unsupported
+  variable-length replacement fails explicitly rather than leaving stale rows.
+- Root's clean combined `a9f22f560` independently matches 224 first-stage
+  checkpoints across 216 flowchart/state diagrams; one no-kernel input remains
+  not-run. Clean lane source-preservation comparison matches all 656 diagrams.
+  Remaining 18 route stages and full family G1 are not complete.
+- Integrated writer `913d7c640` and test typing repair `6f8f4c992`: the actual
+  graph node subproducer emits typed rectangular/rounded node groups and
+  retained text. Sixteen real flowchart/state fixtures and bounded styles,
+  metadata and wrapping match public node bytes. This is a subtree, not a
+  complete graph writer. Curve controls have a distinct slab point role for
+  the next concrete connector consumer, without pretending they are vertices.
+- Integrated certify `2b066cc36`: genuine default preparation provenance and
+  actual formatted text attributes support a full opaque-cover proof. A
+  supported single-line ASCII label fully hidden by later rectangular ink
+  now fails `TEXT_OCCLUDED`; custom profiles, shaping, other fonts/resources
+  and partial covers remain conservative. Generic retention transfer cannot
+  grant default measurement provenance. No whole drawing can pass this slice.
+- Independent combined validation at `a9f22f560`: core/repository typechecks,
+  focused lint, 121 direct/route/text/writer tests and 111 affected node/Scene
+  tests passed. The first compiler run found a test's incomplete `Paint`
+  descriptor; the isolated repair and final canonical run passed.
+- Public source SVG bytes match frozen original `9dd3e4736` for all 656 real
+  diagrams, zero failures/refusals. Reports remain in `/workspace/basalt-evidence/`
+  (`route-first-integration.json`, `public-svg-route-node-text-parity.json`,
+  `routes-nodes-text-typecheck-final.log`). This preserves the selected default
+  renderer; it is not end-to-end Basalt or a performance result.
+- Next active behavior: route stage two, typed connector/marker emission and
+  emitted label containment. No family cutover or G1–G8 completion claimed.
+
 ### 2026-12-21 — first emitted-paint consumer integrated
 
 - Integrated certify `7ba966b36`: packet rectangle painted bounds in a separate
