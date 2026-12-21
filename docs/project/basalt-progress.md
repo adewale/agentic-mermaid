@@ -9,7 +9,8 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- AM lanes: `basalt/contracts`, `basalt/oracle`; Trident: `basalt/baseline`.
+- Active AM lanes: `basalt/slab`, `basalt/text`; Trident: `basalt/baseline`.
+  Completed foundation branches: `basalt/contracts`, `basalt/oracle`.
 - Initial source oracle: AM `9dd3e47360a3a96c0c10aabb943b342bb650a5bb`.
   Trident baseline work starts at `079b7c8`; no campaign is qualified yet.
 - This computer's Bun 1.4.4:
@@ -85,3 +86,26 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 - Oracle exploratory capture: 656 real diagrams, zero capture errors,
   6,170 intermediate snapshots; 652 diagrams across all 33 families contain
   off-grid public geometry. This dirty-source diagnostic is not G1 evidence.
+
+### 2026-12-21 — oracle integrated and independently verified
+
+- Integrated oracle code from `a9b882417` and `cc4bb89c4`, excluding lane
+  `STATUS.md`. Internal synchronous pass observation restores on throw,
+  rejects async scopes and excludes callback-triggered reentrant layout.
+- Independent combined-source verification: 232 layout-pass tests, core and
+  repository TypeScript checks, focused Biome lint and diff checks passed.
+- A clean capture at integration `cc7d128d7` matched the oracle lane's clean
+  `cc4bb89c4` capture on all 656 real diagrams and 6,170 pass snapshots, with
+  zero differences, refusals or missing inputs. This verifies integration and
+  harness repeatability; it is **not Basalt G1** (both use today's pipeline).
+- Negative probes: a 1/128 px change fails with its exact pass/coordinate;
+  equal refusals remain not-run; external adapters cannot qualify. Capture
+  also rejected a checkout changing during collection, without publishing its
+  manifest. Dirty and untracked source cannot qualify a comparison.
+- Evidence remains outside Git in `/workspace/basalt-evidence/`; commands are
+  in `eval/basalt/README.md`. Typed-edit dry-run succeeded; timings remain
+  uncollected while writers share the machine.
+- Active implementation: typed-array store/identity/index and measured-text
+  table. Trident pushed `440364b` (equal-work input timings) and `0abbfda`
+  (separate persistent Node SVG collector); A/A and quiet qualification remain.
+- No family has cut over. G1–G8 against Basalt remain not run.
