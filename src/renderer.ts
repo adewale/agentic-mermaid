@@ -1,10 +1,10 @@
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphNumericNodeFactory, type GraphNumericNodeRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
 import { graphGroupHeader } from './graph-group-header.ts'
-import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, Point, RenderContext, RenderOptions } from './types.ts'
+import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, NodeShape, Point, RenderContext, RenderOptions } from './types.ts'
 import type { DiagramColors } from './theme.ts'
 import { compositeCssColor, toHex } from './shared/color-math.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolvedColorValue } from './theme.ts'
@@ -822,6 +822,22 @@ function renderGraphEdgeLabel<T, Ref>(marks: DrawingFactory<T>, source: GraphEdg
  */
 export type GraphNodeDrawingMetadata = Pick<PositionedNode, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle' | 'href' | 'floatingNoteId' | 'icon' | 'image' | 'imageFrame'> & { readonly classNames?: readonly string[] }
 
+export type ClassicNumericNodeShape = Exclude<NodeShape, 'service' | 'state-note'>
+const CLASSIC_NUMERIC_NODE_SHAPES: ReadonlySet<string> = new Set(['rectangle', 'rounded', 'diamond', 'stadium', 'circle', 'ellipse', 'doublecircle', 'hexagon', 'cylinder', 'asymmetric', 'trapezoid', 'trapezoid-alt', 'lean-r', 'lean-l', 'subroutine', 'state-start', 'state-end', 'state-fork', 'state-join', 'state-choice', 'state-history'])
+export function isClassicNumericNodeShape(value: unknown): value is ClassicNumericNodeShape {
+  return typeof value === 'string' && CLASSIC_NUMERIC_NODE_SHAPES.has(value)
+}
+/** This source cohort has no semantic/media or partial-frame program. */
+export function isClassicNumericNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): boolean {
+  return isClassicNumericNodeShape(node.shape) && node.semanticShape === undefined && node.icon === undefined && node.image === undefined && node.imageFrame === undefined
+    && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
+}
+/** Actual source omission: history keeps H/H*, and named pseudostates keep
+ * authored display labels, while unnamed terminals/bars/choices have none. */
+export function graphNodeHasLabel(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'label'>): boolean {
+  return !!node.label || !['state-start', 'state-end', 'state-fork', 'state-join', 'state-choice'].includes(node.shape)
+}
+
 /** Closed ordinary rectangle pair. Semantic/media/partial-border producers
  * still select their existing independent geometry programs. */
 export function isOrdinaryRectangularNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): node is Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'> & { shape: 'rectangle' | 'rounded' } {
@@ -847,6 +863,10 @@ const positionedDiamondFactory = {
   diamond<T>(marks: DrawingFactory<T>, _node: PositionedNode, fields: Parameters<GraphDiamondNodeFactory<T, PositionedNode>['diamond']>[2]): T {
     return marks.shape({ id: fields.id, role: fields.role, geometry: { kind: 'polygon', points: fields.vertices }, paint: fields.paint })
   },
+}
+const positionedNumericFactory = {
+  frame: (node: PositionedNode) => node,
+  outline<T>(marks: DrawingFactory<T>, _node: PositionedNode, fields: GraphNumericNodeRecipe): T { return marks.shape(fields) },
 }
 /** The actual child diagnostic spellings used by this source producer. */
 export function plainRectangleChildIds(id: string): { shape: string; label: string } {
@@ -881,16 +901,32 @@ export function renderOrdinaryDiamondNode<T, Frame>(marks: DrawingFactory<T>, fa
   const shape = factory.diamond(marks, reference, { id: plainRectangleChildIds(node.id).shape, role: 'node', vertices: diamondDrawingVertices(centre.x, centre.y, frame.width, frame.height), paint: selectedPaint })
   return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction)
 }
+/** One existing numeric outline program over exact source frame fields. */
+export function renderClassicNumericNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphNumericNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+  if (!isClassicNumericNode(node)) throw new TypeError('Classic numeric producer requires its closed source cohort')
+  const frame = factory.frame(reference)
+  const fields = nodeOutlineFields({ x: frame.x, y: frame.y, width: frame.width, height: frame.height, shape: node.shape, borders: node.borders, inlineStyle: node.inlineStyle }, node.id, style)
+  // These source branches explicitly draw the whole body as their first/only
+  // rectangle. Cylinder's inset body is derived even if Float64 operands coincide.
+  const sourceBody = ['rectangle', 'rounded', 'stadium', 'state-fork', 'state-join', 'subroutine'].includes(node.shape) ? 'full-frame' : 'derived'
+  const shape = factory.outline(marks, reference, fields, sourceBody)
+  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction)
+}
 function renderFrameNodeLabel<T>(marks: DrawingFactory<T>, node: GraphNodeDrawingMetadata, frame: Readonly<{ x: number; y: number; width: number; height: number }>, shape: T, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
-  const ink = nodeTextInk(node, style, colors), block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
-  const centre = rectangleLabelCenter(frame.x, frame.y, frame.width, frame.height)
-  const label = marks.text({ id: plainRectangleChildIds(node.id).label, role: 'label', text: block.text, block, x: centre.x, y: centre.y, fontSize: style.nodeLabelFontSize, anchor: 'middle', paint: { fill: ink } })
+  const ink = nodeTextInk(node, style, colors)
+  let label: T | null = null
+  if (graphNodeHasLabel(node)) {
+    const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
+    const centre = rectangleLabelCenter(frame.x, frame.y, frame.width, frame.height)
+    label = marks.text({ id: plainRectangleChildIds(node.id).label, role: 'label', text: block.text, block, x: centre.x, y: centre.y, fontSize: style.nodeLabelFontSize, anchor: 'middle', paint: { fill: ink } })
+  }
   return renderNodeGroup(marks, node, frame, shape, label, ink, style, includeInteraction)
 }
 
 export function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: string, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
   if (isOrdinaryRectangularNode(node)) return renderOrdinaryRectangularNode<T, PositionedNode>(marks, positionedRectangleFactory, node, node, style, colors, includeInteraction)
   if (isOrdinaryDiamondNode(node)) return renderOrdinaryDiamondNode<T, PositionedNode>(marks, positionedDiamondFactory, node, node, style, colors, includeInteraction)
+  if (isClassicNumericNode(node)) return renderClassicNumericNode<T, PositionedNode>(marks, positionedNumericFactory, node, node, style, colors, includeInteraction)
   const shape = renderNodeShape(marks, node, style)
   const ink = nodeTextInk(node, style, colors)
   const label = renderNodeLabel(marks, node, font, style, ink)
@@ -1014,16 +1050,13 @@ function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, styl
     const selected = documentNodeOutline(node, paint, true)
     return marks.graphDocumentNodePath({ id: `node-shape:${node.id}`, role: 'node', geometry: selected.geometry, paint: selected.paint })
   }
+  return marks.shape(nodeOutlineFields(node, node.id, style, paint))
+}
+function nodeOutlineFields(node: ShapeRoutingInput, id: string, style: ResolvedRenderStyle, paint = nodeShapePaint(node.inlineStyle, style)): GraphNumericNodeRecipe {
   const piece = shapeOutline(node, paint, style.cornerRadius)
-
-  return marks.shape({
-    id: `node-shape:${node.id}`,
-    role: node.shape === 'state-note' ? 'note' : 'node',
-    geometry: piece.geometry,
-    paint: piece.paint,
-    ...(piece.childPaints ? { childPaints: piece.childPaints } : {}),
-    ...(piece.solid ? { solidFill: true } : {}),
-  })
+  return { id: `node-shape:${id}`, role: node.shape === 'state-note' ? 'note' : 'node', geometry: piece.geometry, paint: piece.paint,
+    ...(piece.childPaints ? { childPaints: piece.childPaints } : {}), ...(piece.solid ? { solidFill: true } : {}),
+  }
 }
 
 // ============================================================================
@@ -1042,11 +1075,7 @@ function nodeTextInk(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticSha
 }
 
 function renderNodeLabel<T>(marks: DrawingFactory<T>, node: PositionedNode, font: string, style: ResolvedRenderStyle, rawTextColor: string): T | null {
-  // State pseudostates have no label (history keeps its H/H* glyph)
-  if (node.shape === 'state-start' || node.shape === 'state-end' ||
-      node.shape === 'state-fork' || node.shape === 'state-join' || node.shape === 'state-choice') {
-    if (!node.label) return null
-  }
+  if (!graphNodeHasLabel(node)) return null
 
   const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
   const label = block.text

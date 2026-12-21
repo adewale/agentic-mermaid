@@ -5,7 +5,7 @@ import { shapePaints, textPaints } from '../../scene/inspection.ts'
 import { preparedTextLayout } from '../../scene/text-layout.ts'
 import { paintViewportFromExtrema, type PaintViewport } from '../../scene/paint-viewport.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
-import { assertRecordedGraphSource, hasUnconnectedRouteGraphSource, type RecordedGraphDocument } from './graph-connectors.ts'
+import { assertRecordedGraphSource, hasOriginalViewportRouteSource, type RecordedGraphDocument } from './graph-connectors.ts'
 
 /** Existing direct-emission envelope policy: formatted header/shape geometry,
  * raw paint strings and raw prepared text placement. Never final glyph proof. */
@@ -20,7 +20,7 @@ export interface GraphSourceViewportPolicy {
  * unsupported/conditional content; source geometry is never changed here. */
 export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): GraphSourceViewportPolicy | undefined {
   assertRecordedGraphSource(recorded)
-  if (!hasUnconnectedRouteGraphSource(recorded) || recorded.operations.length) return undefined
+  if (!hasOriginalViewportRouteSource(recorded) || recorded.operations.length) return undefined
   const view = recorded.geometry, leaves = recorded.labelList, header = recorded.header
   if (view.unit !== 'raw-pixel' || leaves.geometry !== view) return undefined
   const width = Number(formatSvgNumber(header.width)), height = Number(formatSvgNumber(header.height))

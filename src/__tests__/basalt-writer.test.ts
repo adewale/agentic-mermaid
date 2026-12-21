@@ -620,7 +620,7 @@ describe('Basalt complete closed graph document', () => {
         const outline = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0)
         const g = outline.geometry
         const numeric = node.semanticShape === 'doc' && g.kind === 'path' || g.kind === 'rect' || g.kind === 'line' || g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'polygon' || g.kind === 'compound' && (g.children.length === 2 && (g.children.every(child => child.kind === 'circle') || (node.semanticShape === 'div-rect' || node.semanticShape === 'lin-rect') && g.children[0]!.kind === 'rect' && g.children[1]!.kind === 'line') || (node.semanticShape === 'win-pane' || node.shape === 'subroutine') && g.children.length === 3 && g.children[0]!.kind === 'rect' && g.children[1]!.kind === 'line' && g.children[2]!.kind === 'line' || node.shape === 'cylinder' && (node.semanticShape === undefined || node.semanticShape === 'cyl') && g.children.length === 5 && g.children[0]!.kind === 'ellipse' && g.children[1]!.kind === 'rect' && g.children[2]!.kind === 'line' && g.children[3]!.kind === 'line' && g.children[4]!.kind === 'ellipse')
-        return numeric && (!outline.solid || node.shape === 'state-start' || node.shape === 'state-end') && node.shape !== 'state-note' && !node.icon && !node.image
+        return numeric && (!outline.solid || node.shape === 'state-start' || node.shape === 'state-end' || node.shape === 'state-fork' || node.shape === 'state-join') && node.shape !== 'state-note' && !node.icon && !node.image
       })
       if (!eligible) { expect(() => recordGraphDocument(ctx, fixture.source)).toThrow(); continue }
       const recorded = recordGraphDocument(ctx, fixture.source), context = sceneBackendContext(ctx.request), backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(context.style) })
@@ -1071,7 +1071,7 @@ describe('Basalt authentic same-slab rectangle documents', () => {
     expect(value.request.renderOptions.padding).toBe(3.141592653589793)
   })
   test('late unsupported content and source accessors refuse before paint or identity publication', () => {
-    for (const source of ['flowchart TD\nA\nB((Circle))', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\nA\nnote right of A : Note']) {
+    for (const source of ['flowchart TD\nA\nB@{ shape: cloud, label: "Cloud" }', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\nA\nnote right of A : Note']) {
       const value = nativeRouteRequest(source), revision = value.state.geometry.revision, ids = value.state.placement.identities.entries.length, boxes = value.state.geometry.boxes.owner.length, points = value.state.geometry.points.owner.length
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow('empty or flat')
       expect(value.state.geometry.revision).toBe(revision)
@@ -1504,8 +1504,8 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
       expect(recorded.labelList.texts[op.text]).toBe(node.labelBlock)
     }
   })
-  test('late unsupported shapes and State choices refuse the whole request before paint publication', () => {
-    for (const source of ['flowchart TD\nA{Decision}\nB((Circle))', 'flowchart TD\nA@{shape: diam,label: Semantic}', 'stateDiagram-v2\nstate Choice <<choice>>\nChoice --> A']) {
+  test('late semantic shapes and State notes refuse the whole request before paint publication', () => {
+    for (const source of ['flowchart TD\nA{Decision}\nB@{ shape: cloud, label: "Cloud" }', 'flowchart TD\nA@{ shape: diam, label: "Semantic" }', 'stateDiagram-v2\nA\nnote right of A : Note']) {
       const value = nativeRouteRequest(source), revision = value.state.geometry.revision, points = value.state.geometry.points.x.length, paths = value.state.geometry.paths.owner.length, owners = value.state.placement.identities.entries.length
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
       expect(value.state.geometry.revision).toBe(revision)
@@ -1598,4 +1598,88 @@ test('existing viewport policy uses actual written header and shape fields with 
   expect(written.viewport.sourcePolicy?.viewport).toEqual(original.viewport)
   expect(written.viewport.width).toBe(284.587204728)
   expect(written.viewport.sourceFrame.width).toBe(108.329092654)
+})
+
+describe('Basalt same-slab classic numeric node cohort', () => {
+  test('real classic workflow and State terminal programs retain original bodies, children and prepared labels', () => {
+    const sources = [
+      'flowchart LR\nInput([Start]) --> Prepare{{Prepare}}\nPrepare --> DB[(Database)]\nDB --> Call[[Call]]\nCall --> Done(((Done)))',
+      'stateDiagram-v2\n[*] --> Still\nStill --> Moving\nMoving --> Still\nMoving --> Crash\nCrash --> [*]',
+      'stateDiagram-v2\nstate fork1 <<fork>>\nstate join1 <<join>>\nstate choice1 <<choice>>\nstate h1 <<history>>\n[*] --> fork1\nfork1 --> A\nA --> join1\njoin1 --> choice1\nchoice1 --> h1 : yes\nh1 --> [*]',
+      'stateDiagram-v2\nstate "Fan out" as F <<fork>>\nstate "Pick one" as C <<choice>>\nstate H <<deephistory>>\nF --> C\nC --> H',
+    ]
+    for (const source of sources) {
+      const value = nativeRouteRequest(source), checkpoint = value.state.checkpoint(), bodies = value.state.nodes.map(node => node.box), blocks = value.state.nodes.map(node => node.labelBlock)
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, {}, recorded)
+      const backend = writeGraphDocument(recorded), written = writeFinalGraphSvg(recorded)
+      expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+      expect(written.svg).toBe(writeFinalGraphSvg(recordGraphDocument(oracle, source)).svg)
+      expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
+      expect(value.state.nodes.map(node => node.box)).toEqual(bodies)
+      expect(value.state.nodes.map(node => node.labelBlock)).toEqual(blocks)
+      for (const node of value.state.nodes) {
+        const texts = recorded.labelList.operations.filter(op => op.kind === 'prepared-text' && op.owner === node.owner)
+        const omitted = ['state-start', 'state-end', 'state-fork', 'state-join', 'state-choice'].includes(node.source.shape) && !node.source.label
+        expect(texts.length).toBe(omitted ? 0 : 1)
+        if (!omitted) {
+          const text = texts[0]
+          if (!text || text.kind !== 'prepared-text') throw new Error('Missing current prepared label')
+          expect(recorded.labelList.texts[text.text]).toBe(node.labelBlock)
+        }
+        if (node.source.shape === 'state-fork' || node.source.shape === 'state-join') {
+          expect(written.emission.tape.some(event => event.kind === 'leaf' && event.sourceBox === node.box && event.sourceSolidFill)).toBe(true)
+        }
+      }
+      const parser = new SaxesParser({ xmlns: false }), shapes: Array<Record<string, string>> = []
+      parser.on('opentag', tag => { if (['rect', 'circle', 'ellipse', 'polygon', 'line'].includes(tag.name)) shapes.push({ ...tag.attributes }) })
+      parser.write(backend.svg).close()
+      for (const node of value.state.nodes) expect(shapes.filter(attrs => attrs['data-id'] === `node-shape:${node.source.id}`)).toHaveLength(1)
+      value.state.rollback(checkpoint)
+      expect(isRecordedGraphDocument(recorded)).toBe(false)
+    }
+  })
+  test('compound provenance keeps even coincident cylinder bodies derived while subroutine bodies and bar frames reuse original boxes', () => {
+    const source = 'flowchart LR\nDB[(Database)]\nCall[[Call]]', value = nativeRouteRequest(source), cylinder = value.state.nodes.find(node => node.source.id === 'DB')!, subroutine = value.state.nodes.find(node => node.source.id === 'Call')!
+    value.state.geometry.setBox(cylinder.box, { owner: cylinder.owner, role: 'node', ...rectangleFromSize(8, 1e18, 100, 1e18) })
+    const frame = value.state.box(cylinder.box), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    const body = recorded.labelList.operations.find(op => op.kind === 'rect' && op.owner === cylinder.owner)
+    if (!body || body.kind !== 'rect') throw new Error('Missing derived cylinder body')
+    expect(recorded.geometry.boxes.y[body.primitive.index]).toBe(frame.y)
+    expect(recorded.geometry.boxes.height[body.primitive.index]).toBe(frame.height)
+    expect(body.primitive.index).not.toBe(cylinder.box)
+    expect(recorded.events.find(event => event.kind === 'leaf' && event.index === recorded.labelList.operations.indexOf(body))?.sourceBox).toBe(cylinder.box)
+    expect(recorded.labelList.operations.some(op => op.kind === 'rect' && op.owner === subroutine.owner && op.primitive.index === subroutine.box)).toBe(true)
+    const rules = recorded.surfaces.filter(surface => surface.kind === 'line' && surface.owner === subroutine.owner)
+    expect(rules).toHaveLength(2)
+    for (const rule of rules) if (rule.kind === 'line') {
+      expect(rule.sourceBox).toBe(subroutine.box)
+      expect(recorded.geometry.points.role[rule.start]).toBe('shape-vertex')
+      expect(recorded.geometry.points.role[rule.end]).toBe('shape-vertex')
+    }
+    const bar = nativeRouteRequest('stateDiagram-v2\nstate F <<fork>>'), node = bar.state.nodes[0]!, output = writeFinalGraphSvg(recordRouteGraphDocument(bar.state, bar.canvas, bar.request))
+    expect(output.components.labelLeaves?.observation.operations.some(op => op.kind === 'rect' && op.sourcePrimitive.index === node.box)).toBe(true)
+    expect(output.viewport.relation).toBe('fixed-unrepaired')
+    expect(output.viewport.sourcePolicy).toBeUndefined()
+  })
+  test('small State end rings preserve child paints/order and fake frame helpers cannot replace source geometry', () => {
+    const source = 'stateDiagram-v2\nA --> [*]', value = nativeRouteRequest(source), end = value.state.nodes.find(node => node.source.shape === 'state-end')!
+    value.state.geometry.setBox(end.box, { owner: end.owner, role: 'node', ...rectangleFromSize(3.1, 4.2, 1, 2) })
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), pieces = recorded.surfaces.filter(surface => surface.owner === end.owner)
+    expect(pieces).toHaveLength(2)
+    for (const piece of pieces) {
+      if (piece.kind !== 'circle') throw new Error('Expected actual end circle pair')
+      expect(recorded.geometry.ellipses.rx[piece.ellipse]).toBe(0)
+      expect(recorded.geometry.ellipses.cx[piece.ellipse]).toBe(3.6)
+    }
+    expect(pieces[0]?.paint.fill).toBe('none')
+    expect(pieces[0]?.paint.strokeWidth).toBe('1.5')
+    expect(pieces[1]?.paint.stroke).toBe('none')
+    expect(pieces[0]?.identity).toBeDefined()
+    expect(pieces[1]?.identity).toBeUndefined()
+    const actual = 'flowchart LR\nA((Circle)) o--o DB[(Database)]\nDB --> Call[[Call]]', first = nativeRouteRequest(actual), second = nativeRouteRequest(actual)
+    const expected = writeGraphDocument(recordRouteGraphDocument(first.state, first.canvas, first.request)).svg
+    second.state.box = () => { throw new Error('Replaceable frame helper must not be the outline authority') }
+    expect(writeGraphDocument(recordRouteGraphDocument(second.state, second.canvas, second.request)).svg).toBe(expected)
+    expect(() => writeDirectRectangleSvg(actual)).toThrow()
+  })
 })
