@@ -28,18 +28,17 @@ Read the lane status, inspect `git status`, and check remote heads before
 resuming. Preserve edits. Only the orchestrator integrates; lane commits remain
 on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 
-**Live collection, started 14:56 UTC:** root owns the fresh functional Fidelity
-run in `/workspace/basalt-tools/collections/fidelity-am06-reviewed-dbf2015`,
-using immutable `/workspace/basalt-lanes/view-qualified` at Trident `dbf2015`.
-Log: `/workspace/basalt-tools/fidelity-am06-reviewed-dbf2015-run.log`.
-Do not restart, edit its inputs, or reuse the older collection directory.
-Renderers/tests/builds are paused across lanes; source work may continue.
-Actual control job confirms all 352 files, two workers and preflight identity
-`3e95692f680f4a489d105f1d04bcf3b4bee508ca72c8aa8f987429812045ce5b`.
-No callback outcome or timing claim is available while it runs. The first CLI
-startup stopped before collection because its global oracle directory was
-unset; the active command sets `MERMAID_REFERENCE_DIR` to the same verified
-oracle already passed through `--reference`, with validation gates unchanged.
+**Last collection completed at 15:07 UTC; quiet window released at 15:08.**
+The fresh functional Fidelity panel and all 19 raw/audit archive members are
+[retained in Trident](https://github.com/adewale/trident/blob/f45fba3/results/basalt/fidelity-am06-reviewed.md).
+Scored original AM: 3,024 passed, 137 failed, 597 unsupported, 1,086 blocked;
+control: 4,844 passed. All 352 jsdom environments per target were observed;
+the same 20 import-gap/empty-suite files remain blocked. Original history is
+unchanged. This is partial semantic coverage, not full B0/G5 qualification.
+Preserve immutable `view-qualified` at `dbf2015` and collection directory
+`/workspace/basalt-tools/collections/fidelity-am06-reviewed-dbf2015`.
+No collector is active; development checks may run. Basalt's launcher now pins
+that reviewed collector in a separate cache; product diagnostics retain `f080278e`.
 
 ## Delivery rules
 
@@ -62,6 +61,121 @@ oracle already passed through `--reference`, with validation gates unchanged.
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — hidden arrows and numeric Document output verified
+
+- Integrated certifier `e81170896` and writer `d866658a9`. The graph checker
+  reads genuine final marker definitions, bindings, route operands and paint
+  order. A nonempty supported arrow fully covered by later opaque artwork now
+  fails `MARKER_OCCLUDED`; unknown placements/repaints remain unverified. The
+  existing marker math is reused unchanged. This remains a partial checker.
+- Document's source-owned M/H/V/Q/Q/Z recipe is selected before creating its
+  old string/Scene/sampled ink. Five vertices and two distinct controls retain
+  exact owners and Float64 coordinates; no polyline or ink envelope is invented.
+- Runtime `a862d05a9` passes 209 affected tests (25,578 assertions), all 656
+  frozen-original public SVG comparisons, and 182/217 graph writer backend/
+  public comparisons with 35 explicit refusals and zero repairs/mismatches.
+  An independent actual Start→Stop endpoint seed agrees with the old checker:
+  ordinary output is old-passed/new-unverified; covered output fails both.
+- Initial canonical checking found three strict-type errors (readonly marker
+  points, a narrowed owner captured in a closure, and optional test coordinates).
+  Fixes `2b44e7dd3` and `44612505b` detach only private marker operands, capture
+  the validated owner and explicitly reject missing test coordinates. Root
+  `bb0a9903c` passes canonical core/repository typechecks, four affected targets
+  (179 assertions), and all 1,343 six-stage/source-metric checkpoints across
+  216 diagrams plus one no-kernel not-run. Earlier reports retain their actual
+  `a862d05a9` runtime revision rather than being relabelled.
+- Evidence in `/workspace/basalt-evidence/`: `document-marker-*.log`,
+  `document-shared-integration-tests.log`, `route-document-marker.json`,
+  `public-svg-document-marker-parity.json`, `graph-document-document-corpus.json`
+  and `marker-independent-a862/observations.json`. Eleven changed code/test files
+  pass targeted lint; diff checks pass. No whole-family gate/cutover or timing
+  claim follows. Decorated rectangles are queued; the writer lane next takes
+  the independently implementable origin stage to shorten routing's critical path.
+
+### 2026-12-21 — cylinder and sixth route stage verified
+
+- Integrated writer `55080a20a` and route `6021131b9b`: the vertical database
+  cylinder preserves its five actual child paints and exact rail arithmetic;
+  rank distance preserves the source contacts, group regrowth, retirement and
+  rollback behavior. Other cylinder variants remain explicit refusals.
+- Clean root `341af0ca1` passes canonical core/repository typechecks and 299
+  affected tests (37,758 assertions). All 1,343 stage 1–6/source-metric
+  checkpoints match across 216 diagrams, with one no-kernel not-run. All 656
+  public SVG outputs match the frozen original byte for byte.
+- The closed graph writer matches backend/public bytes for 181/217 real graph
+  inputs; 36 requests are explicitly refused, with zero repairs or mismatches.
+  Evidence: `cylinder-rank-*.log`, `route-cylinder-rank.json`,
+  `public-svg-cylinder-rank-parity.json` and `graph-document-cylinder-corpus.json`
+  in `/workspace/basalt-evidence/`. These are functional checks, not timing or
+  complete family qualification. Thirteen route stages and G1–G8 remain open.
+- Next integration units are emitted-fact marker occlusion and the official
+  Document recipe. Bundle routing is progressing on its lane; current public
+  renderer selection remains unchanged.
+
+### 2026-12-21 — subroutines, emitted markers and fifth route stage verified
+
+- Integrated writer `16d32ade0` and `6c2ecc7a9`: the actual subroutine
+  rectangle/rail compound retains child paint/order and first-only DOM hooks.
+  The marker serializer records actual formatted local geometry, paint, units,
+  viewport/presentation absence and definition-reference bindings. These facts
+  are not marker ink certificates. Root's subroutine checks pass both canonical
+  projects, 36 tests (11,452 assertions) and 172/217 admitted backend/public
+  comparisons; 45 refusals remain explicit.
+- Integrated route `30a1d586d`: peer centering uses the same proposal order,
+  original origins/callback boundary, journalled sparse edits and soft budgets.
+  Exact rollback restores hard-rubric inputs; no fabricated hard measurement
+  or new hard admission rule is introduced. The real `pele-110` accepted case
+  preserves the source policy even when its intermediate hard reading rises.
+- Root runtime `458ce71a0` passes 292 affected tests (25,461 assertions), all
+  1,120 stage 1–5/source-metric snapshots across 216 diagrams, one no-kernel
+  not-run, and all 656 reference public SVG bytes. The new writer still matches
+  172 backend/public real diagrams with 45 refusals. Initial core checking found
+  two evaluation-only typing errors; `4957f8353` fixes the stage-specific metric
+  type and predecessor guard without inventing values. Root `01c34baf3` passes
+  canonical core/repository checking; retained runtime reports still cite
+  `458ce71a0`, and only the evaluation runner differs.
+- Evidence: `subroutine-integration-*.log`,
+  `marker-facts-centering-*.log`, `route-marker-facts-centering.json`,
+  `public-svg-marker-facts-centering-parity.json` and
+  `graph-document-marker-corpus.json` in `/workspace/basalt-evidence/`.
+  The 15:30 UTC GitHub watchdog found every active lane fresh. Stage six,
+  remaining path/shape coverage and hidden-marker proof are next; fourteen
+  route stages and whole-family G1–G8/cutovers remain unfinished.
+
+### 2026-12-21 — numeric shapes, hidden text and caption repair verified
+
+- Integrated writer `e3e9a9f7c`, `3d6b0d818` and `f6cefabb5`: exact Float64
+  ellipse centers/radii have validated, journalled, detached read-only storage.
+  Shape vertices retain their ordered polygon spans and cannot be replaced as
+  route points. Circle/ellipse/polygon leaves and bounded two-circle terminals
+  preserve actual child paint/order and first-only DOM hooks. Status/solid-fill
+  source hints remain distinct from emitted facts. Arbitrary compounds, paths,
+  artwork and media remain outside the closed subset.
+- Integrated graph text checker from `8ffa02d9a` and `b8ee4d65a`, excluding
+  lane status files. Genuine final output order, default text preparation and
+  a later opaque rectangular interior can establish `TEXT_OCCLUDED`, using
+  the current predicate. Partial covers, other profiles/fonts/resources and
+  unsupported ink remain unknown. The check never passes a whole graph.
+- Integrated route `b65e256ce`: the actual labelled off-outline repair now
+  uses shared caption seating, including the original fallback/search order.
+  Missing anchors append through the slab and journal their metadata; nested
+  rollback restores absence without a label-removal shortcut. Stage five and
+  the remaining route pipeline are still unfinished.
+- Root's clean `657c78634` passes canonical core/repository checking and
+  353 affected tests (26,299 assertions), all 896 stage 1–4/source-metric
+  snapshots across 216 diagrams with one no-kernel not-run, and all 656 public
+  legacy SVG comparisons. The new document writer independently matches
+  backend/public bytes on 170 of 217 real Flowchart/State inputs; 47 explicit
+  refusals remain unverified. Evidence: `numeric-text-caption-*.log`,
+  `route-numeric-text-caption.json`, `public-svg-numeric-text-caption-parity.json`
+  and `graph-document-numeric-corpus.json` in `/workspace/basalt-evidence/`.
+- Fresh original-AM Fidelity is published at Trident `f45fba3`, separately
+  from historical peers, with all raw records and failed startup/audit attempts.
+  Basalt's collector now pins the exact tested `dbf2015` in its own installed
+  cache. Seven launcher tests (29 assertions), clean cache preparation and the
+  unchanged product diagnostics link to `f080278e` verify that boundary.
+  No family cutover, complete G1–G8 or speed claim is made.
 
 ### 2026-12-21 — full graph subset and fourth route stage verified
 

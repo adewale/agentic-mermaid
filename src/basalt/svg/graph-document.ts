@@ -10,7 +10,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
 import { buildStyleBlock, createCommonPaletteCssResolver, svgOpenTag, svgRootStyle } from '../../theme.ts'
-import { isRecordedGraphDocument, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type GraphCompoundOccurrence, type WrittenGraphConnectors } from './graph-connectors.ts'
+import { isRecordedGraphDocument, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type WrittenGraphConnectors } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
 
 export interface GraphDocumentOptions { readonly pageBackdrop?: boolean }
@@ -36,19 +36,20 @@ export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContex
   | Readonly<{ kind: 'leaf' | 'connector' | 'surface'; operationIndex: number; observed: GeometryContext; written: boolean }>
 )
 export interface WrittenGraphSurface {
-  readonly kind: 'line' | 'top-band' | 'circle' | 'ellipse' | 'polygon'
+  readonly kind: 'line' | 'top-band' | 'circle' | 'ellipse' | 'polygon' | 'document-path'
   readonly declaredOwner: number
   readonly sourceIndex: number
   readonly diagnosticIdentity?: Readonly<{ id: string; role: string }>
   /** Source shape hint and compound occurrence indices, never DOM attributes. */
   readonly sourceSolidFill?: true
-  readonly compound?: Readonly<{ childIndex: number; childCount: 2 | 3 }>
+  readonly compound?: Readonly<{ childIndex: number; childCount: 2 | 3 | 5 }>
   readonly publicIdentity?: Readonly<{ id: string; role: string }>
   /** Post-format operands actually serialized, never recovered by parsing d. */
   readonly geometry: Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }> | Readonly<{ kind: 'top-band'; x: number; y: number; right: number; bottom: number; radius: number; topStart?: number; topEnd?: number; shoulderY?: number }>
     | Readonly<{ kind: 'circle'; cx: number; cy: number; r: number }> | Readonly<{ kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }>
-    | Readonly<{ kind: 'polygon'; pointStart: number; pointCount: number; closed: true }>
-  readonly primitive: Readonly<{ kind: 'box' | 'path' | 'ellipse'; index: number }>
+    | Readonly<{ kind: 'polygon'; pointStart: number; pointCount: number; closed: true }> | DocumentNodePathRefs
+  /** Document paths retain explicit command refs, never a fake polyline row. */
+  readonly primitive?: Readonly<{ kind: 'box' | 'path' | 'ellipse'; index: number }>
   readonly paint: LeafPaint
 }
 export interface GraphFinalDocumentContext {
@@ -165,6 +166,21 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       const start = surfaceSlab.appendPoint({ owner: op.owner, role: 'route', x: facts.x1, y: facts.y1 })
       surfaceSlab.appendPoint({ owner: op.owner, role: 'route', x: facts.x2, y: facts.y2 })
       primitive = Object.freeze({ kind: 'path', index: surfaceSlab.appendPath({ owner: op.owner, pointStart: start, pointCount: 2 }) })
+    } else if (op.kind === 'document-path') {
+      tag = 'path'
+      const emittedPoint = (index: number, role: 'shape-vertex' | 'curve-control') => {
+        if (view.points.owner[index] !== op.owner || view.points.active[index] !== 1 || view.points.role[index] !== role) throw new TypeError('Document path requires current owner-bound vertices and controls')
+        const x = n(view.points.x[index]!), y = n(view.points.y[index]!)
+        return { index: surfaceSlab.appendPoint({ owner: op.owner, role, x, y }), x, y }
+      }
+      const start = emittedPoint(op.start, 'shape-vertex'), topRight = emittedPoint(op.topRight, 'shape-vertex'), shoulder = emittedPoint(op.rightShoulder, 'shape-vertex'), firstControl = emittedPoint(op.firstControl, 'curve-control'), middle = emittedPoint(op.middle, 'shape-vertex'), secondControl = emittedPoint(op.secondControl, 'curve-control'), left = emittedPoint(op.leftShoulder, 'shape-vertex')
+      if (topRight.y !== start.y || shoulder.x !== topRight.x || middle.y !== shoulder.y || left.x !== start.x || left.y !== shoulder.y) throw new TypeError('Document path points disagree with its fixed H/V/Q commands')
+      const d = `M${start.x} ${start.y}H${topRight.x}V${shoulder.y}Q${firstControl.x} ${firstControl.y} ${middle.x} ${middle.y}Q${secondControl.x} ${secondControl.y} ${left.x} ${left.y}Z`
+      geometry = attribute('d', d)
+      facts = Object.freeze({ kind: 'document-path', start: start.index, topRight: topRight.index, rightShoulder: shoulder.index, firstControl: firstControl.index, middle: middle.index, secondControl: secondControl.index, leftShoulder: left.index })
+      // The explicit command refs are the geometry. No polyline/ink envelope is
+      // fabricated for the controls, and no broadphase bound is certified.
+      primitive = undefined
     } else if (op.kind === 'top-band') {
       tag = 'path'
       const x = view.boxes.x[op.box]!, y = view.boxes.y[op.box]!, width = view.boxes.width[op.box]!, height = view.boxes.height[op.box]!, r = Math.max(0, Math.min(op.radius, width / 2, height))
@@ -185,7 +201,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     const publicIdentity = identity && hasDomSvgIdentityRole(identity.role) ? Object.freeze({ id: identity.id, role: identity.role }) : undefined
     if (publicIdentity) attrs += attribute('data-id', publicIdentity.id) + attribute('data-role', publicIdentity.role)
     plain(`<${tag}${attrs} />`)
-    surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: Object.freeze({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, primitive, paint: Object.freeze(writtenPaint) }))
+    surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: Object.freeze({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, ...(primitive ? { primitive } : {}), paint: Object.freeze(writtenPaint) }))
     tape.push(Object.freeze({ kind: 'surface', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: surfaces.length - 1, observed: surfaceContext, written: true, ...(event.compound ? { compound: event.compound } : {}) }))
   }
   if (ancestors) throw new TypeError('Graph writer retained an unclosed wrapper')

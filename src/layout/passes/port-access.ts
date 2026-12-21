@@ -1,4 +1,6 @@
-import type { Point, PositionedEdge, PositionedGroup } from '../../types.ts'
+import type { LabelMetricsStyle } from '../route-geometry.ts'
+import { ownsLayoutRouteInputs } from '../route-marker-clearance.ts'
+import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import type { ShapeRoutingInput } from '../../shape-outline.ts'
 import type { TerminalPresentation } from '../terminal-assignment.ts'
 
@@ -80,4 +82,12 @@ export function portLaneJournal<Node, Edge, Group>(storage: PortLaneStorage<Node
       }
     },
   }
+}
+
+export function positionedRouteAccess(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: LabelMetricsStyle) {
+  return portLaneJournal<PositionedNode, PositionedEdge, PositionedGroup>({
+    nodes, edges, groups, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
+    group: group => group, children: group => group.children, ownsInputs: () => ownsLayoutRouteInputs(edges, style),
+    setAxis(node, axis, value) { node[axis] = value }, setPoints(edge, points) { edge.points = points }, setLabel(edge, label) { edge.labelPosition = label },
+  })
 }

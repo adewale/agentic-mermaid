@@ -7,10 +7,11 @@ import { isOutwardShapeApproach, trimOccludedShapeEndpoint } from '../../shape-c
 import { STROKE_WIDTHS, type ResolvedRenderStyle } from '../../styles.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossStart, nodeMainStart } from '../geometry.ts'
-import { positionedEdgeForwardish, sameFlowLayer, packFlowLayerGeometry, flowForwardish, nodeInsideFrames, routeClearOfNodes, nodeInsideGroups, shiftNodeSetCross, crossShiftSafe } from './shared.ts'
+import { sameFlowLayer, packFlowLayerGeometry, flowForwardish, nodeInsideFrames, routeClearOfNodes, shiftNodeGeometryCross, crossShiftGeometrySafe } from './shared.ts'
 import { offOutlineRoute } from './obstacle-routing.ts'
 import { edgeInk, finiteBox, type GraphPaintStyle } from '../graph-paint-support.ts'
-import { nodePaintBounds } from '../../scene/bounds.ts'
+import { shapePaintBounds } from '../../scene/bounds.ts'
+import { positionedRouteAccess, type PortLaneAccess } from './port-access.ts'
 import { formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { shapeOutline, type ShapeRoutingInput } from '../../shape-outline.ts'
 import { withinLayoutPreferenceBudget, MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, terminalHookLength } from '../route-geometry.ts'
@@ -19,15 +20,27 @@ import { captionRidesRun } from '../route-values.ts'
 /** Make room for a parent without changing any disconnected tree internally.
  * This is a bounded cross-axis packing proposal over complete painted supports;
  * unknown paint, containment, cycles or a negative position keep the old layout. */
-function makeRoomForPeerCenter(
-  hub: PositionedNode, delta: number, nodes: PositionedNode[], edges: PositionedEdge[],
-  groups: PositionedGroup[], graph: MermaidGraph, style: GraphPaintStyle, beforeMove?: () => void,
+export type PeerCenterGeometry<Node, Edge, Group> = Pick<PortLaneAccess<Node, Edge, Group>,
+  'nodes' | 'edges' | 'groups' | 'id' | 'shape' | 'edge' | 'points' | 'label' | 'group' | 'children' | 'setAxis' | 'setPoints' | 'setLabel' | 'nearNodes' | 'nearEdges'> & {
+  features(node: Node): Pick<PositionedNode, 'icon' | 'image'>
+}
+export interface PeerCenterCandidate<Node, Edge, Group> {
+  geometry: PeerCenterGeometry<Node, Edge, Group>
+  publish(beforeMove?: () => void): void
+  discard(): void
+}
+export function makeRoomForPeerGeometry<Node, Edge, Group>(
+  hub: Node, delta: number, access: PeerCenterGeometry<Node, Edge, Group>,
+  graph: MermaidGraph, style: GraphPaintStyle,
+  candidate: () => PeerCenterCandidate<Node, Edge, Group>, beforeMove?: () => void,
 ): boolean {
+  const { nodes, edges, groups } = access
   if (groups.length || graph.stateNotes?.length || graph.floatingStateNotes?.length || !withinLayoutPreferenceBudget(graph)
-    || nodes.some(n => n.shape !== 'rectangle' || n.icon || n.image || n.semanticShape) || edges.some(e => e.label)) return false
-  const adjacent = new Map(nodes.map(n => [n.id, [] as string[]]))
+    || nodes.some(n => access.shape(n).shape !== 'rectangle' || access.features(n).icon || access.features(n).image || access.shape(n).semanticShape) || edges.some(e => access.edge(e).label)) return false
+  const adjacent = new Map(nodes.map(n => [access.id(n), [] as string[]]))
   const incoming = new Map<string, number>()
-  for (const edge of edges) {
+  for (const at of edges) {
+    const edge = access.edge(at)
     if (edge.source === edge.target || !adjacent.has(edge.source) || !adjacent.has(edge.target)) return false
     const count = (incoming.get(edge.target) ?? 0) + 1
     if (count > 1) return false
@@ -38,81 +51,109 @@ function makeRoomForPeerCenter(
   const components: Array<{ ids: Set<string>; supports: Rectangle[]; offset: number }> = []
   const componentOf = new Map<string, number>()
   for (const node of nodes) {
-    if (componentOf.has(node.id)) continue
-    const ids = new Set([node.id]), queue = [node.id]
+    if (componentOf.has(access.id(node))) continue
+    const ids = new Set([access.id(node)]), queue = [access.id(node)]
     for (let cursor = 0; cursor < queue.length; cursor++) {
       const id = queue[cursor]!
       componentOf.set(id, components.length)
       for (const neighbor of adjacent.get(id)!) if (!ids.has(neighbor)) { ids.add(neighbor); queue.push(neighbor) }
     }
     // A weak component with one parent per node is a tree only at V-1 edges.
-    if (edges.filter(e => ids.has(e.source)).length !== ids.size - 1) return false
+    if (edges.filter(e => ids.has(access.edge(e).source)).length !== ids.size - 1) return false
     components.push({ ids, supports: [], offset: 0 })
   }
   if (components.length < 2) return false
   let remaining = MAX_PREFERENCE_NODES * MAX_PREFERENCE_EDGES
   const work = (units = 1) => (remaining -= units) >= 0
-  if (edges.some(edge => !work(edge.points.length))) return false
-  const stagedNodes = nodes.map(n => ({ ...n }))
-  const stagedEdges = edges.map(e => ({ ...e, points: e.points.map(p => ({ ...p })), ...(e.labelPosition ? { labelPosition: { ...e.labelPosition } } : {}) }))
-  const movedIds = new Set([hub.id])
-  shiftNodeSetCross(movedIds, stagedNodes, stagedEdges, graph.direction, delta)
+  if (edges.some(edge => !work(access.points(edge).length))) return false
+  const hubBefore = { ...access.shape(hub) }
+  const componentStarts = components.map(c => Math.min(...nodes.filter(n => c.ids.has(access.id(n))).map(n => nodeCrossCenter(access.shape(n), graph.direction))))
+  const originalCrossings = countEdgeCrossings(edges.map(at => ({ style: access.edge(at).style, points: access.points(at) })))
+  const staged = candidate(), current = staged.geometry
+  const movedIds = new Set([access.id(hub)])
+  let published = false
   try {
-    for (const node of stagedNodes) {
-      const piece = shapeOutline(node, { fill: node.inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)',
-        stroke: node.inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)',
-        strokeWidth: formatSvgNumericAttribute('stroke-width', node.inlineStyle?.['stroke-width'] ?? String(style.nodeLineWidth ?? STROKE_WIDTHS.innerBox)) }, style.cornerRadius)
-      const bounds = nodePaintBounds({ kind: 'shape', id: node.id, role: 'node', geometry: piece.geometry, paint: piece.paint, ...(piece.childPaints ? { childPaints: piece.childPaints } : {}) })
-      if (!finiteBox(bounds)) return false
-      components[componentOf.get(node.id)!]!.supports.push(bounds)
-    }
-    for (const edge of stagedEdges) {
-      const ink = edgeInk(edge, style, work)
-      if (!ink) return false
-      components[componentOf.get(edge.source)!]!.supports.push(...ink.shafts, ...ink.markers.map(m => m.bounds!), ...(ink.label ? [ink.label] : []))
-    }
-  } catch {
-    // Unsupported written paint cannot justify an optional displacement.
-    return false
-  }
-  const f = layoutFlow(graph.direction)
-  const gap = DEFAULTS.nodeSpacing
-  const lo = (b: Rectangle) => f.isHorizontal ? b.y : b.x
-  const hi = (b: Rectangle) => f.isHorizontal ? b.bottom : b.right
-  const mainLo = (b: Rectangle) => f.isHorizontal ? b.x : b.y
-  const mainHi = (b: Rectangle) => f.isHorizontal ? b.right : b.bottom
-  const anchor = components[componentOf.get(hub.id)!]!
-  const settled = [anchor]
-  const origin = nodeCrossCenter(hub, graph.direction)
-  const start = (c: typeof anchor) => Math.min(...nodes.filter(n => c.ids.has(n.id)).map(n => nodeCrossCenter(n, graph.direction)))
-  // Nearest components settle first; their whole trees move together and can
-  // displace the next component, rather than severing its connecting routes.
-  const pending = components.filter(c => c !== anchor).map(c => ({ c, position: start(c) }))
-    .sort((a, b) => Math.abs(a.position - origin) - Math.abs(b.position - origin))
-  for (const { c, position } of pending) {
-    const sign = position < origin ? -1 : 1
-    let clear = false
-    while (!clear) {
-      clear = true
-      for (const prior of settled) for (const a of prior.supports) for (const b of c.supports) {
-        if (!work()) return false
-        if (mainHi(a) + gap <= mainLo(b) || mainHi(b) + gap <= mainLo(a)) continue
-        if (hi(a) + prior.offset + gap <= lo(b) + c.offset || hi(b) + c.offset + gap <= lo(a) + prior.offset) continue
-        c.offset = sign > 0 ? hi(a) + prior.offset + gap - lo(b) : lo(a) + prior.offset - gap - hi(b)
-        clear = false
+    shiftNodeGeometryCross(current, movedIds, graph.direction, delta)
+    try {
+      for (const at of nodes) {
+        const node = current.shape(at)
+        const piece = shapeOutline(node, { fill: node.inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)',
+          stroke: node.inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)',
+          strokeWidth: formatSvgNumericAttribute('stroke-width', node.inlineStyle?.['stroke-width'] ?? String(style.nodeLineWidth ?? STROKE_WIDTHS.innerBox)) }, style.cornerRadius)
+        const bounds = shapePaintBounds(piece.geometry, piece.paint, piece.childPaints)
+        if (!finiteBox(bounds)) return false
+        components[componentOf.get(access.id(at))!]!.supports.push(bounds)
       }
+      for (const at of edges) {
+        const edge = current.edge(at), ink = edgeInk({ ...edge, points: current.points(at), labelPosition: current.label(at) }, style, work)
+        if (!ink) return false
+        components[componentOf.get(edge.source)!]!.supports.push(...ink.shafts, ...ink.markers.map(m => m.bounds!), ...(ink.label ? [ink.label] : []))
+      }
+    } catch {
+      // Unsupported written paint cannot justify an optional displacement.
+      return false
     }
-    if (c.offset) shiftNodeSetCross(c.ids, stagedNodes, stagedEdges, graph.direction, c.offset)
-    settled.push(c)
-  }
-  if (stagedNodes.some(n => n.x < 0 || n.y < 0)) return false
-  const beforeHub = stagedNodes.map(n => n.id === hub.id ? hub : n)
-  if (!crossShiftSafe(movedIds, beforeHub, stagedEdges, graph.direction, delta, style)
-    || countEdgeCrossings(stagedEdges) > countEdgeCrossings(edges)) return false
-  beforeMove?.()
-  for (let i = 0; i < nodes.length; i++) { nodes[i]!.x = stagedNodes[i]!.x; nodes[i]!.y = stagedNodes[i]!.y }
-  for (let i = 0; i < edges.length; i++) { edges[i]!.points = stagedEdges[i]!.points; edges[i]!.labelPosition = stagedEdges[i]!.labelPosition }
-  return true
+    const f = layoutFlow(graph.direction)
+    const gap = DEFAULTS.nodeSpacing
+    const lo = (b: Rectangle) => f.isHorizontal ? b.y : b.x
+    const hi = (b: Rectangle) => f.isHorizontal ? b.bottom : b.right
+    const mainLo = (b: Rectangle) => f.isHorizontal ? b.x : b.y
+    const mainHi = (b: Rectangle) => f.isHorizontal ? b.right : b.bottom
+    const anchor = components[componentOf.get(access.id(hub))!]!
+    const settled = [anchor]
+    const origin = nodeCrossCenter(hubBefore, graph.direction)
+    const start = (c: typeof anchor) => componentStarts[components.indexOf(c)]!
+    // Nearest components settle first; their whole trees move together and can
+    // displace the next component, rather than severing its connecting routes.
+    const pending = components.filter(c => c !== anchor).map(c => ({ c, position: start(c) }))
+      .sort((a, b) => Math.abs(a.position - origin) - Math.abs(b.position - origin))
+    for (const { c, position } of pending) {
+      const sign = position < origin ? -1 : 1
+      let clear = false
+      while (!clear) {
+        clear = true
+        for (const prior of settled) for (const a of prior.supports) for (const b of c.supports) {
+          if (!work()) return false
+          if (mainHi(a) + gap <= mainLo(b) || mainHi(b) + gap <= mainLo(a)) continue
+          if (hi(a) + prior.offset + gap <= lo(b) + c.offset || hi(b) + c.offset + gap <= lo(a) + prior.offset) continue
+          c.offset = sign > 0 ? hi(a) + prior.offset + gap - lo(b) : lo(a) + prior.offset - gap - hi(b)
+          clear = false
+        }
+      }
+      if (c.offset) shiftNodeGeometryCross(current, c.ids, graph.direction, c.offset)
+      settled.push(c)
+    }
+    if (nodes.some(n => current.shape(n).x < 0 || current.shape(n).y < 0)) return false
+    const beforeHub = { ...current, shape: (node: Node) => access.id(node) === access.id(hub) ? hubBefore : current.shape(node), nearNodes: undefined, nearEdges: undefined }
+    if (!crossShiftGeometrySafe(beforeHub, movedIds, graph.direction, delta, style)
+      || countEdgeCrossings(edges.map(at => ({ style: current.edge(at).style, points: current.points(at) }))) > originalCrossings) return false
+    staged.publish(beforeMove)
+    published = true
+    return true
+  } finally { if (!published) staged.discard() }
+}
+
+/** The established default producer keeps its private candidate allocation and
+ * full publication. The direct consumer instead supplies an actual journal. */
+function makeRoomForPeerCenter(hub: PositionedNode, delta: number, nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, style: GraphPaintStyle, beforeMove?: () => void): boolean {
+  const access = { ...positionedRouteAccess(nodes, edges, groups, style), features: (node: PositionedNode) => node }
+  return makeRoomForPeerGeometry(hub, delta, access, graph, style, () => {
+    const stagedNodes = nodes.map(n => ({ ...n }))
+    const stagedEdges = edges.map(e => ({ ...e, points: e.points.map(p => ({ ...p })), ...(e.labelPosition ? { labelPosition: { ...e.labelPosition } } : {}) }))
+    const nodeMap = new Map(nodes.map((node, i) => [node, stagedNodes[i]!])), edgeMap = new Map(edges.map((edge, i) => [edge, stagedEdges[i]!]))
+    const geometry = { ...access,
+      shape: (node: PositionedNode) => nodeMap.get(node)!, points: (edge: PositionedEdge) => edgeMap.get(edge)!.points,
+      label: (edge: PositionedEdge) => edgeMap.get(edge)!.labelPosition,
+      setAxis(node: PositionedNode, axis: 'x' | 'y', value: number) { nodeMap.get(node)![axis] = value },
+      setPoints(edge: PositionedEdge, points: Point[]) { edgeMap.get(edge)!.points = points },
+      setLabel(edge: PositionedEdge, label: Point | undefined) { edgeMap.get(edge)!.labelPosition = label },
+    }
+    return { geometry, discard() {}, publish(before) {
+      before?.()
+      for (let i = 0; i < nodes.length; i++) { nodes[i]!.x = stagedNodes[i]!.x; nodes[i]!.y = stagedNodes[i]!.y }
+      for (let i = 0; i < edges.length; i++) { edges[i]!.points = stagedEdges[i]!.points; edges[i]!.labelPosition = stagedEdges[i]!.labelPosition }
+    } }
+  }, beforeMove)
 }
 
 export type PeerSizingBox = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>
@@ -340,16 +381,17 @@ function reanchorPeerFlowEnds<Node, Edge>(access: PeerSizingAccess<Node, Edge>, 
   }
 }
 
-export function centerPeerBarycenters(
-  nodes: PositionedNode[],
-  edges: PositionedEdge[],
-  groups: PositionedGroup[],
-  graph: MermaidGraph,
-  style: LabelMetricsStyle,
-  beforeMove?: () => void,
-): void {
+export function centerPeerBarycenters(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, style: LabelMetricsStyle, beforeMove?: () => void): void {
+  const access = { ...positionedRouteAccess(nodes, edges, groups, style), features: (node: PositionedNode) => node }
+  centerPeerGeometry(access, graph, style, (hub, delta, before) => makeRoomForPeerCenter(hub, delta, nodes, edges, groups, graph, style, before), beforeMove)
+}
+
+export function centerPeerGeometry<Node, Edge, Group>(access: PeerCenterGeometry<Node, Edge, Group>, graph: MermaidGraph, style: LabelMetricsStyle, makeRoom: (hub: Node, delta: number, beforeMove?: () => void) => boolean, beforeMove?: () => void): void {
+  const { nodes, edges, groups } = access
+  const frames = function* (items: readonly Group[]): Generator<PeerSizingBox> { for (const item of items) { yield access.group(item); yield* frames(access.children(item)) } }
+  const inside = (node: Node) => nodeInsideFrames(access.shape(node), frames(groups))
   const reaches = graphReachability(graph.edges)
-  const nodeMap = new Map(nodes.map(n => [n.id, n]))
+  const nodeMap = new Map(nodes.map(n => [access.id(n), n]))
   // Co-ranking a mixed-label fan-in pre-ELK is the default (see layout-engine
   // corankFanInBalancingLabels; disable with APL_NO_CORANK_FANIN). Once the
   // fan-in sources share a rank, the labeled-edge exclusion below is what
@@ -358,14 +400,14 @@ export function centerPeerBarycenters(
   // guard still rejects any fan-in the balancing failed to co-rank, and the
   // fan-out side stays strict.
   const corankFanin = !layoutEnvFlag('APL_NO_CORANK_FANIN')
-  const candidatePeers = (candidateEdges: PositionedEdge[], peerEnd: 'source' | 'target', allowLabels = false): PositionedNode[] | undefined => {
+  const candidatePeers = (candidateEdges: Edge[], peerEnd: 'source' | 'target', allowLabels = false): Node[] | undefined => {
     if (candidateEdges.length < 2 || candidateEdges.length > 6) return undefined
-    const firstStyle = candidateEdges[0]!.style
-    if (candidateEdges.some(edge => edge.style !== firstStyle)) return undefined
-    if (!allowLabels && candidateEdges.some(edge => edge.label)) return undefined
-    const ids = candidateEdges.map(edge => edge[peerEnd])
+    const firstStyle = access.edge(candidateEdges[0]!).style
+    if (candidateEdges.some(edge => access.edge(edge).style !== firstStyle)) return undefined
+    if (!allowLabels && candidateEdges.some(edge => access.edge(edge).label)) return undefined
+    const ids = candidateEdges.map(edge => access.edge(edge)[peerEnd])
     if (new Set(ids).size !== ids.length) return undefined
-    const peers = ids.map(id => nodeMap.get(id)).filter((node): node is PositionedNode => !!node)
+    const peers = ids.map(id => nodeMap.get(id)).filter((node): node is Node => node !== undefined)
     if (peers.length !== ids.length) return undefined
     // Peer-shape gate depends on the side. FAN-IN peers (peerEnd 'source') may be
     // any PORT_EXACT shape: no downstream pass re-spreads fan-in sources, so a
@@ -378,38 +420,39 @@ export function centerPeerBarycenters(
     // clean straight-to-middle-child emit for a worse off-centre one. The hub itself
     // may still be a diamond (moveHub guard) — its fan-out is re-spread by that pass.
     const peerShapeOk = peerEnd === 'source'
-      ? (node: PositionedNode) => PORT_EXACT.has(node.shape)
-      : (node: PositionedNode) => node.shape === 'rectangle'
-    if (!peers.every(node => peerShapeOk(node) && !nodeInsideGroups(node, groups))) return undefined
-    if (!sameFlowLayer(peers, graph.direction, 28)) return undefined
+      ? (node: Node) => PORT_EXACT.has(access.shape(node).shape)
+      : (node: Node) => access.shape(node).shape === 'rectangle'
+    if (!peers.every(node => peerShapeOk(node) && !inside(node))) return undefined
+    if (!sameFlowLayer(peers.map(node => access.shape(node)), graph.direction, 28)) return undefined
     for (let i = 0; i < peers.length; i++) for (let j = 0; j < peers.length; j++) {
-      if (i !== j && reaches(peers[i]!.id, peers[j]!.id)) return undefined
+      if (i !== j && reaches(access.id(peers[i]!), access.id(peers[j]!))) return undefined
     }
     return peers
   }
 
   for (let pass = 0; pass < 3; pass++) {
-    const bySource = new Map<string, PositionedEdge[]>()
-    const byTarget = new Map<string, PositionedEdge[]>()
-    for (const edge of edges) {
-      if (!positionedEdgeForwardish(edge, nodeMap, graph.direction)) continue
+    const bySource = new Map<string, Edge[]>()
+    const byTarget = new Map<string, Edge[]>()
+    for (const at of edges) {
+      const edge = access.edge(at), source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
+      if (edge.source === edge.target || source === undefined || target === undefined || !flowForwardish(access.shape(source), access.shape(target), graph.direction)) continue
       if (!bySource.has(edge.source)) bySource.set(edge.source, [])
-      bySource.get(edge.source)!.push(edge)
+      bySource.get(edge.source)!.push(at)
       if (!byTarget.has(edge.target)) byTarget.set(edge.target, [])
-      byTarget.get(edge.target)!.push(edge)
+      byTarget.get(edge.target)!.push(at)
     }
 
     let moved = false
-    const peerBarycenter = (peers: PositionedNode[]): number =>
-      peers.reduce((sum, peer) => sum + nodeCrossCenter(peer, graph.direction), 0) / peers.length
+    const peerBarycenter = (peers: Node[]): number =>
+      peers.reduce((sum, peer) => sum + nodeCrossCenter(access.shape(peer), graph.direction), 0) / peers.length
 
     // A small terminal fan-out (2–3) is re-spread symmetrically around the hub by
     // applySymmetricFanoutEmissions LATER in the pipeline, so that side follows
     // wherever the hub lands — its barycenter is "free" and must not pull the hub
     // here, or we fight a downstream pass and leave the anchored side off.
-    const isTerminalFanout = (hubId: string, peers: PositionedNode[]): boolean =>
-      peers.every(peer => edges.every(edge => edge.source !== peer.id && (edge.target !== peer.id || edge.source === hubId)))
-    const smallTerminalFanout = (hubId: string, peers: PositionedNode[]): boolean =>
+    const isTerminalFanout = (hubId: string, peers: Node[]): boolean =>
+      peers.every(peer => edges.every(at => { const edge = access.edge(at); return edge.source !== access.id(peer) && (edge.target !== access.id(peer) || edge.source === hubId) }))
+    const smallTerminalFanout = (hubId: string, peers: Node[]): boolean =>
       peers.length >= 2 && peers.length <= 3 && isTerminalFanout(hubId, peers)
 
     // A hub may be a pure fan-out (eligible outgoing peer group only), a pure
@@ -432,9 +475,9 @@ export function centerPeerBarycenters(
     // back to the midpoint below when shifting the out-group is unsafe.
     const MIXED_LARGE_GAP = 1.5
     const moveHub = (
-      hub: PositionedNode | undefined,
-      outPeers: PositionedNode[] | undefined,
-      inPeers: PositionedNode[] | undefined,
+      hub: Node | undefined,
+      outPeers: Node[] | undefined,
+      inPeers: Node[] | undefined,
     ): void => {
       // PORT_EXACT hubs (diamond/round/stadium/…) centre exactly like a rectangle:
       // the hub only translates on the cross axis and re-anchors through its exact
@@ -444,22 +487,22 @@ export function centerPeerBarycenters(
       // (runs later) re-spreads a small diamond fan-out around wherever the hub lands,
       // and a free small fan-out is dropped from the anchored set below so it doesn't
       // fight that pass.
-      if (!hub || !PORT_EXACT.has(hub.shape) || nodeInsideGroups(hub, groups)) return
+      if (hub === undefined || !PORT_EXACT.has(access.shape(hub).shape) || inside(hub)) return
       const inBary = inPeers ? peerBarycenter(inPeers) : undefined
       const outBary = outPeers ? peerBarycenter(outPeers) : undefined
 
       if (inBary !== undefined && outBary !== undefined && outPeers!.length >= 4
-        && isTerminalFanout(hub.id, outPeers!) && Math.abs(inBary - outBary) > MIXED_LARGE_GAP) {
-        const outIds = new Set(outPeers!.map(p => p.id))
-        const hubIds = new Set([hub.id])
+        && isTerminalFanout(access.id(hub), outPeers!) && Math.abs(inBary - outBary) > MIXED_LARGE_GAP) {
+        const outIds = new Set(outPeers!.map(p => access.id(p)))
+        const hubIds = new Set([access.id(hub)])
         const outDelta = inBary - outBary
-        const hubDelta = inBary - nodeCrossCenter(hub, graph.direction)
-        if (crossShiftSafe(outIds, nodes, edges, graph.direction, outDelta, style)
-          && crossShiftSafe(hubIds, nodes, edges, graph.direction, hubDelta, style)) {
+        const hubDelta = inBary - nodeCrossCenter(access.shape(hub), graph.direction)
+        if (crossShiftGeometrySafe(access, outIds, graph.direction, outDelta, style)
+          && crossShiftGeometrySafe(access, hubIds, graph.direction, hubDelta, style)) {
           beforeMove?.()
-          shiftNodeSetCross(outIds, nodes, edges, graph.direction, outDelta)
-          if (Math.abs(hubDelta) > 0.5) shiftNodeSetCross(hubIds, nodes, edges, graph.direction, hubDelta)
-          layoutDebug('[peer-barycenter] trunk-shift', hub.id, 'outs by', outDelta.toFixed(1))
+          shiftNodeGeometryCross(access, outIds, graph.direction, outDelta)
+          if (Math.abs(hubDelta) > 0.5) shiftNodeGeometryCross(access, hubIds, graph.direction, hubDelta)
+          layoutDebug('[peer-barycenter] trunk-shift', access.id(hub), 'outs by', outDelta.toFixed(1))
           moved = true
           return
         }
@@ -469,23 +512,23 @@ export function centerPeerBarycenters(
       const anchored: number[] = []
       // Incoming source peers have no symmetric re-spread pass: always anchored.
       if (inBary !== undefined) anchored.push(inBary)
-      if (outBary !== undefined && !(outPeers && smallTerminalFanout(hub.id, outPeers))) anchored.push(outBary)
+      if (outBary !== undefined && !(outPeers && smallTerminalFanout(access.id(hub), outPeers))) anchored.push(outBary)
       // No anchored side (only a free fan-out): fall back to centering on it.
       if (anchored.length === 0 && outBary !== undefined) anchored.push(outBary)
       if (anchored.length === 0) return
       const target = anchored.length === 1
         ? anchored[0]!
         : (Math.min(...anchored) + Math.max(...anchored)) / 2
-      const delta = target - nodeCrossCenter(hub, graph.direction)
+      const delta = target - nodeCrossCenter(access.shape(hub), graph.direction)
       if (Math.abs(delta) <= 0.5) return
-      const movedIds = new Set([hub.id])
-      if (!crossShiftSafe(movedIds, nodes, edges, graph.direction, delta, style)) {
-        if (makeRoomForPeerCenter(hub, delta, nodes, edges, groups, graph, style, beforeMove)) moved = true
+      const movedIds = new Set([access.id(hub)])
+      if (!crossShiftGeometrySafe(access, movedIds, graph.direction, delta, style)) {
+        if (makeRoom(hub, delta, beforeMove)) moved = true
         return
       }
-      layoutDebug('[peer-barycenter] center', hub.id, 'by', delta.toFixed(1), anchored.length === 2 ? '(mixed)' : '')
+      layoutDebug('[peer-barycenter] center', access.id(hub), 'by', delta.toFixed(1), anchored.length === 2 ? '(mixed)' : '')
       beforeMove?.()
-      shiftNodeSetCross(movedIds, nodes, edges, graph.direction, delta)
+      shiftNodeGeometryCross(access, movedIds, graph.direction, delta)
       moved = true
     }
 

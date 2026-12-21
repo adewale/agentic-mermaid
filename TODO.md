@@ -52,7 +52,7 @@ route-contract extraction preserves the existing pipeline manifest and order.
   exact geometry/identity storage, transactional rollback, a provisional spatial
   index, the measured-text table and the real-input oracle are in place. The
   rectangle/prepared-text leaves, complete packet backend documents and a bounded
-  graph document writer are in place. Direct graph placement and the first four
+  graph document writer are in place. Direct graph placement and the first six
   route stages match the observed reference corpus; remaining route stages,
   branches/primitives, final output qualification, family ports and all cutovers
   remain unfinished.
@@ -67,7 +67,8 @@ route-contract extraction preserves the existing pipeline manifest and order.
   the isolated Basalt collector is pinned and reviewed. Node, browser and terminal
   observations are retained with A/A noise; full baseline/correctness qualification
   remains open. The exact original archive's partial Fidelity view review is
-  admitted, and a fresh functional collection is prepared.
+  admitted, and a fresh functional collection is retained with its failures,
+  unsupported operations and adapter gaps.
   Work lands on `basalt-backend`;
   each family still on the old path is listed under "Open transitions" from
   its first cutover until the old path is deleted.
