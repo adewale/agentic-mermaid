@@ -65,7 +65,7 @@ test('required marker authorities retain lazy base admission order and caption r
         base() {
           trace.push('base')
           return { source() { trace.push('source'); return 0 }, target() { trace.push('target'); return 1 },
-            invalidApproaches() { trace.push('approach'); return stop === 'approach' },
+            invalidApproaches() { trace.push('approach'); return Number(stop === 'approach') },
             addsCrossings() { trace.push('crossing'); return stop === 'crossing' },
             markersClear() { trace.push('marker'); return stop !== 'marker' },
             blocked() { trace.push('segment'); return stop === 'segment' },

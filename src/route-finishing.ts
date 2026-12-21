@@ -1204,7 +1204,7 @@ export function repairMarkerTerminals(positioned: { nodes: PositionedNode[]; edg
 export interface MarkerTerminalLane<Node, Edge> {
   source(edge: Edge): Node | undefined
   target(edge: Edge): Node | undefined
-  invalidApproaches(edge: Edge, points: Point[], source: Node | undefined, target: Node | undefined): boolean
+  invalidApproaches(edge: Edge, points: Point[], source: Node | undefined, target: Node | undefined): number
   addsCrossings(edge: Edge, points: Point[]): boolean
   markersClear(edge: Edge, points: Point[]): boolean
   blocked(edge: Edge, a: Point, b: Point, axis: Axis): boolean
