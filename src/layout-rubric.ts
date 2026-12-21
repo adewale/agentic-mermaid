@@ -211,8 +211,11 @@ export function portGeometryCounts<Node, Edge>(nodes: readonly Node[], edges: re
   for (const edge of edges) {
     const value = metadata(edge)
     if (visibleOnly && value.style === 'invisible') continue
-    const route = points(edge)
-    measure(value.source, route[0]); measure(value.target, route.at(-1))
+    // Preserve the original public evaluator's observable sampling order.
+    // Metadata getters can change the route, and scoring the first point can
+    // replace the last: select both endpoints before either measurement.
+    const source = value.source, first = points(edge)[0], target = value.target, last = points(edge).at(-1)
+    measure(source, first); measure(target, last)
   }
   return { measured, attached }
 }
