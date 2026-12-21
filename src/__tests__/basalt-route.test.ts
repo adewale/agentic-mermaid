@@ -1068,6 +1068,7 @@ test('actual producer certificates preserve object identity, own presence and ne
     state.setRouteCertificate(0, certificate)
     const claimed = state.edges[0]!
     expect(claimed.presentation.routeCertificate).toBe(certificate)
+    expect(readRouteLayoutInputs(state).edges[0]!.routeCertificate).toBe(certificate)
     expect(Object.keys(claimed.presentation)).toEqual(keys.includes('routeCertificate') ? keys : [...keys, 'routeCertificate'])
     expect(state.geometry.snapshot()).toEqual(geometry); expect(state.sourceReferences(0)).toEqual(references)
     expect(readRouteLayoutInputs(state).edges[0]!.label).toBe(row.label)
@@ -1077,6 +1078,7 @@ test('actual producer certificates preserve object identity, own presence and ne
     state.clearRouteCertificate(0)
     expect(Object.hasOwn(state.edges[0]!.presentation, 'routeCertificate')).toBe(true)
     expect(state.edges[0]!.presentation.routeCertificate).toBeUndefined()
+    expect(readRouteLayoutInputs(state).edges[0]!.routeCertificate).toBeUndefined()
     const point = state.point(row.label!)
     state.setLabel(0, { x: point.x + 3, y: point.y })
     state.setRouteCertificate(0, certificate)
@@ -1089,5 +1091,33 @@ test('actual producer certificates preserve object identity, own presence and ne
     expect(state.sourceReferences(0)).toEqual(references)
     const restored = state.geometry.snapshot()
     expect({ points: restored.points, paths: restored.paths, boxes: restored.boxes }).toEqual({ points: geometry.points, paths: geometry.paths, boxes: geometry.boxes })
+  })
+})
+
+test('authenticated claim reads retain inherited data and refuse accessors without executing them', async () => {
+  const { readRouteLayoutInputs } = await import('../basalt/graph/route/model.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const source = 'flowchart LR\nA[Descriptor source] --> B[Descriptor target]'
+  routeSource(source, state => {
+    const certificate = layoutGraphSync(parseMermaid(source)).edges[0]!.routeCertificate!
+    const original = state.edges[0]!, { path, label, ...row } = original
+    const descriptors = Object.getOwnPropertyDescriptors(original.presentation)
+    delete descriptors.routeCertificate
+    const inherited = Object.create({ routeCertificate: certificate }, descriptors)
+    const outer = state.checkpoint(), at = state.addEdge({ ...row, presentation: Object.freeze(inherited) }, state.pathPoints(path), label === undefined ? undefined : state.point(label))
+    const read = readRouteLayoutInputs(state).edges[at]!
+    expect(read.routeCertificate).toBe(certificate)
+    state.rollback(outer)
+    expect(() => read.routeCertificate).toThrow('Route layout source or storage references changed')
+    let executed = 0
+    const accessor = Object.create(null, descriptors)
+    Object.defineProperty(accessor, 'routeCertificate', { get() { executed++; return certificate }, enumerable: true })
+    const inner = state.checkpoint(), index = state.addEdge({ ...row, presentation: Object.freeze(accessor) }, state.pathPoints(path), label === undefined ? undefined : state.point(label))
+    const partial = readRouteLayoutInputs(state)
+    expect(executed).toBe(0)
+    expect(() => partial.edges[index]!.routeCertificate).toThrow('Route layout source or storage references changed')
+    expect(executed).toBe(0)
+    state.rollback(inner)
   })
 })

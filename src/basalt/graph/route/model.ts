@@ -64,6 +64,8 @@ export interface RouteLayoutEdge {
   readonly label?: number
   /** Only resolved source inline stroke-width, not a complete paint style. */
   readonly inlineStrokeWidth?: string
+  /** Live producer claim, never an independently verified layout fact. */
+  readonly routeCertificate?: RouteEdge['presentation']['routeCertificate']
 }
 export interface RouteLayoutInputs {
   readonly geometry: GeometryView<'raw-pixel'>
@@ -188,7 +190,15 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     }
     const read: RouteLayoutEdge = Object.freeze({ owner: row.owner, from: row.from, to: row.to, path: row.path, sourceIndex: row.sourceIndex,
       presentation: Object.freeze({ id: presentation.id, source: presentation.source, target: presentation.target, edgeIndex: presentation.edgeIndex, style: presentation.style, label: presentation.label }),
-      ...(labelBlock ? { labelBlock } : {}), get label() { return currentLabel() }, ...(inlineStrokeWidth !== undefined ? { inlineStrokeWidth } : {}) })
+      ...(labelBlock ? { labelBlock } : {}), get label() { return currentLabel() }, ...(inlineStrokeWidth !== undefined ? { inlineStrokeWidth } : {}),
+      get routeCertificate() {
+        currentLabel()
+        const field = resolveDataField(edges[at]!.presentation, 'routeCertificate')
+        // Descriptor admission does not execute an authored accessor. This is
+        // the exact current typed producer value, not a new proof authority.
+        return field.value as RouteEdge['presentation']['routeCertificate']
+      },
+    })
     edgeGuards.push(() => {
       verifySource(); verifyPresentation(); verifyStroke?.()
       const actual = edges[at], identity = placement.identities.entries[row.owner]
