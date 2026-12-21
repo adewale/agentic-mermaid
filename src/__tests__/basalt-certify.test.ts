@@ -3,9 +3,11 @@ import { JSDOM } from 'jsdom'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { parseRegisteredMermaid } from '../agent/core.ts'
 import { positionFamilyArtifact } from '../agent/family-layouts.ts'
-import { certifyPacketRectangles } from '../basalt/certify/packet-paint.ts'
+import { certifyPacketPaint } from '../basalt/certify/packet-paint.ts'
 import { recordPacketDocument } from '../basalt/svg/packet-recorder.ts'
 import { writeFinalPacketSvg } from '../basalt/svg/final-packet.ts'
+import { preparePixelText, pixelTextLine, transferRetainedPixelText, hasDefaultPixelTextMeasurement } from '../shared/prepared-text.ts'
+import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { lowerPacketScene } from '../packet/renderer.ts'
 import type { PositionedPacketDiagram } from '../packet/types.ts'
 import { resolvedFamilyRenderContextOf, type ResolvedRenderRequest } from '../render-contract.ts'
@@ -54,11 +56,11 @@ function twoFields(options: RenderOptions = {}) {
   return { source: fixture.source, ctx: context(fixture.source, options) }
 }
 
-describe('Basalt packet rectangle certification boundary', () => {
+describe('Basalt packet emitted paint certification boundary', () => {
   test('real packet output matches independently read SVG painted envelopes and old card checks', () => {
     expect(realPackets.length).toBeGreaterThan(0)
     for (const fixture of realPackets) for (const options of [{}, { style: { roles: { node: { lineWidth: 9, cornerRadius: 11, paddingX: 20 } } } }] satisfies RenderOptions[]) {
-      const ctx = context(fixture.source, options), output = write(ctx, fixture.source), checked = certifyPacketRectangles(output)
+      const ctx = context(fixture.source, options), output = write(ctx, fixture.source), checked = certifyPacketPaint(output)
       const actual = svgRectangles(output.svg), boxes = checked.rectangles.geometry.boxes
       expect(boxes.owner.length).toBe(actual.length)
       actual.forEach((rect, i) => {
@@ -67,11 +69,19 @@ describe('Basalt packet rectangle certification boundary', () => {
         expect(occurrence.declaredOwner.id).toBe(rect.owner!)
         expect(occurrence.ancestors.map(owner => owner.id)).toEqual(rect.ancestors)
       })
+      const priorText = new Map(inspectScenePaintGeometry(lowerPacketScene(ctx)).primitives.filter(row => row.kind === 'text').map(row => [row.id, row]))
+      const textBoxes = checked.texts.geometry.boxes
+      checked.texts.operationIndices.forEach((operationIndex, row) => {
+        const occurrence = output.emission.occurrences.find(value => value.operationIndex === operationIndex)!
+        const expected = priorText.get(occurrence.diagnosticIdentity.id)!.bounds!
+        // Old native bands and observed bands agree up to the emitter's
+        // decimal spelling. SVG attribute readback below is independent.
+        for (const coordinate of ['x', 'y', 'right', 'bottom'] as const) expect(textBoxes[coordinate][row]!).toBeCloseTo(expected[coordinate], 8)
+      })
       expect(cardIssues(checked.receipt)).toEqual(cardIssues(oldCheck(ctx)))
       expect(checked.receipt.status).toBe('unverified')
       expect(checked.receipt.outputDigest).toBeUndefined()
-      expect(checked.receipt.coverage.measured).toBe(actual.length)
-      expect(checked.receipt.coverage.unmeasured).toBeGreaterThan(0)
+      expect(checked.receipt.coverage.measured).toBe(actual.length + checked.texts.geometry.boxes.owner.length)
       expect(checked.receipt.issues.some(issue => issue.code === 'OUTPUT_SCOPE')).toBe(true)
     }
   })
@@ -83,27 +93,28 @@ describe('Basalt packet rectangle certification boundary', () => {
       // is not an additional real-corpus quality claim.
       second!.x = first!.x; second!.y = first!.y; second!.width = first!.width; second!.height = first!.height
       if (sameOwner) second!.id = first!.id
-      const output = write(ctx, source), checked = certifyPacketRectangles(output), reference = oldCheck(ctx)
+      const output = write(ctx, source), checked = certifyPacketPaint(output), reference = oldCheck(ctx)
       expect(cardIssues(checked.receipt)).toEqual(cardIssues(reference))
       const pair = cardIssues(checked.receipt).find(issue => issue.id === `${first!.id}:box` && issue.by === `${second!.id}:box`)
       if (sameOwner) expect(pair).toBeUndefined()
       else expect(pair).toBeDefined()
-      // Even where the old complete text checker can prove hidden text, our
-      // rectangle-only coverage never turns anchors into that proof.
-      expect(checked.receipt.status).toBe('unverified')
-      expect(checked.receipt.issues.some(issue => issue.code === 'TEXT_OCCLUDED' || issue.code === 'LABEL_CONTAINMENT')).toBe(false)
+      // Text has no same-owner exemption: a later opaque owned card can
+      // hide its own earlier label. Genuine occupied facts now prove it.
+      expect(checked.receipt.issues.some(issue => issue.code === 'TEXT_OCCLUDED')).toBe(true)
+      expect(checked.receipt.status).toBe('failed')
+      expect(checked.receipt.issues.some(issue => issue.code === 'LABEL_CONTAINMENT')).toBe(false)
     }
   })
 
   test('stroke-only broad-phase contact is retained, while shared edges and paint order are not hidden-ink proofs', () => {
     const { source, ctx } = twoFields({ style: { roles: { node: { lineWidth: 8, cornerRadius: 8 } } } }), [first, second] = ctx.positioned.fields
     second!.y = first!.y; second!.x = first!.x + first!.width + 7
-    const checked = certifyPacketRectangles(write(ctx, source))
+    const checked = certifyPacketPaint(write(ctx, source))
     const forward = cardIssues(checked.receipt).find(issue => issue.id === `${first!.id}:box` && issue.by === `${second!.id}:box`)
     expect(forward).toBeDefined() // Body boxes are apart, painted envelopes overlap.
     expect(cardIssues(checked.receipt)).toEqual(cardIssues(oldCheck(ctx)))
     second!.x = first!.x + first!.width + 8
-    const touching = certifyPacketRectangles(write(ctx, source))
+    const touching = certifyPacketPaint(write(ctx, source))
     expect(cardIssues(touching.receipt).some(issue => issue.id === `${first!.id}:box` && issue.by === `${second!.id}:box`)).toBe(false)
     expect(cardIssues(touching.receipt)).toEqual(cardIssues(oldCheck(ctx)))
   })
@@ -111,7 +122,7 @@ describe('Basalt packet rectangle certification boundary', () => {
   test('fixed emitted viewport overflow remains unverified and reads rounded numbers rather than source coordinates', () => {
     const { source, ctx } = twoFields(), first = ctx.positioned.fields[0]!
     first.x = -20.123456789012345
-    const output = write(ctx, source), checked = certifyPacketRectangles(output)
+    const output = write(ctx, source), checked = certifyPacketPaint(output)
     const readback = svgRectangles(output.svg)[0]!
     expect(checked.rectangles.geometry.boxes.x[0]).toBe(readback.x)
     expect(output.leaves.observation.geometry.boxes.x[0]).not.toBe(first.x)
@@ -121,31 +132,87 @@ describe('Basalt packet rectangle certification boundary', () => {
     expect(checked.receipt.viewport).toEqual({ x: 0, y: 0, width: output.viewport.width, height: output.viewport.height })
     const before = checked.rectangles.geometry.boxes.x[0]
     first.x = 999
-    expect(certifyPacketRectangles(output).rectangles.geometry.boxes.x[0]).toBe(before)
+    expect(certifyPacketPaint(output).rectangles.geometry.boxes.x[0]).toBe(before)
     expect(checked.source).toEqual(output.leaves.source)
     expect(checked.observation).toEqual({ identity: output.leaves.observation.geometry.identity, revision: output.leaves.observation.geometry.revision })
-    const newer = certifyPacketRectangles(write(ctx, source))
+    const newer = certifyPacketPaint(write(ctx, source))
     expect(newer.source.identity).not.toBe(checked.source.identity)
     expect(newer.observation.identity).not.toBe(checked.observation.identity)
   })
 
+  test('actual occupied text proves full opaque cover, while partial, alpha and reversed paint remain unknown', () => {
+    for (const mode of ['covered', 'partial', 'translucent', 'reversed'] as const) {
+      const { source, ctx } = twoFields(mode === 'translucent' ? { surface: '#ffffff80' } : {}), first = ctx.positioned.fields[0]!, second = ctx.positioned.fields[1]!
+      ctx.positioned.fields = [first, second]
+      Object.assign(first, { x: 100, y: 100, width: 200, height: 60 })
+      Object.assign(second, { x: mode === 'partial' ? 200 : 80, y: 80, width: mode === 'partial' ? 120 : 240, height: 100 })
+      if (mode === 'reversed') ctx.positioned.fields.reverse()
+      const output = write(ctx, source), checked = certifyPacketPaint(output), id = `${first.id}:label`
+      const expected = oldCheck(ctx).issues.filter(issue => issue.code === 'TEXT_OCCLUDED' && issue.id === id)
+      const found = checked.receipt.issues.filter(issue => issue.code === 'TEXT_OCCLUDED' && issue.id === id)
+      expect(found.length > 0).toBe(mode === 'covered')
+      expect(found.map(issue => ({ id: issue.id, by: issue.by }))).toEqual(expected.map(issue => ({ id: issue.id, by: issue.by })))
+      if (mode === 'covered') expect(checked.receipt.status).toBe('failed')
+      else expect(checked.receipt.status).not.toBe('passed')
+      const dom = new JSDOM('')
+      try {
+        const xml = new dom.window.DOMParser().parseFromString(output.svg, 'image/svg+xml')
+        // Labels do not promise a DOM public id. Read the actual first text
+        // inside the emitted field owner, independently of diagnostic names.
+        const group = [...xml.querySelectorAll('g')].find(element => element.getAttribute('data-id') === first.id)!
+        const text = group.querySelector('text')!
+        const operationIndex = output.emission.occurrences.find(row => row.diagnosticIdentity.id === id)!.operationIndex
+        const op = output.leaves.observation.operations[operationIndex]!, root = op.textEmission!.find(row => row.kind === 'root')!
+        for (const attribute of ['x', 'y', 'dy', 'textLength'] as const) expect(root[attribute]).toBe(text.getAttribute(attribute)!)
+        for (const [field, attribute] of [['fontSize', 'font-size'], ['fontWeight', 'font-weight']] as const) expect(op.typography![field]).toBe(text.getAttribute(attribute)!)
+        expect(checked.texts.operationIndices).toContain(operationIndex)
+      } finally { dom.window.close() }
+    }
+  })
+
+  test('default execution provenance cannot be transferred onto genuine custom-measured text', () => {
+    const { source, ctx } = twoFields(), first = ctx.positioned.fields[0]!, second = ctx.positioned.fields[1]!
+    ctx.positioned.fields = [first, second]
+    Object.assign(first, { x: 100, y: 100, width: 200, height: 60 })
+    Object.assign(second, { x: 80, y: 80, width: 240, height: 100 })
+    const original = first.labelBlock
+    const projected = pixelTextLine(original, 0)!
+    expect(hasDefaultPixelTextMeasurement(projected)).toBe(true)
+    first.labelBlock = projected
+    expect(certifyPacketPaint(write(ctx, source)).receipt.issues.some(issue => issue.code === 'TEXT_OCCLUDED' && issue.id === `${first.id}:label`)).toBe(true)
+    const execution = createTextMeasurementExecution({ id: 'test:custom-cover', version: '1.0.0', measure: () => 20 }, 'Inter')
+    const custom = withTextMeasurementExecution(execution, () => preparePixelText(projected.prepared, { fontSize: projected.fontSize, fontWeight: projected.fontWeight, display: projected.prepared.display }))
+    expect(hasDefaultPixelTextMeasurement(custom)).toBe(false)
+    // Exported retention transfer may not grant execution provenance, even
+    // when its destination is another genuine immutable prepared block.
+    transferRetainedPixelText(original, custom)
+    expect(hasDefaultPixelTextMeasurement(custom)).toBe(false)
+    first.labelBlock = custom
+    const checked = certifyPacketPaint(write(ctx, source)), id = `${first.id}:label`
+    expect(checked.receipt.issues.some(issue => issue.code === 'TEXT_OCCLUDED' && issue.id === id)).toBe(false)
+    expect(checked.receipt.status).not.toBe('passed')
+    const customIndex = checked.output.emission.occurrences.find(row => row.diagnosticIdentity.id === id)!.operationIndex
+    expect(checked.texts.operationIndices).not.toContain(customIndex)
+  })
+
   test('foreign output, unresolved paint/resources and exhausted work cannot acquire a pass', () => {
     const { source, ctx } = twoFields(), output = write(ctx, source)
-    for (const forged of [{ ...output }, { ...output, svg: output.svg.replace('<rect', '<path') }, { ...output, viewport: { ...output.viewport, width: 1e9 } }]) expect(() => certifyPacketRectangles(forged)).toThrow('genuine constructed output')
+    for (const forged of [{ ...output }, { ...output, svg: output.svg.replace('<rect', '<path') }, { ...output, viewport: { ...output.viewport, width: 1e9 } }]) expect(() => certifyPacketPaint(forged)).toThrow('genuine constructed output')
     for (const options of [{ shadow: true }, { embedFontImport: true }, { surface: 'var(--unresolved)' }] satisfies RenderOptions[]) {
-      const limited = certifyPacketRectangles(write(context(source, options), source))
+      const limited = certifyPacketPaint(write(context(source, options), source))
       expect(limited.receipt.status).toBe('unverified')
       expect(limited.receipt.coverage.unmeasured).toBeGreaterThan(0)
-      expect(limited.receipt.coverage.measured).toBe(0)
+      expect(limited.rectangles.geometry.boxes.owner.length).toBe(0)
+      if (!options.surface) expect(limited.receipt.coverage.measured).toBe(0)
       expect(limited.receipt.issues.some(issue => issue.code === 'OUTPUT_SCOPE' || issue.code === 'UNMEASURED_PAINT')).toBe(true)
     }
-    const exhausted = certifyPacketRectangles(output, { maxOperations: 0 })
+    const exhausted = certifyPacketPaint(output, { maxOperations: 0 })
     expect(exhausted.receipt.status).toBe('unverified')
     expect(exhausted.receipt.checks.operations).toBe(0)
     expect(exhausted.receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
     const first = ctx.positioned.fields[0]!, second = ctx.positioned.fields[1]!
     second.x = first.x; second.y = first.y
-    const pairs = certifyPacketRectangles(write(ctx, source), { maxOcclusionPairs: 0 })
+    const pairs = certifyPacketPaint(write(ctx, source), { maxOcclusionPairs: 0 })
     expect(pairs.receipt.checks.occlusionPairs).toBe(0)
     expect(pairs.receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
   })

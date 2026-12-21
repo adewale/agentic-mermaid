@@ -3,12 +3,13 @@ import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkPaint, MarkerDescriptor, SceneBox, SceneNode, ScenePoint, SceneTransform } from './ir.ts'
 import { connectorEndpointAnchors, connectorMidpoints } from './connector-geometry.ts'
-import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
+import { preparePixelText, hasDefaultPixelTextMeasurement, type PixelTextBlock } from '../shared/prepared-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { measureFittedTextWidth, measureMonospaceTextWidth } from '../text-metrics.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { joinMayMiter } from './stroke-joins.ts'
+import { formatSvgNumber } from '../shared/svg-number.ts'
 
 function pointsBounds(points: Array<{ x: number; y: number }>): Rectangle | undefined {
   if (points.length === 0) return undefined
@@ -553,11 +554,11 @@ function bundledTextFace(stack: string | undefined): TextInkOverhang {
  * glyph advance the overhang table was measured at; a host measurement that
  * reports wider text stretches the glyphs, and their overhang, by the same
  * factor. */
-function fittedStretch(block: PixelTextBlock, text: string, width: number, bold: boolean): number {
-  const weight = bold ? Math.max(700, block.fontWeight) : block.fontWeight
+function fittedStretch(block: PixelTextBlock, text: string, width: number, bold: boolean, fontSize?: number, fontWeight?: number): number {
+  const weight = bold ? Math.max(700, fontWeight ?? block.fontWeight) : fontWeight ?? block.fontWeight
   const estimate = withTextMeasurementExecution(undefined, () => block.monospace
-    ? measureMonospaceTextWidth(text, block.fontSize)
-    : measureFittedTextWidth(text, block.fontSize, weight))
+    ? measureMonospaceTextWidth(text, fontSize ?? block.fontSize)
+    : measureFittedTextWidth(text, fontSize ?? block.fontSize, weight))
   return estimate > 0 ? Math.max(1, width / estimate) : 1
 }
 
@@ -572,6 +573,12 @@ function edgeReaches(edges: string | undefined, glyph: string | undefined): bool
  * ASCII, and either it has its own fragments or no line needs viewer shaping. */
 function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFont: string | undefined): { left: number; right: number; below: number } {
   const block = node.block ?? preparePixelText(node.text, { display: node.display, fontSize: node.fontSize, fontWeight: node.fontWeight ?? 500, letterSpacing: node.letterSpacing })
+  return preparedTextInkAllowance(block, node.fontSize, node.measurement === 'prepared' && node.block !== undefined, documentFont)
+}
+
+/** The current bundled-face allowance arithmetic, shared with observed text.
+ * Omitted emitted metrics preserve the existing Scene caller exactly. */
+function preparedTextInkAllowance(block: PixelTextBlock, em: number, written: boolean, documentFont: string | undefined, emittedAdvance?: number, metricFontSize?: number, metricFontWeight?: number): { left: number; right: number; below: number } {
   const face = bundledTextFace(block.fontFamily ?? documentFont)
   // Monospace class text names families we do not bundle, so it falls back
   // to the default face; text set in a bundled monospace face keeps it.
@@ -580,8 +587,6 @@ function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFo
   const ascii = (text: string) => !/[^\x20-\x7e]/u.test(text)
   const lineText = (line: PixelTextBlock['lineBlocks'][number]) => line.runs.map(run => run.text).join('')
   const shaped = block.lineBlocks.some(line => !ascii(lineText(line)))
-  const written = node.measurement === 'prepared' && node.block !== undefined
-  const em = node.fontSize
   let left = 0, right = 0
   for (const line of block.lineBlocks) {
     const text = lineText(line)
@@ -596,12 +601,49 @@ function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFo
     const reachRight = edgeReaches(face.edges[1], text.at(-1)) || (block.monospace && edgeReaches(inter.edges[1], text.at(-1)))
     if (!reachLeft && !reachRight) continue
     const stretch = line.fragments
-      ? line.fragments.reduce((max, fragment) => Math.max(max, fittedStretch(block, fragment.text, fragment.glyphWidth ?? fragment.width, line.runs[fragment.runIndex]?.bold ?? false)), 1)
-      : fittedStretch(block, text, line.glyphWidth ?? line.width, false)
+      ? line.fragments.reduce((max, fragment) => Math.max(max, fittedStretch(block, fragment.text, fragment.glyphWidth ?? fragment.width, line.runs[fragment.runIndex]?.bold ?? false, metricFontSize, metricFontWeight)), 1)
+      : fittedStretch(block, text, emittedAdvance ?? line.glyphWidth ?? line.width, false, metricFontSize, metricFontWeight)
     if (reachLeft) left = Math.max(left, extent[0] * em * stretch)
     if (reachRight) right = Math.max(right, extent[1] * em * stretch)
   }
   return { left, right, below: face.below * em }
+}
+
+/** Actual single-line fitted attributes, not a second Scene or a caller's
+ * claim about preparation. Other faces, shaping and fragments need their own
+ * emitted-ink contract and return no bounds here. */
+export interface EmittedDefaultTextPlacement {
+  readonly block: PixelTextBlock
+  readonly x: string
+  readonly y: string
+  readonly dy: string
+  readonly textLength: string
+  readonly anchor: string
+  readonly fontFamily: string
+  readonly fontSize: string
+  readonly fontWeight: string
+  readonly letterSpacing?: string
+}
+export function emittedDefaultTextOccupiedBounds(input: EmittedDefaultTextPlacement): Rectangle | undefined {
+  const { block } = input
+  if (!hasDefaultPixelTextMeasurement(block) || block.lineBlocks.length !== 1 || block.monospace || block.letterSpacing !== 0) return undefined
+  const line = block.lineBlocks[0]!, text = line.runs.map(run => run.text).join('')
+  if (line.fragments || !text.trim() || /[^\x20-\x7e]/u.test(text) || line.runs.some(run => run.bold || run.italic || run.underline || run.strikethrough)) return undefined
+  if (input.fontFamily.trim().replace(/^(["'])(.*)\1$/, '$2').toLowerCase() !== 'inter' || !['start', 'middle', 'end'].includes(input.anchor)) return undefined
+  const x = Number(input.x), y = Number(input.y), dy = Number(input.dy), advance = Number(input.textLength), fontSize = Number(input.fontSize), fontWeight = Number(input.fontWeight)
+  if (![x, y, dy, advance, fontSize, fontWeight].every(Number.isFinite) || !(advance > 0 && fontSize > 0) || Number(input.letterSpacing ?? '0') !== 0) return undefined
+  if (fontSize !== Number(formatSvgNumber(block.fontSize)) || fontWeight !== Number(formatSvgNumber(block.fontWeight))) return undefined
+  const retainedAdvance = line.glyphWidth ?? line.width
+  if (!(retainedAdvance > 0)) return undefined
+  // The old occupied band includes the preparer's reserve around fitted ink.
+  // Scale that band with the actual textLength rather than reusing an advance
+  // that the emitter rounded or a placement the SVG did not write.
+  const width = block.width * (advance / retainedAdvance), height = block.height * (fontSize / block.fontSize)
+  const left = input.anchor === 'middle' ? x - width / 2 : input.anchor === 'end' ? x - width : x
+  const centre = y + dy - fontSize * 0.35
+  const ink = preparedTextInkAllowance(block, fontSize, true, input.fontFamily, advance, fontSize, fontWeight)
+  const bounds = rectangleFromEdges(left - ink.left, centre - height / 2, left + width + ink.right, centre + height / 2 + ink.below)
+  return [bounds.x, bounds.y, bounds.width, bounds.height, bounds.right, bounds.bottom].every(Number.isFinite) ? bounds : undefined
 }
 
 /** World-space visual bounds for typed Scene geometry. Connector paths use
