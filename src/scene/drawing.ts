@@ -1,5 +1,5 @@
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
-import type { EdgeMarker, EdgeStyle, NodeShape, PositionedDiagram, PositionedEdge, PositionedGroup, PositionedStateNote, Point, RenderContext } from '../types.ts'
+import type { EdgeMarker, EdgeStyle, NodeShape, PositionedDiagram, PositionedEdge, PositionedGroup, PositionedStateNote, Point, FlowchartImageFrame, RenderContext } from '../types.ts'
 import type { ConnectorDirection, MarkerDescriptor, SceneDoc, SceneNode, ScenePoint, SemanticChannels } from './ir.ts'
 import * as marks from './marks.ts'
 import type { ConnectorPathCommands } from './connector-geometry.ts'
@@ -150,6 +150,21 @@ export interface GraphSemanticPathNodeRecipe extends NumericSemanticNodePathOutl
 export interface GraphSemanticPathNodeFactory<T, Frame> {
   frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
   path(marks: DrawingFactory<T>, reference: Frame, fields: GraphSemanticPathNodeRecipe): T
+}
+/** The actual inert image-placeholder source program, never an image fetch. */
+export interface GraphImagePlaceholderRecipe {
+  readonly id: string
+  readonly source: string
+  readonly imageFrame: Readonly<FlowchartImageFrame>
+  readonly frame: Readonly<{ x: number; y: number; width: number; height: number }>
+  readonly sun: Readonly<{ cx: number; cy: number; r: number }>
+  readonly landscape: readonly [Readonly<Point>, Readonly<Point>, Readonly<Point>, Readonly<Point>, Readonly<Point>]
+  readonly ink: string
+}
+export interface GraphImageNodeFactory<T, Frame> {
+  frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
+  body(marks: DrawingFactory<T>, reference: Frame, fields: GraphNumericNodeRecipe, sourceBody: 'full-frame' | 'derived'): T
+  placeholder(marks: DrawingFactory<T>, reference: Frame, recipe: GraphImagePlaceholderRecipe): T
 }
 /** Actual graph resources and final-order edge metadata; no raw SVG/attrs. */
 export interface GraphMarkerDefinitionsRecipe {
