@@ -41,8 +41,8 @@ function project(state: RouteStorage): PositionedGraph {
     groups: state.groupRoots.map(group), edges: state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })) }
 }
 const fixtures = officialDiagrams(), flow = fixtures.find(fixture => fixture.source.trim() === 'flowchart LR\n    Start --> Stop')!, stateFixture = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#0')!
-const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches } }
-const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches'])
+const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode } }
+const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode'])
 const findings = (state: RouteStorage) => hardViolations(assessLayout(state.graph, project(state), state.setup.style)).filter(v => coveredKinds.has(v.metric)).map(v => {
   if (!v.targets) throw new Error(`Scoped old layout violation ${v.metric} has no actual targets`)
   return { kind: v.metric, targets: v.targets, detail: v.detail }
@@ -147,6 +147,77 @@ describe('Basalt numeric hard layout slice', () => {
       expect(known.checks.exhausted).toBe(true)
       expect(known.checks.nodePairs).toBe(1)
     }
+  })
+
+  test('enrolled service/State routes through foreign bodies preserve genuine endpoints and old first-hit details', () => {
+    const service = fixtures.find(fixture => fixture.id === 'official/flowchart:flowchart.md#6')!
+    for (const fixture of [service, stateFixture]) {
+      const state = actual(fixture.source), base = certifyGraphLayout(state)
+      expect(base.violations.filter(v => v.kind === 'edgeThroughNode')).toEqual([])
+      const at = state.edges.findIndex(edge => edge.presentation.style !== 'invisible' && state.nodes.some(node => node.source.id !== edge.presentation.source && node.source.id !== edge.presentation.target))
+      const edge = state.edges[at]!, node = state.nodes.find(node => node.source.id !== edge.presentation.source && node.source.id !== edge.presentation.target)!, box = state.box(node.box), old = state.pathPoints(edge.path), first = old[0]!, last = old.at(-1)!, cx = box.x + box.width / 2, cy = box.y + box.height / 2
+      state.setRoute(at, [first, { x: cx, y: first.y }, { x: cx, y: cy }, { x: last.x, y: cy }, last])
+      expect(state.pathPoints(edge.path)[0]).toEqual(first)
+      expect(state.pathPoints(edge.path).at(-1)).toEqual(last)
+      const checked = certifyGraphLayout(state)
+      expect(checked.violations.filter(v => v.kind === 'edgeThroughNode')).toEqual(findings(state).filter(v => v.kind === 'edgeThroughNode'))
+      expect(checked.metrics.edgeThroughNode).toBe(1)
+      expect(checked.metrics.offOutlineEndpoints).toBe(0)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.status).toBe('failed')
+    }
+  })
+
+  test('all styles and sibling ancestors keep foreign-node checks while incident source IDs remain exempt', () => {
+    for (const arrow of ['-->', '-.->', '==>', '~~~']) {
+      const state = actual(`flowchart LR\nsubgraph G\nA ${arrow} B\nC[Foreign]\nend`), edge = state.edges[0]!, node = state.nodes.find(node => node.source.id === 'C')!, box = state.box(node.box), cy = box.y + box.height / 2
+      state.setRoute(0, [{ x: box.x - 10, y: cy }, { x: box.right + 10, y: cy }])
+      const checked = certifyGraphLayout(state)
+      expect(checked.metrics.edgeThroughNode).toBe(1)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.violations.filter(v => v.kind === 'edgeThroughNode')[0]!.targets).toEqual(['A->B#0', 'C'])
+      const own = state.nodes.find(node => node.source.id === edge.presentation.source)!, body = state.box(own.box)
+      state.setRoute(0, [{ x: body.x + 1, y: body.y + body.height / 2 }, { x: body.right - 1, y: body.y + body.height / 2 }])
+      expect(certifyGraphLayout(state).metrics.edgeThroughNode).toBe(0)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+  })
+
+  test('existing rectangle interior and curved graze rules decide crossing rather than envelope contact', () => {
+    for (const [syntax, offset, expected] of [['C[Foreign]', 0.01, 1], ['C((Foreign))', 1, 0], ['C((Foreign))', 'middle', 1]] as const) {
+      const state = actual(`flowchart LR\nA --> B\n${syntax}`), node = state.nodes.find(node => node.source.id === 'C')!, box = state.box(node.box), y = offset === 'middle' ? box.y + box.height / 2 : box.y + offset
+      state.setRoute(0, [{ x: box.x - 10, y }, { x: box.right + 10, y }])
+      expect(certifyGraphLayout(state).metrics.edgeThroughNode).toBe(expected)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+  })
+
+  test('six-field candidate fallback retains crossings on either axis without healing authoritative geometry', () => {
+    for (const [box, route] of [
+      [rectangleFromEdges(-1e16, 0, -1, 10), [{ x: -0.75, y: 5 }, { x: -0.25, y: 5 }]],
+      [rectangleFromEdges(0, -1e16, 10, -1), [{ x: 5, y: -0.75 }, { x: 5, y: -0.25 }]],
+    ] as const) {
+      const state = actual('flowchart LR\nA --> B\nC[Foreign]'), node = state.nodes.find(node => node.source.id === 'C')!
+      state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...box }); state.setRoute(0, route)
+      const before = state.box(node.box), revision = state.geometry.revision, checked = certifyGraphLayout(state)
+      expect(checked.metrics.edgeThroughNode).toBe(1)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(state.box(node.box)).toEqual(before)
+      expect(state.geometry.revision).toBe(revision)
+    }
+  })
+
+  test('a known foreign-body failure survives later work exhaustion without qualifying whole coverage', () => {
+    const state = actual('flowchart LR\nA --> B\nC[Foreign]\nD --> E'), edge = state.edges[0]!, foreign = state.nodes.find(node => node.source.id === 'C')!, route = state.pathPoints(edge.path), a = route[0]!, b = route[1]!
+    state.geometry.setBox(foreign.box, { owner: foreign.owner, role: 'node', ...rectangleFromSize((a.x + b.x) / 2 - 5, (a.y + b.y) / 2 - 5, 10, 10) })
+    const full = certifyGraphLayout(state)
+    expect(full.metrics.edgeThroughNode).toBeGreaterThan(0)
+    expect(full.metrics).toEqual(metrics(state))
+    const partial = certifyGraphLayout(state, { maxOperations: full.checks.operations - 1 })
+    expect(partial.metrics.edgeThroughNode).toBeGreaterThan(0)
+    expect(partial.checks.exhausted).toBe(true)
+    expect(partial.status).toBe('failed')
+    expect(certifyGraphLayout(state, { maxOperations: 0 }).status).toBe('unverified')
   })
 
 })
