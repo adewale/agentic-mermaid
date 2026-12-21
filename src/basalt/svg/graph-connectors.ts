@@ -557,7 +557,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         if (item.kind === 'header' || item.kind === 'defs' || item.kind === 'close') return
         if (item.kind === 'node-group') {
           const recipe = item.metadata, actual = nativeOwners.get(recipe.publicId)
-          if (owner !== undefined || actual === undefined || recipe.role !== 'node' || recipe.shape !== 'rectangle' || recipe.semanticShape !== undefined || !/^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/.test(recipe.className)) refuse()
+          if (owner !== undefined || actual === undefined || recipe.role !== 'node' || (recipe.shape !== 'rectangle' && recipe.shape !== 'rounded') || recipe.semanticShape !== undefined || !/^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/.test(recipe.className)) refuse()
           for (const value of [recipe.id, recipe.publicId, recipe.label, recipe.href, recipe.floatingNoteId]) if (value !== undefined) text(value)
           if (recipe.href && !isSafeActionHref(recipe.href)) refuse()
           for (const child of item.children) validate(child.handle, actual)
