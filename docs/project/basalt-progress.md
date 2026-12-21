@@ -9,9 +9,9 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/route`.
-  Certification is paused at its pushed containment checkpoint while that writer
-  reviews the baseline's exact archive in Trident `basalt/view-review`.
+- Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
+  Certification is resuming on the full graph writer's emitted facts, after the
+  baseline archive review in Trident `basalt/view-review`.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -49,6 +49,40 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — full graph subset and fourth route stage verified
+
+- Integrated writer `1f256c7fd`, `fc9398663` and `4cd0873dc`: one actual
+  graph producer invocation records opaque handles in flat request-owned
+  registries, then retains one source slab/roster and an ordered paint tape.
+  Nested group surfaces, rectangular nodes, connectors, labels, definitions and
+  titles have backend/final construction. Actual emitted order, linked ancestor
+  chains, typed surface operands and final root/CSS/font context are bound to
+  the genuine output. Standalone connector options and explicit-node recording
+  retain their contracts. Viewport repair, unsupported shapes and complete
+  certification/security qualification remain unfinished.
+- Integrated route `bedd347d7`: current port-lane proposals operate on slab
+  handles with source work limits, paint admission and live execution authority.
+  The real Flowchart #92 routes shrink 4→2 points with exact source metrics and
+  rollback. A zero/subpixel body retains the old spanning-segment rejection
+  without generating an invalid index query. The labelled off-outline repair
+  branch remains explicitly incomplete; fifteen route stages remain unported.
+- Root's runtime `a10a595dc` passes 905 focused tests (22,233 assertions), all
+  896 stages 1–4/source-metric snapshots across 216 diagrams, one explicit
+  no-kernel not-run, and all 656 public legacy SVG byte comparisons. Initial
+  canonical core checking found two test-only optional-string assertion errors.
+  Writer `c5e9b0d05` fixes their typing without changing equality; root
+  `4e32133ca` passes canonical core/repository checks. Only that test file
+  differs from `a10a595dc`; the retained comparison reports are not relabelled.
+- Root independently exercised the new document writer over all 217 parsed
+  Flowchart/State real diagrams at `4e32133ca`: 100 backend/public-byte matches,
+  117 explicit refusals, zero mismatches. Refused inputs are outside this closed
+  subset, not passes. Evidence: `graph-document-all-corpus.json`,
+  `route-ports-doc-integration.json`, `public-svg-ports-doc-parity.json` and
+  `ports-doc-integration-*.log` in `/workspace/basalt-evidence/`.
+- Next concrete consumers are numeric ellipse/polygon/two-circle terminals,
+  the source caption-seat branch and stage five, and graph hidden-text proof.
+  No family has cut over, and G1–G8/performance remain unqualified.
 
 ### 2026-12-21 — exact baseline archive review completed with explicit gaps
 
