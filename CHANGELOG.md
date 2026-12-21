@@ -504,6 +504,20 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- `layoutHints.ranks` order the drawn nodes as documented, in Flowchart and
+  State diagrams. A rank on a node
+  with an unranked successor (`{ ranks: { mul: 1 } }` on an expression tree)
+  failed with `INTERNAL_ERROR … backward edge remains after cycle breaking`,
+  or drew an arrow within one rank sideways; and a sink with a later rank
+  (`{ A: 0, B: 1, C: 2, D: 2 }` on `A-->B-->C`, `A-->D`) was drawn on the
+  earlier rank's row. Hinted containers now break cycles with
+  `GREEDY_MODEL_ORDER`, which keeps the reversals partitioning makes, and skip
+  post-compaction, which ignored partitions. Ranks that leave every node in
+  rank zero still leave the drawing unchanged.
+- An invalid layout hint (an unknown node or edge, conflicting or repeated
+  adjacency) is a configuration error: `verify` reports `RENDER_FAILED` with
+  `origin: "config"` and `am render` exits 2. It was reported as
+  `INTERNAL_ERROR` (exit 4) after failing every layout attempt.
 - Graph-family geometry leaves ELK on a 1/128 px layout grid. Sizes handed
   to ELK (cards, captions, ports) round up to a multiple of 1/64 px, never
   narrower than their measured text; every coordinate ELK returns snaps to the
