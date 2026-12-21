@@ -330,7 +330,13 @@ test('genuine source14 claims close an actual issue25 stale hitch and preserve c
     const expected = expectedDrawing(state), frame = state.checkpoint(), before = state.geometry.snapshot(), rows = [...state.edges], refs = state.edges.map((_, at) => state.sourceReferences(at))
     expect(findRouteHitches(expected, state.graph, state.setup.style)).not.toEqual([])
     const claims = closeRouteContracts(expected, state.graph, state.setup.style); seatClippedGraphCaptions(expected, state.graph, state.setup.style)
+    const setRoute = state.setRoute, setLabel = state.setLabel, setClaim = state.setRouteCertificate, clearClaim = state.clearRouteCertificate
+    let replacedCalls = 0
+    const replaced = () => { replacedCalls++; throw new Error('Public finishing writer must not execute') }
+    state.setRoute = replaced; state.setLabel = replaced; state.setRouteCertificate = replaced; state.clearRouteCertificate = replaced
     expect(finishRouteContracts(state)).toEqual(claims)
+    expect(replacedCalls).toBe(0)
+    state.setRoute = setRoute; state.setLabel = setLabel; state.setRouteCertificate = setClaim; state.clearRouteCertificate = clearClaim
     expect(state.pathPoints(state.edges[at]!.path)).toHaveLength(2)
     expect(state.edges.map(row => ({ points: state.pathPoints(row.path), label: row.label === undefined ? undefined : state.point(row.label), claim: row.presentation.routeCertificate })))
       .toEqual(expected.edges.map(row => ({ points: row.points, label: row.labelPosition, claim: row.routeCertificate })))
