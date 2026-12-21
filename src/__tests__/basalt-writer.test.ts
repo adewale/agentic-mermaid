@@ -508,7 +508,7 @@ describe('Basalt actual companion edge labels', () => {
 
 describe('Basalt complete closed graph document', () => {
   test('real corpus requests in the closed subset preserve complete backend and unchanged-viewport public documents', () => {
-    const fixtures = extractOfficialCorpus(), chosen = ['flowchart', 'state'].flatMap(family => fixtures.filter(fixture => fixture.family === family).slice(0, 8))
+    const chosen = extractOfficialCorpus().filter(fixture => fixture.family === 'flowchart' || fixture.family === 'state')
     const simpleGroups = (groups: PositionedGraph['groups']): boolean => groups.every(group => !group.poolLane && !group.sideHeader && simpleGroups(group.children))
     let admitted = 0, publicExact = 0
     for (const fixture of chosen) {
@@ -521,7 +521,8 @@ describe('Basalt complete closed graph document', () => {
       })
       if (!eligible) { expect(() => recordGraphDocument(ctx, fixture.source)).toThrow(); continue }
       const recorded = recordGraphDocument(ctx, fixture.source), context = sceneBackendContext(ctx.request), backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(context.style) })
-      expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), context)); admitted++
+      expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), context))
+      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', context.style, true).svg); admitted++
       const publicSvg = renderMermaidSVG(fixture.source), root = scanSvgStartTags(publicSvg)[0]!
       const viewBox = root.attributes.find(attribute => attribute.name === 'viewBox')!.value
       const available = `0 0 ${recorded.header.width} ${recorded.header.height}`
