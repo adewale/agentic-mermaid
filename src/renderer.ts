@@ -1,4 +1,4 @@
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -9,7 +9,7 @@ import { compositeCssColor, toHex } from './shared/color-math.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolvedColorValue } from './theme.ts'
 import { STROKE_WIDTHS, FLOWCHART_DOTTED_DASH, resolveRenderStyle, diagramTitleFields } from './styles.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
-import { escapeAttr, escapeDisplayAttr } from './multiline-utils.ts'
+import { displayText, escapeAttr, escapeDisplayAttr } from './multiline-utils.ts'
 import { authoredStrokeDasharray } from './graph-shape-style.ts'
 import { sideRoundedRectPath, topRoundedRectPath } from './scene/svg-writer.ts'
 import { contrastTextColor, resolveInlineNodeTextColor, toneOnFill } from './color-resolver.ts'
@@ -103,10 +103,57 @@ export function lowerGraphDrawing<T>(
     svgOpenTag(graph.width, graph.height, colors, transparent) + '\n' +
     buildStyleBlock(font, false, colors.shadow, colors.embedFontImport),
   ))
-  const defsParts: string[] = []
-  defsParts.push('<defs>')
-  const shadowDefs = buildShadowDefs(colors)
-  if (shadowDefs) defsParts.push(shadowDefs)
+  const resources = graphConnectorResources(graph, style)
+  parts.push(drawGraphMarkerDefinitions(marks, resources.markerResources, colors))
+
+  // 0. The diagram's frontmatter title, in the band layout reserved above.
+  if (graph.title) parts.push(marks.text(diagramTitleFields(graph.title, style)))
+
+  // 1. Subgraph backgrounds (group rectangles with header bands)
+  // Every second Swimlane lane's body is tinted, so a long lane reads along
+  // its length; the pool's first and last lanes round its outer corners.
+  if (composition?.surfaces !== false && graph.groups.length > 0) {
+    const groupContext = { style, colors, styleHeader: !stateVisual, backdrop: transparent ? undefined : groupSurface(colors.bg, colors) }
+    for (const [index, group] of graph.groups.entries()) {
+      const pool = group.poolLane && { tinted: index % 2 === 1, corners: poolLaneCorners(group, index === 0, !group.poolLane.openSide) }
+      parts.push(renderGroup(marks, group, groupContext, undefined, pool))
+    }
+  }
+
+  if (composition?.beforeEdges) parts.push(...composition.beforeEdges())
+
+  // 2. Edges (polylines — rendered behind nodes)
+  // Each edge is a <polyline> with semantic data-* attributes. Its authored
+  // edge id is its identity, unless a node or subgraph has that id too
+  // (`A A@--> B`, which Mermaid accepts): that edge keeps its generated one.
+  const { edgeSceneIds } = drawGraphConnectors(marks, graph, style, resources, parts)
+
+  // 3. Edge labels (positioned at midpoint of edge)
+  // Each label is wrapped in <g class="edge-label">
+  for (const edge of graph.edges) {
+    const connectorSceneId = edgeSceneIds.get(edge)
+    if (composition?.edgeLabels !== false && edge.label && connectorSceneId) parts.push(renderEdgeLabel(marks, edge, font, style, connectorLabelSceneId(connectorSceneId)))
+  }
+
+  // 4. Nodes (shape + label wrapped in <g class="node">)
+  for (const node of composition?.surfaces === false ? [] : graph.nodes) {
+    parts.push(renderNode(marks, node, font, style, colors, options.security !== 'strict'))
+  }
+
+  // 5. State-diagram notes (placed by the layout pass on their declared side)
+  for (const note of graph.notes ?? []) {
+    const anchor = graph.nodes.some(node => node.id === note.target) ? 'node' : 'group'
+    const connector = drawnStateNoteConnector(graph, note)
+    parts.push(renderStateNote(marks, note, font, style, connector ? { points: connector, role: anchor } : undefined))
+  }
+
+  parts.push(marks.documentClose())
+
+  return { family: 'flowchart', width: graph.width, height: graph.height, colors, transparent, parts }
+}
+
+/** Source-owned resource selection shared by full graph and connector slice. */
+function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderStyle) {
   // Per-color arrow markers for edges with custom stroke via linkStyle
   const customStrokeColors = new Set<string>()
   const fixedMarkerColors = new Set<string | undefined>()
@@ -138,30 +185,14 @@ export function lowerGraphDrawing<T>(
     backedOff.set(variant.id, variant)
   }
   const markerResources = [...baseMarkerResources, ...backedOff.values()]
-  defsParts.splice(1, 0, serializeMarkerResources(markerResources))
-  defsParts.push('</defs>')
-  parts.push(marks.definitions({ id: 'defs', markerResources }, defsParts.join('\n')))
-
-  // 0. The diagram's frontmatter title, in the band layout reserved above.
-  if (graph.title) parts.push(marks.text(diagramTitleFields(graph.title, style)))
-
-  // 1. Subgraph backgrounds (group rectangles with header bands)
-  // Every second Swimlane lane's body is tinted, so a long lane reads along
-  // its length; the pool's first and last lanes round its outer corners.
-  if (composition?.surfaces !== false && graph.groups.length > 0) {
-    const groupContext = { style, colors, styleHeader: !stateVisual, backdrop: transparent ? undefined : groupSurface(colors.bg, colors) }
-    for (const [index, group] of graph.groups.entries()) {
-      const pool = group.poolLane && { tinted: index % 2 === 1, corners: poolLaneCorners(group, index === 0, !group.poolLane.openSide) }
-      parts.push(renderGroup(marks, group, groupContext, undefined, pool))
-    }
-  }
-
-  if (composition?.beforeEdges) parts.push(...composition.beforeEdges())
-
-  // 2. Edges (polylines — rendered behind nodes)
-  // Each edge is a <polyline> with semantic data-* attributes. Its authored
-  // edge id is its identity, unless a node or subgraph has that id too
-  // (`A A@--> B`, which Mermaid accepts): that edge keeps its generated one.
+  return { markerResources, symbolBackoffs }
+}
+function drawGraphMarkerDefinitions<T>(marks: DrawingFactory<T>, markerResources: readonly MarkerDescriptor[], colors: DiagramColors): T {
+  if (marks.graphMarkerDefinitions) return marks.graphMarkerDefinitions({ id: 'defs', markerResources, colors })
+  const shadow = buildShadowDefs(colors)
+  return marks.definitions({ id: 'defs', markerResources }, ['<defs>', serializeMarkerResources(markerResources), ...(shadow ? [shadow] : []), '</defs>'].join('\n'))
+}
+function drawGraphConnectors<T>(marks: DrawingFactory<T>, graph: PositionedGraph, style: ResolvedRenderStyle, resources: ReturnType<typeof graphConnectorResources>, parts: T[] = []) {
   const nodeAndGroupIds = new Set(graph.nodes.map(node => node.id))
   const addGroupIds = (groups: readonly PositionedGroup[]): void => groups.forEach(group => { nodeAndGroupIds.add(group.id); addGroupIds(group.children) })
   addGroupIds(graph.groups)
@@ -175,31 +206,17 @@ export function lowerGraphDrawing<T>(
     const sceneId = `edge:${pairKey}#${k}`
     edgeSceneIds.set(edge, sceneId)
     const identity = edge.id !== undefined && !nodeAndGroupIds.has(edge.id) ? edge.id : sceneId
-    parts.push(renderEdge(marks, edge, style, sceneId, identity, markerResources, symbolBackoffs.get(edge)))
+    parts.push(renderEdge(marks, edge, style, sceneId, identity, resources.markerResources, resources.symbolBackoffs.get(edge)))
   }
-
-  // 3. Edge labels (positioned at midpoint of edge)
-  // Each label is wrapped in <g class="edge-label">
-  for (const edge of graph.edges) {
-    const connectorSceneId = edgeSceneIds.get(edge)
-    if (composition?.edgeLabels !== false && edge.label && connectorSceneId) parts.push(renderEdgeLabel(marks, edge, font, style, connectorLabelSceneId(connectorSceneId)))
-  }
-
-  // 4. Nodes (shape + label wrapped in <g class="node">)
-  for (const node of composition?.surfaces === false ? [] : graph.nodes) {
-    parts.push(renderNode(marks, node, font, style, colors, options.security !== 'strict'))
-  }
-
-  // 5. State-diagram notes (placed by the layout pass on their declared side)
-  for (const note of graph.notes ?? []) {
-    const anchor = graph.nodes.some(node => node.id === note.target) ? 'node' : 'group'
-    const connector = drawnStateNoteConnector(graph, note)
-    parts.push(renderStateNote(marks, note, font, style, connector ? { points: connector, role: anchor } : undefined))
-  }
-
-  parts.push(marks.documentClose())
-
-  return { family: 'flowchart', width: graph.width, height: graph.height, colors, transparent, parts }
+  return { parts, edgeSceneIds }
+}
+/** Connector leaves + definitions only; visual companion labels are a separate
+ * producer. The same current-order loop also serves the full graph drawing. */
+export function lowerGraphConnectorDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedGraph>) {
+  const { style } = graphDrawingAppearance(ctx)
+  const resources = graphConnectorResources(ctx.positioned, style)
+  const definitions = drawGraphMarkerDefinitions(marks, resources.markerResources, ctx.colors)
+  return { definitions, ...drawGraphConnectors(marks, ctx.positioned, style, resources) }
 }
 
 // ============================================================================
@@ -576,8 +593,18 @@ function renderEdge<T>(
     },
     labels,
   } as const
+  const typedSemantics = marks.graphConnector ? (): Omit<GraphConnectorRecipe, 'geometry' | 'stroke' | 'markers'> => ({
+    id: sceneId, publicId: identityId, from: edge.source, to: edge.target,
+    direction: connectorSemantics.relationship.direction, style: edge.style, classNames: authoredClassNames,
+    hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd,
+    ...(edge.hasArrowStart ? { startMarker: edge.startMarker ?? 'arrow' } : {}),
+    ...(edge.hasArrowEnd ? { endMarker: edge.endMarker ?? 'arrow' } : {}),
+    ...(edge.label ? { label: sanitizeDisplayLines(edge.label), accessibleLabel: displayText(labels[0]!.textContent!.prepared, 'literal') } : {}),
+    ...(edge.curve ? { curve: edge.curve } : {}), ...(edge.animate ? { animation: edge.animation ?? 'slow' } : {}),
+  }) : undefined
   // Invisible links (~~~) shape the layout but draw no stroke or markers.
   if (edge.style === 'invisible') {
+    if (marks.graphConnector) return marks.graphConnector({ ...typedSemantics!(), geometry: { kind: 'polyline', points: edge.points } })
     return marks.connector({
       id: sceneId,
       role: 'edge',
@@ -588,7 +615,7 @@ function renderEdge<T>(
     })
   }
 
-  const pathProjection = graphEdgePathProjection(edge, style)
+  const pathProjection = graphEdgePathProjection(edge, style, Boolean(marks.graphConnector))
   // Section A output is static and active SVG is rejected in every security
   // mode. Preserve authored animation intent as typed metadata plus a stable
   // dashed projection; a future motion layer can consume the same metadata.
@@ -632,6 +659,15 @@ function renderEdge<T>(
     stroke: markerColor ?? 'var(--_line)',
     strokeWidth: edge.inlineStyle?.['stroke-width'] ?? String(baseStrokeWidth),
     ...(effectiveDashArray ? { strokeDasharray: effectiveDashArray } : {}),
+  }
+
+  if (marks.graphConnector) {
+    if (pathProjection && !pathProjection.commands) throw new Error('Typed graph curve commands were not retained')
+    return marks.graphConnector({ ...typedSemantics!(),
+      geometry: pathProjection ? { kind: 'path', commands: pathProjection.commands! } : { kind: 'polyline', points: edge.points },
+      stroke: { color: paint.stroke, width: paint.strokeWidth, ...(paint.strokeDasharray ? { dash: paint.strokeDasharray } : {}) },
+      markers: { ...(startMarker ? { start: startMarker } : {}), ...(endMarker ? { end: endMarker } : {}) },
+    })
   }
 
   if (style.edgeBendRadius > 0 || edge.curve) {
