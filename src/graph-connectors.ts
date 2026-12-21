@@ -1,5 +1,5 @@
 import type { EdgeMarker, Point, PositionedEdge, PositionedNode } from './types.ts'
-import { shapeRoutingProfile, type ShapeRoutingBoundary, type ShapeRoutingInput } from './shape-outline.ts'
+import { shapeRoutingBoundary, type ShapeRoutingBoundary, type ShapeRoutingInput } from './shape-outline.ts'
 import { ARROW_HEAD } from './styles.ts'
 import type { MarkerDescriptor } from './scene/ir.ts'
 import { prepareMarkerTerminals } from './scene/marker-terminals.ts'
@@ -227,7 +227,7 @@ export function graphEdgeSymbolBackoffFromRoute(edge: Omit<GraphRouteInput, 'poi
     if (!(length > 0)) continue
     // The direction the route travels into the node at this end.
     const into = { x: (end.x - adjacent.x) / length, y: (end.y - adjacent.y) / length }
-    const boundary = shapeRoutingProfile(node).boundary, padding = region.padding ?? 0
+    const boundary = shapeRoutingBoundary(node), padding = region.padding ?? 0
     const ink = region.hull.flatMap(point => padding > 0
       ? Array.from({ length: 16 }, (_, i) => ({ x: point.x + padding * Math.cos(i * Math.PI / 8), y: point.y + padding * Math.sin(i * Math.PI / 8) }))
       : [point])
