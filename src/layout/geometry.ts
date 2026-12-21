@@ -121,33 +121,33 @@ export function layoutFlow(direction: Direction): {
   return { isHorizontal: false, main: 'y', cross: 'x', sign: 1, sourceSide: 'S', targetSide: 'N' }
 }
 
-export function positionedNodeCenter(node: PositionedNode): Point {
+export function positionedNodeCenter(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>): Point {
   return { x: node.x + node.width / 2, y: node.y + node.height / 2 }
 }
 
-export function nodeMainStart(node: PositionedNode, direction: Direction): number {
+export function nodeMainStart(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   const f = layoutFlow(direction)
   return node[f.main]
 }
 
-export function nodeCrossStart(node: PositionedNode, direction: Direction): number {
+export function nodeCrossStart(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   const f = layoutFlow(direction)
   return node[f.cross]
 }
 
-export function nodeCrossSize(node: PositionedNode, direction: Direction): number {
+export function nodeCrossSize(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   return layoutFlow(direction).isHorizontal ? node.height : node.width
 }
 
-export function nodeMainSize(node: PositionedNode, direction: Direction): number {
+export function nodeMainSize(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   return layoutFlow(direction).isHorizontal ? node.width : node.height
 }
 
-export function nodeCrossCenter(node: PositionedNode, direction: Direction): number {
+export function nodeCrossCenter(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   return nodeCrossStart(node, direction) + nodeCrossSize(node, direction) / 2
 }
 
-export function nodeMainCenter(node: PositionedNode, direction: Direction): number {
+export function nodeMainCenter(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   return nodeMainStart(node, direction) + nodeMainSize(node, direction) / 2
 }
 

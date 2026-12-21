@@ -5,57 +5,68 @@ import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { pointOnRoutingBoundary, shapeRoutingProfile } from '../../shape-outline.ts'
 import { layoutFlow, nodeCrossSize, nodeCrossStart, nodeMainStart, positionedNodeCenter, boxesWithinGap } from '../geometry.ts'
 
-export function positionedEdgeForwardish(edge: PositionedEdge, nodeMap: Map<string, PositionedNode>, direction: Direction): boolean {
+export type FlowBox = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>
+
+export function positionedEdgeForwardish(edge: Pick<PositionedEdge, 'source' | 'target'>, nodeMap: ReadonlyMap<string, FlowBox>, direction: Direction): boolean {
   if (edge.source === edge.target) return false
-  const source = nodeMap.get(edge.source)
-  const target = nodeMap.get(edge.target)
-  if (!source || !target) return false
+  const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
+  return !!source && !!target && flowForwardish(source, target, direction)
+}
+
+export function flowForwardish(source: FlowBox, target: FlowBox, direction: Direction): boolean {
   const f = layoutFlow(direction)
-  const s = positionedNodeCenter(source)
-  const t = positionedNodeCenter(target)
+  const s = positionedNodeCenter(source), t = positionedNodeCenter(target)
   return ((f.isHorizontal ? t.x - s.x : t.y - s.y) * f.sign) > 8
 }
 
-export function sameFlowLayer(group: PositionedNode[], direction: Direction, tolerance = 18): boolean {
+export function sameFlowLayer(group: readonly FlowBox[], direction: Direction, tolerance = 18): boolean {
   if (group.length < 2) return false
   const values = group.map(n => nodeMainStart(n, direction))
   return Math.max(...values) - Math.min(...values) <= tolerance
 }
 
 export function packFlowLayerCrossAxis(nodes: PositionedNode[], direction: Direction): void {
+  packFlowLayerGeometry(nodes, node => node, (node, axis, value) => { node[axis] = value }, direction)
+}
+
+export function packFlowLayerGeometry<Node>(nodes: readonly Node[], box: (node: Node) => FlowBox, setAxis: (node: Node, axis: 'x' | 'y', value: number) => void, direction: Direction): void {
   const f = layoutFlow(direction)
-  const layers: PositionedNode[][] = []
+  const layers: Node[][] = []
   const tolerance = 18
-  const ordered = [...nodes].sort((a, b) => nodeMainStart(a, direction) - nodeMainStart(b, direction) || nodeCrossStart(a, direction) - nodeCrossStart(b, direction))
+  const ordered = [...nodes].sort((a, b) => nodeMainStart(box(a), direction) - nodeMainStart(box(b), direction) || nodeCrossStart(box(a), direction) - nodeCrossStart(box(b), direction))
   for (const node of ordered) {
-    const main = nodeMainStart(node, direction)
-    let layer = layers.find(existing => Math.abs(nodeMainStart(existing[0]!, direction) - main) <= tolerance)
+    const main = nodeMainStart(box(node), direction)
+    let layer = layers.find(existing => Math.abs(nodeMainStart(box(existing[0]!), direction) - main) <= tolerance)
     if (!layer) { layer = []; layers.push(layer) }
     layer.push(node)
   }
 
   const gap = 24
   for (const layer of layers) {
-    const byCross = [...layer].sort((a, b) => nodeCrossStart(a, direction) - nodeCrossStart(b, direction))
-    let cursor = nodeCrossStart(byCross[0]!, direction)
+    const byCross = [...layer].sort((a, b) => nodeCrossStart(box(a), direction) - nodeCrossStart(box(b), direction))
+    let cursor = nodeCrossStart(box(byCross[0]!), direction)
     for (const node of byCross) {
-      const start = nodeCrossStart(node, direction)
+      const start = nodeCrossStart(box(node), direction)
       if (start < cursor) {
         const delta = cursor - start
-        if (f.isHorizontal) node.y += delta
-        else node.x += delta
+        setAxis(node, f.cross, box(node)[f.cross] + delta)
       }
-      cursor = nodeCrossStart(node, direction) + nodeCrossSize(node, direction) + gap
+      cursor = nodeCrossStart(box(node), direction) + nodeCrossSize(box(node), direction) + gap
     }
   }
 }
 
-export function nodeInsideGroups(node: PositionedNode, groups: PositionedGroup[]): boolean {
-  const visit = (items: PositionedGroup[]): boolean => items.some(group =>
-    (node.x >= group.x - 0.5 && node.y >= group.y - 0.5 &&
-      node.x + node.width <= group.x + group.width + 0.5 &&
-      node.y + node.height <= group.y + group.height + 0.5) || visit(group.children))
-  return visit(groups)
+export function nodeInsideGroups(node: FlowBox, groups: PositionedGroup[]): boolean {
+  return nodeInsideFrames(node, groupFrames(groups))
+}
+
+function* groupFrames(groups: PositionedGroup[]): Generator<FlowBox> {
+  for (const group of groups) { yield group; yield* groupFrames(group.children) }
+}
+
+export function nodeInsideFrames(node: FlowBox, frames: Iterable<FlowBox>): boolean {
+  for (const group of frames) if (node.x >= group.x - 0.5 && node.y >= group.y - 0.5 && node.x + node.width <= group.x + group.width + 0.5 && node.y + node.height <= group.y + group.height + 0.5) return true
+  return false
 }
 
 export function flattenPositionedGroups(groups: PositionedGroup[], out: PositionedGroup[] = []): PositionedGroup[] {
@@ -179,7 +190,7 @@ export function doglegBetween(source: Point, target: Point, direction: Direction
     : simplifyPolyline([source, { x: source.x, y: elbow }, { x: target.x, y: elbow }, target])
 }
 
-export function segmentClearOfNodes(a: Point, b: Point, nodes: PositionedNode[], exclude: ReadonlySet<string>, clearance = 1, chargeWork?: (operations: number) => void): boolean {
+export function segmentClearOfNodes(a: Point, b: Point, nodes: Iterable<FlowBox & { readonly id: string }>, exclude: ReadonlySet<string>, clearance = 1, chargeWork?: (operations: number) => void): boolean {
   const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x)
   const y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y)
   for (const node of nodes) {
@@ -196,7 +207,7 @@ export function segmentClearOfNodes(a: Point, b: Point, nodes: PositionedNode[],
   return true
 }
 
-export function routeClearOfNodes(points: Point[], nodes: PositionedNode[], exclude: ReadonlySet<string>, chargeWork?: (operations: number) => void): boolean {
+export function routeClearOfNodes(points: Point[], nodes: readonly (FlowBox & { readonly id: string })[], exclude: ReadonlySet<string>, chargeWork?: (operations: number) => void): boolean {
   for (let i = 1; i < points.length; i++) {
     if (!segmentClearOfNodes(points[i - 1]!, points[i]!, nodes, exclude, 1, chargeWork)) return false
   }

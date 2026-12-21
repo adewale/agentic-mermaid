@@ -133,19 +133,21 @@ function graphCurveCommands(points: Point[]): ConnectorPathCommands {
   return { syntax: 'cubic', start: first, segments }
 }
 
+export type GraphRouteInput = Pick<PositionedEdge, 'points' | 'curve' | 'style' | 'inlineStyle' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker'>
+
 /** The same typed path drives marker tangents during placement and lowering. */
-export function graphEdgePathCommands(edge: PositionedEdge, style: { edgeBendRadius?: number; lineWidth?: number }): ConnectorPathCommands | undefined {
+export function graphEdgePathCommands(edge: GraphRouteInput, style: { edgeBendRadius?: number; lineWidth?: number }): ConnectorPathCommands | undefined {
   return edge.curve ? graphCurveCommands(edge.points)
     : (style.edgeBendRadius ?? 0) > 0 ? roundedConnectorCommands(edge.points, style.edgeBendRadius!, { terminalClearance: graphEdgeTerminalClearance(edge, style) }) : undefined
 }
-export function graphEdgePathProjection(edge: PositionedEdge, style: { edgeBendRadius?: number; lineWidth?: number }): ConnectorPathProjection | undefined {
+export function graphEdgePathProjection(edge: GraphRouteInput, style: { edgeBendRadius?: number; lineWidth?: number }): ConnectorPathProjection | undefined {
   const commands = graphEdgePathCommands(edge, style)
   return commands ? projectConnectorPath(serializeConnectorPathCommands(commands), commands.start, commands.segments) : undefined
 }
 
 /** Reserve painted endpoint resources before opaque labels are moved. These
  * are the renderer's marker factories, including fixed custom-width heads. */
-export function graphEdgeMarkerPaintRegions(edge: PositionedEdge, style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, includeHull = true, endpointOnly = false): ConnectorMarkerPaintRegion[] {
+export function graphEdgeMarkerPaintRegions(edge: GraphRouteInput, style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, includeHull = true, endpointOnly = false): ConnectorMarkerPaintRegion[] {
   if (edge.style === 'invisible' || edge.points.length < 2 || !edge.hasArrowStart && !edge.hasArrowEnd) return []
   const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
   const fixed = !!edge.inlineStyle?.['stroke-width']

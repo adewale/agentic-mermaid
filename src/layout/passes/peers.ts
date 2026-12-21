@@ -2,19 +2,19 @@ import type { MermaidGraph, Point, PositionedEdge, PositionedGroup, PositionedNo
 import { countEdgeCrossings } from '../../layout-rubric.ts'
 import { labelRectangle, PORT_EXACT } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
-import { graphEdgeMarkerPaintRegions } from '../../graph-connectors.ts'
+import { graphEdgeMarkerPaintRegions, type GraphRouteInput } from '../../graph-connectors.ts'
 import { isOutwardShapeApproach, trimOccludedShapeEndpoint } from '../../shape-clipping.ts'
 import { STROKE_WIDTHS, type ResolvedRenderStyle } from '../../styles.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossStart, nodeMainStart } from '../geometry.ts'
-import { positionedEdgeForwardish, sameFlowLayer, packFlowLayerCrossAxis, nodeInsideGroups, shiftNodeSetCross, crossShiftSafe } from './shared.ts'
-import { reanchorOffOutlineEndpoints } from './obstacle-routing.ts'
+import { positionedEdgeForwardish, sameFlowLayer, packFlowLayerGeometry, flowForwardish, nodeInsideFrames, routeClearOfNodes, nodeInsideGroups, shiftNodeSetCross, crossShiftSafe } from './shared.ts'
+import { offOutlineRoute } from './obstacle-routing.ts'
 import { edgeInk, finiteBox, type GraphPaintStyle } from '../graph-paint-support.ts'
 import { nodePaintBounds } from '../../scene/bounds.ts'
 import { formatSvgNumericAttribute } from '../../shared/svg-number.ts'
-import { shapeOutline } from '../../shape-outline.ts'
+import { shapeOutline, type ShapeRoutingInput } from '../../shape-outline.ts'
 import { withinLayoutPreferenceBudget, MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, terminalHookLength } from '../route-geometry.ts'
-import { captionRidesRun, shiftLabel } from '../route-values.ts'
+import { captionRidesRun } from '../route-values.ts'
 
 /** Make room for a parent without changing any disconnected tree internally.
  * This is a bounded cross-axis packing proposal over complete painted supports;
@@ -115,61 +115,74 @@ function makeRoomForPeerCenter(
   return true
 }
 
-/** Preserve existing paint witnesses; resizing is not a new label-placement pass. */
-function peerPaintRemainsClear(before: PositionedNode[], nodes: PositionedNode[], edges: PositionedEdge[], graph: MermaidGraph, style: ResolvedRenderStyle): boolean {
+export type PeerSizingBox = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>
+export type PeerSizingEdge = Omit<GraphRouteInput, 'points'> & Pick<PositionedEdge, 'source' | 'target' | 'label' | 'labelContent' | 'labelBlock'>
+export interface PeerSizingTransaction { commit(): void; rollback(): void }
+export interface PeerSizingAccess<Node, Edge> {
+  readonly nodes: readonly Node[]
+  readonly edges: readonly Edge[]
+  id(node: Node): string
+  box(node: Node): PeerSizingBox
+  shape(node: Node, frame?: PeerSizingBox): ShapeRoutingInput
+  edge(edge: Edge): PeerSizingEdge
+  points(edge: Edge): Point[]
+  label(edge: Edge): Point | undefined
+  setBox(node: Node, box: PeerSizingBox): void
+  setPoints(edge: Edge, points: Point[]): void
+  setLabel(edge: Edge, point: Point): void
+  frames(): Iterable<PeerSizingBox>
+  clearRoute(points: Point[], exclude: ReadonlySet<string>): boolean
+  checkpoint(nodes: readonly Node[]): PeerSizingTransaction
+}
+
+/** Preserve existing label and marker witnesses; resizing is not label seating.
+ * The borrowed shapes and routes are numeric predicate inputs, not a graph. */
+function peerPaintRemainsClear<Node, Edge>(access: PeerSizingAccess<Node, Edge>, before: (node: Node) => PeerSizingBox, graph: MermaidGraph, style: ResolvedRenderStyle): boolean {
+  const { nodes, edges } = access
   const intersects = (a: Rectangle, b: Rectangle): boolean =>
     Math.min(a.right, b.right) - Math.max(a.x, b.x) > 1e-6 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 1e-6
-  const nodeBox = (node: PositionedNode): Rectangle => rectangleFromEdges(node.x, node.y, node.x + node.width, node.y + node.height)
-  const beforeMap = new Map(before.map(node => [node.id, node]))
-  const nodeMap = new Map(nodes.map(node => [node.id, node]))
-  const labels = edges.flatMap(edge => {
-    const pill = labelRectangle(edge, style)
+  const nodeBox = (box: PeerSizingBox): Rectangle => rectangleFromEdges(box.x, box.y, box.x + box.width, box.y + box.height)
+  const nodeMap = new Map(nodes.map(node => [access.id(node), node]))
+  const labels = edges.flatMap(at => {
+    const edge = access.edge(at), pill = labelRectangle({ ...edge, labelPosition: access.label(at) }, style)
     if (!pill) return []
     const halo = Math.max(4, style.lineWidth * (edge.style === 'thick' ? 2 : 1) * 2)
     return [inflateRectangle(pill, halo)]
   })
-  for (const label of labels) {
-    if (nodes.some((node, index) => intersects(label, nodeBox(node)) && !intersects(label, nodeBox(before[index]!)))) return false
-  }
+  for (const label of labels) if (nodes.some(node => intersects(label, nodeBox(access.box(node))) && !intersects(label, nodeBox(before(node))))) return false
 
-  for (const edge of edges) {
-    const markers = graphEdgeMarkerPaintRegions(edge, style)
+  for (const at of edges) {
+    const edge = access.edge(at), original = access.points(at)
+    const markers = graphEdgeMarkerPaintRegions({ ...edge, points: original }, style)
     if (markers.length === 0) continue
-    // The endpoint repair removes the prefix now hidden by an enlarged box.
-    // Project that same existing subpath before measuring its painted marker;
-    // measuring the stale endpoint would reserve space inside the new node.
-    let points = edge.points
-    const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
+    let points = original
+    const sourceAt = nodeMap.get(edge.source), targetAt = nodeMap.get(edge.target)
+    const source = sourceAt === undefined ? undefined : access.shape(sourceAt), target = targetAt === undefined ? undefined : access.shape(targetAt)
     if (source) points = trimOccludedShapeEndpoint(points, source, true)
     if (target) points = trimOccludedShapeEndpoint(points, target, false)
-    // A packed node can move off the retained shaft entirely. Use the same
-    // bounded constructor as the existing late endpoint repair, on a private
-    // copy; a stale marker is not evidence that the new contact has space.
-    const projection = { ...edge, points }
-    reanchorOffOutlineEndpoints(nodes, [projection], graph, style)
-    points = projection.points
+    // The legacy private endpoint projection also recertified and seated a
+    // caption. Those callbacks do not mutate its points; marker admission only
+    // consumes this exact shared point proposal.
+    if (source && target && edge.source !== edge.target) points = offOutlineRoute(source, target, points, graph.direction, edge, style,
+      route => access.clearRoute(route, new Set([edge.source, edge.target]))) ?? points
     for (const start of [true, false]) {
       if (!(start ? edge.hasArrowStart : edge.hasArrowEnd)) continue
-      const id = start ? edge.source : edge.target
-      const oldNode = beforeMap.get(id), node = nodeMap.get(id)
-      const oldPoints = start ? edge.points : [...edge.points].reverse()
-      const newPoints = start ? points : [...points].reverse()
+      const owner = nodeMap.get(start ? edge.source : edge.target)
+      const oldNode = owner === undefined ? undefined : access.shape(owner, before(owner)), node = owner === undefined ? undefined : access.shape(owner)
+      const oldPoints = start ? original : [...original].reverse(), newPoints = start ? points : [...points].reverse()
       const oldEnd = oldPoints[0], end = newPoints[0]
       const oldNext = oldEnd && oldPoints.find(point => point.x !== oldEnd.x || point.y !== oldEnd.y)
       const next = end && newPoints.find(point => point.x !== end.x || point.y !== end.y)
       if (oldNode && oldEnd && oldNext && isOutwardShapeApproach(oldNode, oldEnd, oldNext) === true &&
         (!node || !end || !next || isOutwardShapeApproach(node, end, next) !== true)) return false
     }
-    const projected = graphEdgeMarkerPaintRegions(projection, style)
+    const projected = graphEdgeMarkerPaintRegions({ ...edge, points }, style)
     for (let index = 0; index < markers.length; index++) {
       const old = markers[index]!, marker = projected[index]
       if (!old.bounds) continue
       if (!marker?.bounds) return false
       const owner = marker.position === 'start' ? edge.source : edge.target
-      // A tip may touch its own endpoint; its tail must still clear the other
-      // endpoint and every foreign card. Labels paint after all markers.
-      if (nodes.some((node, nodeIndex) => node.id !== owner && intersects(marker.bounds!, nodeBox(node)) &&
-        !intersects(old.bounds!, nodeBox(before[nodeIndex]!)))) return false
+      if (nodes.some(node => access.id(node) !== owner && intersects(marker.bounds!, nodeBox(access.box(node))) && !intersects(old.bounds!, nodeBox(before(node))))) return false
       if (labels.some(label => intersects(label, marker.bounds!) && !intersects(label, old.bounds!))) return false
     }
   }
@@ -177,202 +190,153 @@ function peerPaintRemainsClear(before: PositionedNode[], nodes: PositionedNode[]
 }
 
 export function equalizePeerNodeDimensions(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, style: ResolvedRenderStyle): void {
-  const reaches = graphReachability(graph.edges)
-  const nodeMap = new Map(nodes.map(n => [n.id, n]))
-  const incoming = new Map<string, PositionedEdge[]>()
-  const outgoing = new Map<string, PositionedEdge[]>()
-  for (const edge of edges) {
-    if (!positionedEdgeForwardish(edge, nodeMap, graph.direction)) continue
-    if (!incoming.has(edge.target)) incoming.set(edge.target, [])
-    incoming.get(edge.target)!.push(edge)
-    if (!outgoing.has(edge.source)) outgoing.set(edge.source, [])
-    outgoing.get(edge.source)!.push(edge)
-  }
-
-  const peerGroups: PositionedNode[][] = []
-  const addGroup = (group: PositionedNode[]) => {
-    if (group.length < 2 || group.length > 5) return
-    if (!group.every(n => n.shape === 'rectangle')) return
-    if (group.some(n => nodeInsideGroups(n, groups))) return
-    if (!sameFlowLayer(group, graph.direction)) return
-    const key = group.map(n => n.id).sort().join('\0')
-    if (peerGroups.some(g => g.map(n => n.id).sort().join('\0') === key)) return
-    peerGroups.push(group)
-  }
-
-  for (const candidate of incoming.values()) {
-    const targetId = candidate[0]?.target
-    const sources = candidate.map(e => nodeMap.get(e.source)!).filter(Boolean)
-    if (!targetId || !sources.every(source => edges.every(e => e.source !== source.id || e.target === targetId))) continue
-    addGroup(sources)
-  }
-
-  for (const candidate of outgoing.values()) {
-    const sourceId = candidate[0]?.source
-    const targets = candidate.map(e => nodeMap.get(e.target)!).filter(Boolean)
-    if (!sourceId || !targets.every(target => edges.every(e => e.target !== target.id || e.source === sourceId) && edges.every(e => e.source !== target.id))) continue
-    let peer = true
-    for (let i = 0; i < targets.length; i++) for (let j = 0; j < targets.length; j++) {
-      if (i !== j && reaches(targets[i]!.id, targets[j]!.id)) peer = false
-    }
-    if (peer) addGroup(targets)
-  }
-
-  let changed = false
-  let before: PositionedNode[] | undefined
-  const f = layoutFlow(graph.direction)
-  for (const group of peerGroups) {
-    const maxWidth = Math.max(...group.map(n => n.width))
-    const maxHeight = Math.max(...group.map(n => n.height))
-    if (group.every(n => Math.abs(n.width - maxWidth) < 0.5 && Math.abs(n.height - maxHeight) < 0.5)) continue
-    before ??= nodes.map(node => ({ ...node }))
-    const ordered = [...group].sort((a, b) => nodeCrossStart(a, graph.direction) - nodeCrossStart(b, graph.direction))
-    let cursor = Math.min(...ordered.map(n => nodeCrossStart(n, graph.direction)))
-    // Peers line up on the side the flow arrives from: the layer's first
-    // edge in TD/LR, its last in BT/RL. ELK can stagger a reversed layer
-    // (flowchart BT's five "Out" peers by 0.38px); lining their tops up
-    // there lifted bottoms off the routes arriving at them, and the paint
-    // check then refused the whole equalisation.
-    const mainSize = f.isHorizontal ? maxWidth : maxHeight
-    const mainStart = f.sign > 0
-      ? Math.min(...ordered.map(n => nodeMainStart(n, graph.direction)))
-      : Math.max(...ordered.map(n => nodeMainStart(n, graph.direction) + (f.isHorizontal ? n.width : n.height))) - mainSize
-    const proposed: Array<{ node: PositionedNode; x: number; y: number }> = []
-    for (const node of ordered) {
-      proposed.push({ node, x: f.isHorizontal ? mainStart : cursor, y: f.isHorizontal ? cursor : mainStart })
-      cursor += (f.isHorizontal ? maxHeight : maxWidth) + 24
-    }
-    const ids = new Set(group.map(n => n.id))
-    const iv = (aLo: number, aHi: number, bLo: number, bHi: number) => aLo < bHi - 0.01 && bLo < aHi - 0.01
-    const mainIv = (n: { x: number; y: number; width: number; height: number }): [number, number] => {
-      const lo = f.isHorizontal ? n.x : n.y
-      return [lo, lo + (f.isHorizontal ? n.width : n.height)]
-    }
-    const crossIv = (n: { x: number; y: number; width: number; height: number }): [number, number] => {
-      const lo = f.isHorizontal ? n.y : n.x
-      return [lo, lo + (f.isHorizontal ? n.height : n.width)]
-    }
-    const origMain = new Map(group.map(n => [n.id, mainIv(n)] as const))
-    const snap = group.map(n => ({ n, x: n.x, y: n.y, w: n.width, h: n.height }))
-    for (const { node, x, y } of proposed) { node.x = x; node.y = y; node.width = maxWidth; node.height = maxHeight }
-    // Growing a peer to the shared max on the main axis can reach into a node
-    // it did not overlap before (its own upstream node in RL/BT), which the
-    // cross-axis pack cannot separate. Leave such a group un-equalized.
-    const clash = group.some(m => {
-      const [mLo, mHi] = mainIv(m), [mcLo, mcHi] = crossIv(m)
-      const [woLo, woHi] = origMain.get(m.id)!
-      return nodes.some(o => {
-        if (ids.has(o.id)) return false
-        const [qLo, qHi] = mainIv(o), [qcLo, qcHi] = crossIv(o)
-        return iv(mLo, mHi, qLo, qHi) && !iv(woLo, woHi, qLo, qHi) && iv(mcLo, mcHi, qcLo, qcHi)
-      })
-    })
-    if (clash) { for (const s of snap) { s.n.x = s.x; s.n.y = s.y; s.n.width = s.w; s.n.height = s.h }; continue }
-    changed = true
-  }
-  if (changed) {
-    packFlowLayerCrossAxis(nodes, graph.direction)
-    // Packing and every peer resize form one proposal: checking each group
-    // before the final pack would miss paint occluded by a later cross slide.
-    if (!peerPaintRemainsClear(before!, nodes, edges, graph, style)) {
-      nodes.forEach((node, index) => {
-        const old = before![index]!
-        node.x = old.x; node.y = old.y; node.width = old.width; node.height = old.height
-      })
-    } else reanchorFlowEnds(before!, nodes, edges, graph.direction, style)
-  }
+  equalizePeerGeometry<PositionedNode, PositionedEdge>({
+    nodes, edges, id: node => node.id, box: node => node, shape: (node, frame) => frame ? { ...node, ...frame } : node,
+    edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
+    setBox(node, box) { node.x = box.x; node.y = box.y; node.width = box.width; node.height = box.height },
+    setPoints(edge, points) { edge.points = points },
+    setLabel(edge, point) { edge.labelPosition = point },
+    *frames() { function* visit(items: PositionedGroup[]): Generator<PositionedGroup> { for (const group of items) { yield group; yield* visit(group.children) } }; yield* visit(groups) },
+    clearRoute: (points, exclude) => routeClearOfNodes(points, nodes, exclude),
+    checkpoint(items) {
+      const saved = items.map(node => ({ node, x: node.x, y: node.y, width: node.width, height: node.height }))
+      return { commit() {}, rollback() { for (const value of saved) { const { node, ...box } = value; Object.assign(node, box) } } }
+    },
+  }, graph, style)
 }
 
-/** A pass that moves or resizes a node re-anchors the routes it leaves or
- * enters (obstacle-routing.ts). An end on the node's flow-facing side keeps
- * its offset from the node's centre on the new side, and the turn after it
- * stays a terminal hook clear of that side: a peer grown to its siblings'
- * height otherwise leaves its route's start inside the old box, which the
- * safety net later reconnects from a side face (beautiful-mermaid#64's
- * A2 --> A under publication-figure, whose fan-in no trunk replaces). An end
- * on another side, or a route of another shape, is left to the safety nets. */
-function reanchorFlowEnds(before: readonly PositionedNode[], nodes: PositionedNode[], edges: PositionedEdge[], direction: MermaidGraph['direction'], style: LabelMetricsStyle): void {
-  const f = layoutFlow(direction)
-  const span = (box: { x: number; y: number; width: number; height: number }, axis: 'x' | 'y') => axis === 'x' ? box.width : box.height
-  const face = (box: { x: number; y: number; width: number; height: number }, outward: number) => box[f.main] + (outward > 0 ? span(box, f.main) : 0)
-  const changed = new Map<string, [PositionedNode, PositionedNode]>()
-  nodes.forEach((node, index) => {
-    const old = before[index]!
-    if (old.x !== node.x || old.y !== node.y || old.width !== node.width || old.height !== node.height) changed.set(node.id, [old, node])
-  })
-  // A straight route from one flow face to the next whose line no longer
-  // meets both nodes keeps each end's offset from its node's centre; ends
-  // that no longer line up meet by a dogleg halfway between the faces.
-  // Packing a layer can slide a node hundreds of pixels (beautiful-mermaid#64's
-  // BBB beside AAA, under high contrast), and a stranded straight route is
-  // then carried off its source by the next pass that moves its target
-  // (centerPeerBarycenters). Only a line that met both nodes and no longer
-  // does is moved; any other is left to the safety nets.
-  const nodeById = new Map(nodes.map((node, index) => [node.id, [before[index]!, node] as const]))
-  const reanchored = new Set<PositionedEdge>()
-  for (const edge of edges) {
-    if (edge.source === edge.target || edge.points.length !== 2 || !(changed.has(edge.source) || changed.has(edge.target))) continue
+/** One maintained peer-size controller; direct consumers mutate their own
+ * numeric storage and journal proposals rather than cloning positioned data. */
+export function equalizePeerGeometry<Node, Edge>(access: PeerSizingAccess<Node, Edge>, graph: MermaidGraph, style: ResolvedRenderStyle): void {
+  const { nodes, edges } = access, reaches = graphReachability(graph.edges)
+  const nodeMap = new Map(nodes.map(node => [access.id(node), node]))
+  const incoming = new Map<string, Edge[]>(), outgoing = new Map<string, Edge[]>()
+  for (const at of edges) {
+    const edge = access.edge(at), source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
+    if (edge.source === edge.target || source === undefined || target === undefined || !flowForwardish(access.box(source), access.box(target), graph.direction)) continue
+    if (!incoming.has(edge.target)) incoming.set(edge.target, [])
+    incoming.get(edge.target)!.push(at)
+    if (!outgoing.has(edge.source)) outgoing.set(edge.source, [])
+    outgoing.get(edge.source)!.push(at)
+  }
+  const peerGroups: Node[][] = []
+  const addGroup = (group: Node[]) => {
+    if (group.length < 2 || group.length > 5) return
+    if (!group.every(node => access.shape(node).shape === 'rectangle')) return
+    if (group.some(node => nodeInsideFrames(access.box(node), access.frames()))) return
+    if (!sameFlowLayer(group.map(node => access.box(node)), graph.direction)) return
+    const key = group.map(node => access.id(node)).sort().join('\0')
+    if (peerGroups.some(peers => peers.map(node => access.id(node)).sort().join('\0') === key)) return
+    peerGroups.push(group)
+  }
+  for (const candidate of incoming.values()) {
+    const targetId = candidate[0] === undefined ? undefined : access.edge(candidate[0]).target
+    const sources = candidate.map(at => nodeMap.get(access.edge(at).source)).filter((node): node is Node => node !== undefined)
+    if (!targetId || !sources.every(source => edges.every(at => { const edge = access.edge(at); return edge.source !== access.id(source) || edge.target === targetId }))) continue
+    addGroup(sources)
+  }
+  for (const candidate of outgoing.values()) {
+    const sourceId = candidate[0] === undefined ? undefined : access.edge(candidate[0]).source
+    const targets = candidate.map(at => nodeMap.get(access.edge(at).target)).filter((node): node is Node => node !== undefined)
+    if (!sourceId || !targets.every(target => edges.every(at => { const edge = access.edge(at); return edge.target !== access.id(target) || edge.source === sourceId }) && edges.every(at => access.edge(at).source !== access.id(target)))) continue
+    let peer = true
+    for (let i = 0; i < targets.length; i++) for (let j = 0; j < targets.length; j++) if (i !== j && reaches(access.id(targets[i]!), access.id(targets[j]!))) peer = false
+    if (peer) addGroup(targets)
+  }
+  const before = new Map<Node, PeerSizingBox>(), f = layoutFlow(graph.direction)
+  const write = (node: Node, box: PeerSizingBox) => { if (!before.has(node)) before.set(node, { ...access.box(node) }); access.setBox(node, box) }
+  let changed = false, proposal: PeerSizingTransaction | undefined
+  try {
+    for (const group of peerGroups) {
+      const maxWidth = Math.max(...group.map(node => access.box(node).width)), maxHeight = Math.max(...group.map(node => access.box(node).height))
+      if (group.every(node => Math.abs(access.box(node).width - maxWidth) < 0.5 && Math.abs(access.box(node).height - maxHeight) < 0.5)) continue
+      proposal ??= access.checkpoint(nodes)
+      const ordered = [...group].sort((a, b) => nodeCrossStart(access.box(a), graph.direction) - nodeCrossStart(access.box(b), graph.direction))
+      let cursor = Math.min(...ordered.map(node => nodeCrossStart(access.box(node), graph.direction)))
+      const mainSize = f.isHorizontal ? maxWidth : maxHeight
+      const mainStart = f.sign > 0 ? Math.min(...ordered.map(node => nodeMainStart(access.box(node), graph.direction)))
+        : Math.max(...ordered.map(node => nodeMainStart(access.box(node), graph.direction) + (f.isHorizontal ? access.box(node).width : access.box(node).height))) - mainSize
+      const proposed: Array<{ node: Node; x: number; y: number }> = []
+      for (const node of ordered) { proposed.push({ node, x: f.isHorizontal ? mainStart : cursor, y: f.isHorizontal ? cursor : mainStart }); cursor += (f.isHorizontal ? maxHeight : maxWidth) + 24 }
+      const ids = new Set(group.map(node => access.id(node)))
+      const iv = (aLo: number, aHi: number, bLo: number, bHi: number) => aLo < bHi - 0.01 && bLo < aHi - 0.01
+      const mainIv = (node: Node): [number, number] => { const box = access.box(node), lo = f.isHorizontal ? box.x : box.y; return [lo, lo + (f.isHorizontal ? box.width : box.height)] }
+      const crossIv = (node: Node): [number, number] => { const box = access.box(node), lo = f.isHorizontal ? box.y : box.x; return [lo, lo + (f.isHorizontal ? box.height : box.width)] }
+      const origMain = new Map(group.map(node => [access.id(node), mainIv(node)] as const)), candidate = access.checkpoint(group)
+      let candidateOpen = true
+      try {
+        for (const { node, x, y } of proposed) write(node, { x, y, width: maxWidth, height: maxHeight })
+        const clash = group.some(node => {
+          const [mLo, mHi] = mainIv(node), [mcLo, mcHi] = crossIv(node), [woLo, woHi] = origMain.get(access.id(node))!
+          return nodes.some(other => { if (ids.has(access.id(other))) return false; const [qLo, qHi] = mainIv(other), [qcLo, qcHi] = crossIv(other); return iv(mLo, mHi, qLo, qHi) && !iv(woLo, woHi, qLo, qHi) && iv(mcLo, mcHi, qcLo, qcHi) })
+        })
+        if (clash) { candidate.rollback(); candidateOpen = false; continue }
+        candidate.commit(); candidateOpen = false; changed = true
+      } finally { if (candidateOpen) candidate.rollback() }
+    }
+    if (changed) {
+      packFlowLayerGeometry(nodes, node => access.box(node), (node, axis, value) => write(node, { ...access.box(node), [axis]: value }), graph.direction)
+      const oldBox = (node: Node) => before.get(node) ?? access.box(node)
+      if (!peerPaintRemainsClear(access, oldBox, graph, style)) { proposal!.rollback(); proposal = undefined; return }
+      reanchorPeerFlowEnds(access, oldBox, graph.direction, style)
+    }
+    proposal?.commit(); proposal = undefined
+  } finally { proposal?.rollback() }
+}
+
+/** Reanchor original flow-face contacts, preserving each existing offset,
+ * midpoint-dogleg rule, terminal hook, caption shift and peer-route guard. */
+function reanchorPeerFlowEnds<Node, Edge>(access: PeerSizingAccess<Node, Edge>, before: (node: Node) => PeerSizingBox, direction: MermaidGraph['direction'], style: LabelMetricsStyle): void {
+  const { nodes, edges } = access, f = layoutFlow(direction)
+  const span = (box: PeerSizingBox, axis: 'x' | 'y') => axis === 'x' ? box.width : box.height
+  const face = (box: PeerSizingBox, outward: number) => box[f.main] + (outward > 0 ? span(box, f.main) : 0)
+  const changed = new Map<string, [PeerSizingBox, PeerSizingBox]>()
+  for (const node of nodes) { const old = before(node), now = access.box(node); if (old.x !== now.x || old.y !== now.y || old.width !== now.width || old.height !== now.height) changed.set(access.id(node), [old, now]) }
+  const nodeById = new Map(nodes.map(node => [access.id(node), [before(node), access.box(node)] as const])), reanchored = new Set<Edge>()
+  const shift = (at: Edge, axis: 'x' | 'y', delta: number) => { const label = access.label(at); if (label) access.setLabel(at, { ...label, [axis]: label[axis] + delta }) }
+  for (const at of edges) {
+    const edge = access.edge(at), points = access.points(at)
+    if (edge.source === edge.target || points.length !== 2 || !(changed.has(edge.source) || changed.has(edge.target))) continue
     const [oldSource, source] = nodeById.get(edge.source) ?? [], [oldTarget, target] = nodeById.get(edge.target) ?? []
     if (!oldSource || !source || !oldTarget || !target) continue
-    const [start, end] = edge.points as [Point, Point]
+    const [start, end] = points as [Point, Point]
     if (Math.abs(start[f.cross] - end[f.cross]) > 0.5 || Math.abs(start[f.main] - face(oldSource, f.sign)) > 0.5 || Math.abs(end[f.main] - face(oldTarget, -f.sign)) > 0.5) continue
-    const across = (box: { x: number; y: number; width: number; height: number }) => start[f.cross] > box[f.cross] && start[f.cross] < box[f.cross] + span(box, f.cross)
+    const across = (box: PeerSizingBox) => start[f.cross] > box[f.cross] && start[f.cross] < box[f.cross] + span(box, f.cross)
     if (!across(oldSource) || !across(oldTarget) || across(source) && across(target)) continue
-    const centre = (box: { x: number; y: number; width: number; height: number }) => box[f.cross] + span(box, f.cross) / 2
-    const from = start[f.cross] + centre(source) - centre(oldSource), to = end[f.cross] + centre(target) - centre(oldTarget)
-    const head = face(source, f.sign), tail = face(target, -f.sign)
+    const centre = (box: PeerSizingBox) => box[f.cross] + span(box, f.cross) / 2
+    const from = start[f.cross] + centre(source) - centre(oldSource), to = end[f.cross] + centre(target) - centre(oldTarget), head = face(source, f.sign), tail = face(target, -f.sign)
     const point = (main: number, cross: number): Point => f.main === 'x' ? { x: main, y: cross } : { x: cross, y: main }
-    const level = (head + tail) / 2, straight = Math.abs(from - to) <= 0.5
-    // A caption riding the line stays where it was along the flow, on the
-    // run there: before the dogleg's turn on the source's run, after it on
-    // the target's, at it in the middle of the run across.
-    if (captionRidesRun(edge, edge.points, 0, 1, f.cross)) {
-      const along = edge.labelPosition![f.main], beforeTurn = (along - level) * (tail - head) < 0
-      shiftLabel(edge, f.cross, (straight ? from : Math.abs(along - level) <= 0.5 ? (from + to) / 2 : beforeTurn ? from : to) - start[f.cross])
+    const level = (head + tail) / 2, straight = Math.abs(from - to) <= 0.5, caption = { labelBlock: edge.labelBlock, labelPosition: access.label(at) }
+    if (captionRidesRun(caption, points, 0, 1, f.cross)) {
+      const along = caption.labelPosition![f.main], beforeTurn = (along - level) * (tail - head) < 0
+      shift(at, f.cross, (straight ? from : Math.abs(along - level) <= 0.5 ? (from + to) / 2 : beforeTurn ? from : to) - start[f.cross])
     }
-    edge.points = straight ? [point(head, from), point(tail, from)] : [point(head, from), point(level, from), point(level, to), point(tail, to)]
-    // Its ends are already on the moved nodes: the hooks below would move
-    // them by the same delta again.
-    reanchored.add(edge)
+    access.setPoints(at, straight ? [point(head, from), point(tail, from)] : [point(head, from), point(level, from), point(level, to), point(tail, to)])
+    reanchored.add(at)
   }
-  for (const edge of edges) for (const fromEnd of [false, true]) {
-    const boxes = changed.get(fromEnd ? edge.target : edge.source)
-    if (!boxes || edge.source === edge.target || edge.points.length < 4 || reanchored.has(edge)) continue
-    const [old, now] = boxes, outward = fromEnd ? -f.sign : f.sign, last = edge.points.length - 1
-    const at = (k: number) => fromEnd ? last - k : k
-    const end = edge.points[at(0)]!, turn = edge.points[at(1)]!, next = edge.points[at(2)]!, after = edge.points[at(3)]!
-    // An orthogonal hook off the flow side: end -> turn along the flow, turn
-    // -> next across it, next -> after along it again.
-    if (Math.abs(end[f.main] - face(old, outward)) > 0.5 || Math.abs(end[f.cross] - turn[f.cross]) > 0.5
-      || Math.abs(turn[f.main] - next[f.main]) > 0.5 || Math.abs(next[f.cross] - after[f.cross]) > 0.5) continue
-    const delta = now[f.cross] + span(now, f.cross) / 2 - (old[f.cross] + span(old, f.cross) / 2)
-    const level = face(now, outward) + outward * terminalHookLength(style, edge, fromEnd ? 'end' : 'start')
-    const points = edge.points.map(point => ({ ...point }))
-    points[at(0)]![f.cross] += delta
-    points[at(0)]![f.main] = face(now, outward)
-    points[at(1)]![f.cross] += delta
-    // A caption riding the moved run follows it (captionRidesRun), as one on
-    // the pushed run across the flow follows that run along the flow.
-    const ridesEnd = captionRidesRun(edge, edge.points, Math.min(at(0), at(1)), Math.max(at(0), at(1)), f.cross)
+  for (const at of edges) for (const fromEnd of [false, true]) {
+    const edge = access.edge(at), original = access.points(at), boxes = changed.get(fromEnd ? edge.target : edge.source)
+    if (!boxes || edge.source === edge.target || original.length < 4 || reanchored.has(at)) continue
+    const [old, now] = boxes, outward = fromEnd ? -f.sign : f.sign, last = original.length - 1, index = (k: number) => fromEnd ? last - k : k
+    const end = original[index(0)]!, turn = original[index(1)]!, next = original[index(2)]!, after = original[index(3)]!
+    if (Math.abs(end[f.main] - face(old, outward)) > 0.5 || Math.abs(end[f.cross] - turn[f.cross]) > 0.5 || Math.abs(turn[f.main] - next[f.main]) > 0.5 || Math.abs(next[f.cross] - after[f.cross]) > 0.5) continue
+    const delta = now[f.cross] + span(now, f.cross) / 2 - (old[f.cross] + span(old, f.cross) / 2), level = face(now, outward) + outward * terminalHookLength(style, edge, fromEnd ? 'end' : 'start')
+    const points = original.map(point => ({ ...point })); points[index(0)]![f.cross] += delta; points[index(0)]![f.main] = face(now, outward); points[index(1)]![f.cross] += delta
+    const caption = { labelBlock: edge.labelBlock, labelPosition: access.label(at) }, ridesEnd = captionRidesRun(caption, original, Math.min(index(0), index(1)), Math.max(index(0), index(1)), f.cross)
     let ridesTurn = false
     if ((turn[f.main] - level) * outward < 0) {
-      // The pushed level may not pass the route's next turn, nor lay its run
-      // across the flow on another route's (official usecase.md#4's actors,
-      // whose turns would all meet on one line in status-dashboard).
-      const lo = Math.min(points[at(1)]![f.cross], next[f.cross]), hi = Math.max(points[at(1)]![f.cross], next[f.cross])
-      const alongside = edges.some(other => other !== edge && other.style !== 'invisible' && other.points.some((q, k) => {
-        const p = other.points[k - 1]
-        return !!p && Math.abs(p[f.main] - q[f.main]) < 1e-6 && Math.abs(q[f.main] - level) < 2
-          && Math.min(hi, Math.max(p[f.cross], q[f.cross])) - Math.max(lo, Math.min(p[f.cross], q[f.cross])) > 0.5
+      const lo = Math.min(points[index(1)]![f.cross], next[f.cross]), hi = Math.max(points[index(1)]![f.cross], next[f.cross])
+      const alongside = edges.some(other => other !== at && access.edge(other).style !== 'invisible' && access.points(other).some((q, k, route) => {
+        const p = route[k - 1]
+        return !!p && Math.abs(p[f.main] - q[f.main]) < 1e-6 && Math.abs(q[f.main] - level) < 2 && Math.min(hi, Math.max(p[f.cross], q[f.cross])) - Math.max(lo, Math.min(p[f.cross], q[f.cross])) > 0.5
       }))
       if ((after[f.main] - level) * outward <= 0 || alongside) continue
-      ridesTurn = captionRidesRun(edge, edge.points, Math.min(at(1), at(2)), Math.max(at(1), at(2)), f.main)
-      points[at(1)]![f.main] = level
-      points[at(2)]![f.main] = level
+      ridesTurn = captionRidesRun(caption, original, Math.min(index(1), index(2)), Math.max(index(1), index(2)), f.main)
+      points[index(1)]![f.main] = level; points[index(2)]![f.main] = level
     }
-    edge.points = points
-    if (ridesEnd) shiftLabel(edge, f.cross, delta)
-    if (ridesTurn) shiftLabel(edge, f.main, level - turn[f.main])
+    access.setPoints(at, points)
+    if (ridesEnd) shift(at, f.cross, delta)
+    if (ridesTurn) shift(at, f.main, level - turn[f.main])
   }
 }
 

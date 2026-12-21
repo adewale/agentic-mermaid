@@ -68,11 +68,15 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       edges.push(Object.freeze({ ...value, path, ...(anchor !== undefined ? { label: anchor } : {}) })); return at
     },
     setRoute(at: number, values: readonly { x: number; y: number }[]): void {
-      const edge = edges[at]!, start = geometry.paths.pointStart[edge.path]!, count = geometry.paths.pointCount[edge.path]!
-      if (values.length !== count) throw new Error('Variable-count route replacement requires active-range storage')
-      for (let i = 0; i < count; i++) geometry.setPoint(start + i, { owner: edge.owner, role: 'route', ...values[i]! })
-      // Point count, visibility and bundle/certificate state are unchanged at
-      // stages1–2, so their maintained metric contributions stay identical.
+      const edge = edges[at]!, count = geometry.paths.pointCount[edge.path]!, nextCount = values.length
+      geometry.replacePathPoints(edge.path, edge.owner, values)
+      if (count !== nextCount) {
+        const visible = edge.presentation.style !== 'invisible'
+        addContributions(visible, count, -1); addContributions(visible, nextCount, 1)
+        remember(() => { addContributions(visible, nextCount, -1); addContributions(visible, count, 1) })
+      }
+      // Before the bundle/certificate producers, actual live point counts and
+      // source visibility are the existing bend/straight contributions.
     },
     setLabel(at: number, value: { x: number; y: number } | undefined): void {
       const edge = edges[at]!

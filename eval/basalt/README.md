@@ -18,7 +18,7 @@ A/A calibration and remaining qualification follow
 
 ## Exact geometry oracle
 
-The oracle copies the **actual** current pipeline's native positioned payload,
+The oracle copies the **actual** current pipeline's positioned payload,
 its public family view, and every enabled graph pass after its contracts and
 rollback complete. Each graph attempt has a distinct number; the `initial`
 checkpoint precedes its first pass. Schema 2 additionally captures each actual
@@ -27,7 +27,7 @@ labels, edge sections and junctions, including single-node bypass. Cache
 hit/miss/disabled and bypass kinds remain in the evidence; exact comparison
 checks placement geometry and checkpoint order independently of cache policy.
 Schema 1 captures are rejected and must be recaptured. Rejected attempts remain
-visible. Native
+visible. Positioned
 geometry includes prepared text and route metadata; producer decisions and
 top-level certification reports are excluded. This exact structural comparison
 is deliberately stronger than coordinate equality. A metadata-only difference
@@ -90,7 +90,7 @@ checks, which still execute the legacy pipeline. It does not claim a family
 cutover or G1–G8. Its private source-occurrence identity table is diagnostic;
 production `placeGraph` accepts the caller's existing semantic identity table
 and explicit root/edge owner indices. Public Scene identity admission and direct
-slab downstream passes remain separate integration work. Class/ER/requirement
+slab downstream integration remains separately qualified. Class/ER/requirement
 have different producers and are not covered by these two builders.
 
 The direct slab consumer currently refuses port-label geometry rather than
@@ -99,6 +99,29 @@ source ports and no port labels across its 224 checkpoints; this limitation
 therefore affects none of those observed cases. Existing kernel unsupported
 cells remain unsupported; this lane changes no placement algorithm. Clean
 revision/provenance is required for a qualified report, as for the full oracle.
+
+## Direct graph routing checkpoints
+
+`route.ts` compares the actual slab extraction, layer alignment and peer-sizing
+consumers against the same frozen flowchart/state source. It retains source
+occurrences, prepared text, hierarchy segments and presentation separately from
+mutable raw-pixel boxes, paths and anchors. Shared controllers use the existing
+iteration order, arithmetic and shape/marker admission predicates. Candidate
+writes and rejected proposals use the slab journal; variable-length replacements
+retire the old point range while preserving the path and unrelated row references.
+Retired capacity is currently retained and the spatial index rebuilds by revision;
+this makes no performance claim.
+
+```sh
+bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference \
+  --out /workspace/basalt-evidence/direct-route.json
+```
+
+Each retained checkpoint compares exact geometry and the source's before/after
+bend and straight-route measurements. The report explicitly covers only the
+first three stages; the remaining sixteen stages still need direct consumers.
+Legacy downstream comparison checks source preservation and does not count as
+direct final geometry or G1. A case with no observed graph kernel is not run.
 
 ## Stage and typed-edit diagnostic
 

@@ -18,7 +18,7 @@ export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
 
 import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from './types.ts'
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT } from './route-finishing.ts'
-import { shapeRoutingProfile } from './shape-outline.ts'
+import { shapeRoutingProfile, type ShapeRoutingInput } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { hasFacetAttachments } from './layout/route-geometry.ts'
 import { graphTextBlock } from './graph-text.ts'
@@ -158,7 +158,7 @@ function onDesignatedPort(node: PositionedNode, p: Point): boolean {
 }
 
 /** Whether a point lies on the rendered outline, within `tol` px. */
-export function onShapeOutline(node: PositionedNode, p: Point, tol = 1.5): boolean {
+export function onShapeOutline(node: ShapeRoutingInput, p: Point, tol = 1.5): boolean {
   const contact = renderedEndpointContact(node, p, tol)
   return contact.policy === 'none' || contact.onBoundary
 }
