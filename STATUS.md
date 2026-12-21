@@ -34,3 +34,12 @@ Core contracts/writer/Scene remain outside this lane. Follow plan §3 and §8.3.
   full real corpus to `/workspace/basalt-evidence/place-kernel-reference`.
   Next: freeze evidence, then shared target-based authored producer and direct
   native dense topology/slab consumer. G1–G8 not run; no family cutover.
+- 2026-12-21T12:20Z — Reference frozen at clean `0821f8ee7`:
+  `/workspace/basalt-evidence/place-kernel-reference`, 656/656 diagrams, no
+  refusals, 439 placement / 6,170 pass checkpoints. Actual placements include
+  301 cache misses, 52 hits and 86 singleton bypasses, 1,298 ports and 2,459
+  labels. Pushed naming-only code `86f1d5f4c` separately: directElkLayout,
+  directElkSolver, DirectElkSolver, no alias forms. Owning tests 5/28 assertions
+  and lint passed. Producer extraction remains unstaged; no direct-family
+  cutover or G1–G8 claim. Next: exact target-based producer parity, then dense
+  direct kernel/slab consumption.
