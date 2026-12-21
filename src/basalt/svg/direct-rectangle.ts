@@ -5,7 +5,7 @@ import { isOwnedFamily } from '../../experimental/owned-family.ts'
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
 import { graphPlacementSetup, prepareGraphLayoutText, prepareGraphPlacement, graphPlacementRoutingSetup } from '../../layout-engine.ts'
 import { layoutCostReceipt } from '../../layout/layout-cost.ts'
-import { isPlainRectangleNode } from '../../renderer.ts'
+import { isOrdinaryRectangularNode } from '../../renderer.ts'
 import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf, type RenderExecutionResolutionOptions, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { isOriginalEnrolledDefaultBackend } from '../../scene/backend.ts'
 import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
@@ -42,7 +42,7 @@ function constructDirectRectangle<T>(input: ParsedDiagram | string, options: Ren
   return withTextMeasurementExecution(plan.textMeasurement, () => {
     const source = flowchart ? prepareFlowchartLayoutGraph(context) : prepareStateLayoutGraph(context)
     assertMermaidGraphWork(source)
-    if (source.edges.length || source.subgraphs.length || source.stateNotes?.length || layoutCostReceipt(source) || [...source.nodes.values()].some(node => !isPlainRectangleNode(node))) refused()
+    if (source.edges.length || source.subgraphs.length || source.stateNotes?.length || layoutCostReceipt(source) || [...source.nodes.values()].some(node => !isOrdinaryRectangularNode(node))) refused()
     const layoutOptions = flowchart ? flowchartGraphLayoutOptions(context, source) : stateGraphLayoutOptions(context)
     const graph = prepareGraphLayoutText(source, graphPlacementSetup(layoutOptions).style)
     const identities = createIdentityTable(request.source.originalText), root = identities.intern({ id: 'root', role: 'chrome' })

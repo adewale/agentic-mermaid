@@ -1189,6 +1189,10 @@ describe('Basalt constructor-owned direct rectangle requests', () => {
     const sources = [
       'flowchart TD', 'flowchart TD\nA[Alpha]', 'flowchart LR\nA[Alpha]\nB[Beta]',
       'flowchart RL\nA[Alpha]\nB[Wider retained label]', 'flowchart BT\nA[Alpha]\nB[Beta]',
+      'flowchart TD\nA(Rounded)', 'flowchart LR\nA(Rounded)\nB[Plain]',
+      'flowchart TD\nA(Rounded)\nstyle A rx:12px,ry:4.25px,stroke-dasharray:5px 2px',
+      'stateDiagram-v2\nA : Alpha', 'stateDiagram-v2\nA : Alpha\nB : Beta',
+      '---\ntitle: Genuine rounded State title\nconfig:\n  state:\n    radius: 4.5\n---\nstateDiagram-v2\nA : First row\nA : Second row\nB : Beta',
       '---\ntitle: Title only\n---\nflowchart TD', '---\ntitle: Empty State title\n---\nstateDiagram-v2',
       '---\ntitle: Genuine wider title\nconfig:\n  flowchart:\n    wrappingWidth: 70\n    nodeSpacing: 23\n---\nflowchart TD\nA["A wrapped source label"]\nB[Beta]',
     ]
@@ -1241,7 +1245,7 @@ describe('Basalt constructor-owned direct rectangle requests', () => {
     expect(writeDirectRectangleSvg(source).svg).toBe(renderMermaidSVG(source))
   })
   test('unsupported complete requests refuse rather than entering another family or layout policy', () => {
-    for (const source of ['flowchart TD\nA --> B', 'flowchart TD\nA((Circle))', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\nA : Alpha', 'packet\n+8: "A"']) expect(() => writeDirectRectangleSvg(source)).toThrow()
+    for (const source of ['flowchart TD\nA --> B', 'flowchart TD\nA((Circle))', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\n[*] --> A', 'packet\n+8: "A"']) expect(() => writeDirectRectangleSvg(source)).toThrow()
     expect(() => writeDirectRectangleSvg('flowchart TD\nA', { layoutSafety: 'strict' })).toThrow()
     expect(() => writeDirectRectangleSvg('flowchart TD\nA', { graphLayout: { quality: 'balanced' } })).toThrow()
   })
