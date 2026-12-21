@@ -81,9 +81,18 @@ export function certifyGraphLayout(storage: unknown, options: { readonly maxOper
     const bends = Math.max(0, points.length - 2)
     if (bends > 0) {
       claimChecks++
-      const claim = edge.routeCertificate
-      let known = claim === undefined, invariant: 'straight' | undefined
-      if (claim !== null && typeof claim === 'object') {
+      let claim: unknown, available = true
+      try { claim = edge.routeCertificate } catch {
+        // Optional claim admission can reject a descriptor without invalidating
+        // the six geometric predicates. Recheck the SAME private occurrence,
+        // all source/storage associations and geometry before accepting unknown.
+        const validated = readRouteLayoutInputs(storage)
+        void edge.label
+        if (validated.geometry !== geometry || validated.geometry.identity !== geometry.identity || geometry.revision !== revision) throw new TypeError('Layout geometry changed during certification')
+        available = false
+      }
+      let known = available && claim === undefined, invariant: 'straight' | undefined
+      if (available && claim !== null && typeof claim === 'object') {
         let at: object | null = claim
         const seen = new Set<object>()
         while (at !== null) {
@@ -186,6 +195,6 @@ export function certifyGraphLayout(storage: unknown, options: { readonly maxOper
   if (geometry.revision !== revision) throw new TypeError('Layout geometry changed during certification')
   return Object.freeze({ status: violations.length ? 'failed' : 'unverified', geometry: Object.freeze({ identity: geometry.identity, revision }), violations: Object.freeze(violations),
     metrics: Object.freeze({ nodeOverlaps, offOutlineEndpoints, endpointApproaches, edgeThroughNode, diagonalSegments, labelOffRoute, unexplainedBends }), checks: Object.freeze({ operations, maxOperations, nodePairs, endpoints, routeNodeCandidates, segments, diagonalChecks, labels, unverifiedLabels, claimChecks, unverifiedClaims, exhausted }),
-    limitations: Object.freeze(['Only node body overlap, node outline endpoints, exact endpoint approaches, foreign-node polyline crossings, diagonal segments genuinely prepared label/route relations and raw straight-claim bend mismatches are inspected; no passed whole-layout receipt is available.', 'The spatial index is broad phase only. Groups, complete correspondence, route/route crossings, full route obligations, labels, viewport, paint and terminal certification remain unverified.', 'Hitch coverage and the complete source14 hard violation-record total are unavailable; distinct occurrence/terminal-sharing and label container/ink obligations are not inspected; missing preparation, anchor, style or getter-free claim facts remain unverified. The unchanged source14 allowance excludes indistinct occurrences; that separate full G3 obligation is not inspected.', ...(exhausted ? ['The check allowance was exhausted; unvisited obligations remain unverified.'] : [])]),
+    limitations: Object.freeze(['Only node body overlap, node outline endpoints, exact endpoint approaches, foreign-node polyline crossings, diagonal segments genuinely prepared label/route relations and raw straight-claim bend mismatches are inspected; no passed whole-layout receipt is available.', 'Constructor, optional-claim custody admission and final private source/identity validation are mandatory outside the geometry-search allowance. The spatial index is broad phase only. Groups, complete correspondence, route/route crossings, full route obligations, labels, viewport, paint and terminal certification remain unverified.', 'Hitch coverage and the complete source14 hard violation-record total are unavailable; distinct occurrence/terminal-sharing and label container/ink obligations are not inspected; missing preparation, anchor, style or getter-free claim facts remain unverified. The unchanged source14 allowance excludes indistinct occurrences; that separate full G3 obligation is not inspected.', ...(exhausted ? ['The check allowance was exhausted; unvisited obligations remain unverified.'] : [])]),
   })
 }
