@@ -42,7 +42,7 @@ export interface WrittenGraphSurface {
   readonly diagnosticIdentity?: Readonly<{ id: string; role: string }>
   /** Source shape hint and compound occurrence indices, never DOM attributes. */
   readonly sourceSolidFill?: true
-  readonly compound?: Readonly<{ childIndex: number; childCount: 2 | 3 }>
+  readonly compound?: Readonly<{ childIndex: number; childCount: 2 | 3 | 5 }>
   readonly publicIdentity?: Readonly<{ id: string; role: string }>
   /** Post-format operands actually serialized, never recovered by parsing d. */
   readonly geometry: Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }> | Readonly<{ kind: 'top-band'; x: number; y: number; right: number; bottom: number; radius: number; topStart?: number; topEnd?: number; shoulderY?: number }>
