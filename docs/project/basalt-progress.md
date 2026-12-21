@@ -17,13 +17,15 @@ integration decisions and evidence; it is not a second backlog.
   Numeric loops and the whole central14 producer use constructor-captured
   authority. The complete numeric obstacle/marker/inward sequence is integrated;
   numeric label/route finishing16/17 is integrated as component behavior. The
-  actual14 hard-record/metric allowance is integrated; route is joining
-  arrivals12/13 with genuine private-copy execution. Full sequence remains open.
+  actual14 hard-record/metric allowance and arrivals12/13 with genuine
+  private-copy execution are integrated. Route is joining the complete1–19
+  sequence; final candidate lifecycle and full sequence qualification remain open.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
   existing source viewport finishing for the whole admitted program including
   connectors/markers/companion labels/title and attached State notes. Writer is
-  adding the closed numeric semantic/partial-border cohort. The paired
+  adding the remaining closed semantic path programs; the numeric semantic
+  and partial-border cohort is integrated. The paired
   constructor remains unconnected plain/rounded only.
   Unsupported complete programs stay fixed/unknown; paint stays unverified.
   Trident code/evidence is on `basalt/baseline`; the separate reviewed Fidelity
@@ -75,6 +77,62 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — Actual arrival controllers and numeric semantic cohort
+
+- Integrated private point-copy `9d564cbb7`, genuine arrival settlement
+  `ceefa7ce2`, whole source 12/13 join `136bf9bd9`, and proposal-terminal
+  type/metadata repair `6fb5174d4`. Constructor-captured execution uses the
+  actual unregistered source roster, enumerable metadata and fresh points;
+  raw 14 settlement stays inside that lifetime. Nested/throw cleanup restores
+  source eligibility and exact references, preserving earlier caller edits.
+  Required 12/13 budgets retain the original order, tolerances and nonproposal
+  measurements; no copied source algorithm is used as the expected result.
+- Clean frozen `136bf9bd9` evidence: 216 diagrams/2,702 stage 1–14 checkpoints and
+  223 each parallel/duplicate decisions match, zero failures; original warm 105
+  cache hit remains not-run. Separate cold 105 is 12/12 checkpoints plus both
+  disabled-execution decisions; 656 source/kernel/pass/final/public views match.
+  Clean `6fb5174d4` requalification repeats 2,702/216 + 223 + 223
+  with zero failures and the same warm 105 not-run. Combined root checks follow;
+  this is not a complete 19-stage G1 claim.
+- Integrated closed numeric semantic/partial-border writer `d2cf5c340` and
+  invalid-cap rollback/retry control `b703369c1`. Existing real canonical
+  shapes, 22 semantic numeric programs and rectangle border subsets retain
+  actual shape authority, source/derived provenance, label centers, paints,
+  identities and existing viewport accumulation. No serialized path admission.
+  Final frozen matrix: 43 sources / 344 rows; 336 raw candidate rows exact,
+  328 backend/public/extrema/decision rows exact. Eight huge controls have
+  matching old-boundary refusals; eight negative-cap controls are candidate
+  refusals with both old boundaries also refusing. These are not execution
+  passes. Final report SHA256
+  `36fe0c452c7258b0c6ec54b5d98d48476b584415f8028e7b71f985f4c9984812`.
+- Initial root `3c53d29a2`: 242 tests/28,898 assertions and 656 public SVG sources pass;
+  lint passes. Core typecheck found one optional prepared-block test assertion;
+  presence guard `1e30c0a04` and typed identity-membership assertion
+  `e7ae0c82c` repair only that test boundary.
+  Initial logs remain. Combined root `1e30c0a04`: 242 focused tests passed;
+  one corpus test exceeded Bun's default 5s timeout twice; the same scoped test passed with
+  the repository's canonical 30s timeout (1 test/362 assertions). All 19 changed
+  TypeScript files pass Biome; 656/656 default public SVG sources match with
+  zero failures/not-run. Initial combined core typecheck also exposed seven
+  opaque proposal-subject calls through numeric-only convenience signatures. Owner repair uses the
+  existing Member readers (`fd85dd64a`, root `a0f62efa1`); no subject casts
+  or widened numeric wrappers. The same underlying functions serve both APIs.
+  Final source controls: 5 tests/97 assertions; semantic writer controls:
+  4 tests/222 assertions; final two-file Biome passes.
+  Canonical `bun run typecheck:core` then pinned `typecheck:repo` both pass
+  at runtime head `a0f62efa1`.
+  Logs: `/workspace/basalt-evidence/arrival-semantic-*`,
+  `arrival-final-source-controls.log`, and `semantic-final-test-controls.log`.
+- Independent lifetime review at clean `1e30c0a04` matches actual frozen `0821f8ee7`
+  source 12/13/raw 14 on official 97 and mermaid-6337 (five private trials); nested
+  and throwing callbacks retain exact caller/geometry/claim references and
+  restore unowned eligibility. These states contain no constructed bundles,
+  and injected throws occur after raw 14: those dynamic cases remain unclaimed.
+- Next work is one full 15–19 runner join, the actual final-candidate lifecycle
+  with full rubric and authenticated final facts, and closed semantic path
+  programs. Paired constructor remains plain/rounded unconnected, paint remains
+  unverified; no family cutover, timing or G1–G8 completion claim.
 
 ### 2026-12-21 — State-note drawing and complete numeric label-finishing tail
 
