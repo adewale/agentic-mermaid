@@ -669,7 +669,7 @@ export interface CaptionSettlement<Node, Edge, Group> {
   route(edge: Edge): ReturnType<CaptionSeatAccess<Node, Edge, Group>['edge']> & { points: Point[]; labelPosition?: Point }
   options?: { preserveRouteClearance?: boolean; clippedOnly?: boolean }
   seats?(labeled: Edge[], clear: CaptionClearance<Node, Edge, Group>['clearPaintRectangle'], rect: (edge: Edge) => Rectangle | null, intersects: (a: Rectangle, b: Rectangle) => boolean): CaptionSearch<Edge> | undefined
-  fixedRescue?(pay: (units: number) => boolean): { shafts(edge: Edge): Rectangle[] | undefined; measureClearance(): CaptionPaint<Edge>['clear'] } | undefined
+  fixedRescue?(pay: (units: number) => boolean): { shafts(edge: Edge): Rectangle[] | undefined; measureClearance(): CaptionPaint<Edge>['clear'] | undefined } | undefined
   stable(pay: (units: number) => boolean): boolean
   shafts(pay: (units: number) => boolean): (edge: Edge) => Rectangle[] | undefined
   paint(pay: (units: number) => boolean, shafts: (edge: Edge) => Rectangle[] | undefined, graphSeats: boolean): CaptionPaint<Edge> | undefined
@@ -764,7 +764,7 @@ export function settleCaptionGeometry<Node, Edge, Group>(input: CaptionSettlemen
     // against the line (captionBesideOffset), knocking out no other line.
     // The label-only entry (C4) keeps its own ladder.
     const allow = ph / 2 + 4, shift = Math.min(pw, ph) / 2 - 1
-    const beside = (vertical: boolean): number => captionBesideOffset(edge, style.lineWidth ?? 1, vertical ? pw : ph)
+    const beside = (vertical: boolean): number => captionBesideOffset(data(edge), style.lineWidth ?? 1, vertical ? pw : ph)
     const offsets: Array<number | ((vertical: boolean) => number)> = options?.clippedOnly
       ? [beside, vertical => -beside(vertical)]
       : graph
