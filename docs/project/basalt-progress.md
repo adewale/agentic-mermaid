@@ -28,6 +28,19 @@ Read the lane status, inspect `git status`, and check remote heads before
 resuming. Preserve edits. Only the orchestrator integrates; lane commits remain
 on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 
+**Live collection, started 14:56 UTC:** root owns the fresh functional Fidelity
+run in `/workspace/basalt-tools/collections/fidelity-am06-reviewed-dbf2015`,
+using immutable `/workspace/basalt-lanes/view-qualified` at Trident `dbf2015`.
+Log: `/workspace/basalt-tools/fidelity-am06-reviewed-dbf2015-run.log`.
+Do not restart, edit its inputs, or reuse the older collection directory.
+Renderers/tests/builds are paused across lanes; source work may continue.
+Actual control job confirms all 352 files, two workers and preflight identity
+`3e95692f680f4a489d105f1d04bcf3b4bee508ca72c8aa8f987429812045ce5b`.
+No callback outcome or timing claim is available while it runs. The first CLI
+startup stopped before collection because its global oracle directory was
+unset; the active command sets `MERMAID_REFERENCE_DIR` to the same verified
+oracle already passed through `--reference`, with validation gates unchanged.
+
 ## Delivery rules
 
 - Commit and push every meaningful checkpoint, and at least hourly as §8.3
