@@ -1944,6 +1944,7 @@ describe('Basalt closed numeric semantic and partial-border programs', () => {
       expect(written.viewport.status).toBe('unverified')
       expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
       for (const node of value.state.nodes) {
+        if (!node.labelBlock) throw new Error('Actual semantic source node has no prepared label block')
         expect(node.labelBlock).toBe(recorded.labelList.texts.find(block => block === node.labelBlock))
         for (const key of ['width', 'height', 'right'] as const) expect(value.state.geometry.boxes[key][node.box]).toBe(original.boxes[key][node.box])
         const expected = lowerGraphScene(oracle).parts.flatMap(part => part.kind === 'group' && part.id === `node:${node.source.id}` ? part.children.filter(child => child.node.kind === 'text').map(child => child.node) : [])
