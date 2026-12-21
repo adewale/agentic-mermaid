@@ -25,7 +25,7 @@ import type { NormalizedMermaidSource } from './mermaid-source.ts'
 import { type ResolvedRenderRequest, resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from './render-contract.ts'
 import { withTextMeasurementExecution, textMeasurementCacheIdentity } from './text-measurement-profile.ts'
 import type { PositionedDiagram } from './types.ts'
-import { reservePaintMargin } from './scene/paint-margin.ts'
+import { effectiveFamilyLayoutContext } from './layout/family-layout-context.ts'
 
 // A certification and its consumers use one projection of the same final
 // artifact. Keep this internal evidence outside descriptor-owned return data.
@@ -187,15 +187,7 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
         produced.push(decision)
         retainRequestGraphLayoutDecision(request, decision, role)
       }, () => {
-        const context: FamilyLayoutContext = {
-          source,
-          // Every family's canvas padding keeps the paint backends' margin.
-          renderOptions: reservePaintMargin(resolved.renderOptions),
-          ...(resolved.styleFace ? { styleFace: resolved.styleFace } : {}),
-          ...(descriptor.layoutReadsPaintBackend && resolved.paintBackendId ? { paintBackendId: resolved.paintBackendId } : {}),
-          ...(resolved.familyConfig ? { familyConfig: resolved.familyConfig } : {}),
-          ...(resolved.familyAppearance ? { familyAppearance: resolved.familyAppearance } : {}),
-        }
+        const context = effectiveFamilyLayoutContext(request, source)
         return drawing ? drawing(context) : descriptor.layout!(context)
       }),
     ) }
