@@ -147,6 +147,18 @@ test('fractional source boxes keep final centre addition order and detached geom
   expect(state.box(note.box)).toEqual(frame)
 })
 
+test('an actually blocked declared side keeps the fallback frame and omits its conditional leader', () => {
+  const state = routeSource('stateDiagram-v2\nA --> B\nnote right of A : Blocked side')
+  const anchor = state.nodes.find(node => node.source.id === 'A')!, blocker = state.nodes.find(node => node.source.id === 'B')!, box = state.box(anchor.box)
+  // The unrelated card covers every right-side departure but does not
+  // enclose the target; the current policy keeps a note without a false line.
+  state.geometry.setBox(blocker.box, { owner: blocker.owner, role: state.geometry.boxes.role[blocker.box]!, ...rectangleFromSize(box.x + box.width / 2, box.y - 20, box.width * 3, box.height + 40) })
+  compare(state)
+  expect(state.notes.length).toBe(1)
+  expect(state.notes[0]!.leader).toBeUndefined()
+  expect(state.notes[0]!.textAnchor).toBeDefined()
+})
+
 test('real current direct State inputs with notes agree with the actual compatibility closure', () => {
   const examples = officialDiagrams().filter(diagram => diagram.family === 'state' && /\bnote\s+(?:left|right)\b/i.test(diagram.source))
   expect(examples.length).toBeGreaterThan(0)
