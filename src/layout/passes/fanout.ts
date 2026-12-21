@@ -83,7 +83,7 @@ export function symmetricFanoutGeometry<Node, Edge, Group>(access: Pick<PortLane
 
 type FanoutBox = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>
 export interface FanoutGeometryAccess<Node, Edge, Group> extends Pick<PortLaneAccess<Node, Edge, Group>,
-  'nodes' | 'edges' | 'groups' | 'id' | 'shape' | 'edge' | 'points' | 'label' | 'group' | 'children' | 'setPoints' | 'setLabel'> {
+  'nodes' | 'edges' | 'groups' | 'id' | 'shape' | 'edge' | 'points' | 'label' | 'group' | 'children' | 'ownsInputs' | 'setPoints' | 'setLabel'> {
   setBox(node: Node, box: FanoutBox, order: 'placement' | 'x' | 'y'): void
   setGroupField(group: Group, field: keyof FanoutBox, value: number): void
   geometryCheckpoint(targets: readonly Node[]): { commit(): void; rollback(): void }
