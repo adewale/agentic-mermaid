@@ -255,19 +255,25 @@ export function writeConnectorSvg(node: ConnectorMark): string {
   return out.value
 }
 
+/** Actual numeric operands of the existing top-header path template. */
+export function topRoundedRectOperands(x: number, y: number, width: number, height: number, radius: number) {
+  const r = clampRadius(radius, width / 2, height)
+  return { x, y, right: x + width, bottom: y + height, r, topStart: x + r, topEnd: x + width - r, shoulderY: y + r }
+}
+
 /** Path for a header band with rounded top corners and a square bottom. */
 export function topRoundedRectPath(x: number, y: number, width: number, height: number, radius: number): string {
-  const r = clampRadius(radius, width / 2, height)
-  if (r === 0) return `M${x},${y} H${x + width} V${y + height} H${x} Z`
+  const p = topRoundedRectOperands(x, y, width, height, radius), r = p.r
+  if (r === 0) return `M${p.x},${p.y} H${p.right} V${p.bottom} H${p.x} Z`
 
   return [
-    `M${x + r},${y}`,
-    `H${x + width - r}`,
-    `A${r},${r} 0 0 1 ${x + width},${y + r}`,
-    `V${y + height}`,
-    `H${x}`,
-    `V${y + r}`,
-    `A${r},${r} 0 0 1 ${x + r},${y}`,
+    `M${p.topStart},${p.y}`,
+    `H${p.topEnd}`,
+    `A${r},${r} 0 0 1 ${p.right},${p.shoulderY}`,
+    `V${p.bottom}`,
+    `H${p.x}`,
+    `V${p.shoulderY}`,
+    `A${r},${r} 0 0 1 ${p.topStart},${p.y}`,
     'Z',
   ].join(' ')
 }
