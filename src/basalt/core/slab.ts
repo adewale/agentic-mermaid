@@ -95,7 +95,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
   const point = (input: PointInput): PointInput => {
     const row: PointInput = { owner: input.owner, role: input.role, x: input.x, y: input.y }
     owner(row.owner); coordinate(row.x); coordinate(row.y)
-    if (row.role !== 'route' && row.role !== 'port' && row.role !== 'text-anchor') throw new RangeError('Invalid point role')
+    if (row.role !== 'route' && row.role !== 'curve-control' && row.role !== 'port' && row.role !== 'text-anchor') throw new RangeError('Invalid point role')
     return row
   }
   const path = (input: PathInput): PathInput => {

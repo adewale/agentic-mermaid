@@ -19,7 +19,8 @@ export interface NumericColumn {
 }
 
 export type BoxRole = 'node' | 'group' | 'label' | 'marker' | 'region'
-export type PointRole = 'route' | 'port' | 'text-anchor'
+/** Curve controls locate off-curve construction data, not painted route ink. */
+export type PointRole = 'route' | 'curve-control' | 'port' | 'text-anchor'
 export type PrimitiveRef =
   | Readonly<{ kind: 'box'; index: number }>
   | Readonly<{ kind: 'point'; index: number }>

@@ -74,6 +74,10 @@ export interface PixelTextBlock {
 // of the metrics. Scene admission carries it across its own immutable snapshot.
 const pixelBlocks = new WeightedLru<string, PixelTextBlock>(256, 8 * 1024 * 1024)
 const preparedBlocks = new WeakSet<object>()
+// Execution provenance is narrower than retention. Exported brand transfer
+// must not authorize a different genuine block measured by a host profile.
+const defaultMeasuredBlocks = new WeakSet<object>()
+export function hasDefaultPixelTextMeasurement(value: object): boolean { return defaultMeasuredBlocks.has(value) }
 // Only constructor-owned immutable data, never the transferable measurement brand.
 const immutablePixelParts = createImmutableParts(isImmutableDisplayTextPart)
 export function isImmutablePixelTextPart(value: object): boolean { return immutablePixelParts.has(value) }
@@ -237,6 +241,7 @@ function hyphenRun(glyph: WrapGlyph): DisplayRun {
 /** Prepared text is the layout authority. Soft breaks retain every authored
  * space, and inserted hyphens have an explicit provenance record. */
 export function preparePixelText(source: DisplayTextInput, options: PixelTextOptions): PixelTextBlock {
+  const defaultMeasurement = !customTextMeasurementActive()
   if (performanceExperimentEnabled('text-spans')) options = {
     display: options.display, transform: options.transform, fontSize: options.fontSize, fontWeight: options.fontWeight,
     letterSpacing: options.letterSpacing, maxWidth: options.maxWidth, safeFont: options.safeFont, monospace: options.monospace, fontFamily: options.fontFamily,
@@ -352,6 +357,7 @@ export function preparePixelText(source: DisplayTextInput, options: PixelTextOpt
   const width = lineBlocks.reduce((max, line) => Math.max(max, line.width), 0)
   const block: PixelTextBlock = immutablePixelParts.freeze({ unit: 'px', prepared, text: lines.join('\n'), lines, lineBlocks: immutablePixelParts.freeze(lineBlocks), breaks: immutablePixelParts.freeze(breaks), width, height: lines.length * lineHeight, lineHeight, fontSize: options.fontSize, fontWeight: options.fontWeight, letterSpacing: options.letterSpacing ?? 0, monospace: options.monospace ?? false, safeFont: options.safeFont ?? false, ...(options.fontFamily ? { fontFamily: options.fontFamily } : {}) })
   preparedBlocks.add(block)
+  if (defaultMeasurement) defaultMeasuredBlocks.add(block)
   if (cacheKey !== undefined) pixelBlocks.set(cacheKey, block, cacheKey.length * 2 + block.prepared.source.length * 128 + block.lines.length * 256 + 512)
   return block
 }
@@ -365,6 +371,7 @@ export function pixelTextLine(block: PixelTextBlock | undefined, index: number):
   immutablePixelParts.freeze(lines)
   const projected: PixelTextBlock = immutablePixelParts.freeze({ ...block, text: line.text, lines, lineBlocks: immutablePixelParts.freeze([immutablePixelParts.freeze({ ...line, baseline: block.fontSize * 0.35 })]), breaks: immutablePixelParts.freeze([]), width: line.width, height: block.lineHeight })
   preparedBlocks.add(projected)
+  if (defaultMeasuredBlocks.has(block)) defaultMeasuredBlocks.add(projected)
   return projected
 }
 

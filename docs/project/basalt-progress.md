@@ -9,11 +9,15 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/place`, `basalt/certify`.
-  Root monitors the remaining frozen Fidelity job; Trident code/evidence is on
-  `basalt/baseline` with its pushed handoff in `STATUS.md`.
+- Active AM lanes: `basalt/writer`, `basalt/route`.
+  Certification is paused at its pushed containment checkpoint while that writer
+  reviews the baseline's exact archive in Trident `basalt/view-review`.
+  Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
+  finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
   `basalt/slab`, `basalt/text`, `basalt/bridge`.
+- Direct placement checkpoint is integrated from `basalt/place`; that lane is
+  paused with its clean evidence and remaining limits in `STATUS.md`.
 - Initial source oracle: AM `9dd3e47360a3a96c0c10aabb943b342bb650a5bb`.
   Trident baseline work starts at `079b7c8`; no campaign is qualified yet.
 - This computer's Bun 1.4.4:
@@ -45,6 +49,155 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — second route stage independently verified
+
+- Integrated route `966be5ecb`: one handle-based alignment controller preserves
+  the current clustering, proposal order, shape/contact guards and endpoint
+  arithmetic. The direct adapter writes slab bodies/contacts and queries the
+  index; pre-contract bend/straight counters retain the existing exclusions.
+- Root's clean combined `167c3c2e3` matches 448 stage-one/two checkpoints and
+  source metric boundaries across 216 diagrams, with one no-kernel not-run.
+  Core/repository typechecks, 236 route/pass tests and focused lint pass. Lane
+  clean source-preservation comparison and root public-SVG comparison each
+  match all 656 diagrams, zero differences/refusals. Evidence is retained as
+  `route-align-integration.json`, `public-svg-layer-alignment-parity.json` and
+  `layer-alignment-integration-*.log` in `/workspace/basalt-evidence/`.
+- Remaining 17 stages and whole-family G1 are unfinished. Real next consumers
+  change route cardinality: `beautiful-mermaid-64` edge 9 grows 2→4 points in
+  stage three; `official/flowchart#92` shrinks routes 4→2 in stage four. Core
+  replacement must preserve path ownership, active spatial queries and rollback.
+- Hourly GitHub watchdog at 13:43 UTC found all active lanes fresh; no stale
+  writer escalation. Trident `f078b0ce` retains exact-archive model-review evidence
+  and a proven false click-link absence claim. Root independently confirmed the
+  SDK's native `href`; registry admission and Fidelity scores remain unchanged.
+
+### 2026-12-21 — typed connectors, markers and declared containment
+
+- Integrated writer `e4733e4fc` and `116d9b6f9`: the actual final graph edge
+  order supplies typed connector commands, current public identities and marker
+  resources. The writer emits exact straight/rounded/cubic connector leaves,
+  marker variants and namespaced references from owned numeric data. Controls
+  remain distinct from on-curve endpoints; no SVG path parsing supplies them.
+  Companion visual labels remain an explicit unsupported request. Existing
+  source projection still computes unused `d`/sample data on the typed route;
+  removing that intermediate is a remaining architecture task, not a speed claim.
+- Integrated certify `050176605`: the packet producer associates its actual
+  field-label child with the current document allocation obligation. Actual
+  formatted viewport/text numbers drive the existing half-pixel containment
+  predicate. A supported allocation outside that frame fails
+  `LABEL_CONTAINMENT`; glyph-envelope-only overflow remains unverified. This
+  deliberately preserves the canvas rule rather than inventing field padding.
+- Root's combined `4d37b5626` passes core/repository typechecks, focused lint and
+  56 writer/certify/Scene tests (4,506 assertions). Public SVG bytes still match
+  the frozen original on all 656 real diagrams, zero differences or refusals.
+  Evidence: `connectors-containment-typecheck.log`,
+  `connectors-containment-integration-tests.log` and
+  `public-svg-connector-containment-parity.json` in `/workspace/basalt-evidence/`.
+- Graph documents, unsupported node shapes, group surfaces and complete paint,
+  marker/glyph, security and viewport qualification remain unfinished. No family
+  has cut over; G1–G8 and speed remain unqualified.
+- Baseline follow-up uses Trident's existing exact-model/version-review workflow.
+  Its unreviewed-view guard runs after retained native tests and API audits, so
+  a verified archive review may allow offline reclassification. Original blocked
+  evidence stays intact; no score or registry admission is granted before review.
+
+### 2026-12-21 — first route stage, graph nodes and hidden-text proof
+
+- Integrated route `a3070580a`: direct placement feeds raw-pixel route storage,
+  explicit hierarchy joins, authored state-region ordering and group-corner
+  contacts. The same math serves the legacy producer. Current point-count
+  preserving proposals edit slab rows and roll back in place; unsupported
+  variable-length replacement fails explicitly rather than leaving stale rows.
+- Root's clean combined `a9f22f560` independently matches 224 first-stage
+  checkpoints across 216 flowchart/state diagrams; one no-kernel input remains
+  not-run. Clean lane source-preservation comparison matches all 656 diagrams.
+  Remaining 18 route stages and full family G1 are not complete.
+- Integrated writer `913d7c640` and test typing repair `6f8f4c992`: the actual
+  graph node subproducer emits typed rectangular/rounded node groups and
+  retained text. Sixteen real flowchart/state fixtures and bounded styles,
+  metadata and wrapping match public node bytes. This is a subtree, not a
+  complete graph writer. Curve controls have a distinct slab point role for
+  the next concrete connector consumer, without pretending they are vertices.
+- Integrated certify `2b066cc36`: genuine default preparation provenance and
+  actual formatted text attributes support a full opaque-cover proof. A
+  supported single-line ASCII label fully hidden by later rectangular ink
+  now fails `TEXT_OCCLUDED`; custom profiles, shaping, other fonts/resources
+  and partial covers remain conservative. Generic retention transfer cannot
+  grant default measurement provenance. No whole drawing can pass this slice.
+- Independent combined validation at `a9f22f560`: core/repository typechecks,
+  focused lint, 121 direct/route/text/writer tests and 111 affected node/Scene
+  tests passed. The first compiler run found a test's incomplete `Paint`
+  descriptor; the isolated repair and final canonical run passed.
+- Public source SVG bytes match frozen original `9dd3e4736` for all 656 real
+  diagrams, zero failures/refusals. Reports remain in `/workspace/basalt-evidence/`
+  (`route-first-integration.json`, `public-svg-route-node-text-parity.json`,
+  `routes-nodes-text-typecheck-final.log`). This preserves the selected default
+  renderer; it is not end-to-end Basalt or a performance result.
+- Next active behavior: route stage two, typed connector/marker emission and
+  emitted label containment. No family cutover or G1–G8 completion claimed.
+
+### 2026-12-21 — first emitted-paint consumer integrated
+
+- Integrated certify `7ba966b36`: packet rectangle painted bounds in a separate
+  raw-pixel slab, indexed broad-phase queries and the existing exact card
+  overlap/ownership predicate. The checker reads authentic emitted numbers,
+  order and context; it never substitutes the recorder's source coordinates.
+- Root's combined writer/certify tests passed (14 tests, 2,288 assertions).
+  Four real packet diagrams under two styles agree with independent SVG
+  readback and current card checks; rounded numbers, thick-stroke contacts,
+  ownership exemptions, fixed viewport overflow and bounded-work refusals are
+  exercised. Focused lint/diff and combined canonical core/repository
+  typechecks passed on `a38c32316`.
+- Whole-drawing certification remains unverified. Rectangle-envelope overlap
+  and fixed unrepaired canvas overflow retain the current unverified meaning;
+  text anchors do not prove glyph ink. No G3, strict rendering, cutover or
+  performance claim. Next certificate work targets emitted occupied text and
+  actual hidden-text/containment conclusions.
+
+### 2026-12-21 — emitted packet facts and retained Fidelity outcome
+
+- Integrated writer `4c5c4473a`: exact immutable output authentication, bound
+  source/written geometry identities and revisions, actual emitted public
+  identities, enclosing groups, order and root/CSS/resource context. Source
+  diagnostic names, declared owners and palettes stay distinct from emitted
+  observations. Missing own attributes do not prove computed visibility.
+- Root's independent writer tests passed (9 tests, 2,008 assertions), with
+  XML readback and counterfeit/context regressions; focused lint/diff passed.
+  Lane canonical core typecheck passed. Combined canonical checks follow the
+  queued certification checkpoint. Whole paint/glyph/security and viewport
+  certification remain unverified; no public selection or cutover.
+- Fidelity completed at 12:50:33 UTC. Root verified final execution identity,
+  control receipt, prepared artifact bytes, all six observed environment
+  populations and unchanged raw-file archive/readback. Retained evidence is
+  pushed to Trident `eb25f7f`, with the prior checkout incident preserved.
+- **Baseline coverage gap:** the exact original-AM 0.6.0 archive has no reviewed
+  Fidelity view. All 4,844 scored callbacks remain Trident-blocked; this is
+  unassessed parser coverage, not a zero correctness score. Mermaid 13 also
+  retains binding/view gaps. Baseline Fidelity and G5 remain unqualified;
+  cold/payload/heap/edit measurements and full B0 remain incomplete. No speed
+  collection was repeated and no runtime fix was made to improve the baseline.
+
+### 2026-12-21 — dense authored placement integrated
+
+- Integrated `2d54515a6`: one target-based producer keeps the legacy tree path
+  and supplies dense topology directly to the unchanged deferred kernel. The
+  direct consumer retains slab geometry and explicit source/contact/container
+  references, without retaining kernel or positioned objects.
+- Clean lane comparison preserved all 656 existing diagrams, 439 kernel
+  observations and 6,170 pass observations. Root independently reran direct
+  comparison on integrated `33fbfb746`: 224 exact placements across 216 real
+  flowchart/state diagrams, zero differences; one further diagram has no
+  placement checkpoint and remains explicitly not-run for the kernel stage.
+  All 217 legacy downstream comparisons matched; they are not slab routing.
+- Root's focused placement, grid, differential and cache checks passed (14
+  tests). Lane's canonical core/repository typechecks, 128 affected tests and
+  lint passed. Evidence: `place-direct-integration.json` and
+  `place-producer-comparison.json` under `/workspace/basalt-evidence/`.
+- Remaining before cutover: public identity admission, downstream slab routing,
+  other family producers, port-label retention and artifact/runtime validation.
+  No family cutover or G1–G8 completion is claimed. The former placement writer
+  now owns the route lane; writer/certify continue on emitted packet facts.
 
 ### 2026-12-21 — foundation work started
 
