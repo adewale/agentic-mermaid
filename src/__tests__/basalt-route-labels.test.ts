@@ -10,9 +10,12 @@ import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePo
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { labelGeometryShafts, labelShafts, labelSeatPaintContext } from '../layout/graph-paint-support.ts'
 import { createLayoutRouteEdges } from '../layout/route-marker-clearance.ts'
-import { repairLabelsOnSharedTrunks, settleGraphEdgeLabels } from '../route-finishing.ts'
+import { repairLabelsOnSharedTrunks, settleGraphEdgeLabels, settleCaptionGeometry } from '../route-finishing.ts'
 import { createRouteAccess } from '../basalt/graph/route/access.ts'
 import { placeRouteCaptions, routeCaptionPaint, routeCaptionShaftAccess } from '../basalt/graph/route/labels.ts'
+import { labelGeometryPaintClearance } from '../layout/label-seat.ts'
+import { captionBesideOffset } from '../shared/edge-label-geometry.ts'
+import { fanoutMetadataStable } from '../basalt/graph/route/fanout-labels.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { PositionedGroup, PositionedNode } from '../types.ts'
 import { readFileSync } from 'node:fs'
@@ -252,5 +255,34 @@ test('the actual owned shaft binding distinguishes alternative arrays from genui
     inspect(alternate.map(point => ({ ...point })), numericAlternate.map(point => ({ ...point })), charge)
     inspect(edge.points, live.access.points(at), charge)
     inspect(undefined, undefined, 0)
+  })
+})
+
+test('a numeric handle offers the actual thick-caption beside offset before any hitch decision', () => {
+  actual(fixtures.find(row => row.id === 'official/flowchart:flowchart.md#79')!.source, state => {
+    const live = routeCaptionShaftAccess(state), access = live.access, edge = access.edges[0]!, block = state.edges[edge]!.labelBlock!
+    expect(access.edge(edge).style).toBe('thick')
+    const from = state.nodes.find(row => row.source.id === 'A')!, to = state.nodes.find(row => row.source.id === 'B')!
+    state.geometry.setBox(from.box, { owner: from.owner, role: 'node', ...rectangleFromSize(20, -1, 20, 2) })
+    state.geometry.setBox(to.box, { owner: to.owner, role: 'node', ...rectangleFromSize(1000, 1000, 20, 20) })
+    state.setRoute(edge, [{ x: 20, y: 0 }, { x: 420, y: 0 }]); state.setLabel(edge, { x: 220, y: 10 })
+    const routes = new Map(access.edges.map(at => [at, { ...access.edge(at), get points() { return access.points(at) }, get labelPosition() { return access.label(at) } }]))
+    const offered: number[] = [], stop = new Error('stop before hitch proof')
+    expect(() => settleCaptionGeometry({ access, style: state.setup.style, graph: state.graph, options: { clippedOnly: true },
+      route: at => routes.get(at)!,
+      stable: pay => access.ownsInputs() || fanoutMetadataStable(state, access.edges.map(access.points), access.edges.map(access.label), pay),
+      shafts: live.shafts, paint: (pay, shafts, owned) => routeCaptionPaint(state, access, pay, shafts, owned),
+      channel: () => { throw new Error('Unexpected channel in scalar regression') },
+      markerContact: () => labelGeometryPaintClearance(access, state.setup.style).overlapsMarker,
+      keepsHitches(_edge, point) {
+        // Negative-only inspection: refuse the on-run family, then observe
+        // the next scalar beside candidate before making any hitch proof.
+        if (point.y === 0) return false
+        offered.push(point.y); throw stop
+      },
+    })).toThrow(stop)
+    expect(offered).toHaveLength(1)
+    expect(offered[0]).toBe(captionBesideOffset(access.edge(edge), state.setup.style.lineWidth ?? 1, block.height + 16))
+    // The check stops before a hitch decision or receipt; this is not stage17.
   })
 })
