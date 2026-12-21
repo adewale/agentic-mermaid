@@ -6,7 +6,7 @@ import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { labelRectangle } from '../../../shared/edge-label-geometry.ts'
 import { recordRevision, sameRevision } from '../../../shared/record-revision.ts'
 import type { Point, PortSide, RouteBlocker } from '../../../types.ts'
-import { readRouteLaneInputs, type RouteStorage } from './model.ts'
+import { readRouteLaneInputs, readRouteProducerAccess, type RouteStorage } from './model.ts'
 import type { RouteLaneInputs } from './lane-inputs.ts'
 
 type Metadata = RouteLaneInputs['edges'][number]['presentation'] & { labelBlock?: RouteLaneInputs['edges'][number]['labelBlock'] }
@@ -18,7 +18,7 @@ interface Query { readonly metadata: Metadata; readonly points: Point[]; readonl
  * trial rollback discards it; a retry creates a new factory, exactly as the
  * source's private-copy invocation does. No certificate is produced here. */
 export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Set<number>(), markerBlockers: RouteBlocker[] = []): (edge: number) => PortSide | null {
-  const input = readRouteLaneInputs(state), queries = new WeakMap<Subject, Query>(), references = new WeakMap<Point[], object>(), anchors = new WeakMap<Point, object>()
+  const input = readRouteLaneInputs(state), producer = readRouteProducerAccess(state), queries = new WeakMap<Subject, Query>(), references = new WeakMap<Point[], object>(), anchors = new WeakMap<Point, object>()
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
   const query = (member: Subject): Query => queries.get(member) ?? (() => { throw new TypeError('Unknown self-loop query') })()
   const owner = (member: Member): number => typeof member === 'number' ? member : member.owner
@@ -90,7 +90,7 @@ export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Se
       pointsReference: (_member, values) => references.get(values) ?? values, anchorReference: labelReference, hasCertificate: hasClaim,
       revision: member => recordRevision(revisionRecord(member)), sameRevision: (revision, member) => sameRevision(revision, revisionRecord(member)),
     }, input.style),
-    setPoints(member, candidate) { state.setRoute(live(member), candidate) }, setLabel(member, position) { state.setLabel(live(member), position) },
+    setPoints(member, candidate) { producer.setRoute(live(member), candidate) }, setLabel(member, position) { producer.setLabel(live(member), position) },
     reserve(member) { reserved.add(live(member)) }, markerBlocker(blocker) { markerBlockers.push(blocker) },
   }
   const router = createSelfLoopGeometryRouter(read)
