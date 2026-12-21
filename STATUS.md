@@ -89,3 +89,27 @@ proof. The experimental final result always marks viewport coverage unverified;
 it does not copy an old certificate, claim a strict/offline/security pass,
 select public rendering, repair a viewport without evidence or cut over a family.
 No compiler or other CPU work is currently running on this lane.
+
+2026-12-21T12:53Z | `4c5c4473a` pushed | PASS final core typecheck, 9 writer tests/2008 assertions, focused lint/diff | FAIL none | G1–G8 not run | Next: certify lane consumes authentic final output facts for bounded rectangle checks; root reviews producer join. Compiler slot released.
+
+The packet emitter now authenticates exact frozen output objects through
+`isConstructedPacketSvg`; clones, inherited wrappers and substituted contexts
+cannot acquire that association. `emission` binds source and written geometry
+identity/revision, source palette, actual root/scoped CSS/resource context,
+fixed-unrepaired viewport relation, optional written backdrop, and actual leaf
+occurrence order and ancestor groups.
+
+Observed versus source is explicit: `diagnosticIdentity` and `declaredOwner`
+are source diagnostic/ownership data, while `publicIdentity` exists only when
+its DOM attributes were actually emitted. `ancestors` follows the actual field
+wrapper append; post-format `numbers` and resolved `paint` remain written-value
+observations. The source palette is not promoted to computed paint. Absent own
+transform/opacity/display/visibility/paint-order attributes do not assert CSS
+visibility or effective paint order; the closed common template and actual
+shadow/import flags let a bounded checker retain unknown cases explicitly.
+
+The independent XML test verifies these distinctions and emitted ordering,
+including a rectangle with no public identity but its retained `:box` diagnostic
+name, and rejects same-index/wrong-context/forged-output substitutions. No old
+certificate is copied; whole glyph/ink/paint/viewport/security coverage is still
+unverified. No public routing or cutover changed.
