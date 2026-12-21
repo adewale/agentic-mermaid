@@ -6,10 +6,11 @@ import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
 import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { extractDirectRoutes } from '../basalt/graph/route/index.ts'
+import { preparePixelText, transferRetainedPixelText, isImmutablePixelTextPart } from '../shared/prepared-text.ts'
+import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { createRouteStorage, readRouteLayoutInputs, type RouteStorage } from '../basalt/graph/route/model.ts'
 
-function actual(): RouteStorage {
-  const source = 'flowchart LR\nA[Alpha] --> B[Beta]\nstyle A rx:2,ry:3'
+function actual(source = 'flowchart LR\nA[Alpha] --> B[Beta]\nstyle A rx:2,ry:3'): RouteStorage {
   let selected: RouteStorage | undefined
   withGraphPlacementInputObserver(event => {
     if (selected) return
@@ -192,4 +193,113 @@ test('initial hidden or inherited radius accessors are rejected without executio
     expect(calls).toBe(0)
     expect(rejected).toBe(true)
   }
+})
+
+
+const labeledSource = 'flowchart LR\nA -->|caption| B\nlinkStyle 0 stroke-width:8px'
+function emptyFrom(base: RouteStorage) { return createRouteStorage(base.placement, base.topology, base.graph, base.setup) }
+function edgeMetadata(base: RouteStorage) { const { path: _path, label: _label, ...metadata } = base.edges[0]!; return metadata }
+
+test('label preparation and source stroke are retained while the authenticated anchor getter follows row replacement and rollback', () => {
+  const base = actual(labeledSource), state = emptyFrom(base), metadata = edgeMetadata(base)
+  state.addEdge(metadata, base.pathPoints(base.edges[0]!.path))
+  const view = readRouteLayoutInputs(state), row = view.edges[0]!
+  expect(row.presentation.label).toBe('caption')
+  expect(row.labelBlock).toBe(base.edges[0]!.labelBlock)
+  expect(isImmutablePixelTextPart(row.labelBlock!)).toBe(true)
+  expect(row.inlineStrokeWidth).toBe('8px')
+  expect(view.lineWidth).toBe(base.setup.style.lineWidth)
+  expect(row.label).toBeUndefined()
+  const frame = state.checkpoint()
+  state.setLabel(0, { x: 12.5, y: 23.25 }); state.clearRouteCertificate(0)
+  const anchor = row.label!
+  expect(readRouteLayoutInputs(state).edges[0]).toBe(row)
+  expect(state.point(anchor)).toEqual({ x: 12.5, y: 23.25 })
+  state.setLabel(0, { x: 20, y: 30 })
+  expect(row.label).toBe(anchor)
+  expect(view.geometry.points.x[anchor]).toBe(20)
+  state.rollback(frame)
+  expect(row.label).toBeUndefined()
+  expect(readRouteLayoutInputs(state).edges[0]).toBe(row)
+})
+
+test('stale appended label getters reject rollback ABA and wrong anchor ownership', () => {
+  const base = actual(labeledSource), state = emptyFrom(base), metadata = edgeMetadata(base), frame = state.checkpoint()
+  state.addEdge(metadata, base.pathPoints(base.edges[0]!.path), { x: 1, y: 2 })
+  const old = readRouteLayoutInputs(state).edges[0]!
+  expect(old.label).toBeDefined()
+  state.rollback(frame)
+  expect(() => old.label).toThrow('references changed')
+  state.addEdge(metadata, base.pathPoints(base.edges[0]!.path), { x: 3, y: 4 })
+  expect(() => old.label).toThrow('references changed')
+  const row = readRouteLayoutInputs(state).edges[0]!, anchor = row.label!, position = state.point(anchor), foreign = base.nodes[0]!.owner
+  state.geometry.setPoint(anchor, { owner: foreign, role: 'text-anchor', ...position })
+  expect(() => row.label).toThrow('references changed')
+  expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+  state.geometry.setPoint(anchor, { owner: row.owner, role: 'text-anchor', ...position })
+  expect(row.label).toBe(anchor)
+})
+
+test('transferred frozen metric copies stay unknown while genuine custom preparation remains usable for layout only', () => {
+  const base = actual(labeledSource), original = base.edges[0]!.labelBlock!, fake = Object.freeze({ ...original, width: original.width * 2 })
+  transferRetainedPixelText(original, fake)
+  const forged = emptyFrom(base)
+  forged.addEdge({ ...edgeMetadata(base), labelBlock: fake }, base.pathPoints(base.edges[0]!.path), { x: 10, y: 20 })
+  expect(readRouteLayoutInputs(forged).edges[0]!.labelBlock).toBeUndefined()
+  const execution = createTextMeasurementExecution({ id: 'test:layout-label-custom', version: '1.0.0', measure: () => 20 }, 'Inter')
+  const custom = withTextMeasurementExecution(execution, () => preparePixelText(original.prepared, { fontSize: original.fontSize, fontWeight: original.fontWeight }))
+  const genuine = emptyFrom(base)
+  genuine.addEdge({ ...edgeMetadata(base), labelBlock: custom }, base.pathPoints(base.edges[0]!.path), { x: 10, y: 20 })
+  expect(readRouteLayoutInputs(genuine).edges[0]!.labelBlock).toBe(custom)
+})
+
+test('line width and resolved stroke descriptors reject mutation, inherited accessors and source label replacement', () => {
+  const base = actual(labeledSource), mutableStyle = { ...base.setup.style }, setup = { ...base.setup, style: mutableStyle }
+  const state = createRouteStorage(base.placement, base.topology, base.graph, setup)
+  state.addEdge(edgeMetadata(base), base.pathPoints(base.edges[0]!.path))
+  expect(readRouteLayoutInputs(state).lineWidth).toBe(mutableStyle.lineWidth)
+  const width = mutableStyle.lineWidth
+  mutableStyle.lineWidth = width + 1
+  expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+  mutableStyle.lineWidth = width
+  const source = base.graph.edges[0]!, label = source.label
+  source.label = 'changed'
+  expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+  source.label = label
+  const stroke = { 'stroke-width': '8px' }, own = emptyFrom(base)
+  own.addEdge({ ...edgeMetadata(base), presentation: { ...base.edges[0]!.presentation, inlineStyle: stroke } }, base.pathPoints(base.edges[0]!.path))
+  expect(readRouteLayoutInputs(own).edges[0]!.inlineStrokeWidth).toBe('8px')
+  stroke['stroke-width'] = '16px'
+  expect(() => readRouteLayoutInputs(own)).toThrow('references changed')
+  for (const inherited of [false, true]) {
+    let calls = 0
+    const holder = Object.create(null)
+    Object.defineProperty(holder, 'stroke-width', { configurable: true, get() { calls++; return '8px' } })
+    const inlineStyle = inherited ? Object.create(holder) : holder, rejected = emptyFrom(base)
+    expect(() => rejected.addEdge({ ...edgeMetadata(base), presentation: { ...base.edges[0]!.presentation, inlineStyle } }, base.pathPoints(base.edges[0]!.path))).toThrow('references changed')
+    expect(calls).toBe(0)
+  }
+})
+
+test('hidden/inherited stroke and line-width data retain exact values without enumeration shortcuts', () => {
+  const base = actual(labeledSource), prototype = { 'stroke-width': '8px' }, stroke = Object.create(prototype), state = emptyFrom(base)
+  state.addEdge({ ...edgeMetadata(base), presentation: { ...base.edges[0]!.presentation, inlineStyle: stroke } }, base.pathPoints(base.edges[0]!.path))
+  expect(readRouteLayoutInputs(state).edges[0]!.inlineStrokeWidth).toBe('8px')
+  prototype['stroke-width'] = '16px'
+  expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+  const hidden = Object.create(null)
+  Object.defineProperty(hidden, 'stroke-width', { value: '9px' })
+  const retained = emptyFrom(base)
+  retained.addEdge({ ...edgeMetadata(base), presentation: { ...base.edges[0]!.presentation, inlineStyle: hidden } }, base.pathPoints(base.edges[0]!.path))
+  expect(readRouteLayoutInputs(retained).edges[0]!.inlineStrokeWidth).toBe('9px')
+  const descriptors = Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(base.setup.style)).filter(([key]) => key !== 'lineWidth'))
+  const ancestor = { lineWidth: 3 }, style = Object.create(ancestor, descriptors), context = createRouteStorage(base.placement, base.topology, base.graph, { ...base.setup, style })
+  expect(readRouteLayoutInputs(context).lineWidth).toBe(3)
+  ancestor.lineWidth = 4
+  expect(() => readRouteLayoutInputs(context)).toThrow('references changed')
+  let calls = 0
+  const accessor = Object.create(null)
+  Object.defineProperty(accessor, 'lineWidth', { get() { calls++; return 3 } })
+  expect(() => createRouteStorage(base.placement, base.topology, base.graph, { ...base.setup, style: Object.create(accessor, descriptors) })).toThrow('references changed')
+  expect(calls).toBe(0)
 })
