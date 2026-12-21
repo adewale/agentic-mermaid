@@ -477,7 +477,7 @@ export interface CaptionChannelRead<Node, Edge, Group> {
   markersClear(edge: Edge, points: Point[]): boolean
   invalid(edge: Edge, points: Point[], source: Node, target: Node): number
   copy(edge: Edge, changes: { points?: Point[]; label?: string | undefined }): Edge
-  base(): { node(id: string): Node | undefined; blocked(edge: Edge, cross: number, lo: number, hi: number, axis: Axis): boolean; crossings(edge: Edge, points: Point[]): number; slot(edge: Edge, start: Point, end: Point): Point | undefined }
+  base(): { node(id: string): Node | undefined; blocked(edge: Edge, cross: number, lo: number, hi: number, axis: Axis): boolean; crossings(edge: Edge, points: Point[]): number; slot(edge: Edge, start: Point, end: Point): Point | null | undefined }
   publish(edge: Edge, points: Point[], label: Point | undefined, source: Node, target: Node): void
 }
 
@@ -620,7 +620,7 @@ export function repairCaptionChannelGeometry<Node, Edge, Group>(read: CaptionCha
   const candidates = [...new Set(lanes)].slice(0, masking?.budget.lanes ?? PRIVATE_CHANNEL_LANES)
   if (masking) {
     const rect = read.rectangle(owner)!
-    const halo = labelHaloRectangle(rect, labelHaloPadding(owner, style))
+    const halo = labelHaloRectangle(rect, labelHaloPadding(read.edge(owner), style))
     const lo = halo[fixed] - shaftHalf, hi = halo[fixed] + (fixed === 'x' ? halo.width : halo.height) + shaftHalf
     // Visit the nearest channels outside the blocked caption first. Keep
     // the exact same admitted lanes and the same shared work allowance.
@@ -664,7 +664,7 @@ export function repairCaptionChannelGeometry<Node, Edge, Group>(read: CaptionCha
         if (slot && paint.clearPaintRectangle(pillRectangle(slot.x, slot.y, m), labelHaloPadding(read.edge(edge), style), edge) && !sharedTrunkGeometryConflict(candidate, read.edges, read.edge, read.points, style, slot)) { label = slot; break }
       }
       if (read.edge(edge).label && !label) continue
-      if (owner !== edge && sharedTrunkGeometryConflict(owner, [owner, candidate], read.edge, read.points, style)) continue
+      if (owner !== edge && sharedTrunkGeometryConflict(owner, [owner, candidate], read.edge, read.points, style, read.label(owner))) continue
       best = { points: route, label, crossings }
       if (crossings <= beforeCrossings) break channels
     }
