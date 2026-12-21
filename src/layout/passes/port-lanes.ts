@@ -1,5 +1,5 @@
 import type { ShapeRoutingInput } from '../../shape-outline.ts'
-import { portLaneJournal, type PortLaneAccess, type PortLaneRead } from './port-access.ts'
+import { positionedRouteAccess, type PortLaneAccess, type PortLaneRead } from './port-access.ts'
 import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { shiftRoute, shiftTerminalRun } from '../route-values.ts'
 import { countEdgeCrossings, portGeometryCounts } from '../../layout-rubric.ts'
@@ -43,7 +43,7 @@ export function portLaneInkWork(): { remaining: number } {
 }
 
 export function portLaneInkClear(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], beforeNodes: readonly PositionedNode[], beforeEdges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: PortLaneStyle, budget = portLaneInkWork()): boolean {
-  const after = positionedPortAccess(nodes, edges, groups, style)
+  const after = positionedRouteAccess(nodes, edges, groups, style)
   return portLaneGeometryInkClear(after, positionedPortBefore(after, beforeNodes, beforeEdges), style, budget)
 }
 
@@ -196,7 +196,7 @@ export function alignPortLanes(
   // Rebuilt port-to-port runs may meet at one port. Those that may not share
   // its arrowhead take their planned slots before any proof below.
   seatMeetingArrivals(candidateNodes, candidateEdges, candidateEdges.filter((edge, index) => routeChanged(edge, edges[index]!)), terminals)
-  const after = positionedPortAccess(candidateNodes, candidateEdges, groups, style), before = positionedPortBefore(after, nodes, edges)
+  const after = positionedRouteAccess(candidateNodes, candidateEdges, groups, style), before = positionedPortBefore(after, nodes, edges)
   if (!admitPortLaneGeometry(after, before, style, terminals, reservedRoom, reservedPitch,
     changed => reanchorOffOutlineEndpoints(candidateNodes, changed, { direction }, style, { nodes: candidateNodes, edges: candidateEdges, groups }),
     () => ownsLayoutRouteInputs(edges, style))) return
@@ -264,16 +264,9 @@ function closerGeometryThanPitch<Node, Edge, Group>(before: PortLaneRead<Node, E
 }
 
 export function alignPortLaneCandidate(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], direction: Direction, style: LabelMetricsStyle, terminals: TerminalAssignment = terminalAssignment(edges)): void {
-  alignPortLaneGeometry(positionedPortAccess(nodes, edges, groups, style), direction, style, terminals)
+  alignPortLaneGeometry(positionedRouteAccess(nodes, edges, groups, style), direction, style, terminals)
 }
 
-function positionedPortAccess(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: LabelMetricsStyle) {
-  return portLaneJournal<PositionedNode, PositionedEdge, PositionedGroup>({
-    nodes, edges, groups, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    group: group => group, children: group => group.children, ownsInputs: () => ownsLayoutRouteInputs(edges, style),
-    setAxis(node, axis, value) { node[axis] = value }, setPoints(edge, points) { edge.points = points }, setLabel(edge, label) { edge.labelPosition = label },
-  })
-}
 
 export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<Node, Edge, Group>, direction: Direction, style: LabelMetricsStyle, terminals: TerminalAssignment<Edge>): void {
   const { nodes, edges } = access
