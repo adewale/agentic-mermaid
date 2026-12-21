@@ -1452,3 +1452,66 @@ test('complete producer lanes guard inherited node outline width without changin
     expect(state.geometry.snapshot()).toEqual(before)
   })
 })
+
+test('self-loop lane facts retain real blocks and paint while constructor metadata stability preserves the old unowned fallback', async () => {
+  const { paintMetadataInputsStable } = await import('../layout/graph-paint-support.ts')
+  const { flattenGroups } = await import('../layout/route-geometry.ts')
+  const source = 'flowchart LR\nsubgraph Outer[Metadata outer]\nsubgraph Inner[Metadata inner]\nS((Symbol source)) -->|metadata caption| T[Metadata target]\nend\nend\nstyle S fill:#eee\nstyle Outer stroke:#123,stroke-width:2'
+  let state: RouteStorage | undefined, sourceStable: boolean | undefined
+  withLayoutPassObserver((pass, value) => {
+    if (pass !== 'applySymmetricFanoutEmissions') return
+    const context = value as LayoutPassContext
+    sourceStable = paintMetadataInputsStable([context.nodes, context.edges, [...flattenGroups(context.groups).values()], context.style])
+  }, () => routeSource(source, current => {
+    state = current
+    const input = readRouteLaneInputs(current), before = current.geometry.snapshot()
+    expect(input.nodes.map(node => node.labelBlock)).toEqual(current.nodes.map(node => node.labelBlock))
+    for (const [at, group] of input.groups.entries()) expect(group.inlineStyle).toBe(current.groups[at]!.inlineStyle)
+    expect(input.style.nodeFillColor).toBe(current.setup.style.nodeFillColor); expect(input.style.nodeBorderColor).toBe(current.setup.style.nodeBorderColor)
+    expect(input.style.groupLineWidth).toBe(current.setup.style.groupLineWidth); expect(input.style.cornerRadius).toBe(current.setup.style.cornerRadius)
+    expect(input.ownsInputs()).toBe(true); expect(input.metadataStable()).toBe(true)
+    const style = input.nodes.find(node => node.source.id === 'S')!.inlineStyle!, key = Symbol('non-data metadata')
+    Object.defineProperty(style, key, { value: () => 1, configurable: true })
+    try { expect(input.ownsInputs()).toBe(true); expect(input.metadataStable()).toBe(false) }
+    finally { Reflect.deleteProperty(style, key) }
+    expect(input.metadataStable()).toBe(true)
+    const sourceNode = current.graph.nodes.get('S')!, label = sourceNode.label
+    sourceNode.label = `${label} changed`
+    expect(() => input.metadataStable()).toThrow()
+    sourceNode.label = label
+    expect(input.metadataStable()).toBe(true); expect(current.geometry.snapshot()).toEqual(before)
+  }))
+  if (!state || sourceStable === undefined) throw new Error('Expected genuine source and direct metadata executions')
+  expect(sourceStable).toBe(true)
+  const input = readRouteLaneInputs(state)
+  expect(input.ownsInputs()).toBe(false); expect(input.metadataStable()).toBe(sourceStable)
+})
+
+test.each(['fill', 'stroke'])('complete self-loop paint guards inherited node %s without invoking accessors', async key => {
+  const { readRouteLayoutInputs } = await import('../basalt/graph/route/model.ts')
+  routeSource(`flowchart LR\nS[Guard ${key} source] --> T[Guard ${key} target]\nstyle S color:#333`, state => {
+    const input = readRouteLaneInputs(state), previous = Object.getOwnPropertyDescriptor(Object.prototype, key)
+    expect(previous).toBeUndefined()
+    let executed = 0
+    Object.defineProperty(Object.prototype, key, { get() { executed++; return '#f00' }, configurable: true })
+    try { expect(() => input.metadataStable()).toThrow(); expect(executed).toBe(0); expect(readRouteLayoutInputs(state).nodes.length).toBe(state.nodes.length) }
+    finally { if (previous) Object.defineProperty(Object.prototype, key, previous); else Reflect.deleteProperty(Object.prototype, key) }
+    expect(input.metadataStable()).toBe(true)
+  })
+})
+
+test('complete metadata projection refuses source label accessors before calling the maintained producer', async () => {
+  const { createRouteStorage } = await import('../basalt/graph/route/model.ts')
+  const { prepareRouteNodes } = await import('../basalt/graph/route/prepare.ts')
+  const { extractSourceRoutes, keepRouteGroupEndsOffCorners } = await import('../basalt/graph/route/extract.ts')
+  routeSource('flowchart LR\nS[Metadata getter source] --> T[Metadata getter target]', state => {
+    const raw = createRouteStorage(state.placement, state.topology, state.graph, state.setup)
+    prepareRouteNodes(raw); extractSourceRoutes(raw); keepRouteGroupEndsOffCorners(raw)
+    const node = state.graph.nodes.get('S')!, previous = Object.getOwnPropertyDescriptor(node, 'labelContent')
+    let executed = 0
+    Object.defineProperty(node, 'labelContent', { get() { executed++; return previous?.value }, configurable: true })
+    try { raw.sealLaneInputs(); expect(() => readRouteLaneInputs(raw)).toThrow(); expect(executed).toBe(0) }
+    finally { if (previous) Object.defineProperty(node, 'labelContent', previous); else Reflect.deleteProperty(node, 'labelContent') }
+    expect(readRouteLaneInputs(state).metadataStable()).toBe(true)
+  })
+})

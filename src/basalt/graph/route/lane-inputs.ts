@@ -2,6 +2,8 @@ import type { Direction, MermaidGraph, Point, RouteClass } from '../../../types.
 import { classifyRoutes, type LabelMetricsStyle } from '../../../layout/route-geometry.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
 import type { RouteEdge, RouteGroup, RouteLayoutEdge, RouteLayoutInputs, RouteLayoutNode, RouteNode } from './model.ts'
+import type { ResolvedRenderStyle } from '../../../styles.ts'
+import { captureRoutePaintMetadata } from './paint-metadata.ts'
 
 type Field = { readonly owner?: object; readonly value: unknown; readonly present: boolean }
 type Data = (value: object, key: PropertyKey) => Field
@@ -14,15 +16,18 @@ export interface RouteLaneGroup {
   readonly labelBlock: PixelTextBlock
   readonly concurrencyRegion?: true
   readonly children: readonly number[]
+  readonly inlineStyle?: Readonly<Record<string, string>>
 }
+export interface RouteLaneNode extends RouteLayoutNode { readonly labelBlock?: PixelTextBlock }
 export interface RouteLaneEdge extends RouteLayoutEdge { readonly presentation: Readonly<RouteEdge['presentation']> }
 /** Authenticated facts for the actual lane producer/auditor. Geometry and
  * claims stay live; these rows contain only metadata and primitive handles. */
-export interface RouteLaneInputs extends Omit<RouteLayoutInputs, 'edges'> {
+export interface RouteLaneInputs extends Omit<RouteLayoutInputs, 'edges' | 'nodes'> {
+  readonly nodes: readonly RouteLaneNode[]
   readonly edges: readonly RouteLaneEdge[]
   readonly groups: readonly RouteLaneGroup[]
   readonly groupRoots: readonly number[]
-  readonly style: Readonly<LabelMetricsStyle & { groupLabelPaddingX?: number }>
+  readonly style: Readonly<LabelMetricsStyle & Partial<Pick<ResolvedRenderStyle, 'nodeFillColor' | 'nodeBorderColor' | 'groupLineWidth' | 'cornerRadius'>> & { groupLabelPaddingX?: number }>
   readonly direction: Direction
   /** Actual semantic classifier result; the audit uses final claims instead. */
   readonly producerClasses: readonly RouteClass[]
@@ -32,6 +37,7 @@ export interface RouteLaneInputs extends Omit<RouteLayoutInputs, 'edges'> {
   hasConstructed(at: number): boolean
   isBundled(at: number): boolean
   ownsInputs(): boolean
+  metadataStable(): boolean
   verify(): void
 }
 interface LaneCapture {
@@ -54,7 +60,7 @@ interface LaneCapture {
   readonly ownsInputs: () => boolean
 }
 const terminalFields = ['id', 'source', 'target', 'edgeIndex', 'style', 'label', 'labelContent', 'curve', 'animate', 'animation', 'hasArrowStart', 'hasArrowEnd', 'startMarker', 'endMarker', 'inlineStyle', 'classNames'] as const
-const styleFields = ['edgeLabelFontSize', 'edgeLabelFontWeight', 'edgeTextTransform', 'edgeLetterSpacing', 'lineWidth', 'nodeLineWidth', 'edgeStrokeColor', 'edgeBendRadius', 'groupLabelPaddingX'] as const
+const styleFields = ['edgeLabelFontSize', 'edgeLabelFontWeight', 'edgeTextTransform', 'edgeLetterSpacing', 'lineWidth', 'nodeLineWidth', 'edgeStrokeColor', 'edgeBendRadius', 'groupLabelPaddingX', 'nodeFillColor', 'nodeBorderColor', 'groupLineWidth', 'cornerRadius'] as const
 function unknownFacts(): never { throw new TypeError('Complete route lane facts are unavailable or changed') }
 function prepared(block: PixelTextBlock | undefined): block is PixelTextBlock {
   if (!block || !isImmutablePixelTextPart(block) || !isRetainedPixelText(block)) return false
@@ -109,9 +115,10 @@ export function captureRouteLaneInputs(input: LaneCapture): RouteLaneInputs {
   const producerClasses = Object.freeze(classifyRoutes(input.graph))
   if (!Object.isFrozen(input.style)) unknownFacts()
   guards.push(retain(input.style, [...new Set([...Object.getOwnPropertyNames(input.style), ...styleFields])], true))
-  const nodes: readonly RouteLayoutNode[] = Object.freeze(input.nodes.map((node, at) => {
-    if (node.inlineStyle) guards.push(retain(node.inlineStyle, ['stroke-width']))
-    return Object.freeze({ ...base.nodes[at]!, ...(node.inlineStyle ? { inlineStyle: node.inlineStyle } : {}) })
+  const nodes: readonly RouteLaneNode[] = Object.freeze(input.nodes.map((node, at) => {
+    if (node.inlineStyle) guards.push(retain(node.inlineStyle, ['fill', 'stroke', 'stroke-width']))
+    if (node.labelBlock !== undefined && !prepared(node.labelBlock) || node.iconFallbackBlock !== undefined && !prepared(node.iconFallbackBlock)) unknownFacts()
+    return Object.freeze({ ...base.nodes[at]!, ...(node.labelBlock !== undefined ? { labelBlock: node.labelBlock } : {}), ...(node.inlineStyle ? { inlineStyle: node.inlineStyle } : {}) })
   }))
   const styles = [...new Set(input.edges.flatMap(edge => field(edge.presentation, 'inlineStyle') ? [field(edge.presentation, 'inlineStyle')!] : []))]
   const styleKeys = [...new Set(styles.flatMap(style => enumerable(style)))]
@@ -155,12 +162,15 @@ export function captureRouteLaneInputs(input: LaneCapture): RouteLaneInputs {
   const groups: readonly RouteLaneGroup[] = Object.freeze(input.groups.map(row => {
     if (!Object.isFrozen(row.children) || !prepared(row.labelBlock)) unknownFacts()
     const source = row.source, keep = retain(source, ['id', 'concurrencyRegion'])
+    if (row.inlineStyle) guards.push(retain(row.inlineStyle, ['stroke', 'stroke-width']))
     const value = Object.freeze({ owner: row.owner, box: row.box, id: field(source, 'id'), headerHeight: row.headerHeight, labelBlock: row.labelBlock,
-      ...(field(source, 'concurrencyRegion') !== undefined ? { concurrencyRegion: field(source, 'concurrencyRegion') } : {}), children: row.children })
+      ...(field(source, 'concurrencyRegion') !== undefined ? { concurrencyRegion: field(source, 'concurrencyRegion') } : {}), children: row.children,
+      ...(row.inlineStyle ? { inlineStyle: row.inlineStyle } : {}) })
     guards.push(() => { keep(); if (base.geometry.boxes.owner[row.box] !== row.owner || base.geometry.boxes.role[row.box] !== 'group') unknownFacts() })
     return value
   }))
   const roots = Object.freeze([...input.roots])
+  const metadataStable = captureRoutePaintMetadata({ nodes: input.nodes, edges: input.edges, groups: input.groups, roots: input.roots, style: input.style, data, retain, guards })
   const verify = () => {
     input.verifyBase()
     if (input.nodes.length !== nodeCount || input.edges.length !== edgeCount || input.groups.length !== groupCount || input.roots.length !== roots.length || roots.some((at, index) => at !== input.roots[index])) unknownFacts()
@@ -172,6 +182,6 @@ export function captureRouteLaneInputs(input: LaneCapture): RouteLaneInputs {
     point: input.point, pathPoints: input.pathPoints, sourceReferences: input.sourceReferences,
     hasConstructed(at: number) { occurrence(at); return input.hasConstructed(at) },
     isBundled(at: number) { occurrence(at); return input.isBundled(at) },
-    ownsInputs: input.ownsInputs, verify,
+    ownsInputs: input.ownsInputs, metadataStable() { verify(); return metadataStable() }, verify,
   })
 }
