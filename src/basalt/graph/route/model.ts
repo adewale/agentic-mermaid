@@ -2,9 +2,10 @@ import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, construct
 import { bindLayoutRouteEligibility } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout-rubric.ts'
 import type { GraphPlacementInputObservation } from '../../../layout-engine.ts'
-import type { MermaidGraph, MermaidNode, MermaidSubgraph, PositionedEdge } from '../../../types.ts'
+import type { MermaidGraph, MermaidNode, MermaidSubgraph, PositionedEdge, StateNoteSpec } from '../../../types.ts'
 import type { resolveNodeInlineStyle } from '../../../color-resolver.ts'
-import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
+import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
+import type { Rectangle } from '../../../shared/rectangle.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
 import { createSpatialIndex } from '../../core/index.ts'
 import type { GeometryView, SpatialIndex, GeometryCheckpoint } from '../../core/geometry.ts'
@@ -28,6 +29,21 @@ export interface RouteEdge {
   readonly segments: readonly number[]
 }
 export interface RouteCheckpoint { readonly geometry: GeometryCheckpoint; readonly start: number }
+/** Attached notes have their own authored roster; they are not graph edges or
+ * participants in the pre-contract graph-route metrics. Coordinates live only
+ * in their owned slab rows. Target ownership is a relation, not a parent. */
+export interface RouteNote {
+  readonly sourceIndex: number
+  readonly source: Readonly<StateNoteSpec>
+  readonly owner: number
+  readonly targetOwner: number
+  readonly targetKind: 'node' | 'group'
+  readonly box: number
+  readonly textBlock: PixelTextBlock
+  readonly across?: true
+  readonly textAnchor?: number
+  readonly leader?: number
+}
 
 export interface RouteLayoutNode {
   readonly owner: number
@@ -57,16 +73,38 @@ export function readRouteLayoutInputs(value: unknown): RouteLayoutInputs {
   if (!read) throw new TypeError('Layout checking requires authentic RouteStorage')
   return read()
 }
-const changedLayoutInputs = (): never => { throw new TypeError('Route layout source or storage references changed') }
-/** Capture only admitted data fields; getters cannot impersonate source facts. */
+function changedLayoutInputs(): never { throw new TypeError('Route layout source or storage references changed') }
+interface ResolvedDataField { readonly owner?: object; readonly value: unknown; readonly present: boolean }
+/** Resolve ordinary Get's first defining descriptor without executing it. */
+function resolveDataField(value: object, key: string): ResolvedDataField {
+  let owner: object | null = value
+  const seen = new Set<object>()
+  while (owner !== null) {
+    if (seen.has(owner)) changedLayoutInputs()
+    seen.add(owner)
+    const field = Object.getOwnPropertyDescriptor(owner, key)
+    if (field) {
+      if (!('value' in field)) changedLayoutInputs()
+      return { owner, value: field.value, present: true }
+    }
+    owner = Object.getPrototypeOf(owner)
+  }
+  return { value: undefined, present: false }
+}
+/** Capture only admitted data fields; inherited getters cannot impersonate
+ * absent optional facts. Style key sets include hidden own string fields. */
 function retainDataFields(value: object, keys: readonly string[], exactKeys = false): () => void {
-  const prototype = Object.getPrototypeOf(value), fields = keys.map(key => [key, Object.getOwnPropertyDescriptor(value, key)] as const)
-  for (const [, field] of fields) if (field && !('value' in field)) changedLayoutInputs()
+  const prototype = Object.getPrototypeOf(value), fields = keys.map(key => [key, resolveDataField(value, key)] as const)
+  const ownKeys = exactKeys ? new Set(Object.getOwnPropertyNames(value)) : undefined, enumerableKeys = exactKeys ? new Set(Object.keys(value)) : undefined
   return () => {
-    if (Object.getPrototypeOf(value) !== prototype || exactKeys && Object.keys(value).length !== keys.length) changedLayoutInputs()
+    if (Object.getPrototypeOf(value) !== prototype) changedLayoutInputs()
+    if (ownKeys && enumerableKeys) {
+      const actualOwn = Object.getOwnPropertyNames(value), actualEnumerable = Object.keys(value)
+      if (actualOwn.length !== ownKeys.size || actualOwn.some(key => !ownKeys.has(key)) || actualEnumerable.length !== enumerableKeys.size || actualEnumerable.some(key => !enumerableKeys.has(key))) changedLayoutInputs()
+    }
     for (const [key, field] of fields) {
-      const actual = Object.getOwnPropertyDescriptor(value, key)
-      if (Boolean(actual) !== Boolean(field) || actual && (!('value' in actual) || actual.value !== field!.value)) changedLayoutInputs()
+      const actual = resolveDataField(value, key)
+      if (actual.present !== field.present || actual.owner !== field.owner || actual.value !== field.value) changedLayoutInputs()
     }
   }
 }
@@ -74,19 +112,35 @@ function retainDataFields(value: object, keys: readonly string[], exactKeys = fa
 /** Geometry lives here, never behind PositionedGraph-shaped getters. Metadata
  * keeps source owners and prepared blocks separate from mutable slab rows. */
 export function createRouteStorage(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup) {
+  // Identity interning is intentionally outside all geometry attempts. A
+  // missing anchor can retain its authored semantic identity without rows.
+  const noteSources = graph.stateNotes ?? [], noteOwners = Object.freeze(noteSources.map(source => placement.identities.intern({ id: source.id, role: 'note' })))
   const geometry = createGeometrySlab('raw-pixel', placement.identities)
   const old = placement.geometry
   for (let at = 0; at < old.boxes.owner.length; at++) geometry.appendBox({ owner: old.boxes.owner[at]!, role: old.boxes.role[at]!, x: old.boxes.x[at]! / 128, y: old.boxes.y[at]! / 128, width: old.boxes.width[at]! / 128, height: old.boxes.height[at]! / 128, right: old.boxes.right[at]! / 128, bottom: old.boxes.bottom[at]! / 128 })
   const portPoints = Object.freeze(placement.ports.map(port => geometry.appendPoint({ owner: old.points.owner[port.point]!, role: 'port', x: old.points.x[port.point]! / 128, y: old.points.y[port.point]! / 128 })))
-  const index = createSpatialIndex(geometry), nodes: RouteNode[] = [], groups: RouteGroup[] = [], groupRoots: number[] = [], edges: RouteEdge[] = []
+  const index = createSpatialIndex(geometry), nodes: RouteNode[] = [], groups: RouteGroup[] = [], groupRoots: number[] = [], edges: RouteEdge[] = [], notes: RouteNote[] = []
   const bundleTokens: object[] = [], bundleMembers = new Set<number>()
   const layoutNodes: RouteLayoutNode[] = [], layoutEdges: RouteLayoutEdge[] = []
   const nodeGuards: Array<() => void> = [], edgeGuards: Array<() => void> = []
-  const graphNodes = graph.nodes, graphEdges = graph.edges, verifyGraph = retainDataFields(graph, ['nodes', 'edges'])
+  const verifyGraph = retainDataFields(graph, ['nodes', 'edges']), graphNodes = graph.nodes, graphEdges = graph.edges
   const captureNode = (row: RouteNode): void => {
     const source = row.source, style = row.inlineStyle, verifySource = retainDataFields(source, ['id', 'shape', 'semanticShape', 'borders'])
-    const verifyStyle = style && retainDataFields(style, Object.keys(style), true)
-    const copiedStyle = style && Object.freeze({ ...style })
+    // ShapeRoutingInput reads rx/ry through Get, including hidden/inherited
+    // values. Keep all own data too without spread's getter/enumeration gap.
+    let verifyStyle: (() => void) | undefined, copiedStyle: Readonly<Record<string, string>> | undefined
+    if (style) {
+      const styleKeys = [...new Set([...Object.getOwnPropertyNames(style), 'rx', 'ry'])], copiedFields: Array<readonly [string, string]> = []
+      verifyStyle = retainDataFields(style, styleKeys, true)
+      for (const key of styleKeys) {
+        const field = resolveDataField(style, key)
+        if (field.value !== undefined) {
+          if (typeof field.value !== 'string') changedLayoutInputs()
+          copiedFields.push([key, field.value])
+        }
+      }
+      copiedStyle = Object.freeze(Object.fromEntries(copiedFields))
+    }
     const read: RouteLayoutNode = Object.freeze({ owner: row.owner, box: row.box, source: Object.freeze({ id: source.id, shape: source.shape, semanticShape: source.semanticShape, borders: source.borders }), ...(copiedStyle ? { inlineStyle: copiedStyle } : {}) })
     const at = layoutNodes.length
     nodeGuards.push(() => {
@@ -111,8 +165,9 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       // Label/certificate edits replace rows and may replace the presentation;
       // all immutable occurrence fields still have to match their add boundary.
       for (const key of ['id', 'source', 'target', 'edgeIndex', 'style'] as const) {
-        const field = Object.getOwnPropertyDescriptor(actual.presentation, key)
-        if (Object.getPrototypeOf(actual.presentation) !== Object.getPrototypeOf(presentation) || field && !('value' in field) || field?.value !== read.presentation[key]) changedLayoutInputs()
+        const before = resolveDataField(presentation, key), field = resolveDataField(actual.presentation, key)
+        const owner = before.owner === presentation ? actual.presentation : before.owner
+        if (Object.getPrototypeOf(actual.presentation) !== Object.getPrototypeOf(presentation) || field.present !== before.present || field.owner !== owner || field.value !== read.presentation[key]) changedLayoutInputs()
       }
     })
     layoutEdges.push(read)
@@ -141,7 +196,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const storage = {
     ownsLayoutInputs: (): boolean => eligibility(storage.setup.style),
     placement, topology, graph, setup, geometry, index, portPoints,
-    nodes: roster(nodes), groups: roster(groups), groupRoots: roster(groupRoots), edges: roster(edges),
+    nodes: roster(nodes), groups: roster(groups), groupRoots: roster(groupRoots), edges: roster(edges), notes: roster(notes),
     box, point, pathPoints,
     get preContractMetrics() { return Object.freeze({ bends, straight }) },
     addNode(value: RouteNode): void {
@@ -150,6 +205,44 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       remember(() => { nodes.length = at; layoutNodes.length = at; nodeGuards.length = at })
     },
     addGroup(value: RouteGroup, parent?: number): number { const at = groups.length; groups.push(Object.freeze(value)); if (parent === undefined) groupRoots.push(at); return at },
+    addNote(sourceIndex: number, targetKind: 'node' | 'group', targetOwner: number, frame: Rectangle, textBlock: PixelTextBlock, across: boolean): number {
+      const source = noteSources[sourceIndex], owner = noteOwners[sourceIndex], target = placement.identities.entries[targetOwner]
+      if (!Number.isSafeInteger(sourceIndex) || !source || owner === undefined || graph.stateNotes !== noteSources || notes.some(note => note.sourceIndex === sourceIndex)) throw new RangeError('Unknown or repeated authored note')
+      if (!target || target.role !== targetKind || target.id !== source.target) throw new TypeError('Note target does not match its actual anchor owner')
+      if (!isRetainedPixelText(textBlock) || !isImmutablePixelTextPart(textBlock)) throw new TypeError('Note requires its retained immutable prepared block')
+      const at = notes.length, box = geometry.appendBox({ owner, role: 'region', ...frame })
+      notes.push(Object.freeze({ sourceIndex, source, owner, targetOwner, targetKind, box, textBlock, ...(across ? { across: true as const } : {}) }))
+      remember(() => { notes.length = at })
+      return at
+    },
+    setNoteBox(at: number, frame: Rectangle): void {
+      const note = notes[at]
+      if (!note) throw new RangeError('Unknown note row')
+      geometry.setBox(note.box, { owner: note.owner, role: 'region', ...frame })
+    },
+    setNoteAnchor(at: number, value: { x: number; y: number }): void {
+      const note = notes[at]
+      if (!note) throw new RangeError('Unknown note row')
+      if (note.textAnchor !== undefined) { geometry.setPoint(note.textAnchor, { owner: note.owner, role: 'text-anchor', ...value }); return }
+      const textAnchor = geometry.appendPoint({ owner: note.owner, role: 'text-anchor', ...value })
+      remember(() => { notes[at] = note })
+      notes[at] = Object.freeze({ ...note, textAnchor })
+    },
+    setNoteLeader(at: number, values: readonly { x: number; y: number }[] | undefined): void {
+      const note = notes[at]
+      if (!note) throw new RangeError('Unknown note row')
+      if (values?.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y))) throw new RangeError('Note leader coordinates must be finite')
+      if (note.leader !== undefined) {
+        geometry.replacePathPoints(note.leader, note.owner, values ?? [])
+        if (values) return
+        const { leader: _leader, ...rest } = note
+        remember(() => { notes[at] = note }); notes[at] = Object.freeze(rest)
+        return
+      }
+      if (!values) return
+      const leader = writePath(note.owner, values)
+      remember(() => { notes[at] = note }); notes[at] = Object.freeze({ ...note, leader })
+    },
     addEdge(value: Omit<RouteEdge, 'path' | 'label'>, points: readonly { x: number; y: number }[], label?: { x: number; y: number }): number {
       const at = edges.length, pointCount = points.length, path = writePath(value.owner, points)
       const anchor = label ? geometry.appendPoint({ owner: value.owner, role: 'text-anchor', ...label }) : undefined

@@ -38,7 +38,15 @@ export function translateRouteOrigin(state: RouteStorage, padding: number, style
   }
   const offset = nonNegativeOriginOffset(minX, minY, padding)
   if (!offset) return undefined
-  const { dx, dy } = offset, checkpoint = state.checkpoint(), movedBoxes = new Set<number>(), movedContacts = new Set<number>()
+  translateRouteRows(state, offset.dx, offset.dy)
+  return offset
+}
+
+/** Translate current graph geometry by an already chosen offset. State notes
+ * choose their own note-only origin policy; stage18 alone chooses paint margin.
+ * Note frames/anchors/leaders are finalized by their owning producer afterward. */
+export function translateRouteRows(state: RouteStorage, dx: number, dy: number): void {
+  const geometry = state.geometry, checkpoint = state.checkpoint(), movedBoxes = new Set<number>(), movedContacts = new Set<number>()
   try {
     const moveBody = (at: number): void => {
       if (movedBoxes.has(at)) return
@@ -78,7 +86,6 @@ export function translateRouteOrigin(state: RouteStorage, padding: number, style
       if (edge.label !== undefined) state.setLabel(at, { x: geometry.points.x[edge.label]! + dx, y: geometry.points.y[edge.label]! + dy })
     }
     state.commit(checkpoint)
-    return offset
   } catch (error) {
     state.rollback(checkpoint)
     throw error
