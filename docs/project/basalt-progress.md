@@ -64,6 +64,24 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — supplemental cold check covers the cache-hit input
+
+- The original in-order reference for `official/flowchart:flowchart.md#105`
+  remains unchanged: its positioned-cache hit executes no placement or pass
+  hooks. A separate capture at clean frozen `0821f8ee7` runs this input alone,
+  producing one real placement and 17 pass snapshots. Its final geometry and
+  rendered view exactly equal the retained warm-cache result, with the same
+  source identity and options.
+- The existing direct-route harness at clean integration `1c171eeb4` matches
+  all eight implemented checkpoints against that supplemental cold capture:
+  one diagram, zero failures and zero not-run checkpoints. No cache was disabled
+  and no legacy result was copied into the candidate. The original corpus
+  report retains its cache-hit not-run row; this is separate evidence.
+- Evidence: `/workspace/basalt-evidence/place-kernel-cold-105/`,
+  `route-cold-105-prefix8.{json,log}` and
+  `route-cold-105-reference-binding.{json,log}`. Direct warm-cache pipeline
+  equivalence and the remaining route stages are still unverified.
+
 ### 2026-12-21 — final canvas authority and diagonal checks verified
 
 - Integrated canvas `23f27db75`: the original immutable snapped root seeds
