@@ -97,23 +97,29 @@ interface LayoutWorkNode {
 
 /** Also covers Class/ER and other adapters that construct ELK input directly. */
 export function assertLayoutGraphWork(root: LayoutWorkNode): void {
-  assertDiagramWorkLimit('nodes', root.children?.length ?? 0)
-  const pending = (root.children ?? []).map(node => ({ node, depth: 1 }))
-  const seen = new Set<LayoutWorkNode>([root])
+  assertLayoutGraphWorkBy(root, { children: node => node.children, edgeCount: node => node.edges?.length ?? 0 })
+}
+
+/** Same ordered work accounting over a producer's actual tree handles. The
+ * default adapter returns original nodes, preserving descriptor/Get order. */
+export function assertLayoutGraphWorkBy<Node>(root: Node, read: { children(node: Node): readonly Node[] | undefined; edgeCount(node: Node): number }): void {
+  assertDiagramWorkLimit('nodes', read.children(root)?.length ?? 0)
+  const pending = (read.children(root) ?? []).map(node => ({ node, depth: 1 }))
+  const seen = new Set<Node>([root])
   let nodes = 0
-  let edges = root.edges?.length ?? 0
+  let edges = read.edgeCount(root)
   assertDiagramWorkLimit('edges', edges)
   while (pending.length) {
     const { node, depth } = pending.pop()!
     if (seen.has(node)) throw new TypeError('Layout graph must form a tree without repeated node objects')
     seen.add(node)
     // Leaves consume node work, but only containers add syntactic nesting.
-    assertDiagramWorkLimit('nesting', node.children === undefined ? depth - 1 : depth)
+    assertDiagramWorkLimit('nesting', read.children(node) === undefined ? depth - 1 : depth)
     assertDiagramWorkLimit('nodes', ++nodes)
-    edges += node.edges?.length ?? 0
+    edges += read.edgeCount(node)
     assertDiagramWorkLimit('edges', edges)
-    assertDiagramWorkLimit('nodes', nodes + pending.length + (node.children?.length ?? 0))
-    for (const child of node.children ?? []) pending.push({ node: child, depth: depth + 1 })
+    assertDiagramWorkLimit('nodes', nodes + pending.length + (read.children(node)?.length ?? 0))
+    for (const child of read.children(node) ?? []) pending.push({ node: child, depth: depth + 1 })
   }
 }
 

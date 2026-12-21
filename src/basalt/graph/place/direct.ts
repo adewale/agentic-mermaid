@@ -3,6 +3,8 @@ import type { LayerReuse, LayoutGraph, LayoutLabel, LayoutNode, LayoutPort } fro
 import type { GeometrySlab } from '../../core/geometry.ts'
 import type { IdentityTable } from '../../core/tables.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
+import { assertLayoutGraphWorkBy } from '../../../shared/diagram-limits.ts'
+import { layoutPrimitiveNumber } from '../../../elk-layered/kernel/json.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../../shared/layout-grid.ts'
 import type { DensePlacementTopology } from './topology.ts'
 import { singleLeafOuterSize, type PlacementOwner } from './target.ts'
@@ -50,6 +52,26 @@ export interface DirectPlacement {
   readonly edges: readonly PlacedEdge[]
 }
 
+/** Only actual emitted non-finite kernel geometry is a degradable result.
+ * Other slab/topology/ownership failures retain their original error kind. */
+export class NonFiniteDirectPlacementError extends Error {
+  constructor() { super('ELK returned non-finite layout geometry'); this.name = 'NonFiniteDirectPlacementError' }
+}
+
+function finiteEmission(...values: number[]): void {
+  if (values.some(value => !Number.isFinite(value))) throw new NonFiniteDirectPlacementError()
+}
+
+/** Source dimensions are fitted before kernel primitive admission. Missing
+ * fields are zero; a genuinely present undefined keeps the source error. */
+function inputNumber(input: { x?: number; y?: number; width?: number; height?: number }, key: 'x' | 'y' | 'width' | 'height', fit = false): number {
+  if (!(key in input)) return 0
+  // Fitting materializes an inherited dimension just as the source fitBox
+  // does. Unfitted members retain the legacy adapter's own-member read.
+  const value = fit || Object.hasOwn(input, key) ? input[key] : undefined
+  return layoutPrimitiveNumber(fit && value !== undefined ? fitSizeToLayoutGrid(value) : value)
+}
+
 type Frame = { x: number; y: number; snappedX: number; snappedY: number }
 const origin: Frame = { x: 0, y: 0, snappedX: 0, snappedY: 0 }
 
@@ -57,6 +79,7 @@ const origin: Frame = { x: 0, y: 0, snappedX: 0, snappedY: 0 }
  * and emission addition order stay unchanged; only final geometry enters slab. */
 export function placeGraph(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse, singleNodePadding?: number): DirectPlacement {
   if (singleNodePadding !== undefined) return placeSingleNode(topology, owners, singleNodePadding)
+  assertLayoutGraphWorkBy(topology.root, { children: at => topology.nodes[at]!.children, edgeCount: at => topology.nodes[at]!.edges?.length ?? 0 })
   const root = topology.root
   const solver = directElkSolver(), slab = createGeometrySlab('layout-grid', owners.identities)
   const ownerAt = (at: number | undefined): number => {
@@ -79,7 +102,7 @@ export function placeGraph(topology: DensePlacementTopology, owners: PlacementOw
   const labels = (values: typeof topology.nodes[number]['input']['labels'], frame: number, owner: number, port = false): { values: LayoutLabel[]; handles: number[] } => {
     const handles: number[] = []
     const result = (values ?? []).map(input => {
-      const label = solver.createLabel({ data: null, text: input.text ?? null, options: solver.readOptions(input.layoutOptions ?? {}), x: input.x ?? 0, y: input.y ?? 0, width: port ? input.width ?? 0 : fitSizeToLayoutGrid(input.width ?? 0), height: port ? input.height ?? 0 : fitSizeToLayoutGrid(input.height ?? 0) })
+      const label = solver.createLabel({ data: null, text: input.text ?? null, options: solver.readOptions(input.layoutOptions ?? {}), x: inputNumber(input, 'x'), y: inputNumber(input, 'y'), width: inputNumber(input, 'width', !port), height: inputNumber(input, 'height', !port) })
       const at = labelInputs.length
       labelInputs.push({ id: input.id, text: input.text, frame, owner, port }); labelHandles.set(label, at); handles.push(at)
       return label
@@ -88,7 +111,7 @@ export function placeGraph(topology: DensePlacementTopology, owners: PlacementOw
   }
   const create = (handle: number, sourceIndex: number, parent?: LayoutNode): LayoutNode => {
     const row = topology.nodes[handle]!, input = row.input
-    const node = solver.createNode({ data: null, id: input.id, key: handle, sourceIndex, options: solver.readOptions(input.layoutOptions ?? {}), individualSpacings: solver.readOptions(input.individualSpacings ?? {}), x: input.x ?? 0, y: input.y ?? 0, width: fitSizeToLayoutGrid(input.width ?? 0), height: fitSizeToLayoutGrid(input.height ?? 0) })
+    const node = solver.createNode({ data: null, id: input.id, key: handle, sourceIndex, options: solver.readOptions(input.layoutOptions ?? {}), individualSpacings: solver.readOptions(input.individualSpacings ?? {}), x: inputNumber(input, 'x'), y: inputNumber(input, 'y'), width: inputNumber(input, 'width', true), height: inputNumber(input, 'height', true) })
     nodes[handle] = node; nodeHandles.set(node, handle)
     if (parent) { node.parent = parent; parentHandles[handle] = nodeHandles.get(parent)! }
     shapes[handle] = node
@@ -96,7 +119,7 @@ export function placeGraph(topology: DensePlacementTopology, owners: PlacementOw
     for (const [index, inputPort] of (input.ports ?? []).entries()) {
       const sourceLabels = labels(inputPort.labels, handle, nodeOwners[handle]!, true)
       const key = topology.nodePorts[handle]![index]!
-      const port = solver.createSourcePort({ data: null, id: inputPort.id, key, options: solver.readOptions(inputPort.layoutOptions ?? {}), sourceLabels: sourceLabels.values, x: inputPort.x ?? 0, y: inputPort.y ?? 0, width: fitSizeToLayoutGrid(inputPort.width ?? 0), height: fitSizeToLayoutGrid(inputPort.height ?? 0) }, node)
+      const port = solver.createSourcePort({ data: null, id: inputPort.id, key, options: solver.readOptions(inputPort.layoutOptions ?? {}), sourceLabels: sourceLabels.values, x: inputNumber(inputPort, 'x'), y: inputNumber(inputPort, 'y'), width: inputNumber(inputPort, 'width', true), height: inputNumber(inputPort, 'height', true) }, node)
       const at = portInputs.length
       portInputs.push({ id: inputPort.id, node: handle, labels: sourceLabels.handles }); portHandles.set(port, at); nodePorts[handle]!.push(at)
       node.sourcePorts.push(port)
@@ -113,7 +136,7 @@ export function placeGraph(topology: DensePlacementTopology, owners: PlacementOw
   if (!rootRow || rootRow.owner.kind !== 'root') throw new Error('Placement root is not a root handle')
   const rootLabels = labels(rootRow.input.labels, root, nodeOwners[root]!)
   nodeLabels[root] = rootLabels.handles; nodePorts[root] = []
-  const graph = solver.createGraph({ data: null, id: rootRow.input.id, nodes: (rootRow.children ?? []).map((child, index) => { const node = create(child, index); parentHandles[child] = root; return node }), options: solver.readOptions(rootRow.input.layoutOptions ?? {}), labels: rootLabels.values, x: rootRow.input.x ?? 0, y: rootRow.input.y ?? 0, width: fitSizeToLayoutGrid(rootRow.input.width ?? 0), height: fitSizeToLayoutGrid(rootRow.input.height ?? 0) })
+  const graph = solver.createGraph({ data: null, id: rootRow.input.id, nodes: (rootRow.children ?? []).map((child, index) => { const node = create(child, index); parentHandles[child] = root; return node }), options: solver.readOptions(rootRow.input.layoutOptions ?? {}), labels: rootLabels.values, x: inputNumber(rootRow.input, 'x'), y: inputNumber(rootRow.input, 'y'), width: inputNumber(rootRow.input, 'width', true), height: inputNumber(rootRow.input, 'height', true) })
   const scopeHandle = (scope: LayoutGraph): number => scope.ownerNode ? nodeHandles.get(scope.ownerNode)! : root
   solver.initializeGraph(graph, reuse, scope => {
     const handle = scopeHandle(scope)
@@ -133,6 +156,7 @@ export function placeGraph(topology: DensePlacementTopology, owners: PlacementOw
     const x = frame.x + value.x, y = frame.y + value.y, left = snapToLayoutGrid(x), top = snapToLayoutGrid(y)
     const width = computed || fitSizeToLayoutGrid(value.width) !== value.width ? snapToLayoutGrid(x + value.width) - left : value.width
     const height = computed || fitSizeToLayoutGrid(value.height) !== value.height ? snapToLayoutGrid(y + value.height) - top : value.height
+    finiteEmission(left, top, width, height, left + width, top + height)
     const at = slab.appendBox({ owner, role, x: left * 128, y: top * 128, width: width * 128, height: height * 128, right: (left + width) * 128, bottom: (top + height) * 128 })
     return { at, frame: { x, y, snappedX: left, snappedY: top } }
   }
@@ -156,7 +180,11 @@ export function placeGraph(topology: DensePlacementTopology, owners: PlacementOw
     edge(edge, value, scope) {
       const at = edgeHandles.get(edge)!, row = topology.edges[at]!, owner = ownerAt(owners.edges[row.sourceIndex]), frame = frames[scopeHandle(scope)]!
       let path: number | undefined
-      const point = (value: { x: number; y: number }): number => slab.appendPoint({ owner, role: 'route', x: snapToLayoutGrid(frame.x + value.x) * 128, y: snapToLayoutGrid(frame.y + value.y) * 128 })
+      const point = (value: { x: number; y: number }): number => {
+        const x = snapToLayoutGrid(frame.x + value.x), y = snapToLayoutGrid(frame.y + value.y)
+        finiteEmission(x, y)
+        return slab.appendPoint({ owner, role: 'route', x: x * 128, y: y * 128 })
+      }
       const junctions: number[] = []
       if (value) {
         const points = [value.startPoint, ...value.bendPoints(), value.endPoint], pointStart = slab.points.x.length
