@@ -48,7 +48,10 @@ route-contract extraction preserves the existing pipeline manifest and order.
   (`todo`, owner approved the plan's direction 2026-12-21). The
   [plan](docs/project/basalt-backend-plan.md) states the contract, the Trident
   baseline procedure against Mermaid 12 and 13, Pele, Beautiful Mermaid and
-  Zombie Mermaid, the gates and the sub-agent lanes. Nothing is implemented.
+  Zombie Mermaid, the gates and the sub-agent lanes. Implementation started:
+  internal core interfaces are in place; runtime stores, ports and all family
+  cutovers remain unfinished. [Progress and resume instructions](docs/project/basalt-progress.md)
+  record landed evidence; lane `STATUS.md` files record work in progress.
   Owner decisions: no tracking issue on this one occasion, so this entry is
   the record; the parallel-agent limit is raised to six writers for the
   family waves of this work only; parity with Mermaid 13 is the ideal and

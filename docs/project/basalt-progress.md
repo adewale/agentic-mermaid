@@ -66,3 +66,22 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   interfaces and oracle must preserve the distinction.
 - Preflight: `bun run typecheck:core` passed on `42809d796` with existing
   dependencies. This does not verify any lane's unintegrated changes.
+
+### 2026-12-21 — core interfaces integrated
+
+- Reviewed and integrated contracts lane `0e9062778316a75750b6d93e1bc90daf5f8687f6`:
+  exact geometry units, identity/text tables, revision-bound evidence and
+  writer operation envelope. These are internal interfaces, not runtime ports.
+- Independent verification at the lane head: `bun run typecheck:core`,
+  `biome lint src/basalt/core`, and `git diff --check` passed. Review required
+  slab identity plus revision on evidence, retaining distinct certification
+  domains and current prepared-text types.
+- Follow-up before store implementation: preserve producer-owned right/bottom
+  rectangle edges as well as size; deriving them again loses exact raw-pixel
+  contacts (`src/shared/rectangle.ts`).
+- Trident lane pushed `9b62b22`: separate Mermaid 13 acquisition and terminal
+  binding, focused version/terminal tests, typecheck and lint passed. Its
+  other baseline requirements and the quiet campaign remain unfinished.
+- Oracle exploratory capture: 656 real diagrams, zero capture errors,
+  6,170 intermediate snapshots; 652 diagrams across all 33 families contain
+  off-grid public geometry. This dirty-source diagnostic is not G1 evidence.

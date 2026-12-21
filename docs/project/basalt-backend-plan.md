@@ -1,9 +1,10 @@
 # Basalt: an end-to-end rendering pipeline — plan
 
-21 December 2026. **Proposal; nothing here is implemented.** Base: main
+21 December 2026. **Implementation started; no family has cut over.** Base: main
 `78dc574`. Integration branch: `basalt-backend`. Lane branches: `basalt/<lane>`.
 `TODO.md` (PERF-2) owns status; this document explains the contract, the
 evidence behind it and how the work is staffed.
+Current integration evidence and resume instructions: [progress](basalt-progress.md).
 
 "Basalt" is the working name for a new rendering pipeline that every diagram
 family runs on, from admitted source to SVG, PNG and terminal output. It keeps
