@@ -14,8 +14,10 @@ integration decisions and evidence; it is not a second backlog.
   Eight partial numeric layout predicates and bounded caption placement are
   integrated. Genuine BASE/audit/producer lane factories, both feedback
   components and the complete source self-loop lifecycle are integrated.
-  Certification is binding numeric loops; route is joining the actual central14
-  controller and enclosing hard allowance before settling arrivals12/13.
+  Numeric loops use the constructor-captured producer capability. Certification
+  is scoping the complete post-freeze repair stage15; route is joining the
+  actual central14 controller and enclosing hard allowance before settling
+  arrivals12/13.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes and State pseudostates. Writer is scoping group frames/headers next.
   The paired constructor remains unconnected plain/rounded only. Source viewport
@@ -70,6 +72,44 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — genuine numeric self-loop lifecycle and producer publication
+
+- Integrated producer access `45acd4d4c`, loop binder `12b917eda` and required
+  private-write repair `32a248588` as root `134b3a1fc`. The existing private
+  lane-reader registry retains original route/label/claim, bundle-preservation,
+  source-copy and journal closures. Readonly lane facts expose no mutable
+  witness. Access requires the actual complete seal; replacement methods and
+  authored accessors cannot supply it.
+- One numeric loop factory retains genuine rank/nest/reservation state for one
+  source14 invocation. Actual shape/text/marker/conflict kernels consume the
+  same current slab and source-reference decisions; outer trial rollback
+  discards the factory. Handles0, group-frame fallback, owned-but-unstable and
+  escaped/custom scopes retain their separate source decisions. No certificate
+  is created by this component.
+- Final clean frozen9dd comparison matches 26/26 complete per-call decisions,
+  nested routes/anchors, reference replacements, reservations and blockers on
+  all nine enrolled loop sources plus custom/symbol/group/blocked controls.
+  `/workspace/basalt-evidence/numeric-self-loop-private-writer-frozen-comparison.json`
+  retains exact candidate `4bc0cc911b4e464da8142a324d24dc5044da576d` and clean
+  original9dd provenance. The earlier public-write checkpoint is preserved
+  as non-shippable evidence; the replacement-method regression is red there,
+  green with private writes and zero replacement invocations.
+- Root `134b3a1fc` passes 704 affected tests (14,442 assertions/five files)
+  and five-file lint/diff. Initial core failed two test-only indexed-reference
+  types; repo was not run. Root `0ce6bc571` adds explicit side-domain typing
+  and existing-reference assertions without changing runtime behavior. Both
+  canonical checks pass at that exact head. Logs:
+  `/workspace/basalt-evidence/numeric-self-loop-{typecheck,typecheck-fixed,tests,lint}.log`.
+  The invented disconnected blocked-test seed failed placement before routing;
+  its diagnostic remains, and only that seed changed to a connected invariant
+  control. No placement or routing policy changed.
+- Independent classic tiny-State-end review at `7d8c93924` found no defect:
+  exact frozen primitive/paint/body/bytes, foreign-owner refusal and stale
+  rollback recording were checked. Evidence: `classic-tiny-end-review.*` in
+  `/workspace/basalt-evidence`; two harness-only expectation failures remain.
+  Full central14/arrival settlement, stage15/remaining routing, complete
+  certification, performance qualification and family cutovers remain open.
 
 ### 2026-12-21 — classic numeric node drawing on the shared slab
 
