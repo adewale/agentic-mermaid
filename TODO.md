@@ -67,7 +67,8 @@ route-contract extraction preserves the existing pipeline manifest and order.
   the isolated Basalt collector is pinned and reviewed. Node, browser and terminal
   observations are retained with A/A noise; full baseline/correctness qualification
   remains open. The exact original archive's partial Fidelity view review is
-  admitted, and a fresh functional collection is prepared.
+  admitted, and a fresh functional collection is retained with its failures,
+  unsupported operations and adapter gaps.
   Work lands on `basalt-backend`;
   each family still on the old path is listed under "Open transitions" from
   its first cutover until the old path is deleted.

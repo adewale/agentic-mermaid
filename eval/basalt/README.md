@@ -5,6 +5,10 @@
 `trident-config.json` pins Basalt's reviewed collector independently of the
 product diagnostics' older library API. Preparation verifies its clean source
 and locked dependencies without replacing product-library links.
+The current pin is the exact collector used for the fresh reviewed original-AM
+Fidelity panel; historical timing rows retain their own recorded revisions.
+Set `MERMAID_REFERENCE_DIR` to an installed pinned oracle for collection: the
+CLI's global guard checks it before dispatching command-specific `--reference`.
 
 ```sh
 bun eval/basalt/trident.ts --prepare-only

@@ -28,18 +28,17 @@ Read the lane status, inspect `git status`, and check remote heads before
 resuming. Preserve edits. Only the orchestrator integrates; lane commits remain
 on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 
-**Live collection, started 14:56 UTC:** root owns the fresh functional Fidelity
-run in `/workspace/basalt-tools/collections/fidelity-am06-reviewed-dbf2015`,
-using immutable `/workspace/basalt-lanes/view-qualified` at Trident `dbf2015`.
-Log: `/workspace/basalt-tools/fidelity-am06-reviewed-dbf2015-run.log`.
-Do not restart, edit its inputs, or reuse the older collection directory.
-Renderers/tests/builds are paused across lanes; source work may continue.
-Actual control job confirms all 352 files, two workers and preflight identity
-`3e95692f680f4a489d105f1d04bcf3b4bee508ca72c8aa8f987429812045ce5b`.
-No callback outcome or timing claim is available while it runs. The first CLI
-startup stopped before collection because its global oracle directory was
-unset; the active command sets `MERMAID_REFERENCE_DIR` to the same verified
-oracle already passed through `--reference`, with validation gates unchanged.
+**Last collection completed at 15:07 UTC; quiet window released at 15:08.**
+The fresh functional Fidelity panel and all 19 raw/audit archive members are
+[retained in Trident](https://github.com/adewale/trident/blob/f45fba3/results/basalt/fidelity-am06-reviewed.md).
+Scored original AM: 3,024 passed, 137 failed, 597 unsupported, 1,086 blocked;
+control: 4,844 passed. All 352 jsdom environments per target were observed;
+the same 20 import-gap/empty-suite files remain blocked. Original history is
+unchanged. This is partial semantic coverage, not full B0/G5 qualification.
+Preserve immutable `view-qualified` at `dbf2015` and collection directory
+`/workspace/basalt-tools/collections/fidelity-am06-reviewed-dbf2015`.
+No collector is active; development checks may run. Basalt's launcher now pins
+that reviewed collector in a separate cache; product diagnostics retain `f080278e`.
 
 ## Delivery rules
 
@@ -62,6 +61,40 @@ oracle already passed through `--reference`, with validation gates unchanged.
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — numeric shapes, hidden text and caption repair verified
+
+- Integrated writer `e3e9a9f7c`, `3d6b0d818` and `f6cefabb5`: exact Float64
+  ellipse centers/radii have validated, journalled, detached read-only storage.
+  Shape vertices retain their ordered polygon spans and cannot be replaced as
+  route points. Circle/ellipse/polygon leaves and bounded two-circle terminals
+  preserve actual child paint/order and first-only DOM hooks. Status/solid-fill
+  source hints remain distinct from emitted facts. Arbitrary compounds, paths,
+  artwork and media remain outside the closed subset.
+- Integrated graph text checker from `8ffa02d9a` and `b8ee4d65a`, excluding
+  lane status files. Genuine final output order, default text preparation and
+  a later opaque rectangular interior can establish `TEXT_OCCLUDED`, using
+  the current predicate. Partial covers, other profiles/fonts/resources and
+  unsupported ink remain unknown. The check never passes a whole graph.
+- Integrated route `b65e256ce`: the actual labelled off-outline repair now
+  uses shared caption seating, including the original fallback/search order.
+  Missing anchors append through the slab and journal their metadata; nested
+  rollback restores absence without a label-removal shortcut. Stage five and
+  the remaining route pipeline are still unfinished.
+- Root's clean `657c78634` passes canonical core/repository checking and
+  353 affected tests (26,299 assertions), all 896 stage 1–4/source-metric
+  snapshots across 216 diagrams with one no-kernel not-run, and all 656 public
+  legacy SVG comparisons. The new document writer independently matches
+  backend/public bytes on 170 of 217 real Flowchart/State inputs; 47 explicit
+  refusals remain unverified. Evidence: `numeric-text-caption-*.log`,
+  `route-numeric-text-caption.json`, `public-svg-numeric-text-caption-parity.json`
+  and `graph-document-numeric-corpus.json` in `/workspace/basalt-evidence/`.
+- Fresh original-AM Fidelity is published at Trident `f45fba3`, separately
+  from historical peers, with all raw records and failed startup/audit attempts.
+  Basalt's collector now pins the exact tested `dbf2015` in its own installed
+  cache. Seven launcher tests (29 assertions), clean cache preparation and the
+  unchanged product diagnostics link to `f080278e` verify that boundary.
+  No family cutover, complete G1–G8 or speed claim is made.
 
 ### 2026-12-21 — full graph subset and fourth route stage verified
 
