@@ -107,8 +107,14 @@ export function sceneGroupOpacity(value: string | undefined): number {
 export function multiplySceneOpacity(left: number, right: number): number {
   return left === 0 || right === 0 ? 0 : left * right
 }
-function textPaints(hasText: boolean, paint: MarkPaint): boolean {
+export function textPaints(hasText: boolean, paint: MarkPaint): boolean {
   return hasText && Number(paint.opacity ?? 1) !== 0 && (!absentPaint(paint.fill) || paint.stroke !== undefined && !absentPaint(paint.stroke) && Number.parseFloat(paint.strokeWidth ?? '1') !== 0)
+}
+
+/** The existing shape non-painting predicate over source paint fields. */
+export function shapePaints(paint: MarkPaint): boolean {
+  return !((paint.opacity !== undefined && Number(paint.opacity) === 0)
+    || absentPaint(paint.fill) && (paint.stroke === undefined || absentPaint(paint.stroke)))
 }
 
 /** A representative paint for inspection display. Compound fill coverage and
@@ -123,9 +129,7 @@ function nonPainting(node: SceneNode): boolean {
   if (node.kind === 'connector') return node.lineStyle === 'invisible'
   if (node.kind === 'shape') {
     if (node.conditionalPaint) return false
-    return [node.paint, ...node.childPaints ?? []].every(paint =>
-      (paint.opacity !== undefined && Number(paint.opacity) === 0)
-      || absentPaint(paint.fill) && (paint.stroke === undefined || absentPaint(paint.stroke)))
+    return [node.paint, ...node.childPaints ?? []].every(paint => !shapePaints(paint))
   }
   return false
 }

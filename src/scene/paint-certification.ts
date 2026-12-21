@@ -14,7 +14,8 @@ import { directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERAT
 import { joinCoverRatio, joinMayMiter, joinReachRatio, leastStretch, MIN_DEVICE_SCALE, skippableSegment, strokeJoinModel, strokeRing } from './stroke-joins.ts'
 export { MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 
-export interface PaintViewport { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+import { paintViewportFromExtrema, PAINT_ARITHMETIC_NOISE as ARITHMETIC_NOISE, type PaintViewport } from './paint-viewport.ts'
+export type { PaintViewport } from './paint-viewport.ts'
 export interface PaintCertificationIssue {
   readonly code: 'UNMEASURED_PAINT' | 'UNPREPARED_TEXT' | 'CONDITIONAL_PAINT' | 'LABEL_CONTAINMENT' | 'TEXT_OCCLUDED' | 'CHECK_BUDGET' | 'OUTPUT_SCOPE' | 'POTENTIAL_OCCLUSION' | 'MARKER_OCCLUDED' | 'CONNECTOR_CARD_CROSSING' | 'DEVICE_SCALE'
   readonly id?: string
@@ -2070,18 +2071,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
   if (conditional) issue({ code: 'CONDITIONAL_PAINT', message: `${conditional} primitives depend on unresolved paint or interaction state` })
   if (options.outputSupported === false || scene.family.startsWith('family:')) outputScope('Selected backend, style or external family has no built-in final-paint proof')
   for (const gap of options.outputGaps ?? []) issue({ code: 'OUTPUT_SCOPE', id: gap.id, message: gap.message })
-  x0 = Math.min(0, x0 + ARITHMETIC_NOISE); y0 = Math.min(0, y0 + ARITHMETIC_NOISE)
-  x1 = Math.max(scene.width, x1 - ARITHMETIC_NOISE); y1 = Math.max(scene.height, y1 - ARITHMETIC_NOISE)
-  const repaired = !options.fixedViewport && (x0 < 0 || y0 < 0 || x1 > scene.width || y1 > scene.height)
-  // Outward rounding adds a bounded safety margin without moving semantic
-  // geometry, chart coordinates, routes, dates or authored memberships.
-  const expanded = { x: Math.floor(x0), y: Math.floor(y0), width: Math.ceil(x1) - Math.floor(x0), height: Math.ceil(y1) - Math.floor(y0) }
-  if (repaired && scene.width > 0 && scene.height > 0) {
-    const ratio = scene.width / scene.height
-    if (expanded.width / expanded.height > ratio) expanded.height = expanded.width / ratio
-    else expanded.width = expanded.height * ratio
-  }
-  const viewport = Object.freeze(repaired ? expanded : { x: 0, y: 0, width: scene.width, height: scene.height })
+  const { repaired, viewport } = paintViewportFromExtrema(scene.width, scene.height, x0, y0, x1, y1, options.fixedViewport)
   const finalBounds = viewportBox(viewport)
   if (repaired && inspection.primitives.some(primitive => {
     const node = paintPrimitiveSource(primitive)
