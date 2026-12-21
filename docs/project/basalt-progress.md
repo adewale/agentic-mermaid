@@ -9,7 +9,9 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
+- Active AM lanes: `basalt/writer`, `basalt/route`.
+  Certification is paused at its pushed containment checkpoint while that writer
+  reviews the baseline's exact archive in Trident `basalt/view-review`.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -47,6 +49,36 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — typed connectors, markers and declared containment
+
+- Integrated writer `e4733e4fc` and `116d9b6f9`: the actual final graph edge
+  order supplies typed connector commands, current public identities and marker
+  resources. The writer emits exact straight/rounded/cubic connector leaves,
+  marker variants and namespaced references from owned numeric data. Controls
+  remain distinct from on-curve endpoints; no SVG path parsing supplies them.
+  Companion visual labels remain an explicit unsupported request. Existing
+  source projection still computes unused `d`/sample data on the typed route;
+  removing that intermediate is a remaining architecture task, not a speed claim.
+- Integrated certify `050176605`: the packet producer associates its actual
+  field-label child with the current document allocation obligation. Actual
+  formatted viewport/text numbers drive the existing half-pixel containment
+  predicate. A supported allocation outside that frame fails
+  `LABEL_CONTAINMENT`; glyph-envelope-only overflow remains unverified. This
+  deliberately preserves the canvas rule rather than inventing field padding.
+- Root's combined `4d37b5626` passes core/repository typechecks, focused lint and
+  56 writer/certify/Scene tests (4,506 assertions). Public SVG bytes still match
+  the frozen original on all 656 real diagrams, zero differences or refusals.
+  Evidence: `connectors-containment-typecheck.log`,
+  `connectors-containment-integration-tests.log` and
+  `public-svg-connector-containment-parity.json` in `/workspace/basalt-evidence/`.
+- Graph documents, unsupported node shapes, group surfaces and complete paint,
+  marker/glyph, security and viewport qualification remain unfinished. No family
+  has cut over; G1–G8 and speed remain unqualified.
+- Baseline follow-up uses Trident's existing exact-model/version-review workflow.
+  Its unreviewed-view guard runs after retained native tests and API audits, so
+  a verified archive review may allow offline reclassification. Original blocked
+  evidence stays intact; no score or registry admission is granted before review.
 
 ### 2026-12-21 — first route stage, graph nodes and hidden-text proof
 
