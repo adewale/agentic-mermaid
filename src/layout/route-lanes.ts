@@ -595,9 +595,13 @@ export function countGeometryRouteCrossings<Node, Edge, Group>(read: LaneProofRe
  * TRIGGER a proof-gated repair; the repair's own checks are shape-exact.
  */
 export function routeThroughNodeBBox(edge: PositionedEdge, ctx: LaneContext): boolean {
-  for (const node of ctx.nodes) {
-    if (node.id === edge.source || node.id === edge.target) continue
-    if (routeEntersNodeBox(edge.points, node)) return true
+  return routeThroughNodeGeometry(positionedLaneProofRead(ctx), edge)
+}
+
+export function routeThroughNodeGeometry<Node, Edge>(read: Pick<LaneProofRead<Node, Edge, never>, 'nodes' | 'id' | 'shape' | 'edge' | 'points'>, edge: Edge): boolean {
+  for (const node of read.nodes) {
+    if (read.id(node) === read.edge(edge).source || read.id(node) === read.edge(edge).target) continue
+    if (routeEntersNodeBox(read.points(edge), read.shape(node))) return true
   }
   return false
 }

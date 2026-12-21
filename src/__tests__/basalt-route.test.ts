@@ -15,7 +15,7 @@ import { readRouteLaneInputs, type RouteStorage } from '../basalt/graph/route/mo
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 
-function routeSource(source: string, visit?: (state: RouteStorage, tracks?: ParallelTracks) => void): RouteStorage {
+function routeSource(source: string, visit?: (state: RouteStorage, tracks?: ParallelTracks) => void, execute: () => unknown = () => renderMermaidSVG(source, { embedFontImport: false })): RouteStorage {
   const states: RouteStorage[] = []
   withGraphPlacementInputObserver(event => {
     const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
@@ -27,7 +27,7 @@ function routeSource(source: string, visit?: (state: RouteStorage, tracks?: Para
     const placed = placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding)
     const state = extractDirectRoutes(placed, dense, event.graph, event.routing).state
     states.push(state); visit?.(state, input.tracks)
-  }, () => renderMermaidSVG(source, { embedFontImport: false }))
+  }, execute)
   if (!states[0]) throw new Error('Source did not execute graph placement')
   return states[0]
 }
@@ -1626,4 +1626,57 @@ test('constructor producer authority survives public method replacement and jour
   let accessorCalls = 0
   expect(() => readRouteProducerAccess({ get geometry() { accessorCalls++; return null } })).toThrow('authentic RouteStorage')
   expect(accessorCalls).toBe(0)
+})
+
+test('the whole direct contract producer matches actual authored repairs, fixed-point decisions and final claims before enclosing pipeline admission', async () => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  const { applyDirectRouteContracts } = await import('../basalt/graph/route/contracts.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { normalizeMermaidSource } = await import('../mermaid-source.ts')
+  const { applyRouteContracts } = await import('../route-contracts.ts')
+  const { createLayoutRouteEdges } = await import('../layout/route-marker-clearance.ts')
+  const { transferConstructedBundleRoute, hasConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
+  const sources = [
+    'flowchart LR\nA[Whole producer] -->|forward| B{Decision}\nB --> C[Continue]\nC -->|return| A\nB -->|retry| B',
+    'flowchart TB\nsubgraph Frame[Container attachment]\nA[Inside]\nend\nsubgraph Other[Other frame]\nB[Destination]\nend\nFrame --> Other\nA -->|child| B',
+    readFileSync(new URL('../../eval/layout-compare/fixtures/nullean-mermaider-49.mmd', import.meta.url), 'utf8'),
+    readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5060.mmd', import.meta.url), 'utf8'),
+  ]
+  const optionSets: Array<import('../basalt/graph/route/contracts.ts').RouteContractOptions | undefined> = [undefined, { preserveLabels: true }, { preserveSelfLoops: true }, { preserveStraightRoutes: true }]
+  for (const [caseIndex, source] of sources.entries()) {
+    const options = optionSets[caseIndex]
+    const actual: unknown[] = [], initial: unknown[] = []
+    let observed = 0
+    withLayoutPassObserver((pass, value) => {
+      if (pass !== 'applySymmetricFanoutEmissions') return
+      const context = value as LayoutPassContext, edges = createLayoutRouteEdges(context.style), bundled = new Set<typeof edges[number]>()
+      // Expected-only source invocation on genuine current prefix9 inputs.
+      // Neither these records nor their results enter candidate storage.
+      for (const edge of context.edges) { const copy = { ...edge }; edges.push(copy); transferConstructedBundleRoute(edge, copy); if (context.bundled.has(edge)) bundled.add(copy) }
+      expect(initial[observed], `prefix9 input case ${caseIndex}`).toEqual({ paths: context.edges.map(edge => edge.points), labels: context.edges.map(edge => edge.labelPosition) })
+      const certificates = applyRouteContracts({ nodes: context.nodes, groups: context.groups, edges }, context.graph, bundled, context.style, options)
+      expect(actual[observed++]!, `contract output case ${caseIndex}`).toEqual({ paths: edges.map(edge => edge.points), labels: edges.map(edge => edge.labelPosition), certificates,
+        ownership: edges.map(edge => [bundled.has(edge), hasConstructedBundleRoute(edge)]) })
+    }, () => routeSource(source, state => {
+      routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+      initial.push({ paths: state.edges.map(edge => state.pathPoints(edge.path)), labels: state.edges.map(edge => edge.label === undefined ? undefined : state.point(edge.label)) })
+      const before = state.geometry.snapshot(), rows = [...state.edges], references = state.edges.map((_, at) => state.sourceReferences(at)), frame = state.checkpoint()
+      const methods = ['setRoute', 'setLabel', 'setRouteCertificate', 'bundleBeforeRewrite', 'retainBundleAfterRewrite', 'point', 'pathPoints', 'isBundled', 'hasConstructedBundle', 'ownsLayoutInputs', 'checkpoint', 'commit', 'rollback'] as const
+      const descriptors = Object.fromEntries(methods.map(key => [key, Object.getOwnPropertyDescriptor(state, key)!]))
+      let replacedCalls = 0
+      for (const key of methods) Object.defineProperty(state, key, { value() { replacedCalls++; throw new Error('Whole producer called a replaceable method') }, configurable: true })
+      const certificates = (() => { try { return applyDirectRouteContracts(state, options) } finally { Object.defineProperties(state, descriptors) } })()
+      expect(replacedCalls).toBe(0)
+      expect(certificates.length).toBe(state.edges.length)
+      for (const [at, edge] of state.edges.entries()) { expect(edge.presentation.routeCertificate).toBe(certificates[at]); expect(Object.hasOwn(edge.presentation, 'routeCertificate')).toBe(true) }
+      actual.push({ paths: state.edges.map(edge => state.pathPoints(edge.path)), labels: state.edges.map(edge => edge.label === undefined ? undefined : state.point(edge.label)), certificates,
+        ownership: state.edges.map((_, at) => [state.isBundled(at), state.hasConstructedBundle(at)]) })
+      state.rollback(frame)
+      const { revision: _beforeRevision, ...columns } = before, { revision: _afterRevision, ...restored } = state.geometry.snapshot()
+      expect(restored).toEqual(columns); expect([...state.edges]).toEqual(rows)
+      for (const [at, original] of references.entries()) { const current = state.sourceReferences(at); expect(current.points).toBe(original.points); expect(current.label).toBe(original.label); current.vertices.forEach((point, index) => expect(point).toBe(original.vertices[index])) }
+    }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText))))
+    expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
+  }
 })

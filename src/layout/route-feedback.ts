@@ -279,10 +279,10 @@ export function tightenOuterFeedbackGeometry<Node, Edge>(read: TightenFeedbackAc
  * side and an outer channel" (issue #25 §11.3). Returns null for
  * non-feedback edges so callers keep their own detour vocabulary.
  */
-export function feedbackDetourKind(edge: PositionedEdge, routeClass: RouteClass, source: PositionedNode | undefined, target: PositionedNode | undefined, graphAxis: Axis): RouteInvariant | null {
+export function feedbackDetourKind(edge: Pick<PositionedEdge, 'points'>, routeClass: RouteClass, source: ShapeRoutingInput | undefined, target: ShapeRoutingInput | undefined, graphAxis: Axis): RouteInvariant | null {
   if (routeClass !== 'feedback') return null
   if (!source || !target) return 'feedback-detour'
-  const crossSize = (n: PositionedNode) => (graphAxis.cross === 'y' ? n.height : n.width)
+  const crossSize = (n: ShapeRoutingInput) => (graphAxis.cross === 'y' ? n.height : n.width)
   const bandLo = Math.min(source[graphAxis.cross], target[graphAxis.cross]) - 2
   const bandHi = Math.max(source[graphAxis.cross] + crossSize(source), target[graphAxis.cross] + crossSize(target)) + 2
   const escapes = edge.points.some(pt => pt[graphAxis.cross] < bandLo || pt[graphAxis.cross] > bandHi)
