@@ -58,15 +58,37 @@ export function readRouteLayoutInputs(value: unknown): RouteLayoutInputs {
   return read()
 }
 const changedLayoutInputs = (): never => { throw new TypeError('Route layout source or storage references changed') }
-/** Capture only admitted data fields; getters cannot impersonate source facts. */
+interface ResolvedDataField { readonly owner?: object; readonly value: unknown; readonly present: boolean }
+/** Resolve ordinary Get's first defining descriptor without executing it. */
+function resolveDataField(value: object, key: string): ResolvedDataField {
+  let owner: object | null = value
+  const seen = new Set<object>()
+  while (owner !== null) {
+    if (seen.has(owner)) changedLayoutInputs()
+    seen.add(owner)
+    const field = Object.getOwnPropertyDescriptor(owner, key)
+    if (field) {
+      if (!('value' in field)) changedLayoutInputs()
+      return { owner, value: field.value, present: true }
+    }
+    owner = Object.getPrototypeOf(owner)
+  }
+  return { value: undefined, present: false }
+}
+/** Capture only admitted data fields; inherited getters cannot impersonate
+ * absent optional facts. Style key sets include hidden own string fields. */
 function retainDataFields(value: object, keys: readonly string[], exactKeys = false): () => void {
-  const prototype = Object.getPrototypeOf(value), fields = keys.map(key => [key, Object.getOwnPropertyDescriptor(value, key)] as const)
-  for (const [, field] of fields) if (field && !('value' in field)) changedLayoutInputs()
+  const prototype = Object.getPrototypeOf(value), fields = keys.map(key => [key, resolveDataField(value, key)] as const)
+  const ownKeys = exactKeys ? new Set(Object.getOwnPropertyNames(value)) : undefined, enumerableKeys = exactKeys ? new Set(Object.keys(value)) : undefined
   return () => {
-    if (Object.getPrototypeOf(value) !== prototype || exactKeys && Object.keys(value).length !== keys.length) changedLayoutInputs()
+    if (Object.getPrototypeOf(value) !== prototype) changedLayoutInputs()
+    if (ownKeys && enumerableKeys) {
+      const actualOwn = Object.getOwnPropertyNames(value), actualEnumerable = Object.keys(value)
+      if (actualOwn.length !== ownKeys.size || actualOwn.some(key => !ownKeys.has(key)) || actualEnumerable.length !== enumerableKeys.size || actualEnumerable.some(key => !enumerableKeys.has(key))) changedLayoutInputs()
+    }
     for (const [key, field] of fields) {
-      const actual = Object.getOwnPropertyDescriptor(value, key)
-      if (Boolean(actual) !== Boolean(field) || actual && (!('value' in actual) || actual.value !== field!.value)) changedLayoutInputs()
+      const actual = resolveDataField(value, key)
+      if (actual.present !== field.present || actual.owner !== field.owner || actual.value !== field.value) changedLayoutInputs()
     }
   }
 }
@@ -82,11 +104,24 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const bundleTokens: object[] = [], bundleMembers = new Set<number>()
   const layoutNodes: RouteLayoutNode[] = [], layoutEdges: RouteLayoutEdge[] = []
   const nodeGuards: Array<() => void> = [], edgeGuards: Array<() => void> = []
-  const graphNodes = graph.nodes, graphEdges = graph.edges, verifyGraph = retainDataFields(graph, ['nodes', 'edges'])
+  const verifyGraph = retainDataFields(graph, ['nodes', 'edges']), graphNodes = graph.nodes, graphEdges = graph.edges
   const captureNode = (row: RouteNode): void => {
     const source = row.source, style = row.inlineStyle, verifySource = retainDataFields(source, ['id', 'shape', 'semanticShape', 'borders'])
-    const verifyStyle = style && retainDataFields(style, Object.keys(style), true)
-    const copiedStyle = style && Object.freeze({ ...style })
+    // ShapeRoutingInput reads rx/ry through Get, including hidden/inherited
+    // values. Keep all own data too without spread's getter/enumeration gap.
+    let verifyStyle: (() => void) | undefined, copiedStyle: Readonly<Record<string, string>> | undefined
+    if (style) {
+      const styleKeys = [...new Set([...Object.getOwnPropertyNames(style), 'rx', 'ry'])], copiedFields: Array<readonly [string, string]> = []
+      verifyStyle = retainDataFields(style, styleKeys, true)
+      for (const key of styleKeys) {
+        const field = resolveDataField(style, key)
+        if (field.value !== undefined) {
+          if (typeof field.value !== 'string') changedLayoutInputs()
+          copiedFields.push([key, field.value])
+        }
+      }
+      copiedStyle = Object.freeze(Object.fromEntries(copiedFields))
+    }
     const read: RouteLayoutNode = Object.freeze({ owner: row.owner, box: row.box, source: Object.freeze({ id: source.id, shape: source.shape, semanticShape: source.semanticShape, borders: source.borders }), ...(copiedStyle ? { inlineStyle: copiedStyle } : {}) })
     const at = layoutNodes.length
     nodeGuards.push(() => {
@@ -111,8 +146,9 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       // Label/certificate edits replace rows and may replace the presentation;
       // all immutable occurrence fields still have to match their add boundary.
       for (const key of ['id', 'source', 'target', 'edgeIndex', 'style'] as const) {
-        const field = Object.getOwnPropertyDescriptor(actual.presentation, key)
-        if (Object.getPrototypeOf(actual.presentation) !== Object.getPrototypeOf(presentation) || field && !('value' in field) || field?.value !== read.presentation[key]) changedLayoutInputs()
+        const before = resolveDataField(presentation, key), field = resolveDataField(actual.presentation, key)
+        const owner = before.owner === presentation ? actual.presentation : before.owner
+        if (Object.getPrototypeOf(actual.presentation) !== Object.getPrototypeOf(presentation) || field.present !== before.present || field.owner !== owner || field.value !== read.presentation[key]) changedLayoutInputs()
       }
     })
     layoutEdges.push(read)
