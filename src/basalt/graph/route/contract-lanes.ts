@@ -1,6 +1,6 @@
 import type { Point, RouteCertificate, RouteClass } from '../../../types.ts'
 import { axisFor, CLEARANCE, routeGeometrySideUse, type Axis } from '../../../layout/route-geometry.ts'
-import { countGeometryRouteCrossings, directLaneGeometryBlockers, hasDirectLaneGeometryBlocker, diamondSpreadGeometryAssignment, diamondSpreadGeometryTargetPortConstraint, satisfiesGeometryDiamondSpreadTargetPortConstraint, searchLabelGeometrySlot, sharedTrunkGeometryConflict, tryStraightenGeometry, type LaneProofRead } from '../../../layout/route-lanes.ts'
+import { countGeometryRouteCrossings, directLaneGeometryBlockers, hasDirectLaneGeometryBlocker, diamondSpreadGeometryAssignment, diamondSpreadGeometryTargetPortConstraint, satisfiesGeometryDiamondSpreadTargetPortConstraint, searchLabelGeometrySlot, sharedTrunkGeometryConflict, tryStraightenGeometry, routeThroughNodeGeometry, type LaneProofRead } from '../../../layout/route-lanes.ts'
 import { assignTerminalRoster, MIN_ARRIVAL_SLOT_PITCH } from '../../../layout/terminal-assignment.ts'
 import { geometryCandidateMarkerBlocker, geometryMarkerPeers } from '../../../layout/route-marker-clearance.ts'
 import { countOpposingRouteOverlaps } from '../../../shared/edge-overlaps.ts'
@@ -9,14 +9,14 @@ import { rectangleFromEdges } from '../../../shared/rectangle.ts'
 import { positionedEdgeWarningIds } from '../../../shared/edge-selectors.ts'
 import { customTextMeasurementActive } from '../../../text-measurement-profile.ts'
 import { labelRectangle } from '../../../shared/edge-label-geometry.ts'
-import { readRouteLaneInputs } from './model.ts'
-import type { RouteLaneInputs } from './lane-inputs.ts'
+import { readRouteLaneInputs, readRouteProducerAccess } from './model.ts'
+import type { RouteLaneInputs, RouteProducerAccess } from './lane-inputs.ts'
 
 type Subject = Readonly<{ owner: number }>
 type Member = number | Subject
 type Scratch = { points: Point[]; label: Point | undefined; unlabelled?: true }
 const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
-function claimField(value: object, key: string): unknown {
+export function routeClaimDataField(value: object, key: string): unknown {
   let at: object | null = value
   const seen = new Set<object>()
   while (at) {
@@ -31,7 +31,7 @@ function claimField(value: object, key: string): unknown {
 
 /** One fresh numeric lane authority, shared by the base and final-audit
  * recipes. Single-subject probes own scratch only, never a shadow graph. */
-function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'producer', preserveLabels = false) {
+function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'producer', preserveLabels = false, producer?: RouteProducerAccess) {
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), axis = axisFor(input.direction)
   const final = mode === 'audit' || mode === 'producer' && preserveLabels
   const probes = new WeakMap<Subject, Scratch>(), owner = (at: Member) => typeof at === 'number' ? at : at.owner
@@ -41,7 +41,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'prod
     const value = input.edges[at]!.routeCertificate
     if (value === undefined) return undefined
     if (!value || typeof value !== 'object') throw new TypeError('Route producer claim is not data')
-    claimField(value, 'routeClass'); claimField(value, 'invariant')
+    routeClaimDataField(value, 'routeClass'); routeClaimDataField(value, 'invariant')
     return value
   }
   const data = (at: Member) => {
@@ -63,8 +63,8 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'prod
   }
   const label = (at: Member): Point | undefined => { if (typeof at !== 'number') return scratch(at).label; const row = input.edges[at]!.label; return row === undefined ? undefined : input.point(row) }
   const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
-  const shape = (at: number) => { const node = input.nodes[at]!; return { ...box(node.box), ...node.source, inlineStyle: node.inlineStyle } }
-  const id = (at: number) => input.nodes[at]!.source.id
+  const shape = (at: number) => { if (at >= nodes.length) return { ...box(input.groups[at - nodes.length]!.box), shape: 'rectangle' as const }; const node = input.nodes[at]!; return { ...box(node.box), ...node.source, inlineStyle: node.inlineStyle } }
+  const id = (at: number) => at < nodes.length ? input.nodes[at]!.source.id : input.groups[at - nodes.length]!.id
   const claimedClasses: RouteClass[] = []
   if (mode === 'audit') for (const at of edges) { const edge = data(at), value = claim(at); if (edge.edgeIndex !== undefined && value) claimedClasses[edge.edgeIndex] = value.routeClass }
   const classes = mode === 'audit' ? claimedClasses : mode === 'producer' ? input.producerClasses : undefined
@@ -148,10 +148,25 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'prod
     },
     sharedTrunk: (at: number) => stablePoints(() => Boolean(sharedTrunkGeometryConflict<Member>(at, edges, data, points, input.style, label(at)))),
     pill: (at: number) => labelRectangle({ ...data(at), labelPosition: label(at) }, input.style),
-    crossings: (at: number, proposed: Point[]) => countGeometryRouteCrossings(read, proposed, at),
+    crossings: (at: number, proposed: Point[], limit?: number) => stablePoints(() => countGeometryRouteCrossings(read, proposed, at, limit)),
     addsCrossings(at: number, proposed: Point[]) { const prior = countGeometryRouteCrossings(read, points(at), at); return countGeometryRouteCrossings(read, proposed, at, prior) > prior },
     markerBlocker: (at: number, proposed: Point[]) => geometryCandidateMarkerBlocker<Member>(at, { ...data(at), points: points(at) }, proposed, markers(), input.style, at),
     findLabelSlot: (at: number, start: Point, end: Point) => stablePoints(() => searchLabelGeometrySlot(read, at, start, end)),
+    labelSlots(at: number) {
+      const fixed = input.ownsInputs() ? { obstacles: undefined } : undefined
+      return (start: Point, end: Point) => stablePoints(() => searchLabelGeometrySlot(read, at, start, end, fixed))
+    },
+    throughNode: (at: number) => stablePoints(() => routeThroughNodeGeometry(read, at)),
+    spreadConstraint: (at: number, source: number, target: number, axis: Axis) => stablePoints(() => diamondSpreadGeometryTargetPortConstraint(read, at, source, target, axis)),
+    straighten: producer ? (at: number, source: number, target: number, axis: Axis, lane?: number) => stablePoints(() => tryStraightenGeometry({ ...read,
+      markerBlocker: (member, route, peerOwner) => geometryCandidateMarkerBlocker(member, { ...data(member), points: points(member) }, route, markers(), input.style, peerOwner),
+      reducesOpposingInk(member, proposed, current) {
+        const others = read.edges.filter(other => other !== member).map(other => ({ style: data(other).style, points: points(other) }))
+        return countOpposingRouteOverlaps([{ style: data(member).style, points: proposed }, ...others]) < countOpposingRouteOverlaps([{ style: data(member).style, points: current }, ...others])
+      },
+      setPoints(member, route) { if (typeof member !== 'number') throw new TypeError('Producer cannot publish a proof subject'); producer.setRoute(member, route); probePoints?.clear() },
+      setLabel(member, position) { if (typeof member !== 'number') throw new TypeError('Producer cannot publish a proof subject'); producer.setLabel(member, position) },
+    }, at, source, target, axis, lane)) : undefined,
     spreadSatisfied(at: number, source: number, target: number, axis: Axis) {
       const constraint = diamondSpreadGeometryTargetPortConstraint(read, at, source, target, axis)
       return !!constraint && satisfiesGeometryDiamondSpreadTargetPortConstraint(() => points(at), shape(source), shape(target), constraint)
@@ -187,6 +202,6 @@ export function createRouteAuditLanes(storage: unknown) {
 /** Exact producer-class/occupancy policy of applyRouteContracts. Options are
  * the source's label-preservation request, never an audit proof flag. */
 export function createRouteProducerLanes(storage: unknown, options?: { preserveLabels?: boolean }) {
-  const lanes = contractLaneRead(readRouteLaneInputs(storage), 'producer', Boolean(options?.preserveLabels))
-  return { ...lanes, sideUse: lanes.sideUse! }
+  const lanes = contractLaneRead(readRouteLaneInputs(storage), 'producer', Boolean(options?.preserveLabels), readRouteProducerAccess(storage))
+  return { ...lanes, sideUse: lanes.sideUse!, straighten: lanes.straighten! }
 }

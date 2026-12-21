@@ -373,7 +373,7 @@ export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRe
   // An edge to or from a subgraph ends on its frame. The frame stands in as a
   // rectangle endpoint, so a group edge through a card is repaired like any
   // other; the frame's own members sit behind that endpoint.
-  const frames = new Map<string, ShapeRoutingInput>()
+  const frames = new Map<string, ShapeRoutingInput & { readonly id: string }>()
   const collectFrames = (items: readonly Group[]): void => {
     for (const handle of items) {
       const group = read.group(handle)

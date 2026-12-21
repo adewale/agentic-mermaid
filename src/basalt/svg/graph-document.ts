@@ -1,3 +1,4 @@
+import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
 import { decodeXML } from 'entities'
 import { escapeAttr } from '../../multiline-utils.ts'
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
@@ -30,7 +31,7 @@ export interface WrittenGraphWrapper {
 }
 /** Immutable enclosing-wrapper chain avoids copying ancestors per occurrence. */
 export interface GraphEmittedAncestor { readonly wrapper: WrittenGraphWrapper; readonly parent?: GraphEmittedAncestor }
-export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContext; ancestors?: GraphEmittedAncestor; compound?: GraphCompoundOccurrence; labelObligation?: GraphLabelObligation }> & (
+export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContext; sourceBox?: number; sourceSolidFill?: true; ancestors?: GraphEmittedAncestor; compound?: GraphCompoundOccurrence; labelObligation?: GraphLabelObligation }> & (
   | Readonly<{ kind: 'open' | 'close'; wrapper: WrittenGraphWrapper }>
   | Readonly<{ kind: 'defs'; resourceIds: readonly string[] }>
   | Readonly<{ kind: 'backdrop'; width: number; height: number; fill: string }>
@@ -144,7 +145,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     }
     if (event.kind === 'leaf') {
       chunks.push({ kind: recorded.labelList.operations[event.index]!.kind === 'prepared-text' ? 'text' : 'plain', value: indentLines(components.labelLeaves!.leaves[event.index]!, event.indent).slice(event.indent) })
-      tape.push(Object.freeze({ kind: 'leaf', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: event.index, observed: leafGeometry, written: true, ...(event.compound ? { compound: event.compound } : {}), ...(event.labelObligation ? { labelObligation: event.labelObligation } : {}) })); continue
+      tape.push(Object.freeze({ kind: 'leaf', order: tape.length, source, ...(event.sourceBox !== undefined ? { sourceBox: event.sourceBox } : {}), ...(event.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(ancestors ? { ancestors } : {}), operationIndex: event.index, observed: leafGeometry, written: true, ...(event.compound ? { compound: event.compound } : {}), ...(event.labelObligation ? { labelObligation: event.labelObligation } : {}) })); continue
     }
     const op = recorded.surfaces[event.index]!, view = recorded.geometry
     const n = (value: number): number => Number(formatSvgNumber(value))
@@ -175,8 +176,10 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       tag = 'line'
       facts = Object.freeze({ kind: 'line', x1: n(view.points.x[op.start]!), y1: n(view.points.y[op.start]!), x2: n(view.points.x[op.end]!), y2: n(view.points.y[op.end]!) })
       geometry = attribute('x1', facts.x1) + attribute('y1', facts.y1) + attribute('x2', facts.x2) + attribute('y2', facts.y2)
-      const start = surfaceSlab.appendPoint({ owner: op.owner, role: 'route', x: facts.x1, y: facts.y1 })
-      surfaceSlab.appendPoint({ owner: op.owner, role: 'route', x: facts.x2, y: facts.y2 })
+      const role = view.points.role[op.start]
+      if ((role !== 'route' && role !== 'shape-vertex') || view.points.role[op.end] !== role || view.points.owner[op.start] !== op.owner || view.points.owner[op.end] !== op.owner || view.points.active[op.start] !== 1 || view.points.active[op.end] !== 1) throw new TypeError('Invalid current owner-bound shape line')
+      const start = surfaceSlab.appendPoint({ owner: op.owner, role, x: facts.x1, y: facts.y1 })
+      surfaceSlab.appendPoint({ owner: op.owner, role, x: facts.x2, y: facts.y2 })
       primitive = Object.freeze({ kind: 'path', index: surfaceSlab.appendPath({ owner: op.owner, pointStart: start, pointCount: 2 }) })
     } else if (op.kind === 'document-path') {
       tag = 'path'
@@ -195,8 +198,8 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       primitive = undefined
     } else if (op.kind === 'top-band') {
       tag = 'path'
-      const x = view.boxes.x[op.box]!, y = view.boxes.y[op.box]!, width = view.boxes.width[op.box]!, height = view.boxes.height[op.box]!, r = Math.max(0, Math.min(op.radius, width / 2, height))
-      facts = Object.freeze({ kind: 'top-band', x: n(x), y: n(y), right: n(x + width), bottom: n(y + height), radius: n(r), ...(r > 0 ? { topStart: n(x + r), topEnd: n(x + width - r), shoulderY: n(y + r) } : {}) })
+      const p = topRoundedRectOperands(view.boxes.x[op.box]!, view.boxes.y[op.box]!, view.boxes.width[op.box]!, view.boxes.height[op.box]!, op.radius), { x, y, r } = p
+      facts = Object.freeze({ kind: 'top-band', x: n(x), y: n(y), right: n(p.right), bottom: n(p.bottom), radius: n(r), ...(r > 0 ? { topStart: n(p.topStart), topEnd: n(p.topEnd), shoulderY: n(p.shoulderY) } : {}) })
       const d = r === 0 ? `M${facts.x},${facts.y} H${facts.right} V${facts.bottom} H${facts.x} Z`
         : `M${facts.topStart},${facts.y} H${facts.topEnd} A${facts.radius},${facts.radius} 0 0 1 ${facts.right},${facts.shoulderY} V${facts.bottom} H${facts.x} V${facts.shoulderY} A${facts.radius},${facts.radius} 0 0 1 ${facts.topStart},${facts.y} Z`
       geometry = attribute('d', d)
@@ -213,8 +216,8 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     const publicIdentity = identity && hasDomSvgIdentityRole(identity.role) ? Object.freeze({ id: identity.id, role: identity.role }) : undefined
     if (publicIdentity) attrs += attribute('data-id', publicIdentity.id) + attribute('data-role', publicIdentity.role)
     plain(`<${tag}${attrs} />`)
-    surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.kind === 'polygon' && op.sourceBox !== undefined ? { sourceBox: op.sourceBox } : {}), ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: Object.freeze({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, ...(primitive ? { primitive } : {}), paint: Object.freeze(writtenPaint) }))
-    tape.push(Object.freeze({ kind: 'surface', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: surfaces.length - 1, observed: surfaceContext, written: true, ...(event.compound ? { compound: event.compound } : {}) }))
+    surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.sourceBox !== undefined ? { sourceBox: op.sourceBox } : {}), ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: Object.freeze({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, ...(primitive ? { primitive } : {}), paint: Object.freeze(writtenPaint) }))
+    tape.push(Object.freeze({ kind: 'surface', order: tape.length, source, ...(event.sourceBox !== undefined ? { sourceBox: event.sourceBox } : {}), ...(event.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(ancestors ? { ancestors } : {}), operationIndex: surfaces.length - 1, observed: surfaceContext, written: true, ...(event.compound ? { compound: event.compound } : {}) }))
   }
   if (ancestors) throw new TypeError('Graph writer retained an unclosed wrapper')
   plain('\n</svg>')
