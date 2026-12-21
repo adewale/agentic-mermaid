@@ -92,7 +92,7 @@ export function portSharpness(node: ShapeRoutingInput): number {
   return hasFacetAttachments(node) ? 2 : 1
 }
 
-export function portPoint(node: PositionedNode, side: PortSide | DiamondFacet): Point {
+export function portPoint(node: ShapeRoutingInput, side: PortSide | DiamondFacet): Point {
   if (hasFacetAttachments(node) && (side === 'NE' || side === 'SE' || side === 'SW' || side === 'NW')) {
     return diamondFacetPorts(node)[side]
   }
@@ -121,21 +121,28 @@ export function diamondSpreadAssignment(
   ctx: LaneContext,
   axis: Axis,
 ): DiamondSpreadAssignment | null {
-  if (!hasFacetAttachments(source) || edge.edgeIndex === undefined || ctx.classes?.[edge.edgeIndex] !== 'primary-forward') {
+  return diamondSpreadGeometryAssignment(positionedLaneProofRead(ctx), edge, source, axis)
+}
+
+type DiamondSpreadRead<Node, Edge> = Pick<LaneProofRead<Node, Edge, never>, 'nodes' | 'edges' | 'id' | 'shape' | 'edge' | 'classes'>
+/** Existing diamond branch ordering/identity over genuine geometry handles. */
+export function diamondSpreadGeometryAssignment<Node, Edge>(read: DiamondSpreadRead<Node, Edge>, edge: Edge, source: Node, axis: Axis): DiamondSpreadAssignment | null {
+  if (!hasFacetAttachments(read.shape(source)) || read.edge(edge).edgeIndex === undefined || read.classes?.[read.edge(edge).edgeIndex!] !== 'primary-forward') {
     return null
   }
-  const nodeMap = indexRouteNodes(ctx.nodes)
-  const siblings = ctx.edges
-    .filter(candidate => candidate.source === edge.source &&
-      candidate.edgeIndex !== undefined &&
-      ctx.classes?.[candidate.edgeIndex] === 'primary-forward' &&
-      nodeMap.has(candidate.target))
+  const nodeMap = new Map<string, Node>()
+  read.nodes.forEach(node => nodeMap.set(read.id(node), node))
+  const siblings = read.edges
+    .filter(candidate => read.edge(candidate).source === read.edge(edge).source &&
+      read.edge(candidate).edgeIndex !== undefined &&
+      read.classes?.[read.edge(candidate).edgeIndex!] === 'primary-forward' &&
+      nodeMap.has(read.edge(candidate).target))
     .sort((a, b) => {
-      const aTarget = nodeMap.get(a.target)!
-      const bTarget = nodeMap.get(b.target)!
-      const aCross = aTarget[axis.cross] + (axis.cross === 'y' ? aTarget.height : aTarget.width) / 2
-      const bCross = bTarget[axis.cross] + (axis.cross === 'y' ? bTarget.height : bTarget.width) / 2
-      return aCross - bCross || (a.edgeIndex ?? 0) - (b.edgeIndex ?? 0)
+      const aTarget = nodeMap.get(read.edge(a).target)!
+      const bTarget = nodeMap.get(read.edge(b).target)!
+      const aCross = read.shape(aTarget)[axis.cross] + (axis.cross === 'y' ? read.shape(aTarget).height : read.shape(aTarget).width) / 2
+      const bCross = read.shape(bTarget)[axis.cross] + (axis.cross === 'y' ? read.shape(bTarget).height : read.shape(bTarget).width) / 2
+      return aCross - bCross || (read.edge(a).edgeIndex ?? 0) - (read.edge(b).edgeIndex ?? 0)
     })
   const ports = diamondSpreadPortSet(axis, siblings.length)
   if (!ports) return null
@@ -143,15 +150,15 @@ export function diamondSpreadAssignment(
   if (index < 0) return null
   const sourcePort = ports[index]!
   const targetMains = siblings.map(candidate => {
-    const target = nodeMap.get(candidate.target)!
-    return target[axis.main] + (axis.main === 'x' ? target.width : target.height) / 2
+    const target = nodeMap.get(read.edge(candidate).target)!
+    return read.shape(target)[axis.main] + (axis.main === 'x' ? read.shape(target).width : read.shape(target).height) / 2
   })
-  const sourceSpan = siblings.length === 2 ? attachSpan(source, axis, 1) : null
+  const sourceSpan = siblings.length === 2 ? attachSpan(read.shape(source), axis, 1) : null
   const straightPair = !!sourceSpan && siblings.every(candidate => {
-    const span = attachSpan(nodeMap.get(candidate.target)!, axis, -1)
+    const span = attachSpan(read.shape(nodeMap.get(read.edge(candidate).target)!), axis, -1)
     return !!span && Math.min(span.hi, sourceSpan.hi) - Math.max(span.lo, sourceSpan.lo) > EPS
   })
-  return { sourcePort, sourceLane: portPoint(source, sourcePort)[axis.cross], straightPair, targetsShareRank: Math.max(...targetMains) - Math.min(...targetMains) <= 1 }
+  return { sourcePort, sourceLane: portPoint(read.shape(source), sourcePort)[axis.cross], straightPair, targetsShareRank: Math.max(...targetMains) - Math.min(...targetMains) <= 1 }
 }
 
 export function diamondSpreadLane(edge: PositionedEdge, source: PositionedNode, ctx: LaneContext, axis: Axis): number | undefined {
@@ -174,22 +181,30 @@ export function diamondSpreadTargetPortConstraint(
   ctx: LaneContext,
   axis: Axis,
 ): DiamondSpreadTargetPortConstraint | null {
-  const spread = diamondSpreadAssignment(edge, source, ctx, axis)
+  return diamondSpreadGeometryTargetPortConstraint(positionedLaneProofRead(ctx), edge, source, target, axis)
+}
+
+export function diamondSpreadGeometryTargetPortConstraint<Node, Edge>(read: DiamondSpreadRead<Node, Edge>, edge: Edge, source: Node, target: Node, axis: Axis): DiamondSpreadTargetPortConstraint | null {
+  const spread = diamondSpreadGeometryAssignment(read, edge, source, axis)
   // A two-way fork whose source side shares a lane span with both targets
   // leaves its lines to the straight-lane proof: pinning each to its
   // target's facing port would add a Z to both. A three-way fork, or a pair
   // with no common span, still converges on the targets' ports symmetrically.
   if (!spread || !spread.targetsShareRank || spread.straightPair) return null
   const targetPort = facingSide(axis, -1)
-  const targetLane = shapePorts(target)[targetPort][axis.cross]
+  const targetLane = shapePorts(read.shape(target))[targetPort][axis.cross]
   if (Math.abs(spread.sourceLane - targetLane) <= PORT_TOLERANCE) return null
   return { sourcePort: spread.sourcePort, sourceLane: spread.sourceLane, targetPort, targetLane }
 }
 
 export function satisfiesDiamondSpreadTargetPortConstraint(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, constraint: DiamondSpreadTargetPortConstraint): boolean {
-  if (edge.points.length <= 2) return false
-  const start = edge.points[0]!
-  const end = edge.points[edge.points.length - 1]!
+  return satisfiesGeometryDiamondSpreadTargetPortConstraint(() => edge.points, source, target, constraint)
+}
+
+export function satisfiesGeometryDiamondSpreadTargetPortConstraint(points: () => readonly Point[], source: ShapeRoutingInput, target: ShapeRoutingInput, constraint: DiamondSpreadTargetPortConstraint): boolean {
+  if (points().length <= 2) return false
+  const start = points()[0]!
+  const end = points()[points().length - 1]!
   const sourcePort = portPoint(source, constraint.sourcePort)
   const targetPort = shapePorts(target)[constraint.targetPort]
   return Math.abs(start.x - sourcePort.x) <= PORT_TOLERANCE && Math.abs(start.y - sourcePort.y) <= PORT_TOLERANCE && Math.abs(end.x - targetPort.x) <= PORT_TOLERANCE && Math.abs(end.y - targetPort.y) <= PORT_TOLERANCE

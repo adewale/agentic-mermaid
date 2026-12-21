@@ -1,0 +1,158 @@
+import type { Point, RouteCertificate, RouteClass } from '../../../types.ts'
+import { axisFor, CLEARANCE, routeGeometrySideUse, type Axis } from '../../../layout/route-geometry.ts'
+import { diamondSpreadGeometryAssignment, diamondSpreadGeometryTargetPortConstraint, satisfiesGeometryDiamondSpreadTargetPortConstraint, tryStraightenGeometry, type LaneProofRead } from '../../../layout/route-lanes.ts'
+import { assignTerminalRoster, MIN_ARRIVAL_SLOT_PITCH } from '../../../layout/terminal-assignment.ts'
+import { geometryCandidateMarkerBlocker, geometryMarkerPeers } from '../../../layout/route-marker-clearance.ts'
+import { countOpposingRouteOverlaps } from '../../../shared/edge-overlaps.ts'
+import { ROUTE_CONTACT_RADIUS } from '../../../shared/edge-crossings.ts'
+import { rectangleFromEdges } from '../../../shared/rectangle.ts'
+import { positionedEdgeWarningIds } from '../../../shared/edge-selectors.ts'
+import { customTextMeasurementActive } from '../../../text-measurement-profile.ts'
+import { readRouteLaneInputs } from './model.ts'
+import type { RouteLaneInputs } from './lane-inputs.ts'
+
+type Subject = Readonly<{ owner: number }>
+type Member = number | Subject
+type Scratch = { points: Point[]; label: Point | undefined }
+const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
+function claimField(value: object, key: string): unknown {
+  let at: object | null = value
+  const seen = new Set<object>()
+  while (at) {
+    if (seen.has(at)) throw new TypeError('Cyclic route claim prototype')
+    seen.add(at)
+    const field = Object.getOwnPropertyDescriptor(at, key)
+    if (field) { if (!('value' in field)) throw new TypeError('Route claim accessors are not lane facts'); return field.value }
+    at = Object.getPrototypeOf(at)
+  }
+  return undefined
+}
+
+/** One fresh numeric lane authority, shared by the base and final-audit
+ * recipes. Single-subject probes own scratch only, never a shadow graph. */
+function contractLaneRead(input: RouteLaneInputs, final: boolean) {
+  const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), axis = axisFor(input.direction)
+  const probes = new WeakMap<Subject, Scratch>(), owner = (at: Member) => typeof at === 'number' ? at : at.owner
+  let probePoints: Map<number, Point[]> | undefined
+  const scratch = (at: Subject): Scratch => probes.get(at) ?? (() => { throw new TypeError('Expired route proof subject') })()
+  const claim = (at: number): RouteCertificate | undefined => {
+    const value = input.edges[at]!.routeCertificate
+    if (value === undefined) return undefined
+    if (!value || typeof value !== 'object') throw new TypeError('Route producer claim is not data')
+    claimField(value, 'routeClass'); claimField(value, 'invariant')
+    return value
+  }
+  const data = (at: Member) => {
+    const row = input.edges[owner(at)]!, edge = row.presentation
+    // The live roster reads declared data through Get; an audit subject is
+    // the source's actual {...edge, points} copy and keeps spread semantics.
+    if (typeof at !== 'number') return { ...edge, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}) }
+    return { id: edge.id, source: edge.source, target: edge.target, edgeIndex: edge.edgeIndex,
+      style: edge.style, label: edge.label, labelContent: edge.labelContent, labelBlock: row.labelBlock,
+      hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker,
+      curve: edge.curve, animate: edge.animate, animation: edge.animation, inlineStyle: edge.inlineStyle, classNames: edge.classNames }
+  }
+  const points = (at: Member): Point[] => {
+    if (typeof at !== 'number') return scratch(at).points
+    if (!probePoints) return input.pathPoints(input.edges[at]!.path)
+    let value = probePoints.get(at)
+    if (!value) { value = input.pathPoints(input.edges[at]!.path); probePoints.set(at, value) }
+    return value
+  }
+  const label = (at: Member): Point | undefined => { if (typeof at !== 'number') return scratch(at).label; const row = input.edges[at]!.label; return row === undefined ? undefined : input.point(row) }
+  const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
+  const shape = (at: number) => { const node = input.nodes[at]!; return { ...box(node.box), ...node.source, inlineStyle: node.inlineStyle } }
+  const id = (at: number) => input.nodes[at]!.source.id
+  const classes: RouteClass[] | undefined = final ? [] : undefined
+  if (classes) for (const at of edges) { const edge = data(at), value = claim(at); if (edge.edgeIndex !== undefined && value) classes[edge.edgeIndex] = value.routeClass }
+  const bundleExempt = (at: number): boolean => claim(at)?.invariant === 'bundle' && input.hasConstructed(at)
+  const sideUse = classes ? routeGeometrySideUse({ nodes, edges, id, shape, edge: data, points }, input.direction, classes, bundleExempt, axis) : undefined
+  const terminals = assignTerminalRoster<Member>(edges, data), nodeByBox = new Map(nodes.map(at => [input.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [input.edges[at]!.path, at]))
+  let safeRevision = -1, safeWorld = false
+  const indexed = () => {
+    if (safeRevision === input.geometry.revision) return safeWorld
+    safeRevision = input.geometry.revision; safeWorld = true
+    const safe = (value: number) => Number.isFinite(value) && Math.abs(value) <= 2 ** 32
+    const geometry = input.geometry
+    for (const column of [geometry.boxes.x, geometry.boxes.y, geometry.boxes.right, geometry.boxes.bottom, geometry.ellipses.cx, geometry.ellipses.cy, geometry.ellipses.rx, geometry.ellipses.ry]) for (let at = 0; at < column.length; at++) if (!safe(column[at]!)) return safeWorld = false
+    for (let at = 0; at < geometry.points.owner.length; at++) if (geometry.points.active[at] === 1 && (!safe(geometry.points.x[at]!) || !safe(geometry.points.y[at]!))) return safeWorld = false
+    return safeWorld
+  }
+  const nearEdges = (x: number, y: number, right: number, bottom: number): readonly number[] => {
+    if (!indexed() || ![x, y, right, bottom].every(value => Number.isFinite(value) && Math.abs(value) <= 2 ** 32)) return edges
+    const hits = new Set<number>()
+    for (const ref of input.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching')) if (ref.kind === 'path') { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.add(at) }
+    for (const at of edges) if (input.geometry.paths.pointCount[input.edges[at]!.path] === 0) hits.add(at)
+    return edges.filter(at => hits.has(at))
+  }
+  const read: LaneProofRead<number, Member, number> = {
+    nodes, edges, groups: input.groupRoots, id, shape, edge: data, points, label, style: input.style, classes, sideUse,
+    finalLabelClearance: final ? true : undefined,
+    group: at => { const group = input.groups[at]!; return { ...box(group.box), id: group.id, headerHeight: group.headerHeight, labelBlock: group.labelBlock, concurrencyRegion: group.concurrencyRegion } },
+    children: at => input.groups[at]!.children, terminals: () => terminals,
+    nodeCandidates(axis, cross) {
+      if (!nodes.length) return nodes
+      if (!indexed() || !Number.isFinite(cross)) return nodes
+      for (const at of nodes) { const row = input.nodes[at]!.box, value = box(row); if (value.x + value.width !== input.geometry.boxes.right[row] || value.y + value.height !== input.geometry.boxes.bottom[row]) return nodes }
+      let lo = Infinity, hi = -Infinity
+      for (const at of nodes) { const node = shape(at); lo = Math.min(lo, node[axis.main]); hi = Math.max(hi, node[axis.main] + (axis.main === 'x' ? node.width : node.height)) }
+      const band = axis.main === 'x' ? rectangleFromEdges(lo, cross - CLEARANCE - 1, hi, cross + CLEARANCE + 1) : rectangleFromEdges(cross - CLEARANCE - 1, lo, cross + CLEARANCE + 1, hi)
+      const hits = new Set<number>()
+      for (const ref of input.index.query(band, 'touching')) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
+      return nodes.filter(at => hits.has(at))
+    },
+    lanePeers(axis, cross, lo, hi) {
+      const labelled = edges.filter(at => Boolean(data(at).label))
+      if (labelled.length * 2 >= edges.length) return edges
+      const hits = new Set(axis.main === 'x' ? nearEdges(lo - PAD, cross - PAD, hi + PAD, cross + PAD) : nearEdges(cross - PAD, lo - PAD, cross + PAD, hi + PAD))
+      for (const at of labelled) hits.add(at)
+      return edges.filter(at => hits.has(at))
+    },
+    routePeers(route) {
+      if (!route.length) return edges
+      let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity
+      for (const point of route) { x = Math.min(x, point.x); y = Math.min(y, point.y); right = Math.max(right, point.x); bottom = Math.max(bottom, point.y) }
+      return nearEdges(x - PAD, y - PAD, right + PAD, bottom + PAD)
+    },
+    spreadLane: (at, source, axis) => diamondSpreadGeometryAssignment(read, at, source, axis)?.sourceLane,
+    cacheCrossings: () => final && !customTextMeasurementActive(),
+  }
+  let markerRevision = -1, markerPeers: ReturnType<typeof geometryMarkerPeers<Member>> | undefined
+  const markers = () => { if (!markerPeers || markerRevision !== input.geometry.revision) { markerRevision = input.geometry.revision; markerPeers = geometryMarkerPeers<Member>(edges, at => ({ ...data(at), points: points(at) }), input.style, input.ownsInputs, terminals) }; return markerPeers }
+  const warningInputs = input.edges.map(edge => edge.presentation), warningIds = positionedEdgeWarningIds(warningInputs)
+  const warnings = warningInputs.map(edge => warningIds.get(edge)!)
+  const nodeMap = new Map(nodes.map(at => [id(at), at]))
+  return { read, axis, sideUse, edges, node: (name: string) => nodeMap.get(name), shape, edge: (at: number) => data(at), points: (at: number) => points(at), claim, bundleExempt,
+    warning: (at: number) => warnings[at]!, verify: input.verify,
+    spreadSatisfied(at: number, source: number, target: number, axis: Axis) {
+      const constraint = diamondSpreadGeometryTargetPortConstraint(read, at, source, target, axis)
+      return !!constraint && satisfiesGeometryDiamondSpreadTargetPortConstraint(() => points(at), shape(source), shape(target), constraint)
+    },
+    probe(at: number, source: number, target: number, simplified: readonly Point[], axis: Axis, vertexLane?: number): boolean {
+      input.verify()
+      const subject: Subject = Object.freeze({ owner: at })
+      probes.set(subject, { points: simplified.map(point => ({ ...point })), label: label(at) })
+      // The shared narrow phase deliberately reads a route repeatedly. Read
+      // each live slab path once only for this write-free, synchronous probe.
+      const previousPoints = probePoints; probePoints = new Map()
+      try {
+        return tryStraightenGeometry({ ...read,
+          markerBlocker: (member, route, peerOwner) => geometryCandidateMarkerBlocker(member, { ...data(member), points: points(member) }, route, markers(), input.style, peerOwner),
+          reducesOpposingInk(member, proposed, current) {
+            const others = read.edges.filter(other => other !== member).map(other => ({ style: data(other).style, points: points(other) }))
+            return countOpposingRouteOverlaps([{ style: data(member).style, points: proposed }, ...others]) < countOpposingRouteOverlaps([{ style: data(member).style, points: current }, ...others])
+          },
+          setPoints(member, route) { if (typeof member === 'number') throw new TypeError('Audit probe cannot write a live route'); scratch(member).points = route },
+          setLabel(member, position) { if (typeof member === 'number') throw new TypeError('Audit probe cannot write a live anchor'); scratch(member).label = position },
+        }, subject, source, target, axis, vertexLane, at).applied
+      } finally { probePoints = previousPoints; probes.delete(subject); input.verify() }
+    },
+  }
+}
+/** Exact laneContextFor BASE policy for the source terminal repair. */
+export function createRouteBaseLanes(storage: unknown) { return contractLaneRead(readRouteLaneInputs(storage), false) }
+/** Final claimed-class/clearance policy used by the original hitch audit. */
+export function createRouteAuditLanes(storage: unknown) {
+  const lanes = contractLaneRead(readRouteLaneInputs(storage), true)
+  return { ...lanes, sideUse: lanes.sideUse! }
+}
