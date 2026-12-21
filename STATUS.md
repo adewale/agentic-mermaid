@@ -150,3 +150,5 @@ shapes, media, opaque groups, unsafe paints/links refuse rather than disappear.
 Graph shell/group surfaces/connectors/resources/full finishing remain unimplemented;
 this is no family cutover, complete glyph/CSS/paint/viewport certificate, timing
 result or G7 claim. The per-node recorder is not yet a shared whole-graph list.
+
+2026-12-21T13:12Z | `6f8f4c992` pushed | PASS isolated test type correction/diffcheck; root independent focused121tests3870assertions and owning111tests2895assertions | FAIL root core TS2345 (fixed test-only complete inert Paint argument) | NOT RUN root queued canonical rerun | Next: root integrates fix+curve-control role then compiles; writer starts approved connector producer changes without lane compiler. No CPU work active.
