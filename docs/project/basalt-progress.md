@@ -50,6 +50,28 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 
 ## Integration record
 
+### 2026-12-21 — second route stage independently verified
+
+- Integrated route `966be5ecb`: one handle-based alignment controller preserves
+  the current clustering, proposal order, shape/contact guards and endpoint
+  arithmetic. The direct adapter writes slab bodies/contacts and queries the
+  index; pre-contract bend/straight counters retain the existing exclusions.
+- Root's clean combined `167c3c2e3` matches 448 stage-one/two checkpoints and
+  source metric boundaries across 216 diagrams, with one no-kernel not-run.
+  Core/repository typechecks, 236 route/pass tests and focused lint pass. Lane
+  clean source-preservation comparison and root public-SVG comparison each
+  match all 656 diagrams, zero differences/refusals. Evidence is retained as
+  `route-align-integration.json`, `public-svg-layer-alignment-parity.json` and
+  `layer-alignment-integration-*.log` in `/workspace/basalt-evidence/`.
+- Remaining 17 stages and whole-family G1 are unfinished. Real next consumers
+  change route cardinality: `beautiful-mermaid-64` edge 9 grows 2→4 points in
+  stage three; `official/flowchart#92` shrinks routes 4→2 in stage four. Core
+  replacement must preserve path ownership, active spatial queries and rollback.
+- Hourly GitHub watchdog at 13:43 UTC found all active lanes fresh; no stale
+  writer escalation. Trident `f078b0ce` retains exact-archive model-review evidence
+  and a proven false click-link absence claim. Root independently confirmed the
+  SDK's native `href`; registry admission and Fidelity scores remain unchanged.
+
 ### 2026-12-21 — typed connectors, markers and declared containment
 
 - Integrated writer `e4733e4fc` and `116d9b6f9`: the actual final graph edge
