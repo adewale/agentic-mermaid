@@ -39,6 +39,8 @@ export interface WrittenGraphSurface {
   readonly kind: 'line' | 'top-band' | 'circle' | 'ellipse' | 'polygon' | 'document-path'
   readonly declaredOwner: number
   readonly sourceIndex: number
+  /** Original semantic body in source geometry, distinct from written polygon operands. */
+  readonly sourceBox?: number
   readonly diagnosticIdentity?: Readonly<{ id: string; role: string }>
   /** Source shape hint and compound occurrence indices, never DOM attributes. */
   readonly sourceSolidFill?: true
@@ -202,7 +204,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     const publicIdentity = identity && hasDomSvgIdentityRole(identity.role) ? Object.freeze({ id: identity.id, role: identity.role }) : undefined
     if (publicIdentity) attrs += attribute('data-id', publicIdentity.id) + attribute('data-role', publicIdentity.role)
     plain(`<${tag}${attrs} />`)
-    surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: Object.freeze({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, ...(primitive ? { primitive } : {}), paint: Object.freeze(writtenPaint) }))
+    surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.kind === 'polygon' && op.sourceBox !== undefined ? { sourceBox: op.sourceBox } : {}), ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: Object.freeze({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, ...(primitive ? { primitive } : {}), paint: Object.freeze(writtenPaint) }))
     tape.push(Object.freeze({ kind: 'surface', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: surfaces.length - 1, observed: surfaceContext, written: true, ...(event.compound ? { compound: event.compound } : {}) }))
   }
   if (ancestors) throw new TypeError('Graph writer retained an unclosed wrapper')

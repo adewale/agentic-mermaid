@@ -160,6 +160,15 @@ export function shapeOutline(
   return shape
 }
 
+/** Existing diamond paint operands. Keep centre/half-size grouping distinct
+ * from producer-owned rectangle corners, even when the values nearly agree. */
+export function diamondDrawingVertices(cx: number, cy: number, width: number, height: number): [Point, Point, Point, Point] {
+  return [
+    { x: cx, y: cy - height / 2 }, { x: cx + width / 2, y: cy },
+    { x: cx, y: cy + height / 2 }, { x: cx - width / 2, y: cy },
+  ]
+}
+
 function buildShapeOutline(node: ShapeRoutingInput, paint: Paint, cornerRadius?: number): RenderedShapeOutline {
   const semantic = semanticOutline(node, paint)
   if (semantic) return semantic
@@ -186,10 +195,7 @@ function buildShapeOutline(node: ShapeRoutingInput, paint: Paint, cornerRadius?:
     case 'state-choice':
       // Retain the established arithmetic order so consolidating the authority
       // does not create meaningless floating-point SVG churn.
-      return polygon([
-        { x: cx, y: cy - h / 2 }, { x: cx + w / 2, y: cy },
-        { x: cx, y: cy + h / 2 }, { x: cx - w / 2, y: cy },
-      ], paint)
+      return polygon(diamondDrawingVertices(cx, cy, w, h), paint)
     case 'stadium': {
       const r = h / 2
       return {
