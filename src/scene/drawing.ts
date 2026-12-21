@@ -1,4 +1,5 @@
-import type { EdgeMarker, EdgeStyle, NodeShape, PositionedDiagram, RenderContext } from '../types.ts'
+import type { PixelTextBlock } from '../shared/prepared-text.ts'
+import type { EdgeMarker, EdgeStyle, NodeShape, PositionedDiagram, PositionedEdge, Point, RenderContext } from '../types.ts'
 import type { ConnectorDirection, MarkerDescriptor, SceneDoc, SceneNode, ScenePoint, SemanticChannels } from './ir.ts'
 import * as marks from './marks.ts'
 import type { ConnectorPathCommands } from './connector-geometry.ts'
@@ -19,6 +20,20 @@ export interface GraphRectangleNodeFactory<T, Frame> {
   frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
   rectangle(marks: DrawingFactory<T>, reference: Frame, fields: Readonly<{ id: string; role: 'node'; rx: number; ry: number; paint: MarkPaint }>): T
 }
+/** Source declarations are independent of routed numeric values and paint
+ * ownership. The native consumer supplies concrete current edge handles. */
+export type GraphEdgeDrawingMetadata = Readonly<Pick<PositionedEdge, 'id' | 'source' | 'target' | 'label' | 'labelContent' | 'style' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker' | 'curve' | 'animate' | 'animation' | 'inlineStyle'>> & { readonly classNames?: readonly string[] }
+export interface GraphEdgeDrawingFactory<T, Ref> {
+  metadata(reference: Ref): GraphEdgeDrawingMetadata
+  /** Numeric scratch for the existing command/backoff/midpoint kernels only;
+   * it is never retained as an alternative source geometry store. */
+  points(reference: Ref): Point[]
+  anchor(reference: Ref): Point | undefined
+  block(reference: Ref): PixelTextBlock | undefined
+  connector(marks: DrawingFactory<T>, reference: Ref, recipe: GraphConnectorRecipe): T
+  text(marks: DrawingFactory<T>, reference: Ref, fields: Parameters<DrawingFactory<T>['text']>[0]): T
+}
+
 /** The current graph node's semantic wrapper, projected before serialization. */
 export interface GraphNodeGroupRecipe<T> {
   readonly id: string
