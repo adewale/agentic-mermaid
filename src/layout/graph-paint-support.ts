@@ -297,7 +297,7 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
   }, style, pay, measuredShafts, fixedInputs === 'graph-rescue' ? fixedInputs : !!fixedInputs)
 }
 
-export type LabelPaintRoute = GraphPaintEdge & Pick<PositionedEdge, 'routeCertificate'>
+export type LabelPaintRoute = GraphPaintEdge & Pick<PositionedEdge, 'routeCertificate' | 'source' | 'target' | 'id'>
 export type LabelPaintGroup = Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock' | 'concurrencyRegion' | 'inlineStyle'>
 export interface LabelPaintGeometry<Node, Edge, Group, Revision> {
   readonly nodes: readonly Node[]
