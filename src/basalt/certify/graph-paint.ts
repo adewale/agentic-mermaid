@@ -141,9 +141,14 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
       if (![start.x, start.y, end.x, end.y].every(Number.isFinite) || start.x === end.x && start.y === end.y || start.x !== end.x && start.y !== end.y) { unknown(); continue }
       // All operands are the writer's post-format numbers. Nonrectangular
       // resource clipping/curved contours need a separate measured contract.
+      // The legacy math's Geometry type owns mutable arrays. Detach actual
+      // numeric operands, then freeze only these private copies at runtime.
+      const geometry: Extract<NonNullable<MarkerDescriptor['geometry']>, { kind: 'polygon' }> = { kind: 'polygon', points: element.geometry.points.map(point => ({ x: point.x, y: point.y })) }
+      for (const point of geometry.points) Object.freeze(point)
+      Object.freeze(geometry.points); Object.freeze(geometry)
       const marker: MarkerDescriptor = Object.freeze({ id: definition.id, shape: definition.declaredShape,
         size: Object.freeze({ width: definition.width, height: definition.height }), ref: Object.freeze({ x: definition.refX, y: definition.refY }),
-        units: definition.units.effective, orient: definition.orient, geometry: element.geometry, paint: element.paint })
+        units: definition.units.effective, orient: definition.orient, geometry, paint: element.paint })
       const tangent = Object.freeze({ x: end.x - start.x, y: end.y - start.y })
       const regions = connectorMarkerPaintRegions({ route: { geometry: { kind: 'polyline', points: [start, end] }, closed: false,
         contours: [{ start, end, closed: false, startTangent: tangent, endTangent: tangent }] }, stroke: { width: op.stroke.numericWidth }, markers: { mid: [], [position]: marker } })
