@@ -1,0 +1,67 @@
+# Basalt oracle and diagnostics
+
+The oracle copies the **actual** current pipeline's native positioned payload,
+its public family view, and every enabled graph pass after its contracts and
+rollback complete. Each graph attempt has a distinct number; the `initial`
+checkpoint precedes its first pass. Rejected attempts remain visible. Native
+geometry includes prepared text and route metadata; producer decisions and
+top-level certification reports are excluded. This exact structural comparison
+is deliberately stronger than coordinate equality. A metadata-only difference
+must be classified in review, never hidden with a numeric tolerance.
+
+The corpus is `realDiagrams`: official syntax examples at the harness's pin and
+user-issue fixtures from the selected checkout. Sources are byte-hashed into the
+manifest so different inputs cannot pass as equal work. Numeric values stay
+exact, including coordinates outside the ELK grid; `offGrid` reports these in
+the public view. It never rounds them to make Phase A pass. Missing diagrams,
+geometry, pass checkpoints, or changed sources fail comparison. Equal refusals
+are **not run**, not matches, and produce a nonzero exit status.
+
+```sh
+# Use a clean checkout with the observation hook. Keep artifacts outside Git.
+bun eval/basalt/capture.ts --root /path/to/oracle --out /workspace/basalt-evidence/reference
+bun eval/basalt/capture.ts --root /path/to/candidate --out /workspace/basalt-evidence/candidate
+bun eval/basalt/compare.ts --oracle /workspace/basalt-evidence/reference \
+  --candidate /workspace/basalt-evidence/candidate --out /workspace/basalt-evidence/diff.json
+```
+
+`--family <id>` and `--id <substring>` narrow capture. `--look <name>` selects a
+look. A pre-existing manifest is never overwritten. A capture records the
+producer checkout's HEAD and tracked dirty paths; dirty-source comparisons
+exit nonzero and are exploratory evidence only. A repeated-current-pipeline
+match checks harness repeatability, **not G1 against Basalt**. It establishes
+none of G2–G8. The synchronous diagnostic observation scope is internal,
+restores on throw, and cannot leak into async work or callback-triggered layout.
+
+A slab lane can pass `--adapter /path/to/adapter.ts`. Its default export must
+implement `OracleAdapter` from `oracle.ts`, synchronously copying slab geometry
+into the same semantic final/view/pass checkpoint shapes. The schema describes
+comparison output, not production storage. Identity references, prepared text,
+route points, label seats, ports, and marker metadata must survive that
+projection; a public-view-only match is insufficient. Adapter source and
+dependencies must belong to the candidate revision when making a gate claim.
+
+## Stage and typed-edit diagnostic
+
+```sh
+bun eval/basalt/bench.ts --family flowchart --id flowchart.md#0 \
+  --out /workspace/basalt-evidence/stages.json
+bun eval/basalt/bench.ts --family flowchart --id flowchart.md#0 \
+  --edits /workspace/basalt-evidence/edits.json --dry-run \
+  --out /workspace/basalt-evidence/edit-validation.json
+```
+
+An edits file is an array of `{ "id": "<real diagram id>", "op": <typed mutation> }`.
+It invokes `mutate` then the public SVG API on the changed typed diagram. Use
+`@@` inside a label to insert the iteration number and avoid retained output
+answers. Edits absent from the file are explicitly **not run**; invalid edits
+are errors. `--dry-run` validates rendering and typed edits without publishing
+timings. Normal runs default to five source warmups and twenty repetitions.
+
+Stage durations are inclusive: ELK nested inside layout is not additional work.
+Repeated-source rows permit caches and are labelled as such; they cannot stand
+in for distinct-input warm rendering. Samples retain consumed output byte
+counts, runtime, CPU, source revision and dirty status. Only the bench role
+publishes timings collected on a quiet machine. These diagnostics do not replace
+Trident's equal-work/A-A baseline or any cutover gate. Existing exploratory
+scripts under `probe/` retain their original narrower claims.

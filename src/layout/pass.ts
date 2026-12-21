@@ -89,6 +89,32 @@ export interface RunOptions<C extends PassContextBase> {
   onAfterPass?: (pass: LayoutPass<C>, ctx: C) => void
 }
 
+/** Internal, synchronous diagnostic scope. Contexts are borrowed only for the
+ * callback: an observer retaining geometry must copy it before returning.
+ * No snapshots or clock reads occur when no observer is installed. */
+export type LayoutPassObserver = (pass: string, context: PassContextBase) => void
+let passObserver: LayoutPassObserver | undefined
+
+export function withLayoutPassObserver<T>(observe: LayoutPassObserver, run: () => T): T {
+  const previous = passObserver
+  passObserver = observe
+  try {
+    const result = run()
+    if (result !== null && typeof result === 'object' && 'then' in result && typeof result.then === 'function') {
+      void Promise.resolve(result).catch(() => {})
+      throw new TypeError('Layout pass observation scopes must be synchronous')
+    }
+    return result
+  } finally { passObserver = previous }
+}
+
+function observePass(pass: string, context: PassContextBase): void {
+  const observe = passObserver
+  if (!observe) return
+  passObserver = undefined
+  try { observe(pass, context) } finally { passObserver = observe }
+}
+
 const frozenBoxes = (ctx: PassContextBase): PassBox[] => {
   const boxes = [...ctx.nodes]
   const visit = (groups: ReadonlyArray<PassGroup>): void => {
@@ -119,6 +145,7 @@ function undeclaredBoxEffects(ctx: PassContextBase, mutates: readonly PassEffect
  * Run `passes` over `ctx` in array order and enforce its geometry contracts.
  */
 export function runPipeline<C extends PassContextBase>(ctx: C, passes: ReadonlyArray<LayoutPass<C>>, opts: RunOptions<C> = {}): void {
+  if (passObserver) observePass('initial', ctx)
   const ran = new Set<string>()
   let frozen = ctx.frozen
   // Under assertions, routes are values between passes: an in-place edit of a
@@ -253,6 +280,7 @@ export function runPipeline<C extends PassContextBase>(ctx: C, passes: ReadonlyA
     ran.add(pass.id)
     if (valueAssertions) freezeRoutes(ctx.edges as readonly PositionedEdge[] | undefined)
     opts.onAfterPass?.(pass, ctx)
+    if (passObserver) observePass(pass.id, ctx)
   }
 }
 
