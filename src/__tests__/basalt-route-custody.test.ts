@@ -101,3 +101,95 @@ test('source borders, edge identity and getter substitutions cannot mint new sem
   Object.defineProperty(style, 'rx', { configurable: true, enumerable: true, writable: true, value: rx })
   expect(readRouteLayoutInputs(state).edges[0]!.presentation.target).toBe(target)
 })
+
+function sourceDerived(prototype: object | null) {
+  const base = actual(), original = base.nodes[0]!, graph = { ...base.graph, nodes: new Map(base.graph.nodes) }, source = { ...original.source }
+  delete source.semanticShape
+  Object.setPrototypeOf(source, prototype)
+  graph.nodes.set(source.id, source)
+  const state = createRouteStorage(base.placement, base.topology, graph, base.setup)
+  return { state, source, row: { ...original, source } }
+}
+
+test('source capture rejects an inherited optional accessor without invoking it', () => {
+  let calls = 0
+  const ancestor = Object.create(null)
+  Object.defineProperty(ancestor, 'semanticShape', { configurable: true, get() { calls++; return undefined } })
+  const { state, row } = sourceDerived(Object.create(ancestor))
+  let rejected = false
+  try { state.addNode(row) } catch { rejected = true }
+  expect(calls).toBe(0)
+  expect(rejected).toBe(true)
+})
+
+test('inherited source data mutation, shadowing and defining-owner changes cannot replace captured facts', () => {
+  const ancestor = { semanticShape: undefined as string | undefined }, prototype = Object.create(ancestor)
+  const { state, source, row } = sourceDerived(prototype)
+  state.addNode(row)
+  const captured = readRouteLayoutInputs(state)
+  expect(captured.nodes[0]!.source.semanticShape).toBeUndefined()
+  ancestor.semanticShape = 'doc'
+  expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+  ancestor.semanticShape = undefined
+  expect(readRouteLayoutInputs(state)).toBe(captured)
+  Object.defineProperty(source, 'semanticShape', { configurable: true, value: undefined })
+  expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+  delete source.semanticShape
+  expect(readRouteLayoutInputs(state)).toBe(captured)
+  Object.setPrototypeOf(prototype, { semanticShape: undefined })
+  expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+})
+
+test('read rejects inherited accessor replacement without invoking it and accepts null-prototype absence', () => {
+  const prototype: { semanticShape?: string } = { semanticShape: undefined }, { state, row } = sourceDerived(prototype)
+  state.addNode(row)
+  expect(readRouteLayoutInputs(state).nodes[0]!.source.semanticShape).toBeUndefined()
+  let calls = 0
+  Object.defineProperty(prototype, 'semanticShape', { configurable: true, get() { calls++; return 'doc' } })
+  expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+  expect(calls).toBe(0)
+  const nullPrototype = sourceDerived(null)
+  nullPrototype.state.addNode(nullPrototype.row)
+  expect(readRouteLayoutInputs(nullPrototype.state).nodes[0]!.source.semanticShape).toBeUndefined()
+})
+
+function sourceDerivedStyle(style: Record<string, string>) {
+  const base = actual(), state = createRouteStorage(base.placement, base.topology, base.graph, base.setup)
+  return { state, row: { ...base.nodes[0]!, inlineStyle: style } }
+}
+
+test('same-count enumerable style key substitution cannot hide new outline data', () => {
+  const style = { rx: '2' } as Record<string, string>, { state, row } = sourceDerivedStyle(style)
+  state.addNode(row)
+  expect(readRouteLayoutInputs(state).nodes[0]!.inlineStyle).toEqual({ rx: '2' })
+  Object.defineProperty(style, 'rx', { configurable: true, enumerable: false, writable: true, value: '2' })
+  style.ry = '20'
+  expect(Object.keys(style)).toEqual(['ry'])
+  expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+})
+
+test('initial non-enumerable and inherited radius data are retained and guarded', () => {
+  const nonenumerable: Record<string, string> = Object.create(null)
+  Object.defineProperty(nonenumerable, 'rx', { configurable: true, value: '2' })
+  const hidden = sourceDerivedStyle(nonenumerable)
+  hidden.state.addNode(hidden.row)
+  expect(readRouteLayoutInputs(hidden.state).nodes[0]!.inlineStyle?.rx).toBe('2')
+  const prototype = { rx: '2' }, inherited: Record<string, string> = Object.create(prototype), current = sourceDerivedStyle(inherited)
+  current.state.addNode(current.row)
+  expect(readRouteLayoutInputs(current.state).nodes[0]!.inlineStyle?.rx).toBe('2')
+  prototype.rx = '20'
+  expect(() => readRouteLayoutInputs(current.state)).toThrow('references changed')
+})
+
+test('initial hidden or inherited radius accessors are rejected without execution', () => {
+  for (const inherited of [false, true]) {
+    let calls = 0
+    const holder = Object.create(null)
+    Object.defineProperty(holder, 'rx', { configurable: true, get() { calls++; return '2' } })
+    const style: Record<string, string> = inherited ? Object.create(holder) : holder, { state, row } = sourceDerivedStyle(style)
+    let rejected = false
+    try { state.addNode(row) } catch { rejected = true }
+    expect(calls).toBe(0)
+    expect(rejected).toBe(true)
+  }
+})
