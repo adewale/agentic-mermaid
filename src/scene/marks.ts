@@ -46,6 +46,7 @@ import {
 } from './serialization.ts'
 import { MARK_CLASS_TOKENS, MARK_DATA_KEY, WRITER_OWNED_DATA_KEYS } from './svg-writer.ts'
 import { LINE_HEIGHT_RATIO } from '../text-metrics.ts'
+import { preparedTextLayout } from './text-layout.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { FLOWCHART_DOTTED_DASH } from '../styles.ts'
 
@@ -634,13 +635,8 @@ export function text(fields: {
   // that baseline; a middle or central baseline is the line's centre, and a
   // hanging baseline its top.
   const shift = fields.baselineShift ?? 0.35
-  const lines = measured.lines.length
   const writtenLineHeight = block ? block.lineHeight : fields.fontSize * LINE_HEIGHT_RATIO
-  const firstDy = (lines === 1 ? 0 : -((lines - 1) / 2) * writtenLineHeight) + fields.fontSize * shift
-  const firstLineCentre = fields.dominantBaseline === 'hanging' ? measured.lineHeight / 2
-    : fields.dominantBaseline === 'middle' || fields.dominantBaseline === 'central' ? 0
-      : -fields.fontSize * 0.35
-  const offsetY = firstDy + (lines - 1) * measured.lineHeight / 2 + firstLineCentre
+  const textLayout = preparedTextLayout(measured, fields.fontSize, writtenLineHeight, shift, fields.dominantBaseline)
   const identity = typedIdentity(fields)
   const accessibility = relationAccessibility(identity, fields.attributes?.data?.label)
   if (accessibility && fields.attributes?.ariaLabel !== undefined) throw new TypeError(`Text "${fields.id}" takes its aria-label from typed relation accessibility`)
@@ -648,7 +644,7 @@ export function text(fields: {
     kind: 'text', ...semantic, identity, accessibility, block: measured, measurement: block ? 'prepared' : 'fallback',
     ...(block ? { prepared: true, preparedLines: block.lineBlocks.map(line => line.runs) } : {}),
     fontWeight: weight, letterSpacing: spacing, display,
-    textLayout: { width: measured.width, height: measured.height, lineHeight: measured.lineHeight, offsetY },
+    textLayout,
   })
 }
 

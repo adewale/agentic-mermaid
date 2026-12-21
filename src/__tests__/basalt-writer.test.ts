@@ -26,7 +26,8 @@ import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPol
 import type { SceneNode } from '../scene/ir.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
-import type { DrawingProducer } from '../scene/drawing.ts'
+import { directDrawingOf, type DrawingProducer } from '../scene/drawing.ts'
+import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
@@ -1513,4 +1514,88 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
       expect(value.state.placement.identities.entries.length).toBe(owners)
     }
   })
+})
+
+describe('Basalt bounded source viewport policy', () => {
+  test('a genuine admitted thick rectangle preserves original body bytes while matching the existing repaired final root', () => {
+    const source = 'flowchart TD\nA[Action]\nstyle A stroke-width:128px'
+    const written = writeDirectRectangleSvg(source)
+    expect(written.svg).toBe(renderMermaidSVG(source))
+    expect(written.viewport.status).toBe('unverified')
+    expect(written.viewport.relation).toBe('source-policy-expanded')
+    expect(written.viewport.sourceFrame).toEqual({ x: 0, y: 0, width: 162.046875, height: 116.90625 })
+    expect(written.viewport.sourcePolicy?.viewport).toEqual({ x: -24, y: -24, width: 228.71090617481957, height: 165 })
+    expect(written.viewport.x).toBe(-24)
+    expect(written.viewport.width).toBe(228.710906175)
+    expect(written.emission.document?.root.viewBox).toBe('-24 -24 228.710906175 165')
+    expect(written.svg.indexOf('style=')).toBeLessThan(written.svg.indexOf('viewBox='))
+    expect(Object.isFrozen(written.viewport.sourceFrame)).toBe(true)
+    expect(Object.isFrozen(written.viewport.sourcePolicy?.viewport)).toBe(true)
+    expect(() => writeFinalGraphSvg({ ...recordGraphDocument(graphContext(source), source) } as never)).toThrow()
+  })
+  test('source expansion leaves original rows and backend untouched and respects title/custom/transparent paint context', () => {
+    const sources = [
+      'flowchart TD\nA{Decision}\nstyle A stroke-width:32px',
+      '---\ntitle: Wider title\\nSecond title line\n---\nflowchart TD\nA[Action]\nstyle A stroke-width:128px',
+      'flowchart TD\nA[Action]\nstyle A fill:transparent,stroke:transparent,stroke-width:128px',
+      'flowchart TD\nA[Action]\nstyle A fill:none,stroke:none,stroke-width:128px',
+    ]
+    for (const source of sources) for (const option of [{}, { compact: true, idPrefix: 'viewport-', shadow: true, transparent: true, font: 'IBM Plex Sans' }] satisfies RenderOptions[]) {
+      const value = nativeRouteRequest(source, option), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), revision = value.state.geometry.revision, snapshot = value.state.geometry.snapshot()
+      const backend = writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }), written = writeFinalGraphSvg(recorded, { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled })
+      expect(backend.viewport.relation).toBe('fixed-unrepaired')
+      expect(backend.viewport.sourcePolicy).toBeUndefined()
+      expect(backend.viewport.sourceFrame).toEqual(written.viewport.sourceFrame)
+      expect(written.svg).toBe(renderMermaidSVG(source, option))
+      expect(value.state.geometry.revision).toBe(revision)
+      expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(backend.svg)
+      for (const key of ['x', 'y', 'width', 'height', 'right', 'bottom'] as const) expect(Array.from(value.state.geometry.boxes[key])).toEqual(Array.from(snapshot.boxes[key]))
+      for (const key of ['x', 'y', 'owner', 'active'] as const) expect(Array.from(value.state.geometry.points[key])).toEqual(Array.from(snapshot.points[key]))
+      expect(written.viewport.sourcePolicy?.source.identity).toBe(recorded.geometry.identity)
+      expect(written.viewport.sourcePolicy?.source.revision).toBe(revision)
+    }
+    const custom = { id: 'viewport-custom', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => Array.from(text).length * fontSize * .713 }
+    const source = '---\ntitle: Genuine custom title\n---\nflowchart TD\nA["First<br/>Second"]\nstyle A stroke-width:128px'
+    const value = nativeRouteRequest(source, {}, { textMeasurement: custom }), block = value.state.nodes[0]!.labelBlock
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded)
+    expect(recorded.labelList.texts).toContain(block)
+    expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
+    expect(written.viewport.status).toBe('unverified')
+  })
+  test('noise and outward rounding use raw operands while connected contexts stay explicitly fixed and stale records refuse', () => {
+    const source = 'flowchart TD\nA[" "]\nstyle A stroke-width:0'
+    for (const [x, expanded] of [[-.0000005, false], [-.000002, true]] as const) {
+      const value = nativeRouteRequest(source), node = value.state.nodes[0]!, original = value.state.box(node.box)
+      value.state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(x, original.y, original.width, original.height) })
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded)
+      expect(written.viewport.sourcePolicy?.expanded).toBe(expanded)
+      expect(written.viewport.x).toBe(expanded ? -1 : 0)
+      const checkpoint = value.state.checkpoint()
+      value.state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(x + 1, original.y, original.width, original.height) })
+      expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
+      value.state.rollback(checkpoint)
+      expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
+    }
+    const connected = nativeRouteRequest('flowchart TD\nA{Decision} --> B\nstyle A stroke-width:128px')
+    const output = writeFinalGraphSvg(recordRouteGraphDocument(connected.state, connected.canvas, connected.request))
+    expect(output.viewport.relation).toBe('fixed-unrepaired')
+    expect(output.viewport.sourcePolicy).toBeUndefined()
+    expect(() => writeFinalGraphSvg(recordGraphDocument(graphContext('flowchart TD\nA'), 'flowchart TD\nA'), { viewport: { x: -1, y: -1, width: 999, height: 999 } } as never)).toThrow()
+  })
+})
+
+
+test('existing viewport policy uses actual written header and shape fields with raw text for fractional style context', () => {
+  const source = 'flowchart TD\nA[Action]\nstyle A stroke-width:128px'
+  const options = { style: { roles: { node: { cornerRadius: 7.125 }, edge: { bendRadius: 6.5 } } }, shadow: true, idPrefix: 'written-viewport-', compact: true, font: 'IBM Plex Sans', transparent: true, padding: 13.141592653589793 } satisfies RenderOptions
+  const written = writeDirectRectangleSvg(source, options), context = graphContext(source, options)
+  // Unit preload deliberately selects the separate asserted Scene route. This
+  // compatibility oracle executes the actual original direct producer instead.
+  const producer = directDrawingOf(resolvedRenderExecutionPlanOf(context.request).family.lowerScene)
+  if (!producer) throw new Error('Missing original graph drawing producer')
+  const direct = drawDirect(producer, context, 'flowchart', sceneBackendContext(context.request).style, true)
+  const original = certifyDirectPaint(direct.header, direct.paint)
+  expect(written.viewport.sourcePolicy?.viewport).toEqual(original.viewport)
+  expect(written.viewport.width).toBe(284.587204728)
+  expect(written.viewport.sourceFrame.width).toBe(108.329092654)
 })
