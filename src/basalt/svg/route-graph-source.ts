@@ -1,4 +1,5 @@
-import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
+import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
+import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { frontmatterTitle } from '../../mermaid-source.ts'
 import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, graphMarkersWithoutEdges, graphNodeShapePaint, graphNodeTextInk, isPlainRectangleNode, renderPlainRectangleNode, type GraphNodeDrawingMetadata } from '../../renderer.ts'
 import { diagramTitleFields } from '../../styles.ts'
@@ -55,7 +56,7 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
   const root = state.placement.nodes[state.placement.root], boxes = state.geometry.boxes
   if (!root || canvas === root.box || boxes.owner[canvas] !== root.owner || boxes.role[canvas] !== 'region') refused()
   for (let at = 0; at < boxes.owner.length; at++) if (at !== root.box && at !== canvas && boxes.owner[at] === root.owner && boxes.role[at] === 'region') refused()
-  const context = resolvedFamilyRenderContextOf(request), colors = request.appearance.colors, appearance = graphDrawingAppearance({ colors, resolved: context })
+  const context = effectiveFamilyLayoutContext(request), colors = request.appearance.colors, appearance = graphDrawingAppearance({ colors, resolved: context })
   for (const key of Object.keys(appearance.style) as Array<keyof typeof appearance.style>) if (!Object.is(appearance.style[key], state.setup.style[key])) refused()
   if (context.renderOptions.padding !== undefined && context.renderOptions.padding !== state.setup.layoutPadding) refused()
   const sourceTitle = frontmatterTitle(request.source.frontmatter)
