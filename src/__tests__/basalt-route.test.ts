@@ -1675,7 +1675,7 @@ test('the whole direct contract producer matches actual authored repairs, fixed-
       state.rollback(frame)
       const { revision: _beforeRevision, ...columns } = before, { revision: _afterRevision, ...restored } = state.geometry.snapshot()
       expect(restored).toEqual(columns); expect([...state.edges]).toEqual(rows)
-      for (const [at, original] of references.entries()) { const current = state.sourceReferences(at); expect(current.points).toBe(original.points); expect(current.label).toBe(original.label); current.vertices.forEach((point, index) => expect(point).toBe(original.vertices[index])) }
+      for (const [at, original] of references.entries()) { const current = state.sourceReferences(at); expect(current.points).toBe(original.points); expect(current.label).toBe(original.label); current.vertices.forEach((point, index) => expect(point).toBe(original.vertices[index]!)) }
     }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText))))
     expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
   }
