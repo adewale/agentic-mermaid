@@ -117,7 +117,7 @@ const shaftWork = (edge: GraphPaintEdge, points: Point[]) => 16 + 16 * points.le
  * even for changes that don't affect ink. With an arbitrary payment callback
  * keep the complete charge validator. */
 export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintStyle, pay?: (units: number) => boolean, writes?: 'route-finishing') {
-  return labelGeometryShafts({ read: edge => edge, owned: () => ownsLayoutRouteInputs(edges, style),
+  return labelGeometryShafts({ read: (edge: PositionedEdge) => edge, owned: () => ownsLayoutRouteInputs(edges, style),
     pointsReference: (_edge, points) => points, anchorReference: edge => edge.labelPosition,
     hasCertificate: edge => 'routeCertificate' in edge,
     revision: edge => recordRevision(edge, 'points'), sameRevision: (revision, edge) => sameRevision(revision, edge, 'points'),

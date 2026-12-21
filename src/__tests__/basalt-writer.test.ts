@@ -1,3 +1,7 @@
+import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
+import { recordDirectRectangleDocument, writeDirectRectangleSvg } from '../basalt/svg/direct-rectangle.ts'
+import { prepareRenderInput } from '../agent/render-input.ts'
+import { withParserObservation } from '../shared/parser-observation.ts'
 import { describe, expect, test } from 'bun:test'
 import { SaxesParser } from 'saxes'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
@@ -11,7 +15,7 @@ import { recordPacketDocument } from '../basalt/svg/packet-recorder.ts'
 import { writePacketDocument } from '../basalt/svg/packet-document.ts'
 import { captureCommonHeader, writeCommonHeader } from '../basalt/svg/common-header.ts'
 import { isConstructedPacketSvg, writeFinalPacketSvg } from '../basalt/svg/final-packet.ts'
-import { renderMermaidSVG } from '../index.ts'
+import { createMermaidRenderer, renderMermaidSVG } from '../index.ts'
 import { lowerPacketDrawing, lowerPacketScene } from '../packet/renderer.ts'
 import type { PositionedPacketDiagram } from '../packet/types.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution, type ResolvedRenderRequest, type RenderExecutionResolutionOptions } from '../render-contract.ts'
@@ -1056,13 +1060,12 @@ describe('Basalt authentic same-slab rectangle documents', () => {
     }
   })
 
-  test('a public paint-margin setup that differs from the supplied request is refused before writes', () => {
-    const value = nativeRouteRequest('---\ntitle: Paint margin\n---\nflowchart TD\nA', { padding: 3.141592653589793 }), revision = value.state.geometry.revision, owners = value.state.placement.identities.entries.length, points = value.state.geometry.points.owner.length
+  test('the shared genuine public paint margin drives title and emission without rewriting request padding', () => {
+    const source = '---\ntitle: Paint margin\n---\nflowchart TD\nA', value = nativeRouteRequest(source, { padding: 3.141592653589793 })
     expect(value.state.setup.layoutPadding).toBe(8)
-    expect(() => writeRouteGraphSvg(value.state, value.canvas, value.request)).toThrow()
-    expect(value.state.geometry.revision).toBe(revision)
-    expect(value.state.placement.identities.entries.length).toBe(owners)
-    expect(value.state.geometry.points.owner.length).toBe(points)
+    expect(value.request.renderOptions.padding).toBe(3.141592653589793)
+    expect(writeRouteGraphSvg(value.state, value.canvas, value.request).svg).toBe(renderMermaidSVG(source, { padding: 3.141592653589793 }))
+    expect(value.request.renderOptions.padding).toBe(3.141592653589793)
   })
   test('late unsupported content and source accessors refuse before paint or identity publication', () => {
     for (const source of ['flowchart TD\nA\nB((Circle))', 'flowchart LR\nA --> B', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\nA\nnote right of A : Note', 'stateDiagram-v2\nA : Alpha\nB : Beta']) {
@@ -1176,4 +1179,68 @@ describe('Basalt authentic same-slab rectangle documents', () => {
     expect(writeFinalGraphSvg(recorded).svg).toBe(renderMermaidSVG('flowchart TD\nA'))
   })
 
+})
+
+
+describe('Basalt constructor-owned direct rectangle requests', () => {
+  test('actual source and parsed request setup joins backend/final bytes on one source store', () => {
+    const sources = [
+      'flowchart TD', 'flowchart TD\nA[Alpha]', 'flowchart LR\nA[Alpha]\nB[Beta]',
+      'flowchart RL\nA[Alpha]\nB[Wider retained label]', 'flowchart BT\nA[Alpha]\nB[Beta]',
+      '---\ntitle: Title only\n---\nflowchart TD', '---\ntitle: Empty State title\n---\nstateDiagram-v2',
+      '---\ntitle: Genuine wider title\nconfig:\n  flowchart:\n    wrappingWidth: 70\n    nodeSpacing: 23\n---\nflowchart TD\nA["A wrapped source label"]\nB[Beta]',
+    ]
+    const options = [{}, { padding: 0 }, { padding: 3.141592653589793 }, { padding: 13.141592653589793, compact: true, idPrefix: 'joined-', shadow: true, font: 'IBM Plex Sans' }] satisfies RenderOptions[]
+    for (const source of sources) for (const option of options) {
+      const parsed = parseRegisteredMermaid(source)
+      if (!parsed.ok) throw new Error('Expected actual parsed input')
+      for (const input of [source, parsed.value]) {
+        const authored = prepareRenderInput(input).source, reference = graphContext(authored, option), recorded = recordDirectRectangleDocument(input, option)
+        expect(writeGraphDocument(recorded, { pageBackdrop: reference.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(reference), sceneBackendContext(reference.request)))
+        expect(writeDirectRectangleSvg(input, option).svg).toBe(renderMermaidSVG(input, option))
+        expect(recorded.labelList.geometry.identity).toBe(recorded.geometry.identity)
+        expect(recorded.labelList.geometry.boxes.x).toBe(recorded.geometry.boxes.x)
+        expect(recorded.labelList.identities).toBe(recorded.identities)
+        for (const op of recorded.labelList.operations) {
+          expect(recorded.geometry[op.kind === 'rect' ? 'boxes' : 'points'].owner[op.primitive.index]).toBe(op.owner)
+          if (op.kind === 'prepared-text') expect(writeGraphConnectors(recorded).labelLeaves!.observation.operations[recorded.labelList.operations.indexOf(op)]!.textEmission?.find(event => event.kind === 'root')?.block).toBe(recorded.labelList.texts[op.text])
+        }
+      }
+    }
+  })
+  test('the original parser executes once and runtime does not invoke whole-layout observation', () => {
+    const source = '---\nconfig:\n  flowchart:\n    wrappingWidth: 65\n---\nflowchart TD\nA["A source-owned label"]\nB[Beta]'
+    const referenceEvents: string[] = [], events: string[] = []
+    const reference = withParserObservation('flowchart', event => { referenceEvents.push(`${event.unit}:${event.kind}:${event.text ?? ''}`) }, () => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(name => name !== 'position-cache'), () => renderMermaidSVG(source)))
+    const written = withParserObservation('flowchart', event => { events.push(`${event.unit}:${event.kind}:${event.text ?? ''}`) }, () => withGraphPlacementInputObserver(() => { throw new Error('Legacy whole layout ran') }, () => writeDirectRectangleSvg(source)))
+    expect(written.svg).toBe(reference)
+    expect(events).toEqual(referenceEvents)
+    expect(events.filter(event => event.startsWith('statement:'))).toHaveLength(3)
+  })
+  test('default/custom measurement pairing is owned through title preparation and failures do not escape', () => {
+    const source = '---\ntitle: Abort title\n---\nflowchart TD\nA[Guarded]', options = { padding: 2.25 }
+    const profile = (id: string, scale: number) => ({ id, version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => Array.from(text).length * fontSize * scale })
+    const narrow = profile('joined-narrow', 0.45), wide = profile('joined-wide', 0.91)
+    const a = writeDirectRectangleSvg(source, options, { textMeasurement: narrow }), b = writeDirectRectangleSvg(source, options, { textMeasurement: wide })
+    expect(a.svg).toBe(createMermaidRenderer({ textMeasurement: narrow }).renderMermaidSVG(source, options))
+    expect(b.svg).toBe(createMermaidRenderer({ textMeasurement: wide }).renderMermaidSVG(source, options))
+    expect(a.svg).not.toBe(b.svg)
+    expect(a.source.identity).not.toBe(b.source.identity)
+    const failed = { id: 'joined-throw', version: '1.0.0', measure: ({ text }: { text: string }) => { if (text.includes('Abort title')) throw new Error('Host title abort'); return text.length * 9 } }
+    expect(() => writeDirectRectangleSvg(source, options, { textMeasurement: failed })).toThrow('Host title abort')
+    expect(writeDirectRectangleSvg(source, options).svg).toBe(renderMermaidSVG(source, options))
+    expect(writeDirectRectangleSvg(source, options, { textMeasurement: narrow }).svg).toBe(a.svg)
+  })
+  test('a same-name descriptor copying the original layout hook cannot borrow first-party constructor ownership', () => {
+    const source = 'flowchart TD\nA[Original]', original = getFamily('flowchart')
+    if (!original) throw new Error('Expected enrolled Flowchart')
+    const restore = replaceFamilyForTest('flowchart', { ...original })
+    try { expect(() => writeDirectRectangleSvg(source)).toThrow('original graph hooks') } finally { restore() }
+    expect(writeDirectRectangleSvg(source).svg).toBe(renderMermaidSVG(source))
+  })
+  test('unsupported complete requests refuse rather than entering another family or layout policy', () => {
+    for (const source of ['flowchart TD\nA --> B', 'flowchart TD\nA((Circle))', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\nA : Alpha', 'packet\n+8: "A"']) expect(() => writeDirectRectangleSvg(source)).toThrow()
+    expect(() => writeDirectRectangleSvg('flowchart TD\nA', { layoutSafety: 'strict' })).toThrow()
+    expect(() => writeDirectRectangleSvg('flowchart TD\nA', { graphLayout: { quality: 'balanced' } })).toThrow()
+  })
 })

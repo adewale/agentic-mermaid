@@ -632,12 +632,12 @@ function settleEdgeLabelPills(input:
   const { positioned, style }: LabelInputs = detached ? input.view : input
   const graph = input.mode === 'graph' ? input.graph : undefined
   const options: LabelOptions & { clippedOnly?: boolean } | undefined = detached ? { seats: input.view.search } : input.options
-  const access = positionedCaptionAccess(positioned, style)
+  const access = positionedCaptionAccess(positioned, style), fixedView = detached ? input.view : undefined
   let hitches: number | undefined
-  settleCaptionGeometry({ access: detached ? { ...access, setLabel(edge, point) { if (point) input.view.commit(edge, point) } } : access, style, graph,
+  settleCaptionGeometry({ access: detached ? { ...access, setLabel(edge, point) { if (point) fixedView!.commit(edge, point) } } : access, style, graph,
     options, route: edge => edge,
     seats: (labeled, clear, rect, intersects) => options?.seats?.(positioned, style, labeled, clear, rect, intersects),
-    fixedRescue: detached ? pay => input.view.rescue(pay) : undefined,
+    fixedRescue: detached ? pay => fixedView!.rescue(pay) : undefined,
     stable: pay => labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay),
     shafts: pay => labelShafts(positioned.edges, style, pay, 'route-finishing'),
     paint: (pay, shafts, graphSeats) => labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts, graphSeats ? 'graph-rescue' : undefined),
@@ -669,7 +669,7 @@ export interface CaptionSettlement<Node, Edge, Group> {
   route(edge: Edge): ReturnType<CaptionSeatAccess<Node, Edge, Group>['edge']> & { points: Point[]; labelPosition?: Point }
   options?: { preserveRouteClearance?: boolean; clippedOnly?: boolean }
   seats?(labeled: Edge[], clear: CaptionClearance<Node, Edge, Group>['clearPaintRectangle'], rect: (edge: Edge) => Rectangle | null, intersects: (a: Rectangle, b: Rectangle) => boolean): CaptionSearch<Edge> | undefined
-  fixedRescue?(pay: (units: number) => boolean): { shafts(edge: Edge): Rectangle[] | undefined; measureClearance(): CaptionPaint<Edge>['clear'] } | undefined
+  fixedRescue?(pay: (units: number) => boolean): { shafts(edge: Edge): Rectangle[] | undefined; measureClearance(): CaptionPaint<Edge>['clear'] | undefined } | undefined
   stable(pay: (units: number) => boolean): boolean
   shafts(pay: (units: number) => boolean): (edge: Edge) => Rectangle[] | undefined
   paint(pay: (units: number) => boolean, shafts: (edge: Edge) => Rectangle[] | undefined, graphSeats: boolean): CaptionPaint<Edge> | undefined
@@ -764,7 +764,7 @@ export function settleCaptionGeometry<Node, Edge, Group>(input: CaptionSettlemen
     // against the line (captionBesideOffset), knocking out no other line.
     // The label-only entry (C4) keeps its own ladder.
     const allow = ph / 2 + 4, shift = Math.min(pw, ph) / 2 - 1
-    const beside = (vertical: boolean): number => captionBesideOffset(edge, style.lineWidth ?? 1, vertical ? pw : ph)
+    const beside = (vertical: boolean): number => captionBesideOffset(data(edge), style.lineWidth ?? 1, vertical ? pw : ph)
     const offsets: Array<number | ((vertical: boolean) => number)> = options?.clippedOnly
       ? [beside, vertical => -beside(vertical)]
       : graph
