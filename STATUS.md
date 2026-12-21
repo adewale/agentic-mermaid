@@ -121,3 +121,46 @@ PositionedGraph shadow or whole legacy pipeline wrapper. Follow plan§3/§8.3.
   port-lane paint admission (no fabricated SceneNode), current-roster terminal
   assignment and scalar note-room/pitch producers. Await approval before edits.
   Stage3complete; remaining16stages/final direct geometry and G1–G8 unclaimed.
+- 2026-12-21T14:06:56Z — Pushed proof log82ed6e46d. Code de909267d remains frozen and qualified; no failed gates or active checks. Next: root review and stage4 closure approval; no implementation started.
+- 2026-12-21T14:48:32Z — Stage4 source `bedd347d7` pushed and clean proof complete.
+  Default private candidate factory/publish behavior retained; shared handle
+  controller, terminal roster/slots and finite-work shape/marker/header/label
+  admission now consume genuine numeric frames. Direct writes actual slab
+  bodies, source contacts, routes/anchors and journalled port/crossing counters;
+  actual index broadphase retains old narrow predicates and paint work charges.
+  Live geometry ownership uses the same execution/style/custom-profile authority
+  as default rosters; raw/escaped/nested controls and nested throw pass. Thin
+  0×0.5px body retains the original spanning-shaft rejection and exact safe
+  alternative. Real officialflowchart#92 verifies 4→2 paths, exact moved bodies,
+  bends8→4/straight1→3/portRate0.6→0.8/crossings0, active rows and rollback.
+  Final canonical core then repo GREEN (`TRIDENT_ROOT` existing f080); initial
+  three compatibility type errors corrected. `bun test --timeout 60000`
+  basalt-route, basalt-place, layout-pass, arrival-slots, arrowhead-terminal-
+  clearance, scene-transform, state-notes:387pass/0fail/2151assertions.
+  Lint21files/diffcheck GREEN. Logs `/workspace/basalt-evidence/route-port-typecheck-core-verified.log`,
+  `route-port-typecheck-repo.log`, `route-port-focused-final.log`, `route-port-lint-final.log`.
+  Frozen source `/workspace/basalt-lanes/route-port` atbedd347d7 stays clean.
+  `bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference
+  --reference-source /workspace/basalt-lanes/place-reference
+  --out /workspace/basalt-evidence/route-port-clean.json`:qualified=true,
+  bothsource statuses clean,216matched/0failed/1explicitno-kernelnotrun,
+  896exactstage1–4 snapshots +all before/after metrics equal. The clean082
+  source's ORIGINAL rubric measures its retained payload, not candidate helpers.
+  `bun eval/basalt/capture.ts --out /workspace/basalt-evidence/route-port-producer-clean`
+  then `bun eval/basalt/compare.ts --oracle /workspace/basalt-evidence/place-kernel-reference
+  --candidate /workspace/basalt-evidence/route-port-producer-clean
+  --out /workspace/basalt-evidence/route-port-producer-comparison.json`:
+  qualified=true,bothclean,656matched/0failed/0notrun,439kernel +6170pass/final/view
+  exactvs082. No active checks/compiler. Root integrated at a10a595dc and checks
+  combined source/publicbytes separately. No G1–G8/family cutover/perf claim;
+  retired capacity remains and index rebuilds by revision.
+  Incomplete: labelled off-outline endpoint repair fails closed until current
+  caption-seat controller is ported; ordinary labels/slots fully covered, no
+  selectedcase entered this fallback. Remaining15stages/final direct incomplete.
+  Next APPROVED work: label-seat/label-conflicts/shared-trunk numeric access,
+  simple paint-clearance then explicit off-trunk retry, midpoint retention;
+  model journalled anchor creation via appendPoint +edge-row replacement, no
+  removal shortcut. Then shared peers stage5 centering, actual metric/rollback
+  authority (no hard=0). Child's read-only closure discovery complete; no extra
+  code writer. Quiet baseline pending: source edits/read-only work only after
+  this proof; no new heavy checks until root releases the quiet window.
