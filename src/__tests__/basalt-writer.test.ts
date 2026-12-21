@@ -1,3 +1,4 @@
+import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
 import { recordDirectRectangleDocument, writeDirectRectangleSvg } from '../basalt/svg/direct-rectangle.ts'
 import { prepareRenderInput } from '../agent/render-input.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
@@ -1229,6 +1230,13 @@ describe('Basalt constructor-owned direct rectangle requests', () => {
     expect(() => writeDirectRectangleSvg(source, options, { textMeasurement: failed })).toThrow('Host title abort')
     expect(writeDirectRectangleSvg(source, options).svg).toBe(renderMermaidSVG(source, options))
     expect(writeDirectRectangleSvg(source, options, { textMeasurement: narrow }).svg).toBe(a.svg)
+  })
+  test('a same-name descriptor copying the original layout hook cannot borrow first-party constructor ownership', () => {
+    const source = 'flowchart TD\nA[Original]', original = getFamily('flowchart')
+    if (!original) throw new Error('Expected enrolled Flowchart')
+    const restore = replaceFamilyForTest('flowchart', { ...original })
+    try { expect(() => writeDirectRectangleSvg(source)).toThrow('original graph hooks') } finally { restore() }
+    expect(writeDirectRectangleSvg(source).svg).toBe(renderMermaidSVG(source))
   })
   test('unsupported complete requests refuse rather than entering another family or layout policy', () => {
     for (const source of ['flowchart TD\nA --> B', 'flowchart TD\nA((Circle))', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\nA : Alpha', 'packet\n+8: "A"']) expect(() => writeDirectRectangleSvg(source)).toThrow()
