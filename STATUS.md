@@ -152,3 +152,16 @@ this is no family cutover, complete glyph/CSS/paint/viewport certificate, timing
 result or G7 claim. The per-node recorder is not yet a shared whole-graph list.
 
 2026-12-21T13:12Z | `6f8f4c992` pushed | PASS isolated test type correction/diffcheck; root independent focused121tests3870assertions and owning111tests2895assertions | FAIL root core TS2345 (fixed test-only complete inert Paint argument) | NOT RUN root queued canonical rerun | Next: root integrates fix+curve-control role then compiles; writer starts approved connector producer changes without lane compiler. No CPU work active.
+
+2026-12-21T13:22Z | `e4733e4fc` pushed (isolated packet cert dependency) | PASS 9 packet tests/2035 assertions, 4-file lint/diff | FAIL none remaining | NOT RUN canonical (root owns) | Next: certify consumes explicit field-label obligation; resume unstaged connector byte differential. Root curve-control62b4401c8 cherry-picked asb3853df6c.
+
+PacketFieldGroupRecipe now identifies labelChild by actual producer token and
+labelObligation only for nonblank raw field.label. Recorder requires exactly one
+matching prepared-text child and maps it to labelOperation. Final authenticated
+occurrence attaches source id/frame:'document' plus available band from actual
+formatted final viewport. Bit/title/blank labels are not inferred obligations;
+source declaration does not constitute glyph/ink or containment proof. Existing
+packet bytes remain unchanged. A staging helper accidentally truncated only the
+uncommitted test working file; restored saved committed baseline, reapplied intended
+packet assertions and reran actual nine tests. An initial name filter ran zero tests
+and is not reported as validation. Pending connector source files are excluded.
