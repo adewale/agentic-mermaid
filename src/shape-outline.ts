@@ -109,6 +109,10 @@ interface NumericDocumentNodeOutline { geometry: DocumentNodePathOperands; paint
 function applyStrokeDash(mark: MarkPaint, dash: string): void {
   if (mark.stroke && mark.stroke !== 'none') mark.strokeDasharray = dash
 }
+/** Existing shape selection only; authored rx/ry still own their overrides. */
+export function rectangleShapeRadius(shape: 'rectangle' | 'rounded', cornerRadius?: number): number {
+  return cornerRadius ?? (shape === 'rounded' ? 6 : 0)
+}
 /** Exact ordinary-rectangle parameters shared by source drawing consumers. */
 export function rectangleDrawingRadii(style: Readonly<Record<string, string>> | undefined, width: number, height: number, radius: number): { rx: number; ry: number; authored: boolean } {
   const radii = authoredRectRadii(style, width, height)
@@ -156,6 +160,15 @@ export function shapeOutline(
   return shape
 }
 
+/** Existing diamond paint operands. Keep centre/half-size grouping distinct
+ * from producer-owned rectangle corners, even when the values nearly agree. */
+export function diamondDrawingVertices(cx: number, cy: number, width: number, height: number): [Point, Point, Point, Point] {
+  return [
+    { x: cx, y: cy - height / 2 }, { x: cx + width / 2, y: cy },
+    { x: cx, y: cy + height / 2 }, { x: cx - width / 2, y: cy },
+  ]
+}
+
 function buildShapeOutline(node: ShapeRoutingInput, paint: Paint, cornerRadius?: number): RenderedShapeOutline {
   const semantic = semanticOutline(node, paint)
   if (semantic) return semantic
@@ -182,10 +195,7 @@ function buildShapeOutline(node: ShapeRoutingInput, paint: Paint, cornerRadius?:
     case 'state-choice':
       // Retain the established arithmetic order so consolidating the authority
       // does not create meaningless floating-point SVG churn.
-      return polygon([
-        { x: cx, y: cy - h / 2 }, { x: cx + w / 2, y: cy },
-        { x: cx, y: cy + h / 2 }, { x: cx - w / 2, y: cy },
-      ], paint)
+      return polygon(diamondDrawingVertices(cx, cy, w, h), paint)
     case 'stadium': {
       const r = h / 2
       return {
@@ -225,10 +235,10 @@ function buildShapeOutline(node: ShapeRoutingInput, paint: Paint, cornerRadius?:
     case 'state-end': return stateEnd(cx, cy, Math.max(0, Math.min(w, h) / 2 - 2))
     case 'state-fork':
     case 'state-join': return stateBar(x, y, w, h)
-    case 'rounded': return rect(node, paint, cornerRadius ?? 6)
+    case 'rounded': return rect(node, paint, rectangleShapeRadius('rounded', cornerRadius))
     case 'service':
     case 'rectangle':
-    default: return rect(node, paint, cornerRadius ?? 0)
+    default: return rect(node, paint, rectangleShapeRadius('rectangle', cornerRadius))
   }
 }
 

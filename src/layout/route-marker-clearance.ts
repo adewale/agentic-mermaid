@@ -122,10 +122,16 @@ export function indistinctOccurrencePairs(edges: readonly PositionedEdge[]): Arr
   return indistinctGeometryPairs(edges, edge => edge, edge => edge.points, terminalAssignment(edges))
 }
 
+export interface IndistinctPair<Edge> { a: Edge; b: Edge; reason: 'twin' | 'arrowhead' }
+/** Optional bounded-audit visits; completed is called only after the whole
+ * pair decision. A throwing work observer never publishes a partial pair. */
+export interface IndistinctAudit<Edge> { work?: () => void; completed?: (pair: IndistinctPair<Edge>) => void }
+
 /** The existing occurrence predicate over explicit roster handles. */
-export function indistinctGeometryPairs<Edge>(edges: readonly Edge[], data: (edge: Edge) => TerminalPresentation, points: (edge: Edge) => readonly Point[], terminals: TerminalAssignment<Edge>): Array<{ a: Edge; b: Edge; reason: 'twin' | 'arrowhead' }> {
+export function indistinctGeometryPairs<Edge>(edges: readonly Edge[], data: (edge: Edge) => TerminalPresentation, points: (edge: Edge) => readonly Point[], terminals: TerminalAssignment<Edge>, audit?: IndistinctAudit<Edge>): Array<IndistinctPair<Edge>> {
   const byTarget = new Map<string, Edge[]>()
   for (const edge of edges) {
+    audit?.work?.()
     const value = data(edge)
     if (value.style === 'invisible' || value.source === value.target || points(edge).length < 2) continue
     const group = byTarget.get(value.target)
@@ -133,11 +139,15 @@ export function indistinctGeometryPairs<Edge>(edges: readonly Edge[], data: (edg
     else byTarget.set(value.target, [edge])
   }
   const near = (p: Point, q: Point) => Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5
-  const pairs: Array<{ a: Edge; b: Edge; reason: 'twin' | 'arrowhead' }> = []
+  const pairs: Array<IndistinctPair<Edge>> = []
+  const complete = (a: Edge, b: Edge, reason: IndistinctPair<Edge>['reason']): void => {
+    const pair = { a, b, reason }; pairs.push(pair); audit?.completed?.(pair)
+  }
   for (const group of byTarget.values()) for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
+    audit?.work?.()
     const a = group[i]!, b = group[j]!, ap = points(a), bp = points(b)
-    if (data(a).source === data(b).source && ap.length === bp.length && ap.every((point, k) => near(point, bp[k]!))) pairs.push({ a, b, reason: 'twin' })
-    else if (data(a).hasArrowEnd && data(b).hasArrowEnd && near(ap.at(-1)!, bp.at(-1)!) && !terminals.shares(a, b, 'end')) pairs.push({ a, b, reason: 'arrowhead' })
+    if (data(a).source === data(b).source && ap.length === bp.length && ap.every((point, k) => { audit?.work?.(); return near(point, bp[k]!) })) complete(a, b, 'twin')
+    else if (data(a).hasArrowEnd && data(b).hasArrowEnd && near(ap.at(-1)!, bp.at(-1)!) && !terminals.shares(a, b, 'end')) complete(a, b, 'arrowhead')
   }
   return pairs
 }

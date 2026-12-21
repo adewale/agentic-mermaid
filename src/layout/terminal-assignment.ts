@@ -29,14 +29,14 @@ export type TerminalPresentation = Pick<PositionedEdge, 'source' | 'target' | 's
 
 /** Two edges draw the same shaft: identical stroke, curve, animation, inline
  * style and authored classes. One shared shaft paints over any difference. */
-export function paintsAlike(a: TerminalPresentation, b: TerminalPresentation): boolean {
+export function paintsAlike(a: TerminalPresentation, b: TerminalPresentation, work?: () => void): boolean {
   if (a.style !== b.style || a.curve !== b.curve || a.animate !== b.animate || a.animation !== b.animation) return false
   const styleA = a.inlineStyle ?? {}, styleB = b.inlineStyle ?? {}
-  for (const key in styleA) if (!(key in styleB) || styleB[key] !== styleA[key]) return false
-  for (const key in styleB) if (!(key in styleA)) return false
+  for (const key in styleA) { work?.(); if (!(key in styleB) || styleB[key] !== styleA[key]) return false }
+  for (const key in styleB) { work?.(); if (!(key in styleA)) return false }
   const classesA = a.classNames ?? [], classesB = b.classNames ?? []
   if (classesA.length !== classesB.length) return false
-  for (let index = 0; index < classesA.length; index++) if (classesA[index] !== classesB[index]) return false
+  for (let index = 0; index < classesA.length; index++) { work?.(); if (classesA[index] !== classesB[index]) return false }
   return true
 }
 
@@ -47,10 +47,10 @@ const marker = (edge: TerminalPresentation, end: TerminalEnd): string | undefine
  * merged into it, so the ends must be different relationships (a repeated
  * occurrence stays countable), paint identically, carry the same glyph, and at
  * most one of them may be named. */
-function mayMerge(a: TerminalPresentation, b: TerminalPresentation, end: TerminalEnd): boolean {
+function mayMerge(a: TerminalPresentation, b: TerminalPresentation, end: TerminalEnd, work?: () => void): boolean {
   if (a.label && b.label) return false
   if (end === 'end' ? a.source === b.source : a.target === b.target) return false
-  return marker(a, end) === marker(b, end) && paintsAlike(a, b)
+  return marker(a, end) === marker(b, end) && paintsAlike(a, b, work)
 }
 
 /** The recorded sharing decision for one roster. A staged copy of an edge
@@ -118,18 +118,23 @@ function planTerminalSlots<Edge>(shares: (a: Edge, b: Edge) => boolean, ends: re
   return plans
 }
 
-/** Record the sharing decision for every end of `edges`. The roster is read
+/** The optional observer bills actual sharing/reindex/paint visits. A caller
+ * that aborts a query must discard this fresh planner; terminalSlots is not a
+ * bounded audit entry. Default producers omit the observer.
+ *
+ * Record the sharing decision for every end of `edges`. The roster is read
  * when first queried, so a layout can create its assignment before
  * extraction fills the roster. The index is rebuilt when the roster grows or
  * shrinks, or when the entry it holds for an edge index is no longer the
  * roster's entry at that position (replaced by a new object), so the rule
  * always judges the roster's current entry. */
-export function assignTerminalRoster<Edge>(edges: readonly Edge[], presentationOf: (edge: Edge) => TerminalPresentation): TerminalAssignment<Edge> {
+export function assignTerminalRoster<Edge>(edges: readonly Edge[], presentationOf: (edge: Edge) => TerminalPresentation, work?: () => void): TerminalAssignment<Edge> {
   const authored = new Map<number, { member: Edge; at: number }>()
   let indexed = -1
   const reindex = (): void => {
     authored.clear()
     edges.forEach((member, at) => {
+      work?.()
       const { edgeIndex } = presentationOf(member)
       if (edgeIndex !== undefined && !authored.has(edgeIndex)) authored.set(edgeIndex, { member, at })
     })
@@ -145,10 +150,11 @@ export function assignTerminalRoster<Edge>(edges: readonly Edge[], presentationO
   }
   return {
     shares(a, b, end) {
+      work?.()
       const pa = presentationOf(a), pb = presentationOf(b)
       if (end === 'end' ? pa.target !== pb.target : pa.source !== pb.source) return false
       const ra = resolve(a), rb = resolve(b)
-      return ra === rb || mayMerge(presentationOf(ra), presentationOf(rb), end)
+      return ra === rb || mayMerge(presentationOf(ra), presentationOf(rb), end, work)
     },
     terminalSlots(ends, face, end) {
       return planTerminalSlots((a, b) => this.shares(a, b, end), ends, face)

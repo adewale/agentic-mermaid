@@ -2,7 +2,7 @@ import { escapeAttr, escapeDisplayAttr } from '../../multiline-utils.ts'
 import { lowerGraphConnectorDrawing, lowerGraphDrawing, plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds } from '../../renderer.ts'
 import { isSafeActionHref } from '../../output-security.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
-import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory } from '../../scene/drawing.ts'
+import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
 import { indentLines } from '../../scene/serialization.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
@@ -71,6 +71,7 @@ function predeclareRouteDrawing(identities: IdentityTable, input: RouteRectangle
 type PendingGraphItem =
   | { kind: 'leaf'; token: LabelToken }
   | { kind: 'bound-leaf'; leaf: BoundGraphLeaf }
+  | { kind: 'bound-diamond'; owner: number; box: number; id: string; vertices: readonly Readonly<{ x: number; y: number }>[]; paint: LeafPaint }
   | { kind: 'band'; metadata: GraphHeaderBandRecipe }
   | { kind: 'document-path'; metadata: GraphDocumentNodePathRecipe }
   | { kind: 'connector'; metadata: GraphConnectorRecipe }
@@ -95,7 +96,7 @@ export interface DocumentNodePathRefs {
   readonly leftShoulder: number
 }
 export type GraphSurface = Readonly<{ owner: number; identity?: number; paint: LeafPaint; className?: string; diagnosticIdentity?: Readonly<{ id: string; role: string }>; sourceSolidFill?: true; compound?: Readonly<{ childIndex: number; childCount: 2 | 3 | 5 }> }> &
-  (DocumentNodePathRefs | Readonly<{ kind: 'line'; start: number; end: number }> | Readonly<{ kind: 'top-band'; box: number; radius: number }> | Readonly<{ kind: 'circle' | 'ellipse'; ellipse: number }> | Readonly<{ kind: 'polygon'; path: number }>)
+  (DocumentNodePathRefs | Readonly<{ kind: 'line'; start: number; end: number }> | Readonly<{ kind: 'top-band'; box: number; radius: number }> | Readonly<{ kind: 'circle' | 'ellipse'; ellipse: number }> | Readonly<{ kind: 'polygon'; path: number; sourceBox?: number }>)
 export interface GraphCompoundOccurrence { readonly diagnosticIdentity: Readonly<{ id: string; role: string }>; readonly childIndex: number; readonly childCount: 2 | 3 | 5 }
 /** Compound occurrence grouping is source custody, not a new SVG wrapper. */
 export interface GraphLabelObligation {
@@ -241,6 +242,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     visitGroups(legacy.positioned.groups)
   } else if (native) for (const node of native.nodes) endpointRoles.set(node.metadata.id, 'node')
   const nativeOwners = new Map(native?.nodes.map(node => [node.metadata.id, node.owner]) ?? []), nativeBoxes = new Map(native?.nodes.map(node => [node.box, node.owner]) ?? [])
+  const nativeDiamondBoxes = new Set(native?.nodes.filter(node => node.metadata.shape === 'diamond').map(node => node.box) ?? [])
   let nativeCheckpoint: RouteCheckpoint | undefined
   const labelGroups: LabelGroup[] = [], labelOperations: LeafOperation[] = [], texts: PixelTextBlock[] = []
   const connectorTokens = new WeakMap<ConnectorToken, Operation>()
@@ -498,6 +500,15 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       return storePending({ kind: 'bound-leaf', leaf: Object.freeze({ kind: 'rect', owner, box: at, id: text(fields.id), role: fields.role, rx: finite(fields.rx, true), ry: finite(fields.ry, true), paint: captureLeafPaint(fields.paint) }) })
     },
   }
+  const diamonds = {
+    frame: rectangles.frame,
+    diamond(marks: DrawingFactory<GraphToken | null>, at: number, fields: Parameters<GraphDiamondNodeFactory<GraphToken | null, number>['diamond']>[2]): GraphToken {
+      const owner = nativeBoxes.get(at)
+      if (!native || marks !== factory || owner === undefined || slab.boxes.owner[at] !== owner || !nativeDiamondBoxes.has(at) || fields.vertices.length !== 4) refuse()
+      const vertices = Object.freeze(fields.vertices.map(vertex => Object.freeze({ x: finite(vertex.x), y: finite(vertex.y) })))
+      return storePending({ kind: 'bound-diamond', owner, box: at, id: text(fields.id), vertices, paint: captureLeafPaint(fields.paint) })
+    },
+  }
   const edgeFactory: GraphEdgeDrawingFactory<GraphToken | null, number> = {
     metadata: reference => native?.edges[reference]?.metadata ?? refuse(),
     points(reference) {
@@ -541,7 +552,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     lowerGraphConnectorDrawing(factory, legacy, { visualLabels: options.visualLabels })
   } else {
     if (native) nativeCheckpoint = native.state.checkpoint()
-    const document = legacy ? lowerGraphDrawing(factory, legacy) : native ? lowerRouteRectangleDrawing(factory, rectangles, edgeFactory, boundTitle, native) : refuse()
+    const document = legacy ? lowerGraphDrawing(factory, legacy) : native ? lowerRouteRectangleDrawing(factory, rectangles, diamonds, edgeFactory, boundTitle, native) : refuse()
     if (readPending(requireHandle(document.parts[0]!)).kind !== 'header' || readPending(requireHandle(document.parts.at(-1)!)).kind !== 'close') refuse()
     if (native) {
       readRouteLayoutInputs(native.state)
@@ -557,7 +568,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         if (item.kind === 'header' || item.kind === 'defs' || item.kind === 'close') return
         if (item.kind === 'node-group') {
           const recipe = item.metadata, actual = nativeOwners.get(recipe.publicId)
-          if (owner !== undefined || actual === undefined || recipe.role !== 'node' || recipe.shape !== 'rectangle' || recipe.semanticShape !== undefined || !/^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/.test(recipe.className)) refuse()
+          if (owner !== undefined || actual === undefined || recipe.role !== 'node' || (recipe.shape !== 'rectangle' && recipe.shape !== 'rounded' && recipe.shape !== 'diamond') || recipe.semanticShape !== undefined || !/^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/.test(recipe.className)) refuse()
           for (const value of [recipe.id, recipe.publicId, recipe.label, recipe.href, recipe.floatingNoteId]) if (value !== undefined) text(value)
           if (recipe.href && !isSafeActionHref(recipe.href)) refuse()
           for (const child of item.children) validate(child.handle, actual)
@@ -573,6 +584,10 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           if (owner !== undefined || !op || op.metadata.id !== item.metadata.connectorSceneId || op.metadata.from !== item.metadata.from || op.metadata.to !== item.metadata.to) refuse()
           for (const child of item.children) validate(child.handle, op.identity)
           return
+        }
+        if (item.kind === 'bound-diamond') {
+          if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || slab.boxes.owner[item.box] !== owner || !nativeDiamondBoxes.has(item.box)) refuse()
+          identity(item.id, 'node', item.owner); return
         }
         if (item.kind === 'bound-leaf') {
           const leaf = item.leaf
@@ -620,6 +635,16 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       const item = readPending(handle)
       if (item.kind === 'header' || item.kind === 'close') return
       if (item.kind === 'defs') { events.push(Object.freeze({ kind: 'defs', indent })); return }
+      if (item.kind === 'bound-diamond') {
+        if (owner !== item.owner || nativeBoxes.get(item.box) !== owner) refuse()
+        const identity = identities.find(item.id, 'node')
+        if (identity === undefined) refuse()
+        const pointStart = slab.points.x.length
+        for (const vertex of item.vertices) slab.appendPoint({ owner: item.owner, role: 'shape-vertex', x: vertex.x, y: vertex.y })
+        const path = slab.appendPath({ owner: item.owner, pointStart, pointCount: 4 })
+        surfaces.push(Object.freeze({ kind: 'polygon', owner: item.owner, identity, sourceBox: item.box, path, diagnosticIdentity: Object.freeze({ id: item.id, role: 'node' }), paint: item.paint }))
+        events.push(Object.freeze({ kind: 'surface', index: surfaces.length - 1, indent })); return
+      }
       if (item.kind === 'bound-leaf') {
         const leaf = item.leaf, identity = identities.find(leaf.id, leaf.role)
         if (identity === undefined) refuse()

@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { layoutGraphSync, withGraphPlacementInputObserver } from '../layout-engine.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { parseMermaid } from '../parser.ts'
-import { assessLayout, hardViolations, nodeBodiesOverlap, labelRouteRelation } from '../layout-rubric.ts'
+import { assessLayout, hardViolations, nodeBodiesOverlap, labelRouteRelation, measureRubricMetrics } from '../layout-rubric.ts'
 import { certifyCandidate } from '../layout/certification.ts'
 import { certifyGraphLayout } from '../basalt/certify/graph-layout.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
@@ -43,8 +44,8 @@ function project(state: RouteStorage): PositionedGraph {
     groups: state.groupRoots.map(group), edges: state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })) }
 }
 const fixtures = officialDiagrams(), flow = fixtures.find(fixture => fixture.source.trim() === 'flowchart LR\n    Start --> Stop')!, stateFixture = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#0')!
-const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments, labelOffRoute: m.labelOffRoute } }
-const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode', 'diagonalSegments', 'labelOffRoute'])
+const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments, labelOffRoute: m.labelOffRoute, unexplainedBends: m.unexplainedBends, indistinctOccurrences: m.indistinctOccurrences } }
+const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode', 'diagonalSegments', 'labelOffRoute', 'unexplainedBends', 'indistinctOccurrences'])
 const findings = (state: RouteStorage) => hardViolations(assessLayout(state.graph, project(state), state.setup.style)).filter(v => coveredKinds.has(v.metric)).map(v => {
   if (!v.targets) throw new Error(`Scoped old layout violation ${v.metric} has no actual targets`)
   return { kind: v.metric, targets: v.targets, detail: v.detail }
@@ -447,4 +448,192 @@ describe('Basalt authenticated label layout client', () => {
     expect(incomplete).toBe(true)
     expect(retainedFailure).toBe(true)
   })
+})
+
+
+describe('Basalt bounded actual straight-claim mismatch', () => {
+  test('a genuine producer claim is checked against current raw points, with one violation record for four bends', () => {
+      const state = actual(flow.source), saved = layoutGraphSync(parseMermaid(flow.source)).edges[0]!.routeCertificate
+      if (!saved || saved.invariant !== 'straight') throw new Error('Actual source did not produce straight claim')
+      const checkpoint = state.checkpoint(), original = state.geometry.snapshot(), references = state.sourceReferences(0), row = state.edges[0]!, points = state.pathPoints(row.path), [first, last] = [points[0]!, points.at(-1)!]
+      state.setRouteCertificate(0, saved)
+      state.setRoute(0, [first, { x: first.x + 10, y: first.y }, { x: first.x + 10, y: first.y + 3 }, { x: last.x - 10, y: first.y + 3 }, { x: last.x - 10, y: last.y }, last])
+      const before = state.geometry.snapshot(), refs = state.sourceReferences(0), current = state.edges[0], checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'unexplainedBends')
+      expect(checked.metrics.unexplainedBends).toBe(4)
+      expect(checked.violations.filter(v => v.kind === 'unexplainedBends')).toEqual(expected)
+      expect(expected).toHaveLength(1)
+      expect(checked.status).toBe('failed')
+      expect(checked.checks.unverifiedClaims).toBe(0)
+      expect(checked.limitations.some(value => value.includes('complete source14 hard violation-record total are unavailable'))).toBe(true)
+      expect(state.geometry.snapshot()).toEqual(before); expect(state.sourceReferences(0)).toEqual(refs); expect(state.edges[0]).toBe(current)
+      state.rollback(checkpoint)
+      const { revision: originalRevision, ...originalColumns } = original, { revision: restoredRevision, ...restoredColumns } = state.geometry.snapshot()
+      expect(restoredColumns).toEqual(originalColumns); expect(restoredRevision).toBeGreaterThan(originalRevision)
+      expect(state.sourceReferences(0)).toEqual(references); expect(state.edges[0]).toBe(row)
+      expect(certifyGraphLayout(state).metrics.unexplainedBends).toBe(0)
+  })
+
+  test('invisible and collinear source paths retain the raw mismatch; non-straight and absent claims do not fabricate one', () => {
+    for (const source of [flow.source, 'flowchart LR\nStart ~~~ Stop']) {
+      const state = actual(source), saved = layoutGraphSync(parseMermaid(flow.source)).edges[0]!.routeCertificate
+      if (!saved) throw new Error('Missing genuine source claim')
+      const points = state.pathPoints(state.edges[0]!.path), first = points[0]!, last = points.at(-1)!
+      state.setRoute(0, [first, { x: (first.x + last.x) / 2, y: (first.y + last.y) / 2 }, last]); state.setRouteCertificate(0, saved)
+      expect(certifyGraphLayout(state).metrics.unexplainedBends).toBe(1)
+      expect(certifyGraphLayout(state).violations.filter(v => v.kind === 'unexplainedBends')).toEqual(findings(state).filter(v => v.kind === 'unexplainedBends'))
+      state.clearRouteCertificate(0)
+      expect(certifyGraphLayout(state).metrics.unexplainedBends).toBe(0)
+    }
+    const source = fixtures.find(fixture => fixture.id === 'official/flowchart:flowchart.md#82')!.source, state = actual(source), produced = layoutGraphSync(parseMermaid(source))
+    const at = produced.edges.findIndex(edge => edge.routeCertificate?.invariant === 'bundle' && edge.points.length > 2)
+    if (at < 0) throw new Error('Missing actual real-source bundle claim')
+    state.setRouteCertificate(at, produced.edges[at]!.routeCertificate!)
+    expect(certifyGraphLayout(state).metrics.unexplainedBends).toBe(0)
+  })
+
+  test('inherited data is charged, accessors stay uninvoked/unknown, and a known failure survives later exhausted work', () => {
+    const state = actual(flow.source), saved = layoutGraphSync(parseMermaid(flow.source)).edges[0]!.routeCertificate
+    if (!saved) throw new Error('Missing actual claim')
+    const points = state.pathPoints(state.edges[0]!.path)
+    state.setRoute(0, [points[0]!, { x: (points[0]!.x + points.at(-1)!.x) / 2, y: points[0]!.y }, points.at(-1)!])
+    state.setRouteCertificate(0, saved)
+    const direct = certifyGraphLayout(state)
+    state.setRouteCertificate(0, Object.create(Object.create(saved)))
+    const inherited = certifyGraphLayout(state)
+    expect(inherited.metrics.unexplainedBends).toBe(1)
+    expect(inherited.checks.operations - direct.checks.operations).toBe(4)
+    let incomplete = false, failed = false
+    for (let allowance = 0; allowance < inherited.checks.operations; allowance++) {
+      const partial = certifyGraphLayout(state, { maxOperations: allowance })
+      expect(partial.checks.operations).toBeLessThanOrEqual(allowance)
+      if (partial.checks.unverifiedClaims && partial.metrics.unexplainedBends === 0) incomplete = true
+      if (partial.checks.exhausted && partial.metrics.unexplainedBends === 1 && partial.status === 'failed') failed = true
+    }
+    expect(incomplete).toBe(true); expect(failed).toBe(true)
+    let invoked = 0
+    const accessor = Object.create(saved)
+    Object.defineProperty(accessor, 'invariant', { get() { invoked++; return 'straight' } })
+    state.setRouteCertificate(0, accessor)
+    const unknown = certifyGraphLayout(state)
+    expect(invoked).toBe(0); expect(unknown.metrics.unexplainedBends).toBe(0); expect(unknown.checks.unverifiedClaims).toBe(1)
+    expect(unknown.status).toBe('unverified')
+    // Existing six predicates remain available with unsupported inner claims.
+    expect(unknown.metrics.nodeOverlaps).toBe(0); expect(unknown.metrics.offOutlineEndpoints).toBe(0)
+  })
+})
+
+test('an outer claim accessor stays unknown beside a real geometric failure while stale source custody still refuses', () => {
+  const state = actual(flow.source), original = state.edges[0]!, { path, label, ...metadata } = original, descriptors = Object.getOwnPropertyDescriptors(original.presentation)
+  delete descriptors.routeCertificate
+  let invoked = 0
+  const presentation = Object.create(null, descriptors)
+  Object.defineProperty(presentation, 'routeCertificate', { enumerable: true, get() { invoked++; throw new Error('Must not execute claim accessor') } })
+  const points = state.pathPoints(path), first = points[0]!, last = points.at(-1)!
+  state.addEdge({ ...metadata, presentation: Object.freeze(presentation) }, [first, { x: (first.x + last.x) / 2, y: first.y }, last], label === undefined ? undefined : state.point(label))
+  const a = state.nodes[0]!, b = state.nodes[1]!, ab = state.box(a.box), bb = state.box(b.box)
+  state.geometry.setBox(b.box, { owner: b.owner, role: 'node', ...rectangleFromSize(ab.x, ab.y, bb.width, bb.height) })
+  let result: ReturnType<typeof certifyGraphLayout> | undefined, failure: unknown
+  try { result = certifyGraphLayout(state) } catch (error) { failure = error }
+  expect(invoked).toBe(0)
+  expect(failure).toBeUndefined()
+  if (!result) throw new Error('No geometric receipt')
+  expect(result.status).toBe('failed'); expect(result.metrics.nodeOverlaps).toBe(1); expect(result.checks.unverifiedClaims).toBe(1)
+  expect(result.checks.occurrences).toBe('unverified')
+  const originalSource = state.graph.edges[0]!.source
+  state.graph.edges[0]!.source = 'changed-source-association'
+  expect(() => certifyGraphLayout(state)).toThrow('Route layout source or storage references changed')
+  expect(invoked).toBe(0)
+  state.graph.edges[0]!.source = originalSource
+  Object.defineProperty(state, 'geometry', { value: actual(flow.source).geometry })
+  expect(() => certifyGraphLayout(state)).toThrow('Route layout source or storage references changed')
+  expect(invoked).toBe(0)
+})
+
+describe('Basalt bounded occurrence and actual terminal sharing obligation', () => {
+  const sameReferences = (state: RouteStorage, before: readonly ReturnType<RouteStorage['sourceReferences']>[]) => {
+    for (const [at, expected] of before.entries()) {
+      const current = state.sourceReferences(at)
+      expect(current.points).toBe(expected.points); expect(current.label).toBe(expected.label)
+      expect(current.vertices).toHaveLength(expected.vertices.length)
+      for (const [vertex, token] of expected.vertices.entries()) expect(current.vertices[vertex]).toBe(token)
+    }
+  }
+  const fixture = (id: string) => readFileSync(new URL(`../../eval/layout-compare/fixtures/${id}.mmd`, import.meta.url), 'utf8')
+  test('real2131 collapsed twins retain source order and strict half-pixel point distinctions', () => {
+    const state = actual(fixture('mermaid-2131')), pair = state.edges.map((edge, at) => ({ edge, at })).filter(({ edge }) => edge.presentation.source === 'state2' && edge.presentation.target === 'state1').slice(0, 2)
+    expect(pair).toHaveLength(2)
+    const points = state.pathPoints(pair[0]!.edge.path)
+    for (const shift of [0, 0.49, 0.5, 0.51]) {
+      const checkpoint = state.checkpoint()
+      state.setRoute(pair[1]!.at, points.map(point => ({ x: point.x + shift, y: point.y })))
+      const before = state.geometry.snapshot(), refs = state.edges.map((_, at) => state.sourceReferences(at)), rows = [...state.edges], checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'indistinctOccurrences')
+      expect(checked.checks.occurrences).toBe('complete')
+      expect(checked.metrics.indistinctOccurrences).toBe(shift < 0.5 ? 1 : 0)
+      expect(checked.violations.filter(v => v.kind === 'indistinctOccurrences')).toEqual(expected)
+      const projected = project(state), fullHard = hardViolations(assessLayout(state.graph, projected, state.setup.style))
+      expect(measureRubricMetrics(state.graph, projected, ['hard'], state.setup.style).hard).toBe(fullHard.filter(v => v.metric !== 'indistinctOccurrences').length)
+      expect(state.geometry.snapshot()).toEqual(before); for (const [at, row] of rows.entries()) expect(state.edges[at]).toBe(row); sameReferences(state, refs)
+      state.rollback(checkpoint)
+    }
+    expect(certifyGraphLayout(state).metrics.indistinctOccurrences).toBe(0)
+  })
+
+  test('real6337 named arrivals cannot share one marked endpoint while real82 unnamed fan-in can', () => {
+    for (const named of [true, false]) {
+      const source = named ? fixture('mermaid-6337') : fixtures.find(f => f.id === 'official/flowchart:flowchart.md#82')!.source, state = actual(source)
+      const ids = named ? ['ChatStore', 'GraphStore', 'ClientUI'] : ['b', 'c', 'd']
+      const first = state.edges.find(edge => edge.presentation.source === ids[0] && edge.presentation.target === ids[2])!, at = state.edges.findIndex(edge => edge.presentation.source === ids[1] && edge.presentation.target === ids[2]), edge = state.edges[at]!, points = state.pathPoints(edge.path)
+      points[points.length - 1] = state.pathPoints(first.path).at(-1)!
+      state.setRoute(at, points)
+      const checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'indistinctOccurrences')
+      expect(checked.checks.occurrences).toBe('complete')
+      expect(checked.violations.filter(v => v.kind === 'indistinctOccurrences')).toEqual(expected)
+      expect(expected.some(v => v.detail.includes('share one arrowhead'))).toBe(named)
+    }
+  })
+
+  test('pair conclusions survive later cancellation and each retry uses an unpoisoned fresh planner', () => {
+    const state = actual(fixture('mermaid-2131')), rows = state.edges.map((edge, at) => ({ edge, at })).filter(({ edge }) => edge.presentation.source === 'state2' && edge.presentation.target === 'state1')
+    for (const row of rows.slice(1)) state.setRoute(row.at, state.pathPoints(rows[0]!.edge.path))
+    const before = state.geometry.snapshot(), refs = state.edges.map((_, at) => state.sourceReferences(at)), complete = certifyGraphLayout(state)
+    expect(complete.metrics.indistinctOccurrences).toBe(3)
+    let incomplete = false, retained = false
+    for (let allowance = 0; allowance < complete.checks.operations; allowance++) {
+      const checked = certifyGraphLayout(state, { maxOperations: allowance })
+      expect(checked.checks.operations).toBeLessThanOrEqual(allowance)
+      expect(checked.checks.occurrences).toBe('unverified')
+      if (checked.metrics.indistinctOccurrences === 0) incomplete = true
+      if (checked.metrics.indistinctOccurrences > 0 && checked.metrics.indistinctOccurrences < 3) { retained = true; expect(checked.status).toBe('failed') }
+    }
+    expect(incomplete).toBe(true); expect(retained).toBe(true)
+    expect(certifyGraphLayout(state).metrics.indistinctOccurrences).toBe(3)
+    expect(state.geometry.snapshot()).toEqual(before); sameReferences(state, refs)
+  })
+})
+
+test('actual terminal sharing observer bills reindex, inherited style keys and class visits without publishing a partial pair', async () => {
+  const { assignTerminalRoster } = await import('../layout/terminal-assignment.ts'), { indistinctGeometryPairs } = await import('../layout/route-marker-clearance.ts')
+  const source = fixtures.find(f => f.id === 'official/flowchart:flowchart.md#82')!.source, produced = layoutGraphSync(parseMermaid(source)), selected = produced.edges.filter(e => ['b', 'c'].includes(e.source) && e.target === 'd')
+  expect(selected).toHaveLength(2)
+  // Deliberately changed source metadata tests the existing sharing arithmetic;
+  // it is not forged input to the authenticated numeric checker.
+  const rows = selected.map((edge, at) => ({ ...edge, inlineStyle: Object.assign(Object.create({ stroke: 'red' }), { 'stroke-width': '2' }), classNames: ['common', at ? 'last-b' : 'last-a'], points: edge.points.map(point => ({ ...point })) }))
+  rows[1]!.points[rows[1]!.points.length - 1] = { ...rows[0]!.points.at(-1)! }
+  const data = (at: number) => rows[at]!, points = (at: number) => rows[at]!.points, members = [0, 1], abort = Object.freeze({})
+  let visits = 0
+  const work = () => { visits++ }, complete: unknown[] = []
+  const expected = indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data, work), { work, completed: pair => complete.push(pair) })
+  expect(expected).toEqual([{ a: 0, b: 1, reason: 'arrowhead' }]); expect(complete).toEqual(expected)
+  expect(visits).toBeGreaterThanOrEqual(10)
+  for (let allowance = 0; allowance < visits; allowance++) {
+    let used = 0, failure: unknown
+    const completed: unknown[] = [], bounded = () => { if (used >= allowance) throw abort; used++ }
+    try { indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data, bounded), { work: bounded, completed: pair => completed.push(pair) }) } catch (error) { failure = error }
+    expect(failure).toBe(abort); expect(completed).toEqual([]); expect(used).toBe(allowance)
+  }
+  expect(indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data))).toEqual(expected)
+  rows[1]!.classNames[1] = 'last-a'
+  expect(indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data))).toEqual([])
+  rows[1]!.endMarker = 'cross'
+  expect(indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data))).toEqual([{ a: 0, b: 1, reason: 'arrowhead' }])
 })
