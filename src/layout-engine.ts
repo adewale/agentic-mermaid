@@ -2050,6 +2050,15 @@ export function prepareGraphLayoutText(graph: MermaidGraph, style: ResolvedRende
   return graphWithDisplayCaptions(graphWithNodeFontText(graph, style), style)
 }
 
+/** The source's pre-text route-curve projection, shared with cold direct
+ * production. Keep the original graph when there are no declared curves. */
+export function graphWithLayoutLinkCurves(graph: MermaidGraph): MermaidGraph {
+  return graph.linkCurves?.size ? {
+    ...graph,
+    edges: graph.edges.map((edge, index) => ({ ...edge, curve: edge.curve ?? graph.linkCurves!.get(index) ?? graph.linkCurves!.get('default') })),
+  } : graph
+}
+
 /**
  * Lay out a parsed MermaidGraph using ELK.js (synchronous).
  * Returns a fully positioned graph ready for rendering.
@@ -2058,10 +2067,7 @@ export function layoutGraphSync(
   graph: MermaidGraph,
   options: LayoutEngineOptions = {}
 ): PositionedGraph {
-  if (graph.linkCurves?.size) graph = {
-    ...graph,
-    edges: graph.edges.map((edge, index) => ({ ...edge, curve: edge.curve ?? graph.linkCurves!.get(index) ?? graph.linkCurves!.get('default') })),
-  }
+  graph = graphWithLayoutLinkCurves(graph)
   const optimization = layoutOptimization(Boolean(options.graphLayout?.quality || options.graphLayout?.viewport))
   return finishPositionedGraph(withRouteMarkerCache(() => optimization ? optimization.withLayoutOptimizationBudget(graph, options.graphLayout, () => layoutGraphWithBudget(graph, options)) : layoutGraphWithBudget(graph, options)))
 }
@@ -2278,19 +2284,7 @@ function layoutCandidate(
   // with post-compaction + forced model order. Crash-freedom is part of this
   // renderer's contract, so degrade through progressively plainer option
   // sets; the route-contract pass repairs whatever the survivor produces.
-  const ladder: Array<Record<string, string>> = [
-    {},
-    { 'elk.layered.feedbackEdges': 'false' },
-    { 'elk.layered.feedbackEdges': 'false', 'elk.layered.compaction.postCompaction.strategy': 'NONE' },
-    {
-      'elk.layered.feedbackEdges': 'false',
-      'elk.layered.compaction.postCompaction.strategy': 'NONE',
-      'elk.layered.crossingMinimization.forceNodeModelOrder': 'false',
-      'elk.layered.highDegreeNodes.treatment': 'false',
-    },
-  ]
-  // A graph above the layout cost thresholds keeps the plainest fallback only.
-  const degradations = options.layoutCost ? [ladder[0]!, ladder[ladder.length - 1]!].slice(0, options.layoutCost.maxElkAttemptsPerCandidate) : ladder
+  const degradations = graphPlacementDegradations(options)
   let result: ElkNode | undefined
   let lastError: unknown
   let degradationReason = 'exception'
@@ -2326,6 +2320,24 @@ function layoutCandidate(
   const elkResult = result
   orderConcurrencyRegions(elkResult, graph)
   return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual, tracks)
+}
+
+/** Exact source placement retry options; route/canvas failures are outside
+ * this ladder. Each invocation owns fresh option records. */
+export function graphPlacementDegradations(options: Pick<LayoutEngineOptions, 'layoutCost'>): Array<Record<string, string>> {
+  const ladder: Array<Record<string, string>> = [
+    {},
+    { 'elk.layered.feedbackEdges': 'false' },
+    { 'elk.layered.feedbackEdges': 'false', 'elk.layered.compaction.postCompaction.strategy': 'NONE' },
+    {
+      'elk.layered.feedbackEdges': 'false',
+      'elk.layered.compaction.postCompaction.strategy': 'NONE',
+      'elk.layered.crossingMinimization.forceNodeModelOrder': 'false',
+      'elk.layered.highDegreeNodes.treatment': 'false',
+    },
+  ]
+  // A graph above the layout cost thresholds keeps the plainest fallback only.
+  return options.layoutCost ? [ladder[0]!, ladder[ladder.length - 1]!].slice(0, options.layoutCost.maxElkAttemptsPerCandidate) : ladder
 }
 
 function layoutUntitledGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph {
