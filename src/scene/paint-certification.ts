@@ -75,8 +75,6 @@ const CLIPPED_RETAINED_PAINT = 'Final viewport does not contain retained paint'
 const CLIPPED_MARKER_PAINT = 'Final viewport does not contain serialized marker paint'
 const FIXED_VIEWPORT_PAINT = 'Paint bounds reach past a canvas the output does not repair; whether ink is clipped is unverified'
 export const TOLERANCE = 0.5
-/** Floating-point noise in layout arithmetic (a legend top at -3.6e-15); ink
- * within it of the canvas edge is on the canvas, not past it. */
 export const contains = (a: Rectangle, b: Rectangle, tolerance = 0): boolean => a.x <= b.x + tolerance && a.y <= b.y + tolerance && a.right >= b.right - tolerance && a.bottom >= b.bottom - tolerance
 const overlaps = rectanglesOverlap
 const boxCorners = (box: Rectangle): Point2D[] => [{ x: box.x, y: box.y }, { x: box.right, y: box.y }, { x: box.right, y: box.bottom }, { x: box.x, y: box.bottom }]
