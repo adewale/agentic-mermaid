@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { SaxesParser } from 'saxes'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { parseRegisteredMermaid } from '../agent/core.ts'
-import { positionFamilyArtifact } from '../agent/family-layouts.ts'
+import { positionFamilyArtifact, positionResolvedFamilyArtifact } from '../agent/family-layouts.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createGeometrySlab } from '../basalt/core/slab.ts'
 import { createLeafPaintList, writeLeaves } from '../basalt/svg/leaves.ts'
@@ -40,6 +40,7 @@ import { appendFinalRouteCanvas } from '../basalt/graph/route/canvas.ts'
 import { applyRouteTitle } from '../basalt/graph/route/title.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
+import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../experimental-performance.ts'
 
 function context(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedPacketDiagram> & { request: ResolvedRenderRequest } {
   const parsed = parseRegisteredMermaid(source)
@@ -978,7 +979,7 @@ describe('Basalt complete closed graph document', () => {
 })
 
 function nativeRouteRequest(source: string, options: RenderOptions = {}, resolution: RenderExecutionResolutionOptions = {}) {
-  const request = resolveRenderRequestForExecution(source, options, 'svg', undefined, resolution), plan = resolvedRenderExecutionPlanOf(request), context = resolvedFamilyRenderContextOf(request)
+  const request = resolveRenderRequestForExecution(source, options, 'svg', undefined, resolution)
   let selected: RouteStorage | undefined
   withGraphPlacementInputObserver(event => {
     if (selected) return
@@ -995,10 +996,11 @@ function nativeRouteRequest(source: string, options: RenderOptions = {}, resolut
     const edges = event.graph.edges.map((edge, index) => identities.intern({ id: edge.id ?? `source-edge:${index}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
     const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
     selected = extractDirectRoutes(placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding), dense, event.graph, event.routing).state
-  }, () => withTextMeasurementExecution(plan.textMeasurement, () => {
-    if (!plan.family.layout) throw new Error('Missing actual family layout producer')
-    plan.family.layout({ source: request.source, ...context })
-  }))
+  }, () => {
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('Missing actual parsed request')
+    withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(name => name !== 'position-cache'), () => positionResolvedFamilyArtifact(parsed.value, request))
+  })
   if (!selected) throw new Error('Source did not execute real direct placement')
   const canvas = appendFinalRouteCanvas(selected)
   return { state: selected, request, canvas }
@@ -1037,7 +1039,7 @@ describe('Basalt authentic same-slab rectangle documents', () => {
       '---\ntitle: "A wider source title\\nSecond source row"\n---\nflowchart TD\nA[Alpha]\naccTitle: Accessible & protected\naccDescr: Description var(--_node-fill)',
       '---\ntitle: Empty state title\n---\nstateDiagram-v2',
     ]
-    const options = [{}, { compact: true, idPrefix: 'native-', shadow: true, font: 'IBM Plex Sans', style: { roles: { node: { cornerRadius: 7.25, paddingX: 20 } } } }, { security: 'strict', transparent: true, font: 'Inter' }] satisfies RenderOptions[]
+    const options = [{}, { compact: true, idPrefix: 'native-', shadow: true, font: 'IBM Plex Sans', style: { roles: { node: { cornerRadius: 7.25, paddingX: 20 } } } }, { security: 'strict', transparent: true, font: 'Inter' }, { padding: 13.141592653589793, style: { roles: { node: { paddingX: 13.125, paddingY: 7.75 } } } }] satisfies RenderOptions[]
     for (const source of sources) for (const selected of options) {
       const value = nativeRouteRequest(source, selected), reference = graphContext(source, selected), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
       expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(reference), sceneBackendContext(reference.request)))
@@ -1054,6 +1056,14 @@ describe('Basalt authentic same-slab rectangle documents', () => {
     }
   })
 
+  test('a public paint-margin setup that differs from the supplied request is refused before writes', () => {
+    const value = nativeRouteRequest('---\ntitle: Paint margin\n---\nflowchart TD\nA', { padding: 3.141592653589793 }), revision = value.state.geometry.revision, owners = value.state.placement.identities.entries.length, points = value.state.geometry.points.owner.length
+    expect(value.state.setup.layoutPadding).toBe(8)
+    expect(() => writeRouteGraphSvg(value.state, value.canvas, value.request)).toThrow()
+    expect(value.state.geometry.revision).toBe(revision)
+    expect(value.state.placement.identities.entries.length).toBe(owners)
+    expect(value.state.geometry.points.owner.length).toBe(points)
+  })
   test('late unsupported content and source accessors refuse before paint or identity publication', () => {
     for (const source of ['flowchart TD\nA\nB((Circle))', 'flowchart LR\nA --> B', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\nA\nnote right of A : Note', 'stateDiagram-v2\nA : Alpha\nB : Beta']) {
       const value = nativeRouteRequest(source), revision = value.state.geometry.revision, ids = value.state.placement.identities.entries.length, boxes = value.state.geometry.boxes.owner.length, points = value.state.geometry.points.owner.length
