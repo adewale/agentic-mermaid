@@ -36,3 +36,26 @@ cutover or speed improvement is claimed.
 Commands: prepend `/workspace/basalt-tools/node_modules/@oven/bun-linux-x64/bin`
 to PATH; `bun test src/__tests__/basalt-writer.test.ts`; `bun run typecheck:core`;
 `node_modules/.bin/biome lint src/basalt/svg src/__tests__/basalt-writer.test.ts`.
+
+2026-12-21T12:01Z | `220ed5957032bec917580ee89096385585cc1ab7` pushed | PASS 45 tests across writer/direct-scene-validation/crisp-drawing, final core typecheck, focused lint, diff check | FAIL none | G1–G8 not run | Next: independent root review/integration of this code-only commit; final public finishing and complete glyph observations remain.
+
+Before this checkpoint, verified integration `2dd0614e8` was merged into this
+lane, retaining STATUS only here. Source changes include the approved optional
+common-document recipe hook in `scene/drawing.ts` + `shared/scene-document.ts`,
+and the packet field-group hook in `packet/renderer.ts`. Existing factories
+keep their previous path. Basalt no longer constructs discarded shell/group
+strings during capture. Closed recipes compile through existing legitimate
+theme/font builders, with canonical root order and exact field-group metadata,
+indentation, backdrop and closing tag.
+
+All actual official packet examples match current DefaultBackend bytes before
+graphical finishing. Font stacks/live variables/optional imports, transparency,
+shadows/backdrops, title bands, descending partial fields, Unicode and wrapping
+also match drawDirect bytes. Header observations retain post-format numbers
+(for example a raw layout height 550.5999999999999 writes as 550.6, exactly as
+today). No raw SVG/CSS header/footer operand is accepted.
+
+Still outside this boundary: final color resolution, accessibility injection,
+namespaces, viewport repairs, CSS scoping, compaction and final security policy.
+Prepared text observations still do not prove descendant glyph geometry.
+No public routing/cutover changed and no timing improvement is claimed.
