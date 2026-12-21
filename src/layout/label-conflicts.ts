@@ -52,7 +52,15 @@ export function measureLabelConflicts(
   style: Style,
   involved?: ReadonlySet<number>,
 ): LabelConflictCounts {
-  return measureLabelGeometryConflicts(positionedCaptionAccess(positioned, style), style, involved)
+  const labels = positionedLabels(positioned.edges, style)
+  if (labels.length === 0) return emptyCounts()
+  return countLabelConflicts(
+    labels,
+    positioned.nodes.map(node => rectangleFromSize(node.x, node.y, node.width, node.height)),
+    positioned.edges.map(edge => ({ points: edge.points, hidden: edge.style === 'invisible' })),
+    involved,
+    positionedFrames(positioned.groups ?? []),
+  )
 }
 
 export function measureLabelGeometryConflicts<Node, Edge, Group>(access: CaptionGeometry<Node, Edge, Group>, style: Style, involved?: ReadonlySet<number>): LabelConflictCounts {

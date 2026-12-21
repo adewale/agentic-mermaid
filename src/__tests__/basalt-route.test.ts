@@ -10,7 +10,7 @@ import { createPlacementTopology, compilePlacementTopology } from '../basalt/gra
 import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { extractDirectRoutes } from '../basalt/graph/route/index.ts'
 import { keepRouteGroupEndsOffCorners } from '../basalt/graph/route/extract.ts'
-import type { RouteStorage } from '../basalt/graph/route/model.ts'
+import { readRouteLaneInputs, type RouteStorage } from '../basalt/graph/route/model.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 
@@ -49,6 +49,9 @@ test('official State16 keeps authored concurrency order while owned routes follo
   const source = officialDiagrams().find(diagram => diagram.id === 'official/state:stateDiagram.md#16')!.source
   const state = routeSource(source), active = state.groups.find(group => group.source.id === 'Active')!
   const regions = active.children.map(at => state.groups[at]!)
+  const lane = readRouteLaneInputs(state)
+  expect(lane.groups.length).toBe(state.groups.length)
+  expect(lane.groups.filter(group => group.concurrencyRegion).length).toBe(3)
   expect(regions).toHaveLength(3)
   const expected = ['NumLockOff', 'CapsLockOff', 'ScrollLockOff']
   for (const [index, label] of expected.entries()) {
@@ -984,5 +987,213 @@ test('blocked outer lanes retain the actual labelled inner rescue, private peer 
     state.rollback(frame)
     const after = state.geometry.snapshot()
     expect({ points: after.points, paths: after.paths, boxes: after.boxes }).toEqual({ points: before.points, paths: before.paths, boxes: before.boxes }); expect(state.edges).toEqual(rows)
+  })
+})
+
+test('actual slab endpoint allocation preserves source slot order, semantic roles and constructed side-use exclusions', async () => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
+  const { allocateRoutePorts, allocateGeometryRoutePorts, buildRouteLaneContext, routeGeometrySideUse, classifyRoutes } = await import('../layout/route-geometry.ts')
+  const { hasConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
+  const source = 'flowchart LR\nA[Port source] --> B[Port target]\nA --> B\nB -->|return| A\nA --> A'
+  const actual: Array<{ slots: unknown; sideUse: unknown }> = []
+  let observed = 0
+  withLayoutPassObserver((pass, value) => {
+    if (pass !== 'applyParallelDuplicateLanes') return
+    const context = value as LayoutPassContext, classes = classifyRoutes(context.graph), plan = allocateRoutePorts(context, context.graph, classes)
+    const { ctx } = buildRouteLaneContext(context, context.graph, context.style, classes, edge => context.bundled.has(edge) && hasConstructedBundleRoute(edge))
+    expect(actual[observed++]!).toEqual({ slots: context.edges.map(edge => plan.byEdge.get(edge)), sideUse: [...ctx.sideUse!] })
+  }, () => routeSource(source, (state, tracks) => {
+    routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+    const parallel = routes.routeParallelLanes(state, tracks); routes.routeDuplicateLanes(state, parallel)
+    const access = createRouteAccess(state), classes = classifyRoutes(state.graph), snapshot = state.geometry.snapshot()
+    const plan = allocateGeometryRoutePorts(access, state.graph, classes)
+    const sideUse = routeGeometrySideUse(access, state.graph, classes, at => state.isBundled(at) && state.hasConstructedBundle(at))
+    expect(classes).toEqual(['primary-forward', 'primary-forward', 'feedback', 'self-loop'])
+    expect(plan.byEdge.get(0)?.source?.role).toBe('flow-source')
+    expect(plan.byEdge.get(2)?.source?.role).toBe('feedback-source')
+    expect(plan.byEdge.get(3)?.source?.role).toBe('self-loop-source')
+    expect(state.geometry.snapshot()).toEqual(snapshot)
+    actual.push({ slots: access.edges.map(at => plan.byEdge.get(at)), sideUse: [...sideUse] })
+  }))
+  expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
+})
+
+test.each([false, true])('straightener writes real slab ranges or retains the source blocker with exact rollback (blocked=%s)', async blocked => {
+  const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
+  const { tryStraighten, tryStraightenGeometry, laneContextFor } = await import('../layout/route-lanes.ts')
+  const { assignTerminalRoster } = await import('../layout/terminal-assignment.ts')
+  const { geometryCandidateMarkerBlocker, geometryMarkerPeers, ownsLayoutRouteInputs } = await import('../layout/route-marker-clearance.ts')
+  const { countOpposingRouteOverlaps } = await import('../shared/edge-overlaps.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const { axisFor } = await import('../layout/route-geometry.ts')
+  const source = `flowchart LR\nS[Contract source] --> T[Contract target]\nC[${blocked ? 'Blocked' : 'Clear'}]`
+  routeSource(source, state => {
+    const output = layoutGraphSync(parseMermaid(source)), nodes = output.nodes.map(node => ({ ...node })), edges = output.edges.map(edge => ({ ...edge }))
+    const boxes = new Map([['S', { x: 0, y: 0, width: 100, height: 100 }], ['T', { x: 300, y: 32, width: 100, height: 100 }], ['C', { x: blocked ? 150 : 1000, y: 0, width: 80, height: 132 }]])
+    const access = createRouteAccess(state)
+    for (const node of nodes) Object.assign(node, boxes.get(node.id)!)
+    for (const at of access.nodes) access.setBox(at, boxes.get(access.id(at))!)
+    const written = () => [{ x: 100, y: 50 }, { x: 200, y: 50 }, { x: 200, y: 82 }, { x: 300, y: 82 }]
+    edges[0]!.points = written(); access.setPoints(0, written())
+    const { ctx, axis } = laneContextFor(nodes, edges, state.graph.direction, state.setup.style)
+    const expected = tryStraighten(edges[0]!, nodes.find(node => node.id === 'S')!, nodes.find(node => node.id === 'T')!, ctx, axis)
+    const roster = [...access.edges], terminals = assignTerminalRoster(roster, access.edge)
+    const peers = geometryMarkerPeers(roster, at => ({ ...access.edge(at), points: access.points(at) }), state.setup.style, () => ownsLayoutRouteInputs(roster, state.setup.style), terminals)
+    const frame = access.begin(), before = state.geometry.snapshot(), rows = [...state.edges]
+    const result = tryStraightenGeometry({ ...access, style: state.setup.style, terminals: () => terminals,
+      markerBlocker: (at, points, owner) => geometryCandidateMarkerBlocker(at, { ...access.edge(at), points: access.points(at) }, points, peers, state.setup.style, owner),
+      reducesOpposingInk(at, points, current) {
+        const others = access.edges.filter(other => other !== at).map(other => ({ style: access.edge(other).style, points: access.points(other) }))
+        return countOpposingRouteOverlaps([{ style: access.edge(at).style, points }, ...others]) < countOpposingRouteOverlaps([{ style: access.edge(at).style, points: current }, ...others])
+      },
+    }, 0, access.nodes.find(at => access.id(at) === 'S')!, access.nodes.find(at => access.id(at) === 'T')!, axisFor(state.graph.direction))
+    expect(result).toEqual(expected); expect(result.applied).toBe(!blocked)
+    expect(access.points(0)).toEqual(edges[0]!.points)
+    if (blocked) expect(state.geometry.snapshot()).toEqual(before)
+    else { expect(access.points(0)).toHaveLength(2); expect(state.geometry.paths.pointCount[state.edges[0]!.path]).toBe(2) }
+    frame.rollback()
+    const after = state.geometry.snapshot()
+    expect({ points: after.points, paths: after.paths, boxes: after.boxes }).toEqual({ points: before.points, paths: before.paths, boxes: before.boxes }); expect(state.edges).toEqual(rows)
+  })
+})
+
+test('actual producer certificates preserve object identity, own presence and nested rollback without changing source references', async () => {
+  const { parseMermaid } = await import('../parser.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const { readRouteLayoutInputs } = await import('../basalt/graph/route/model.ts')
+  const source = 'flowchart LR\nS[Claim source] -->|caption| T[Claim target]'
+  routeSource(source, state => {
+    const certificate = layoutGraphSync(parseMermaid(source)).edges[0]!.routeCertificate!
+    const row = state.edges[0]!, keys = Object.keys(row.presentation), geometry = state.geometry.snapshot(), references = state.sourceReferences(0)
+    const outer = state.checkpoint()
+    state.setRouteCertificate(0, certificate)
+    const claimed = state.edges[0]!
+    expect(claimed.presentation.routeCertificate).toBe(certificate)
+    expect(readRouteLayoutInputs(state).edges[0]!.routeCertificate).toBe(certificate)
+    expect(Object.keys(claimed.presentation)).toEqual(keys.includes('routeCertificate') ? keys : [...keys, 'routeCertificate'])
+    expect(state.geometry.snapshot()).toEqual(geometry); expect(state.sourceReferences(0)).toEqual(references)
+    expect(readRouteLayoutInputs(state).edges[0]!.label).toBe(row.label)
+    state.setRouteCertificate(0, certificate)
+    expect(state.edges[0]).toBe(claimed)
+    const inner = state.checkpoint()
+    state.clearRouteCertificate(0)
+    expect(Object.hasOwn(state.edges[0]!.presentation, 'routeCertificate')).toBe(true)
+    expect(state.edges[0]!.presentation.routeCertificate).toBeUndefined()
+    expect(readRouteLayoutInputs(state).edges[0]!.routeCertificate).toBeUndefined()
+    const point = state.point(row.label!)
+    state.setLabel(0, { x: point.x + 3, y: point.y })
+    state.setRouteCertificate(0, certificate)
+    expect(state.edges[0]!.presentation.routeCertificate).toBe(certificate)
+    state.rollback(inner)
+    expect(state.edges[0]).toBe(claimed); expect(state.sourceReferences(0)).toEqual(references)
+    state.rollback(outer)
+    expect(state.edges[0]).toBe(row)
+    expect(Object.keys(state.edges[0]!.presentation)).toEqual(keys)
+    expect(state.sourceReferences(0)).toEqual(references)
+    const restored = state.geometry.snapshot()
+    expect({ points: restored.points, paths: restored.paths, boxes: restored.boxes }).toEqual({ points: geometry.points, paths: geometry.paths, boxes: geometry.boxes })
+  })
+})
+
+test('authenticated claim reads retain inherited data and refuse accessors without executing them', async () => {
+  const { readRouteLayoutInputs } = await import('../basalt/graph/route/model.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const source = 'flowchart LR\nA[Descriptor source] --> B[Descriptor target]'
+  routeSource(source, state => {
+    const certificate = layoutGraphSync(parseMermaid(source)).edges[0]!.routeCertificate!
+    const original = state.edges[0]!, { path, label, ...row } = original
+    const descriptors = Object.getOwnPropertyDescriptors(original.presentation)
+    delete descriptors.routeCertificate
+    const inherited = Object.create({ routeCertificate: certificate }, descriptors)
+    const outer = state.checkpoint(), at = state.addEdge({ ...row, presentation: Object.freeze(inherited) }, state.pathPoints(path), label === undefined ? undefined : state.point(label))
+    const read = readRouteLayoutInputs(state).edges[at]!
+    expect(read.routeCertificate).toBe(certificate)
+    state.rollback(outer)
+    expect(() => read.routeCertificate).toThrow('Route layout source or storage references changed')
+    let executed = 0
+    const accessor = Object.create(null, descriptors)
+    Object.defineProperty(accessor, 'routeCertificate', { get() { executed++; return certificate }, enumerable: true })
+    const inner = state.checkpoint(), index = state.addEdge({ ...row, presentation: Object.freeze(accessor) }, state.pathPoints(path), label === undefined ? undefined : state.point(label))
+    const partial = readRouteLayoutInputs(state)
+    expect(executed).toBe(0)
+    expect(() => partial.edges[index]!.routeCertificate).toThrow('Route layout source or storage references changed')
+    expect(executed).toBe(0)
+    state.rollback(inner)
+  })
+})
+
+test('published lane facts retain real nested groups and metadata while geometry, claims and private construction remain live', async () => {
+  const { readRouteLaneInputs } = await import('../basalt/graph/route/model.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const source = 'flowchart LR\nsubgraph Outer[Outer title]\nsubgraph Inner[Inner title]\nA[Lane source] e@-->|caption| B[Lane target]\nend\nend\nclassDef red stroke:#f00,stroke-width:2\nclass e red'
+  routeSource(source, state => {
+    const input = readRouteLaneInputs(state), before = state.geometry.snapshot(), sourceReferences = state.sourceReferences(0)
+    expect(input.geometry.identity).toBe(state.geometry.identity)
+    expect(input.style).toBe(state.setup.style); expect(input.direction).toBe(state.graph.direction)
+    expect(input.groups.map(group => group.id)).toEqual(state.groups.map(group => group.source.id))
+    expect(input.groupRoots).toEqual(state.groupRoots)
+    for (const [at, group] of input.groups.entries()) { expect(group.children).toBe(state.groups[at]!.children); expect(Object.isFrozen(group.children)).toBe(true); expect(group.labelBlock).toBe(state.groups[at]!.labelBlock) }
+    expect(input.edges[0]!.presentation.inlineStyle).toBe(state.edges[0]!.presentation.inlineStyle)
+    expect(input.edges[0]!.presentation.classNames).toBe(state.edges[0]!.presentation.classNames)
+    expect(state.geometry.snapshot()).toEqual(before); expect(input.sourceReferences(0)).toEqual(sourceReferences)
+    const originalConstruction = input.hasConstructed(0), originalOwns = input.ownsInputs(), construction = state.hasConstructedBundle, owns = state.ownsLayoutInputs, point = state.point
+    state.hasConstructedBundle = () => !originalConstruction; state.ownsLayoutInputs = () => !originalOwns; state.point = () => ({ x: -999, y: -999 })
+    try { expect(input.hasConstructed(0)).toBe(originalConstruction); expect(input.ownsInputs()).toBe(originalOwns); expect(input.point(state.edges[0]!.label!)).not.toEqual({ x: -999, y: -999 }) }
+    finally { state.hasConstructedBundle = construction; state.ownsLayoutInputs = owns; state.point = point }
+    const frame = state.checkpoint(), route = state.pathPoints(state.edges[0]!.path)
+    route[1] = { x: route[1]!.x + 1, y: route[1]!.y }
+    state.setRoute(0, route)
+    expect(input.pathPoints(state.edges[0]!.path)).toEqual(route)
+    const certificate = layoutGraphSync(parseMermaid(source)).edges[0]!.routeCertificate!
+    state.setRouteCertificate(0, certificate)
+    expect(input.edges[0]!.routeCertificate).toBe(certificate)
+    expect(readRouteLaneInputs(state)).toBe(input)
+    state.rollback(frame)
+    expect(input.sourceReferences(0)).toEqual(sourceReferences)
+    const direction = state.graph.direction
+    state.graph.direction = direction === 'BT' ? 'LR' : 'BT'
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    state.graph.direction = direction
+    expect(readRouteLaneInputs(state)).toBe(input)
+  })
+})
+
+test('lane admission guards hidden inherited cross-style presence without strengthening the partial reader', async () => {
+  const { readRouteLaneInputs, readRouteLayoutInputs } = await import('../basalt/graph/route/model.ts')
+  const { paintsAlike } = await import('../layout/terminal-assignment.ts')
+  const source = 'flowchart LR\nA[First source] --> T[Shared target]\nB[Second source] --> T\nlinkStyle 0 stroke-width:2,stroke-dasharray:4 2\nlinkStyle 1 stroke-width:2'
+  routeSource(source, state => {
+    const input = readRouteLaneInputs(state), a = input.edges[0]!.presentation, b = input.edges[1]!.presentation
+    expect(paintsAlike(a, b)).toBe(false)
+    const key = 'stroke-dasharray', descriptor = Object.getOwnPropertyDescriptor(Object.prototype, key)
+    expect(descriptor).toBeUndefined()
+    Object.defineProperty(Object.prototype, key, { value: a.inlineStyle![key], configurable: true })
+    try {
+      expect(paintsAlike(a, b)).toBe(true)
+      expect(() => readRouteLaneInputs(state)).toThrow()
+      expect(readRouteLayoutInputs(state).geometry.identity).toBe(state.geometry.identity)
+    } finally { if (descriptor) Object.defineProperty(Object.prototype, key, descriptor); else Reflect.deleteProperty(Object.prototype, key) }
+    expect(readRouteLaneInputs(state)).toBe(input)
+  })
+})
+
+test('missing genuine preparation stays unknown at the complete publication boundary while partial layout reads remain valid', async () => {
+  const { createRouteStorage, readRouteLaneInputs, readRouteLayoutInputs } = await import('../basalt/graph/route/model.ts')
+  const { prepareRouteNodes } = await import('../basalt/graph/route/prepare.ts')
+  routeSource('flowchart LR\nA[Prepared source] -->|Actual caption| B[Prepared target]', state => {
+    const raw = createRouteStorage(state.placement, state.topology, state.graph, state.setup)
+    prepareRouteNodes(raw)
+    const { path, label, ...row } = state.edges[0]!
+    raw.addEdge({ ...row, labelBlock: undefined }, state.pathPoints(path), label === undefined ? undefined : state.point(label))
+    const before = raw.geometry.snapshot()
+    raw.sealLaneInputs()
+    expect(raw.geometry.snapshot()).toEqual(before)
+    expect(() => readRouteLaneInputs(raw)).toThrow('Complete route lane facts')
+    expect(readRouteLayoutInputs(raw).edges[0]!.labelBlock).toBeUndefined()
+    expect(() => raw.sealLaneInputs()).toThrow('already sealed')
   })
 })

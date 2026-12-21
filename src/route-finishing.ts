@@ -53,6 +53,7 @@ import { routeMeetsSelfLoop } from './layout/route-self-loops.ts'
 import { extendTerminalRuns, terminalRunLength } from './layout/terminal-clearance.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { clearanceBoxes, routeClearanceFindings } from './route-clearance.ts'
+import type { ShapeRoutingInput } from './shape-outline.ts'
 import { endFront, pointOnRoutingBoundary, shapeRoutingProfile, type EndFront } from './shape-outline.ts'
 import { resolveLabelContent } from './shared/display-text.ts'
 import { countPointPairCrossings } from './shared/edge-crossing-pair.ts'
@@ -151,40 +152,23 @@ function scanRouteHitches(positioned: { nodes: PositionedNode[]; edges: Position
   )
   const nodeMap = indexRouteNodes(positioned.nodes)
   const sideUse = ctx.sideUse!
-  const hitches: RouteHitch[] = []
-  const closedEdges = new Set<PositionedEdge>()
   const warningIds = positionedEdgeWarningIds(positioned.edges)
-
-  for (const edge of positioned.edges) {
-    const cert = edge.routeCertificate
-    if (!cert || hasBundleRouteExemption(edge)) continue
-    if (cert.routeClass !== 'primary-forward' && cert.routeClass !== 'feedback') continue
-    const edgeAxis: Axis = cert.routeClass === 'feedback' ? { ...axis, sign: axis.sign === 1 ? -1 : 1 } : axis
-    const points = simplifyPolyline(edge.points)
-    if (points.length <= 2) continue
-    const source = nodeMap.get(edge.source)
-    const target = nodeMap.get(edge.target)
-    if (!source || !target) continue
-    if (!isStraightenable(source)) continue
-    if (!isStraightenable(target)) continue
-    if (cert.routeClass !== 'feedback' && !isMonotoneStaircase(points, edgeAxis)) continue
-    const portConstraint = diamondSpreadTargetPortConstraint(edge, source, target, ctx, edgeAxis)
-    if (portConstraint && satisfiesDiamondSpreadTargetPortConstraint(edge, source, target, portConstraint)) continue
-    // Vertex-emit edges (single-line diamond side) bend deliberately when no
-    // straight vertex lane exists; their probe is restricted to that lane.
-    const srcSideUse = sideUse.get(`${edge.source}:${facingSide(edgeAxis, 1)}`) ?? 1
-    const emitFromVertex = cert.routeClass === 'primary-forward' && hasFacetAttachments(source) && srcSideUse === 1 && portSharpness(source) >= portSharpness(target)
-    const vertexLane = emitFromVertex ? source[edgeAxis.cross] + (edgeAxis.cross === 'y' ? source.height : source.width) / 2 : undefined
-    // Validation probes a copy; final closure applies the same proof to the
-    // actual edge. Because the context owns the live edge array, later edges
-    // see every earlier closure and cannot be admitted against stale routes.
-    const probe: PositionedEdge = close ? edge : { ...edge, points: points.map(p => ({ ...p })) }
-    const attempt = tryStraighten(probe, source, target, ctx, edgeAxis, vertexLane, edge)
-    if (attempt.applied) {
-      hitches.push({ edge: warningIds.get(edge)!, deviationPx: Math.round(crossDeviation(points, edgeAxis) * 10) / 10 })
-      if (close) closedEdges.add(edge)
-    }
-  }
+  const found = findRouteHitchesGeometry({ edges: positioned.edges, axis, sideUse,
+    node: id => nodeMap.get(id), shape: node => node, edge: edge => edge, points: edge => edge.points,
+    claim: edge => edge.routeCertificate, bundleExempt: hasBundleRouteExemption, warning: edge => warningIds.get(edge)!,
+    spreadSatisfied(edge, source, target, edgeAxis) {
+      const constraint = diamondSpreadTargetPortConstraint(edge, source, target, ctx, edgeAxis)
+      return !!constraint && satisfiesDiamondSpreadTargetPortConstraint(edge, source, target, constraint)
+    },
+    probe(edge, source, target, points, edgeAxis, vertexLane) {
+      // Validation probes a copy; closing uses the actual edge. Later
+      // probes retain the original live peer roster and its current paint.
+      const probe = close ? edge : { ...edge, points: points.map(point => ({ ...point })) }
+      return tryStraighten(probe, source, target, ctx, edgeAxis, vertexLane, edge).applied
+    },
+  })
+  const hitches = found.map(({ edge, deviationPx }) => ({ edge, deviationPx }))
+  const closedEdges = close ? new Set(found.map(hit => hit.member)) : new Set<PositionedEdge>()
 
   if (closedEdges.size > 0) {
     const finalPortPlan = allocateRoutePorts(positioned, graph, classes)
@@ -208,6 +192,55 @@ function scanRouteHitches(positioned: { nodes: PositionedNode[]; edges: Position
       }
     }
   }
+  return hitches
+}
+
+/** Required read/probe authority for the existing hitch loop. A numeric
+ * consumer must obtain it from the genuine audit lane factory; ordinary
+ * claims or a caller-provided bundle bit cannot establish these dependencies. */
+export interface RouteHitchRead<Node, Edge> {
+  readonly edges: readonly Edge[]
+  readonly axis: Axis
+  readonly sideUse: ReadonlyMap<string, number>
+  node(id: string): Node | undefined
+  shape(node: Node): ShapeRoutingInput
+  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target'>
+  points(edge: Edge): Point[]
+  claim(edge: Edge): Pick<RouteCertificate, 'routeClass'> | undefined
+  bundleExempt(edge: Edge): boolean
+  warning(edge: Edge): string
+  spreadSatisfied(edge: Edge, source: Node, target: Node, axis: Axis): boolean
+  probe(edge: Edge, source: Node, target: Node, simplified: Point[], axis: Axis, vertexLane: number | undefined): boolean
+}
+
+/** Same authored selection, actual probe and one-decimal deviation reading.
+ * This performs no context construction or certification of its own. */
+export function findRouteHitchesGeometry<Node, Edge>(read: RouteHitchRead<Node, Edge>): Array<RouteHitch & { member: Edge }> {
+  const hitches: Array<RouteHitch & { member: Edge }> = []
+  for (const edge of read.edges) {
+    const cert = read.claim(edge)
+    if (!cert || read.bundleExempt(edge)) continue
+    if (cert.routeClass !== 'primary-forward' && cert.routeClass !== 'feedback') continue
+    const edgeAxis: Axis = cert.routeClass === 'feedback' ? { ...read.axis, sign: read.axis.sign === 1 ? -1 : 1 } : read.axis
+    const points = simplifyPolyline(read.points(edge))
+    if (points.length <= 2) continue
+    const source = read.node(read.edge(edge).source)
+    const target = read.node(read.edge(edge).target)
+    if (source === undefined || target === undefined) continue
+    if (!isStraightenable(read.shape(source))) continue
+    if (!isStraightenable(read.shape(target))) continue
+    if (cert.routeClass !== 'feedback' && !isMonotoneStaircase(points, edgeAxis)) continue
+    if (read.spreadSatisfied(edge, source, target, edgeAxis)) continue
+    // Vertex-emit edges (single-line diamond side) bend deliberately when no
+    // straight vertex lane exists; their probe is restricted to that lane.
+    const srcSideUse = read.sideUse.get(`${read.edge(edge).source}:${facingSide(edgeAxis, 1)}`) ?? 1
+    const emitFromVertex = cert.routeClass === 'primary-forward' && hasFacetAttachments(read.shape(source)) && srcSideUse === 1 && portSharpness(read.shape(source)) >= portSharpness(read.shape(target))
+    const vertexLane = emitFromVertex ? read.shape(source)[edgeAxis.cross] + (edgeAxis.cross === 'y' ? read.shape(source).height : read.shape(source).width) / 2 : undefined
+    if (read.probe(edge, source, target, points, edgeAxis, vertexLane)) {
+      hitches.push({ member: edge, edge: read.warning(edge), deviationPx: Math.round(crossDeviation(points, edgeAxis) * 10) / 10 })
+    }
+  }
+
   return hitches
 }
 

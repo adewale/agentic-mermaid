@@ -1,0 +1,134 @@
+import type { Direction, Point } from '../../../types.ts'
+import type { LabelMetricsStyle } from '../../../layout/route-geometry.ts'
+import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
+import type { RouteEdge, RouteGroup, RouteLayoutEdge, RouteLayoutInputs, RouteLayoutNode, RouteNode } from './model.ts'
+
+type Field = { readonly owner?: object; readonly value: unknown; readonly present: boolean }
+type Data = (value: object, key: string) => Field
+type Retain = (value: object, keys: readonly string[], exactKeys?: boolean) => () => void
+export interface RouteLaneGroup {
+  readonly owner: number
+  readonly box: number
+  readonly id: string
+  readonly headerHeight: number
+  readonly labelBlock: PixelTextBlock
+  readonly concurrencyRegion?: true
+  readonly children: readonly number[]
+}
+export interface RouteLaneEdge extends RouteLayoutEdge { readonly presentation: Readonly<RouteEdge['presentation']> }
+/** Authenticated facts for the actual lane producer/auditor. Geometry and
+ * claims stay live; these rows contain only metadata and primitive handles. */
+export interface RouteLaneInputs extends Omit<RouteLayoutInputs, 'edges'> {
+  readonly edges: readonly RouteLaneEdge[]
+  readonly groups: readonly RouteLaneGroup[]
+  readonly groupRoots: readonly number[]
+  readonly style: Readonly<LabelMetricsStyle & { groupLabelPaddingX?: number }>
+  readonly direction: Direction
+  point(at: number): Point
+  pathPoints(path: number): Point[]
+  sourceReferences(at: number): Readonly<{ points: object; vertices: readonly object[]; label?: object }>
+  hasConstructed(at: number): boolean
+  isBundled(at: number): boolean
+  ownsInputs(): boolean
+  verify(): void
+}
+interface LaneCapture {
+  readonly base: RouteLayoutInputs
+  readonly nodes: readonly RouteNode[]
+  readonly edges: readonly RouteEdge[]
+  readonly groups: readonly RouteGroup[]
+  readonly roots: readonly number[]
+  readonly style: RouteLaneInputs['style']
+  readonly direction: Direction
+  readonly data: Data
+  readonly retain: Retain
+  readonly verifyBase: () => void
+  readonly point: RouteLaneInputs['point']
+  readonly pathPoints: RouteLaneInputs['pathPoints']
+  readonly sourceReferences: RouteLaneInputs['sourceReferences']
+  readonly hasConstructed: (at: number) => boolean
+  readonly isBundled: (at: number) => boolean
+  readonly ownsInputs: () => boolean
+}
+const terminalFields = ['id', 'source', 'target', 'edgeIndex', 'style', 'label', 'labelContent', 'curve', 'animate', 'animation', 'hasArrowStart', 'hasArrowEnd', 'startMarker', 'endMarker', 'inlineStyle', 'classNames'] as const
+const styleFields = ['edgeLabelFontSize', 'edgeLabelFontWeight', 'edgeTextTransform', 'edgeLetterSpacing', 'lineWidth', 'nodeLineWidth', 'edgeStrokeColor', 'edgeBendRadius', 'groupLabelPaddingX'] as const
+function unknownFacts(): never { throw new TypeError('Complete route lane facts are unavailable or changed') }
+function prepared(block: PixelTextBlock | undefined): block is PixelTextBlock {
+  if (!block || !isImmutablePixelTextPart(block) || !isRetainedPixelText(block)) return false
+  const unit = Object.getOwnPropertyDescriptor(block, 'unit'), width = Object.getOwnPropertyDescriptor(block, 'width'), height = Object.getOwnPropertyDescriptor(block, 'height')
+  return !!unit && 'value' in unit && unit.value === 'px' && !!width && 'value' in width && typeof width.value === 'number' && Number.isFinite(width.value) && width.value >= 0
+    && !!height && 'value' in height && typeof height.value === 'number' && Number.isFinite(height.value) && height.value >= 0
+}
+const enumerable = (value: object): string[] => { const keys: string[] = []; for (const key in value) keys.push(key); return keys }
+
+/** Called only by the constructor's actual publication seal. Unsupported
+ * complete facts never prevent use of the established partial layout reader. */
+export function captureRouteLaneInputs(input: LaneCapture): RouteLaneInputs {
+  const { data, retain, base } = input, guards: Array<() => void> = []
+  const field = <T extends object, K extends keyof T & string>(value: T, key: K): T[K] => data(value, key).value as T[K]
+  const nodeCount = input.nodes.length, edgeCount = input.edges.length, groupCount = input.groups.length
+  if (!Object.isFrozen(input.style)) unknownFacts()
+  guards.push(retain(input.style, [...new Set([...Object.getOwnPropertyNames(input.style), ...styleFields])], true))
+  const nodes: readonly RouteLayoutNode[] = Object.freeze(input.nodes.map((node, at) => Object.freeze({ ...base.nodes[at]!, ...(node.inlineStyle ? { inlineStyle: node.inlineStyle } : {}) })))
+  const styles = [...new Set(input.edges.flatMap(edge => field(edge.presentation, 'inlineStyle') ? [field(edge.presentation, 'inlineStyle')!] : []))]
+  const styleKeys = [...new Set(styles.flatMap(style => enumerable(style)))]
+  for (const style of styles) {
+    const keys = enumerable(style), keep = retain(style, [...new Set([...Object.getOwnPropertyNames(style), ...styleKeys, 'stroke', 'stroke-width'])], true)
+    // paintsAlike uses both for..in order and `key in otherStyle`; retain
+    // missing cross-style keys too, including non-enumerable inherited data.
+    guards.push(() => { keep(); const current = enumerable(style); if (current.length !== keys.length || current.some((key, at) => key !== keys[at])) unknownFacts() })
+  }
+  const edges: readonly RouteLaneEdge[] = Object.freeze(input.edges.map((row, at) => {
+    const presentation = row.presentation, prototype = Object.getPrototypeOf(presentation)
+    const keys = [...new Set([...Object.getOwnPropertyNames(presentation).filter(key => key !== 'routeCertificate'), ...terminalFields])]
+    const fields = keys.map(key => [key, data(presentation, key)] as const)
+    const ownKeys = Object.getOwnPropertyNames(presentation).filter(key => key !== 'routeCertificate')
+    const ownEnumerable = Object.keys(presentation).filter(key => key !== 'routeCertificate')
+    const source = base.edges[at]!
+    if (field(presentation, 'label') && !prepared(source.labelBlock)) unknownFacts()
+    const classes = field(presentation, 'classNames')
+    if (classes) {
+      if (!Array.isArray(classes)) unknownFacts()
+      guards.push(retain(classes, [...new Set([...Object.getOwnPropertyNames(classes), 'length', ...Array.from({ length: classes.length }, (_, index) => String(index))])], true))
+    }
+    const verify = () => {
+      const current = input.edges[at]
+      if (!current || current.owner !== row.owner || current.path !== row.path || current.sourceIndex !== row.sourceIndex || Object.getPrototypeOf(current.presentation) !== prototype) unknownFacts()
+      const currentKeys = Object.getOwnPropertyNames(current.presentation).filter(key => key !== 'routeCertificate'), currentEnumerable = Object.keys(current.presentation).filter(key => key !== 'routeCertificate')
+      if (currentKeys.length !== ownKeys.length || currentKeys.some((key, index) => key !== ownKeys[index]) || currentEnumerable.length !== ownEnumerable.length || currentEnumerable.some((key, index) => key !== ownEnumerable[index])) unknownFacts()
+      for (const [key, before] of fields) {
+        const actual = data(current.presentation, key), owner = before.owner === presentation ? current.presentation : before.owner
+        if (actual.present !== before.present || actual.owner !== owner || actual.value !== before.value) unknownFacts()
+      }
+      data(current.presentation, 'routeCertificate')
+    }
+    guards.push(verify)
+    return Object.freeze({ owner: source.owner, from: source.from, to: source.to, path: source.path, sourceIndex: source.sourceIndex,
+      get presentation() { verify(); return input.edges[at]!.presentation },
+      ...(source.labelBlock ? { labelBlock: source.labelBlock } : {}), get label() { return source.label },
+      get routeCertificate() { return source.routeCertificate }, ...(source.inlineStrokeWidth !== undefined ? { inlineStrokeWidth: source.inlineStrokeWidth } : {}),
+    })
+  }))
+  const groups: readonly RouteLaneGroup[] = Object.freeze(input.groups.map(row => {
+    if (!Object.isFrozen(row.children) || !prepared(row.labelBlock)) unknownFacts()
+    const source = row.source, keep = retain(source, ['id', 'concurrencyRegion'])
+    const value = Object.freeze({ owner: row.owner, box: row.box, id: field(source, 'id'), headerHeight: row.headerHeight, labelBlock: row.labelBlock,
+      ...(field(source, 'concurrencyRegion') !== undefined ? { concurrencyRegion: field(source, 'concurrencyRegion') } : {}), children: row.children })
+    guards.push(() => { keep(); if (base.geometry.boxes.owner[row.box] !== row.owner || base.geometry.boxes.role[row.box] !== 'group') unknownFacts() })
+    return value
+  }))
+  const roots = Object.freeze([...input.roots])
+  const verify = () => {
+    input.verifyBase()
+    if (input.nodes.length !== nodeCount || input.edges.length !== edgeCount || input.groups.length !== groupCount || input.roots.length !== roots.length || roots.some((at, index) => at !== input.roots[index])) unknownFacts()
+    for (const keep of guards) keep()
+  }
+  const occurrence = (at: number): void => { if (!Number.isSafeInteger(at) || at < 0 || at >= edgeCount) unknownFacts(); void edges[at]!.routeCertificate }
+  verify()
+  return Object.freeze({ geometry: base.geometry, index: base.index, identities: base.identities, nodes, edges, groups, groupRoots: roots, style: input.style, direction: input.direction,
+    point: input.point, pathPoints: input.pathPoints, sourceReferences: input.sourceReferences,
+    hasConstructed(at: number) { occurrence(at); return input.hasConstructed(at) },
+    isBundled(at: number) { occurrence(at); return input.isBundled(at) },
+    ownsInputs: input.ownsInputs, verify,
+  })
+}
