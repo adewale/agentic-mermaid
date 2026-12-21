@@ -2,16 +2,15 @@ import { expect, test } from 'bun:test'
 import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
 import { placeGraph } from '../basalt/graph/place/direct.ts'
-import { extractDirectRoutes } from '../basalt/graph/route/index.ts'
+import { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, extractDirectRoutes } from '../basalt/graph/route/index.ts'
 import { createRouteStorage, type RouteStorage } from '../basalt/graph/route/model.ts'
 import { translateRouteOrigin } from '../basalt/graph/route/origin.ts'
 import { parseMermaid } from '../parser.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { layoutGraphSync, withGraphPlacementInputObserver } from '../layout-engine.ts'
-import { type LabelMetricsStyle } from '../layout/route-geometry.ts'
-import { labelRectangle } from '../shared/edge-label-geometry.ts'
+import { translateGeometryToNonNegativeOrigin, type LabelMetricsStyle } from '../layout/route-geometry.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
-import type { Point, PositionedEdge } from '../types.ts'
+import type { PositionedNode, PositionedGroup, PositionedEdge } from '../types.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 function routeSource(source: string, extract = true): RouteStorage {
@@ -37,50 +36,14 @@ function routeSource(source: string, extract = true): RouteStorage {
   return selected
 }
 
-type ScalarNode = { id: string; x: number; y: number; width: number; height: number }
-type ScalarGroup = ScalarNode & { children: ScalarGroup[] }
-type ScalarEdge = Pick<PositionedEdge, 'label' | 'labelContent' | 'labelBlock'> & { points: Point[]; labelPosition?: Point }
-/** Evaluation-only projection. It is never passed back into the candidate. */
-function project(state: RouteStorage): { nodes: ScalarNode[]; groups: ScalarGroup[]; edges: ScalarEdge[] } {
+/** Evaluation-only scalar compatibility projection, never candidate input. */
+function project(state: RouteStorage): { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] } {
   const frame = (at: number) => { const box = state.box(at); return { x: box.x, y: box.y, width: box.width, height: box.height } }
-  const group = (at: number): ScalarGroup => { const row = state.groups[at]!; return { id: row.source.id, ...frame(row.box), children: row.children.map(group) } }
+  const group = (at: number): PositionedGroup => { const row = state.groups[at]!; return { id: row.source.id, label: row.source.label, labelBlock: row.labelBlock, ...frame(row.box), children: row.children.map(group) } }
   return {
-    nodes: state.nodes.map(row => ({ id: row.source.id, ...frame(row.box) })),
+    nodes: state.nodes.map(row => ({ id: row.source.id, label: row.source.label, shape: row.source.shape, labelBlock: row.labelBlock, ...frame(row.box) })),
     groups: state.groupRoots.map(group),
-    edges: state.edges.map(row => ({ label: row.presentation.label, labelContent: row.presentation.labelContent, labelBlock: row.labelBlock, points: state.pathPoints(row.path), ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })),
-  }
-}
-
-// Frozen original scalar authority from AM9dd3e47360a3a96c0c10aabb943b342bb650a5bb,
-// route-geometry.ts699–742 plus route-values.ts translateRoute. No new offset
-// authority, candidate projection or candidate output supplies expected data.
-function frozenTranslate(nodes: ScalarNode[], edges: ScalarEdge[], groups: ScalarGroup[], padding: number, style?: LabelMetricsStyle, labelPaintPadding = 0): void {
-  let minX = Infinity, minY = Infinity
-  const visitGroup = (group: ScalarGroup): void => {
-    minX = Math.min(minX, group.x); minY = Math.min(minY, group.y)
-    for (const child of group.children) visitGroup(child)
-  }
-  for (const node of nodes) { minX = Math.min(minX, node.x); minY = Math.min(minY, node.y) }
-  for (const group of groups) visitGroup(group)
-  for (const edge of edges) {
-    for (const point of edge.points) { minX = Math.min(minX, point.x); minY = Math.min(minY, point.y) }
-    const pill = style && edge.labelBlock ? labelRectangle(edge, style) : null
-    if (pill) { minX = Math.min(minX, pill.x - labelPaintPadding); minY = Math.min(minY, pill.y - labelPaintPadding) }
-    else if (edge.labelPosition) { minX = Math.min(minX, edge.labelPosition.x); minY = Math.min(minY, edge.labelPosition.y) }
-  }
-  if (minX >= 8 && minY >= 8) return
-  const dx = minX < 0 ? -minX + Math.max(padding, 8) : Math.max(0, 8 - minX)
-  const dy = minY < 0 ? -minY + Math.max(padding, 8) : Math.max(0, 8 - minY)
-  if (dx === 0 && dy === 0) return
-  const moveGroup = (group: ScalarGroup): void => {
-    group.x += dx; group.y += dy
-    for (const child of group.children) moveGroup(child)
-  }
-  for (const node of nodes) { node.x += dx; node.y += dy }
-  for (const group of groups) moveGroup(group)
-  for (const edge of edges) {
-    edge.points = edge.points.map(point => ({ ...point, x: point.x + dx, y: point.y + dy }))
-    if (edge.labelPosition) edge.labelPosition = { ...edge.labelPosition, x: edge.labelPosition.x + dx, y: edge.labelPosition.y + dy }
+    edges: state.edges.map(row => ({ ...row.presentation, labelBlock: row.labelBlock, points: state.pathPoints(row.path), ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })),
   }
 }
 
@@ -90,7 +53,7 @@ function setBody(state: RouteStorage, at: number, x: number, y: number, width?: 
 }
 function compare(state: RouteStorage, padding: number, style?: LabelMetricsStyle, labelPaintPadding = 0) {
   const expected = project(state)
-  frozenTranslate(expected.nodes, expected.edges, expected.groups, padding, style, labelPaintPadding)
+  translateGeometryToNonNegativeOrigin(expected.nodes, expected.edges, expected.groups, padding, style, labelPaintPadding)
   const offset = translateRouteOrigin(state, padding, style, labelPaintPadding)
   expect(project(state)).toEqual(expected)
   return offset
@@ -127,7 +90,7 @@ test('positive near-margin and negative minima preserve the original padding ari
   }
 })
 
-test('nested group, route, pill with paint padding and fallback anchor minima match frozen scalar order', () => {
+test('nested group, route, pill with paint padding and fallback anchor minima match scalar compatibility order', () => {
   const grouped = routeSource('flowchart LR\nsubgraph outer\nsubgraph inner\nA --> B\nend\nend\nB --> C')
   const inner = grouped.groups.find(group => group.source.id === 'inner')!
   setBody(grouped, inner.box, -20.123456789012345, -12.5)
@@ -187,7 +150,7 @@ test('a failed finite-storage write rolls back the whole origin move', () => {
   expect(rows(state)).toEqual(before)
 })
 
-test('genuine current direct inputs match frozen original translation without feeding legacy output into storage', () => {
+test('genuine current direct inputs match scalar compatibility without feeding legacy output into storage', () => {
   const fixtures = officialDiagrams(), sources = ['flowchart', 'state'].flatMap(family => fixtures.filter(diagram => diagram.id.startsWith(`official/${family}:`)).slice(0, 9))
   expect(sources.length).toBe(18)
   for (const [index, fixture] of sources.entries()) {
@@ -195,4 +158,52 @@ test('genuine current direct inputs match frozen original translation without fe
     if (node) { const box = state.box(node.box); setBody(state, node.box, index % 2 ? 1.125 : -19.123456789012345, box.y) }
     compare(state, state.setup.layoutPadding, state.setup.style)
   }
+})
+
+function constructedBus(): RouteStorage {
+  const fixture = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#83')!
+  const state = routeSource(fixture.source)
+  alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state)
+  expect([...bundleRoutePaths(state)]).toEqual([0, 1, 2, 3])
+  expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })
+  return state
+}
+
+test('actual constructed bus evidence survives representable origin translation without renewing invalid lanes', () => {
+  const state = constructedBus(), first = state.edges[0]!
+  state.setLabel(0, { x: 80, y: 50 })
+  if (first.label === undefined) expect(state.edges[0]).not.toBe(first)
+  const witnesses = state.edges.map((_, at) => state.bundleBeforeRewrite(at))
+  expect(witnesses.every(Boolean)).toBe(true)
+  setBody(state, state.nodes[0]!.box, 1, state.box(state.nodes[0]!.box).y)
+  const before = rows(state), frame = state.checkpoint()
+  expect(compare(state, 40, state.setup.style)).toEqual({ dx: 7, dy: 0 })
+  expect(state.edges.map((_, at) => state.isBundled(at) && state.hasConstructedBundle(at))).toEqual([true, true, true, true])
+  for (const [at, witness] of witnesses.entries()) expect(state.bundleBeforeRewrite(at)).toBe(witness)
+  expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })
+  state.rollback(frame)
+  expect(rows(state)).toEqual(before)
+  const edge = state.edges[0]!
+  state.setRoute(0, state.pathPoints(edge.path).map((point, at) => at === 1 ? { x: point.x + 1, y: point.y } : point))
+  expect(state.isBundled(0)).toBe(true); expect(state.hasConstructedBundle(0)).toBe(false)
+  expect(state.preContractMetrics).toEqual({ bends: 2, straight: 0 })
+  expect(compare(state, 40, state.setup.style)).toEqual({ dx: 7, dy: 0 })
+  expect(state.hasConstructedBundle(0)).toBe(false)
+  expect(state.bundleBeforeRewrite(0)).toBeUndefined()
+  expect(state.preContractMetrics).toEqual({ bends: 2, straight: 0 })
+})
+
+test('Float64 cancellation charges actual lost construction evidence and the outer journal restores it', () => {
+  const state = constructedBus(), witnesses = state.edges.map((_, at) => state.bundleBeforeRewrite(at))
+  setBody(state, state.nodes[0]!.box, 1, -(2 ** 53))
+  const before = rows(state), frame = state.checkpoint()
+  compare(state, 40, state.setup.style)
+  expect(state.edges.map((_, at) => state.isBundled(at))).toEqual([true, true, true, true])
+  expect(state.edges.map((_, at) => state.hasConstructedBundle(at))).toEqual([false, false, false, false])
+  expect(state.preContractMetrics).toEqual({ bends: 8, straight: 0 })
+  expect(state.edges.map((_, at) => state.bundleBeforeRewrite(at))).toEqual([undefined, undefined, undefined, undefined])
+  state.rollback(frame)
+  expect(rows(state)).toEqual(before)
+  expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })
+  for (const [at, witness] of witnesses.entries()) expect(state.bundleBeforeRewrite(at)).toBe(witness)
 })
