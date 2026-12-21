@@ -488,7 +488,7 @@ function poolLaneOutline(group: PositionedGroup, band: Rectangle, r: number, c: 
 
 /** The shared marker resource an edge end draws, before any symbol backoff:
  * its kind, then its custom stroke colour and fixed width. */
-function edgeMarkerId(edge: PositionedEdge, position: 'start' | 'end', style: ResolvedRenderStyle): string {
+function edgeMarkerId(edge: Pick<PositionedEdge, 'startMarker' | 'endMarker' | 'inlineStyle'>, position: 'start' | 'end', style: Pick<ResolvedRenderStyle, 'edgeStrokeColor'>): string {
   const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
   const suffix = `${color ? `-${markerSuffix(color)}` : ''}${edge.inlineStyle?.['stroke-width'] ? '-fixed' : ''}`
   const prefix = markerIdPrefix((position === 'start' ? edge.startMarker : edge.endMarker) ?? 'arrow')
