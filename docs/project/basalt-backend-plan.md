@@ -659,9 +659,8 @@ if a family's Basalt path is not faster than its current one.
 4. The Trident changes are described in §5.1 for the owner to consider; none
    is made yet.
 5. "BM" and "ZM" are read correctly (§5).
-
-**Still open.** Phase A's identical-geometry rule, with Phase B out of scope,
-is this plan's proposal and has not been confirmed.
+6. Phase A must reproduce today's geometry exactly (G1). Geometry-changing
+   work stays in Phase B, which this plan does not authorise.
 
 ## 11. Sources
 

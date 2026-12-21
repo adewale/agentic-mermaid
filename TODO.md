@@ -53,8 +53,8 @@ route-contract extraction preserves the existing pipeline manifest and order.
   the record; the parallel-agent limit is raised to six writers for the
   family waves of this work only; parity with Mermaid 13 is the ideal and
   accumulated smaller improvements are acceptable, so each cutover must be
-  faster than what it replaces. Open: the Trident changes in the plan's §5.1
-  and the identical-geometry rule for Phase A. Work lands on `basalt-backend`;
+  faster than what it replaces; Phase A must reproduce today's geometry
+  exactly. Open: the Trident changes in the plan's §5.1. Work lands on `basalt-backend`;
   each family still on the old path is listed under "Open transitions" from
   its first cutover until the old path is deleted.
 
