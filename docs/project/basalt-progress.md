@@ -11,18 +11,18 @@ integration decisions and evidence; it is not a second backlog.
   its last pushed commit, verification, limitations and next action.
 - Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
   Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
-  Its agent has resumed the writer lane for complete documents using the actual
-  route slab. Eight partial numeric layout predicates and a bounded caption-placement unit
-  are integrated. Route owns the genuine route-contract producer dependency;
-  certification owns arrival controllers and the shared bend/hitch predicates.
-  The complete authenticated lane view and genuine certificate setter/getter
-  are integrated; route is building the actual route-contract producer and
-  audit factory. Certification is sharing the actual marker-terminal repair.
-  The low-level writer supports flat connected plain/rounded rectangles; its
-  next unit is classic Flowchart diamonds. The paired constructor supports
-  unconnected plain/rounded requests and still refuses connections.
-  Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
-  finished and its retained results expose an exact-archive view-review gap.
+  Eight partial numeric layout predicates and bounded caption placement are
+  integrated. Genuine BASE/audit/producer lane factories, both feedback
+  components and the complete source self-loop lifecycle are integrated.
+  Certification is binding numeric loops; route is joining the actual central14
+  controller and enclosing hard allowance before settling arrivals12/13.
+  The low-level same-slab writer supports flat connected classic numeric Flow
+  shapes and State pseudostates. Writer is scoping group frames/headers next.
+  The paired constructor remains unconnected plain/rounded only. Source viewport
+  expansion remains unconnected plain/rounded/classic Flow-diamond plus title;
+  other cohorts retain explicit fixed/unverified viewport status.
+  Trident code/evidence is on `basalt/baseline`; the separate reviewed Fidelity
+  collection is retained below. Full baseline qualification remains incomplete.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
   `basalt/slab`, `basalt/text`, `basalt/bridge`.
 - Direct placement checkpoint is integrated from `basalt/place`; that lane is
@@ -70,6 +70,30 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — classic numeric node drawing on the shared slab
+
+- Integrated `f7bf5d54b` as `62977d5cb`: actual classic Flow outlines and State
+  start/end, fork/join, choice and history use the existing source outline,
+  label and wrapper programs with original frame/identity/block handles.
+  Compound child paints/order and original-body versus derived geometry remain
+  distinct even when cylinder operands coincide in Float64. No positioned
+  graph/Scene hydration or SVG geometry reconstruction is introduced.
+- Independent frozen9dd proof matches all 192 raw primitive/body/block joins;
+  backend and independently rendered final SVG match all 184 admitted cases.
+  Eight intentional huge-cylinder controls exceed the old renderer's admission
+  limits and remain raw-only, with its actual backend/final refusals retained.
+  Report: `/workspace/basalt-artifacts/writer/classic-writer-frozen-report.json`
+  (`e943b710e4da08bc37e562b00053809a672c0124f9db5e2d219ae251f7519def`).
+  Initial fixture/eligibility test failures and oracle refusal reports remain.
+- Root passes both canonical typechecks, 253 affected tests (26,574 assertions
+  across seven actual owning files), seven-file lint/diff and all 656 public
+  SVG bytes, zero failures/not-run. Evidence:
+  `/workspace/basalt-evidence/classic-cohort-*` and
+  `public-svg-classic-cohort-parity.*` at exact root `62977d5cb`.
+- Semantic/media/partial-frame nodes, groups and notes remain outside this
+  writer cohort. Paired constructor and viewport admission remain narrower;
+  this does not establish full G1, ink/certification, cache/speed or cutover.
 
 ### 2026-12-21 — complete source loop lifecycle and authenticated paint facts
 
