@@ -1916,3 +1916,131 @@ test('source-copy admission refuses an enumerable symbol accessor without execut
     expect(() => readRouteLayoutInputs(state)).not.toThrow()
   })
 })
+
+test('private points-only settlement owns copied source references and restores real route, claim and construction state', async () => {
+  const { readRouteProducerAccess } = await import('../basalt/graph/route/model.ts')
+  const { applyDirectRouteContracts } = await import('../basalt/graph/route/contracts.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const source = 'flowchart LR\nA[Private source] -->|private caption| B[Private target]\nA --> C[Private other]\nC --> D[Private last]'
+  routeSource(source, state => {
+    const producer = readRouteProducerAccess(state), input = readRouteLaneInputs(state)
+    const prepare = producer.checkpoint()
+    applyDirectRouteContracts(state)
+    const claim = input.edges[0]!.routeCertificate
+    if (!claim) throw new Error('Expected genuine contract producer claim')
+    producer.rollback(prepare)
+    producer.setRouteCertificate(0, claim); producer.clearRouteCertificate(1)
+    state.retainBundles([0, 1])
+    expect(input.isBundled(0)).toBe(true)
+    expect(input.hasConstructed(0)).toBe(true)
+    const borrowed = state.pathPoints(state.edges[0]!.path)[1]!
+    producer.setLabel(0, borrowed)
+    const snapshot = () => { const { revision: _revision, ...columns } = state.geometry.snapshot(); return columns }
+    const columns = snapshot(), rows = [...state.edges], refs = state.edges.map((_, at) => input.sourceReferences(at)), metrics = state.preContractMetrics
+    const outer = producer.checkpoint(), path = state.pathPoints(state.edges[1]!.path)
+    // This earlier accepted edit belongs to the caller, not to settlement.
+    producer.setRoute(1, path.map(point => ({ x: point.x + 0.125, y: point.y })))
+    const before = snapshot(), beforeRefs = state.edges.map((_, at) => input.sourceReferences(at))
+    const originals = { setRoute: state.setRoute, setLabel: state.setLabel, checkpoint: state.checkpoint, rollback: state.rollback, beginSourceValueCopy: state.beginSourceValueCopy }
+    const fail = (): never => { throw new Error('Replaceable public mutation must not be used') }
+    Object.assign(state, { setRoute: fail, setLabel: fail, checkpoint: fail, rollback: fail, beginSourceValueCopy: fail })
+    let discarded: { x: number; y: number } | undefined
+    try {
+      expect(input.ownsInputs()).toBe(true)
+      const result = producer.withPointCopy(() => {
+        expect(input.ownsInputs()).toBe(false)
+        expect(input.isBundled(0)).toBe(true)
+        expect(input.hasConstructed(0)).toBe(true)
+        expect(input.sourceReferences(0).label).toBe(beforeRefs[0]!.label)
+        expect(state.sourceAnchorVertex(0)).toBeUndefined()
+        for (const [at, ref] of beforeRefs.entries()) {
+          expect(input.sourceReferences(at).points).not.toBe(ref.points)
+          expect(input.sourceReferences(at).vertices.every((value, index) => value !== ref.vertices[index])).toBe(true)
+          expect(state.edges[at]).not.toBe(rows[at])
+        }
+        expect(input.edges[0]!.routeCertificate).toBe(claim)
+        expect(Object.hasOwn(input.edges[1]!.presentation, 'routeCertificate')).toBe(true)
+        expect(input.edges[1]!.routeCertificate).toBeUndefined()
+        expect(Object.hasOwn(input.edges[2]!.presentation, 'routeCertificate')).toBe(false)
+        const privateRefs = input.sourceReferences(0), privatePath = state.pathPoints(state.edges[0]!.path)
+        discarded = privatePath[1]!
+        producer.withPointCopy(() => {
+          expect(input.ownsInputs()).toBe(false)
+          expect(input.sourceReferences(0).points).not.toBe(privateRefs.points)
+          applyDirectRouteContracts(state)
+        })
+        expect(input.sourceReferences(0).points).toBe(privateRefs.points)
+        expect(state.pathPoints(state.edges[0]!.path)).toEqual(privatePath)
+        const produced = applyDirectRouteContracts(state)
+        expect(input.edges.every(edge => edge.routeCertificate !== undefined)).toBe(true)
+        return produced.length
+      }, () => producer.setRoute(0, state.pathPoints(state.edges[0]!.path).map((point, at) => ({ x: point.x, y: point.y + (at === 0 ? 0.25 : 0) }))))
+      expect(result).toBe(3)
+      expect(input.ownsInputs()).toBe(true)
+      expect(snapshot()).toEqual(before)
+      for (const [at, ref] of beforeRefs.entries()) {
+        expect(input.sourceReferences(at).points).toBe(ref.points)
+        expect(input.sourceReferences(at).label).toBe(ref.label)
+        expect(input.sourceReferences(at).vertices).toBe(ref.vertices)
+      }
+      expect(state.edges[0]).toBe(rows[0]); expect(input.edges[0]!.routeCertificate).toBe(claim)
+      expect(input.hasConstructed(0)).toBe(true)
+      if (!discarded) throw new Error('Expected genuine private point read')
+      const alias = producer.checkpoint()
+      producer.setLabel(0, discarded)
+      expect(state.sourceAnchorVertex(0)).toBeUndefined()
+      producer.rollback(alias)
+      expect(state.sourceAnchorVertex(0)).toBe(1)
+      expect(() => producer.withPointCopy(() => {
+        producer.checkpoint() // A failed producer's still-open recovery frame.
+        producer.setLabel(2, { x: 1.25, y: 2.5 })
+        producer.setRoute(0, [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }])
+        expect(input.hasConstructed(0)).toBe(false)
+        throw new Error('Actual private failure')
+      })).toThrow('Actual private failure')
+      expect(snapshot()).toEqual(before)
+      expect(input.ownsInputs()).toBe(true)
+      expect(input.hasConstructed(0)).toBe(true)
+      expect(() => producer.withPointCopy(() => Promise.resolve(1))).toThrow('must be synchronous')
+      expect(() => producer.withPointCopy(() => 1, () => Promise.resolve())).toThrow('must be synchronous')
+      expect(snapshot()).toEqual(before)
+      expect(input.ownsInputs()).toBe(true)
+    } finally { Object.assign(state, originals); producer.rollback(outer) }
+    expect(snapshot()).toEqual(columns); expect(state.preContractMetrics).toEqual(metrics)
+    expect(state.edges).toEqual(rows)
+    for (const [at, ref] of refs.entries()) { expect(input.sourceReferences(at).points).toBe(ref.points); expect(input.sourceReferences(at).label).toBe(ref.label) }
+  }, () => layoutGraphSync(parseMermaid(source)))
+})
+
+test('private points-only metadata spread preserves enumerable symbols and drops a genuinely hidden claim', async () => {
+  const { createRouteStorage, readRouteProducerAccess } = await import('../basalt/graph/route/model.ts')
+  const { applyDirectRouteContracts } = await import('../basalt/graph/route/contracts.ts')
+  routeSource('flowchart LR\nA[Hidden copy source] -->|hidden copy caption| B[Hidden copy target]', original => {
+    const frame = original.checkpoint()
+    applyDirectRouteContracts(original)
+    const claim = readRouteLaneInputs(original).edges[0]!.routeCertificate
+    if (!claim) throw new Error('Expected actual claim')
+    original.rollback(frame)
+    const state = createRouteStorage(original.placement, original.topology, original.graph, original.setup), key = Symbol('actual enumerable data'), value = Object.freeze({ source: 'metadata' })
+    for (const node of original.nodes) state.addNode(node)
+    for (const edge of original.edges) {
+      const { path, label, ...row } = edge, presentation = { ...row.presentation, [key]: value }
+      Object.defineProperty(presentation, 'routeCertificate', { value: claim, enumerable: false })
+      state.addEdge({ ...row, presentation: Object.freeze(presentation) }, original.pathPoints(path), label === undefined ? undefined : original.point(label))
+    }
+    state.sealLaneInputs()
+    const input = readRouteLaneInputs(state), row = state.edges[0]!, refs = input.sourceReferences(0)
+    expect(input.edges[0]!.routeCertificate).toBe(claim)
+    readRouteProducerAccess(state).withPointCopy(() => {
+      expect(Object.getOwnPropertyDescriptor(input.edges[0]!.presentation, key)?.value).toBe(value)
+      expect(input.edges[0]!.routeCertificate).toBeUndefined()
+      expect(Object.hasOwn(input.edges[0]!.presentation, 'routeCertificate')).toBe(false)
+      expect(input.sourceReferences(0).label).toBe(refs.label)
+    })
+    expect(state.edges[0]).toBe(row)
+    expect(input.edges[0]!.routeCertificate).toBe(claim)
+    expect(Object.getOwnPropertyDescriptor(input.edges[0]!.presentation, 'routeCertificate')?.enumerable).toBe(false)
+    expect(input.sourceReferences(0).points).toBe(refs.points)
+  })
+})
