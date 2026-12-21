@@ -17,6 +17,9 @@ export interface PacketFieldGroupRecipe<T> {
   readonly end: number
   readonly label: string
   readonly children: readonly T[]
+  readonly labelChild: T
+  /** Existing packet projection assigns this field label the document band. */
+  readonly labelObligation?: Readonly<{ id: string; frame: 'document' }>
 }
 export type PacketDrawingFactory<T> = DrawingFactory<T> & { packetFieldGroup?(recipe: PacketFieldGroupRecipe<T>): T }
 
@@ -37,7 +40,8 @@ export function lowerPacketDrawing<T>(marks: PacketDrawingFactory<T>, { position
         geometry: { kind: 'rect', x: field.x, y: field.y, width: field.width, height: field.height, rx: style.cornerRadius },
         paint: { fill, stroke: style.nodeBorderColor ?? 'var(--_node-stroke)', strokeWidth: String(style.nodeLineWidth) },
       }),
-      marks.text({
+    ]
+    const labelChild = marks.text({
         id: `${field.id}:label`,
         role: 'label',
         owner: { id: field.id, role: 'node' },
@@ -50,12 +54,12 @@ export function lowerPacketDrawing<T>(marks: PacketDrawingFactory<T>, { position
         letterSpacing: field.labelBlock.letterSpacing,
         anchor: 'middle',
         paint: { fill: ink },
-      }),
-    ]
+      })
+    children.push(labelChild)
     for (const [index, bit] of field.bitLabels.entries())
       children.push(marks.text({ id: `${field.id}:bit-${index}`, role: 'label', text: bit.text, block: bit.block, x: bit.x, y: bit.y, fontSize: bit.block.fontSize, fontWeight: bit.block.fontWeight, anchor: bit.anchor, paint: { fill: style.edgeTextColor ?? 'var(--_text-muted)' } }))
     const label = preparedDisplayTextValue(field.labelBlock.prepared)
-    if (marks.packetFieldGroup) parts.push(marks.packetFieldGroup({ id: field.id, fieldId: field.fieldId, start: field.start, end: field.end, label, children }))
+    if (marks.packetFieldGroup) parts.push(marks.packetFieldGroup({ id: field.id, fieldId: field.fieldId, start: field.start, end: field.end, label, children, labelChild, ...(field.label.trim() ? { labelObligation: { id: field.id, frame: 'document' as const } } : {}) }))
     else parts.push(
       marks.group({
         id: field.id,

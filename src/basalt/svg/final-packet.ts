@@ -47,6 +47,9 @@ export interface PacketWrittenOccurrence {
   readonly declaredOwner: WrittenLeafOperation['declaredOwner']
   readonly publicIdentity?: WrittenIdentity
   readonly className?: string
+  /** Producer-declared label/frame; available is the actual formatted viewport.
+   * This association alone is not an ink or containment proof. */
+  readonly labelObligation?: Readonly<{ id: string; frame: 'document'; available: Readonly<{ x: 0; y: 0; width: number; height: number }> }>
   readonly ancestors: readonly WrittenIdentity[]
   /** Absence of own SVG attributes, NOT an assertion of computed visibility. */
   readonly ownAttributes: Readonly<{ transform: 'absent'; opacity: 'absent'; display: 'absent'; visibility: 'absent'; paintOrder: 'absent' }>
@@ -91,13 +94,13 @@ export function writeFinalPacketSvg(document: PacketDocument, supplied: PacketFi
   const hasBackdrop = options.pageBackdrop && !recipe.transparent
   const backdropFill = hasBackdrop ? colors.attribute('var(--bg)') ?? 'var(--bg)' : undefined
   const plain = (value: string): void => { body.push({ kind: 'plain', value }) }
-  const leaf = (index: number, indent: string, ancestors: readonly WrittenIdentity[]): void => {
+  const leaf = (index: number, indent: string, ancestors: readonly WrittenIdentity[], labelObligation?: Readonly<{ id: string; frame: 'document' }>): void => {
     const op = document.list.operations[index]!
     plain(indent)
     body.push({ kind: op.kind === 'prepared-text' ? 'text' : 'plain', value: leaves.leaves[index]! })
     const observation = leaves.observation.operations[index]!
     if (!observation.diagnosticIdentity) throw new TypeError('Packet occurrence lacks its source diagnostic identity')
-    occurrences.push(Object.freeze({ operationIndex: index, order: occurrences.length + (hasBackdrop ? 1 : 0), kind: observation.kind, diagnosticIdentity: observation.diagnosticIdentity, declaredOwner: observation.declaredOwner, ...(observation.publicIdentity ? { publicIdentity: observation.publicIdentity } : {}), ...(observation.className !== undefined ? { className: observation.className } : {}), ancestors, ownAttributes: absentOwnAttributes }))
+    occurrences.push(Object.freeze({ operationIndex: index, order: occurrences.length + (hasBackdrop ? 1 : 0), kind: observation.kind, diagnosticIdentity: observation.diagnosticIdentity, declaredOwner: observation.declaredOwner, ...(observation.publicIdentity ? { publicIdentity: observation.publicIdentity } : {}), ...(observation.className !== undefined ? { className: observation.className } : {}), ancestors, ...(labelObligation ? { labelObligation: Object.freeze({ ...labelObligation, available: Object.freeze({ x: 0 as const, y: 0 as const, width: Number(width), height: Number(height) }) }) } : {}), ownAttributes: absentOwnAttributes }))
   }
   if (shadow) plain(`\n<defs>${shadow}</defs>`)
   if (hasBackdrop) plain(`\n<rect width="${width}" height="${height}" fill="${escapeAttr(backdropFill!)}" data-backdrop="page" />`)
@@ -107,7 +110,7 @@ export function writeFinalPacketSvg(document: PacketDocument, supplied: PacketFi
     const group = document.groups[part.index]!, owner = document.list.identities[group.owner]!
     plain(`<g data-id="${escapeAttr(owner.id)}" data-field-id="${escapeAttr(group.fieldId)}" data-start="${group.start}" data-end="${group.end}" data-field-label="${escapeAttr(group.label)}" data-role="node">`)
     const ancestors: readonly WrittenIdentity[] = Object.freeze([Object.freeze({ id: owner.id, role: 'node' as const })])
-    for (let index = group.first; index < group.first + group.count; index++) { plain('\n'); leaf(index, '  ', ancestors) }
+    for (let index = group.first; index < group.first + group.count; index++) { plain('\n'); leaf(index, '  ', ancestors, index === group.labelOperation ? group.labelObligation : undefined) }
     plain('\n</g>')
   }
   plain('\n</svg>')

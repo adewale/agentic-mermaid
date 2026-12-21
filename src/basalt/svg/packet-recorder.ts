@@ -28,6 +28,8 @@ export interface PacketGroupSpan {
   readonly start: number
   readonly end: number
   readonly label: string
+  readonly labelOperation: number
+  readonly labelObligation?: Readonly<{ id: string; frame: 'document' }>
 }
 export interface PacketDocument {
   readonly header: CommonDocumentRecipe
@@ -76,8 +78,11 @@ export function recordPacketDocument(context: RenderContext<PositionedPacketDiag
     },
     packetFieldGroup(input) {
       if (!Number.isSafeInteger(input.start) || !Number.isSafeInteger(input.end) || input.start < 0 || input.end < input.start) unsupported()
-      if (Object.keys(input).some(key => !['id', 'fieldId', 'start', 'end', 'label', 'children'].includes(key))) unsupported()
-      const recipe = Object.freeze({ id: input.id, fieldId: input.fieldId, start: input.start, end: input.end, label: input.label, children: Object.freeze([...input.children]) })
+      if (Object.keys(input).some(key => !['id', 'fieldId', 'start', 'end', 'label', 'children', 'labelChild', 'labelObligation'].includes(key))) unsupported()
+      if (input.labelChild.kind !== 'text' || input.children.filter(child => child === input.labelChild).length !== 1 || input.labelObligation && (input.labelObligation.frame !== 'document' || Object.keys(input.labelObligation).some(key => key !== 'id' && key !== 'frame'))) unsupported()
+      const labelObligation = input.labelObligation ? Object.freeze({ id: input.labelObligation.id, frame: 'document' as const }) : undefined
+      if (labelObligation && (typeof labelObligation.id !== 'string' || xmlCarriableText(labelObligation.id) !== labelObligation.id)) unsupported()
+      const recipe = Object.freeze({ labelChild: input.labelChild, labelObligation, id: input.id, fieldId: input.fieldId, start: input.start, end: input.end, label: input.label, children: Object.freeze([...input.children]) })
       for (const value of [recipe.id, recipe.fieldId, recipe.label]) if (typeof value !== 'string' || xmlCarriableText(value) !== value) unsupported()
       return { kind: 'group', recipe }
     },
@@ -104,11 +109,18 @@ export function recordPacketDocument(context: RenderContext<PositionedPacketDiag
       const recipe = token.recipe
       const group = identities.intern({ id: recipe.id, role: 'node' })
       const first = operations.length
+      let labelOperation: number | undefined
       for (const child of recipe.children) {
         if (child.kind !== 'shape' && child.kind !== 'text') unsupported()
+        const at = operations.length
         visit(child, group)
+        if (child === recipe.labelChild) {
+          if (operations.length !== at + 1 || operations[at]!.kind !== 'prepared-text') unsupported()
+          labelOperation = at
+        }
       }
-      groups.push(Object.freeze({ owner: group, first, count: operations.length - first, fieldId: recipe.fieldId, start: recipe.start, end: recipe.end, label: recipe.label }))
+      if (labelOperation === undefined) unsupported()
+      groups.push(Object.freeze({ owner: group, first, count: operations.length - first, fieldId: recipe.fieldId, start: recipe.start, end: recipe.end, label: recipe.label, labelOperation, labelObligation: recipe.labelObligation }))
       parts.push(Object.freeze({ kind: 'field', index: groups.length - 1 }))
       return
     }
