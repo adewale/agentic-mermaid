@@ -1,0 +1,129 @@
+/** Internal Basalt storage contracts. No conversion or snapping happens here. */
+export type GeometryUnit = 'layout-grid' | 'raw-pixel' | 'cell'
+export type PixelGeometryUnit = Exclude<GeometryUnit, 'cell'>
+
+/** Read-only indexed access, deliberately without typed-array mutation methods.
+ * Implementations use Float64Array for coordinates: Int32 would narrow today's
+ * admitted geometry. Values must be finite, in the declared unit. Grid and
+ * cell values must additionally be safe integers.
+ * A layout-grid unit is 1/128 px; a cell unit is one terminal column/row.
+ * Existing non-grid coordinates retain exact pixel values in raw-pixel slabs;
+ * they must never be rounded to fit a grid slab. Prepared-text metrics and
+ * transforms are not quantized by storing a placed occurrence's geometry.
+ */
+export interface NumericColumn {
+  readonly length: number
+  readonly [index: number]: number
+}
+
+export type BoxRole = 'node' | 'group' | 'label' | 'marker' | 'region'
+export type PointRole = 'route' | 'port'
+export type PrimitiveRef =
+  | Readonly<{ kind: 'box'; index: number }>
+  | Readonly<{ kind: 'point'; index: number }>
+  | Readonly<{ kind: 'path'; index: number }>
+
+/** Half-open active ranges [0, length), with no spare-capacity entries exposed.
+ * Owners are dense indices into the request's IdentityTable. Every column in a
+ * table has the same length. Existing rows keep their indices; rollback
+ * invalidates references to rows appended after its checkpoint.
+ */
+export interface BoxColumns {
+  readonly owner: NumericColumn
+  readonly role: readonly BoxRole[]
+  readonly x: NumericColumn
+  readonly y: NumericColumn
+  readonly width: NumericColumn
+  readonly height: NumericColumn
+}
+
+export interface PointColumns {
+  readonly owner: NumericColumn
+  readonly role: readonly PointRole[]
+  readonly x: NumericColumn
+  readonly y: NumericColumn
+}
+
+export interface PathColumns {
+  readonly owner: NumericColumn
+  /** Contiguous ranges into points; no implicit closing segment. */
+  readonly pointStart: NumericColumn
+  readonly pointCount: NumericColumn
+}
+
+export interface GeometryView<Unit extends GeometryUnit> {
+  /** Unique per slab, shared by its detached snapshots. Never serialized. */
+  readonly identity: symbol
+  readonly unit: Unit
+  /** Monotonically increases on every effective mutation, including rollback.
+   * Consumers must not reuse a spatial query or evidence for another revision.
+   */
+  readonly revision: number
+  readonly boxes: BoxColumns
+  readonly points: PointColumns
+  readonly paths: PathColumns
+}
+
+export interface BoxInput {
+  readonly owner: number
+  readonly role: BoxRole
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export interface PointInput {
+  readonly owner: number
+  readonly role: PointRole
+  readonly x: number
+  readonly y: number
+}
+
+export interface PathInput {
+  readonly owner: number
+  readonly pointStart: number
+  readonly pointCount: number
+}
+
+declare const checkpoint: unique symbol
+/** Opaque, slab-owned, single-use write-log position. */
+export interface GeometryCheckpoint { readonly [checkpoint]: true }
+
+/** All writes validate before mutation. A failed write changes neither values
+ * nor revision. Dimensions/range counts are nonnegative; references must exist.
+ * Every changed column and appended row participates in the write log.
+ */
+export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Unit> {
+  appendBox(input: BoxInput): number
+  setBox(index: number, input: BoxInput): void
+  appendPoint(input: PointInput): number
+  setPoint(index: number, input: PointInput): void
+  appendPath(input: PathInput): number
+  setPath(index: number, input: PathInput): void
+  /** Detached copies of active storage; future slab writes cannot change them. */
+  snapshot(): GeometryView<Unit>
+  /** Checkpoints are nested, closed in LIFO order, and cannot cross slabs. */
+  checkpoint(): GeometryCheckpoint
+  commit(checkpoint: GeometryCheckpoint): void
+  rollback(checkpoint: GeometryCheckpoint): void
+}
+
+export interface QueryBand {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/** Uniform-grid candidate lookup, not a shape-intersection or certification
+ * verdict. Results match brute-force primitive bounds, in box/point/path then
+ * row order. Path bounds enclose all its points; empty paths have no bounds.
+ */
+export interface SpatialIndex<Unit extends GeometryUnit> {
+  readonly unit: Unit
+  readonly revision: number
+  /** Synchronize from this index's slab before querying. Never return stale hits. */
+  synchronize(): void
+  query(band: QueryBand, contact: 'interior' | 'touching'): readonly PrimitiveRef[]
+}
