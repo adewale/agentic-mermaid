@@ -11,7 +11,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
 import { buildStyleBlock, createCommonPaletteCssResolver, svgOpenTag, svgRootStyle } from '../../theme.ts'
-import { isRecordedGraphDocument, assertRecordedGraphSource, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
+import { isRecordedGraphDocument, assertRecordedGraphSource, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
 import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './viewport.ts'
 
@@ -46,7 +46,7 @@ export interface WrittenGraphSurface {
   readonly diagnosticIdentity?: Readonly<{ id: string; role: string }>
   /** Source shape hint and compound occurrence indices, never DOM attributes. */
   readonly sourceSolidFill?: true
-  readonly compound?: Readonly<{ childIndex: number; childCount: 2 | 3 | 5 }>
+  readonly compound?: Readonly<{ childIndex: number; childCount: GraphCompoundChildCount }>
   readonly publicIdentity?: Readonly<{ id: string; role: string }>
   /** Post-format operands actually serialized, never recovered by parsing d. */
   readonly geometry: Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }> | Readonly<{ kind: 'top-band'; x: number; y: number; right: number; bottom: number; radius: number; topStart?: number; topEnd?: number; shoulderY?: number }>

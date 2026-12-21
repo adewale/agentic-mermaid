@@ -287,8 +287,14 @@ function outlineKey(node: ShapeRoutingInput): string | undefined {
 const PROFILE_BY_OUTLINE = new Map<string, ShapeRoutingProfile>()
 const PROFILE_BY_OUTLINE_LIMIT = 4096
 
+/** Actual boundary choice without realizing cardinal-side or envelope-ink
+ * projections. Consumers needing those projections still use the full profile. */
+export function shapeRoutingBoundary(node: ShapeRoutingInput): ShapeRoutingBoundary {
+  return shapeOutline(node, { fill: '', stroke: '', strokeWidth: '' }).routing
+}
+
 function buildRoutingProfile(node: ShapeRoutingInput): ShapeRoutingProfile {
-  const boundary = shapeOutline(node, { fill: '', stroke: '', strokeWidth: '' }).routing
+  const boundary = shapeRoutingBoundary(node)
   const fallback = boxCardinalPorts(node)
   // The freshly built boundary is private to this profile until all four sides are complete.
   const bounds = routingBounds(boundary)

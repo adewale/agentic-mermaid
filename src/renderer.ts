@@ -1,3 +1,4 @@
+import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
 import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphNumericNodeFactory, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
@@ -831,6 +832,24 @@ export function isClassicNumericNode(node: Pick<GraphNodeDrawingMetadata, 'shape
   return isClassicNumericNodeShape(node.shape) && node.semanticShape === undefined && node.icon === undefined && node.image === undefined && node.imageFrame === undefined
     && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
 }
+/** Only source programs already yielding numeric primitives. Canonical
+ * mappings come from the parser's table; no authored alias is normalized here. */
+const NUMERIC_SEMANTIC_PROGRAMS: ReadonlySet<string> = new Set([
+  'rect', 'rounded', 'stadium', 'cyl', 'diam', 'hex', 'lean-r', 'lean-l', 'trap-b', 'trap-t', 'circle', 'dbl-circ', 'fr-rect', 'odd',
+  'bang', 'notch-rect', 'hourglass', 'bolt', 'datastore', 'h-cyl', 'lin-cyl', 'curv-trap', 'div-rect', 'tri', 'fork', 'win-pane', 'f-circ', 'lin-rect', 'sl-rect', 'fr-circ', 'notch-pent', 'flip-tri', 'st-rect', 'sm-circ', 'cross-circ', 'tag-rect',
+])
+export function isNumericSemanticNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): boolean {
+  if (node.icon !== undefined || node.image !== undefined || node.imageFrame !== undefined) return false
+  if (node.semanticShape !== undefined) return NUMERIC_SEMANTIC_PROGRAMS.has(node.semanticShape) && FLOWCHART_V11_SHAPES[node.semanticShape]?.geometry === node.shape
+  return node.shape === 'rectangle' && node.borders !== undefined && !['l', 'r', 't', 'b'].every(side => node.borders!.includes(side))
+}
+/** Source provenance, never a coordinate-equality rule. Semantic symbol and
+ * cylinder/stack bodies remain derived even when Float64 makes them coincide. */
+export function numericNodeUsesSourceFrame(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape'>): boolean {
+  return node.semanticShape === undefined
+    ? ['rectangle', 'rounded', 'stadium', 'state-fork', 'state-join', 'subroutine'].includes(node.shape)
+    : ['rect', 'rounded', 'stadium', 'fr-rect', 'div-rect', 'win-pane', 'lin-rect', 'tag-rect'].includes(node.semanticShape)
+}
 /** Actual source omission: history keeps H/H*, and named pseudostates keep
  * authored display labels, while unnamed terminals/bars/choices have none. */
 export function graphNodeHasLabel(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'label'>): boolean {
@@ -907,8 +926,16 @@ export function renderClassicNumericNode<T, Frame>(marks: DrawingFactory<T>, fac
   const fields = nodeOutlineFields({ x: frame.x, y: frame.y, width: frame.width, height: frame.height, shape: node.shape, borders: node.borders, inlineStyle: node.inlineStyle }, node.id, style)
   // These source branches explicitly draw the whole body as their first/only
   // rectangle. Cylinder's inset body is derived even if Float64 operands coincide.
-  const sourceBody = ['rectangle', 'rounded', 'stadium', 'state-fork', 'state-join', 'subroutine'].includes(node.shape) ? 'full-frame' : 'derived'
+  const sourceBody = numericNodeUsesSourceFrame(node) ? 'full-frame' : 'derived'
   const shape = factory.outline(marks, reference, fields, sourceBody)
+  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction)
+}
+/** The closed numeric semantic/partial-border source programs. */
+export function renderNumericSemanticNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphNumericNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+  if (!isNumericSemanticNode(node)) throw new TypeError('Numeric semantic producer requires its closed source cohort')
+  const frame = factory.frame(reference)
+  const fields = nodeOutlineFields({ x: frame.x, y: frame.y, width: frame.width, height: frame.height, shape: node.shape, semanticShape: node.semanticShape, borders: node.borders, inlineStyle: node.inlineStyle }, node.id, style)
+  const shape = factory.outline(marks, reference, fields, numericNodeUsesSourceFrame(node) ? 'full-frame' : 'derived')
   return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction)
 }
 function renderFrameNodeLabel<T>(marks: DrawingFactory<T>, node: GraphNodeDrawingMetadata, frame: Readonly<{ x: number; y: number; width: number; height: number }>, shape: T, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
@@ -916,7 +943,7 @@ function renderFrameNodeLabel<T>(marks: DrawingFactory<T>, node: GraphNodeDrawin
   let label: T | null = null
   if (graphNodeHasLabel(node)) {
     const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
-    const centre = rectangleLabelCenter(frame.x, frame.y, frame.width, frame.height)
+    const centre = node.semanticShape === undefined ? rectangleLabelCenter(frame.x, frame.y, frame.width, frame.height) : shapeLabelCenter({ ...frame, semanticShape: node.semanticShape }, block)
     label = marks.text({ id: plainRectangleChildIds(node.id).label, role: 'label', text: block.text, block, x: centre.x, y: centre.y, fontSize: style.nodeLabelFontSize, anchor: 'middle', paint: { fill: ink } })
   }
   return renderNodeGroup(marks, node, frame, shape, label, ink, style, includeInteraction)
@@ -926,6 +953,7 @@ export function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, fo
   if (isOrdinaryRectangularNode(node)) return renderOrdinaryRectangularNode<T, PositionedNode>(marks, positionedRectangleFactory, node, node, style, colors, includeInteraction)
   if (isOrdinaryDiamondNode(node)) return renderOrdinaryDiamondNode<T, PositionedNode>(marks, positionedDiamondFactory, node, node, style, colors, includeInteraction)
   if (isClassicNumericNode(node)) return renderClassicNumericNode<T, PositionedNode>(marks, positionedNumericFactory, node, node, style, colors, includeInteraction)
+  if (isNumericSemanticNode(node)) return renderNumericSemanticNode<T, PositionedNode>(marks, positionedNumericFactory, node, node, style, colors, includeInteraction)
   const shape = renderNodeShape(marks, node, style)
   const ink = nodeTextInk(node, style, colors)
   const label = renderNodeLabel(marks, node, font, style, ink)
