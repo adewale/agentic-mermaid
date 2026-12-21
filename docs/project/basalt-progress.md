@@ -70,6 +70,41 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — rounded writer pair and genuine recertification
+
+- Integrated rounded pair `9b4da0f3f` and test-index narrowing `a7e283691`.
+  Ordinary rounded State/Flowchart nodes reuse their original slab body,
+  prepared block and semantic owner. The actual source radius selector retains
+  absent6 for rounded, absent0 for plain, explicit0, fractional radii and authored
+  override/clamp semantics. State's actual filtered outline metadata is used.
+  Existing plain APIs and the paired constructor's admission remain unchanged.
+- Clean final writer `a7e283691` matches actual frozen `9dd3e4736` in all 84
+  backend/final bytes, source-column/owner/block joins and block equivalences.
+  Current input capture explicitly disables the existing positioned cache to
+  obtain genuine producer inputs; the writer has no override. This is writer
+  evidence on the same current geometry, not cache or full routing qualification.
+  Report SHA256 `852cb7ec11d4d1aaa779b584912c9b81be55d325a278303263b94241baf15bd5`;
+  runner `a77c37c454f2fe64b4e268d0064552e93b4a0be89b584795292c89e1737441fb`.
+- Integrated `f9cbecb94`: actual rerouted-edge recertification reads the saved
+  claim in place, recomputes current bends/ports, retains assignment/blocker
+  references and optional loop side, and uses real private bundle construction.
+  Absent claims publish own undefined; bare bundle/straight claims downgrade
+  exactly as source. Eight frozen actual-function comparisons match full
+  certificates, reference-preservation flags, field presence and read traces.
+  This supplies source publication authority; numeric enrollment is still open.
+- Root production `d8145a210` passes 626 affected tests (25,084 assertions),
+  124 shape/prepared-family tests (702 assertions), seven-file lint and all 656
+  public SVG bytes. Final `72a300aff` passes both canonical typechecks; its
+  test-only guard narrows a known captured body index. The initial static error
+  is retained. A workspace reconnect preserved files/logs but lost the old
+  compiler handle; fresh serial checks record both explicit zero exits.
+- Evidence: `/workspace/basalt-artifacts/writer/rounded-writer-frozen-*`;
+  `/workspace/basalt-evidence/rounded-recertification-*`,
+  `public-svg-rounded-recertification-parity.*` and
+  `route-recertification-frozen-comparison.*`. Rounded/connected constructor
+  expansion, real14 and full12–17 sequencing, broader primitives, whole
+  certification, cache/speed, family gates and public selection remain open.
+
 ### 2026-12-21 — marker-terminal source authority preserved
 
 - Integrated `d74ab929a` with exact return-type corrections `9fff9f4c4` and
