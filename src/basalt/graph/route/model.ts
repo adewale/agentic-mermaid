@@ -55,6 +55,8 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     const input = { owner, pointStart, pointCount: values.length }
     return geometry.appendPath(input)
   }
+  const bundleJustifiesBends = (at: number): boolean => bundleMembers.has(at) && hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path))
+  const bendContribution = (at: number): number => edges[at]!.presentation.style === 'invisible' || bundleJustifiesBends(at) ? 0 : routePointBends(geometry.paths.pointCount[edges[at]!.path]!)
   const eligibility = bindLayoutRouteEligibility(geometry, setup.style)
   const storage = {
     ownsLayoutInputs: (): boolean => eligibility(storage.setup.style),
@@ -77,26 +79,31 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     hasConstructedBundle: (at: number): boolean => hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path)),
     retainBundles(values: readonly number[]): void {
       if (values.some(at => !Number.isSafeInteger(at) || at < 0 || at >= edges.length)) throw new RangeError('Unknown bundle route')
-      const records = values.map(at => checkpointConstructedGeometry(bundleTokens[at]!)), prior = values.map(at => bundleMembers.has(at))
+      const unique = [...new Set(values)], records = unique.map(at => checkpointConstructedGeometry(bundleTokens[at]!)), prior = unique.map(at => bundleMembers.has(at)), before = unique.reduce((sum, at) => sum + bendContribution(at), 0)
       retainConstructedGeometryRoutes(values, at => edges[at]!.presentation, at => pathPoints(edges[at]!.path), at => bundleTokens[at]!, bundleMembers)
-      remember(() => { for (const undo of records) undo(); for (const [i, at] of values.entries()) if (prior[i]) bundleMembers.add(at); else bundleMembers.delete(at) })
+      const delta = unique.reduce((sum, at) => sum + bendContribution(at), 0) - before
+      bends += delta
+      remember(() => { for (const undo of records) undo(); for (const [i, at] of unique.entries()) if (prior[i]) bundleMembers.add(at); else bundleMembers.delete(at); bends -= delta })
     },
     bundleBeforeRewrite(at: number): BundleRouteGeometry | undefined { return constructedGeometryBeforeRewrite(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path)) },
     retainBundleAfterRewrite(at: number, before: BundleRouteGeometry | undefined): void {
-      const undo = checkpointConstructedGeometry(bundleTokens[at]!)
+      const undo = checkpointConstructedGeometry(bundleTokens[at]!), oldBends = bendContribution(at)
       retainConstructedGeometryAfterRewrite(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path), before)
-      remember(undo)
+      const delta = bendContribution(at) - oldBends; bends += delta
+      remember(() => { undo(); bends -= delta })
     },
     setRoute(at: number, values: readonly { x: number; y: number }[]): void {
       const edge = edges[at]!, count = geometry.paths.pointCount[edge.path]!, nextCount = values.length
+      const beforeBends = bendContribution(at), visible = edge.presentation.style !== 'invisible'
       geometry.replacePathPoints(edge.path, edge.owner, values)
-      if (count !== nextCount) {
-        const visible = edge.presentation.style !== 'invisible'
-        addContributions(visible, count, -1); addContributions(visible, nextCount, 1)
-        remember(() => { addContributions(visible, nextCount, -1); addContributions(visible, count, 1) })
+      const bendDelta = bendContribution(at) - beforeBends, straightDelta = visible ? routePointStraight(nextCount) - routePointStraight(count) : 0
+      if (bendDelta || straightDelta) {
+        bends += bendDelta; straight += straightDelta
+        remember(() => { bends -= bendDelta; straight -= straightDelta })
       }
-      // Before the bundle/certificate producers, actual live point counts and
-      // source visibility are the existing bend/straight contributions.
+      // Pre-certificate bends use the existing member + current construction
+      // evidence conjunction. A uniform translation retains it; an interior
+      // edit loses it until an explicitly preserving rewrite renews it.
     },
     setLabel(at: number, value: { x: number; y: number } | undefined): void {
       const edge = edges[at]!

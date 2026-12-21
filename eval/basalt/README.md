@@ -107,7 +107,7 @@ revision/provenance is required for a qualified report, as for the full oracle.
 ## Direct graph routing checkpoints
 
 `route.ts` compares the actual slab extraction, layer alignment, peer-sizing
-port-lane, peer-centering and rank-distance consumers against the same frozen flowchart/state source. It retains
+port-lane, peer-centering, rank-distance and bundle consumers against the same frozen flowchart/state source. It retains
 source occurrences, prepared text, hierarchy segments and presentation separately from
 mutable raw-pixel boxes, paths and anchors. Shared controllers use the existing
 iteration order, arithmetic and shape/marker admission predicates. Candidate
@@ -126,7 +126,7 @@ Each retained checkpoint compares exact geometry and the source's before/after
 bend, straight-route, port-attachment, crossing and peer-symmetry measurements. The source
 checkout must be clean at the capture revision; its original rubric measures
 the retained source payload independently of the candidate's lifted helpers.
-The report explicitly covers only the first six stages; the remaining thirteen
+The report explicitly covers only the first seven stages; the remaining twelve
 stages still need direct consumers. Centering keeps the original bounded
 paint-support packing, source ordering and soft budgets. Its direct candidate
 stages real slab edits in a nested journal and republishes only the accepted
@@ -149,6 +149,22 @@ retain the original narrow overlap/frame predicates, including prior active
 pairs that part after movement. Nested journals implement both the placement
 `unmoved` fallback and the routes-only occurrence retry; existing refusal and
 prepared-text fallback behavior remain unchanged.
+
+Bundling retains the current fan/bus ordering, paint/marker gates, contact and
+false-reading trade. Direct route-range trials use the actual slab journal and
+restore before publishing accepted paths. The legacy path keeps its private
+staged roster, cache-copy behavior and neighborhood factory. Source member
+indices and valid construction records are observed from an unchanged frozen
+producer execution, whose geometry must itself match the saved capture; missing
+ownership checkpoints fail. Candidate construction tokens stay attached to
+paths through label metadata replacement, and records/membership roll back.
+Relative construction coordinates remain only as the existing decision evidence.
+Pre-certificate bend contributions require both membership and current valid
+construction evidence. Real path writes, construction and preserving rewrites
+update those contributions; straight-route counts remain independent. The old
+producer's live rubric, with its actual member set/records, independently checks
+before/after bundle budgets. Post-bundle route mutations must use the owned
+`setRoute`/access setters so evidence and counters are revalidated.
 
 Ordinary caption shifts, terminal-slot seating and labelled off-outline repair
 share the existing source rules. Caption seating uses simple paint clearance,
