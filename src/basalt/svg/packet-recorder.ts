@@ -118,7 +118,7 @@ export function recordPacketDocument(context: RenderContext<PositionedPacketDiag
     const owner = explicitOwner ? identities.find(explicitOwner.id, explicitOwner.role) ?? identities.intern(explicitOwner) : parent ?? publicIdentity
     if (owner === undefined) unsupported()
     if (fields.identity === false && explicitOwner?.role !== fields.role) unsupported()
-    const base = { owner, ...(publicIdentity !== undefined ? { identity: publicIdentity } : {}), ...(fields.attributes?.className !== undefined ? { className: fields.attributes.className } : {}), paint: fields.paint }
+    const base = { owner, diagnosticIdentity: { id: fields.id, role: fields.role }, ...(publicIdentity !== undefined ? { identity: publicIdentity } : {}), ...(fields.attributes?.className !== undefined ? { className: fields.attributes.className } : {}), paint: fields.paint }
     if (token.kind === 'shape') {
       const geometry = token.fields.geometry
       if (geometry.kind !== 'rect') unsupported()

@@ -10,8 +10,8 @@ integration decisions and evidence; it is not a second backlog.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
 - Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
-  Root monitors the remaining frozen Fidelity job; Trident code/evidence is on
-  `basalt/baseline` with its pushed handoff in `STATUS.md`.
+  Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
+  finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
   `basalt/slab`, `basalt/text`, `basalt/bridge`.
 - Direct placement checkpoint is integrated from `basalt/place`; that lane is
@@ -47,6 +47,29 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — emitted packet facts and retained Fidelity outcome
+
+- Integrated writer `4c5c4473a`: exact immutable output authentication, bound
+  source/written geometry identities and revisions, actual emitted public
+  identities, enclosing groups, order and root/CSS/resource context. Source
+  diagnostic names, declared owners and palettes stay distinct from emitted
+  observations. Missing own attributes do not prove computed visibility.
+- Root's independent writer tests passed (9 tests, 2,008 assertions), with
+  XML readback and counterfeit/context regressions; focused lint/diff passed.
+  Lane canonical core typecheck passed. Combined canonical checks follow the
+  queued certification checkpoint. Whole paint/glyph/security and viewport
+  certification remain unverified; no public selection or cutover.
+- Fidelity completed at 12:50:33 UTC. Root verified final execution identity,
+  control receipt, prepared artifact bytes, all six observed environment
+  populations and unchanged raw-file archive/readback. Retained evidence is
+  pushed to Trident `eb25f7f`, with the prior checkout incident preserved.
+- **Baseline coverage gap:** the exact original-AM 0.6.0 archive has no reviewed
+  Fidelity view. All 4,844 scored callbacks remain Trident-blocked; this is
+  unassessed parser coverage, not a zero correctness score. Mermaid 13 also
+  retains binding/view gaps. Baseline Fidelity and G5 remain unqualified;
+  cold/payload/heap/edit measurements and full B0 remain incomplete. No speed
+  collection was repeated and no runtime fix was made to improve the baseline.
 
 ### 2026-12-21 — dense authored placement integrated
 

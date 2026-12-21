@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { SaxesParser } from 'saxes'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { parseRegisteredMermaid } from '../agent/core.ts'
 import { positionFamilyArtifact } from '../agent/family-layouts.ts'
@@ -9,7 +10,7 @@ import { recordPacketLeaves } from '../basalt/svg/packet-recorder.ts'
 import { recordPacketDocument } from '../basalt/svg/packet-recorder.ts'
 import { writePacketDocument } from '../basalt/svg/packet-document.ts'
 import { captureCommonHeader, writeCommonHeader } from '../basalt/svg/common-header.ts'
-import { writeFinalPacketSvg } from '../basalt/svg/final-packet.ts'
+import { isConstructedPacketSvg, writeFinalPacketSvg } from '../basalt/svg/final-packet.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { lowerPacketDrawing, lowerPacketScene } from '../packet/renderer.ts'
 import type { PositionedPacketDiagram } from '../packet/types.ts'
@@ -47,6 +48,62 @@ function referenceLeaves(ctx: RenderContext<PositionedPacketDiagram>) {
 }
 
 describe('Basalt packet leaf writer', () => {
+  test('authentic final output binds actual identities, ancestors and order without promoting declarations to ink', () => {
+    const source = '---\ntitle: Header\n---\npacket\n+8: "A"\n+8: "Payload"'
+    const ctx = context(source, { shadow: true }), document = recordPacketDocument(ctx, source)
+    const written = writeFinalPacketSvg(document, { pageBackdrop: true, idPrefix: 'facts-' })
+    const parsed: Array<{ attributes: Record<string, string>; ancestors: Array<{ id: string; role: string }> }> = []
+    const ancestors: Array<{ id: string; role: string }> = []
+    let rootAttributes: Record<string, string> = {}
+    const parser = new SaxesParser({ xmlns: false })
+    parser.on('opentag', tag => {
+      const attributes = tag.attributes
+      if (tag.name === 'svg') rootAttributes = { ...attributes }
+      if (tag.name === 'g') ancestors.push({ id: attributes['data-id']!, role: attributes['data-role']! })
+      if (tag.name === 'rect' || tag.name === 'text') parsed.push({ attributes: { ...attributes }, ancestors: ancestors.map(owner => ({ ...owner })) })
+    })
+    parser.on('closetag', tag => { if (tag.name === 'g') ancestors.pop() })
+    parser.write(written.svg).close()
+    expect(isConstructedPacketSvg(written)).toBe(true)
+    expect(written.emission.sourceGeometry).toEqual({ identity: document.list.geometry.identity, revision: document.list.geometry.revision })
+    expect(written.emission.writtenGeometry).toEqual({ identity: written.leaves.observation.geometry.identity, revision: written.leaves.observation.geometry.revision })
+    expect(written.emission.root).toEqual({ width: rootAttributes.width!, height: rootAttributes.height!, viewBox: rootAttributes.viewBox!, style: rootAttributes.style!, className: rootAttributes.class! })
+    expect(written.emission.sourcePalette).toBe(document.header.colors)
+    expect(written.emission.viewportRelation).toBe('fixed-unrepaired')
+    expect(written.viewport.status).toBe('unverified')
+    expect(written.emission.resourceIds).toEqual(['facts-bm-shadow'])
+    expect(written.emission.styling).toEqual({ kind: 'common-packet', shadow: true, fontImport: false })
+    expect(written.emission.scopedCss).toBe(written.svg.slice(written.svg.indexOf('<style>') + 7, written.svg.indexOf('</style>')))
+    expect(parsed[0]!.attributes['data-backdrop']).toBe('page')
+    expect(written.emission.backdrop).toEqual({ order: 0, width: Number(parsed[0]!.attributes.width), height: Number(parsed[0]!.attributes.height), fill: parsed[0]!.attributes.fill! })
+    const oracle = referenceLeaves(ctx)
+    written.emission.occurrences.forEach((occurrence, i) => {
+      const actual = parsed[i + 1]!, observation = written.leaves.observation.operations[occurrence.operationIndex]!
+      expect(occurrence.order).toBe(i + 1)
+      expect(occurrence.diagnosticIdentity).toEqual({ id: oracle[i]!.id, role: oracle[i]!.role })
+      expect(occurrence.declaredOwner).toEqual(observation.declaredOwner)
+      expect(occurrence.ancestors.map(owner => ({ id: owner.id, role: String(owner.role) }))).toEqual(actual.ancestors)
+      expect(actual.attributes['data-id'] === undefined ? undefined : { id: actual.attributes['data-id'], role: actual.attributes['data-role'] }).toEqual(occurrence.publicIdentity)
+      expect(occurrence.className).toBe(actual.attributes.class)
+      for (const attribute of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(actual.attributes[attribute]).toBeUndefined()
+      if (occurrence.kind === 'rect') {
+        expect(occurrence.diagnosticIdentity.id).toEndWith(':box')
+        expect(occurrence.publicIdentity).toBeUndefined()
+        expect(observation.paint.fill).toBe(actual.attributes.fill)
+        expect(observation.paint.stroke).toBe(actual.attributes.stroke)
+      }
+    })
+    const otherSource = 'packet\n+8: "B"\n+8: "Different"', otherDocument = recordPacketDocument(context(otherSource), otherSource)
+    const other = writeFinalPacketSvg(otherDocument)
+    expect(isConstructedPacketSvg(other)).toBe(true)
+    expect(written.emission.sourceGeometry.identity).not.toBe(other.emission.sourceGeometry.identity)
+    expect(isConstructedPacketSvg({ ...written, leaves: other.leaves })).toBe(false)
+    expect(isConstructedPacketSvg({ ...written, emission: other.emission })).toBe(false)
+    expect(isConstructedPacketSvg(Object.create(written))).toBe(false)
+    expect(() => writeFinalPacketSvg({ ...document, list: otherDocument.list })).toThrow('recorded document')
+    expect(() => { (written.emission.root as { style: string }).style = 'display:none' }).toThrow()
+    expect(() => (written.emission.occurrences[1]!.ancestors as unknown[]).push({})).toThrow()
+  })
   test('typed final construction matches public packet bytes while keeping viewport and paint unverified', () => {
     const fixtures = extractOfficialCorpus().filter(fixture => fixture.family === 'packet')
     for (const fixture of fixtures) for (const options of [{}, { idPrefix: 'packet-', compact: true, shadow: true }, { font: 'IBM Plex Sans', style: { roles: { node: { cornerRadius: 11, paddingX: 20 } } } }] satisfies RenderOptions[]) {
