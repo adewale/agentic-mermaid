@@ -642,7 +642,7 @@ test('borrowed midpoint provenance follows retained vertices, independent copies
   const values = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }]
   state.setRoute(0, values)
   const borrowed = calculatePathMidpoint(values)
-  expect(borrowed).toBe(values[2])
+  expect(borrowed).toBe(values[2]!)
   state.setLabel(0, borrowed)
   expect(state.sourceAnchorVertex(0)).toBe(2)
   const beforeRead = state.pathPoints(path)
