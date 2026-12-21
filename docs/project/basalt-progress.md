@@ -65,6 +65,35 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — parallel lanes and reserved-track discharge verified
+
+- Integrated source controllers `74c0d6a6e` and direct binding `b92c8a389`.
+  Stage10 uses the actual placement producer's reserved-track plan and retains
+  its real discharge outcome for later passes. Reserved seats replace routes
+  and anchors; general parallel lanes additionally clear certificate presence
+  and retain actual construction. Original attempt order, marker/label/shaft
+  admission and symmetry/crossing budgets are preserved without a new hard guard.
+  The engine delegates its unchanged enablement selector to the shared authority.
+- Root `fd806d440` passes 353 affected tests (3,223 assertions), both canonical
+  typechecks, all 2,023 observed stage1–10 checkpoints and all 656 original public
+  SVG bytes. Scope includes real admitted reservations and diamond/general
+  publication paths, certificate/construction distinctions and journal rollback.
+- Coverage follow-up `5c6b27a08` closes a disabled-pass blind spot: the harness
+  records unconditional post10 geometry and compares each actual attempt's
+  execution outcome to the frozen source pass presence. Disabled attempts must
+  equal source stage9 geometry and leave the slab revision unchanged. Root
+  `2205d6064` matches all 2,023 checkpoints and 223 execution/skip outcomes on 216
+  diagrams; the original in-order cache-hit row remains not run. Supplemental
+  cold input105 matches nine checkpoints and its disabled/no-write outcome.
+  Its 29 owning tests (358 assertions), six-file lint/diff checks and both
+  canonical typechecks pass. The follow-up changes no production runtime.
+- Evidence under `/workspace/basalt-evidence/`: `parallel-stage10-*`,
+  `route-parallel-stage10.{json,log}`, `public-svg-parallel-stage10-parity.*`,
+  `parallel-skips-*`, `route-parallel-skips.{json,log}` and
+  `route-parallel-skips-cold105.{json,log}`. Earlier reports retain their actual
+  source revisions. Sequential duplicate lanes and later routing, the joined
+  writer/certification, direct warm-cache behavior and G1–G8 cutover remain open.
+
 ### 2026-12-21 — live label geometry inspected without copied proof data
 
 - Integrated `364d03dd8` as `8ea8c8337`. The authenticated layout reader retains
