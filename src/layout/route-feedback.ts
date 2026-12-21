@@ -1,4 +1,4 @@
-import type { Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker, RouteClass, RouteInvariant } from '../types.ts'
+import type { Point, PortSide, PositionedEdge, PositionedNode, RouteBlocker, RouteClass, RouteInvariant } from '../types.ts'
 import { shapeRoutingProfile, type ShapeRoutingInput } from '../shape-outline.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
 import { labelRectangle } from '../shared/edge-label-geometry.ts'
@@ -310,27 +310,56 @@ const SIDE_LANE_SAVING = 0.75
  * groups holding one endpoint only keep the produced route.
  */
 export function shortenFeedbackRoute(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, ctx: LaneContext): boolean {
-  if (edge.points.length < 2 || edge.source === edge.target || !isStraightenable(source) || !isStraightenable(target)) return false
-  const { main, cross } = ctx.axis
+  let boxes: ReturnType<typeof clearanceBoxes> | undefined
+  return shortenFeedbackRouteGeometry({ get nodes() { return ctx.nodes }, get edges() { return ctx.edges }, get axis() { return ctx.axis }, get style() { return ctx.style }, get groups() { return ctx.groups ?? [] },
+    children: group => group.children, group: group => group, obstacle: value => value,
+    id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points,
+    pill: edge => labelRectangle(edge, ctx.style), unlabelled: edge => ({ ...edge, points: [], label: undefined }),
+    blocked: (edge, coordinate, lo, hi, axis, carriesLabel) => hasDirectLaneBlocker(edge, coordinate, lo, hi, ctx, axis, carriesLabel),
+    clearanceWorse(edge, points) { boxes ??= clearanceBoxes({ nodes: ctx.nodes, groups: [...ctx.groups ?? []] }); return routeClearanceFindings([{ ...edge, points }], boxes).length > routeClearanceFindings([edge], boxes).length },
+    invalidApproaches: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points }, source, target),
+    addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx), markerBlocker: (edge, points) => laneMarkerBlocker(ctx, edge, points),
+    pairContact: (edge, points, other) => routePairContact(points, edge, other),
+    setPoints: (edge, points) => setRoutePoints(ctx, edge, points), setLabel: (edge, position) => { edge.labelPosition = position },
+    findLabelSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx),
+  }, edge, source, target)
+}
+
+export interface ShortenFeedbackAccess<Node, Edge, Group, Probe = Edge> extends Pick<TightenFeedbackAccess<Node, Edge>,
+  'nodes' | 'edges' | 'axis' | 'style' | 'id' | 'shape' | 'edge' | 'points' | 'pill' | 'invalidApproaches' | 'addsCrossings' | 'markerBlocker' | 'setPoints' | 'setLabel' | 'findLabelSlot'> {
+  readonly groups: readonly Group[]
+  children(group: Group): readonly Group[]
+  group(group: Group): Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>
+  obstacle(value: Node | Group): Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>
+  unlabelled(edge: Edge): Probe
+  blocked(edge: Edge | Probe, coordinate: number, lo: number, hi: number, axis: Axis, carriesLabel?: boolean): boolean
+  clearanceWorse(edge: Edge, points: Point[]): boolean
+  pairContact(edge: Edge, points: readonly Point[], other: Edge): number
+}
+
+export function shortenFeedbackRouteGeometry<Node, Edge, Group, Probe>(read: ShortenFeedbackAccess<Node, Edge, Group, Probe>, edge: Edge, source: Node, target: Node): boolean {
+  if (read.points(edge).length < 2 || read.edge(edge).source === read.edge(edge).target || !isStraightenable(read.shape(source)) || !isStraightenable(read.shape(target))) return false
+  const { main, cross } = read.axis
   const size = (box: { width: number; height: number }, along: 'x' | 'y') => along === 'x' ? box.width : box.height
   const length = (points: readonly Point[]) => points.slice(1).reduce((sum, point, i) => sum + Math.abs(point.x - points[i]!.x) + Math.abs(point.y - points[i]!.y), 0)
-  const current = length(edge.points)
-  const block = edge.label ? labelRectangle(edge, ctx.style) : undefined
+  const current = length(read.points(edge))
+  const block = read.edge(edge).label ? read.pill(edge) : undefined
   const gap = Math.max(SIDE_LANE_GAP, block ? size(block, cross) / 2 + CLEARANCE + 4 : 0)
-  const groups = flatGroups(ctx.groups ?? [])
-  const contains = (group: PositionedGroup, node: PositionedNode) =>
-    node.x >= group.x && node.y >= group.y && node.x + node.width <= group.x + group.width && node.y + node.height <= group.y + group.height
+  const groups = flatGroups(read.groups, read.children)
+  const contains = (group: Group, node: Node) =>
+    read.shape(node).x >= read.group(group).x && read.shape(node).y >= read.group(group).y && read.shape(node).x + read.shape(node).width <= read.group(group).x + read.group(group).width && read.shape(node).y + read.shape(node).height <= read.group(group).y + read.group(group).height
   if (groups.some(group => contains(group, source) !== contains(group, target))) return false
   const holders = groups.filter(group => contains(group, source))
-  const others = ctx.edges.filter(other => other !== edge && other.style !== 'invisible' && other.points.length >= 2)
-  const related = (other: PositionedEdge) => [other.source, other.target].some(id => id === edge.source || id === edge.target)
-  const sharedRun = (points: readonly Point[], other: PositionedEdge) =>
-    Number(measurePairContact(points, other.points) === 2)
+  const others = read.edges.filter(other => other !== edge && read.edge(other).style !== 'invisible' && read.points(other).length >= 2)
+  const related = (other: Edge) => [read.edge(other).source, read.edge(other).target].some(id => id === read.edge(edge).source || id === read.edge(edge).target)
+  const sharedRun = (points: readonly Point[], other: Edge) =>
+    Number(measurePairContact(points, read.points(other)) === 2)
   const at = (mainValue: number, crossValue: number): Point => main === 'x' ? { x: mainValue, y: crossValue } : { x: crossValue, y: mainValue }
   // Face points: the side's port, then slots a pitch apart along the
   // straight side of a rectangle or rounded card, for when another end holds
   // the port. A short side takes its widest slot.
-  const facePoints = (node: PositionedNode, port: PortSide): Point[] => {
+  const facePoints = (member: Node, port: PortSide): Point[] => {
+    const node = read.shape(member)
     const centre = shapePorts(node)[port]
     const corner = node.shape === 'rounded' ? ROUNDED_CORNER : 0
     if (node.shape !== 'rectangle' && node.shape !== 'rounded' || node.semanticShape !== undefined && node.semanticShape !== 'rect') return [centre]
@@ -345,18 +374,18 @@ export function shortenFeedbackRoute(edge: PositionedEdge, source: PositionedNod
     const sourcePoints = facePoints(source, port), targetPoints = facePoints(target, port)
     const centreFrom = sourcePoints[0]!, centreTo = targetPoints[0]!
     const lo = Math.min(centreFrom[main], centreTo[main]) - gap - 2 * ARRIVAL_SLOT_PITCH, hi = Math.max(centreFrom[main], centreTo[main]) + gap + 2 * ARRIVAL_SLOT_PITCH
-    const obstacles = [...ctx.nodes, ...groups.filter(group => !contains(group, source))]
-      .filter(box => box[main] < hi && box[main] + size(box, main) > lo)
+    const obstacles = [...read.nodes, ...groups.filter(group => !contains(group, source))]
+      .filter(box => read.obstacle(box)[main] < hi && read.obstacle(box)[main] + size(read.obstacle(box), main) > lo)
     let lane = side < 0 ? Math.min(centreFrom[cross], centreTo[cross]) - gap : Math.max(centreFrom[cross], centreTo[cross]) + gap
     for (let moved = true; moved;) {
       moved = false
       for (const box of obstacles) {
-        const start = box[cross], end = start + size(box, cross)
+        const start = read.obstacle(box)[cross], end = start + size(read.obstacle(box), cross)
         if (lane > start - gap && lane < end + gap) { lane = side < 0 ? start - gap : end + gap; moved = true }
       }
     }
     // Inside every frame that holds both ends, a terminal hook from its border.
-    if (holders.some(group => lane < group[cross] + SIDE_LANE_GAP || lane > group[cross] + size(group, cross) - SIDE_LANE_GAP)) continue
+    if (holders.some(group => lane < read.group(group)[cross] + SIDE_LANE_GAP || lane > read.group(group)[cross] + size(read.group(group), cross) - SIDE_LANE_GAP)) continue
     for (const from of sourcePoints) for (const to of targetPoints) {
       const points = [{ ...from }, at(from[main], lane), at(to[main], lane), { ...to }]
       if (length(points) > current * SIDE_LANE_SAVING) continue
@@ -365,50 +394,49 @@ export function shortenFeedbackRoute(edge: PositionedEdge, source: PositionedNod
   }
   // Shortest first; among equals, the ports before offset slots.
   candidates.sort((a, b) => length(a.points) - length(b.points) || a.offset - b.offset)
-  const probe: PositionedEdge = { ...edge, points: [], label: undefined }
-  let boxes: ReturnType<typeof clearanceBoxes> | undefined
+  const probe = read.unlabelled(edge)
   // An end on a side's port may not leave it for a slot beside the port.
-  const onPort = (node: PositionedNode, point: Point) => (Object.values(shapePorts(node)) as Point[]).some(port => Math.abs(port.x - point.x) <= 0.5 && Math.abs(port.y - point.y) <= 0.5)
+  const onPort = (node: Node, point: Point) => (Object.values(shapePorts(read.shape(node))) as Point[]).some(port => Math.abs(port.x - point.x) <= 0.5 && Math.abs(port.y - point.y) <= 0.5)
   const ported = (points: readonly Point[]) => Number(onPort(source, points[0]!)) + Number(onPort(target, points.at(-1)!))
-  const portedNow = ported(edge.points)
+  const portedNow = ported(read.points(edge))
   for (const { points: candidate, lane, lo, hi } of candidates) {
     const from = candidate[0]!, to = candidate[3]!
     if (ported(candidate) < portedNow) continue
-    if (ctx.nodes.some(node => node.id !== edge.source && node.id !== edge.target && routeEntersNodeBox(candidate, node))) continue
-    if (routeEntersNodeBox(candidate.slice(1), source) || routeEntersNodeBox(candidate.slice(0, -1), target)) continue
+    if (read.nodes.some(node => read.id(node) !== read.edge(edge).source && read.id(node) !== read.edge(edge).target && routeEntersNodeBox(candidate, read.shape(node)))) continue
+    if (routeEntersNodeBox(candidate.slice(1), read.shape(source)) || routeEntersNodeBox(candidate.slice(0, -1), read.shape(target))) continue
     // Each end's face looks straight at the lane: the other end is not in
     // the strip between them, and every run keeps a hook's distance from it.
-    const strip = (node: PositionedNode, other: PositionedNode): boolean => {
+    const strip = (member: Node, peer: Node): boolean => {
+      const node = read.shape(member), other = read.shape(peer)
       const lo = Math.min(node[cross] + (lane > node[cross] ? size(node, cross) : 0), lane), hi = Math.max(node[cross] + (lane > node[cross] ? size(node, cross) : 0), lane)
       return other[main] < node[main] + size(node, main) && other[main] + size(other, main) > node[main] && other[cross] < hi && other[cross] + size(other, cross) > lo
     }
     if (strip(source, target) || strip(target, source)) continue
-    if (boxGap(candidate.slice(0, 3), target) < SIDE_LANE_GAP || boxGap(candidate.slice(1), source) < SIDE_LANE_GAP) continue
+    if (boxGap(candidate.slice(0, 3), read.shape(target)) < SIDE_LANE_GAP || boxGap(candidate.slice(1), read.shape(source)) < SIDE_LANE_GAP) continue
     // Nor may it run along a card or frame it did not run along before.
-    boxes ??= clearanceBoxes({ nodes: ctx.nodes, groups: [...ctx.groups ?? []] })
-    if (routeClearanceFindings([{ ...edge, points: candidate }], boxes).length > routeClearanceFindings([edge], boxes).length) continue
-    if (invalidEndpointApproaches({ ...edge, points: candidate }, source, target) > 0) continue
+    if (read.clearanceWorse(edge, candidate)) continue
+    if (read.invalidApproaches(edge, candidate, source, target) > 0) continue
     const hop = (point: Point): boolean => {
       const sign = lane > point[cross] ? 1 : -1
       const hopAxis: Axis = main === 'x' ? { main: 'y', cross: 'x', sign } : { main: 'x', cross: 'y', sign }
-      return hasDirectLaneBlocker(probe, point[main], Math.min(point[cross], lane), Math.max(point[cross], lane), ctx, hopAxis, false)
+      return read.blocked(probe, point[main], Math.min(point[cross], lane), Math.max(point[cross], lane), hopAxis, false)
     }
-    const runAxis: Axis = { ...ctx.axis, sign: to[main] > from[main] ? 1 : -1 }
-    if (hop(from) || hop(to) || hasDirectLaneBlocker(edge, lane, lo, hi, ctx, runAxis)) continue
-    if (routeAddsCrossings(candidate, edge, ctx) || laneMarkerBlocker(ctx, edge, candidate)) continue
-    const beside = others.some(other => [other.points[0]!, other.points.at(-1)!].some(end =>
+    const runAxis: Axis = { ...read.axis, sign: to[main] > from[main] ? 1 : -1 }
+    if (hop(from) || hop(to) || read.blocked(edge, lane, lo, hi, runAxis)) continue
+    if (read.addsCrossings(edge, candidate) || read.markerBlocker(edge, candidate)) continue
+    const beside = others.some(other => [read.points(other)[0]!, read.points(other).at(-1)!].some(end =>
       [from, to].some(own => Math.hypot(own.x - end.x, own.y - end.y) < MIN_ARRIVAL_SLOT_PITCH)))
     // A self-loop's span on a face is the loop's own: nothing leaves through it.
-    if (others.some(other => other.source === other.target && related(other) && countPointPairCrossings(candidate, other.points) > 0)) continue
+    if (others.some(other => read.edge(other).source === read.edge(other).target && related(other) && countPointPairCrossings(candidate, read.points(other)) > 0)) continue
     if (beside || others.some(other => related(other)
-      ? sharedRun(candidate, other) > sharedRun(edge.points, other)
-      : routePairContact(candidate, edge, other) > routePairContact(edge.points, edge, other))) continue
-    const before = edge.points
-    setRoutePoints(ctx, edge, candidate)
-    if (edge.label) {
-      const slot = findLabelSlot(edge, candidate[1]!, candidate[2]!, ctx)
-      if (!slot) { setRoutePoints(ctx, edge, before); continue }
-      edge.labelPosition = slot
+      ? sharedRun(candidate, other) > sharedRun(read.points(edge), other)
+      : read.pairContact(edge, candidate, other) > read.pairContact(edge, read.points(edge), other))) continue
+    const before = read.points(edge)
+    read.setPoints(edge, candidate)
+    if (read.edge(edge).label) {
+      const slot = read.findLabelSlot(edge, candidate[1]!, candidate[2]!)
+      if (!slot) { read.setPoints(edge, before); continue }
+      read.setLabel(edge, slot)
     }
     return true
   }
@@ -416,7 +444,7 @@ export function shortenFeedbackRoute(edge: PositionedEdge, source: PositionedNod
 }
 
 /** Least distance from an orthogonal polyline to a node's box. */
-function boxGap(points: readonly Point[], node: PositionedNode): number {
+function boxGap(points: readonly Point[], node: ShapeRoutingInput): number {
   let gap = Infinity
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!, b = points[i]!
@@ -427,6 +455,6 @@ function boxGap(points: readonly Point[], node: PositionedNode): number {
   return gap
 }
 
-function flatGroups(groups: readonly PositionedGroup[]): PositionedGroup[] {
-  return groups.flatMap(group => [group, ...flatGroups(group.children)])
+function flatGroups<Group>(groups: readonly Group[], children: (group: Group) => readonly Group[]): Group[] {
+  return groups.flatMap(group => [group, ...flatGroups(children(group), children)])
 }

@@ -1452,3 +1452,63 @@ test('complete producer lanes guard inherited node outline width without changin
     expect(state.geometry.snapshot()).toEqual(before)
   })
 })
+
+test('actual nearer-side slab feedback matches original component decisions on real issue diagrams', async () => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  const { shortenRouteFeedback } = await import('../basalt/graph/route/feedback.ts')
+  const { shortenFeedbackRoute } = await import('../layout/route-feedback.ts')
+  const { buildRouteLaneContext, classifyRoutes } = await import('../layout/route-geometry.ts')
+  const { createLayoutRouteEdges } = await import('../layout/route-marker-clearance.ts')
+  const { hasConstructedBundleRoute, transferConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
+  let repaired = 0
+  for (const file of ['mermaid-rs-renderer-63.mmd', 'mermaid-rs-renderer-162-through-target.mmd', 'frankenmermaid-16.mmd', 'mermaid-5060.mmd']) {
+    const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${file}`, import.meta.url), 'utf8')
+    const actual: Array<{ outcomes: boolean[]; paths: unknown; labels: unknown }> = []
+    let observed = 0
+    withLayoutPassObserver((pass, value) => {
+      if (pass !== 'applySymmetricFanoutEmissions') return
+      const context = value as LayoutPassContext, edges = createLayoutRouteEdges(context.style), bundled = new Set<typeof edges[number]>()
+      // Evaluation-only source copies preserve real source construction and
+      // execution ownership. No legacy output enters the slab candidate.
+      for (const edge of context.edges) { const copy = { ...edge }; edges.push(copy); transferConstructedBundleRoute(edge, copy); if (context.bundled.has(edge)) bundled.add(copy) }
+      const classes = classifyRoutes(context.graph), oracle = { ...context, edges }, nodeMap = new Map(context.nodes.map(node => [node.id, node]))
+      const { ctx } = buildRouteLaneContext(oracle, context.graph, context.style, classes, edge => bundled.has(edge) && hasConstructedBundleRoute(edge))
+      const outcomes: boolean[] = []
+      for (const edge of edges) if (edge.edgeIndex !== undefined && classes[edge.edgeIndex] === 'feedback') {
+        const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
+        if (source && target) outcomes.push(shortenFeedbackRoute(edge, source, target, ctx))
+      }
+      repaired += outcomes.filter(Boolean).length
+      expect(actual[observed++]!).toEqual({ outcomes, paths: edges.map(edge => edge.points), labels: edges.map(edge => edge.labelPosition) })
+    }, () => routeSource(source, state => {
+      routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+      const input = readRouteLaneInputs(state), outcomes: boolean[] = [], before = state.geometry.snapshot(), refs = state.edges.map((_, at) => state.sourceReferences(at)), rows = [...state.edges], frame = state.checkpoint()
+      for (const [at, edge] of state.edges.entries()) if (edge.presentation.edgeIndex !== undefined && input.producerClasses[edge.presentation.edgeIndex] === 'feedback') outcomes.push(shortenRouteFeedback(state, at))
+      actual.push({ outcomes, paths: state.edges.map(edge => state.pathPoints(edge.path)), labels: state.edges.map(edge => edge.label === undefined ? undefined : state.point(edge.label)) })
+      state.rollback(frame)
+      const after = state.geometry.snapshot()
+      expect({ points: after.points, paths: after.paths, boxes: after.boxes }).toEqual({ points: before.points, paths: before.paths, boxes: before.boxes })
+      expect(state.edges).toEqual(rows); expect(state.edges.map((_, at) => state.sourceReferences(at))).toEqual(refs)
+    }))
+    expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
+  }
+  expect(repaired).toBeGreaterThan(0)
+})
+
+test('feedback clearance reads handle zero and current slab columns after an actual obstacle move', async () => {
+  const { createRouteClearanceRead } = await import('../basalt/graph/route/clearance.ts')
+  const { routeClearanceGeometryFindings } = await import('../route-clearance.ts')
+  const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
+  routeSource('flowchart LR\nA[Zero clearance handle] --> B[Live clearance columns]', state => {
+    const access = createRouteAccess(state), source = access.nodes.find(at => access.id(at) === 'A')!, target = access.nodes.find(at => access.id(at) === 'B')!
+    expect(source).toBe(0)
+    access.setBox(source, { x: 0, y: 0, width: 20, height: 20 }); access.setBox(target, { x: 100, y: 0, width: 20, height: 20 })
+    state.setRoute(0, [{ x: 20, y: 1 }, { x: 100, y: 1 }])
+    const read = createRouteClearanceRead(state), edge = state.edges[0]!.presentation
+    const findings = () => routeClearanceGeometryFindings([{ source: edge.source, target: edge.target, style: edge.style, points: state.pathPoints(state.edges[0]!.path) }], read)
+    expect(read.boxes).toEqual([0, 1])
+    expect(findings().map(finding => [finding.kind, finding.box])).toEqual([['cornerEnd', 'A'], ['cornerEnd', 'B']])
+    access.setBox(source, { x: 0, y: -9, width: 20, height: 20 })
+    expect(findings().map(finding => [finding.kind, finding.box])).toEqual([['cornerEnd', 'B']])
+  })
+})
