@@ -57,7 +57,7 @@ export function readRouteLayoutInputs(value: unknown): RouteLayoutInputs {
   if (!read) throw new TypeError('Layout checking requires authentic RouteStorage')
   return read()
 }
-const changedLayoutInputs = (): never => { throw new TypeError('Route layout source or storage references changed') }
+function changedLayoutInputs(): never { throw new TypeError('Route layout source or storage references changed') }
 interface ResolvedDataField { readonly owner?: object; readonly value: unknown; readonly present: boolean }
 /** Resolve ordinary Get's first defining descriptor without executing it. */
 function resolveDataField(value: object, key: string): ResolvedDataField {
