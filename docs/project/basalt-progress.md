@@ -71,6 +71,26 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — nearer-side feedback with live clearance handles
+
+- Integrated `1a66ef4a6`: the actual feedback shortener uses genuine producer
+  lane/label/marker/contact authorities and journalled path/anchor publication.
+  Source-ordered obstacle rosters hold only node/group handles; findings read
+  current scalar columns, preserving original grouping and handle0. The legacy
+  clearance-box snapshot API remains unchanged. No obstacle geometry mirror,
+  new predicate or execution limit is introduced.
+- Original/direct post9 component controls on four real issue diagrams match
+  decisions/routes/anchors, with actual admitted repairs and reference/journal
+  restoration. Clean frozen producer comparison is 656/656 exact against
+  `0821f8ee7`, zero failures/not-run. Root `d5d4f579b` passes both canonical
+  checks, 671 affected tests (7,385 assertions), seven-file lint/diff and all
+  656 public SVG bytes.
+- Evidence: `/workspace/basalt-evidence/near-feedback-*`,
+  `public-svg-near-feedback-parity.*` and
+  `route-feedback-shortener-producer-comparison.json`. This is a real source14
+  component, not its full controller, self-loop integration, enclosing hard
+  allowance or arrival settlement. Those and final G1–G8 remain open.
+
 ### 2026-12-21 — source-compatible viewport finishing for unconnected graphs
 
 - Integrated consumer `67dfc2467`, corrected boundary `86cec94b1` and separate
