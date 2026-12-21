@@ -34,10 +34,11 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
     }
     const points = (at: number): Point[] => geometry(at)?.points ?? lanes.points(at)
     const label = (at: number) => { const value = geometry(at); return value ? value.labelPosition : lanes.label(at) }
+    const terminals = assignTerminalRoster<number>(edges, data)
     return { ...lanes.read, nodes, edges, edge: data, points, label,
       // The original private lane context traverses its staged roster. A
       // live-footprint index cannot omit a route whose proposal moved it.
-      lanePeers: undefined, routePeers: undefined,
+      lanePeers: undefined, routePeers: undefined, terminals: () => terminals,
       ownsInputs: () => roster === undefined ? input.ownsInputs() : ownsLayoutRouteInputs(roster, input.style),
     }
   }
