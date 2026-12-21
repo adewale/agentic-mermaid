@@ -123,10 +123,14 @@ complete shape/header/shaft/marker paint supports and four-million-unit policy.
 The source plain-data walker and revision authority remain unchanged. Direct
 stability admission walks the shared metadata projection and charges numeric
 scalar slots separately; it never constructs positioned geometry records.
-The current source corpus has no shared route-point/anchor objects at this
-boundary. Universal equivalence for degenerate one-point/zero-length source
-routes is not established, so that branch remains an explicit qualification gap;
-no new refusal or alias-normalizing rule has been added.
+Route arrays and their vertices stay disjoint through the current source
+constructors. A label may borrow an own-route vertex, including the degenerate
+midpoint fallback. Request-local write provenance retains that relation without
+coordinate comparisons or old geometry records. Path/anchor publication, source
+private-copy publication and rollback preserve the original reference decisions;
+the stability meter saves the four duplicate x/y field/value visits. Owning tests
+compare the actual old and direct whole-paint admission at that work boundary,
+including an invisible short route whose ink guard does not refuse it.
 
 
 ```sh

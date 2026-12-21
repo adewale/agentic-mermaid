@@ -19,7 +19,9 @@ export function centerRoutePeers(state: RouteStorage) {
   let open = true
   try {
     centerPeerGeometry(geometry, state.graph, state.setup.style, (hub, delta, beforeMove) => makeRoomForPeerGeometry(hub, delta, geometry, state.graph, state.setup.style, (): PeerCenterCandidate<number, number, number> => {
-      const frame = access.begin(), edits: Array<() => void> = []
+      const frame = access.begin()
+      state.beginSourceValueCopy()
+      const edits: Array<() => void> = []
       let staged = true
       const restore = () => { if (staged) { frame.rollback(); staged = false } }
       return {
@@ -32,9 +34,12 @@ export function centerRoutePeers(state: RouteStorage) {
         publish(before) {
           // The default callback sees the original geometry before publishing
           // its private candidate. Keep that same boundary for direct journals.
+          const publishAliases = state.captureSourceAnchorDecisions()
           restore()
           before?.()
+          state.beginSourceValueCopy()
           for (const edit of edits) edit()
+          publishAliases()
         },
       }
     }, beforeMove))
@@ -42,6 +47,7 @@ export function centerRoutePeers(state: RouteStorage) {
     if (!Number.isFinite(after.bends) || !Number.isFinite(after.symErr)) throw new TypeError('Non-finite centering metric')
     if (after.symErr > before.symErr + 1e-6 || after.bends > before.bends + 2 + 1e-6) {
       transaction.rollback(); open = false
+      state.beginSourceValueCopy()
       return { before, after: before }
     }
     transaction.commit(); open = false
