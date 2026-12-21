@@ -43,8 +43,8 @@ function project(state: RouteStorage): PositionedGraph {
     groups: state.groupRoots.map(group), edges: state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })) }
 }
 const fixtures = officialDiagrams(), flow = fixtures.find(fixture => fixture.source.trim() === 'flowchart LR\n    Start --> Stop')!, stateFixture = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#0')!
-const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments, labelOffRoute: m.labelOffRoute } }
-const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode', 'diagonalSegments', 'labelOffRoute'])
+const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments, labelOffRoute: m.labelOffRoute, unexplainedBends: m.unexplainedBends } }
+const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode', 'diagonalSegments', 'labelOffRoute', 'unexplainedBends'])
 const findings = (state: RouteStorage) => hardViolations(assessLayout(state.graph, project(state), state.setup.style)).filter(v => coveredKinds.has(v.metric)).map(v => {
   if (!v.targets) throw new Error(`Scoped old layout violation ${v.metric} has no actual targets`)
   return { kind: v.metric, targets: v.targets, detail: v.detail }
@@ -446,5 +446,77 @@ describe('Basalt authenticated label layout client', () => {
     }
     expect(incomplete).toBe(true)
     expect(retainedFailure).toBe(true)
+  })
+})
+
+
+describe('Basalt bounded actual straight-claim mismatch', () => {
+  test('a genuine producer claim is checked against current raw points, with one violation record for four bends', () => {
+      const state = actual(flow.source), saved = layoutGraphSync(parseMermaid(flow.source)).edges[0]!.routeCertificate
+      if (!saved || saved.invariant !== 'straight') throw new Error('Actual source did not produce straight claim')
+      const checkpoint = state.checkpoint(), original = state.geometry.snapshot(), references = state.sourceReferences(0), row = state.edges[0]!, points = state.pathPoints(row.path), [first, last] = [points[0]!, points.at(-1)!]
+      state.setRouteCertificate(0, saved)
+      state.setRoute(0, [first, { x: first.x + 10, y: first.y }, { x: first.x + 10, y: first.y + 3 }, { x: last.x - 10, y: first.y + 3 }, { x: last.x - 10, y: last.y }, last])
+      const before = state.geometry.snapshot(), refs = state.sourceReferences(0), current = state.edges[0], checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'unexplainedBends')
+      expect(checked.metrics.unexplainedBends).toBe(4)
+      expect(checked.violations.filter(v => v.kind === 'unexplainedBends')).toEqual(expected)
+      expect(expected).toHaveLength(1)
+      expect(checked.status).toBe('failed')
+      expect(checked.checks.unverifiedClaims).toBe(0)
+      expect(checked.limitations.some(value => value.includes('complete source14 hard violation-record total are unavailable'))).toBe(true)
+      expect(state.geometry.snapshot()).toEqual(before); expect(state.sourceReferences(0)).toEqual(refs); expect(state.edges[0]).toBe(current)
+      state.rollback(checkpoint)
+      const { revision: originalRevision, ...originalColumns } = original, { revision: restoredRevision, ...restoredColumns } = state.geometry.snapshot()
+      expect(restoredColumns).toEqual(originalColumns); expect(restoredRevision).toBeGreaterThan(originalRevision)
+      expect(state.sourceReferences(0)).toEqual(references); expect(state.edges[0]).toBe(row)
+      expect(certifyGraphLayout(state).metrics.unexplainedBends).toBe(0)
+  })
+
+  test('invisible and collinear source paths retain the raw mismatch; non-straight and absent claims do not fabricate one', () => {
+    for (const source of [flow.source, 'flowchart LR\nStart ~~~ Stop']) {
+      const state = actual(source), saved = layoutGraphSync(parseMermaid(flow.source)).edges[0]!.routeCertificate
+      if (!saved) throw new Error('Missing genuine source claim')
+      const points = state.pathPoints(state.edges[0]!.path), first = points[0]!, last = points.at(-1)!
+      state.setRoute(0, [first, { x: (first.x + last.x) / 2, y: (first.y + last.y) / 2 }, last]); state.setRouteCertificate(0, saved)
+      expect(certifyGraphLayout(state).metrics.unexplainedBends).toBe(1)
+      expect(certifyGraphLayout(state).violations.filter(v => v.kind === 'unexplainedBends')).toEqual(findings(state).filter(v => v.kind === 'unexplainedBends'))
+      state.clearRouteCertificate(0)
+      expect(certifyGraphLayout(state).metrics.unexplainedBends).toBe(0)
+    }
+    const source = fixtures.find(fixture => fixture.id === 'official/flowchart:flowchart.md#82')!.source, state = actual(source), produced = layoutGraphSync(parseMermaid(source))
+    const at = produced.edges.findIndex(edge => edge.routeCertificate?.invariant === 'bundle' && edge.points.length > 2)
+    if (at < 0) throw new Error('Missing actual real-source bundle claim')
+    state.setRouteCertificate(at, produced.edges[at]!.routeCertificate!)
+    expect(certifyGraphLayout(state).metrics.unexplainedBends).toBe(0)
+  })
+
+  test('inherited data is charged, accessors stay uninvoked/unknown, and a known failure survives later exhausted work', () => {
+    const state = actual(flow.source), saved = layoutGraphSync(parseMermaid(flow.source)).edges[0]!.routeCertificate
+    if (!saved) throw new Error('Missing actual claim')
+    const points = state.pathPoints(state.edges[0]!.path)
+    state.setRoute(0, [points[0]!, { x: (points[0]!.x + points.at(-1)!.x) / 2, y: points[0]!.y }, points.at(-1)!])
+    state.setRouteCertificate(0, saved)
+    const direct = certifyGraphLayout(state)
+    state.setRouteCertificate(0, Object.create(Object.create(saved)))
+    const inherited = certifyGraphLayout(state)
+    expect(inherited.metrics.unexplainedBends).toBe(1)
+    expect(inherited.checks.operations - direct.checks.operations).toBe(4)
+    let incomplete = false, failed = false
+    for (let allowance = 0; allowance < inherited.checks.operations; allowance++) {
+      const partial = certifyGraphLayout(state, { maxOperations: allowance })
+      expect(partial.checks.operations).toBeLessThanOrEqual(allowance)
+      if (partial.checks.unverifiedClaims && partial.metrics.unexplainedBends === 0) incomplete = true
+      if (partial.checks.exhausted && partial.metrics.unexplainedBends === 1 && partial.status === 'failed') failed = true
+    }
+    expect(incomplete).toBe(true); expect(failed).toBe(true)
+    let invoked = 0
+    const accessor = Object.create(saved)
+    Object.defineProperty(accessor, 'invariant', { get() { invoked++; return 'straight' } })
+    state.setRouteCertificate(0, accessor)
+    const unknown = certifyGraphLayout(state)
+    expect(invoked).toBe(0); expect(unknown.metrics.unexplainedBends).toBe(0); expect(unknown.checks.unverifiedClaims).toBe(1)
+    expect(unknown.status).toBe('unverified')
+    // Existing six predicates remain available with unsupported inner claims.
+    expect(unknown.metrics.nodeOverlaps).toBe(0); expect(unknown.metrics.offOutlineEndpoints).toBe(0)
   })
 })
