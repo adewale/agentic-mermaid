@@ -1,4 +1,7 @@
-import { applyRouteContractGeometry, containerRouteGeometry, routeContractIncidence } from '../../../route-contracts.ts'
+import { LayoutMetricBudgetError, LayoutPassContractError, type MetricBudget, type PassMetrics, type RubricMetric } from '../../../layout/pass.ts'
+import { DeferredDependencyError } from '../../../layout/certification-error.ts'
+import { measureRouteContractMetrics } from './contract-metrics.ts'
+import { applyRouteContractGeometry, containerRouteGeometry, routeContractIncidence, ROUTE_CONTRACT_METRIC_BUDGETS } from '../../../route-contracts.ts'
 import { seatCaptionGeometry } from '../../../layout/label-seat.ts'
 import { allocateGeometryRoutePorts, invalidEndpointApproaches, isStraightenable } from '../../../layout/route-geometry.ts'
 import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
@@ -60,4 +63,32 @@ export function applyDirectRouteContracts(state: RouteStorage, options?: RouteCo
       setPoints: producer.setRoute, setLabel: producer.setLabel, setClaim: producer.setRouteCertificate,
     }, options)
   } finally { input.verify() }
+}
+
+/** The required stage14 gate consumes the actual preceding stage10 outcome.
+ * Private source12/13 settlement deliberately calls the producer above alone. */
+export function runRouteContractStage(state: RouteStorage, parallel: ReturnType<typeof import('./parallel.ts').routeParallelLanes>) {
+  const measure = () => {
+    try { return measureRouteContractMetrics(state) }
+    catch (error) {
+      if (error instanceof LayoutPassContractError || error instanceof DeferredDependencyError) throw error
+      throw new LayoutPassContractError('applyRouteContracts', 'measurement', `Layout pass 'applyRouteContracts' could not measure its declared geometry: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  const before = measure(), certificates = applyDirectRouteContracts(state, parallel.tracksSeated ? { preserveStraightRoutes: true } : undefined), after = measure()
+  const beforeReadings: PassMetrics = before, afterReadings: PassMetrics = after
+  const change = (metric: RubricMetric): number => {
+    const first = beforeReadings[metric], last = afterReadings[metric]
+    if (first === undefined || last === undefined || !Number.isFinite(first) || !Number.isFinite(last)) throw new LayoutPassContractError('applyRouteContracts', 'measurement', `Layout pass 'applyRouteContracts' has no finite measurement for ${metric}`)
+    return (metric === 'straight' || metric === 'portRate' ? -1 : 1) * (last - first)
+  }
+  let failure: LayoutMetricBudgetError | undefined
+  for (const [metric, budget] of Object.entries(ROUTE_CONTRACT_METRIC_BUDGETS) as Array<[RubricMetric, MetricBudget]>) {
+    const conditions: readonly RubricMetric[] = budget === 'improve-only' || !budget.whenImproves ? [] : typeof budget.whenImproves === 'string' ? [budget.whenImproves] : budget.whenImproves
+    const improvement = Math.max(0, ...conditions.map(metric => -change(metric)))
+    const allowance = budget === 'improve-only' || budget.whenImproves && improvement <= 1e-6 ? 0 : budget.worsenBy * (budget.perImprovement ? Math.floor(improvement + 1e-6) : 1)
+    if (change(metric) > allowance + 1e-6) failure ??= new LayoutMetricBudgetError('applyRouteContracts', metric, beforeReadings[metric]!, afterReadings[metric]!, allowance)
+  }
+  if (failure) throw failure
+  return { before, after, certificates }
 }

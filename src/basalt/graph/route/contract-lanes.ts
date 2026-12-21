@@ -16,7 +16,7 @@ type Subject = Readonly<{ owner: number }>
 type Member = number | Subject
 type Scratch = { points: Point[]; label: Point | undefined; unlabelled?: true }
 const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
-function claimField(value: object, key: string): unknown {
+export function routeClaimDataField(value: object, key: string): unknown {
   let at: object | null = value
   const seen = new Set<object>()
   while (at) {
@@ -41,7 +41,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'prod
     const value = input.edges[at]!.routeCertificate
     if (value === undefined) return undefined
     if (!value || typeof value !== 'object') throw new TypeError('Route producer claim is not data')
-    claimField(value, 'routeClass'); claimField(value, 'invariant')
+    routeClaimDataField(value, 'routeClass'); routeClaimDataField(value, 'invariant')
     return value
   }
   const data = (at: Member) => {
