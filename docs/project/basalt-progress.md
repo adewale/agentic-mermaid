@@ -187,3 +187,34 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 - Next quiet collection: browser SVG/PNG and its AM replica, followed by the
   remaining terminal/correctness evidence. Writer pauses after its tested
   ownership fix so these timings do not overlap compilation or tests.
+
+### 2026-12-21 — leaf writer integrated; browser baseline retained
+
+- Integrated writer code `d278911674b4092cb94c0bb88917df0fb9812748`, using
+  actual packet `DrawingFactory` output. Rectangle and prepared-text leaves
+  match the existing independent Scene leaf writers byte for byte over real
+  packet examples, including inherited group ownership and styled geometry.
+- The recorder retains actual already-wrapped prepared blocks; it does not
+  reconstruct missing wrap options or remeasure them. Typed operations reject
+  arbitrary attributes and unsupported primitives. A slab/identity-table
+  association check fixes the reproduced same-index A/B ownership error;
+  that regression demonstrated red → green.
+- Independent combined verification: 13 writer/store tests, canonical
+  `bun run typecheck:core`, focused Biome lint and diff checks passed.
+  Rectangle observations retain post-format emitted numeric values.
+  **Limits:** no document/group shell, resource/style finishing, complete
+  glyph observations, execution provenance proof, paint certification or
+  public family cutover. Text observations explicitly remain incomplete.
+- Browser baseline was collected with implementation/checks paused:
+  A0 36 runs, 11:27:40–11:44:16 UTC; A1 six AM runs,
+  11:44:34–11:46:54 UTC. Zero timeouts or blocked lanes. Completion counts
+  matched per SVG/PNG repeat. A/A passed source/artifact/method/runtime checks
+  but remained noisy (flowchart SVG point 0.417, observed envelope 0.182–8.0).
+  No small-gain inference follows.
+- Retained browser evidence is published in Trident `55c2e9100d2c25cdb69c1b1dc325de8c69b8b23c`;
+  collector code stays pinned at `180b0f0`. The hourly checkpoint check used
+  GitHub directly during collection: active lane heads were all recent and
+  pushed; writer/bridge pauses were intentional. The timed machine stayed quiet.
+- Next: quiet terminal A0/A1, then remaining correctness/fidelity evidence and
+  the next concrete writer/placement implementation. No G1–G8 family gate
+  is claimed by a leaf-only writer or a baseline collection.
