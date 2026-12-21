@@ -14,10 +14,11 @@ integration decisions and evidence; it is not a second backlog.
   Its agent has resumed the writer lane for complete documents using the actual
   route slab. Six numeric layout predicates and a bounded caption-placement unit
   are integrated. Route owns the genuine route-contract producer dependency;
-  certification owns arrival controllers and is tracing remaining hard checks.
-  The model's reference-token extension is frozen; route owns its next actual
-  certificate-claim setter. The writer's paired rectangle constructor is integrated;
-  connected drawing is its next proposed unit.
+  certification owns arrival controllers and the shared bend/hitch predicates.
+  Route owns the complete authenticated lane view and actual route-contract
+  producer; its genuine certificate setter/getter prerequisites are integrated.
+  The writer's paired rectangle constructor is integrated; connected drawing
+  is its approved next bounded unit, with connected requests still refused.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -67,6 +68,42 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — route-contract prerequisites and arrival review
+
+- Integrated source port/straightener `04708ea8c`, actual claim setter/getter
+  `5c161bafa`/`bd9150759`, source arrival controllers `8a011cbf5` and hard
+  bend/hitch predicates `569213e61`. The legacy adapters retain actual context,
+  constructed-route state, port reissue, mutation order and private settlement
+  callbacks. No positioned candidate is constructed by the direct helpers.
+- The claim setter retains the actual producer object and journalled row
+  replacement; the live reader guards the original occurrence and descriptor
+  without executing a `routeCertificate` property accessor. Neither confers geometric proof.
+  Full lane facts and the actual stage14 producer remain in the route lane.
+- Hard-check source preservation matches actual frozen `9dd3e4736` in 221
+  cases: 217 genuine graph inputs plus four seeded source variants. Raw bends
+  differ from rendered bends and hitch distance. The source routing budget uses
+  violation-record count, not summed metric magnitudes; its hard-only reading
+  omits indistinct occurrences. The existing six predicates do not replace it.
+- Root `b6f0bf43e` passes 821 affected tests (11,223 assertions), all 656 public
+  SVG bytes and 2,033 stage1–11 checkpoints with 223 stage10/11 outcomes.
+  The original in-order cache-hit row remains not run. Canonical checks initially
+  failed at shape/readonly type seams; type-only `ad7e1e793`/`75c78625f` retain
+  the unchanged arithmetic and short-path array identity. Both canonical checks
+  and nine-file lint pass at `2d6c22201`.
+- Independent arrival review found an introduced trial/publication mismatch:
+  source13 evaluated a spread copy that omitted a hidden/inherited first-run
+  anchor, but published the original anchor. These are deliberate mutations
+  of real mermaid6337 state, not occurrences in the unmodified corpus. The
+  integration is held for an owning repair using the actual copy boundary;
+  no fallback or routing rule is authorized. Source12's 25 adjacent copy,
+  callback, rejection and failure controls match frozen source, including an
+  earlier accepted move surviving a later rejection or exception.
+- Evidence: `/workspace/basalt-evidence/routing-prerequisites-*`,
+  `public-svg-routing-prerequisites-parity.*`, `route-routing-prerequisites.*`,
+  `hard-source-frozen-comparison.*` and `arrival-review-*`. Stage12/13 direct
+  execution still requires real stage14; complete hard certification,
+  remaining routing, connected construction and G1–G8 remain open.
 
 ### 2026-12-21 — paired direct rectangle requests verified end to end
 
