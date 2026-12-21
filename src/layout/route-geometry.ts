@@ -130,7 +130,7 @@ export function diamondFacetPorts(node: ShapeRoutingInput): Record<DiamondFacet,
  * attachments are unchanged. A diamond endpoint that misses all four cardinals
  * is additionally tested against the facet-midpoints, returning NE/SE/SW/NW.
  */
-export function portAt(node: PositionedNode, pt: Point): AnyPort | undefined {
+export function portAt(node: ShapeRoutingInput, pt: Point): AnyPort | undefined {
   const profile = shapeRoutingProfile(node)
   if (profile.boundary.kind === 'envelope' || profile.boundary.kind === 'none') return undefined
   for (const side of ['N', 'E', 'S', 'W'] as const) {
