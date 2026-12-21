@@ -20,7 +20,11 @@ function context(source: string, renderOptions: RenderOptions = {}): RenderConte
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
   const artifact = positionFamilyArtifact(parsed.value, { output: 'svg', renderOptions })
   if (!artifact || (parsed.value.kind !== 'flowchart' && parsed.value.kind !== 'state')) throw new Error('Expected positioned real graph')
-  return { positioned: artifact.positioned as PositionedGraph, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request), request: artifact.request }
+  const original = artifact.positioned as PositionedGraph
+  // Positioned snapshots are immutable. Soundness seeds may move copied
+  // geometry, but keep the producer's genuine prepared blocks by reference.
+  const positioned = { ...original, nodes: original.nodes.map(node => ({ ...node })), edges: original.edges.map(edge => ({ ...edge, points: edge.points.map(point => ({ ...point })) })) }
+  return { positioned, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request), request: artifact.request }
 }
 const write = (ctx: RenderContext<PositionedGraph>, source: string) => writeFinalGraphSvg(recordGraphDocument(ctx, source))
 function oldCheck(ctx: RenderContext<PositionedGraph>) {
