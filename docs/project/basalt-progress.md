@@ -53,3 +53,16 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   G1–G8: not run for Basalt. No performance improvement claimed.
 - Next: verify and integrate foundation checkpoints, then staff core store,
   measured text and SVG writer against those contracts.
+
+### 2026-12-21 — preserve existing fractional geometry
+
+- Source review: `src/shared/layout-grid.ts` assigns grid ownership to the ELK
+  boundary. Direct layout of the real `official/pie:pie.md#0` via
+  `parsePieChart` and `layoutPieChart` found 11 off-grid legend/label coordinates,
+  including y=140.78 and textY=149.23. This is a representation assumption in
+  the proposal, not a new layout defect.
+- Corrected §4.1: tagged raw pixels retain exact current values; grid/cell
+  units remain integral. No rounding or visual change is authorized. Core
+  interfaces and oracle must preserve the distinction.
+- Preflight: `bun run typecheck:core` passed on `42809d796` with existing
+  dependencies. This does not verify any lane's unintegrated changes.

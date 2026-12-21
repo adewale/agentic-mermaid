@@ -29,7 +29,8 @@ names Scene paint backends (`src/scene/backend.ts`), so code and documents say
   obstacle sets and 8–10 re-scans of the finished SVG string. Twelve bolt-on
   performance flags were measured in October; the study recommended none of
   them as a default (§2.4).
-- **The design.** One integer geometry store on the existing layout grid, one
+- **The design.** One geometry store preserving the existing layout grid and
+  exact fractional pixel coordinates where current families use them, one
   identity table, one measured-text table, one spatial index and one paint
   list, shared by placement, routing, drawing and certification. The SVG is
   written once by a single writer that is safe by construction.
@@ -269,13 +270,20 @@ introduces it in code.
 | --- | --- | --- |
 | **Identity table** | Authored ids interned to dense integers; parent and endpoint references as integers; source spans into the one admitted source buffer | Per-stage string maps, id re-derivation in drawing, certification and terminal |
 | **Measured-text table** | Each distinct (text, face, weight, size, wrap width) measured once per request, with line breaks and run advances; built on the existing prepared-text contract | ≈92 measurement call sites with per-stage caches |
-| **Geometry slab** | Boxes, route points, label seats, ports and marker footprints in typed arrays of **integer layout-grid units** (the existing 1/128 px grid), with an owner index per primitive and a revision counter | `PositionedGraph` and the 33 `Positioned*Diagram` object graphs, `FamilyPositionedView`, defensive clones at custody boundaries |
+| **Geometry slab** | Boxes, route points, label seats, ports and marker footprints in typed arrays, with explicitly tagged integer layout-grid units (the existing 1/128 px grid), exact raw pixels, or terminal cells; an owner index per primitive and a revision counter | `PositionedGraph` and the 33 `Positioned*Diagram` object graphs, `FamilyPositionedView`, defensive clones at custody boundaries |
 | **Spatial index** | A uniform grid over the slab, updated by revision, answering "what is in this band" for routing, label seating and both certifications | Per-pass obstacle collection (`collectLaneBlockers`, `obstacles`), separate paint-geometry inspection |
 | **Paint list** | Ordered draw operations that reference slab primitives and resolved paint | Direct-drawing fragment trees; the `SceneDoc` on the default path |
 | **Evidence table** | Geometric witnesses and certificates appended as decisions are made, keyed by primitive | Evidence re-derived from positioned objects and from the SVG string |
 
-Integer grid units make equality exact, which the certifiers already rely on,
-and make a slab snapshot a flat copy of a few arrays. A pass that must be able
+Integer grid units make equality exact where the existing pipeline uses that
+grid. **Implementation correction, 21 December 2026:** the grid's owner is the
+ELK boundary, not all family geometry. The real `official/pie:pie.md#0` example
+already places its first legend at y=140.78 and its text at y=149.23, neither
+on the grid. Preserve those exact values in a tagged raw-pixel slab; never
+round a current drawing to satisfy the storage proposal. Float64 columns avoid
+Int32 range loss; grid and cell columns still require safe integers. Unit tags
+must prevent interpreting cells as pixels. The Phase A observable contract is
+unchanged. A slab snapshot remains a flat copy of a few arrays. A pass that must be able
 to roll back (the metric-budget contract in `src/layout/pass.ts`) records a
 write log and undoes it, instead of cloning the graph.
 
