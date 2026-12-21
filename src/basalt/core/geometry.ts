@@ -19,7 +19,7 @@ export interface NumericColumn {
 }
 
 export type BoxRole = 'node' | 'group' | 'label' | 'marker' | 'region'
-export type PointRole = 'route' | 'port'
+export type PointRole = 'route' | 'port' | 'text-anchor'
 export type PrimitiveRef =
   | Readonly<{ kind: 'box'; index: number }>
   | Readonly<{ kind: 'point'; index: number }>
