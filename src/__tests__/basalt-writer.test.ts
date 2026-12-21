@@ -87,6 +87,9 @@ describe('Basalt packet leaf writer', () => {
       expect(actual.attributes['data-id'] === undefined ? undefined : { id: actual.attributes['data-id'], role: actual.attributes['data-role'] }).toEqual(occurrence.publicIdentity)
       expect(occurrence.className).toBe(actual.attributes.class)
       for (const attribute of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(actual.attributes[attribute]).toBeUndefined()
+      const labelGroup = document.groups.find(group => group.labelOperation === occurrence.operationIndex)
+      expect(occurrence.labelObligation).toEqual(labelGroup?.labelObligation ? { ...labelGroup.labelObligation, available: { x: 0, y: 0, width: Number(rootAttributes.width), height: Number(rootAttributes.height) } } : undefined)
+      if (labelGroup) expect(document.list.texts[(document.list.operations[occurrence.operationIndex]! as { text: number }).text]).toBe(ctx.positioned.fields[document.groups.indexOf(labelGroup)]!.labelBlock)
       if (occurrence.kind === 'prepared-text') {
         expect(observation.typography).toEqual({ fontSize: actual.attributes['font-size']!, fontWeight: actual.attributes['font-weight']!, ...(actual.attributes['font-family'] !== undefined ? { fontFamily: actual.attributes['font-family'] } : {}), ...(actual.attributes['letter-spacing'] !== undefined ? { letterSpacing: actual.attributes['letter-spacing'] } : {}) })
       }
@@ -107,6 +110,9 @@ describe('Basalt packet leaf writer', () => {
     expect(() => writeFinalPacketSvg({ ...document, list: otherDocument.list })).toThrow('recorded document')
     expect(() => { (written.emission.root as { style: string }).style = 'display:none' }).toThrow()
     expect(() => (written.emission.occurrences[1]!.ancestors as unknown[]).push({})).toThrow()
+    const blankSource = 'packet\n+8: ""\n+8: "   "', blank = recordPacketDocument(context(blankSource), blankSource)
+    expect(blank.groups.every(group => group.labelObligation === undefined)).toBe(true)
+    expect(writeFinalPacketSvg(blank).emission.occurrences.every(occurrence => occurrence.labelObligation === undefined)).toBe(true)
   })
   test('typed final construction matches public packet bytes while keeping viewport and paint unverified', () => {
     const fixtures = extractOfficialCorpus().filter(fixture => fixture.family === 'packet')
