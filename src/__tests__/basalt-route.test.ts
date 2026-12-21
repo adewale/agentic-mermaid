@@ -1775,7 +1775,7 @@ test('the actual source hard allowance counts records rather than bend magnitude
       applyDirectRouteContracts(state)
       const edge = state.edges[0]!, claim = edge.presentation.routeCertificate
       if (!claim || claim.invariant !== 'straight') throw new Error('Actual producer must supply the genuine source straight claim')
-      const sourceHard = () => measureRubricMetrics(state.graph, { ...routeGeometry(state) as object, width: 0, height: 0 } as import('../types.ts').PositionedGraph, ['hard'], state.setup.style).hard
+      const sourceHard = () => measureRubricMetrics(state.graph, { ...routeGeometry(state) as object, width: 0, height: 0 } as import('../types.ts').PositionedGraph, ['hard'], state.setup.style).hard!
       expect(routeHardRecordCount(state)).toBe(sourceHard())
       const points = state.pathPoints(edge.path), first = points[0]!, last = points.at(-1)!, a = first.x + (last.x - first.x) / 3, b = first.x + 2 * (last.x - first.x) / 3
       state.setRoute(0, invisible ? [first, { x: (first.x + last.x) / 2, y: first.y }, last] : [first, { x: a, y: first.y }, { x: a, y: first.y + 3 }, { x: b, y: first.y + 3 }, { x: b, y: last.y }, last])
@@ -1833,7 +1833,13 @@ test('required contract-stage admission matches the original ordered allowance a
         paths: edges.map(edge => edge.points), labels: edges.map(edge => edge.labelPosition), claims: edges.map(edge => edge.routeCertificate) })
     }, () => routeSource(source, (state, tracks) => {
       routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
-      if (offPort) { for (const node of state.nodes) state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(...(node.source.id === 'A' ? [0, 0, 100, 100] as const : [300, 70, 100, 100] as const)) }); state.setRoute(0, [{ x: 60, y: 90 }, { x: 300, y: 90 }]); state.clearRouteCertificate(0) }
+      if (offPort) {
+        for (const node of state.nodes) {
+          const frame: readonly [number, number, number, number] = node.source.id === 'A' ? [0, 0, 100, 100] : [300, 70, 100, 100]
+          state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(...frame) })
+        }
+        state.setRoute(0, [{ x: 60, y: 90 }, { x: 300, y: 90 }]); state.clearRouteCertificate(0)
+      }
       const parallel = routes.routeParallelLanes(state, tracks); routes.routeDuplicateLanes(state, parallel)
       const before = measureRouteContractMetrics(state), frame = state.checkpoint(), columns = state.geometry.snapshot(), rows = [...state.edges]
       let error: ReturnType<typeof failure> | undefined
