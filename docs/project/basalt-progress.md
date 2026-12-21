@@ -64,6 +64,52 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — authenticated layout checks and fan-out prerequisites verified
+
+- Integrated route `c1115a7c8`, custody `34549d279` and numeric checker
+  `eb8ad07c8`. A constructor-owned read boundary exposes the original live
+  geometry/index and captured identity, shape and occurrence fields without
+  writable geometry methods. Actual row replacement and append/rollback retain
+  that custody. The separate layout checker reports definite body overlaps,
+  off-outline endpoints and endpoint approaches; it never issues a whole passed
+  layout, paint or terminal certificate.
+- Independent review reproduced inherited-accessor and same-count style-key
+  substitution gaps. Repair `636f238f9` resolves data descriptors through the
+  prototype chain without invoking getters, captures hidden/inherited radii,
+  and verifies actual key sets/defining owners. No caller prototype is frozen.
+  Review also reproduced a six-field box whose old overlap arithmetic differed
+  from its indexed opposite edge: `4b15702bc` falls back to authored-order pairs
+  when those arithmetic representations differ, retaining all fields/tolerance.
+- The broader rubric run exposed a Basalt port-scoring regression. Actual clean
+  original `9dd3e4736` passed the existing getter test while current code failed.
+  Repair `bc59d9eaa` restores source→first→target→last sampling before measuring
+  either end, including both original route getter reads. Initial red results
+  remain in `port-scoring-{current-regression,original-reference}.log`.
+- Integrated `3d2ddc2a0` and `ee163b1d3`: the real lane search/proof and fan-out
+  controller use numeric handles while the default path retains its source
+  policies, private factories, field-write order and label behavior. Each clean
+  prerequisite matches all 656 frozen producer cases. Full direct stage nine
+  remains incomplete: grouped-label paint and its original plain-data work
+  admission are still being ported; staged peers cannot inherit owned eligibility.
+- Runtime root `ff894224c` passes 437 affected tests (6,070 assertions), all
+  1,789 stage 1–8 checkpoints with source ownership/budgets, and all 656 original
+  public SVG bytes. Independent constructor/source-derived confirmations reject
+  inherited getters without calling them, reject changed inherited/style data,
+  and detect both opposite-edge overlap orders without changing geometry.
+- Initial core checks caught guard/test type errors. Isolated fixes
+  `a89462671`, `b18bb178a` and type-only access fix `1b6a46276` preserve runtime
+  behavior and full comparisons. Combined root `c6b00f1ba` passes canonical
+  core/repository checks; runtime reports retain their actual `ff894224c` source.
+  Evidence: `layout-custody-*`, `layout-fanout-prerequisites-*`,
+  `route-layout-fanout-prerequisites.json`,
+  `public-svg-layout-fanout-prerequisites-parity.json` and
+  `layout-custody-independent-confirmation.json` in `/workspace/basalt-evidence/`.
+- GitHub watchdog at 16:26 UTC found all active remotes fresh. Independent note
+  placement and foreign-node crossing checks are next; the shared model and
+  layout-engine files retain explicit single-owner handoffs. Eight sequential
+  stages, partial checkers and independent later stages do not qualify a family
+  cutover, performance claim or G1–G8 completion.
+
 ### 2026-12-21 — clipping, independent origin and label containment verified
 
 - Integrated route `ea1f038f4`: the existing duplicate-filter/trim/source-clip/
