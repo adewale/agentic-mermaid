@@ -1,6 +1,13 @@
 import type { BoxColumns, BoxInput, BoxRole, GeometryCheckpoint, GeometrySlab, GeometryUnit, GeometryView, NumericColumn, PathInput, PointColumns, PointInput, PointRole } from './geometry.ts'
 import type { IdentityTable } from './tables.ts'
 
+const identityTables = new WeakMap<object, IdentityTable>()
+
+/** Numeric owner indices are meaningful only in the table that owns the slab. */
+export function slabUsesIdentityTable<Unit extends GeometryUnit>(slab: GeometrySlab<Unit>, identities: IdentityTable): boolean {
+  return identityTables.get(slab) === identities
+}
+
 /** Indexed read access without exporting a backing buffer or any writer. */
 function column(values: () => Float64Array, length: () => number): NumericColumn {
   const target = Object.freeze({ get length() { return length() } })
@@ -168,5 +175,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
       if (didChange) revision++
     },
   }
-  return Object.freeze(slab)
+  const owned = Object.freeze(slab)
+  identityTables.set(owned, identities)
+  return owned
 }
