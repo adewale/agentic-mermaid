@@ -32,7 +32,7 @@ import { resizeNode, resizeImportedNode } from './node-geometry.ts'
 import { getExternalPortPosition, importIndependentPorts } from './external-ports.ts'
 import { transformGraph } from './transform.ts'
 import { routeOrthogonal, measureLayers } from './routing.ts'
-import { importGraph, initializePort, reverseEdge, type LayoutGraph, type LayerReuse, type GraphGeometry, type LayoutLabel, type LayoutNode, type LayoutEdge, type LayoutPort } from './graph.ts'
+import { createLayoutNode, createPort, initializeLayoutGraph, importGraph, initializePort, reverseEdge, type LayoutGraph, type LayerReuse, type GraphGeometry, type LayoutLabel, type LayoutNode, type LayoutEdge, type LayoutPort, type SkippedLayoutEdge } from './graph.ts'
 import { writeMember, elementKey } from './json.ts'
 import { booleanOption, enumOption, numberOption, integerOption, setOption, stringOption, vectorOption, type Options } from './options.ts'
 import type { ElkNode } from './types.ts'
@@ -44,7 +44,7 @@ const SIZE_OPTIONS = ['DEFAULT_MINIMUM_SIZE', 'MINIMUM_SIZE_ACCOUNTS_FOR_PADDING
 export function elkLayoutSync<T extends ElkNode>(data: T, reuse?: LayerReuse): T {
   const graph = importGraph(data, reuse)
   layoutGraph(graph)
-  emitGraph(graph)
+  emitLayoutGraph(graph)
   return data
 }
 function layoutGraph(graph: LayoutGraph): void {
@@ -175,33 +175,52 @@ function resizeGraph(graph: LayoutGraph, contentWidth: number, contentHeight: nu
   graph.offsetX = offsetX + padding.left; graph.offsetY = offsetY + padding.top
   graph.geometry = { width: width - padding.left - padding.right, height: height - padding.top - padding.bottom, offsetX, offsetY, padding, options: graph.options }
 }
-function emitGraph(graph: LayoutGraph, emitRoot = true): void {
-  if (emitRoot) emitShape(graph.data, graph)
-  for (const node of graph.nodes) { if (node.data === null) throw new Error('Layout node did not exist in input'); emitShape(node.data, { x: node.noLayout ? node.x : node.x + graph.offsetX, y: node.noLayout ? node.y : node.y + graph.offsetY, width: node.width, height: node.height }); for (const port of node.sourcePorts) if (port.data !== null) emitShape(port.data, port) }
+export interface LayoutShapeGeometry { x: number; y: number; width: number; height: number }
+export type LayoutShapeElement = LayoutGraph | LayoutNode | LayoutPort | LayoutLabel
+export interface LayoutEdgeGeometry {
+  readonly startPoint: { x: number; y: number }
+  readonly endPoint: { x: number; y: number }
+  readonly incomingShape: string | number | null
+  readonly outgoingShape: string | number | null
+  /** Lazy projections preserve JSON emission's member-access/write order. */
+  bendPoints(): { x: number; y: number }[]
+  junctionPoints(): { x: number; y: number }[] | undefined
+}
+/** Numeric output boundary. Coordinates retain the kernel's exact arithmetic;
+ * quantization and storage units belong to the consuming placement adapter. */
+export interface LayoutGeometrySink {
+  shape(element: LayoutShapeElement, geometry: LayoutShapeGeometry, kind: 'graph' | 'node' | 'port' | 'label', scope: LayoutGraph): void
+  edge(edge: LayoutEdge | SkippedLayoutEdge, geometry: LayoutEdgeGeometry | undefined, scope: LayoutGraph): void
+}
+
+export function emitLayoutGraph(graph: LayoutGraph, sink: LayoutGeometrySink = jsonGeometrySink, emitRoot = true): void {
+  if (emitRoot) sink.shape(graph, graph, 'graph', graph)
+  for (const node of graph.nodes) { sink.shape(node, { x: node.noLayout ? node.x : node.x + graph.offsetX, y: node.noLayout ? node.y : node.y + graph.offsetY, width: node.width, height: node.height }, 'node', graph); for (const port of node.sourcePorts) sink.shape(port, port, 'port', graph) }
   for (const edge of graph.sourceEdges) {
-    if (edge.data === null) throw new Error('Layout edge did not exist in input')
-    if (edge.noLayout) { writeMember(edge.data, 'container', edge.containerId === undefined ? graph.id : edge.containerId); continue }
+    if (edge.noLayout) { sink.edge(edge, undefined, graph); continue }
     const source = edge.source, target = edge.target, owner = edgeEmissionGraph(edge, graph), offset = emittedEdgeOffset(edge, owner)
     const start = descendantOf(target.node, source.node) ? { x: source.x + source.anchorX - owner.offsetX, y: source.y + source.anchorY - owner.offsetY } : { x: source.node.x + source.x + source.anchorX, y: source.node.y + source.y + source.anchorY }
     const end = { x: target.node.x + target.x + target.anchorX, y: target.node.y + target.y + target.anchorY }
     if (edge.targetOffset !== undefined) { end.x += edge.targetOffset.x; end.y += edge.targetOffset.y }
     start.x += offset.x; start.y += offset.y; end.x += offset.x; end.y += offset.y
-    const section: import('./types.ts').ElkEdgeSection = { id: String(elementKey(edge.data)) + '_s0', startPoint: start, endPoint: end, incomingShape: (edge.sourceShapeKey ?? source.key ?? source.node.key) as string, outgoingShape: (edge.targetShapeKey ?? target.key ?? target.node.key) as string }
-    if (edge.bends.length > 0) section.bendPoints = edge.bends.map(point => ({ x: point.x + offset.x, y: point.y + offset.y }))
-    writeMember(edge.data, 'sections', [section])
-    if (edge.junctions?.length) writeMember(edge.data, 'junctionPoints', edge.junctions.map(point => ({ x: point.x + offset.x, y: point.y + offset.y })))
-    writeMember(edge.data, 'container', edge.containerId === undefined ? graph.id : edge.containerId)
+    sink.edge(edge, {
+      startPoint: start, endPoint: end,
+      incomingShape: edge.sourceShapeKey ?? source.key ?? source.node.key,
+      outgoingShape: edge.targetShapeKey ?? target.key ?? target.node.key,
+      bendPoints: () => edge.bends.map(point => ({ x: point.x + offset.x, y: point.y + offset.y })),
+      junctionPoints: () => edge.junctions?.map(point => ({ x: point.x + offset.x, y: point.y + offset.y })),
+    }, graph)
   }
-  for (const node of graph.nodes) if (node.contentGraph !== undefined) emitGraph(node.contentGraph, false)
-  for (const label of graph.labels) emitLabel(label, false)
+  for (const node of graph.nodes) if (node.contentGraph !== undefined) emitLayoutGraph(node.contentGraph, sink, false)
+  for (const label of graph.labels) emitLabel(label, false, sink, graph)
   for (const node of graph.nodes) {
     const nodePlacement = setOption(node.options, 'nodeLabels.placement', ['H_LEFT', 'H_CENTER', 'H_RIGHT', 'V_TOP', 'V_CENTER', 'V_BOTTOM', 'INSIDE', 'OUTSIDE', 'H_PRIORITY'], []).size > 0
-    for (const label of node.sourceLabels) emitLabel(label, label.active && (nodePlacement || setOption(label.options, 'nodeLabels.placement', ['H_LEFT', 'H_CENTER', 'H_RIGHT', 'V_TOP', 'V_CENTER', 'V_BOTTOM', 'INSIDE', 'OUTSIDE', 'H_PRIORITY'], []).size > 0))
-    for (const port of node.sourcePorts) for (const label of port.sourceLabels) emitLabel(label, false)
+    for (const label of node.sourceLabels) emitLabel(label, label.active && (nodePlacement || setOption(label.options, 'nodeLabels.placement', ['H_LEFT', 'H_CENTER', 'H_RIGHT', 'V_TOP', 'V_CENTER', 'V_BOTTOM', 'INSIDE', 'OUTSIDE', 'H_PRIORITY'], []).size > 0), sink, graph)
+    for (const port of node.sourcePorts) for (const label of port.sourceLabels) emitLabel(label, false, sink, graph)
   }
   for (const edge of graph.sourceEdges) for (const label of edge.sourceLabels) {
-    if (!edge.noLayout && label.active) { const owner = edgeEmissionGraph(edge, graph), offset = emittedEdgeOffset(edge, owner); emitShape(label.data, { x: label.x + offset.x, y: label.y + offset.y, width: label.width, height: label.height }) }
-    else emitLabel(label, false)
+    if (!edge.noLayout && label.active) { const owner = edgeEmissionGraph(edge, graph), offset = emittedEdgeOffset(edge, owner); sink.shape(label, { x: label.x + offset.x, y: label.y + offset.y, width: label.width, height: label.height }, 'label', graph) }
+    else emitLabel(label, false, sink, graph)
   }
 }
 function descendantOf(child: LayoutNode, parent: LayoutNode): boolean { for (let node = child.layoutGraph?.parentNode; node !== undefined; node = node.layoutGraph?.parentNode) if (node === parent) return true; return false }
@@ -226,8 +245,38 @@ function emittedEdgeOffset(edge: LayoutEdge, emissionGraph: LayoutGraph): { x: n
   return { x: emissionGraph.offsetX + hierarchical.x, y: emissionGraph.offsetY + hierarchical.y }
 }
 
-function emitLabel(label: LayoutLabel, apply: boolean): void { emitShape(label.data, apply ? label : { x: label.inputX, y: label.inputY, width: label.inputWidth, height: label.inputHeight }) }
-function emitShape(data: object, shape: { x: number; y: number; width: number; height: number }): void { writeMember(data, 'x', shape.x); writeMember(data, 'y', shape.y); writeMember(data, 'width', shape.width); writeMember(data, 'height', shape.height) }
+function emitLabel(label: LayoutLabel, apply: boolean, sink: LayoutGeometrySink, scope: LayoutGraph): void { sink.shape(label, apply ? label : { x: label.inputX, y: label.inputY, width: label.inputWidth, height: label.inputHeight }, 'label', scope) }
+function emitShape(data: object, shape: LayoutShapeGeometry): void { writeMember(data, 'x', shape.x); writeMember(data, 'y', shape.y); writeMember(data, 'width', shape.width); writeMember(data, 'height', shape.height) }
+
+const jsonGeometrySink: LayoutGeometrySink = {
+  shape(element, shape, kind) {
+    // JSON emission historically skips ports without an input JSON object.
+    // Native sinks instead receive every port in the authoritative source roster.
+    if (kind === 'port' && element.data === null) return
+    if (element.data === null) throw new Error('Layout ' + kind + ' did not exist in input')
+    emitShape(element.data, shape)
+  },
+  edge(edge, geometry, graph) {
+    if (edge.data === null) throw new Error('Layout edge did not exist in input')
+    if (geometry) {
+      const section: import('./types.ts').ElkEdgeSection = { id: String(elementKey(edge.data)) + '_s0', startPoint: geometry.startPoint, endPoint: geometry.endPoint, incomingShape: geometry.incomingShape as string, outgoingShape: geometry.outgoingShape as string }
+      if (!edge.noLayout && edge.bends.length > 0) section.bendPoints = geometry.bendPoints()
+      writeMember(edge.data, 'sections', [section])
+      if (!edge.noLayout && edge.junctions?.length) writeMember(edge.data, 'junctionPoints', geometry.junctionPoints())
+    }
+    writeMember(edge.data, 'container', edge.containerId === undefined ? graph.id : edge.containerId)
+  },
+}
+
+/** The same solver/initializer and numeric emission used by the JSON facade.
+ * Dense frontends do not import or emit an ElkNode tree. */
+export const nativeElkLayout = Object.freeze({
+  createNode: createLayoutNode,
+  createPort,
+  initializeGraph: initializeLayoutGraph,
+  layout: layoutGraph,
+  emit: emitLayoutGraph,
+})
 
 function splitComponents(graph: LayoutGraph): LayoutNode[][] {
   const result: LayoutNode[][] = [], visited = new Set<LayoutNode>()

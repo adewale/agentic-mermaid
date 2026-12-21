@@ -245,3 +245,44 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 - Core interfaces still suffice; graph topology belongs to the graph kit.
   Routing/certification, complete final writing, family ports and G1–G8
   cutovers remain unfinished. Existing public rendering stays selected.
+
+### 2026-12-21 — complete backend writer and direct kernel entry integrated
+
+- Integrated `220ed595` and `e23e55858`. Typed document/field recipes preserve
+  current factories and avoid constructing discarded SVG/CSS/group strings.
+  The packet writer produces complete pre-finishing backend bytes, including
+  font/style/shadow resources, transparency/backdrop and field metadata.
+- Existing kernel node defaults, hierarchy/model-order initialization, solve
+  phases and numeric emission are shared between the JSON facade and the
+  direct record API. Native-platform execution is not claimed by this API.
+  Review fixed anonymous source ports disappearing when no JSON payload/key
+  existed. Provider unit checks preserve the deferred Node/browser boundary;
+  they do not establish payload budgets or published-package interop.
+- Independent core typecheck and focused lint/diff checks passed. Writer and
+  existing direct validation suites passed 44 tests initially; their remaining
+  crisp child hit its fixed 20-second resource deadline, then passed alone in
+  eight seconds with its original assertion/deadline unchanged. Ten direct
+  kernel/elkjs/grid/cache tests passed under the canonical focused timeout.
+- Clean capture `8e19b3bed` matched all 656 diagrams and 6,170 downstream
+  checkpoints against the earlier clean integration capture: zero differences,
+  refusals or missing inputs. This protects the current legacy path after shared
+  changes; it is not direct-builder or family cutover G1.
+- The place lane separately froze clean `0821f8ee7` before authored producer
+  extraction: 439 kernel-grid events (301 misses, 52 hits, 86 singleton bypasses),
+  including 1,298 ports and 2,459 labels. Direct slab parity remains future work.
+- Advanced only the isolated collector pin to `001425d`: shared post-clock
+  terminal return-carrier decoding fixes Drawing's previously unrun M13 lane.
+  Reviewed setup and actual `drawing:correctness --help` passed; product library
+  remained `f080278e`. Valid timing captures were not recollected.
+- Drawing's repaired M13 terminal lane ran only its missing 127 cases. AM's
+  original baseline remains SVG 125 correct / 1 unknown / 1 renderer failure,
+  terminal 126 correct / 1 renderer failure. Observer unknowns are not wrong
+  drawings. Full raw limits are published in Trident `7ed55e1` and layout
+  observations in `5901e53`; most six-entry layout metrics are not applicable.
+- Fidelity's checkout changed for 20 seconds, then was restored. Independent
+  review found executed control/target/observer dependency bytes identical at
+  both heads, so unaffected records are retained conditionally on final standard
+  identity/audit checks. The run is not described as an immutable checkout.
+  Original control: 7,346 passed, 18 skipped, zero failed; AM target still running.
+- Next: schema-2/direct-model observation integration, authored placement target,
+  typed final SVG finishing and emitted text facts. No family has cut over.
