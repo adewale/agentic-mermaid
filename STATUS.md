@@ -59,3 +59,33 @@ Still outside this boundary: final color resolution, accessibility injection,
 namespaces, viewport repairs, CSS scoping, compaction and final security policy.
 Prepared text observations still do not prove descendant glyph geometry.
 No public routing/cutover changed and no timing improvement is claimed.
+
+2026-12-21T12:27Z | `aecb090bb2165ae5f554923722b7d06500fa3c71` pushed | PASS final core typecheck, focused lint/diff, affected helper suites (488 tests), expanded writer suite (8 tests/1881 assertions) | FAIL none | G1–G8 not run | Next: root review and independent combined checks; viewport/glyph containment and paint/security qualification remain unverified.
+
+Typed final packet construction now writes common resolved paints/root CSS,
+known resource namespaces, request accessibility, numeric attributes, existing
+incremental style hash/scoped CSS and protected-region compaction at construction
+time. It does not call a completed-SVG finishing walk. All real packet public
+outputs match, including scoped/prefixed/compact/styled cases. Prior font,
+resource and accessibility scenarios match across fresh and already-prefixed
+resource names and compact modes. Semantic strings resembling CSS/URLs remain
+authored data.
+
+Preserved current namespace behavior: changing a non-CDATA stylesheet resource
+URL decodes XML references and escapes the whole CSS range with escapeAttr
+before scope hashing/scoping. This includes newline/quote encoding; it is not
+silently normalized or fixed as an unrelated behavior change.
+
+Approved shared edits: `theme.ts` common root-style/palette helpers,
+`svg-style-scope.ts` incremental existing hash reused by the legacy wrapper,
+`multiline-utils.ts` explicit optional prepared emission observer. Existing
+default helper suites retain their behavior. Emission records report actual
+written root/line/fragment/shaped positions and fitted advances, tested against
+independently parsed output attributes for plain/wrapped/styled/tracked/RTL
+text and all anchors.
+
+These emission facts are NOT an independent glyph/ink containment or paint
+proof. The experimental final result always marks viewport coverage unverified;
+it does not copy an old certificate, claim a strict/offline/security pass,
+select public rendering, repair a viewport without evidence or cut over a family.
+No compiler or other CPU work is currently running on this lane.
