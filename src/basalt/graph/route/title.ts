@@ -23,7 +23,12 @@ export interface RouteTitle {
 }
 
 /** Apply once after untitled canvas finalization using the actual admitted
- * request. No parser replay, legacy positioned value or paint receipt enters. */
+ * request. No parser replay, legacy positioned value or paint receipt enters.
+ * Authenticity here belongs to the supplied title preparation. RouteStorage
+ * does not retain its original measurement-execution identity: matching source
+ * and title style cannot attest that this request measured earlier geometry.
+ * The joining request constructor must preserve that pairing; this recipe is
+ * not a prior-layout or text-ink certificate. */
 export function applyRouteTitle(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RouteTitle | undefined {
   const plan = resolvedRenderExecutionPlanOf(request)
   if (plan.family.id !== 'flowchart' && plan.family.id !== 'state') throw new TypeError('Direct graph title requires the enrolled graph family')
