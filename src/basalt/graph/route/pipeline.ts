@@ -1,0 +1,77 @@
+import { DeferredDependencyError } from '../../../layout/certification-error.ts'
+import { LayoutMetricBudgetError, LayoutPassContractError } from '../../../layout/pass.ts'
+import type { ParallelTracks } from '../../../layout/rank-reservations.ts'
+import { alignRouteLayers } from './align.ts'
+import { equalizeRoutePeers } from './peers.ts'
+import { alignRoutePorts } from './ports.ts'
+import { centerRoutePeers } from './center.ts'
+import { honorRouteRanks } from './ranks.ts'
+import { bundleRoutePaths } from './bundles.ts'
+import { clipRouteShapes } from './clip.ts'
+import { emitRouteFanouts } from './fanout.ts'
+import { routeParallelLanes } from './parallel.ts'
+import { routeDuplicateLanes } from './duplicates.ts'
+import { seatRouteSourceLanes, exchangeRouteArrivals } from './arrivals.ts'
+import { runRouteContractStage } from './contracts.ts'
+import { measureRouteFinishingMetrics } from './contract-metrics.ts'
+import { repairRoutePostFreeze } from './post-freeze.ts'
+import { placeRouteCaptions } from './labels.ts'
+import { finishRouteContracts } from './finish.ts'
+import { translateRouteOrigin } from './origin.ts'
+import { placeRouteStateNotes } from './notes.ts'
+import { readRouteLaneInputs, readRouteNoteInputs, type RouteStorage } from './model.ts'
+
+/** Source17 is required, not a trial proposal. A failed allowance retains
+ * actual writes until the enclosing candidate journal decides its lifetime. */
+export function runRouteFinishingStage(state: RouteStorage) {
+  const measure = () => {
+    try {
+      const values = measureRouteFinishingMetrics(state)
+      for (const metric of ['straight', 'bends'] as const) if (!Number.isFinite(values[metric])) throw new LayoutPassContractError('closeRouteContracts', 'measurement', `Layout pass 'closeRouteContracts' has no finite measurement for ${metric}`)
+      return values
+    } catch (error) {
+      if (error instanceof LayoutPassContractError || error instanceof DeferredDependencyError) throw error
+      throw new LayoutPassContractError('closeRouteContracts', 'measurement', `Layout pass 'closeRouteContracts' could not measure its declared geometry: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  const before = measure(), certificates = finishRouteContracts(state), after = measure()
+  let failure: LayoutMetricBudgetError | undefined
+  if (before.straight - after.straight > 1e-6) failure = new LayoutMetricBudgetError('closeRouteContracts', 'straight', before.straight, after.straight, 0)
+  if (after.bends - before.bends > 1e-6) failure ??= new LayoutMetricBudgetError('closeRouteContracts', 'bends', before.bends, after.bends, 0)
+  if (failure) throw failure
+  return { before, after, certificates }
+}
+
+/** The real optional note stage reads its constructor-owned authored roster.
+ * A disabled stage does not enter the note producer or write geometry. */
+export function runRouteStateNoteStage(state: RouteStorage) {
+  const input = readRouteNoteInputs(state)
+  if (!input.authored.length) return { ran: false, notes: [] as readonly number[] }
+  return { ran: true, notes: placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin) }
+}
+
+/** Actual stages2–19 after extractDirectRoutes has published stage1. This is
+ * straight-line orchestration of the numeric consumers, not a graph adapter
+ * or an alternate layout algorithm. Final canvas/selection/title stay later. */
+export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
+  readRouteLaneInputs(state)
+  alignRouteLayers(state)
+  equalizeRoutePeers(state)
+  alignRoutePorts(state)
+  centerRoutePeers(state)
+  honorRouteRanks(state)
+  bundleRoutePaths(state)
+  clipRouteShapes(state)
+  emitRouteFanouts(state)
+  const parallel = routeParallelLanes(state, tracks)
+  routeDuplicateLanes(state, parallel)
+  seatRouteSourceLanes(state)
+  exchangeRouteArrivals(state)
+  runRouteContractStage(state, parallel)
+  const repaired = repairRoutePostFreeze(state)
+  placeRouteCaptions(state)
+  runRouteFinishingStage(state)
+  translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
+  const notes = runRouteStateNoteStage(state)
+  return { tracksSeated: parallel.tracksSeated, titleBandRepairs: repaired.titleBandRepairs, notes }
+}
