@@ -25,7 +25,7 @@ import { preparePixelText } from './shared/prepared-text.ts'
 import type { ElkExtendedEdge, ElkNode, LayoutOptions } from 'elkjs'
 import { resolveClassInlineStyle, resolveEdgeInlineStyle, resolveNodeInlineStyle } from './color-resolver.ts'
 import type { LayerReuse } from './elk-layered/kernel/graph.ts'
-import { elkLayoutSync, fitElkSizesToLayoutGrid, snapElkLayoutToGrid } from './elk-instance.ts'
+import { observeElkPlacement, elkLayoutSync, fitElkSizesToLayoutGrid, snapElkLayoutToGrid } from './elk-instance.ts'
 import { graphEdgeMarkerPaintRegions } from './graph-connectors.ts'
 import { DeferredDependencyError, directionToElk, runElkGraphBackend } from './layout/backend.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
@@ -2623,6 +2623,7 @@ function layoutCandidate(
       height: child.height! + 2 * opts.padding,
       children: [{ ...child, x: opts.padding, y: opts.padding }],
     })
+    observeElkPlacement(result, 'single-node')
     return elkToPositioned(result, graph, mergeEdges, opts.padding, style, 18, options.linkRankFallback)
   }
   // ELK Layered can reject rare

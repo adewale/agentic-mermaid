@@ -21,7 +21,13 @@ A/A calibration and remaining qualification follow
 The oracle copies the **actual** current pipeline's native positioned payload,
 its public family view, and every enabled graph pass after its contracts and
 rollback complete. Each graph attempt has a distinct number; the `initial`
-checkpoint precedes its first pass. Rejected attempts remain visible. Native
+checkpoint precedes its first pass. Schema 2 additionally captures each actual
+post-snap kernel placement before family extraction: ordered boxes, ports,
+labels, edge sections and junctions, including single-node bypass. Cache
+hit/miss/disabled and bypass kinds remain in the evidence; exact comparison
+checks placement geometry and checkpoint order independently of cache policy.
+Schema 1 captures are rejected and must be recaptured. Rejected attempts remain
+visible. Native
 geometry includes prepared text and route metadata; producer decisions and
 top-level certification reports are excluded. This exact structural comparison
 is deliberately stronger than coordinate equality. A metadata-only difference
@@ -54,7 +60,8 @@ restores on throw, and cannot leak into async work or callback-triggered layout.
 
 A slab lane can pass `--adapter /path/to/adapter.ts`. Its default export must
 implement `OracleAdapter` from `oracle.ts`, synchronously copying slab geometry
-into the same semantic final/view/pass checkpoint shapes. The schema describes
+into the same semantic placement/final/view/pass checkpoint shapes. Each
+placement must include its owned port/label rosters, even when empty. The schema describes
 comparison output, not production storage. Identity references, prepared text,
 route points, label seats, ports, and marker metadata must survive that
 projection; a public-view-only match is insufficient. Adapters outside the

@@ -32,7 +32,7 @@ import { resizeNode, resizeImportedNode } from './node-geometry.ts'
 import { getExternalPortPosition, importIndependentPorts } from './external-ports.ts'
 import { transformGraph } from './transform.ts'
 import { routeOrthogonal, measureLayers } from './routing.ts'
-import { createLayoutNode, createPort, initializeLayoutGraph, importGraph, initializePort, reverseEdge, type LayoutGraph, type LayerReuse, type GraphGeometry, type LayoutLabel, type LayoutNode, type LayoutEdge, type LayoutPort, type SkippedLayoutEdge } from './graph.ts'
+import { createLayoutGraph, createLayoutLabel, createLayoutNode, createPort, createLayoutPort, connectLayoutEdge, initializeLayoutGraph, importGraph, initializePort, reverseEdge, type LayoutGraph, type LayerReuse, type GraphGeometry, type LayoutLabel, type LayoutNode, type LayoutEdge, type LayoutPort, type SkippedLayoutEdge } from './graph.ts'
 import { writeMember, elementKey } from './json.ts'
 import { booleanOption, enumOption, numberOption, integerOption, setOption, stringOption, vectorOption, type Options } from './options.ts'
 import type { ElkNode } from './types.ts'
@@ -271,8 +271,12 @@ const jsonGeometrySink: LayoutGeometrySink = {
 /** The same solver/initializer and numeric emission used by the JSON facade.
  * Dense frontends do not import or emit an ElkNode tree. */
 export const nativeElkLayout = Object.freeze({
+  createGraph: createLayoutGraph,
+  createLabel: createLayoutLabel,
   createNode: createLayoutNode,
   createPort,
+  createSourcePort: createLayoutPort,
+  connectEdge: connectLayoutEdge,
   initializeGraph: initializeLayoutGraph,
   layout: layoutGraph,
   emit: emitLayoutGraph,
