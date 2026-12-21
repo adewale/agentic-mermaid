@@ -712,7 +712,7 @@ export function graphPlacementSetup(options: LayoutEngineOptions) {
 }
 /** The default bypass's exact admission. Empty requests still use the real
  * placement root; a State visual never accidentally selects this bypass. */
-export function singleGraphLeafPadding(graph: MermaidGraph, opts: ReturnType<typeof graphPlacementSetup>['opts'], childCount: number | undefined): number | undefined {
+export function singleGraphLeafPadding(graph: MermaidGraph, opts: Pick<ElkConversionOptions, 'padding' | 'stateVisual'>, childCount: number | undefined): number | undefined {
   return graph.nodes.size === 1 && graph.edges.length === 0 && graph.subgraphs.length === 0
     && !graph.stateNotes?.length && !opts.stateVisual && childCount === 1 ? opts.padding : undefined
 }
@@ -2224,7 +2224,7 @@ export function withGraphPlacementInputObserver<T>(observer: GraphPlacementInput
 }
 
 /** Exact source routing setup, independent of a diagnostic observer. */
-export function graphPlacementRoutingSetup(opts: ReturnType<typeof graphPlacementSetup>['opts'], style: ResolvedRenderStyle, kind: 'kernel' | 'single-node', mergeEdges: boolean, linkRankFallback: LinkRankFallback | undefined): GraphPlacementInputObservation['routing'] {
+export function graphPlacementRoutingSetup(opts: Pick<ElkConversionOptions, 'padding' | 'stateVisual'>, style: ResolvedRenderStyle, kind: 'kernel' | 'single-node', mergeEdges: boolean, linkRankFallback: LinkRankFallback | undefined): GraphPlacementInputObservation['routing'] {
   return Object.freeze({ style: Object.freeze({ ...style }), mergeEdges, layoutPadding: opts.padding, stateNoteMargin: kind === 'single-node' ? 18 : opts.stateVisual?.noteMargin ?? 18, stateOutlines: kind !== 'single-node' && Boolean(opts.stateVisual), linkRankFallback })
 }
 
