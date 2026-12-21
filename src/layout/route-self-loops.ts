@@ -208,7 +208,7 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
     // whole arc, recreating the hidden-stub defect for short labels). The
     // rubric's self-loop rule measures pill-RECT-to-route, so a 4px gap is
     // well inside its allowance.
-    const pill = read.data(edge).label ? (read.data(edge).labelBlock ?? graphEdgeTextBlock(resolveLabelContent(read.data(edge).label, read.data(edge).labelContent), style)) : null
+    const pill = read.data(edge).label ? (read.data(edge).labelBlock ?? graphEdgeTextBlock(resolveLabelContent(read.data(edge).label!, read.data(edge).labelContent), style)) : null
     const pillMain = (side: PortSide): number => (pill ? (side === 'N' || side === 'S' ? pill.height : pill.width) + 2 * LABEL_PILL_PADDING : 0)
 
     const clearDepth = (side: PortSide, d: number): number => {
@@ -520,7 +520,7 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
             // Tangent slides below already admit only a subset of the chosen
             // contacts. Compare the incoming seat only while choosing a side.
             if (preferExisting && !allowed) {
-              if (originalHalo === undefined) originalHalo = read.label(update.edge) ? paintedLabel(update.edge, read.label(update.edge)) : null
+              if (originalHalo === undefined) originalHalo = read.label(update.edge) ? paintedLabel(update.edge, read.label(update.edge)!) : null
               const originalShafts = peer === edge ? peerShafts(peer) : shafts
               if (!originalHalo || !originalShafts?.some(shaft => labelHaloMeetsShaft(originalHalo!, shaft))) introduced++
             }
@@ -725,7 +725,7 @@ function nestGeometry<Node, Edge, Group>(node: Node, members: readonly Edge[], f
   const lineWidth = style.lineWidth ?? 1
   const pills = ordered.map(edge => {
     if (!read.data(edge).label) return null
-    const block = read.data(edge).labelBlock ?? graphEdgeTextBlock(resolveLabelContent(read.data(edge).label, read.data(edge).labelContent), style)
+    const block = read.data(edge).labelBlock ?? graphEdgeTextBlock(resolveLabelContent(read.data(edge).label!, read.data(edge).labelContent), style)
     return { width: block.width + 2 * LABEL_PILL_PADDING, height: block.height + 2 * LABEL_PILL_PADDING }
   })
   // Pill edge to its own line's centre: the halo, half the stroke and the
