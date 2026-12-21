@@ -41,3 +41,38 @@ PositionedGraph shadow or whole legacy pipeline wrapper. Follow plan§3/§8.3.
   No active checks. Stage1 only, no final/direct G1 claim. Next: root combined
   integration review and concrete batch2–7 shared arithmetic/index/metric
   access proposal; no further implementation started before source proof.
+- 2026-12-21T13:36:24Z — Pushed code `966be5ecb`, actual stage2
+  alignLayerNodes on slab. Shared handle controller preserves default
+  guards/iteration/arithmetic; direct index candidate lookup + unchanged narrow
+  shape/contact predicates consume only genuine scalar frames/point runs.
+  Updated type-only shape/contact dependencies preserve checker equations.
+  Source contacts follow moved bodies; final endpoint writes retain existing
+  active path ranges. Bend/straight pre-contract counters use lifted count
+  contributions with visibility guards; actual stage1–2 writes preserve point
+  count, and append journal restores contributions. Enforced stage2 budgets.
+  Passed canonical core/repo serially, lint13files,322focused tests/1,740asserts.
+  Real service regression verifies moved slab bodies, endpoints, stable ranges
+  and source {bends12,straight1} before/after. Development oracle:216diagrams,
+  448stage1+2 exact snapshots, all frozen source metric boundaries equal,
+  1no-kernel not-run; selected217legacy final/pass/view unchanged. Clean exact
+  code frozen `/workspace/basalt-lanes/route-align`, now running qualified448
+  comparison and full656legacy source preservation. Remaining17stages not
+  ported, no final/direct G1 or G7 claim; no family cutover. Next: retain proof
+  and root review before any stage3 changes. No canonical compiler active.
+- 2026-12-21T13:38:45Z — Clean `966be5ecb` proof complete.
+  `/workspace/basalt-evidence/route-align-clean.json`: qualified=true,dirty=[],
+  216matched/0failed/1not-run,448exact extraction+alignment snapshots and all
+  frozen source before/after bend/straight boundaries equal. Full
+  `/workspace/basalt-evidence/route-align-producer-comparison.json`:
+  qualified=true,both dirty=[],656matched/0failed/0not-run,439kernel and
+  6,170pass+final/view exact vs0821f8ee7. Commands are the stage1 runner/capture/
+  comparison commands above with `route-align-clean`, `route-align-producer-clean`
+  and `route-align-producer-comparison` output paths, run from clean frozen
+  `/workspace/basalt-lanes/route-align`. No active checks. Root independently
+  integrated stage2 at167c3c2e3 and is checking combined source/public bytes.
+  Read-only frozen corpus evidence for next real storage need: stage3 changes
+  edge9 from2→4points in `fixture/beautiful-mermaid-64.mmd` (1checkpoint);
+  stage4 changes lengths in3checkpoints, first officialflowchart#92 edges1/4
+  from4→2. No label-presence changes observed in stages3–5. Next needs explicit
+  current-active variable-length path replacement, not orphanpoint append;
+  core change requires root coordination before implementing that consumer.
