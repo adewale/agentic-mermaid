@@ -27,7 +27,8 @@ bun eval/basalt/compare.ts --oracle /workspace/basalt-evidence/reference \
 
 `--family <id>` and `--id <substring>` narrow capture. `--look <name>` selects a
 look. A pre-existing manifest is never overwritten. A capture records the
-producer checkout's HEAD and tracked dirty paths; dirty-source comparisons
+producer checkout's HEAD and dirty paths, including untracked source;
+dirty-source comparisons
 exit nonzero and are exploratory evidence only. A repeated-current-pipeline
 match checks harness repeatability, **not G1 against Basalt**. It establishes
 none of G2–G8. The synchronous diagnostic observation scope is internal,
@@ -38,8 +39,9 @@ implement `OracleAdapter` from `oracle.ts`, synchronously copying slab geometry
 into the same semantic final/view/pass checkpoint shapes. The schema describes
 comparison output, not production storage. Identity references, prepared text,
 route points, label seats, ports, and marker metadata must survive that
-projection; a public-view-only match is insufficient. Adapter source and
-dependencies must belong to the candidate revision when making a gate claim.
+projection; a public-view-only match is insufficient. Adapters outside the
+selected checkout or absent from Git are marked unqualified. Adapter
+dependencies must also belong to the candidate revision when making a gate claim.
 
 ## Stage and typed-edit diagnostic
 
