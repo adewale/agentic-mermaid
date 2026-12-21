@@ -1,3 +1,4 @@
+import type { MetricBudget, RubricMetric } from './layout/pass.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
 import type { PortLanePresentation } from './layout/passes/port-access.ts'
 import type { BundleRouteGeometry } from './layout/bundle-routes.ts'
@@ -21,6 +22,13 @@ import type { MermaidGraph, Point, PortSide, PositionedEdge, PositionedGroup, Po
 
 
 export * from './route-finishing.ts'
+
+/** The source14 pass policy is internal, shared by the two actual runners. */
+export const ROUTE_CONTRACT_METRIC_BUDGETS = Object.freeze({
+  straight: Object.freeze({ worsenBy: 1, whenImproves: Object.freeze(['hard', 'crossings', 'endpointApproaches'] as const), perImprovement: true as const }),
+  bends: Object.freeze({ worsenBy: 4, whenImproves: Object.freeze(['hard', 'crossings', 'endpointApproaches'] as const), perImprovement: true as const }),
+  portRate: Object.freeze({ worsenBy: 1, whenImproves: Object.freeze(['hard', 'crossings', 'bends', 'endpointApproaches', 'opposingOverlaps'] as const) }),
+}) satisfies Partial<Record<RubricMetric, MetricBudget>>
 
 type DraftRouteCertificate = Omit<RouteCertificate, 'invariant' | 'straightened'> & {
   invariant: RouteInvariant

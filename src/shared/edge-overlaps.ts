@@ -1,11 +1,15 @@
-import type { PositionedEdge } from '../types.ts'
+import type { Point, PositionedEdge } from '../types.ts'
 import { rectangleFromEdges, type Rectangle } from './rectangle.ts'
 
 type InkEdge = Pick<PositionedEdge, 'style' | 'points'>
 
 function axisRuns(edge: InkEdge, edgeIndex: number) {
-  return edge.style === 'invisible' ? [] : edge.points.slice(1).flatMap((b, index) => {
-    const a = edge.points[index]!
+  return axisGeometryRuns(edge, edgeIndex, edge => edge, edge => edge.points)
+}
+
+function axisGeometryRuns<Edge>(edge: Edge, edgeIndex: number, metadata: (edge: Edge) => Pick<InkEdge, 'style'>, points: (edge: Edge) => readonly Point[]) {
+  return metadata(edge).style === 'invisible' ? [] : points(edge).slice(1).flatMap((b, index) => {
+    const a = points(edge)[index]!
     const horizontal = Math.abs(a.y - b.y) <= 0.01
     if (!horizontal && Math.abs(a.x - b.x) > 0.01) return []
     const from = horizontal ? a.x : a.y, to = horizontal ? b.x : b.y
@@ -20,7 +24,12 @@ function axisRuns(edge: InkEdge, edgeIndex: number) {
  * contacts are excluded. Row buckets and an interval sweep avoid unrelated
  * segment pairs; a pair of edges counts once even when several runs overlap. */
 export function countOpposingRouteOverlaps(edges: readonly InkEdge[]): number {
-  const segments = edges.flatMap(axisRuns).sort((a, b) => a.lo - b.lo || a.edgeIndex - b.edgeIndex)
+  return countGeometryOpposingRouteOverlaps(edges, edge => edge, edge => edge.points)
+}
+
+/** The same source-ordered axis-run sweep over current numeric route reads. */
+export function countGeometryOpposingRouteOverlaps<Edge>(edges: readonly Edge[], metadata: (edge: Edge) => Pick<InkEdge, 'style'>, points: (edge: Edge) => readonly Point[]): number {
+  const segments = edges.flatMap((edge, index) => axisGeometryRuns(edge, index, metadata, points)).sort((a, b) => a.lo - b.lo || a.edgeIndex - b.edgeIndex)
   const rows = new Map<string, typeof segments>()
   const pairs = new Set<string>()
   for (const segment of segments) {

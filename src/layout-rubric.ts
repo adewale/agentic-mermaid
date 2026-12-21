@@ -691,13 +691,18 @@ export function measureRubricMetrics(
  * the loops inside it (planLoopNest), so like a bundle's spokes they are the
  * nest's shape, not a placement's cost. A lone loop counts every bend. */
 function nestedSelfLoops(edges: readonly PositionedEdge[]): Set<PositionedEdge> {
-  const loops = edges.filter(edge => edge.source === edge.target && edge.style !== 'invisible' && edge.routeCertificate?.invariant === 'self-loop' && edge.points.length >= 2)
-  const nested = new Set<PositionedEdge>()
-  const bounds = new Map(loops.map(loop => [loop, routeBounds(loop.points)]))
+  return nestedGeometrySelfLoops(edges, edge => edge, edge => edge.points, edge => edge.routeCertificate?.invariant)
+}
+
+/** Same certified nesting decision on source-ordered current route handles. */
+export function nestedGeometrySelfLoops<Edge>(edges: readonly Edge[], metadata: (edge: Edge) => Pick<PositionedEdge, 'source' | 'target' | 'style'>, points: (edge: Edge) => readonly Point[], invariant: (edge: Edge) => unknown): Set<Edge> {
+  const loops = edges.filter(edge => metadata(edge).source === metadata(edge).target && metadata(edge).style !== 'invisible' && invariant(edge) === 'self-loop' && points(edge).length >= 2)
+  const nested = new Set<Edge>()
+  const bounds = new Map(loops.map(loop => [loop, routeBounds(points(loop))]))
   for (const outer of loops) {
     const box = bounds.get(outer)!
     for (const inner of loops) {
-      if (inner === outer || inner.source !== outer.source) continue
+      if (inner === outer || metadata(inner).source !== metadata(outer).source) continue
       const held = bounds.get(inner)!
       if (held.x >= box.x && held.y >= box.y && held.x + held.width <= box.x + box.width && held.y + held.height <= box.y + box.height) {
         nested.add(outer)
