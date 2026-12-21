@@ -9,11 +9,13 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/place`, `basalt/certify`.
+- Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
   Root monitors the remaining frozen Fidelity job; Trident code/evidence is on
   `basalt/baseline` with its pushed handoff in `STATUS.md`.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
   `basalt/slab`, `basalt/text`, `basalt/bridge`.
+- Direct placement checkpoint is integrated from `basalt/place`; that lane is
+  paused with its clean evidence and remaining limits in `STATUS.md`.
 - Initial source oracle: AM `9dd3e47360a3a96c0c10aabb943b342bb650a5bb`.
   Trident baseline work starts at `079b7c8`; no campaign is qualified yet.
 - This computer's Bun 1.4.4:
@@ -45,6 +47,27 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — dense authored placement integrated
+
+- Integrated `2d54515a6`: one target-based producer keeps the legacy tree path
+  and supplies dense topology directly to the unchanged deferred kernel. The
+  direct consumer retains slab geometry and explicit source/contact/container
+  references, without retaining kernel or positioned objects.
+- Clean lane comparison preserved all 656 existing diagrams, 439 kernel
+  observations and 6,170 pass observations. Root independently reran direct
+  comparison on integrated `33fbfb746`: 224 exact placements across 216 real
+  flowchart/state diagrams, zero differences; one further diagram has no
+  placement checkpoint and remains explicitly not-run for the kernel stage.
+  All 217 legacy downstream comparisons matched; they are not slab routing.
+- Root's focused placement, grid, differential and cache checks passed (14
+  tests). Lane's canonical core/repository typechecks, 128 affected tests and
+  lint passed. Evidence: `place-direct-integration.json` and
+  `place-producer-comparison.json` under `/workspace/basalt-evidence/`.
+- Remaining before cutover: public identity admission, downstream slab routing,
+  other family producers, port-label retention and artifact/runtime validation.
+  No family cutover or G1–G8 completion is claimed. The former placement writer
+  now owns the route lane; writer/certify continue on emitted packet facts.
 
 ### 2026-12-21 — foundation work started
 

@@ -301,7 +301,7 @@ function importNode(data: JsonObject, sourceIndex: number): LayoutNode {
   const portData = arrayMember(data, 'ports')
   if (portData !== null) for (let index = 0; index < portData.length; index++) { const port = jsonValue(portData[index]); if (isJsonObject(port)) node.ports.push(importPort(port, node)) }
   node.sourcePorts = node.ports.slice()
-  node.ports = node.ports.filter(port => !booleanOption(port.options, 'noLayout', false))
+  node.ports = node.ports.filter(layoutPortActive)
   node.sourceLabels = importLabels(data)
   node.labels = node.sourceLabels.filter(label => label.active)
   const childData = arrayMember(data, 'children')
@@ -481,6 +481,8 @@ export function createLayoutPort(input: LayoutPortInput, node: LayoutNode): Layo
   const port: LayoutPort = { data, key, id, index: optionalIntegerOption(options, 'port.index'), options, labels, sourceLabels, node, incoming: [], outgoing: [], x, y, width, height, side: enumOption(options, 'port.side', ['UNDEFINED', 'NORTH', 'EAST', 'SOUTH', 'WEST'] as const, 'UNDEFINED'), collect: null, anchorX: 0, anchorY: 0, borderOffset: optionalNumberOption(options, 'port.borderOffset') ?? null, ratio: 0, explicitAnchor: false }
   return port
 }
+
+export function layoutPortActive(port: LayoutPort): boolean { return !booleanOption(port.options, 'noLayout', false) }
 
 export function initializePort(port: LayoutPort, direction: Direction): void {
   const node = port.node, { x, y, width, height, options } = port
