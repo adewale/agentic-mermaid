@@ -220,6 +220,7 @@ export interface ArrivalGeometryAccess<Node, Edge> {
   points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
   bundled(edge: Edge): boolean
+  exchangeCopy(edge: Edge, points: Point[]): TerminalGeometry
   slide(edge: Edge, target: Node, along: 'x' | 'y', offset: number): TerminalGeometry | undefined
   straight(edge: Edge, source: Node, target: Node, lane: number, axis: Axis, proposal: ArrivalProposal<Edge>): TerminalGeometry | undefined
   clearNodes(edge: Edge, points: Point[]): boolean
@@ -332,7 +333,7 @@ export function exchangeArrivalGeometry<Node, Edge>(access: ArrivalGeometryAcces
     const across = along === 'x' ? 'y' : 'x'
     const corner = { ...by[1]!, [across]: from[0]![across] } as Point
     const points = [{ ...from[0]! }, corner, ...by.slice(2).map(point => ({ ...point }))]
-    const next: TerminalGeometry = { points, labelPosition: access.label(edge) }
+    const next = access.exchangeCopy(edge, points)
     // A caption keeps its own run: on the run leaving the source, or on the
     // matching run of the route it now takes.
     const label = access.label(edge)
@@ -386,14 +387,8 @@ function positionedArrivalAccess(nodes: PositionedNode[], edges: PositionedEdge[
     const entries = [...proposal], previous = views.get(proposal)
     if (previous && previous.entries.length === entries.length && previous.entries.every(([edge, geometry], index) => edge === entries[index]![0] && geometry === entries[index]![1])) return previous.edges
     const copies = edges.slice()
-    for (const [edge, geometry] of entries) {
-      let copy = records.get(geometry)
-      if (!copy) {
-        copy = { ...edge, points: geometry.points }
-        if (geometry.labelPosition !== edge.labelPosition) copy.labelPosition = geometry.labelPosition
-      }
-      copies[edges.indexOf(edge)] = copy
-    }
+    for (const [edge, geometry] of entries) copies[edges.indexOf(edge)] = records.get(geometry)!
+
     views.set(proposal, { entries, edges: copies })
     return copies
   }
@@ -417,6 +412,17 @@ function positionedArrivalAccess(nodes: PositionedNode[], edges: PositionedEdge[
   const axis = direction === undefined ? undefined : laneContextFor(nodes, edges, direction, style, groups).axis
   return { nodes, edges, axis, targets: new Set(targets.keys()), id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
     bundled: edge => bundled.has(edge),
+    exchangeCopy(edge, points) {
+      // Source13's real spread happens before its later live caption read.
+      // Trial admission and publication share this exact copied record.
+      const copy = { ...edge, points }
+      const geometry: TerminalGeometry = { points: copy.points,
+        get labelPosition() { return copy.labelPosition },
+        set labelPosition(point) { copy.labelPosition = point },
+      }
+      records.set(geometry, copy)
+      return geometry
+    },
     slide(edge, target, along, offset) {
       const moved = { ...edge }
       if (!slideTerminalRun(moved, target, along, offset)) return undefined
