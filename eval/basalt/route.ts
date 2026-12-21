@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { realDiagrams } from '../quality/real-diagrams.ts'
 import { currentAdapter, difference, revision, snapshot, trackedChanges, type Capture, type PassSnapshot, type Value } from './oracle.ts'
+import type { PassMetrics } from '../../src/layout/pass.ts'
 import type { RouteStorage } from '../../src/basalt/graph/route/model.ts'
 import type { GraphPlacementInputObservation } from '../../src/layout-engine.ts'
 import type { RenderOptions, PositionedGraph } from '../../src/types.ts'
@@ -69,7 +70,8 @@ if (import.meta.main) {
     return { ...counts, portRate: referenceRubric.portEndpointRate(positioned, true), crossings: referenceRubric.countEdgeCrossings(positioned.edges) }
   }
   const referenceBundles = await import(resolve(referenceSource, 'src/layout/bundle-routes.ts')) as typeof import('../../src/layout/bundle-routes.ts')
-  let sourceBundles = new Map<number, Value>(), sourceBundleMetrics = new Map<number, { before: { bends: number; straight: number }; after: { bends: number; straight: number } }>(), sourceRankMetrics = new Map<number, { bends: number; straight: number }>()
+  let sourceBundles = new Map<string, Value>(), sourceBundleMetrics = new Map<number, { before: { bends: number; straight: number }; after: { bends: number; straight: number } }>(), sourceRankMetrics = new Map<number, { bends: number; straight: number }>()
+  let sourceClipMetrics = new Map<number, { before: PassMetrics; after: PassMetrics }>(), sourceClipBefore = new Map<number, PassMetrics>()
   // Construction membership and its valid record are decisions, not geometry.
   // Observe the unchanged source producer explicitly; old captures cannot
   // silently stand in for this newly consumed decision boundary.
@@ -80,19 +82,24 @@ if (import.meta.main) {
       if (checkpoint.pass === 'honorLinkRankDistance') sourceRankMetrics.set(checkpoint.attempt, metrics)
       else { const before = sourceRankMetrics.get(checkpoint.attempt); if (!before) throw new Error('Missing source pre-bundle metric boundary'); sourceBundleMetrics.set(checkpoint.attempt, { before, after: metrics }) }
     }
-    if (checkpoint.pass === 'bundleEdgePaths') sourceBundles.set(checkpoint.attempt, snapshot(context.edges.flatMap((edge, index) => context.bundled.has(edge) ? [{ index, edgeIndex: edge.edgeIndex, constructed: referenceBundles.hasConstructedBundleRoute(edge) }] : [])))
+    if (checkpoint.pass === 'bundleEdgePaths' || checkpoint.pass === 'clipEdgeToShape') {
+      const metrics = referenceRubric.measureRubricMetrics(context.graph, { nodes: context.nodes, edges: context.edges, groups: context.groups, width: 0, height: 0 }, ['portRate', 'endpointApproaches'], context.style, context.bundled)
+      if (checkpoint.pass === 'bundleEdgePaths') sourceClipBefore.set(checkpoint.attempt, metrics)
+      else { const before = sourceClipBefore.get(checkpoint.attempt); if (!before) throw new Error('Missing source pre-clip metric boundary'); sourceClipMetrics.set(checkpoint.attempt, { before, after: metrics }) }
+    }
+    if (checkpoint.pass === 'bundleEdgePaths' || checkpoint.pass === 'clipEdgeToShape') sourceBundles.set(`${checkpoint.attempt}:${checkpoint.pass}`, snapshot(context.edges.flatMap((edge, index) => context.bundled.has(edge) ? [{ index, edgeIndex: edge.edgeIndex, constructed: referenceBundles.hasConstructedBundleRoute(edge) }] : [])))
   })
   const sourceRevision = revision(root), dirty = trackedChanges(root), sources = new Map((await realDiagrams(root)).map(diagram => [diagram.id, diagram]))
   const selected = manifest.rows.filter(row => ['flowchart', 'state'].includes(row.family) && (!arg('--family') || row.family === arg('--family')) && (!arg('--id') || row.id.includes(arg('--id')!)))
   if (!selected.length) throw new Error('No flowchart/state reference diagrams selected')
-  const stages = ['extractEdgesRecursively', 'alignLayerNodes', 'equalizePeerNodeDimensions', 'alignPortLanes', 'centerPeerBarycenters', 'honorLinkRankDistance', 'bundleEdgePaths']
-  type Attempt = { stages: Record<string, Value>; metrics: Record<string, { before: { bends: number; straight?: number; portRate?: number; crossings?: number; symErr?: number }; after: { bends: number; straight?: number; portRate?: number; crossings?: number; symErr?: number } }>; error?: string; bundleOwnership?: Value; contacts?: { proposed: number; blocked: number; committed: number } }
+  const stages = ['extractEdgesRecursively', 'alignLayerNodes', 'equalizePeerNodeDimensions', 'alignPortLanes', 'centerPeerBarycenters', 'honorLinkRankDistance', 'bundleEdgePaths', 'clipEdgeToShape']
+  type Attempt = { stages: Record<string, Value>; metrics: Record<string, { before: PassMetrics; after: PassMetrics }>; error?: string; bundleOwnership: Record<string, Value>; contacts?: { proposed: number; blocked: number; committed: number } }
   let pending: Attempt | undefined, byAttempt = new Map<number, Attempt>(), observed: PassSnapshot[] = [], source = ''
   let admittedGraph: GraphPlacementInputObservation['graph'] | undefined
   let admittedStyle: GraphPlacementInputObservation['routing']['style'] | undefined
   const adapter = await currentAdapter(root, undefined, checkpoint => { if (checkpoint.pass === 'initial' && pending) { byAttempt.set(checkpoint.attempt, pending); pending = undefined } if (stages.includes(checkpoint.pass)) observed.push(checkpoint) })
   const probe = (event: GraphPlacementInputObservation): void => {
-    const attempt: Attempt = { stages: {}, metrics: {} }; pending = attempt; admittedGraph = event.graph; admittedStyle = event.routing.style
+    const attempt: Attempt = { stages: {}, metrics: {}, bundleOwnership: {} }; pending = attempt; admittedGraph = event.graph; admittedStyle = event.routing.style
     try {
       // Explicit private source-occurrence owners; no final public draw IDs.
       const identities = ids.createIdentityTable(source), canvas = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
@@ -117,8 +124,11 @@ if (import.meta.main) {
       const beforeBundle = result.state.preContractMetrics
       route.bundleRoutePaths(result.state)
       attempt.metrics.bundleEdgePaths = { before: beforeBundle, after: result.state.preContractMetrics }
-      attempt.bundleOwnership = snapshot(result.state.edges.flatMap((edge, index) => result.state.isBundled(index) ? [{ index, edgeIndex: edge.presentation.edgeIndex, constructed: result.state.hasConstructedBundle(index) }] : []))
+      attempt.bundleOwnership.bundleEdgePaths = snapshot(result.state.edges.flatMap((edge, index) => result.state.isBundled(index) ? [{ index, edgeIndex: edge.presentation.edgeIndex, constructed: result.state.hasConstructedBundle(index) }] : []))
       attempt.stages.bundleEdgePaths = routeGeometry(result.state)
+      attempt.metrics.clipEdgeToShape = route.clipRouteShapes(result.state)
+      attempt.bundleOwnership.clipEdgeToShape = snapshot(result.state.edges.flatMap((edge, index) => result.state.isBundled(index) ? [{ index, edgeIndex: edge.presentation.edgeIndex, constructed: result.state.hasConstructedBundle(index) }] : []))
+      attempt.stages.clipEdgeToShape = routeGeometry(result.state)
     } catch (error) { attempt.error = error instanceof Error ? `${error.name}: ${error.message}` : String(error) }
   }
   const rows = []
@@ -126,7 +136,7 @@ if (import.meta.main) {
     const diagram = sources.get(row.id)
     if (!diagram || createHash('sha256').update(diagram.source).digest('hex') !== row.sourceSha256) throw new Error('Reference source differs: ' + row.id)
     source = diagram.source; pending = undefined; byAttempt = new Map(); observed = []; admittedGraph = undefined; admittedStyle = undefined
-    sourceBundles = new Map(); sourceBundleMetrics = new Map(); sourceRankMetrics = new Map()
+    sourceBundles = new Map(); sourceBundleMetrics = new Map(); sourceRankMetrics = new Map(); sourceClipMetrics = new Map(); sourceClipBefore = new Map()
     const sourceCapture = sourceAdapter.capture(diagram, manifest.options)
     const actual = engine.withGraphPlacementInputObserver(probe, () => adapter.capture(diagram, manifest.options)), expected = JSON.parse(readFileSync(join(referenceRoot, row.file), 'utf8')) as Capture
     const sourceExecutionMismatch = difference(snapshot({ passes: expected.passes, final: expected.final, view: expected.view }), snapshot({ passes: sourceCapture.passes, final: sourceCapture.final, view: sourceCapture.view }))
@@ -140,8 +150,8 @@ if (import.meta.main) {
         const measured = referenceRubric.measureRubricMetrics(admittedGraph ?? (() => { throw new Error('Missing admitted graph') })(), value as unknown as PositionedGraph, ['symErr'], admittedStyle!)
         return { bends: referenceLayerMetrics(value).bends, symErr: measured.symErr! }
       } : checkpoint.pass === 'alignPortLanes' ? referenceMetrics : referenceLayerMetrics
-      const sourceMetrics = checkpoint.pass === 'bundleEdgePaths' ? sourceBundleMetrics.get(reference[at]!.attempt) : prior && checkpoint.pass !== 'honorLinkRankDistance' ? { before: metricSource(before), after: metricSource(reference[at]?.geometry) } : undefined
-      const metrics = direct?.metrics[checkpoint.pass], metricDifference = sourceMetrics ? difference(snapshot(sourceMetrics), metrics ? snapshot(metrics) : undefined) : checkpoint.pass === 'bundleEdgePaths' ? { path: '$.sourceBundleMetrics' } : undefined
+      const sourceMetrics = checkpoint.pass === 'clipEdgeToShape' ? sourceClipMetrics.get(reference[at]!.attempt) : checkpoint.pass === 'bundleEdgePaths' ? sourceBundleMetrics.get(reference[at]!.attempt) : prior && checkpoint.pass !== 'honorLinkRankDistance' ? { before: metricSource(before), after: metricSource(reference[at]?.geometry) } : undefined
+      const metrics = direct?.metrics[checkpoint.pass], metricDifference = sourceMetrics ? difference(snapshot(sourceMetrics), metrics ? snapshot(metrics) : undefined) : ['bundleEdgePaths', 'clipEdgeToShape'].includes(checkpoint.pass) ? { path: '$.sourceMetricBoundary' } : undefined
       const hard = (value: Value | undefined) => {
         if (!value || typeof value !== 'object' || Array.isArray(value) || !admittedGraph || !admittedStyle) throw new Error('Missing source hard metric boundary')
         // The original pass runner supplies zero canvas dimensions at this
@@ -154,7 +164,7 @@ if (import.meta.main) {
         source: { before: hard(before), after: hard(reference[at]?.geometry) },
         candidate: { before: hard(direct?.stages[prior]), after: hard(geometry) },
       } })() : undefined
-      const bundleOwnership = checkpoint.pass === 'bundleEdgePaths' ? { source: sourceBundles.get(reference[at]!.attempt), candidate: direct?.bundleOwnership } : undefined
+      const bundleOwnership = ['bundleEdgePaths', 'clipEdgeToShape'].includes(checkpoint.pass) ? { source: sourceBundles.get(`${reference[at]!.attempt}:${checkpoint.pass}`), candidate: direct?.bundleOwnership[checkpoint.pass] } : undefined
       const bundleDifference = bundleOwnership ? bundleOwnership.source === undefined || bundleOwnership.candidate === undefined ? { path: '$.bundleOwnership', expected: bundleOwnership.source, actual: bundleOwnership.candidate } : difference(bundleOwnership.source, bundleOwnership.candidate) : undefined
       const hardDifference = hardInputs ? difference(snapshot(hardInputs.source), snapshot(hardInputs.candidate)) : undefined
       return { attempt: checkpoint.attempt, pass: checkpoint.pass, status: !direct || geometry === undefined || mismatch || metricDifference || hardDifference || bundleDifference ? 'failed' : 'matched', error: geometry === undefined ? direct?.error : undefined, contacts: checkpoint.pass === 'extractEdgesRecursively' ? direct?.contacts : undefined, ...(mismatch ? { mismatch } : {}), ...(sourceMetrics ? { sourceMetrics, metrics } : {}), ...(metricDifference ? { metricDifference } : {}), ...(hardInputs ? { hardInputs } : {}), ...(hardDifference ? { hardDifference } : {}), ...(bundleOwnership ? { bundleOwnership } : {}), ...(bundleDifference ? { bundleDifference } : {}) }
@@ -164,7 +174,7 @@ if (import.meta.main) {
   }
   if (sourceRevision !== revision(root) || JSON.stringify(dirty) !== JSON.stringify(trackedChanges(root))) throw new Error('Producer checkout changed during route comparison')
   if (referenceSourceRevision !== revision(referenceSource) || JSON.stringify(referenceSourceDirty) !== JSON.stringify(trackedChanges(referenceSource))) throw new Error('Frozen metric source changed during comparison')
-  const report = { referenceSourceRevision, referenceSourceDirty, scope: 'Direct extraction + layer alignment + peer sizing + port lanes + peer centering + rank distance + bundling only; remaining12stages not ported; no final direct/G1 claim', referenceRevision: manifest.revision, candidateRevision: sourceRevision, candidateDirty: dirty, qualified: manifest.dirty.length === 0 && manifest.adapterTracked === true && dirty.length === 0,
+  const report = { referenceSourceRevision, referenceSourceDirty, scope: 'Direct extraction + layer alignment + peer sizing + port lanes + peer centering + rank distance + bundling + clipping only; remaining11stages not ported; no final direct/G1 claim', referenceRevision: manifest.revision, candidateRevision: sourceRevision, candidateDirty: dirty, qualified: manifest.dirty.length === 0 && manifest.adapterTracked === true && dirty.length === 0,
     matched: rows.filter(row => row.status === 'matched').length, failed: rows.filter(row => row.status === 'failed').length, notRun: rows.filter(row => row.status === 'not-run').length, checkpointsMatched: rows.flatMap(row => row.checkpoints).filter(row => row.status === 'matched').length, rows,
   }
   writeFileSync(arg('--out')!, JSON.stringify(report, null, 2)); console.log(JSON.stringify({ ...report, rows: undefined, out: resolve(arg('--out')!) }, null, 2))
