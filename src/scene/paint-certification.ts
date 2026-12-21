@@ -1500,7 +1500,7 @@ function emittedEndpointMarker(node: DirectConnectorPaintSource, marker: MarkerD
  * envelope; else, through the marker's placement, the centre of an opaque
  * round fill and points along the centre line of an opaque solid stroke (a
  * circle's, or each straight run's). Clipped-away ink is excluded. */
-function markerInkWitnesses(marker: MarkerDescriptor | undefined, region: Pick<ConnectorMarkerPaintRegion, 'hull' | 'placement'>, resolveColor: (value: string) => string | undefined, work: () => boolean): readonly ScenePoint[] | undefined {
+export function markerInkWitnesses(marker: MarkerDescriptor | undefined, region: Pick<ConnectorMarkerPaintRegion, 'hull' | 'placement'>, resolveColor: (value: string) => string | undefined, work: () => boolean): readonly ScenePoint[] | undefined {
   return polygonFillWitnesses(marker, region.hull, resolveColor, work) ?? placedInkWitnesses(marker, region.placement, resolveColor, work)
 }
 
@@ -1569,7 +1569,7 @@ function polygonFillWitnesses(marker: MarkerDescriptor | undefined, hull: readon
 /** Nonempty actual marker ink is required for a hard hidden-marker claim.
  * This source-space existence proof also admits filled round markers and
  * open stroked line crosses; it does not infer ink from a declared envelope. */
-function markerHasInk(marker: MarkerDescriptor | undefined, witnesses: readonly ScenePoint[] | undefined, resolveColor: (value: string) => string | undefined, work: () => boolean): boolean {
+export function markerHasInk(marker: MarkerDescriptor | undefined, witnesses: readonly ScenePoint[] | undefined, resolveColor: (value: string) => string | undefined, work: () => boolean): boolean {
   if (witnesses?.length) return true
   if (!marker?.geometry || sceneGroupOpacity(marker.paint?.opacity) !== 1) return false
   const viewport = marker.viewBox ?? (marker.size ? { x: 0, y: 0, width: marker.size.width, height: marker.size.height } : undefined)
