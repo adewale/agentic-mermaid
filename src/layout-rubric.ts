@@ -141,7 +141,7 @@ function nearPort(p: Point, x: number, y: number): boolean {
   return Math.abs(x - p.x) <= 0.5 && Math.abs(y - p.y) <= 0.5
 }
 
-function onDesignatedPort(node: PositionedNode, p: Point): boolean {
+function onDesignatedPort(node: ShapeRoutingInput, p: Point): boolean {
   // Scoring needs no writable route points. Snapshot all four preferences
   // before reading the endpoint, including envelope and no-outline fallbacks.
   const { sides } = shapeRoutingProfile(node)
@@ -164,7 +164,7 @@ export function onShapeOutline(node: ShapeRoutingInput, p: Point, tol = 1.5): bo
 }
 
 /** Shared visible-route predicate, also used by public quality measurement. */
-export function countEdgeCrossings(edges: readonly PositionedEdge[], involved?: ReadonlySet<number>): number {
+export function countEdgeCrossings(edges: readonly Pick<PositionedEdge, 'style' | 'points'>[], involved?: ReadonlySet<number>): number {
   return countPolylineCrossings(edges.map(edge => ({ points: edge.points, visible: edge.style !== 'invisible' })), involved)
 }
 
@@ -195,21 +195,34 @@ export function countParallelRouteOverlaps(edges: readonly InkEdge[], involved?:
 }
 
 export function portEndpointRate(positioned: Pick<PositionedGraph, 'nodes' | 'edges'>, visibleOnly = false): number {
-  const nodes = new Map(positioned.nodes.map(node => [node.id, node]))
+  const counts = portGeometryCounts(positioned.nodes, positioned.edges, node => node.id, node => node, edge => edge, edge => edge.points, visibleOnly)
+  return counts.measured === 0 ? 1 : counts.attached / counts.measured
+}
+
+/** Same roster and endpoint accounting over genuine shape/route inputs. */
+export function portGeometryCounts<Node, Edge>(nodes: readonly Node[], edges: readonly Edge[], id: (node: Node) => string, shape: (node: Node) => ShapeRoutingInput, metadata: (edge: Edge) => Pick<PositionedEdge, 'source' | 'target' | 'style'>, points: (edge: Edge) => readonly Point[], visibleOnly = false): { measured: number; attached: number } {
+  const nodeMap = new Map(nodes.map(node => [id(node), node]))
   let measured = 0, attached = 0
-  const measure = (id: string, point: Point | undefined) => {
-    const node = nodes.get(id)
-    if (!node) return
-    measured++
-    if (point && onDesignatedPort(node, point)) attached++
+  const measure = (name: string, point: Point | undefined) => {
+    const node = nodeMap.get(name)
+    if (node === undefined) return
+    measured++; attached += portAttachment(shape(node), point)
   }
-  for (const edge of positioned.edges) {
-    if (visibleOnly && edge.style === 'invisible') continue
-    const source = edge.source, first = edge.points[0], target = edge.target, last = edge.points.at(-1)
-    measure(source, first)
-    measure(target, last)
+  for (const edge of edges) {
+    const value = metadata(edge)
+    if (visibleOnly && value.style === 'invisible') continue
+    // Preserve the original public evaluator's observable sampling order.
+    // Metadata getters can change the route, and scoring the first point can
+    // replace the last: select both endpoints before either measurement.
+    const source = value.source, first = points(edge)[0], target = value.target, last = points(edge).at(-1)
+    measure(source, first); measure(target, last)
   }
-  return measured === 0 ? 1 : attached / measured
+  return { measured, attached }
+}
+
+/** Current designated-port predicate, shared by maintained end counts. */
+export function portAttachment(node: ShapeRoutingInput, point: Point | undefined): number {
+  return Number(!!point && onDesignatedPort(node, point))
 }
 
 function pointToSegmentDistance(p: Point, a: Point, b: Point): number {
@@ -278,30 +291,30 @@ export function labelMidpointOffset(edge: PositionedEdge): number {
   return Math.abs(projFrac(edge.labelPosition, edge.points) - 0.5)
 }
 
-function nodeCrossCenter(node: PositionedNode, direction: MermaidGraph['direction']): number {
+function nodeCrossCenter(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: MermaidGraph['direction']): number {
   return direction === 'LR' || direction === 'RL'
     ? node.y + node.height / 2
     : node.x + node.width / 2
 }
 
-function nodeMainStart(node: PositionedNode, direction: MermaidGraph['direction']): number {
+function nodeMainStart(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: MermaidGraph['direction']): number {
   return direction === 'LR' || direction === 'RL' ? node.x : node.y
 }
 
-function nodeMainEnd(node: PositionedNode, direction: MermaidGraph['direction']): number {
+function nodeMainEnd(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: MermaidGraph['direction']): number {
   return direction === 'LR' || direction === 'RL'
     ? node.x + node.width
     : node.y + node.height
 }
 
-function forwardish(source: PositionedNode, target: PositionedNode, direction: MermaidGraph['direction']): boolean {
+function forwardish(source: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, target: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: MermaidGraph['direction']): boolean {
   if (direction === 'LR') return nodeMainStart(target, direction) > nodeMainEnd(source, direction)
   if (direction === 'RL') return nodeMainEnd(target, direction) < nodeMainStart(source, direction)
   if (direction === 'BT') return nodeMainEnd(target, direction) < nodeMainStart(source, direction)
   return nodeMainStart(target, direction) > nodeMainEnd(source, direction)
 }
 
-function samePeerLayer(nodes: PositionedNode[], direction: MermaidGraph['direction'], tolerance = 1): boolean {
+function samePeerLayer(nodes: readonly Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>[], direction: MermaidGraph['direction'], tolerance = 1): boolean {
   if (nodes.length < 2) return false
   const starts = nodes.map(node => nodeMainStart(node, direction))
   return Math.max(...starts) - Math.min(...starts) <= tolerance
@@ -332,14 +345,30 @@ function nodeInsideGroups(node: PositionedNode, groups: PositionedGroup[]): bool
 // (Still requires distinct, mutually-unreachable peers on one flow layer.)
 const SYM_PEER_LAYER_TOL = 28
 function peerBarycenterDelta(positioned: PositionedGraph, graph: MermaidGraph): number {
+  return peerGeometryBarycenterDelta({ nodes: positioned.nodes, edges: positioned.edges,
+    id: node => node.id, shape: node => node, edge: edge => edge,
+    inside: node => nodeInsideGroups(node, positioned.groups),
+  }, graph)
+}
+
+/** The existing rubric's strict body-gap predicate intentionally differs from
+ * the centering controller's center-distance preference. Both retain authority. */
+export function peerGeometryBarycenterDelta<Node, Edge>(access: {
+  nodes: readonly Node[]; edges: readonly Edge[]
+  id(node: Node): string
+  shape(node: Node): Pick<PositionedNode, 'x' | 'y' | 'width' | 'height' | 'shape'>
+  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target'>
+  inside(node: Node): boolean
+}, graph: MermaidGraph): number {
   const reaches = graphReachability(graph.edges)
-  const nodeMap = new Map(positioned.nodes.map(n => [n.id, n]))
-  const bySource = new Map<string, PositionedNode[]>()
-  const byTarget = new Map<string, PositionedNode[]>()
-  for (const edge of positioned.edges) {
+  const nodeMap = new Map(access.nodes.map(n => [access.id(n), n]))
+  const bySource = new Map<string, Node[]>()
+  const byTarget = new Map<string, Node[]>()
+  for (const at of access.edges) {
+    const edge = access.edge(at)
     const source = nodeMap.get(edge.source)
     const target = nodeMap.get(edge.target)
-    if (!source || !target || !forwardish(source, target, graph.direction)) continue
+    if (source === undefined || target === undefined || !forwardish(access.shape(source), access.shape(target), graph.direction)) continue
     if (!bySource.has(edge.source)) bySource.set(edge.source, [])
     bySource.get(edge.source)!.push(target)
     if (!byTarget.has(edge.target)) byTarget.set(edge.target, [])
@@ -350,17 +379,17 @@ function peerBarycenterDelta(positioned: PositionedGraph, graph: MermaidGraph): 
   // precisely what the pass optimizes: FAN-IN peers may be any PORT_EXACT shape,
   // FAN-OUT peers stay rectangle-only (applySymmetricFanoutEmissions owns non-rect
   // fan-out spread; the metric must not claim a fan-out the pass never centres).
-  const update = (hub: PositionedNode | undefined, peers: PositionedNode[], side: 'in' | 'out') => {
-    if (!hub || peers.length < 2 || peers.length > 6 || !samePeerLayer(peers, graph.direction, SYM_PEER_LAYER_TOL)) return
-    if (!PORT_EXACT.has(hub.shape) || nodeInsideGroups(hub, positioned.groups)) return
-    const peerShapeOk = (peer: PositionedNode) => side === 'in' ? PORT_EXACT.has(peer.shape) : peer.shape === 'rectangle'
-    if (!peers.every(peer => peerShapeOk(peer) && !nodeInsideGroups(peer, positioned.groups))) return
-    if (new Set(peers.map(peer => peer.id)).size !== peers.length) return
+  const update = (hub: Node | undefined, peers: Node[], side: 'in' | 'out') => {
+    if (hub === undefined || peers.length < 2 || peers.length > 6 || !samePeerLayer(peers.map(node => access.shape(node)), graph.direction, SYM_PEER_LAYER_TOL)) return
+    if (!PORT_EXACT.has(access.shape(hub).shape) || access.inside(hub)) return
+    const peerShapeOk = (peer: Node) => side === 'in' ? PORT_EXACT.has(access.shape(peer).shape) : access.shape(peer).shape === 'rectangle'
+    if (!peers.every(peer => peerShapeOk(peer) && !access.inside(peer))) return
+    if (new Set(peers.map(peer => access.id(peer))).size !== peers.length) return
     for (let i = 0; i < peers.length; i++) for (let j = 0; j < peers.length; j++) {
-      if (i !== j && reaches(peers[i]!.id, peers[j]!.id)) return
+      if (i !== j && reaches(access.id(peers[i]!), access.id(peers[j]!))) return
     }
-    const barycenter = peers.reduce((sum, peer) => sum + nodeCrossCenter(peer, graph.direction), 0) / peers.length
-    worst = Math.max(worst, Math.abs(nodeCrossCenter(hub, graph.direction) - barycenter))
+    const barycenter = peers.reduce((sum, peer) => sum + nodeCrossCenter(access.shape(peer), graph.direction), 0) / peers.length
+    worst = Math.max(worst, Math.abs(nodeCrossCenter(access.shape(hub), graph.direction) - barycenter))
   }
   for (const [source, targets] of bySource) update(nodeMap.get(source), targets, 'out')
   for (const [target, sources] of byTarget) update(nodeMap.get(target), sources, 'in')
@@ -405,6 +434,18 @@ export function measureRouteReadability(positioned: Pick<PositionedGraph, 'nodes
  */
 export function assessLayout(graph: MermaidGraph, positioned: PositionedGraph, style: ResolvedRenderStyle = resolveRenderStyle({})): RubricResult {
   return assessLayoutGeometry(graph, positioned, style, true)
+}
+
+/** Existing hard rubric body-box predicate; shape/paint do not exempt a pair. */
+export function nodeBodiesOverlap(a: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, b: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>): boolean {
+  const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+  const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+  return ox > 0.5 && oy > 0.5
+}
+
+/** Existing hard rubric diagonal predicate over actual consecutive points. */
+export function rubricSegmentIsDiagonal(a: Point, b: Point): boolean {
+  return Math.abs(a.x - b.x) > 0.01 && Math.abs(a.y - b.y) > 0.01
 }
 
 function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, style: ResolvedRenderStyle, withSoftMetrics: boolean): RubricResult {
@@ -460,7 +501,7 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
 
     for (let i = 1; i < e.points.length; i++) {
       const a = e.points[i - 1]!, b = e.points[i]!
-      if (Math.abs(a.x - b.x) > 0.01 && Math.abs(a.y - b.y) > 0.01) {
+      if (rubricSegmentIsDiagonal(a, b)) {
         diagonal++
         violations.push({ metric: 'diagonalSegments', detail: `${id} segment ${i}`, targets: [target] })
       }
@@ -532,9 +573,7 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
   for (let i = 0; i < positioned.nodes.length; i++) {
     for (let j = i + 1; j < positioned.nodes.length; j++) {
       const a = positioned.nodes[i]!, b = positioned.nodes[j]!
-      const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
-      const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
-      if (ox > 0.5 && oy > 0.5) {
+      if (nodeBodiesOverlap(a, b)) {
         nodeOverlaps++
         violations.push({ metric: 'nodeOverlaps', detail: `${a.id} overlaps ${b.id}`, targets: [a.id, b.id] })
       }
@@ -593,7 +632,7 @@ export function measureRubricMetrics(
   requested: readonly RubricMetric[],
   style: ResolvedRenderStyle,
   bundled: ReadonlySet<PositionedEdge> = new Set(),
-  crossings: typeof countEdgeCrossings = countEdgeCrossings,
+  crossings: (edges: readonly PositionedEdge[], involved?: ReadonlySet<number>) => number = countEdgeCrossings,
 ): PassMetrics {
   const result: PassMetrics = {}
   for (const metric of requested) {

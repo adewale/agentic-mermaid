@@ -9,9 +9,11 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/route`.
-  Certification is paused at its pushed containment checkpoint while that writer
-  reviews the baseline's exact archive in Trident `basalt/view-review`.
+- Active AM lanes: `basalt/origin`, `basalt/route`, `basalt/certify`.
+  The writer lane is paused after its decorated-rectangle checkpoint; its
+  agent owns the independent origin/note stages in a separate worktree.
+  Certification is resuming on the full graph writer's emitted facts, after the
+  baseline archive review in Trident `basalt/view-review`.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -27,6 +29,18 @@ integration decisions and evidence; it is not a second backlog.
 Read the lane status, inspect `git status`, and check remote heads before
 resuming. Preserve edits. Only the orchestrator integrates; lane commits remain
 on their own branches. Do not merge a lane's root `STATUS.md` over another's.
+
+**Last collection completed at 15:07 UTC; quiet window released at 15:08.**
+The fresh functional Fidelity panel and all 19 raw/audit archive members are
+[retained in Trident](https://github.com/adewale/trident/blob/f45fba3/results/basalt/fidelity-am06-reviewed.md).
+Scored original AM: 3,024 passed, 137 failed, 597 unsupported, 1,086 blocked;
+control: 4,844 passed. All 352 jsdom environments per target were observed;
+the same 20 import-gap/empty-suite files remain blocked. Original history is
+unchanged. This is partial semantic coverage, not full B0/G5 qualification.
+Preserve immutable `view-qualified` at `dbf2015` and collection directory
+`/workspace/basalt-tools/collections/fidelity-am06-reviewed-dbf2015`.
+No collector is active; development checks may run. Basalt's launcher now pins
+that reviewed collector in a separate cache; product diagnostics retain `f080278e`.
 
 ## Delivery rules
 
@@ -49,6 +63,445 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — genuine title projection verified
+
+- Integrated title controller `f32bae70f` and custody clarification `653ca411a`.
+  The default adapter delegates its original title-only/band projection without
+  changing subsequent strict/report findings. The owned consumer updates the
+  existing final canvas and appends its title anchor in the same slab, retaining
+  the genuine prepared block. Notes move by their frames before their final
+  centres and conditional leaders are recomputed by the existing drawing loop.
+- The actual supplied request determines title measurement, including explicit
+  default execution under an ambient host profile. Matching source/style does
+  not prove that this request produced earlier route geometry; the future joined
+  constructor must retain that pairing. This recipe is not a layout certificate.
+- Guarded clean-source comparison at `f32bae70f` executes the exact frozen
+  `9dd3e4736` private title block with its actual helpers: 44/44 exact across
+  22 default and 22 custom cases, including true empty graphs, widening,
+  multiline titles, fractional notes and 44 outer rollbacks. Evidence is
+  `/workspace/basalt-artifacts/origin/title-frozen-proof*`; full sequential
+  routing, findings/certification and viewport repair are outside that proof.
+- Root runtime `ab209e612` passes 161 focused tests (2,902 assertions), five-file
+  lint and all 656 original public SVG bytes. Canonical core initially found a
+  test-only missing width/height context; `cef8feba1` repairs that fixture.
+  Integration `0d7d0aa91` passes both canonical typechecks, the eight owning
+  tests (68 assertions), lint and diff checks. Production runtime is unchanged
+  by that test repair or the custody comment; earlier reports retain their SHA.
+- Evidence under `/workspace/basalt-evidence/`: `title-integration-tests.log`,
+  `public-svg-title-parity.{json,log}`, initial `title-typecheck.log`, corrected
+  `title-typecheck-fixed.log`, `title-test-fixture-fixed.log` and
+  `title-lint-final.log`. No family cutover or speed claim is made.
+
+### 2026-12-21 — supplemental cold check covers the cache-hit input
+
+- The original in-order reference for `official/flowchart:flowchart.md#105`
+  remains unchanged: its positioned-cache hit executes no placement or pass
+  hooks. A separate capture at clean frozen `0821f8ee7` runs this input alone,
+  producing one real placement and 17 pass snapshots. Its final geometry and
+  rendered view exactly equal the retained warm-cache result, with the same
+  source identity and options.
+- The existing direct-route harness at clean integration `1c171eeb4` matches
+  all eight implemented checkpoints against that supplemental cold capture:
+  one diagram, zero failures and zero not-run checkpoints. No cache was disabled
+  and no legacy result was copied into the candidate. The original corpus
+  report retains its cache-hit not-run row; this is separate evidence.
+- Evidence: `/workspace/basalt-evidence/place-kernel-cold-105/`,
+  `route-cold-105-prefix8.{json,log}` and
+  `route-cold-105-reference-binding.{json,log}`. Direct warm-cache pipeline
+  equivalence and the remaining route stages are still unverified.
+
+### 2026-12-21 — final canvas authority and diagonal checks verified
+
+- Integrated canvas `23f27db75`: the original immutable snapped root seeds
+  final layout sizing, followed by actual nodes, recursive groups, every live
+  edge point (including invisible edges), prepared pills/anchor floors and
+  notes in the original arithmetic order. One additional root-owner region in
+  the same slab is the final canvas; the original seed stays unchanged. The
+  one-shot phase participates in rollback and adds no edit cache or model state.
+- The guarded frozen oracle executes the exact private `9dd3e4736` epilogue
+  block verbatim with actual frozen helpers, not a hand-copied algorithm or the
+  full layout entry. All 44 comparisons match across 18 real current inputs,
+  variants and eight owning supports at clean canvas `23f27db75`. Whole source
+  and slice identities are recorded in
+  `/workspace/basalt-artifacts/origin/canvas-frozen-proof*`. This qualifies that
+  block's behavior; sequential finalization still requires joined stages 1–19.
+- Integrated checker `ab23ca410`: the exact existing strict 0.01-on-both-axes
+  diagonal predicate is shared with the old rubric. Every actual consecutive
+  segment is checked across all styles, with source occurrence IDs and original
+  segment detail. Existing endpoints remain intact in both enrolled defect
+  seeds; all 136 official inputs agree on five inspected metrics. Certificate-
+  dependent bends/hitches, full labels and distinct occurrences stay unverified.
+- Root canvas runtime `5c635b591` passes 113 tests (792 assertions), four-file
+  lint/diff checks, all 1,789 stage 1–8 checkpoints with original ownership/
+  budgets and all 656 original public SVG bytes. Combined root `52cc9abf3`
+  passes canonical core/repository typechecks, 289 tests (5,319 assertions) and
+  seven-file lint/diff checks. Earlier runtime reports retain their actual SHA.
+- Evidence under `/workspace/basalt-evidence/`: `canvas-integration-tests.log`,
+  `route-canvas.json`, `public-svg-canvas-parity.json` and
+  `canvas-diagonal-{typecheck,tests}.log`. Canvas is layout sizing, not title
+  projection, ink containment, viewport repair or a paint certificate.
+- Next: authenticated title context and same-slab title projection; remaining
+  source route-proof obligations; and route nine's alias decision metadata.
+  The latter must preserve actual borrowed-anchor and source-copy behavior,
+  including conditional stage-four publication and stage-five copies, before
+  the scoped stage-nine corpus match can qualify a complete implementation.
+  No family cutover, speed claim or whole G1–G8 completion follows.
+
+### 2026-12-21 — independent note placement and foreign-node crossings verified
+
+- Integrated notes `ef3c91c88` and omitted-leader regression `cb76b119c`.
+  The existing seat search now has one numeric authority for obstacle/order,
+  four-pixel steps, header room, reversed-attempt scoring and authored output
+  order. Genuine note IDs are predeclared; target references are explicit and
+  do not invent containment. One request-owned region frame per note is reused
+  through nested journals. Final centres and conditionally drawn leaders are
+  computed after the winning frame and note-only origin shift.
+- The note shift preserves its own `-min + layoutPadding` policy; it does not
+  borrow stage eighteen's paint-margin rule. Current route/construction writes
+  use their owning seams. Note frames and leaders are separate from graph-edge
+  metrics and the bounded node/edge layout-check read view. Review restored the
+  default no-note pre-allocation return in root `a9a4197ac`.
+- Outside-Git guarded original `9dd3e4736` execution compares the actual private
+  note pass and actual conditional-leader helper against clean `cb76b119c`:
+  36/36 exact over nine sources, untouched/fractional inputs and padding 0/21.5,
+  including 68 drawn leaders and four actual omissions. Retained helper/report/log:
+  `/workspace/basalt-artifacts/origin/notes-frozen-proof*`. This isolates the
+  note function on genuine current prefix inputs; sequential stage nineteen
+  still waits for stages 9–18.
+- Integrated checker `19ee12f44`: foreign-node crossings reuse the existing
+  route/shape helpers, all edge styles, actual endpoint ID exclusions, authored
+  occurrence warnings and first hit per edge/node. Index candidates stay in
+  node roster order; the six-field fallback and each candidate/segment remain
+  budgeted. Enrolled Flowchart and State seeds preserve endpoints while the old
+  audit reports the same crossings; all 136 official inputs match four inspected
+  metrics. Whole-layout status remains failed/unverified.
+- Combined clean root `a9a4197ac` passes canonical core/repository typechecks,
+  278 affected tests (5,219 assertions), all 1,789 stage 1–8 checkpoints with
+  original ownership/budgets, and all 656 original public SVG bytes. The cached
+  canonical-equivalent row remains explicitly not-run. Evidence under
+  `/workspace/basalt-evidence/`: `notes-crossing-{typecheck,tests}.log`,
+  `route-notes-crossing.json` and `public-svg-notes-crossing-parity.json`.
+- Next: exact final-canvas epilogue on actual slab rows, before title/output
+  integration. The writer still has legacy positioned inputs and 32 graph
+  refusals; note geometry alone does not enroll note SVGs. Route nine's grouped
+  paint has a separate unresolved degenerate route/anchor alias-accounting
+  premise. Observed alias-free corpus data does not close that work-policy gap.
+  No full stage-nine, sequential stage-eighteen/nineteen, family gate, cutover
+  or speed claim is made.
+
+### 2026-12-21 — authenticated layout checks and fan-out prerequisites verified
+
+- Integrated route `c1115a7c8`, custody `34549d279` and numeric checker
+  `eb8ad07c8`. A constructor-owned read boundary exposes the original live
+  geometry/index and captured identity, shape and occurrence fields without
+  writable geometry methods. Actual row replacement and append/rollback retain
+  that custody. The separate layout checker reports definite body overlaps,
+  off-outline endpoints and endpoint approaches; it never issues a whole passed
+  layout, paint or terminal certificate.
+- Independent review reproduced inherited-accessor and same-count style-key
+  substitution gaps. Repair `636f238f9` resolves data descriptors through the
+  prototype chain without invoking getters, captures hidden/inherited radii,
+  and verifies actual key sets/defining owners. No caller prototype is frozen.
+  Review also reproduced a six-field box whose old overlap arithmetic differed
+  from its indexed opposite edge: `4b15702bc` falls back to authored-order pairs
+  when those arithmetic representations differ, retaining all fields/tolerance.
+- The broader rubric run exposed a Basalt port-scoring regression. Actual clean
+  original `9dd3e4736` passed the existing getter test while current code failed.
+  Repair `bc59d9eaa` restores source→first→target→last sampling before measuring
+  either end, including both original route getter reads. Initial red results
+  remain in `port-scoring-{current-regression,original-reference}.log`.
+- Integrated `3d2ddc2a0` and `ee163b1d3`: the real lane search/proof and fan-out
+  controller use numeric handles while the default path retains its source
+  policies, private factories, field-write order and label behavior. Each clean
+  prerequisite matches all 656 frozen producer cases. Full direct stage nine
+  remains incomplete: grouped-label paint and its original plain-data work
+  admission are still being ported; staged peers cannot inherit owned eligibility.
+- Runtime root `ff894224c` passes 437 affected tests (6,070 assertions), all
+  1,789 stage 1–8 checkpoints with source ownership/budgets, and all 656 original
+  public SVG bytes. Independent constructor/source-derived confirmations reject
+  inherited getters without calling them, reject changed inherited/style data,
+  and detect both opposite-edge overlap orders without changing geometry.
+- Initial core checks caught guard/test type errors. Isolated fixes
+  `a89462671`, `b18bb178a` and type-only access fix `1b6a46276` preserve runtime
+  behavior and full comparisons. Combined root `c6b00f1ba` passes canonical
+  core/repository checks; runtime reports retain their actual `ff894224c` source.
+  Evidence: `layout-custody-*`, `layout-fanout-prerequisites-*`,
+  `route-layout-fanout-prerequisites.json`,
+  `public-svg-layout-fanout-prerequisites-parity.json` and
+  `layout-custody-independent-confirmation.json` in `/workspace/basalt-evidence/`.
+- GitHub watchdog at 16:26 UTC found all active remotes fresh. Independent note
+  placement and foreign-node crossing checks are next; the shared model and
+  layout-engine files retain explicit single-owner handoffs. Eight sequential
+  stages, partial checkers and independent later stages do not qualify a family
+  cutover, performance claim or G1–G8 completion.
+
+### 2026-12-21 — clipping, independent origin and label containment verified
+
+- Integrated route `ea1f038f4`: the existing duplicate-filter/trim/source-clip/
+  target-clip sequence is shared without changing geometry or construction
+  renewal order. Lazy endpoint-approach contributions and actual attachment
+  readings enforce the source conditional budgets and required-pass failure
+  behavior. Root `5b5af0daa` passes 324 affected tests (2,019 assertions), six-file
+  lint/diff checks and all 1,789 stage 1–8 checkpoints, including frozen original
+  budgets and post-clip ownership, across 216 executions. The previously
+  classified positioned-cache-hit case remains explicitly not-run.
+- Integrated origin `e678a8b6f` and `94b3ad3f3`: current body/contact/reserved
+  frame, live route and label rows translate through the existing journals and
+  write seams. Body opposite edges preserve moved-corner-plus-size arithmetic;
+  auxiliary rectangles preserve their six authoritative fields. Actual bundle
+  proof, invalidation, Float64 cancellation, contribution and rollback controls
+  pass; translation never renews a proof. Root's origin/routing suite passes
+  26 tests (316 assertions). This is an independent stage-eighteen unit, not
+  sequential G1 before stages 9–17 exist.
+- Review rejected the initial hand-copied frozen translation test. Repository
+  tests now use the actual current scalar compatibility entry plus explicit
+  invariants. The separate guarded helper calls actual clean original `9dd3e4736`:
+  all 36 comparisons across 18 real current inputs/negative-minimum variants
+  match at clean origin `94b3ad3f3`. Helper/report/log are under
+  `/workspace/basalt-artifacts/origin/`; no old output populates the candidate.
+- Integrated certifier `e0ec4f21c`: exact primary/frame child tokens bind the
+  whole-node semantic allocation obligation to a genuine written rectangle.
+  Transparent frames can bind; unsupported paths/compounds stay unbound without
+  new writer refusals. The existing 0.5px predicate checks declared and emitted
+  allocations. Formatting ambiguity and whole-canvas repair uncertainty remain
+  unverified. Root reproduced two long-decimal inputs with byte-identical SVG
+  but opposite old raw outcomes; neither is promoted to a new definite fault.
+- Combined clean root `d2802961f` passes canonical core/repository typechecks,
+  49 writer/paint tests (25,121 assertions), eight-file lint/diff checks, all 656
+  frozen-original public SVG comparisons and exact backend/public output for
+  185/217 graph inputs (32 explicit refusals, zero repairs/failures). Independent
+  actual-writer confirmation fails the narrowed-frame defect, keeps viewport-only
+  escape unknown, and keeps both formatting-boundary cases unknown.
+- Evidence: `clip-integration-tests.log`, `route-clip-integration.json`,
+  `origin-integration-tests.log`, `clip-origin-label-*.log`,
+  `public-svg-clip-origin-label-parity.json`, `graph-document-label-corpus.json`
+  and `graph-label-confirmation-d280/observations.json` in
+  `/workspace/basalt-evidence/`. Earlier route/frozen reports retain their tested
+  revisions. Eleven sequential stages and all whole-family gates/cutovers remain
+  open; no timings are inferred from these functional checks.
+- Next behavior: route nine's real fan-out/predictor closure, independent state
+  note placement, and seeded overlap/detached-endpoint layout checks. Changes to
+  the shared route model are serialized: certificate field presence, then a
+  minimal constructor-owned read boundary, then note roster/journals. Other
+  lane files remain disjoint; no additional agent or reporting layer is added.
+
+### 2026-12-21 — decorated rectangles and seventh route stage verified
+
+- Integrated writer `d4226b43a`: only the actual divided/lined/window-pane
+  rectangle producers admit their existing rules, exact child order, stroke-only
+  paint and first-child public hooks. Partial borders and unrelated compounds
+  remain refused. Root `b88591633` passes 33 writer/certifier tests (23,304
+  assertions), two-file lint/diff checks, and exact backend/public writer output
+  for 185/217 graph inputs; 32 refusals remain explicit, with no repairs/failures.
+- Integrated route `58b43e3f5` and `7eacf7d4a`. Fan/bus construction retains the
+  source paint, marker, contact and false-reading predicates. Trial edits use
+  real journalled slab ranges and restore before publication. Stable tokens,
+  actual bundle membership and construction validity govern pre-certificate
+  bend contributions; interior edits invalidate exemptions, and rollback restores
+  proof/counters. Straight counts stay independent.
+- Root `5e75d3beb` passes canonical core/repository typechecks, 90 affected
+  routing tests (735 assertions), all 1,566 stage 1–7 checkpoints across 216
+  diagrams, and all 656 original public SVG comparisons. One no-kernel diagram
+  remains not-run. The expanded oracle independently re-executes clean frozen
+  `0821f8ee7`, first checks it against retained geometry, then observes actual
+  producer bundle membership/records and live bend/straight readings. Missing
+  ownership evidence fails rather than borrowing a deserialized declaration.
+- Evidence: `decorated-integration-tests.log`, `graph-document-decorated-corpus.json`,
+  `decorated-bundle-{typecheck,tests}.log`, `route-decorated-bundle.json` and
+  `public-svg-decorated-bundle-parity.json` under `/workspace/basalt-evidence/`.
+  The initial construction prerequisite commit body says 718 assertions; its
+  actual lane result was 717, corrected in the lane log. No whole-family gate,
+  public cutover or timing claim is made.
+- Stage eight clipping is next on route. The independent origin lane owns only
+  stage eighteen's current offset/translation behavior and must wait for stages
+  1–17 before claiming sequential parity. Certification is adding a token-bound
+  primary-label/frame obligation after reproducing the old containment failure;
+  unrelated text, fixed canvas escape and unsupported frames remain distinct.
+
+**Cached routing boundary, independently classified at 16:06 UTC.** The not-run
+case is `official/flowchart:flowchart.md#105`, whose canonical model matches
+earlier example #81. Actual frozen `0821f8ee7` execution of #81→#105 observes
+17 passes/one placement on the miss, then zero passes/placements and a
+`positioned-layout` hit. Isolated #105 observes 17 passes/one placement on a
+miss. Both final geometry and semantic views exactly match the retained #105
+capture. These are separate observations in `route-cache-boundary-{inorder,isolated}.json`
+under `/workspace/basalt-evidence/`; no retained capture or production cache was
+changed. Earlier "no-kernel" shorthand describes the observed bypass, not an
+unsupported diagram. Direct cold/warm equivalence remains required before G1;
+filtered oracle runs must preserve or explicitly qualify their cache context.
+
+### 2026-12-21 — hidden arrows and numeric Document output verified
+
+- Integrated certifier `e81170896` and writer `d866658a9`. The graph checker
+  reads genuine final marker definitions, bindings, route operands and paint
+  order. A nonempty supported arrow fully covered by later opaque artwork now
+  fails `MARKER_OCCLUDED`; unknown placements/repaints remain unverified. The
+  existing marker math is reused unchanged. This remains a partial checker.
+- Document's source-owned M/H/V/Q/Q/Z recipe is selected before creating its
+  old string/Scene/sampled ink. Five vertices and two distinct controls retain
+  exact owners and Float64 coordinates; no polyline or ink envelope is invented.
+- Runtime `a862d05a9` passes 209 affected tests (25,578 assertions), all 656
+  frozen-original public SVG comparisons, and 182/217 graph writer backend/
+  public comparisons with 35 explicit refusals and zero repairs/mismatches.
+  An independent actual Start→Stop endpoint seed agrees with the old checker:
+  ordinary output is old-passed/new-unverified; covered output fails both.
+- Initial canonical checking found three strict-type errors (readonly marker
+  points, a narrowed owner captured in a closure, and optional test coordinates).
+  Fixes `2b44e7dd3` and `44612505b` detach only private marker operands, capture
+  the validated owner and explicitly reject missing test coordinates. Root
+  `bb0a9903c` passes canonical core/repository typechecks, four affected targets
+  (179 assertions), and all 1,343 six-stage/source-metric checkpoints across
+  216 diagrams plus one no-kernel not-run. Earlier reports retain their actual
+  `a862d05a9` runtime revision rather than being relabelled.
+- Evidence in `/workspace/basalt-evidence/`: `document-marker-*.log`,
+  `document-shared-integration-tests.log`, `route-document-marker.json`,
+  `public-svg-document-marker-parity.json`, `graph-document-document-corpus.json`
+  and `marker-independent-a862/observations.json`. Eleven changed code/test files
+  pass targeted lint; diff checks pass. No whole-family gate/cutover or timing
+  claim follows. Decorated rectangles are queued; the writer lane next takes
+  the independently implementable origin stage to shorten routing's critical path.
+
+### 2026-12-21 — cylinder and sixth route stage verified
+
+- Integrated writer `55080a20a` and route `6021131b9b`: the vertical database
+  cylinder preserves its five actual child paints and exact rail arithmetic;
+  rank distance preserves the source contacts, group regrowth, retirement and
+  rollback behavior. Other cylinder variants remain explicit refusals.
+- Clean root `341af0ca1` passes canonical core/repository typechecks and 299
+  affected tests (37,758 assertions). All 1,343 stage 1–6/source-metric
+  checkpoints match across 216 diagrams, with one no-kernel not-run. All 656
+  public SVG outputs match the frozen original byte for byte.
+- The closed graph writer matches backend/public bytes for 181/217 real graph
+  inputs; 36 requests are explicitly refused, with zero repairs or mismatches.
+  Evidence: `cylinder-rank-*.log`, `route-cylinder-rank.json`,
+  `public-svg-cylinder-rank-parity.json` and `graph-document-cylinder-corpus.json`
+  in `/workspace/basalt-evidence/`. These are functional checks, not timing or
+  complete family qualification. Thirteen route stages and G1–G8 remain open.
+- Next integration units are emitted-fact marker occlusion and the official
+  Document recipe. Bundle routing is progressing on its lane; current public
+  renderer selection remains unchanged.
+
+### 2026-12-21 — subroutines, emitted markers and fifth route stage verified
+
+- Integrated writer `16d32ade0` and `6c2ecc7a9`: the actual subroutine
+  rectangle/rail compound retains child paint/order and first-only DOM hooks.
+  The marker serializer records actual formatted local geometry, paint, units,
+  viewport/presentation absence and definition-reference bindings. These facts
+  are not marker ink certificates. Root's subroutine checks pass both canonical
+  projects, 36 tests (11,452 assertions) and 172/217 admitted backend/public
+  comparisons; 45 refusals remain explicit.
+- Integrated route `30a1d586d`: peer centering uses the same proposal order,
+  original origins/callback boundary, journalled sparse edits and soft budgets.
+  Exact rollback restores hard-rubric inputs; no fabricated hard measurement
+  or new hard admission rule is introduced. The real `pele-110` accepted case
+  preserves the source policy even when its intermediate hard reading rises.
+- Root runtime `458ce71a0` passes 292 affected tests (25,461 assertions), all
+  1,120 stage 1–5/source-metric snapshots across 216 diagrams, one no-kernel
+  not-run, and all 656 reference public SVG bytes. The new writer still matches
+  172 backend/public real diagrams with 45 refusals. Initial core checking found
+  two evaluation-only typing errors; `4957f8353` fixes the stage-specific metric
+  type and predecessor guard without inventing values. Root `01c34baf3` passes
+  canonical core/repository checking; retained runtime reports still cite
+  `458ce71a0`, and only the evaluation runner differs.
+- Evidence: `subroutine-integration-*.log`,
+  `marker-facts-centering-*.log`, `route-marker-facts-centering.json`,
+  `public-svg-marker-facts-centering-parity.json` and
+  `graph-document-marker-corpus.json` in `/workspace/basalt-evidence/`.
+  The 15:30 UTC GitHub watchdog found every active lane fresh. Stage six,
+  remaining path/shape coverage and hidden-marker proof are next; fourteen
+  route stages and whole-family G1–G8/cutovers remain unfinished.
+
+### 2026-12-21 — numeric shapes, hidden text and caption repair verified
+
+- Integrated writer `e3e9a9f7c`, `3d6b0d818` and `f6cefabb5`: exact Float64
+  ellipse centers/radii have validated, journalled, detached read-only storage.
+  Shape vertices retain their ordered polygon spans and cannot be replaced as
+  route points. Circle/ellipse/polygon leaves and bounded two-circle terminals
+  preserve actual child paint/order and first-only DOM hooks. Status/solid-fill
+  source hints remain distinct from emitted facts. Arbitrary compounds, paths,
+  artwork and media remain outside the closed subset.
+- Integrated graph text checker from `8ffa02d9a` and `b8ee4d65a`, excluding
+  lane status files. Genuine final output order, default text preparation and
+  a later opaque rectangular interior can establish `TEXT_OCCLUDED`, using
+  the current predicate. Partial covers, other profiles/fonts/resources and
+  unsupported ink remain unknown. The check never passes a whole graph.
+- Integrated route `b65e256ce`: the actual labelled off-outline repair now
+  uses shared caption seating, including the original fallback/search order.
+  Missing anchors append through the slab and journal their metadata; nested
+  rollback restores absence without a label-removal shortcut. Stage five and
+  the remaining route pipeline are still unfinished.
+- Root's clean `657c78634` passes canonical core/repository checking and
+  353 affected tests (26,299 assertions), all 896 stage 1–4/source-metric
+  snapshots across 216 diagrams with one no-kernel not-run, and all 656 public
+  legacy SVG comparisons. The new document writer independently matches
+  backend/public bytes on 170 of 217 real Flowchart/State inputs; 47 explicit
+  refusals remain unverified. Evidence: `numeric-text-caption-*.log`,
+  `route-numeric-text-caption.json`, `public-svg-numeric-text-caption-parity.json`
+  and `graph-document-numeric-corpus.json` in `/workspace/basalt-evidence/`.
+- Fresh original-AM Fidelity is published at Trident `f45fba3`, separately
+  from historical peers, with all raw records and failed startup/audit attempts.
+  Basalt's collector now pins the exact tested `dbf2015` in its own installed
+  cache. Seven launcher tests (29 assertions), clean cache preparation and the
+  unchanged product diagnostics link to `f080278e` verify that boundary.
+  No family cutover, complete G1–G8 or speed claim is made.
+
+### 2026-12-21 — full graph subset and fourth route stage verified
+
+- Integrated writer `1f256c7fd`, `fc9398663` and `4cd0873dc`: one actual
+  graph producer invocation records opaque handles in flat request-owned
+  registries, then retains one source slab/roster and an ordered paint tape.
+  Nested group surfaces, rectangular nodes, connectors, labels, definitions and
+  titles have backend/final construction. Actual emitted order, linked ancestor
+  chains, typed surface operands and final root/CSS/font context are bound to
+  the genuine output. Standalone connector options and explicit-node recording
+  retain their contracts. Viewport repair, unsupported shapes and complete
+  certification/security qualification remain unfinished.
+- Integrated route `bedd347d7`: current port-lane proposals operate on slab
+  handles with source work limits, paint admission and live execution authority.
+  The real Flowchart #92 routes shrink 4→2 points with exact source metrics and
+  rollback. A zero/subpixel body retains the old spanning-segment rejection
+  without generating an invalid index query. The labelled off-outline repair
+  branch remains explicitly incomplete; fifteen route stages remain unported.
+- Root's runtime `a10a595dc` passes 905 focused tests (22,233 assertions), all
+  896 stages 1–4/source-metric snapshots across 216 diagrams, one explicit
+  no-kernel not-run, and all 656 public legacy SVG byte comparisons. Initial
+  canonical core checking found two test-only optional-string assertion errors.
+  Writer `c5e9b0d05` fixes their typing without changing equality; root
+  `4e32133ca` passes canonical core/repository checks. Only that test file
+  differs from `a10a595dc`; the retained comparison reports are not relabelled.
+- Root independently exercised the new document writer over all 217 parsed
+  Flowchart/State real diagrams at `4e32133ca`: 100 backend/public-byte matches,
+  117 explicit refusals, zero mismatches. Refused inputs are outside this closed
+  subset, not passes. Evidence: `graph-document-all-corpus.json`,
+  `route-ports-doc-integration.json`, `public-svg-ports-doc-parity.json` and
+  `ports-doc-integration-*.log` in `/workspace/basalt-evidence/`.
+- Next concrete consumers are numeric ellipse/polygon/two-circle terminals,
+  the source caption-seat branch and stage five, and graph hidden-text proof.
+  No family has cut over, and G1–G8/performance remain unqualified.
+
+### 2026-12-21 — exact baseline archive review completed with explicit gaps
+
+- Trident `dbf2015f0523686928b0a1823314511774083748` admits only the
+  original AM 0.6.0 source/archive tuple, after consumed-field review and
+  independent production replay. Native click links and Architecture icon text
+  are now read; Event Modeling reference/raw-inline encodings and Agentflow
+  edge presentation remain adapter gaps. No source parser or SDK API was added.
+- Forty schema/version tests (265 assertions) and the canonical Trident
+  typecheck pass. Root's clean `478f88d` probes independently retain the native
+  values, distinguish missing mappings from unsupported capabilities, and
+  preserve the named-icon and absent-value controls. Evidence and the exact
+  admission decision are [retained in Trident](https://github.com/adewale/trident/blob/dbf2015f0523686928b0a1823314511774083748/docs/evidence/basalt-am06-view-review-2026-12-21/admission/README.md).
+- The original blocked Fidelity results remain unchanged. Changed getters and
+  enumeration require a fresh full 352-file control/original-AM collection;
+  subset splicing and offline promotion are not justified. The clean collector
+  is frozen at `/workspace/basalt-lanes/view-qualified`; input preflight passes.
+  Collection is prepared, not launched, pending a quiet window after current
+  implementation checks. This is partial view admission, not B0/G5 or speed
+  qualification.
+- GitHub watchdog at 14:32 UTC found no stale lanes. Writer `1f256c7fd` saves
+  the full-document WIP before its 50-minute limit; its known typing and
+  emitted-fact gaps remain explicit, and it is not integrated.
 
 ### 2026-12-21 — visual edges and variable-length peer routing verified
 

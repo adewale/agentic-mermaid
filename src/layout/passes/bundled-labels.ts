@@ -6,7 +6,10 @@ import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { calculatePathMidpoint, layoutFlow, polylineLength, boxesWithinGap } from '../geometry.ts'
 import { seatCaption, type SeatGraph } from '../label-seat.ts'
 
-export function labelBoxAt(edge: PositionedEdge, center: Point, style: LabelMetricsStyle): { x: number; y: number; width: number; height: number } {
+export type BundledLabelInput = Pick<PositionedEdge, 'label' | 'labelBlock' | 'labelContent' | 'style' | 'hasArrowStart' | 'hasArrowEnd'>
+type LabelObstacle = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>
+
+export function labelBoxAt(edge: Pick<PositionedEdge, 'label' | 'labelContent' | 'labelBlock'>, center: Point, style: LabelMetricsStyle): { x: number; y: number; width: number; height: number } {
   const metrics = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)
   return {
     x: center.x - (metrics.width + 16) / 2,
@@ -46,7 +49,7 @@ export function labelPortStubGap(style: LabelMetricsStyle): number {
   return Math.max(12, style.edgeLabelFontSize)
 }
 
-export function terminalMarkerGap(style: LabelMetricsStyle, edge: PositionedEdge): number {
+export function terminalMarkerGap(style: LabelMetricsStyle, edge: Pick<PositionedEdge, 'style'>): number {
   const lineWidth = (style as LabelMetricsStyle & { lineWidth?: number }).lineWidth ?? 1
   const strokeWidth = edge.style === 'thick' ? lineWidth * 2 : lineWidth
   return Math.max(18, style.edgeLabelFontSize + ARROW_HEAD.width + strokeWidth * 2)
@@ -75,7 +78,7 @@ export function labelHalfExtentAlongSegment(
 }
 
 export function clearsTerminalMarkers(
-  edge: PositionedEdge,
+  edge: BundledLabelInput,
   points: Point[],
   segmentIndex: number,
   point: Point,
@@ -96,7 +99,7 @@ export function clearsTerminalMarkers(
   return true
 }
 
-export function labelEndpointGaps(edge: PositionedEdge, points: Point[], segmentIndex: number, style: LabelMetricsStyle): { start: number; end: number } {
+export function labelEndpointGaps(edge: BundledLabelInput, points: Point[], segmentIndex: number, style: LabelMetricsStyle): { start: number; end: number } {
   return {
     start: edge.hasArrowStart && segmentIndex === 1 ? maxTerminalMarkerGap(style) : labelPortStubGap(style),
     end: edge.hasArrowEnd && segmentIndex === points.length - 1 ? terminalReadableGap(style) : labelPortStubGap(style),
@@ -132,7 +135,7 @@ export function feasibleLabelSlots(box: { width: number; height: number }, a: Po
 }
 
 export function terminalLabelRunLength(
-  edge: PositionedEdge,
+  edge: Pick<PositionedEdge, 'label' | 'labelContent' | 'labelBlock' | 'hasArrowEnd'>,
   direction: Direction,
   style: LabelMetricsStyle,
   sourceBoundary: number,
@@ -154,7 +157,7 @@ export function terminalLabelRunLength(
   return labelExtent + labelPortStubGap(style) + visibleGap + 2
 }
 
-export function terminalLabelCorridorLength(edge: PositionedEdge, direction: Direction, style: LabelMetricsStyle): number {
+export function terminalLabelCorridorLength(edge: Pick<PositionedEdge, 'label' | 'labelContent' | 'labelBlock' | 'hasArrowEnd'>, direction: Direction, style: LabelMetricsStyle): number {
   if (!edge.label) return 0
   const box = labelBoxAt(edge, { x: 0, y: 0 }, style)
   const labelExtent = layoutFlow(direction).isHorizontal ? box.width : box.height
@@ -165,7 +168,7 @@ export function terminalLabelCorridorLength(edge: PositionedEdge, direction: Dir
   return labelExtent + visibleGap * 3
 }
 
-export function bundledLabelCandidates(edge: PositionedEdge, points: Point[], nodes: PositionedNode[], direction: Direction, style: LabelMetricsStyle, admit?: (edge: PositionedEdge, point: Point) => boolean): BundledLabelCandidate[] {
+export function bundledLabelCandidates<Edge extends BundledLabelInput>(edge: Edge, points: Point[], nodes: readonly LabelObstacle[], direction: Direction, style: LabelMetricsStyle, admit?: (edge: Edge, point: Point) => boolean): BundledLabelCandidate[] {
   if (!edge.label) return []
   const totalLength = polylineLength(points)
   if (totalLength === 0) return []
@@ -284,24 +287,44 @@ export function assignBundledFanoutLabels(
   style: LabelMetricsStyle,
   admit?: (edge: PositionedEdge, point: Point) => boolean,
 ): boolean {
-  const nodes = seats.nodes
-  const labeled = proposed.filter(({ edge }) => edge.label)
+  return assignBundledGeometryLabels(proposed, {
+    nodes: seats.nodes, edge: edge => edge,
+    setLabel(edge, point) { edge.labelPosition = point },
+    seat(edge, preferred) { seatCaption(edge, seats, style, preferred) },
+  }, direction, style, admit)
+}
+
+/** Shared candidate ranking and sibling assignment, with actual geometry
+ * and caption writes supplied by the owning producer. */
+export function assignBundledGeometryLabels<Edge>(
+  proposed: Array<{ edge: Edge; points: Point[] }>,
+  access: {
+    readonly nodes: readonly LabelObstacle[]
+    edge(edge: Edge): BundledLabelInput
+    setLabel(edge: Edge, point: Point): void
+    seat(edge: Edge, preferred?: Point): void
+  },
+  direction: Direction, style: LabelMetricsStyle,
+  admit?: (edge: Edge, point: Point) => boolean,
+): boolean {
+  const nodes = access.nodes
+  const labeled = proposed.filter(({ edge }) => access.edge(edge).label)
   if (labeled.length === 0) return true
   // Start from each caption's preferred bundled slot (its route midpoint when
   // it has none), so siblings are measured where they stand, then seat each
   // by the one rule.
   const seatByRule = (preferred: Array<Point | undefined>): void => {
-    labeled.forEach(({ edge, points }, i) => { edge.labelPosition = preferred[i] ?? calculatePathMidpoint(points) })
-    labeled.forEach(({ edge }, i) => seatCaption(edge, seats, style, preferred[i]))
+    labeled.forEach(({ edge, points }, i) => { access.setLabel(edge, preferred[i] ?? calculatePathMidpoint(points)) })
+    labeled.forEach(({ edge }, i) => access.seat(edge, preferred[i]))
   }
   if (labeled.length === 1) {
     const only = labeled[0]!
-    const candidates = bundledLabelCandidates(only.edge, only.points, nodes, direction, style, admit)
+    const candidates = bundledLabelCandidates(access.edge(only.edge), only.points, nodes, direction, style, admit ? (_, point) => admit(only.edge, point) : undefined)
     if (admit && candidates.length === 0) return false
-    if (candidates[0]) only.edge.labelPosition = candidates[0].point
+    if (candidates[0]) access.setLabel(only.edge, candidates[0].point)
     else seatByRule([undefined])
   } else {
-    const candidateSets = labeled.map(({ edge, points }) => bundledLabelCandidates(edge, points, nodes, direction, style, admit))
+    const candidateSets = labeled.map(({ edge, points }) => bundledLabelCandidates(access.edge(edge), points, nodes, direction, style, admit ? (_, point) => admit(edge, point) : undefined))
     if (candidateSets.some(candidates => candidates.length === 0)) {
       if (admit) return false
       seatByRule(candidateSets.map(candidates => candidates[0]?.point))
@@ -332,7 +355,7 @@ export function assignBundledFanoutLabels(
         if (admit) return false
         seatByRule(candidateSets.map(candidates => candidates[0]!.point))
       } else {
-        for (let i = 0; i < labeled.length; i++) labeled[i]!.edge.labelPosition = best[i]!.point
+        for (let i = 0; i < labeled.length; i++) access.setLabel(labeled[i]!.edge, best[i]!.point)
       }
     }
   }

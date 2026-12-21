@@ -5,6 +5,10 @@
 `trident-config.json` pins Basalt's reviewed collector independently of the
 product diagnostics' older library API. Preparation verifies its clean source
 and locked dependencies without replacing product-library links.
+The current pin is the exact collector used for the fresh reviewed original-AM
+Fidelity panel; historical timing rows retain their own recorded revisions.
+Set `MERMAID_REFERENCE_DIR` to an installed pinned oracle for collection: the
+CLI's global guard checks it before dispatching command-specific `--reference`.
 
 ```sh
 bun eval/basalt/trident.ts --prepare-only
@@ -102,9 +106,9 @@ revision/provenance is required for a qualified report, as for the full oracle.
 
 ## Direct graph routing checkpoints
 
-`route.ts` compares the actual slab extraction, layer alignment and peer-sizing
-consumers against the same frozen flowchart/state source. It retains source
-occurrences, prepared text, hierarchy segments and presentation separately from
+`route.ts` compares the actual slab extraction, layer alignment, peer-sizing
+port-lane, peer-centering, rank-distance, bundle and shape-clipping consumers against the same frozen flowchart/state source. It retains
+source occurrences, prepared text, hierarchy segments and presentation separately from
 mutable raw-pixel boxes, paths and anchors. Shared controllers use the existing
 iteration order, arithmetic and shape/marker admission predicates. Candidate
 writes and rejected proposals use the slab journal; variable-length replacements
@@ -114,12 +118,72 @@ this makes no performance claim.
 
 ```sh
 bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference \
+  --reference-source /path/to/clean/reference-checkout \
   --out /workspace/basalt-evidence/direct-route.json
 ```
 
 Each retained checkpoint compares exact geometry and the source's before/after
-bend and straight-route measurements. The report explicitly covers only the
-first three stages; the remaining sixteen stages still need direct consumers.
+bend, straight-route, port-attachment, crossing and peer-symmetry measurements. The source
+checkout must be clean at the capture revision; its original rubric measures
+the retained source payload independently of the candidate's lifted helpers.
+The report explicitly covers only the first eight stages; the remaining eleven
+stages still need direct consumers. Centering keeps the original bounded
+paint-support packing, source ordering and soft budgets. Its direct candidate
+stages real slab edits in a nested journal and republishes only the accepted
+edit sequence; the default path retains its established private candidate.
+The symErr metric still uses the rubric's strict body-gap predicate, distinct
+from the controller's center-distance preference. On soft-budget rejection,
+rollback restores bodies, group/canvas frames, active point/path ranges, source
+contacts, reserved label frames, anchors/presence and metadata. Prepared text,
+source semantics and effective style are unchanged by the controller. The
+frozen source's original hard rubric independently reads both before/after
+payloads in evaluation; production does not add an unused hard sweep.
+Symmetry is currently measured over the actual numeric roster before/after;
+this checkpoint makes no incremental-counter or G7 claim.
+
+Rank distance preserves authored classification, scope units, monotone shove
+and overlap ordering, bottom-up container insets, exact section-stretch/contact
+arithmetic and bounded reconnect search. The direct path writes actual body and
+group frames, source contacts, route ranges and anchors. Indexed candidates
+retain the original narrow overlap/frame predicates, including prior active
+pairs that part after movement. Nested journals implement both the placement
+`unmoved` fallback and the routes-only occurrence retry; existing refusal and
+prepared-text fallback behavior remain unchanged.
+
+Bundling retains the current fan/bus ordering, paint/marker gates, contact and
+false-reading trade. Direct route-range trials use the actual slab journal and
+restore before publishing accepted paths. The legacy path keeps its private
+staged roster, cache-copy behavior and neighborhood factory. Source member
+indices and valid construction records are observed from an unchanged frozen
+producer execution, whose geometry must itself match the saved capture; missing
+ownership checkpoints fail. Candidate construction tokens stay attached to
+paths through label metadata replacement, and records/membership roll back.
+Relative construction coordinates remain only as the existing decision evidence.
+Pre-certificate bend contributions require both membership and current valid
+construction evidence. Real path writes, construction and preserving rewrites
+update those contributions; straight-route counts remain independent. The old
+producer's live rubric, with its actual member set/records, independently checks
+before/after bundle budgets. Post-bundle route mutations must use the owned
+`setRoute`/access setters so evidence and counters are revalidated.
+
+Clipping shares the original duplicate-filter→boundary-trim→source-clip→target-
+clip sequence, followed by explicit construction renewal. Its actual port-rate
+and endpoint-approach contributions enforce the existing improve-only approach
+budget and conditional port-rate allowance; failure escapes without cosmetic
+rollback. Approach contributions are initialized only when consumed, follow
+real route/body writes, and restore lazy absence as well as numeric values on
+nested rollback. The frozen producer supplies both live metric readings and
+post-clip construction ownership; unknown or missing boundaries fail.
+
+Ordinary caption shifts, terminal-slot seating and labelled off-outline repair
+share the existing source rules. Caption seating uses simple paint clearance,
+then explicitly retries off-trunk seats; it retains the installed midpoint when
+both searches fail. Missing anchors append owned text points and journalled
+edge metadata, so nested rollback restores absence without a removal shortcut.
+Live cache eligibility uses the same execution, effective-style identity and
+current custom-profile authority as default layout; it does not survive scope
+escape or a nested execution.
+
 Legacy downstream comparison checks source preservation and does not count as
 direct final geometry or G1. A case with no observed graph kernel is not run.
 

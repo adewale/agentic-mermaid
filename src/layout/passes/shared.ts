@@ -1,8 +1,9 @@
+import type { PortLaneRead, PortLaneAccess } from './port-access.ts'
 import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { shiftRoute, shiftTerminalRun } from '../route-values.ts'
 import { diamondFacetPorts, labelRectangle, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
-import { pointOnRoutingBoundary, shapeRoutingProfile } from '../../shape-outline.ts'
+import { pointOnRoutingBoundary, shapeRoutingProfile, type ShapeRoutingInput } from '../../shape-outline.ts'
 import { layoutFlow, nodeCrossSize, nodeCrossStart, nodeMainStart, positionedNodeCenter, boxesWithinGap } from '../geometry.ts'
 
 export type FlowBox = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>
@@ -111,30 +112,30 @@ export function expandGroupsForMainShift(
   direction: Direction,
   delta: number,
 ): void {
+  expandGroupGeometryForMainShift(groups, group => group, group => group.children, (group, field, value) => { group[field] = value }, rects, direction, delta)
+}
+
+/** Same preorder, per-instance expansion and original scalar addition order. */
+export function expandGroupGeometryForMainShift<Group>(groups: readonly Group[], read: (group: Group) => FlowBox, children: (group: Group) => readonly Group[], write: (group: Group, field: keyof FlowBox, value: number) => void, rects: readonly FlowBox[], direction: Direction, delta: number): void {
+  const flatten = function* (items: readonly Group[]): Generator<Group> { for (const group of items) { yield group; yield* flatten(children(group)) } }
   if (delta <= 0) return
   const f = layoutFlow(direction)
-  const expanded = new Set<PositionedGroup>()
-  for (const group of flattenPositionedGroups(groups)) {
-    if (expanded.has(group) || !rects.some(rect => rectInsideGroup(rect, group))) continue
+  const expanded = new Set<Group>()
+  for (const group of flatten(groups)) {
+    if (expanded.has(group) || !rects.some(rect => rectInsideGroup(rect, read(group)))) continue
     expanded.add(group)
     if (f.isHorizontal) {
-      if (f.sign > 0) group.width += delta
-      else {
-        group.x -= delta
-        group.width += delta
-      }
-    } else if (f.sign > 0) group.height += delta
-    else {
-      group.y -= delta
-      group.height += delta
-    }
+      if (f.sign > 0) write(group, 'width', read(group).width + delta)
+      else { write(group, 'x', read(group).x - delta); write(group, 'width', read(group).width + delta) }
+    } else if (f.sign > 0) write(group, 'height', read(group).height + delta)
+    else { write(group, 'y', read(group).y - delta); write(group, 'height', read(group).height + delta) }
   }
 }
 
 // Facet ports lie on the outline only of a diamond whose corners are its box's
 // side midpoints: a symbol drawn on a diamond's box (the hourglass) and a
 // flat-sided polygon (a notched card) have no facet there.
-export function isCardinalDiamond(node: PositionedNode): boolean {
+export function isCardinalDiamond(node: ShapeRoutingInput): boolean {
   const boundary = shapeRoutingProfile(node).boundary
   if (boundary.kind !== 'polygon' || boundary.points.length !== 4) return false
   const cx = node.x + node.width / 2, cy = node.y + node.height / 2
@@ -142,12 +143,12 @@ export function isCardinalDiamond(node: PositionedNode): boolean {
   return corners.every(corner => boundary.points.some(point => Math.hypot(point.x - corner.x, point.y - corner.y) <= 1e-6))
 }
 
-export function connectionPort(node: PositionedNode, side: 'N' | 'E' | 'S' | 'W' | DiamondFacet): Point {
+export function connectionPort(node: ShapeRoutingInput, side: 'N' | 'E' | 'S' | 'W' | DiamondFacet): Point {
   if (isCardinalDiamond(node) && (side === 'NE' || side === 'SE' || side === 'SW' || side === 'NW')) return diamondFacetPorts(node)[side]
   return shapePorts(node)[side as 'N' | 'E' | 'S' | 'W']
 }
 
-export function sourceEmissionPort(source: PositionedNode, direction: Direction, index: number, count: number): Point {
+export function sourceEmissionPort(source: ShapeRoutingInput, direction: Direction, index: number, count: number): Point {
   if (isCardinalDiamond(source)) {
     const portSets: Partial<Record<Direction, Array<'N' | 'E' | 'S' | 'W' | DiamondFacet>>> = count === 2
       ? { LR: ['NE', 'SE'], RL: ['NW', 'SW'], BT: ['NW', 'NE'], TD: ['SW', 'SE'], TB: ['SW', 'SE'] }
@@ -166,7 +167,7 @@ export function sourceEmissionPort(source: PositionedNode, direction: Direction,
   return pointOnRoutingBoundary(profile.boundary, f.sourceSide, cross) ?? { ...profile.sides[f.sourceSide].preferred }
 }
 
-export function targetFlowPort(target: PositionedNode, direction: Direction): Point {
+export function targetFlowPort(target: ShapeRoutingInput, direction: Direction): Point {
   return shapePorts(target)[layoutFlow(direction).targetSide]
 }
 
@@ -218,70 +219,67 @@ export function shiftTerminalRunCross(edge: PositionedEdge, direction: Direction
   shiftTerminalRun(edge, fromEnd, layoutFlow(direction).cross, delta)
 }
 
-export function shiftNodeSetCross(
-  movedIds: ReadonlySet<string>,
-  nodes: PositionedNode[],
-  edges: PositionedEdge[],
-  direction: Direction,
-  delta: number,
-): void {
+type CrossShiftRead<Node, Edge> = Pick<PortLaneRead<Node, Edge, never>, 'nodes' | 'edges' | 'id' | 'shape' | 'edge' | 'points' | 'label' | 'nearNodes' | 'nearEdges'>
+type CrossShiftAccess<Node, Edge> = CrossShiftRead<Node, Edge> & Pick<PortLaneAccess<Node, Edge, never>, 'setAxis' | 'setPoints' | 'setLabel'>
+
+function positionedCrossShift(nodes: PositionedNode[], edges: PositionedEdge[]): CrossShiftAccess<PositionedNode, PositionedEdge> {
+  return { nodes, edges, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
+    setAxis(node, axis, value) { node[axis] = value }, setPoints(edge, points) { edge.points = points }, setLabel(edge, label) { edge.labelPosition = label } }
+}
+
+/** Existing replace-on-write route arithmetic over actual path/anchor input. */
+export function shiftGeometryRoute<Edge>(access: Pick<PortLaneAccess<never, Edge, never>, 'edge' | 'points' | 'label' | 'setPoints' | 'setLabel'>, edge: Edge, axis: 'x' | 'y', delta: number, fromEnd?: boolean, anchorFar = false): void {
+  if (fromEnd === undefined && delta === 0) return
+  const beforePoints = access.points(edge), beforeLabel = access.label(edge), route = { points: beforePoints, labelPosition: beforeLabel, ...(fromEnd !== undefined ? { labelBlock: access.edge(edge).labelBlock } : {}) }
+  if (fromEnd === undefined) shiftRoute(route, axis, delta)
+  else shiftTerminalRun(route, fromEnd, axis, delta, anchorFar)
+  if (route.points !== beforePoints) access.setPoints(edge, route.points)
+  if (route.labelPosition !== beforeLabel) access.setLabel(edge, route.labelPosition)
+}
+
+export function shiftNodeSetCross(movedIds: ReadonlySet<string>, nodes: PositionedNode[], edges: PositionedEdge[], direction: Direction, delta: number): void {
+  shiftNodeGeometryCross(positionedCrossShift(nodes, edges), movedIds, direction, delta)
+}
+
+export function shiftNodeGeometryCross<Node, Edge>(access: CrossShiftAccess<Node, Edge>, movedIds: ReadonlySet<string>, direction: Direction, delta: number): void {
   const f = layoutFlow(direction)
-  for (const node of nodes) {
-    if (!movedIds.has(node.id)) continue
-    node[f.cross] += delta
-  }
-  for (const edge of edges) {
-    const srcMoved = movedIds.has(edge.source)
-    const tgtMoved = movedIds.has(edge.target)
-    if (srcMoved && tgtMoved) {
-      shiftRoute(edge, f.cross, delta)
-    } else if (tgtMoved) {
-      shiftTerminalRunCross(edge, direction, true, delta)
-    } else if (srcMoved) {
-      shiftTerminalRunCross(edge, direction, false, delta)
-    }
+  for (const node of access.nodes) if (movedIds.has(access.id(node))) access.setAxis(node, f.cross, access.shape(node)[f.cross] + delta)
+  for (const edge of access.edges) {
+    const data = access.edge(edge), source = movedIds.has(data.source), target = movedIds.has(data.target)
+    if (source && target) shiftGeometryRoute(access, edge, f.cross, delta)
+    else if (target) shiftGeometryRoute(access, edge, f.cross, delta, true)
+    else if (source) shiftGeometryRoute(access, edge, f.cross, delta, false)
   }
 }
 
-export function crossShiftSafe(
-  movedIds: ReadonlySet<string>,
-  nodes: PositionedNode[],
-  edges: PositionedEdge[],
-  direction: Direction,
-  delta: number,
-  style: LabelMetricsStyle,
-): boolean {
-  const f = layoutFlow(direction)
-  const moved = nodes.filter(node => movedIds.has(node.id))
-  const shifted = new Map(moved.map(node => [node.id, {
-    x: f.isHorizontal ? node.x : node.x + delta,
-    y: f.isHorizontal ? node.y + delta : node.y,
-    width: node.width,
-    height: node.height,
-  }]))
-  for (const box of shifted.values()) {
-    if (box.x < 0 || box.y < 0) return false
-  }
+export function crossShiftSafe(movedIds: ReadonlySet<string>, nodes: PositionedNode[], edges: PositionedEdge[], direction: Direction, delta: number, style: LabelMetricsStyle): boolean {
+  return crossShiftGeometrySafe(positionedCrossShift(nodes, edges), movedIds, direction, delta, style)
+}
+
+export function crossShiftGeometrySafe<Node, Edge>(access: CrossShiftRead<Node, Edge>, movedIds: ReadonlySet<string>, direction: Direction, delta: number, style: LabelMetricsStyle): boolean {
+  const f = layoutFlow(direction), moved = access.nodes.filter(node => movedIds.has(access.id(node)))
+  const shifted = new Map(moved.map(node => { const box = access.shape(node); return [access.id(node), { x: f.isHorizontal ? box.x : box.x + delta, y: f.isHorizontal ? box.y + delta : box.y, width: box.width, height: box.height }] as const }))
+  for (const box of shifted.values()) if (box.x < 0 || box.y < 0) return false
   for (let i = 0; i < moved.length; i++) {
-    const a = shifted.get(moved[i]!.id)!
-    for (let j = i + 1; j < moved.length; j++) {
-      if (boxesWithinGap(a, shifted.get(moved[j]!.id)!, 8)) return false
-    }
-    for (const other of nodes) {
-      if (movedIds.has(other.id)) continue
-      if (boxesWithinGap(a, other, 8)) return false
-    }
+    const a = shifted.get(access.id(moved[i]!))!
+    for (let j = i + 1; j < moved.length; j++) if (boxesWithinGap(a, shifted.get(access.id(moved[j]!))!, 8)) return false
+    const near = access.nearNodes?.(a.x - 8, a.y - 8, a.x + a.width + 8, a.y + a.height + 8) ?? access.nodes
+    for (const other of near) { if (movedIds.has(access.id(other))) continue; if (boxesWithinGap(a, access.shape(other), 8)) return false }
   }
   for (const node of moved) {
-    const box = shifted.get(node.id)!
-    for (const edge of edges) {
-      if (movedIds.has(edge.source) || movedIds.has(edge.target)) continue
-      for (let i = 1; i < edge.points.length; i++) {
-        const a = edge.points[i - 1]!, b = edge.points[i]!
-        if (Math.max(a.x, b.x) > box.x + 0.5 && Math.min(a.x, b.x) < box.x + box.width - 0.5 &&
-          Math.max(a.y, b.y) > box.y + 0.5 && Math.min(a.y, b.y) < box.y + box.height - 0.5) return false
+    const box = shifted.get(access.id(node))!, x = box.x + 0.5, y = box.y + 0.5, right = box.x + box.width - 0.5, bottom = box.y + box.height - 0.5
+    const near = new Set(access.nearEdges?.(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)) ?? access.edges)
+    for (const edge of access.edges) {
+      const data = access.edge(edge)
+      if (movedIds.has(data.source) || movedIds.has(data.target)) continue
+      if (near.has(edge)) {
+        const points = access.points(edge)
+        for (let i = 1; i < points.length; i++) {
+          const a = points[i - 1]!, b = points[i]!
+          if (Math.max(a.x, b.x) > x && Math.min(a.x, b.x) < right && Math.max(a.y, b.y) > y && Math.min(a.y, b.y) < bottom) return false
+        }
       }
-      const rect = labelRectangle(edge, style)
+      const rect = labelRectangle({ ...data, labelPosition: access.label(edge) }, style)
       if (rect && boxesWithinGap(box, rect, 8)) return false
     }
   }

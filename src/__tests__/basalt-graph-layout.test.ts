@@ -1,0 +1,290 @@
+import { describe, expect, test } from 'bun:test'
+import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
+import { layoutGraphSync, withGraphPlacementInputObserver } from '../layout-engine.ts'
+import { normalizeMermaidSource } from '../mermaid-source.ts'
+import { parseMermaid } from '../parser.ts'
+import { assessLayout, hardViolations, nodeBodiesOverlap } from '../layout-rubric.ts'
+import { certifyCandidate } from '../layout/certification.ts'
+import { certifyGraphLayout } from '../basalt/certify/graph-layout.ts'
+import { createIdentityTable } from '../basalt/core/ids.ts'
+import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
+import { placeGraph } from '../basalt/graph/place/direct.ts'
+import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } from '../basalt/graph/route/index.ts'
+import type { RouteStorage } from '../basalt/graph/route/model.ts'
+import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
+import type { PositionedGraph, PositionedGroup } from '../types.ts'
+
+function actual(source: string): RouteStorage {
+  let selected: RouteStorage | undefined
+  withGraphPlacementInputObserver(event => {
+    if (selected) return
+    const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
+    const groups = (values: typeof event.graph.subgraphs, parent?: number): void => {
+      for (const group of values) { const at = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, at); groups(group.children, at) }
+    }
+    groups(event.graph.subgraphs)
+    for (const id of event.graph.nodes.keys()) identities.intern({ id, role: 'node', parent: parents.get(id) })
+    const edges = event.graph.edges.map((edge, index) => identities.intern({ id: edge.id ?? `source-edge:${index}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
+    const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
+    selected = extractDirectRoutes(placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding), dense, event.graph, event.routing).state
+    alignRouteLayers(selected); equalizeRoutePeers(selected); alignRoutePorts(selected); centerRoutePeers(selected); honorRouteRanks(selected); bundleRoutePaths(selected); clipRouteShapes(selected)
+  }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText)))
+  if (!selected) throw new Error('Source did not execute actual placement/direct prefix')
+  return selected
+}
+/** Development-only old evaluator input. The numeric candidate never imports
+ * or consumes this compatibility projection. */
+function project(state: RouteStorage): PositionedGraph {
+  const box = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
+  const group = (at: number): PositionedGroup => { const row = state.groups[at]!; return { ...row.source, ...box(row.box), labelBlock: row.labelBlock, headerHeight: row.headerHeight, inlineStyle: row.inlineStyle, children: row.children.map(group) } }
+  return { ...box(state.placement.root), nodes: state.nodes.map(row => ({ ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, classNames: row.classNames ? [...row.classNames] : undefined })),
+    groups: state.groupRoots.map(group), edges: state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })) }
+}
+const fixtures = officialDiagrams(), flow = fixtures.find(fixture => fixture.source.trim() === 'flowchart LR\n    Start --> Stop')!, stateFixture = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#0')!
+const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments } }
+const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode', 'diagonalSegments'])
+const findings = (state: RouteStorage) => hardViolations(assessLayout(state.graph, project(state), state.setup.style)).filter(v => coveredKinds.has(v.metric)).map(v => {
+  if (!v.targets) throw new Error(`Scoped old layout violation ${v.metric} has no actual targets`)
+  return { kind: v.metric, targets: v.targets, detail: v.detail }
+})
+function detach(state: RouteStorage): void {
+  const at = state.edges.findIndex(edge => edge.presentation.style !== 'invisible' && state.nodes.some(node => node.owner === edge.to)), edge = state.edges[at]!, node = state.nodes.find(node => node.owner === edge.to)!, box = state.box(node.box), points = state.pathPoints(edge.path)
+  points[points.length - 1] = { x: box.x + box.width / 2, y: box.y + box.height / 2 }; state.setRoute(at, points)
+}
+
+describe('Basalt numeric hard layout slice', () => {
+  test('enrolled real Flowchart and State baseline, overlapping bodies and detached active endpoints agree with the old hard audit', () => {
+    for (const fixture of [flow, stateFixture]) for (const mode of ['baseline', 'overlap', 'detach']) {
+      const state = actual(fixture.source)
+      if (mode === 'overlap') { const [a, b] = state.nodes, first = state.box(a!.box), second = state.box(b!.box); state.geometry.setBox(b!.box, { owner: b!.owner, role: 'node', ...rectangleFromSize(first.x + first.width / 4, first.y + first.height / 4, second.width, second.height) }) }
+      if (mode === 'detach') detach(state)
+      const before = state.geometry.revision, checked = certifyGraphLayout(state), old = certifyCandidate(state.graph, state.setup.style, { strategy: 'actual-prefix-1-through-8', produce: () => project(state) })
+      expect(checked.metrics).toEqual(metrics(state))
+      expect([...checked.violations].sort((a, b) => a.detail.localeCompare(b.detail))).toEqual(findings(state).sort((a, b) => a.detail.localeCompare(b.detail)))
+      expect(checked.geometry).toEqual({ identity: state.geometry.identity, revision: before })
+      expect(state.geometry.revision).toBe(before)
+      expect(checked.status).toBe(mode === 'baseline' ? 'unverified' : 'failed')
+      expect(Boolean(old.certified)).toBe(mode === 'baseline')
+      if (mode === 'overlap') expect(checked.metrics.nodeOverlaps).toBe(1)
+      if (mode === 'detach') expect(checked.metrics.offOutlineEndpoints).toBe(1)
+    }
+  })
+
+  test('actual node boxes preserve strict 0.5 overlap and endpoint outlines preserve strict 1.5 contact policy', () => {
+    for (const overlap of [0.49, 0.5, 0.51]) {
+      const state = actual(flow.source), [a, b] = state.nodes, first = state.box(a!.box), second = state.box(b!.box)
+      state.geometry.setBox(b!.box, { owner: b!.owner, role: 'node', ...rectangleFromSize(first.x + first.width - overlap, first.y, second.width, second.height) })
+      expect(certifyGraphLayout(state).metrics.nodeOverlaps).toBe(overlap > 0.5 ? 1 : 0)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+    for (const distance of [1.49, 1.5, 1.51]) {
+      const state = actual(flow.source), edge = state.edges[0]!, target = state.nodes.find(node => node.owner === edge.to)!, box = state.box(target.box), points = state.pathPoints(edge.path)
+      points[points.length - 1] = { x: box.x - distance, y: box.y + box.height / 2 }; state.setRoute(0, points)
+      expect(certifyGraphLayout(state).metrics.offOutlineEndpoints).toBe(distance < 1.5 ? 0 : 1)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+  })
+
+  test('invisible edges retain off-outline checks while approach checks remain excluded', () => {
+    const state = actual('flowchart LR\nStart ~~~ Stop'), edge = state.edges[0]!, node = state.nodes.find(node => node.owner === edge.to)!, box = state.box(node.box), points = state.pathPoints(edge.path)
+    points[points.length - 1] = { x: box.x + box.width / 2, y: box.y + box.height / 2 }; state.setRoute(0, points)
+    expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    expect(certifyGraphLayout(state).metrics.offOutlineEndpoints).toBe(1)
+    expect(certifyGraphLayout(state).metrics.endpointApproaches).toBe(0)
+  })
+
+  test('spent work stays unknown, live edits invalidate old revision, and structural metadata cannot mint a layout result', () => {
+    const state = actual(flow.source), before = certifyGraphLayout(state), empty = certifyGraphLayout(state, { maxOperations: 0 })
+    expect(empty.status).toBe('unverified'); expect(empty.checks.exhausted).toBe(true); expect(empty.checks.endpoints).toBe(0)
+    detach(state)
+    const after = certifyGraphLayout(state)
+    expect(after.geometry.revision).toBeGreaterThan(before.geometry.revision)
+    expect(after.status).toBe('failed')
+    expect(() => certifyGraphLayout({ ...state })).toThrow('authentic RouteStorage')
+    expect(() => certifyGraphLayout(state, { maxOperations: -1 })).toThrow('allowance')
+    expect(() => certifyGraphLayout(state, { get maxOperations() { state.translateBox(state.nodes[0]!.box, 1, 0); return 1000 } })).toThrow('changed during certification')
+  })
+  test('real official Flowchart/State prefix metrics agree with the independent old assessor', () => {
+    let compared = 0
+    for (const fixture of fixtures.filter(row => row.id.startsWith('official/flowchart:') || row.id.startsWith('official/state:'))) {
+      const state = actual(fixture.source), checked = certifyGraphLayout(state)
+      expect(checked.checks.exhausted).toBe(false)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.status).not.toBe('passed')
+      compared++
+    }
+    expect(compared).toBeGreaterThan(100)
+  }, 30000)
+
+  test('authored and parallel occurrence warning targets survive source order and row replacement', () => {
+    const state = actual('flowchart LR\nA named@--> B\nA --> B')
+    detach(state)
+    state.setLabel(0, { x: 10, y: 20 }); state.clearRouteCertificate(0)
+    const checked = certifyGraphLayout(state)
+    expect(checked.violations.filter(v => v.kind === 'offOutlineEndpoints').map(v => v.targets[0])).toContain('named')
+    expect([...checked.violations].sort((a, b) => a.detail.localeCompare(b.detail))).toEqual(findings(state).sort((a, b) => a.detail.localeCompare(b.detail)))
+  })
+
+  test('legal six-field rectangles with rounded opposite sums preserve both source orders and two-axis overlap', () => {
+    const narrow = rectangleFromSize(-0.75, 0, 1, 10), wide = rectangleFromEdges(-1e16, 0, -1, 10)
+    const xShrink = rectangleFromEdges(-1e16, -0.75, -1, 0.25), yShrink = rectangleFromEdges(-0.75, -1e16, 0.25, -1)
+    for (const pair of [[narrow, wide], [wide, narrow], [xShrink, yShrink], [yShrink, xShrink]]) {
+      const state = actual(flow.source)
+      for (const [at, box] of pair.entries()) state.geometry.setBox(state.nodes[at]!.box, { owner: state.nodes[at]!.owner, role: 'node', ...box })
+      const before = state.nodes.map(row => state.box(row.box)), revision = state.geometry.revision
+      expect(nodeBodiesOverlap(before[0]!, before[1]!)).toBe(true)
+      expect(certifyGraphLayout(state).metrics.nodeOverlaps).toBe(1)
+      expect(state.nodes.map(row => state.box(row.box))).toEqual(before)
+      expect(state.geometry.revision).toBe(revision)
+      // Each candidate still requires work after the per-body compatibility
+      // scan. A spent allowance cannot perform an uncharged fallback proof.
+      const spent = certifyGraphLayout(state, { maxOperations: 3 })
+      expect(spent.status).toBe('unverified')
+      expect(spent.checks.exhausted).toBe(true)
+      expect(spent.checks.nodePairs).toBe(0)
+      const known = certifyGraphLayout(state, { maxOperations: 4 })
+      expect(known.status).toBe('failed')
+      expect(known.checks.exhausted).toBe(true)
+      expect(known.checks.nodePairs).toBe(1)
+    }
+  })
+
+  test('enrolled service/State routes through foreign bodies preserve genuine endpoints and old first-hit details', () => {
+    const service = fixtures.find(fixture => fixture.id === 'official/flowchart:flowchart.md#6')!
+    for (const fixture of [service, stateFixture]) {
+      const state = actual(fixture.source), base = certifyGraphLayout(state)
+      expect(base.violations.filter(v => v.kind === 'edgeThroughNode')).toEqual([])
+      const at = state.edges.findIndex(edge => edge.presentation.style !== 'invisible' && state.nodes.some(node => node.source.id !== edge.presentation.source && node.source.id !== edge.presentation.target))
+      const edge = state.edges[at]!, node = state.nodes.find(node => node.source.id !== edge.presentation.source && node.source.id !== edge.presentation.target)!, box = state.box(node.box), old = state.pathPoints(edge.path), first = old[0]!, last = old.at(-1)!, cx = box.x + box.width / 2, cy = box.y + box.height / 2
+      state.setRoute(at, [first, { x: cx, y: first.y }, { x: cx, y: cy }, { x: last.x, y: cy }, last])
+      expect(state.pathPoints(edge.path)[0]).toEqual(first)
+      expect(state.pathPoints(edge.path).at(-1)).toEqual(last)
+      const checked = certifyGraphLayout(state)
+      expect(checked.violations.filter(v => v.kind === 'edgeThroughNode')).toEqual(findings(state).filter(v => v.kind === 'edgeThroughNode'))
+      expect(checked.metrics.edgeThroughNode).toBe(1)
+      expect(checked.metrics.offOutlineEndpoints).toBe(0)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.status).toBe('failed')
+    }
+  })
+
+  test('all styles and sibling ancestors keep foreign-node checks while incident source IDs remain exempt', () => {
+    for (const arrow of ['-->', '-.->', '==>', '~~~']) {
+      const state = actual(`flowchart LR\nsubgraph G\nA ${arrow} B\nC[Foreign]\nend`), edge = state.edges[0]!, node = state.nodes.find(node => node.source.id === 'C')!, box = state.box(node.box), cy = box.y + box.height / 2
+      state.setRoute(0, [{ x: box.x - 10, y: cy }, { x: box.right + 10, y: cy }])
+      const checked = certifyGraphLayout(state)
+      expect(checked.metrics.edgeThroughNode).toBe(1)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.violations.filter(v => v.kind === 'edgeThroughNode')[0]!.targets).toEqual(['A->B#0', 'C'])
+      const own = state.nodes.find(node => node.source.id === edge.presentation.source)!, body = state.box(own.box)
+      state.setRoute(0, [{ x: body.x + 1, y: body.y + body.height / 2 }, { x: body.right - 1, y: body.y + body.height / 2 }])
+      expect(certifyGraphLayout(state).metrics.edgeThroughNode).toBe(0)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+  })
+
+  test('existing rectangle interior and curved graze rules decide crossing rather than envelope contact', () => {
+    for (const [syntax, offset, expected] of [['C[Foreign]', 0.01, 1], ['C((Foreign))', 1, 0], ['C((Foreign))', 'middle', 1]] as const) {
+      const state = actual(`flowchart LR\nA --> B\n${syntax}`), node = state.nodes.find(node => node.source.id === 'C')!, box = state.box(node.box), y = offset === 'middle' ? box.y + box.height / 2 : box.y + offset
+      state.setRoute(0, [{ x: box.x - 10, y }, { x: box.right + 10, y }])
+      expect(certifyGraphLayout(state).metrics.edgeThroughNode).toBe(expected)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+  })
+
+  test('six-field candidate fallback retains crossings on either axis without healing authoritative geometry', () => {
+    for (const [box, route] of [
+      [rectangleFromEdges(-1e16, 0, -1, 10), [{ x: -0.75, y: 5 }, { x: -0.25, y: 5 }]],
+      [rectangleFromEdges(0, -1e16, 10, -1), [{ x: 5, y: -0.75 }, { x: 5, y: -0.25 }]],
+    ] as const) {
+      const state = actual('flowchart LR\nA --> B\nC[Foreign]'), node = state.nodes.find(node => node.source.id === 'C')!
+      state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...box }); state.setRoute(0, route)
+      const before = state.box(node.box), revision = state.geometry.revision, checked = certifyGraphLayout(state)
+      expect(checked.metrics.edgeThroughNode).toBe(1)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(state.box(node.box)).toEqual(before)
+      expect(state.geometry.revision).toBe(revision)
+    }
+  })
+
+  test('a known foreign-body failure survives later work exhaustion without qualifying whole coverage', () => {
+    const state = actual('flowchart LR\nA --> B\nC[Foreign]\nD --> E'), edge = state.edges[0]!, foreign = state.nodes.find(node => node.source.id === 'C')!, route = state.pathPoints(edge.path), a = route[0]!, b = route[1]!
+    state.geometry.setBox(foreign.box, { owner: foreign.owner, role: 'node', ...rectangleFromSize((a.x + b.x) / 2 - 5, (a.y + b.y) / 2 - 5, 10, 10) })
+    const full = certifyGraphLayout(state)
+    expect(full.metrics.edgeThroughNode).toBeGreaterThan(0)
+    expect(full.metrics).toEqual(metrics(state))
+    const partial = certifyGraphLayout(state, { maxOperations: full.checks.operations - 1 })
+    expect(partial.metrics.edgeThroughNode).toBeGreaterThan(0)
+    expect(partial.checks.exhausted).toBe(true)
+    expect(partial.status).toBe('failed')
+    expect(certifyGraphLayout(state, { maxOperations: 0 }).status).toBe('unverified')
+  })
+
+  function slantFirstSegment(state: RouteStorage, at = 0): void {
+    const edge = state.edges[at]!, route = state.pathPoints(edge.path), a = route[0]!, b = route[1]!
+    const middle = { x: (a.x + b.x) / 2 + (a.x === b.x ? 3 : 0), y: (a.y + b.y) / 2 + (a.y === b.y ? 3 : 0) }
+    state.setRoute(at, [a, middle, ...route.slice(1)])
+  }
+
+  test('enrolled Flowchart/State interior-point defects reproduce both old diagonal findings with endpoints preserved', () => {
+    for (const fixture of [flow, stateFixture]) {
+      const state = actual(fixture.source), edge = state.edges[0]!, before = state.pathPoints(edge.path)
+      expect(certifyGraphLayout(state).violations.filter(v => v.kind === 'diagonalSegments')).toEqual([])
+      expect(edge.presentation.routeCertificate).toBeUndefined()
+      slantFirstSegment(state)
+      const after = state.pathPoints(edge.path), checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'diagonalSegments')
+      expect(after[0]).toEqual(before[0]); expect(after.at(-1)).toEqual(before.at(-1))
+      expect(expected).toHaveLength(2)
+      expect(checked.violations.filter(v => v.kind === 'diagonalSegments')).toEqual(expected)
+      expect(checked.metrics.diagonalSegments).toBe(2)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.status).toBe('failed')
+      expect(certifyCandidate(state.graph, state.setup.style, { strategy: 'actual-diagonal-seed', produce: () => project(state) }).certified).toBeUndefined()
+    }
+  })
+
+  test('raw 0.01 diagonal policy stays strict on both axes and leaves cardinal and degenerate segments alone', () => {
+    for (const delta of [0.0099, 0.01, 0.0101]) for (const swapped of [false, true]) {
+      const state = actual(flow.source), last = swapped ? { x: delta, y: 2 } : { x: 2, y: delta }
+      state.setRoute(0, [{ x: 0, y: 0 }, last])
+      const checked = certifyGraphLayout(state)
+      expect(checked.metrics.diagonalSegments).toBe(delta > 0.01 ? 1 : 0)
+      expect(checked.metrics).toEqual(metrics(state))
+    }
+    for (const route of [[{ x: 0, y: 0 }, { x: 2, y: 0 }], [{ x: 0, y: 0 }, { x: 0, y: 2 }], [{ x: 0, y: 0 }, { x: 0, y: 0 }]]) {
+      const state = actual(flow.source)
+      state.setRoute(0, route)
+      expect(certifyGraphLayout(state).metrics.diagonalSegments).toBe(0)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+  })
+
+  test('diagonals inspect every style and name each authored or parallel segment without certificate exemptions', () => {
+    for (const arrow of ['-->', '-.->', '==>', '~~~']) {
+      const state = actual(`flowchart LR\nA ${arrow} B`)
+      slantFirstSegment(state)
+      expect(certifyGraphLayout(state).metrics.diagonalSegments).toBe(2)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+    const state = actual('flowchart LR\nA named@--> B\nA --> B')
+    for (let at = 0; at < state.edges.length; at++) slantFirstSegment(state, at)
+    const checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'diagonalSegments')
+    expect(checked.violations.filter(v => v.kind === 'diagonalSegments')).toEqual(expected)
+    expect(checked.violations.filter(v => v.kind === 'diagonalSegments').map(v => v.targets[0])).toEqual(['named', 'named', 'A->B#1', 'A->B#1'])
+  })
+
+  test('a known diagonal defect survives later budget exhaustion while unvisited work stays unverified', () => {
+    const state = actual(flow.source)
+    slantFirstSegment(state)
+    const full = certifyGraphLayout(state), partial = certifyGraphLayout(state, { maxOperations: full.checks.operations - 1 })
+    expect(full.metrics.diagonalSegments).toBe(2)
+    expect(partial.metrics.diagonalSegments).toBe(2)
+    expect(partial.checks.exhausted).toBe(true)
+    expect(partial.status).toBe('failed')
+    const empty = certifyGraphLayout(state, { maxOperations: 0 })
+    expect(empty.metrics.diagonalSegments).toBe(0)
+    expect(empty.status).toBe('unverified')
+    expect(empty.checks.exhausted).toBe(true)
+  })
+
+})

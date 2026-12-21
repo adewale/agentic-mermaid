@@ -1,4 +1,4 @@
-import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
+import { graphEdgeMarkerPaintRegions, type GraphRouteInput } from '../graph-connectors.ts'
 import { routeScratch, withRouteScratch } from './route-scratch.ts'
 import { packedBounds } from './route-neighborhood.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
@@ -7,11 +7,11 @@ import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import type { Point, PositionedEdge, RouteBlocker } from '../types.ts'
 import { recordRevision, sameRevision, type RecordRevision } from '../shared/record-revision.ts'
 import type { LabelMetricsStyle, LaneContext } from './route-geometry.ts'
-import { terminalAssignment } from './terminal-assignment.ts'
+import { terminalAssignment, type TerminalAssignment, type TerminalPresentation } from './terminal-assignment.ts'
 
 type MarkerRegion = ReturnType<typeof graphEdgeMarkerPaintRegions>[number]
 
-function markerView(edge: PositionedEdge, style: LabelMetricsStyle, includeHull = true): { regions: MarkerRegion[]; points: Point[]; directional: boolean } {
+function markerView(edge: GraphRouteInput, style: LabelMetricsStyle, includeHull = true): { regions: MarkerRegion[]; points: Point[]; directional: boolean } {
   const points = edge.points.map(point => ({ x: Number(formatSvgNumber(point.x)), y: Number(formatSvgNumber(point.y)) }))
   const multiple = edge.style === 'thick' ? 2 : 1
   const lineWidth = Number(formatSvgNumber((style.lineWidth ?? 1) * multiple)) / multiple
@@ -34,14 +34,14 @@ function markerView(edge: PositionedEdge, style: LabelMetricsStyle, includeHull 
 /** Complete written marker supports for optional placement admission. Share
  * the same width/endpoint projection and curved orientation envelope used by
  * route preference guards, rather than preparing a second marker view. */
-export function routeMarkerPaintRegions(edge: PositionedEdge, style: LabelMetricsStyle): MarkerRegion[] | undefined {
+export function routeMarkerPaintRegions(edge: GraphRouteInput, style: LabelMetricsStyle): MarkerRegion[] | undefined {
   if (edge.style === 'invisible' || !edge.hasArrowStart && !edge.hasArrowEnd) return []
   if (!mappingKnown(edge, style)) return undefined
   const { regions } = markerView(edge, style)
   return regions.length === Number(Boolean(edge.hasArrowStart)) + Number(Boolean(edge.hasArrowEnd)) && regions.every(measured) ? regions : undefined
 }
 
-function mappingKnown(edge: PositionedEdge, style: LabelMetricsStyle): boolean {
+function mappingKnown(edge: GraphRouteInput, style: LabelMetricsStyle): boolean {
   if (!edge.points.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) return false
   if (style.edgeBendRadius !== undefined && !(Number.isFinite(style.edgeBendRadius) && style.edgeBendRadius >= 0)) return false
   // Authored widths select fixed user-space marker resources. Otherwise SVG
@@ -119,20 +119,25 @@ function separated(a: MarkerRegion, b: MarkerRegion): boolean {
  * occurrence drawn exactly on its twin, or one arrowhead standing for arrivals
  * the terminal assignment does not let share it. */
 export function indistinctOccurrencePairs(edges: readonly PositionedEdge[]): Array<{ a: PositionedEdge; b: PositionedEdge; reason: 'twin' | 'arrowhead' }> {
-  const byTarget = new Map<string, PositionedEdge[]>()
+  return indistinctGeometryPairs(edges, edge => edge, edge => edge.points, terminalAssignment(edges))
+}
+
+/** The existing occurrence predicate over explicit roster handles. */
+export function indistinctGeometryPairs<Edge>(edges: readonly Edge[], data: (edge: Edge) => TerminalPresentation, points: (edge: Edge) => readonly Point[], terminals: TerminalAssignment<Edge>): Array<{ a: Edge; b: Edge; reason: 'twin' | 'arrowhead' }> {
+  const byTarget = new Map<string, Edge[]>()
   for (const edge of edges) {
-    if (edge.style === 'invisible' || edge.source === edge.target || edge.points.length < 2) continue
-    const group = byTarget.get(edge.target)
+    const value = data(edge)
+    if (value.style === 'invisible' || value.source === value.target || points(edge).length < 2) continue
+    const group = byTarget.get(value.target)
     if (group) group.push(edge)
-    else byTarget.set(edge.target, [edge])
+    else byTarget.set(value.target, [edge])
   }
   const near = (p: Point, q: Point) => Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5
-  const pairs: Array<{ a: PositionedEdge; b: PositionedEdge; reason: 'twin' | 'arrowhead' }> = []
-  const terminals = terminalAssignment(edges)
+  const pairs: Array<{ a: Edge; b: Edge; reason: 'twin' | 'arrowhead' }> = []
   for (const group of byTarget.values()) for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
-    const a = group[i]!, b = group[j]!
-    if (a.source === b.source && a.points.length === b.points.length && a.points.every((point, k) => near(point, b.points[k]!))) pairs.push({ a, b, reason: 'twin' })
-    else if (a.hasArrowEnd && b.hasArrowEnd && near(a.points.at(-1)!, b.points.at(-1)!) && !terminals.shares(a, b, 'end')) pairs.push({ a, b, reason: 'arrowhead' })
+    const a = group[i]!, b = group[j]!, ap = points(a), bp = points(b)
+    if (data(a).source === data(b).source && ap.length === bp.length && ap.every((point, k) => near(point, bp[k]!))) pairs.push({ a, b, reason: 'twin' })
+    else if (data(a).hasArrowEnd && data(b).hasArrowEnd && near(ap.at(-1)!, bp.at(-1)!) && !terminals.shares(a, b, 'end')) pairs.push({ a, b, reason: 'arrowhead' })
   }
   return pairs
 }
@@ -144,6 +149,8 @@ export function misleadingSharedArrivals(edges: readonly PositionedEdge[]): numb
 }
 
 type MarkerView = ReturnType<typeof markerView>
+interface MarkerIndexEntry { known: boolean; view: MarkerView; first: number; order: number }
+interface MarkerPeerIndex<Entry> { replace(entry: Entry): void; query(bounds: Rectangle): Entry[] }
 interface PeerView { peer: PositionedEdge; view: MarkerView; known: boolean; order: number }
 // The projection used by graphEdgeMarkerPaintRegions and mappingKnown.
 // Keep the actual coordinates too: a shallow-frozen array can still contain
@@ -168,13 +175,13 @@ function sameMarker(revision: ReturnType<typeof markerRevision>, edge: Positione
 interface RetainedPeer extends PeerView { revision: ReturnType<typeof markerRevision>; first: number }
 interface MarkerPeers {
   entries: RetainedPeer[]
-  index?: ReturnType<typeof markerIndex>
+  index?: MarkerPeerIndex<RetainedPeer>
   layoutStyle?: LabelMetricsStyle
   style?: RecordRevision
   paint?: Pick<LabelMetricsStyle, 'lineWidth' | 'edgeStrokeColor' | 'edgeBendRadius'>
   writes?: Set<number>
 }
-let markerExecutions: WeakMap<readonly PositionedEdge[], MarkerPeers> | undefined
+let markerExecutions: WeakMap<object, MarkerPeers> | undefined
 
 /** Geometry reuse belongs to one synchronous layout, never to caller identity.
  * Nested layouts restore their parent's index even when a producer throws. */
@@ -194,11 +201,24 @@ export function createLayoutRouteEdges(style: LabelMetricsStyle): PositionedEdge
   return edges
 }
 
+/** Bind genuinely request-owned geometry to this exact live execution.
+ * An escaped binding, nested execution or changed style/profile cannot reuse
+ * the parent's admission eligibility. Raw calls outside a scope stay false. */
+export function bindLayoutRouteEligibility(owner: object, style: LabelMetricsStyle): (currentStyle: LabelMetricsStyle) => boolean {
+  const execution = markerExecutions
+  execution?.set(owner, { entries: [], layoutStyle: style })
+  return currentStyle => execution !== undefined && markerExecutions === execution && currentStyle === style && ownsLayoutRouteOwner(owner, currentStyle)
+}
+
+function ownsLayoutRouteOwner(owner: object, style: LabelMetricsStyle): boolean {
+  const ownedStyle = markerExecutions?.get(owner)?.layoutStyle
+  return ownedStyle !== undefined && ownedStyle === style && !customTextMeasurementActive()
+}
+
 /** Geometry consumers can reuse reads only inside their own write-free
  * interval on this roster and style. Host measurements keep live geometry. */
 export function ownsLayoutRouteInputs(peers: readonly PositionedEdge[], style: LabelMetricsStyle): boolean {
-  const ownedStyle = markerExecutions?.get(peers)?.layoutStyle
-  return ownedStyle !== undefined && ownedStyle === style && !customTextMeasurementActive()
+  return ownsLayoutRouteOwner(peers, style)
 }
 
 // The broad phase must include the arithmetic uncertainty used by separated().
@@ -212,15 +232,15 @@ function markerQueryBounds(bounds: Rectangle): Rectangle | undefined {
 // Each occurrence has its own leaf. Unknown mappings and unmeasured
 // occurrences are always candidates, even when their other end is remote.
 const UNCERTAIN = rectangleFromEdges(-Infinity, -Infinity, Infinity, Infinity)
-function slots(entry: PeerView): number {
+function slots(entry: Pick<MarkerIndexEntry, 'known' | 'view'>): number {
   return entry.known ? entry.view.regions.length : 1
 }
-function markerBounds(entry: PeerView, slot: number): Rectangle {
+function markerBounds(entry: Pick<MarkerIndexEntry, 'known' | 'view'>, slot: number): Rectangle {
   const region = entry.view.regions[slot]
   return region && measured(region) ? markerQueryBounds(region.bounds!) ?? UNCERTAIN : UNCERTAIN
 }
 
-function markerIndex(entries: RetainedPeer[]) {
+function markerIndex<Entry extends MarkerIndexEntry>(entries: Entry[]): MarkerPeerIndex<Entry> {
   const owners: number[] = []
   for (const entry of entries) {
     entry.first = owners.length
@@ -233,20 +253,20 @@ function markerIndex(entries: RetainedPeer[]) {
   const leaves = routeScratch(Uint32Array, owners.length)
   for (let i = 0; i < owners.length; i++) leaves[tree.order[i]!] = owners.length + i
   return {
-    replace(entry: RetainedPeer) {
+    replace(entry: Entry) {
       for (let j = 0; j < slots(entry); j++) tree.replace(leaves[entry.first + j]!, markerBounds(entry, j))
     },
-    query(bounds: Rectangle): PeerView[] {
+    query(bounds: Rectangle): Entry[] {
       const expanded = markerQueryBounds(bounds)
       if (!expanded) return entries
-      const found = new Set<PeerView>()
+      const found = new Set<Entry>()
       for (const i of tree.query(expanded)) found.add(entries[owners[i]!]!)
       return [...found].sort((a, b) => a.order - b.order)
     },
   }
 }
 
-function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetricsStyle, writes?: Set<number>): ReturnType<typeof markerIndex> | undefined {
+function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetricsStyle, writes?: Set<number>): MarkerPeerIndex<RetainedPeer> | undefined {
   if (!ownsLayoutRouteInputs(peers, style)) return undefined
   const retained = markerExecutions!.get(peers)!
   // In the private pass only width, colour and bend radius determine the
@@ -302,9 +322,29 @@ export function routeCandidateMarkerBlocker(edge: PositionedEdge, points: Point[
   return checkMarkers(edge, points, peers, style, peerOwner)
 }
 
+type MarkerGeometry = GraphRouteInput & Pick<PositionedEdge, 'id' | 'source' | 'target' | 'edgeIndex'>
+interface GeometryMarkerPeer<Edge> { peer: Edge; order: number; known: boolean; view?: MarkerView }
+export interface GeometryMarkerPeers<Edge> {
+  edges: readonly Edge[]
+  geometry(edge: Edge): MarkerGeometry
+  shares(a: Edge, b: Edge, end: 'start' | 'end'): boolean
+  query?(bounds: Rectangle): readonly GeometryMarkerPeer<Edge>[] | undefined
+}
+
 function checkMarkers(edge: PositionedEdge, points: Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge, writes?: Set<number>): RouteBlocker | undefined {
+  let indexed: MarkerPeerIndex<RetainedPeer> | undefined
+  return geometryCandidateMarkerBlocker(edge, edge, points, {
+    edges: peers, geometry: peer => peer,
+    shares: (a, b, end) => terminalAssignment(peers).shares(a, b, end),
+    query(bounds) { indexed ??= indexedMarkerPeers(peers, style, writes); return indexed?.query(bounds) },
+  }, style, peerOwner)
+}
+
+/** Original endpoint-ray, glyph-sharing and complete marker predicate over
+ * true route/presentation input and explicit staged peer handles. */
+export function geometryCandidateMarkerBlocker<Edge>(member: Edge, edge: MarkerGeometry, points: Point[], peers: GeometryMarkerPeers<Edge>, style: LabelMetricsStyle, peerOwner: Edge = member): RouteBlocker | undefined {
   if (!edge.hasArrowStart && !edge.hasArrowEnd || edge.style === 'invisible') return undefined
-  const blocker = (owner: PositionedEdge, position: string, relation: string): RouteBlocker => ({ kind: 'port', id: `${relation}:${owner.id ?? `${owner.source}->${owner.target}[${owner.edgeIndex ?? peers.indexOf(owner)}]`}:${position}` })
+  const blocker = (owner: Edge, position: string, relation: string): RouteBlocker => { const value = peers.geometry(owner); return { kind: 'port', id: `${relation}:${value.id ?? `${value.source}->${value.target}[${value.edgeIndex ?? peers.edges.indexOf(owner)}]`}:${position}` } }
   if (!mappingKnown({ ...edge, points }, style)) return blocker(peerOwner, 'mapping', 'marker')
   const knownMarker = (kind: PositionedEdge['startMarker']) => kind === undefined || kind === 'arrow' || kind === 'circle' || kind === 'cross'
   if (!edge.curve && !(style.edgeBendRadius && style.edgeBendRadius > 0)
@@ -314,7 +354,6 @@ function checkMarkers(edge: PositionedEdge, points: Point[], peers: readonly Pos
   const oldView = markerView(edge, style, false), newView = markerView({ ...edge, points }, style, false)
   const before = oldView.regions, after = newView.regions
   if (after.length !== Number(Boolean(edge.hasArrowStart)) + Number(Boolean(edge.hasArrowEnd))) return blocker(peerOwner, 'unmeasured', 'marker')
-  let indexed: ReturnType<typeof markerIndex> | undefined
   for (const marker of after) {
     const old = before.find(candidate => candidate.position === marker.position)
     if (old && old.resource === marker.resource && old.repaint === marker.repaint
@@ -324,13 +363,12 @@ function checkMarkers(edge: PositionedEdge, points: Point[], peers: readonly Pos
           : sameTerminalSegment(edge.points, points, marker.position))) continue
     if (!measured(marker)) return blocker(peerOwner, marker.position, 'marker')
     for (const opposite of after) if (opposite !== marker && !separated(marker, opposite)) return blocker(peerOwner, opposite.position, 'opposite-marker')
-    indexed ??= indexedMarkerPeers(peers, style, writes)
-    const nearby = indexed?.query(marker.bounds!)
-    const candidates = nearby ?? peers.map((peer, order) => ({ peer, order, known: mappingKnown(peer, style), view: undefined }))
+    const nearby = peers.query?.(marker.bounds!)
+    const candidates = nearby ?? peers.edges.map((peer, order) => ({ peer, order, known: mappingKnown(peers.geometry(peer), style), view: undefined }))
     for (const entry of candidates) {
-      const peer = entry.peer
-      if (peer === peerOwner || peer.style === 'invisible' || !peer.hasArrowStart && !peer.hasArrowEnd) continue
-      if (!entry.known) return blocker(peer, 'mapping', 'peer-marker')
+      const peer = peers.geometry(entry.peer)
+      if (entry.peer === peerOwner || peer.style === 'invisible' || !peer.hasArrowStart && !peer.hasArrowEnd) continue
+      if (!entry.known) return blocker(entry.peer, 'mapping', 'peer-marker')
       const peerView = entry.view ?? markerView(peer, style, false)
       for (const occurrence of peerView.regions) {
         const ownNode = marker.position === 'start' ? edge.source : edge.target
@@ -341,8 +379,8 @@ function checkMarkers(edge: PositionedEdge, points: Point[], peers: readonly Pos
         if (newView.directional && peerView.directional && measured(occurrence) && marker.position === occurrence.position
           && ownNode === peerNode && marker.resource === occurrence.resource && marker.repaint === occurrence.repaint
           && marker.anchor.x === occurrence.anchor.x && marker.anchor.y === occurrence.anchor.y
-          && sameEndpointRay(newView.points, peerView.points, marker.position) && marker.position !== 'mid' && terminalAssignment(peers).shares(edge, peer, marker.position)) continue
-        if (!separated(marker, occurrence)) return blocker(peer, occurrence.position, 'peer-marker')
+          && sameEndpointRay(newView.points, peerView.points, marker.position) && marker.position !== 'mid' && peers.shares(member, entry.peer, marker.position)) continue
+        if (!separated(marker, occurrence)) return blocker(entry.peer, occurrence.position, 'peer-marker')
       }
     }
   }
@@ -351,4 +389,26 @@ function checkMarkers(edge: PositionedEdge, points: Point[], peers: readonly Pos
 
 export function routeCandidateMarkersClear(edge: PositionedEdge, points: Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge = edge): boolean {
   return routeCandidateMarkerBlocker(edge, points, peers, style, peerOwner) === undefined
+}
+
+/** Request-local marker broad phase for a write-free staged proposal. Unknown
+ * mappings remain candidates. Raw, escaped or nested executions take the full
+ * live validation path; no acceptance decision is cached. */
+export function geometryMarkerPeers<Edge>(edges: readonly Edge[], geometry: (edge: Edge) => MarkerGeometry, style: LabelMetricsStyle, owns: () => boolean, terminals: TerminalAssignment<Edge>): GeometryMarkerPeers<Edge> {
+  type Entry = MarkerIndexEntry & { peer: Edge }
+  let index: MarkerPeerIndex<Entry> | undefined, revision: RecordRevision | undefined
+  return { edges, geometry, shares: (a, b, end) => terminals.shares(a, b, end),
+    query(bounds) {
+      if (!owns()) return undefined
+      if (!index || !revision || !sameRevision(revision, style)) {
+        const entries = edges.map((peer, order): Entry => {
+          const value = geometry(peer), visible = value.style !== 'invisible' && !!(value.hasArrowStart || value.hasArrowEnd)
+          const known = !visible || mappingKnown(value, style)
+          return { peer, order, first: 0, known, view: visible && known ? markerView(value, style, false) : { regions: [], points: [], directional: false } }
+        })
+        index = markerIndex(entries); revision = recordRevision(style)
+      }
+      return index.query(bounds)
+    },
+  }
 }

@@ -7,16 +7,16 @@
 // they share an axis.
 
 import { expect, test } from 'bun:test'
-import { seatArrivalsOnSourceLanes, seatMeetingArrivals } from '../layout/passes/arrival-slots.ts'
+import { seatArrivalsOnSourceLanes, seatMeetingArrivals, seatMeetingGeometry, type TerminalGeometryAccess } from '../layout/passes/arrival-slots.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import { assignTerminals } from '../layout/terminal-assignment.ts'
+import { assignTerminalRoster, assignTerminals, type TerminalPresentation } from '../layout/terminal-assignment.ts'
 import { onShapeOutline } from '../layout-rubric.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
-import type { PositionedEdge, PositionedNode } from '../types.ts'
+import type { Point, PositionedEdge, PositionedNode } from '../types.ts'
 
 test('a vertical and a horizontal arrival at one point keep their own terminal axes', () => {
   // A circle's 45-degree point is reachable straight down and straight left.
@@ -142,4 +142,55 @@ test.each([
   expect(ys[1]! - ys[0]!).toBeGreaterThanOrEqual(6)
   expect(ys[2]! - ys[1]!).toBeGreaterThanOrEqual(6)
   if (shape === 'rectangle') expect(ys.map(y => y - middle)).toEqual([-14, 0, 14])
+})
+
+
+// Dense handles preserve authored occurrence indices independently of their
+// local order. Each assignment keeps its own lazy, replaceable roster.
+test('handle terminal rosters preserve occurrence authority and independent sharing', () => {
+  const presentation = (source: string, edgeIndex: number, label?: string): TerminalPresentation =>
+    ({ source, target: 'T', edgeIndex, label, style: 'solid', hasArrowStart: false, hasArrowEnd: true })
+  const rows = [presentation('A', 40, 'retry'), presentation('B', 90, 'validate input'), presentation('B', 90)]
+  const roster: number[] = [], terminals = assignTerminalRoster(roster, edge => rows[edge]!)
+  roster.push(0, 1)
+  // A stripped staged view still resolves to the named authored occurrence.
+  expect(terminals.shares(0, 2, 'end')).toBe(false)
+  const otherRoster = [0, 2], other = assignTerminalRoster(otherRoster, edge => rows[edge]!)
+  expect(other.shares(0, 2, 'end')).toBe(true)
+  roster[1] = 2
+  expect(terminals.shares(0, 1, 'end')).toBe(true)
+  expect(other.shares(0, 2, 'end')).toBe(true)
+})
+
+// Captions riding the seated run move with it for both ends, even when node
+// and edge zero are real local handles. Geometry is stored apart from paint.
+test.each(['end', 'start'] as const)('handle %s terminals seat independent labelled routes and carry their captions', end => {
+  const shape = { shape: 'rectangle' as const, x: 0, y: 0, width: 120, height: 100 }
+  const edges = [0, 1, 2]
+  const rows: TerminalPresentation[] = edges.map(edge => ({
+    source: end === 'end' ? `S${edge}` : 'T', target: end === 'end' ? 'T' : `S${edge}`,
+    edgeIndex: 40 + edge * 50, label: ['retry', 'validate input', 'done'][edge], style: 'solid', hasArrowStart: true, hasArrowEnd: true,
+  }))
+  const points = [10, 50, 90].map(y => {
+    const route = [{ x: -100, y }, { x: -50, y }, { x: -50, y: 50 }, { x: 0, y: 50 }]
+    return end === 'end' ? route : route.toReversed()
+  })
+  const labels: Array<Point | undefined> = edges.map(() => ({ x: -25, y: 50 }))
+  let writes: Array<() => void> | undefined
+  const access: TerminalGeometryAccess<number, number> = {
+    nodes: [0], edges, id: () => 'T', shape: () => shape, edge: edge => rows[edge]!, points: edge => points[edge]!,
+    label: edge => ({ labelPosition: labels[edge] }),
+    setPoints(edge, next) { const before = points[edge]!; writes?.push(() => { points[edge] = before }); points[edge] = next },
+    setLabel(edge, next) { const before = labels[edge]; writes?.push(() => { labels[edge] = before }); labels[edge] = next },
+    checkpoint() {
+      const previous = writes, pending: Array<() => void> = []
+      writes = pending
+      return () => { for (const undo of pending.toReversed()) undo(); writes = previous }
+    },
+  }
+  seatMeetingGeometry(access, [0], assignTerminalRoster(edges, edge => rows[edge]!), end)
+  const tips = points.map(route => end === 'end' ? route.at(-1)! : route[0]!)
+  expect(tips).toEqual([{ x: 0, y: 36 }, { x: 0, y: 50 }, { x: 0, y: 64 }])
+  expect(labels).toEqual([{ x: -25, y: 36 }, { x: -25, y: 50 }, { x: -25, y: 64 }])
+  expect(rows.map(row => row.label)).toEqual(['retry', 'validate input', 'done'])
 })

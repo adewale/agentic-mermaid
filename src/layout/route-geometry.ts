@@ -110,7 +110,7 @@ export function shapePorts(node: ShapeRoutingInput): Record<PortSide, Point> {
  * (|dx|/hw + |dy|/hh = 1). Diamond-only: every other shape keeps its four
  * cardinal ports via shapePorts(); this is a strictly additive attachment set.
  */
-export function diamondFacetPorts(node: PositionedNode): Record<DiamondFacet, Point> {
+export function diamondFacetPorts(node: ShapeRoutingInput): Record<DiamondFacet, Point> {
   const cx = node.x + node.width / 2
   const cy = node.y + node.height / 2
   const qw = node.width / 4
@@ -224,12 +224,12 @@ export function trimBoundaryEndpointRuns(edge: Pick<PositionedEdge, 'points'>, s
 
 /** Straightenable: rect-likes and diamonds anywhere on a side/facet; other
  *  PORT_EXACT shapes only through their exact ports. */
-export function isStraightenable(node: PositionedNode): boolean {
+export function isStraightenable(node: ShapeRoutingInput): boolean {
   const boundary = shapeRoutingProfile(node).boundary
   return boundary.kind !== 'envelope' && boundary.kind !== 'none'
 }
 
-export function hasFacetAttachments(node: PositionedNode): boolean {
+export function hasFacetAttachments(node: ShapeRoutingInput): boolean {
   const profile = shapeRoutingProfile(node)
   return profile.boundary.kind === 'polygon' && (['N', 'E', 'S', 'W'] as const).every(side => profile.sides[side].kind === 'dynamic')
 }
@@ -417,7 +417,7 @@ export interface CrossSpan {
  * has no angle claim and keeps the 4px a rectangle's face keeps from its
  * ends. Circles keep their single centred port: a small round glyph is
  * entered at its middle. */
-function ellipseFaceSpan(node: PositionedNode, side: PortSide, marked = true): CrossSpan | null {
+function ellipseFaceSpan(node: ShapeRoutingInput, side: PortSide, marked = true): CrossSpan | null {
   const boundary = shapeRoutingProfile(node).boundary
   if (node.shape !== 'ellipse' || boundary.kind !== 'ellipse') return null
   if (!marked) {
@@ -430,7 +430,7 @@ function ellipseFaceSpan(node: PositionedNode, side: PortSide, marked = true): C
 
 /** Cross-axis range where a straightened lane may attach to this node.
  * `marked` says whether the end there carries a marker. */
-export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1, marked = true): CrossSpan | null {
+export function attachSpan(node: ShapeRoutingInput, axis: Axis, facing: 1 | -1, marked = true): CrossSpan | null {
   const side = facingSide(axis, facing)
   const ellipse = ellipseFaceSpan(node, side, marked)
   if (ellipse) return ellipse
@@ -448,7 +448,7 @@ export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1, mar
  * node's rendered boundary. `facing` is +1 for the side facing forward flow
  * (source side), -1 for the side facing backward (target side).
  */
-export function anchorMain(node: PositionedNode, c: number, axis: Axis, facing: 1 | -1): number | null {
+export function anchorMain(node: ShapeRoutingInput, c: number, axis: Axis, facing: 1 | -1): number | null {
   const side = facingSide(axis, facing), profile = shapeRoutingProfile(node)
   const point = ellipseFaceSpan(node, side, false) ? pointOnRoutingBoundary(profile.boundary, side, c) : pointOnShapeSide(profile, side, c)
   return point?.[axis.main] ?? null
@@ -694,6 +694,15 @@ function allocateRoutePortsImpl(
   return { byEdge, sideUse }
 }
 
+/** The origin pass's existing paint-margin arithmetic, shared by scalar and
+ * slab consumers. Undefined retains the original no-write early returns. */
+export function nonNegativeOriginOffset(minX: number, minY: number, padding: number): Readonly<{ dx: number; dy: number }> | undefined {
+  if (minX >= PAINT_MARGIN && minY >= PAINT_MARGIN) return undefined
+  const dx = minX < 0 ? -minX + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minX)
+  const dy = minY < 0 ? -minY + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minY)
+  return dx === 0 && dy === 0 ? undefined : { dx, dy }
+}
+
 /** Translate all positioned geometry together so the public canvas origin is non-negative.
  * Optional label paint padding retains opaque halos beyond the measured pill. */
 export function translateGeometryToNonNegativeOrigin(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], padding: number, style?: LabelMetricsStyle, labelPaintPadding = 0): void {
@@ -725,10 +734,9 @@ export function translateGeometryToNonNegativeOrigin(nodes: PositionedNode[], ed
   }
   // A pass may move geometry toward the origin after the padding was laid
   // out; it still keeps the paint backends' margin from the canvas edge.
-  if (minX >= PAINT_MARGIN && minY >= PAINT_MARGIN) return
-  const dx = minX < 0 ? -minX + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minX)
-  const dy = minY < 0 ? -minY + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minY)
-  if (dx === 0 && dy === 0) return
+  const offset = nonNegativeOriginOffset(minX, minY, padding)
+  if (!offset) return
+  const { dx, dy } = offset
   const moveGroup = (group: PositionedGroup): void => {
     group.x += dx
     group.y += dy

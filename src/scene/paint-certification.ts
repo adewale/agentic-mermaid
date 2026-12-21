@@ -73,11 +73,11 @@ const MAX_ISSUES = 64
 const CLIPPED_RETAINED_PAINT = 'Final viewport does not contain retained paint'
 const CLIPPED_MARKER_PAINT = 'Final viewport does not contain serialized marker paint'
 const FIXED_VIEWPORT_PAINT = 'Paint bounds reach past a canvas the output does not repair; whether ink is clipped is unverified'
-const TOLERANCE = 0.5
+export const TOLERANCE = 0.5
 /** Floating-point noise in layout arithmetic (a legend top at -3.6e-15); ink
  * within it of the canvas edge is on the canvas, not past it. */
 const ARITHMETIC_NOISE = 1e-6
-const contains = (a: Rectangle, b: Rectangle, tolerance = 0): boolean => a.x <= b.x + tolerance && a.y <= b.y + tolerance && a.right >= b.right - tolerance && a.bottom >= b.bottom - tolerance
+export const contains = (a: Rectangle, b: Rectangle, tolerance = 0): boolean => a.x <= b.x + tolerance && a.y <= b.y + tolerance && a.right >= b.right - tolerance && a.bottom >= b.bottom - tolerance
 const overlaps = rectanglesOverlap
 const boxCorners = (box: Rectangle): Point2D[] => [{ x: box.x, y: box.y }, { x: box.right, y: box.y }, { x: box.right, y: box.bottom }, { x: box.x, y: box.bottom }]
 const box = (r: { x: number; y: number; w: number; h: number }): Rectangle => rectangleFromEdges(r.x, r.y, r.x + r.w, r.y + r.h)
@@ -1500,7 +1500,7 @@ function emittedEndpointMarker(node: DirectConnectorPaintSource, marker: MarkerD
  * envelope; else, through the marker's placement, the centre of an opaque
  * round fill and points along the centre line of an opaque solid stroke (a
  * circle's, or each straight run's). Clipped-away ink is excluded. */
-function markerInkWitnesses(marker: MarkerDescriptor | undefined, region: Pick<ConnectorMarkerPaintRegion, 'hull' | 'placement'>, resolveColor: (value: string) => string | undefined, work: () => boolean): readonly ScenePoint[] | undefined {
+export function markerInkWitnesses(marker: MarkerDescriptor | undefined, region: Pick<ConnectorMarkerPaintRegion, 'hull' | 'placement'>, resolveColor: (value: string) => string | undefined, work: () => boolean): readonly ScenePoint[] | undefined {
   return polygonFillWitnesses(marker, region.hull, resolveColor, work) ?? placedInkWitnesses(marker, region.placement, resolveColor, work)
 }
 
@@ -1569,7 +1569,7 @@ function polygonFillWitnesses(marker: MarkerDescriptor | undefined, hull: readon
 /** Nonempty actual marker ink is required for a hard hidden-marker claim.
  * This source-space existence proof also admits filled round markers and
  * open stroked line crosses; it does not infer ink from a declared envelope. */
-function markerHasInk(marker: MarkerDescriptor | undefined, witnesses: readonly ScenePoint[] | undefined, resolveColor: (value: string) => string | undefined, work: () => boolean): boolean {
+export function markerHasInk(marker: MarkerDescriptor | undefined, witnesses: readonly ScenePoint[] | undefined, resolveColor: (value: string) => string | undefined, work: () => boolean): boolean {
   if (witnesses?.length) return true
   if (!marker?.geometry || sceneGroupOpacity(marker.paint?.opacity) !== 1) return false
   const viewport = marker.viewBox ?? (marker.size ? { x: 0, y: 0, width: marker.size.width, height: marker.size.height } : undefined)
