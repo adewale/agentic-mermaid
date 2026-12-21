@@ -71,6 +71,46 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — source-compatible viewport finishing for unconnected graphs
+
+- Integrated consumer `67dfc2467`, corrected boundary `86cec94b1` and separate
+  uncertainty compatibility `c94ae3db7`. Authentic empty/flat unconnected
+  plain/rounded/classic-diamond documents and genuine titles now use the
+  existing source envelope policy. Actual direct-emission header/shape operands
+  are formatted first; stroke paint and prepared text placement/metrics stay
+  raw. Shared noise/floor/ceil/aspect arithmetic is unchanged. No Scene/graph
+  hydration, SVG parsing, source translation or new paint heuristic is used.
+- Expansion changes only the actual viewBox before hash/namespace/compaction,
+  with the original viewBox-after-style ordering. Backend/body/canvas/backdrop,
+  owners/blocks/columns and revision remain unchanged. Branded sourceFrame
+  retains the original formatted header separately from the actual expanded
+  root, preserving existing canvas uncertainty and known noncanvas faults.
+  Common-template shadow follows old primitive-envelope behavior; shadow/filter
+  ink and whole paint certification remain unverified. Connected/unsupported
+  contexts retain fixed/unrepaired output. No caller policy can be substituted.
+- Corrected clean frozen proof is 108/108 backend/final, 48/48 actual policy
+  decisions and original84 final outputs exact, including the prior18
+  differences. Report SHA256
+  `7129d363a94e0a980e306fbe22e74304a1dda7f6222535ca7a3403ff36db2ae6`.
+  Genuine paired proof is 36/36 backend/final/joins, including 12 zero-padding
+  cases, default/custom measurement and source/Parsed input without overrides;
+  report `0d0228471318d00117404856dbcba17f52b764f30bd2dcd9be620b7962e2d3b4`.
+  Natural 128px rectangle/32px diamond, fractional style, title and transparent
+  controls cover actual source expansion. Independent 128px/raw-noise probes
+  match frozen decisions/bytes and reject stale/substituted records.
+- Root `f7dbcb208` passes both canonical checks, 778 affected tests (30,575
+  assertions), seven-file lint/diff and all 656 public SVG bytes. Earlier18
+  differences and four failed108 rows remain retained. Unit Scene mode's
+  fractional header result is separately verified against frozen Scene mode;
+  the normal direct path uses its own unchanged operand boundary, without
+  environment toggles or pretending the two are byte-identical.
+- Evidence: `/workspace/basalt-evidence/viewport-policy-*`,
+  `public-svg-viewport-policy-parity.*`, `viewport-review-86cec.*`;
+  `/workspace/basalt-artifacts/writer/viewport-writer-corrected-frozen-*`,
+  `viewport-constructor-frozen-*`, earlier failure reports and mode controls.
+  Source14/full12–17, connected/broader finishing and primitives, full G3,
+  caches/speed, G1–G8 qualification and public cutovers remain open.
+
 ### 2026-12-21 — shared existing viewport/text envelope authorities
 
 - Integrated source-only `c817e3664`: default producers/certifier now share the
