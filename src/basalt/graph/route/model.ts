@@ -396,6 +396,15 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const row = Object.freeze({ ...value, path, ...(anchor !== undefined ? { label: anchor } : {}) })
       captureEdge(row); edges.push(row); return at
     },
+    /** A claim from the actual route producer. Auditors still prove current
+     * geometry; retain the exact object and ordinary field insertion order. */
+    setRouteCertificate(at: number, certificate: NonNullable<RouteEdge['presentation']['routeCertificate']>): void {
+      const edge = edges[at]
+      if (!edge) throw new RangeError('Unknown route occurrence')
+      if (Object.hasOwn(edge.presentation, 'routeCertificate') && edge.presentation.routeCertificate === certificate) return
+      remember(() => { edges[at] = edge })
+      edges[at] = Object.freeze({ ...edge, presentation: Object.freeze({ ...edge.presentation, routeCertificate: certificate }) })
+    },
     clearRouteCertificate(at: number): void {
       const edge = edges[at]!
       if (Object.hasOwn(edge.presentation, 'routeCertificate') && edge.presentation.routeCertificate === undefined) return
