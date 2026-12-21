@@ -993,7 +993,7 @@ export function routeAddsCrossings(points: Point[], edge: PositionedEdge, ctx: L
   return countRouteCrossings(points, edge, ctx, prior) > prior
 }
 
-export function routeEntersNodeBox(points: readonly Point[], node: PositionedNode): boolean {
+export function routeEntersNodeBox(points: readonly Point[], node: ShapeRoutingInput): boolean {
   const boundary = node.shape === 'cylinder' ? shapeRoutingProfile(node).boundary : undefined
   // These canonical decorations add internal lines to a full rectangle; they
   // do not leave an empty contact band around its body. Other symbols keep
