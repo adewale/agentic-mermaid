@@ -1671,6 +1671,18 @@ test('complete lane facts retain actual merge policy and pre-pipeline group proj
   expect(() => readRouteLaneInputs(inherited)).toThrow()
   const priorHeader = Object.getOwnPropertyDescriptor(Object.prototype, 'sideHeader')
   let executed = 0
+  for (const key of ['flatMap', 'constructor'] as const) {
+    const members = ['B'], prototype = Object.create(Array.prototype)
+    Object.defineProperty(prototype, key, { get() { executed++; return key === 'constructor' ? Array : Array.prototype.flatMap } })
+    Object.setPrototypeOf(members, prototype)
+    try {
+      Object.defineProperty(Object.prototype, 'nodeIds', { value: members, configurable: true })
+      const unknown = make()
+      expect(() => readRouteLaneInputs(unknown)).toThrow()
+      expect(() => readRouteLayoutInputs(unknown)).not.toThrow()
+      expect(executed).toBe(0)
+    } finally { if (priorMembers) Object.defineProperty(Object.prototype, 'nodeIds', priorMembers); else Reflect.deleteProperty(Object.prototype, 'nodeIds') }
+  }
   try {
     Object.defineProperty(Object.prototype, 'sideHeader', { get() { executed++; return { side: 'left', width: 100 } }, configurable: true })
     const unknown = make()
