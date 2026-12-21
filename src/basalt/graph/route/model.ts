@@ -94,7 +94,7 @@ export function readRouteLaneInputs(value: unknown): RouteLaneInputs {
 function changedLayoutInputs(): never { throw new TypeError('Route layout source or storage references changed') }
 interface ResolvedDataField { readonly owner?: object; readonly value: unknown; readonly present: boolean }
 /** Resolve ordinary Get's first defining descriptor without executing it. */
-function resolveDataField(value: object, key: string): ResolvedDataField {
+function resolveDataField(value: object, key: PropertyKey): ResolvedDataField {
   let owner: object | null = value
   const seen = new Set<object>()
   while (owner !== null) {
@@ -111,7 +111,7 @@ function resolveDataField(value: object, key: string): ResolvedDataField {
 }
 /** Capture only admitted data fields; inherited getters cannot impersonate
  * absent optional facts. Style key sets include hidden own string fields. */
-function retainDataFields(value: object, keys: readonly string[], exactKeys = false): () => void {
+function retainDataFields(value: object, keys: readonly PropertyKey[], exactKeys = false): () => void {
   const prototype = Object.getPrototypeOf(value), fields = keys.map(key => [key, resolveDataField(value, key)] as const)
   const ownKeys = exactKeys ? new Set(Object.getOwnPropertyNames(value)) : undefined, enumerableKeys = exactKeys ? new Set(Object.keys(value)) : undefined
   return () => {
@@ -327,7 +327,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       laneSealed = true
       try {
         const direction = resolveDataField(graph, 'direction'), keepDirection = retainDataFields(graph, ['direction'])
-        sealedLanes = captureRouteLaneInputs({ base: readRouteLayoutInputs(storage), nodes, edges, groups, roots: groupRoots,
+        sealedLanes = captureRouteLaneInputs({ base: readRouteLayoutInputs(storage), graph, nodes, edges, groups, roots: groupRoots,
           style: setupStyle, direction: direction.value as MermaidGraph['direction'], data: resolveDataField, retain: retainDataFields,
           verifyBase() { readRouteLayoutInputs(storage); keepDirection() }, point, pathPoints, sourceReferences,
           hasConstructed, isBundled: at => bundleMembers.has(at), ownsInputs: () => eligibility(setupStyle),

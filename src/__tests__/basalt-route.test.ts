@@ -1329,3 +1329,49 @@ test('fresh lane audit matches actual source fanout geometry over a real bundle,
   }
   expect(bundleExemptions).toBeGreaterThan(0)
 })
+
+test('sealed producer classes retain actual authored topology while audit and BASE keep their own policies', async () => {
+  const { createRouteAuditLanes, createRouteBaseLanes } = await import('../basalt/graph/route/contract-lanes.ts')
+  const { createRouteStorage } = await import('../basalt/graph/route/model.ts')
+  const { prepareRouteNodes } = await import('../basalt/graph/route/prepare.ts')
+  const { extractSourceRoutes, keepRouteGroupEndsOffCorners } = await import('../basalt/graph/route/extract.ts')
+  const source = 'flowchart LR\nsubgraph G[Classification group]\nA[Class source] --> B[Class target]\nB --> A\nend\nA --> C[Foreign scope]\nG --> D[Container target]\nA --> A'
+  routeSource(source, state => {
+    const input = readRouteLaneInputs(state), before = state.geometry.snapshot(), references = state.edges.map((_, at) => state.sourceReferences(at))
+    expect(input.producerClasses).toEqual(['primary-forward', 'feedback', 'cross-hierarchy', 'container', 'self-loop'])
+    expect(Object.isFrozen(input.producerClasses)).toBe(true)
+    expect(createRouteBaseLanes(state).read.classes).toBeUndefined()
+    // No claims have been issued by actual14; final audit does not substitute
+    // authored producer classes for missing current producer claims.
+    expect(createRouteAuditLanes(state).read.classes).toEqual([])
+    const group = state.graph.subgraphs[0]!, nodeIds = group.nodeIds, children = group.children
+    group.nodeIds = nodeIds.toReversed()
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    group.nodeIds = nodeIds
+    expect(readRouteLaneInputs(state)).toBe(input)
+    nodeIds.reverse()
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    nodeIds.reverse()
+    expect(readRouteLaneInputs(state)).toBe(input)
+    group.children = [...children]
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    group.children = children
+    const edges = state.graph.edges
+    state.graph.edges = edges.toReversed()
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    state.graph.edges = edges
+    expect(readRouteLaneInputs(state)).toBe(input)
+    let iterationReads = 0
+    Object.defineProperty(nodeIds, Symbol.iterator, { get() { iterationReads++; return Array.prototype[Symbol.iterator] }, configurable: true })
+    try { expect(() => readRouteLaneInputs(state)).toThrow(); expect(iterationReads).toBe(0) }
+    finally { Reflect.deleteProperty(nodeIds, Symbol.iterator) }
+    const raw = createRouteStorage(state.placement, state.topology, state.graph, state.setup)
+    prepareRouteNodes(raw); extractSourceRoutes(raw); keepRouteGroupEndsOffCorners(raw)
+    const descriptor = Object.getOwnPropertyDescriptor(nodeIds, '0')!
+    let executed = 0
+    Object.defineProperty(nodeIds, '0', { get() { executed++; return descriptor.value }, configurable: true, enumerable: true })
+    try { raw.sealLaneInputs(); expect(() => readRouteLaneInputs(raw)).toThrow(); expect(executed).toBe(0) }
+    finally { Object.defineProperty(nodeIds, '0', descriptor) }
+    expect(state.geometry.snapshot()).toEqual(before); expect(state.edges.map((_, at) => state.sourceReferences(at))).toEqual(references)
+  })
+})
