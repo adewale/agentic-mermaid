@@ -7,7 +7,7 @@ import { countEdgeCrossings, countParallelRouteOverlaps, onShapeOutline } from '
 import { PORT_EXACT, simplifyPolyline, centerOutLabelSamples } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { calculatePathMidpoint, layoutFlow, nodeCrossSize, boxesWithinGap } from '../geometry.ts'
-import { nodeInsideGroups, routeClearOfNodes } from './shared.ts'
+import { nodeInsideGroups, nodeInsideFrames, routeClearOfNodes, type FlowBox } from './shared.ts'
 import { labelBoxAt, longestSegmentMidpoint, readableLabelGap, bundledLabelCandidates } from './bundled-labels.ts'
 import type { BundledLabelCandidate } from './bundled-labels.ts'
 import { retainConstructedBundleRoutes } from '../bundle-routes.ts'
@@ -15,6 +15,20 @@ import { labelHaloExtension } from '../../shared/edge-label-geometry.ts'
 import { graphEdgeMarkerPaintRegions, graphEdgeTerminalClearance } from '../../graph-connectors.ts'
 import { routeCandidateMarkerBlocker } from '../route-marker-clearance.ts'
 import { portLaneInkClear, portLaneInkWork, withinPortLaneBudget } from './port-lanes.ts'
+import type { PortLaneRead } from './port-access.ts'
+
+/** Original stage10/11 enablement over the actual relationship metadata. */
+export function hasParallelGeometryPair<Edge>(edges: readonly Edge[], data: (edge: Edge) => Pick<PositionedEdge, 'source' | 'target' | 'label'>, labeledOnly = false): boolean {
+  const seen = new Set<string>()
+  for (const member of edges) {
+    const edge = data(member)
+    if (edge.source === edge.target || (labeledOnly && !edge.label)) continue
+    const pair = JSON.stringify([edge.source, edge.target])
+    if (seen.has(pair)) return true
+    seen.add(pair)
+  }
+  return false
+}
 
 export function segmentIntersectsLabelBox(a: Point, b: Point, box: { x: number; y: number; w: number; h: number }, pad = 2): boolean {
   const x1 = box.x - pad, x2 = box.x + box.w + pad, y1 = box.y - pad, y2 = box.y + box.h + pad
@@ -30,10 +44,14 @@ export function segmentIntersectsLabelBox(a: Point, b: Point, box: { x: number; 
 }
 
 export function labelTouchesNeighborRoute(edge: PositionedEdge, labelBox: { x: number; y: number; w: number; h: number }, edges: PositionedEdge[]): boolean {
+  return labelTouchesGeometryRoutes(edge, labelBox, edges, edge => edge.points)
+}
+
+export function labelTouchesGeometryRoutes<Edge>(member: Edge, labelBox: { x: number; y: number; w: number; h: number }, edges: Iterable<Edge>, points: (edge: Edge) => Point[]): boolean {
   for (const other of edges) {
-    if (other === edge) continue
-    for (let i = 1; i < other.points.length; i++) {
-      if (segmentIntersectsLabelBox(other.points[i - 1]!, other.points[i]!, labelBox)) return true
+    if (other === member) continue
+    for (let i = 1; i < points(other).length; i++) {
+      if (segmentIntersectsLabelBox(points(other)[i - 1]!, points(other)[i]!, labelBox)) return true
     }
   }
   return false
@@ -51,7 +69,7 @@ export function parallelRoutesCross(first: Point[], second: Point[]): boolean {
   return false
 }
 
-export function symmetricParallelOuterLanePoints(source: PositionedNode, target: PositionedNode, direction: Direction, lane: number, index: number, count: number, sourceFraction = (index + 1) / (count + 1), targetFraction = sourceFraction): Point[] {
+export function symmetricParallelOuterLanePoints(source: FlowBox, target: FlowBox, direction: Direction, lane: number, index: number, count: number, sourceFraction = (index + 1) / (count + 1), targetFraction = sourceFraction): Point[] {
   const f = layoutFlow(direction)
   if (f.isHorizontal) {
     const p: Point = { x: f.sourceSide === 'E' ? source.x + source.width : source.x, y: source.y + source.height * sourceFraction }
@@ -69,6 +87,16 @@ export function symmetricParallelOuterLanePoints(source: PositionedNode, target:
   return simplifyPolyline([p, { x: p.x, y: y1 }, { x: lane, y: y1 }, { x: lane, y: y2 }, { x: q.x, y: y2 }, q])
 }
 
+export type ParallelGeometryRead<Node, Edge, Group> = Pick<PortLaneRead<Node, Edge, Group>,
+  'nodes' | 'edges' | 'groups' | 'id' | 'shape' | 'edge' | 'points' | 'group' | 'children'>
+interface LabelBox { x: number; y: number; w: number; h: number }
+export interface SymmetricParallelAccess<Node, Edge, Group> extends ParallelGeometryRead<Node, Edge, Group> {
+  draftLabelPeers(member: ParallelLaneProposal<Edge>, proposed: ParallelLaneProposal<Edge>[], neighbors: readonly Edge[]): (box: LabelBox) => boolean
+  clearRoute(points: Point[], exclude: ReadonlySet<string>): boolean
+  admit(proposed: ParallelLaneProposal<Edge>[]): boolean | 'marker-blocked'
+  publish(proposed: ParallelLaneProposal<Edge>[]): void
+}
+
 export function applySymmetricParallelEdgeLanes(
   nodes: PositionedNode[],
   edges: PositionedEdge[],
@@ -77,26 +105,44 @@ export function applySymmetricParallelEdgeLanes(
   bundled: Set<PositionedEdge>,
   style: LabelMetricsStyle,
 ): void {
-  const nodeMap = new Map(nodes.map(n => [n.id, n]))
+  applySymmetricParallelGeometry({ nodes, edges, groups, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points,
+    group: group => group, children: group => group.children,
+    draftLabelPeers(member, proposed, neighbors) {
+      const routes = [...neighbors, ...proposed.filter(other => other !== member).map(other => ({ ...other.edge, points: other.points }))]
+      return box => labelTouchesNeighborRoute(member.edge, box, routes)
+    },
+    clearRoute: (points, exclude) => routeClearOfNodes(points, nodes, exclude),
+    admit: proposed => parallelLaneProposalAllowed(edges, proposed, style),
+    publish: proposed => publishParallelLanes(proposed, bundled),
+  }, graph, style)
+}
+
+/** Current symmetric labelled-pair controller. Source factories retain their
+ * private staged records; direct consumers supply real handles and slab trials. */
+export function applySymmetricParallelGeometry<Node, Edge, Group>(access: SymmetricParallelAccess<Node, Edge, Group>, graph: MermaidGraph, style: LabelMetricsStyle): void {
+  const { nodes, edges } = access, shape = access.shape, data = access.edge, pointsOf = access.points
+  const frames = function* (groups: readonly Group[]): Generator<FlowBox> { for (const group of groups) { yield access.group(group); yield* frames(access.children(group)) } }
+  const inside = (node: Node) => nodeInsideFrames(shape(node), frames(access.groups))
+  const nodeMap = new Map(nodes.map(n => [access.id(n), n]))
   const f = layoutFlow(graph.direction)
-  const byPair = new Map<string, PositionedEdge[]>()
+  const byPair = new Map<string, Edge[]>()
   for (const edge of edges) {
-    if (edge.source === edge.target || !edge.label) continue
-    const source = nodeMap.get(edge.source)
-    const target = nodeMap.get(edge.target)
-    if (!source || !target || !PORT_EXACT.has(source.shape)
-      || !PORT_EXACT.has(target.shape)) continue
-    if (nodeInsideGroups(source, groups) || nodeInsideGroups(target, groups)) continue
-    const key = `${edge.source}\0${edge.target}`
+    if (data(edge).source === data(edge).target || !data(edge).label) continue
+    const source = nodeMap.get(data(edge).source)
+    const target = nodeMap.get(data(edge).target)
+    if (source === undefined || target === undefined || !PORT_EXACT.has(shape(source).shape)
+      || !PORT_EXACT.has(shape(target).shape)) continue
+    if (inside(source) || inside(target)) continue
+    const key = `${data(edge).source}\0${data(edge).target}`
     if (!byPair.has(key)) byPair.set(key, [])
     byPair.get(key)!.push(edge)
   }
   for (const group of byPair.values()) {
-    group.sort((a, b) => (a.edgeIndex ?? 0) - (b.edgeIndex ?? 0))
+    group.sort((a, b) => (data(a).edgeIndex ?? 0) - (data(b).edgeIndex ?? 0))
     if (group.length !== 2) continue
-    const source = nodeMap.get(group[0]!.source)!
-    const target = nodeMap.get(group[0]!.target)!
-    const labelBoxes = group.map(edge => labelBoxAt(edge, { x: 0, y: 0 }, style))
+    const source = nodeMap.get(data(group[0]!).source)!
+    const target = nodeMap.get(data(group[0]!).target)!
+    const labelBoxes = group.map(edge => labelBoxAt(data(edge), { x: 0, y: 0 }, style))
     const labelWidths = labelBoxes.map(box => box.width)
     const labelHeights = labelBoxes.map(box => box.height)
     const lanePadding = (f.isHorizontal ? Math.max(...labelHeights) : Math.max(...labelWidths)) / 2 + 18
@@ -104,43 +150,43 @@ export function applySymmetricParallelEdgeLanes(
     const slots = [[1 / 3, 2 / 3], [1 / 6, 1 / 3], [2 / 3, 5 / 6]]
     const attempts = gaps.map(gap => ({
       lanes: f.isHorizontal
-        ? [Math.min(source.y, target.y) - gap, Math.max(source.y + source.height, target.y + target.height) + gap]
-        : [Math.min(source.x, target.x) - gap, Math.max(source.x + source.width, target.x + target.width) + gap],
+        ? [Math.min(shape(source).y, shape(target).y) - gap, Math.max(shape(source).y + shape(source).height, shape(target).y + shape(target).height) + gap]
+        : [Math.min(shape(source).x, shape(target).x) - gap, Math.max(shape(source).x + shape(source).width, shape(target).x + shape(target).width) + gap],
       sourceSlots: slots[0]!, targetSlots: slots[0]!,
     }))
     // A feeder or feedback edge can occupy one outside lane. Keep the other
     // outside lane and try an inside lane with both arrivals on the free half
     // of the target face, rather than wrapping across that neighboring route.
-    if (source.shape === 'diamond') for (const attempt of [...attempts]) {
+    if (shape(source).shape === 'diamond') for (const attempt of [...attempts]) {
       for (const sourceSlots of slots) for (const targetSlots of slots) {
-        const targetLanes = targetSlots.map(slot => target[f.cross] + nodeCrossSize(target, graph.direction) * slot)
-        const sourceLanes = sourceSlots.map(slot => source[f.cross] + nodeCrossSize(source, graph.direction) * slot)
+        const targetLanes = targetSlots.map(slot => shape(target)[f.cross] + nodeCrossSize(shape(target), graph.direction) * slot)
+        const sourceLanes = sourceSlots.map(slot => shape(source)[f.cross] + nodeCrossSize(shape(source), graph.direction) * slot)
         for (const lanes of [attempt.lanes, [attempt.lanes[0]!, targetLanes[1]!], [targetLanes[0]!, attempt.lanes[1]!], [attempt.lanes[0]!, sourceLanes[1]!], [sourceLanes[0]!, attempt.lanes[1]!]]) {
           attempts.push({ lanes, sourceSlots, targetSlots })
         }
       }
     }
     for (const { lanes, sourceSlots, targetSlots } of attempts) {
-      const proposed: Array<{ edge: PositionedEdge; points: Point[]; label: Point }> = []
+      const proposed: Array<{ edge: Edge; points: Point[]; label: Point }> = []
       let ok = true
       for (let i = 0; i < group.length; i++) {
         const edge = group[i]!
         const points = simplifyPolyline(clipEdgeToShape(
-          clipEdgeToShape(symmetricParallelOuterLanePoints(source, target, graph.direction, lanes[i]!, i, group.length, sourceSlots[i], targetSlots[i]), source, true),
-          target, false,
+          clipEdgeToShape(symmetricParallelOuterLanePoints(shape(source), shape(target), graph.direction, lanes[i]!, i, group.length, sourceSlots[i], targetSlots[i]), shape(source), true),
+          shape(target), false,
         ))
-        if (!onShapeOutline(source, points[0]!) || !onShapeOutline(target, points.at(-1)!)) { ok = false; break }
-        if (!routeClearOfNodes(points, nodes, new Set([source.id, target.id]))) { ok = false; break }
+        if (!onShapeOutline(shape(source), points[0]!) || !onShapeOutline(shape(target), points.at(-1)!)) { ok = false; break }
+        if (!access.clearRoute(points, new Set([access.id(source), access.id(target)]))) { ok = false; break }
         proposed.push({ edge, points, label: longestSegmentMidpoint(points) })
       }
       if (!ok) continue
-      if (source.shape === 'diamond') {
+      if (shape(source).shape === 'diamond') {
         const neighbors = edges.filter(edge => !group.includes(edge))
-        if (parallelRoutesCross(proposed[0]!.points, proposed[1]!.points) || proposed.some(p => neighbors.some(edge => parallelRoutesCross(p.points, edge.points)))) continue
+        if (parallelRoutesCross(proposed[0]!.points, proposed[1]!.points) || proposed.some(p => neighbors.some(edge => parallelRoutesCross(p.points, pointsOf(edge))))) continue
         const candidateSets = proposed.map(p => {
-          const routes = [...neighbors, ...proposed.filter(other => other !== p).map(other => ({ ...other.edge, points: other.points }))]
-          return bundledLabelCandidates(p.edge, p.points, nodes, graph.direction, style)
-            .filter(candidate => !labelTouchesNeighborRoute(p.edge, { x: candidate.box.x, y: candidate.box.y, w: candidate.box.width, h: candidate.box.height }, routes))
+          const touches = access.draftLabelPeers(p, proposed, neighbors)
+          return bundledLabelCandidates(data(p.edge), p.points, nodes.map(shape), graph.direction, style)
+            .filter(candidate => !touches({ x: candidate.box.x, y: candidate.box.y, w: candidate.box.width, h: candidate.box.height }))
         })
         let labels: [BundledLabelCandidate, BundledLabelCandidate] | undefined
         for (const first of candidateSets[0]!) {
@@ -152,11 +198,11 @@ export function applySymmetricParallelEdgeLanes(
         proposed[1]!.label = labels[1].point
       }
       for (const p of proposed) {
-        const box = labelBoxAt(p.edge, p.label, style)
-        if (source.shape !== 'diamond' && labelTouchesNeighborRoute(p.edge, { x: box.x, y: box.y, w: box.width, h: box.height }, edges)) ok = false
+        const box = labelBoxAt(data(p.edge), p.label, style)
+        if (shape(source).shape !== 'diamond' && labelTouchesGeometryRoutes(p.edge, { x: box.x, y: box.y, w: box.width, h: box.height }, edges, pointsOf)) ok = false
       }
-      if (!ok || parallelLaneProposalAllowed(edges, proposed, style) !== true) continue
-      publishParallelLanes(proposed, bundled)
+      if (!ok || access.admit(proposed) !== true) continue
+      access.publish(proposed)
       break
     }
   }
@@ -184,7 +230,7 @@ export function applySymmetricParallelEdgeLanes(
  * duplicates use private lanes below. Fully labeled pairs are owned by
  * `applySymmetricParallelEdgeLanes`; other cases remain with route certification.
  */
-type ParallelLaneProposal = { edge: PositionedEdge; points: Point[]; label?: Point }
+export type ParallelLaneProposal<Edge = PositionedEdge> = { edge: Edge; points: Point[]; label?: Point }
 
 /** Publish only admitted proposals, preserving edge identity and replacing
  * route certificates before recording constructed bundle ownership. */
@@ -232,12 +278,16 @@ function parallelLaneProposalAllowed(edges: PositionedEdge[], proposed: Parallel
   }
   if (options?.labelClearance && !parallelLaneLabelAdmission(edges, proposed, options.labelClearance)) return false
   const extraCrossings = countEdgeCrossings(candidate, involved) - countEdgeCrossings(edges, involved)
-  if (!options?.allowCrossingsForOverlap) return extraCrossings <= 0
+  if (!options?.allowCrossingsForOverlap) return parallelCrossingBudgetAccepts(extraCrossings)
   const repairedPairs = countParallelRouteOverlaps(edges, involved) - countParallelRouteOverlaps(candidate, involved)
+  return parallelCrossingBudgetAccepts(extraCrossings, repairedPairs)
+}
+
+/** Same source budget on this proposal alone; unrelated buckets cannot pay. */
+export function parallelCrossingBudgetAccepts(extraCrossings: number, repairedPairs?: number): boolean {
+  if (repairedPairs === undefined) return extraCrossings <= 0
   if (repairedPairs < 0) return false
   if (extraCrossings <= 0) return true
-  // Evaluate this proposal alone: unrelated bucket improvements cannot pay for
-  // a crossing introduced solely to reduce bends or move preferred ports.
   return extraCrossings <= repairedPairs
 }
 

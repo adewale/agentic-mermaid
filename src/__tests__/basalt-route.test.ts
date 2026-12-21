@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
+import type { ParallelTracks } from '../layout/rank-reservations.ts'
+import type { LayoutPassContext } from '../layout-engine.ts'
+import { withLayoutPassObserver } from '../layout/pass.ts'
 import { withGraphPlacementInputObserver } from '../layout-engine.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
@@ -10,7 +14,7 @@ import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 
-function routeSource(source: string, visit?: (state: RouteStorage) => void): RouteStorage {
+function routeSource(source: string, visit?: (state: RouteStorage, tracks?: ParallelTracks) => void): RouteStorage {
   const states: RouteStorage[] = []
   withGraphPlacementInputObserver(event => {
     const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
@@ -21,7 +25,7 @@ function routeSource(source: string, visit?: (state: RouteStorage) => void): Rou
     const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
     const placed = placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding)
     const state = extractDirectRoutes(placed, dense, event.graph, event.routing).state
-    states.push(state); visit?.(state)
+    states.push(state); visit?.(state, input.tracks)
   }, () => renderMermaidSVG(source, { embedFontImport: false }))
   if (!states[0]) throw new Error('Source did not execute graph placement')
   return states[0]
@@ -799,4 +803,86 @@ test('accepted source packing replaces unchanged foreign reference copies withou
   expect(state.sourceAnchorVertex(hidden)).toBeUndefined()
   state.setLabel(hidden, oldRead[0]!)
   expect(state.sourceAnchorVertex(hidden)).toBeUndefined()
+})
+
+
+test.each([
+  ['merman-176-unequal-duplicates.mmd', true],
+  ['mermaid-ascii-56.mmd', true],
+] as const)('reserved parallel seats use the real plan and preserve certificate/construction publication: %s', async (fixture, admitted) => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}`, import.meta.url), 'utf8')
+  const actual: Array<{ points: unknown; labels: unknown; certificates: boolean[]; tracksSeated: boolean }> = []
+  let observed = 0
+  withLayoutPassObserver((pass, value) => {
+    if (pass !== 'applySymmetricParallelEdgeLanes') return
+    const context = value as LayoutPassContext, direct = actual[observed++]!
+    expect(direct).toEqual({ points: context.edges.map(edge => edge.points), labels: context.edges.map(edge => edge.labelPosition), certificates: context.edges.map(edge => Object.hasOwn(edge, 'routeCertificate')), tracksSeated: context.tracksSeated === true })
+  }, () => routeSource(source, (state, tracks) => {
+    expect(tracks).toBeDefined()
+    routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+    const before = state.geometry.snapshot(), rows = [...state.edges], contributions = state.preContractMetrics, frame = state.checkpoint()
+    const certificates = state.edges.map(edge => Object.hasOwn(edge.presentation, 'routeCertificate')), constructed = state.edges.map((_, at) => state.hasConstructedBundle(at))
+    const result = routes.routeParallelLanes(state, tracks)
+    expect(result.ran).toBe(true); expect(result.tracksSeated).toBe(admitted)
+    expect(result.after!.crossings).toBeLessThanOrEqual(result.before!.crossings)
+    expect(result.after!.symErr).toBeLessThanOrEqual(result.before!.symErr)
+    expect(state.edges.every(edge => state.pathPoints(edge.path).length === 2)).toBe(true)
+    expect(state.edges.map(edge => Object.hasOwn(edge.presentation, 'routeCertificate'))).toEqual(certificates)
+    expect(state.edges.map((_, at) => state.hasConstructedBundle(at))).toEqual(constructed)
+    actual.push({ points: state.edges.map(edge => state.pathPoints(edge.path)), labels: state.edges.map(edge => state.point(edge.label!)), certificates, tracksSeated: result.tracksSeated })
+    state.rollback(frame)
+    const after = state.geometry.snapshot()
+    expect({ points: after.points, paths: after.paths, boxes: after.boxes }).toEqual({ points: before.points, paths: before.paths, boxes: before.boxes })
+    expect(state.edges).toEqual(rows); expect(state.preContractMetrics).toEqual(contributions)
+  }))
+  expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
+})
+
+test.each([
+  'flowchart LR\nC{Verify} -->|ok| D[View]\nC -->|warnings| D',
+  'flowchart TD\nA[Source] -->|alpha| B[Target]\nA -->|beta| B\nC[Separate]',
+])('general parallel lanes preserve actual source admission, construction, metric budgets and rollback', async source => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  const { hasConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
+  const actual: Array<{ points: unknown; labels: unknown; certificates: boolean[]; ownership: unknown; tracksSeated: boolean }> = []
+  let observed = 0
+  withLayoutPassObserver((pass, value) => {
+    if (pass !== 'applySymmetricParallelEdgeLanes') return
+    const context = value as LayoutPassContext
+    expect(actual[observed++]!).toEqual({ points: context.edges.map(edge => edge.points), labels: context.edges.map(edge => edge.labelPosition), certificates: context.edges.map(edge => Object.hasOwn(edge, 'routeCertificate')), ownership: context.edges.map(edge => [context.bundled.has(edge), hasConstructedBundleRoute(edge)]), tracksSeated: context.tracksSeated === true })
+  }, () => routeSource(source, (state, tracks) => {
+    expect(tracks).toBeUndefined()
+    routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+    const before = state.geometry.snapshot(), rows = [...state.edges], frame = state.checkpoint(), contributions = state.preContractMetrics
+    const result = routes.routeParallelLanes(state, tracks)
+    expect(result.ran).toBe(true); expect(result.tracksSeated).toBe(false)
+    expect(result.after!.crossings).toBeLessThanOrEqual(result.before!.crossings)
+    expect(result.after!.symErr).toBeLessThanOrEqual(result.before!.symErr)
+    expect(state.edges.filter((_, at) => state.isBundled(at) && state.hasConstructedBundle(at))).toHaveLength(2)
+    expect(state.edges.slice(0, 2).every(edge => Object.hasOwn(edge.presentation, 'routeCertificate') && edge.presentation.routeCertificate === undefined)).toBe(true)
+    actual.push({ points: state.edges.map(edge => state.pathPoints(edge.path)), labels: state.edges.map(edge => edge.label === undefined ? undefined : state.point(edge.label)), certificates: state.edges.map(edge => Object.hasOwn(edge.presentation, 'routeCertificate')), ownership: state.edges.map((_, at) => [state.isBundled(at), state.hasConstructedBundle(at)]), tracksSeated: result.tracksSeated })
+    state.rollback(frame)
+    const after = state.geometry.snapshot()
+    expect({ points: after.points, paths: after.paths, boxes: after.boxes }).toEqual({ points: before.points, paths: before.paths, boxes: before.boxes })
+    expect(state.edges).toEqual(rows); expect(state.preContractMetrics).toEqual(contributions)
+  }))
+  expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
+})
+
+
+test.each([
+  'flowchart LR\nA[Single] --> B[Edge]',
+  'flowchart TD\nA[Repeated] --> B[Unlabelled]\nA --> B',
+])('source-disabled symmetric parallel routing leaves the actual slab and metadata untouched', async source => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  routeSource(source, (state, tracks) => {
+    routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+    const before = state.geometry.snapshot(), rows = [...state.edges], contributions = state.preContractMetrics
+    const ownership = state.edges.map((_, at) => [state.isBundled(at), state.hasConstructedBundle(at)])
+    expect(routes.routeParallelLanes(state, tracks)).toEqual({ ran: false, tracksSeated: false })
+    expect(state.geometry.snapshot()).toEqual(before)
+    expect(state.edges).toEqual(rows); expect(state.preContractMetrics).toEqual(contributions)
+    expect(state.edges.map((_, at) => [state.isBundled(at), state.hasConstructedBundle(at)])).toEqual(ownership)
+  })
 })
