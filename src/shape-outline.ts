@@ -119,8 +119,9 @@ export type SemanticNodePathProgram<P> = DocumentNodePathProgram<P>
   | { readonly kind: 'text-path'; readonly at: P }
 export type SemanticNodePathGeometry<P> = SemanticNodePathProgram<P> | { readonly kind: 'document-stack-paths'; readonly sheets: readonly [DocumentNodePathProgram<P>, DocumentNodePathProgram<P>, DocumentNodePathProgram<P>] }
 export interface NumericSemanticNodePathOutline { readonly geometry: SemanticNodePathGeometry<Readonly<Point>>; readonly paint: MarkPaint; readonly childPaints?: readonly MarkPaint[] }
-const SEMANTIC_PATH_SHAPES: ReadonlySet<string> = new Set(['doc', 'lin-doc', 'docs', 'tag-doc', 'flag', 'bow-rect', 'cloud', 'brace', 'brace-r', 'braces', 'delay', 'text'])
-export function isSemanticPathShape(shape: string | undefined): boolean { return shape !== undefined && SEMANTIC_PATH_SHAPES.has(shape) }
+const SEMANTIC_PATH_PROGRAMS: ReadonlyMap<string, SemanticNodePathGeometry<never>['kind']> = new Map([['doc', 'document-path'], ['lin-doc', 'lined-document-path'], ['docs', 'document-stack-paths'], ['tag-doc', 'tagged-document-path'], ['flag', 'flag-path'], ['bow-rect', 'stored-data-path'], ['cloud', 'cloud-path'], ['brace', 'brace-path'], ['brace-r', 'brace-right-path'], ['braces', 'braces-path'], ['delay', 'delay-path'], ['text', 'text-path']])
+export function semanticPathProgramKind(shape: string | undefined): SemanticNodePathGeometry<never>['kind'] | undefined { return shape === undefined ? undefined : SEMANTIC_PATH_PROGRAMS.get(shape) }
+export function isSemanticPathShape(shape: string | undefined): boolean { return semanticPathProgramKind(shape) !== undefined }
 /** Containment-only symbol backoff never needs an envelope's lazy ink. Full
  * routing profiles still call shapeRoutingBoundary and keep that authority. */
 export function shapeSymbolContainmentBoundary(node: ShapeRoutingInput): ShapeRoutingBoundary {
