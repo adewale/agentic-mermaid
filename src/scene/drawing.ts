@@ -34,6 +34,27 @@ export interface GraphEdgeLabelGroupRecipe<T> {
   readonly label: string
   readonly children: readonly { node: T; indent: number }[]
 }
+/** Existing ordinary/concurrency subgraph wrapper; no opaque markup. */
+export interface GraphSubgraphGroupRecipe<T> {
+  readonly kind: 'subgraph' | 'concurrency-region'
+  readonly id: string
+  readonly publicId: string
+  readonly label?: string
+  readonly parentId?: string
+  readonly poolLane: boolean
+  readonly sideHeader: boolean
+  readonly children: readonly { node: T; indent: number }[]
+}
+export interface GraphHeaderBandRecipe {
+  readonly id: string
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly radius: number
+  readonly side?: 'left' | 'right'
+  readonly paint: Readonly<{ fill: string; stroke: string; strokeWidth?: string; strokeDasharray?: string }>
+}
 /** Actual graph resources and final-order edge metadata; no raw SVG/attrs. */
 export interface GraphMarkerDefinitionsRecipe {
   readonly id: 'defs'
@@ -64,6 +85,9 @@ export type DrawingFactory<T> = {
   [K in 'shape' | 'text' | 'connector' | 'documentOpen' | 'documentContent' | 'documentText' | 'definitions' | 'documentClose']: (...args: Parameters<typeof marks[K]>) => T
 } & {
   commonDocumentOpen?(recipe: CommonDocumentRecipe): T
+  graphDocumentOpen?(recipe: CommonDocumentRecipe): T
+  graphSubgraphGroup?(recipe: GraphSubgraphGroupRecipe<T>): T
+  graphHeaderBand?(recipe: GraphHeaderBandRecipe): T
   graphNodeGroup?(recipe: GraphNodeGroupRecipe<T>): T
   graphEdgeLabelGroup?(recipe: GraphEdgeLabelGroupRecipe<T>): T
   graphMarkerDefinitions?(recipe: GraphMarkerDefinitionsRecipe): T

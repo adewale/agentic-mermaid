@@ -1,12 +1,13 @@
 import { escapeAttr, escapeDisplayAttr } from '../../multiline-utils.ts'
-import { lowerGraphConnectorDrawing } from '../../renderer.ts'
+import { lowerGraphConnectorDrawing, lowerGraphDrawing } from '../../renderer.ts'
+import { isSafeActionHref } from '../../output-security.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
-import type { DrawingFactory, GraphConnectorRecipe, GraphEdgeLabelGroupRecipe, GraphMarkerDefinitionsRecipe } from '../../scene/drawing.ts'
+import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe } from '../../scene/drawing.ts'
 import type { MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
 import { indentLines } from '../../scene/serialization.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
-import { createLeafPaintList, writeLeaves, type LeafOperation, type LeafPaintList, type WrittenLeaves } from './leaves.ts'
+import { captureLeafPaint, createLeafPaintList, writeLeaves, type LeafPaint, type LeafOperation, type LeafPaintList, type WrittenLeaves } from './leaves.ts'
 import { cssPixelLength } from '../../shared/css-pixel-length.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
@@ -27,6 +28,31 @@ type MarkerGeometry = Readonly<{ kind: 'polygon'; points: readonly Readonly<{ x:
 interface Marker { readonly id: string; readonly width: number; readonly height: number; readonly refX: number; readonly refY: number; readonly units?: 'strokeWidth' | 'userSpaceOnUse'; readonly geometry: MarkerGeometry; readonly paint: Readonly<MarkPaint> }
 type ConnectorToken = Readonly<{ kind: 'connector'; index: number }>
 type LabelToken = { kind: 'shape'; fields: Parameters<DrawingFactory<never>['shape']>[0] } | { kind: 'text'; fields: Parameters<DrawingFactory<never>['text']>[0] }
+type GraphHandle = Readonly<{ kind: 'graph-ref' }>
+type GraphToken = LabelToken | ConnectorToken | GraphHandle
+type BandToken = { kind: 'band'; recipe: GraphHeaderBandRecipe }
+type ChildHandle = Readonly<{ handle: GraphHandle; indent: number }>
+type PendingGraphItem =
+  | { kind: 'leaf'; token: LabelToken }
+  | { kind: 'band'; metadata: GraphHeaderBandRecipe }
+  | { kind: 'connector'; metadata: GraphConnectorRecipe }
+  | { kind: 'node-group'; metadata: Omit<GraphNodeGroupRecipe<never>, 'children'>; children: readonly ChildHandle[] }
+  | { kind: 'subgraph-group'; metadata: Omit<GraphSubgraphGroupRecipe<never>, 'children'>; children: readonly ChildHandle[] }
+  | { kind: 'edge-label-group'; metadata: Omit<GraphEdgeLabelGroupRecipe<never>, 'children' | 'connector'>; connector: GraphHandle; children: readonly ChildHandle[] }
+  | { kind: 'header' } | { kind: 'defs' } | { kind: 'close' }
+export type GraphWrapper = Readonly<{
+  kind: 'node' | 'note' | 'subgraph' | 'concurrency-region' | 'edge-label'; owner: number; diagnosticId: string; publicId?: string;
+  className?: string; label?: string; shape?: string; semanticShape?: string; href?: string; floatingNoteId?: string; parentId?: string; from?: string; to?: string
+}>
+export type GraphSurface = Readonly<{ owner: number; identity: number; paint: LeafPaint; className?: string }> &
+  (Readonly<{ kind: 'line'; start: number; end: number }> | Readonly<{ kind: 'top-band'; box: number; radius: number }>)
+export type GraphEvent = Readonly<{ indent: number }> & (Readonly<{ kind: 'open'; wrapper: GraphWrapper }> | Readonly<{ kind: 'close' }> | Readonly<{ kind: 'defs' }> | Readonly<{ kind: 'leaf' | 'surface' | 'connector'; index: number }>)
+export interface RecordedGraphDocument extends RecordedGraphConnectors {
+  readonly header: CommonDocumentRecipe
+  readonly labelList: LeafPaintList<'raw-pixel'>
+  readonly events: readonly GraphEvent[]
+  readonly surfaces: readonly GraphSurface[]
+}
 interface LabelGroup {
   /** Source diagnostic ownership, not DOM identity: edge-label emits neither data-id nor data-role. */
   readonly owner: number
@@ -108,8 +134,8 @@ function captureMarker(marker: MarkerDescriptor): Marker {
  * exact commands at their producer, never interprets d or flattened samples.
  * Optional companion labels invoke the same later halo/pill/text producer.
  */
-export function recordGraphConnectors(context: RenderContext<PositionedGraph>, source: string, options: Readonly<{ visualLabels: boolean }>): RecordedGraphConnectors {
-  only(options, ['visualLabels'])
+function recordGraph(context: RenderContext<PositionedGraph>, source: string, options: Readonly<{ visualLabels: boolean; document?: boolean }>): RecordedGraphConnectors | RecordedGraphDocument {
+  only(options, ['visualLabels', 'document'])
   if (typeof options.visualLabels !== 'boolean') throw new TypeError('Graph connector visual-label selection must be explicit')
   const identities = createIdentityTable(source), slab = createGeometrySlab('raw-pixel', identities)
   const endpointRoles = new Map<string, 'node' | 'group'>(context.positioned.nodes.map(node => [node.id, 'node']))
@@ -117,6 +143,12 @@ export function recordGraphConnectors(context: RenderContext<PositionedGraph>, s
   visitGroups(context.positioned.groups)
   const labelGroups: LabelGroup[] = [], labelOperations: LeafOperation[] = [], texts: PixelTextBlock[] = []
   const connectorTokens = new WeakMap<ConnectorToken, Operation>()
+  const pendingConnectors = new WeakMap<object, ConnectorToken>()
+  const graphHandles = new WeakMap<GraphHandle, number>()
+  const pending: PendingGraphItem[] = []
+  const events: GraphEvent[] = [], surfaces: GraphSurface[] = []
+  const textIndices = new Map<PixelTextBlock, number>()
+  let header: CommonDocumentRecipe | undefined
   const operations: Operation[] = [], markers: Marker[] = [], originalMarkers = new Map<string, MarkerDescriptor>()
   let colors: Readonly<DiagramColors> | undefined
   const point = (value: { x: number; y: number }, owner: number, control = false): number => slab.appendPoint({ owner, role: control ? 'curve-control' : 'route', x: value.x, y: value.y })
@@ -124,7 +156,7 @@ export function recordGraphConnectors(context: RenderContext<PositionedGraph>, s
     if (colors) refuse()
     only(recipe, ['id', 'markerResources', 'colors'])
     if (recipe.id !== 'defs') refuse()
-    colors = captureCommonHeader({ id: 'prelude', width: context.positioned.width, height: context.positioned.height, colors: recipe.colors, font: recipe.colors.font ?? 'Inter', transparent: context.resolved.renderOptions.transparent ?? false, hasMonoFont: false }).colors
+    colors = header?.colors ?? captureCommonHeader({ id: 'prelude', width: context.positioned.width, height: context.positioned.height, colors: recipe.colors, font: recipe.colors.font ?? 'Inter', transparent: context.resolved.renderOptions.transparent ?? false, hasMonoFont: false }).colors
     for (const resource of recipe.markerResources) {
       if (originalMarkers.has(resource.id)) refuse()
       markers.push(captureMarker(resource)); originalMarkers.set(resource.id, resource)
@@ -136,7 +168,7 @@ export function recordGraphConnectors(context: RenderContext<PositionedGraph>, s
     for (const value of [recipe.id, recipe.publicId, recipe.from, recipe.to, recipe.label, recipe.accessibleLabel, recipe.curve, recipe.animation]) if (value !== undefined) text(value)
     if (!['solid', 'dotted', 'thick', 'invisible'].includes(recipe.style) || !['forward', 'reverse', 'bidirectional', 'undirected', 'self'].includes(recipe.direction)) refuse()
     for (const className of recipe.classNames) if (!/^[A-Za-z0-9_-]+$/.test(className)) refuse()
-    const from = identities.intern({ id: recipe.from, role: endpointRoles.get(recipe.from) ?? 'node' }), to = identities.intern({ id: recipe.to, role: endpointRoles.get(recipe.to) ?? 'node' })
+    const from = identities.find(recipe.from, endpointRoles.get(recipe.from) ?? 'node') ?? identities.intern({ id: recipe.from, role: endpointRoles.get(recipe.from) ?? 'node' }), to = identities.find(recipe.to, endpointRoles.get(recipe.to) ?? 'node') ?? identities.intern({ id: recipe.to, role: endpointRoles.get(recipe.to) ?? 'node' })
     const identity = identities.intern({ id: recipe.publicId, role: 'edge', from, to, ...(recipe.classNames.length ? { classNames: recipe.classNames } : {}) })
     const { geometry, stroke, markers: resources, ...metadata } = recipe
     let route: Route
@@ -169,6 +201,48 @@ export function recordGraphConnectors(context: RenderContext<PositionedGraph>, s
     connectorTokens.set(token, operations.at(-1)!)
     return token
   }
+  const appendLeaf = (token: LabelToken | BandToken, owner: number): Readonly<{ kind: 'leaf' | 'surface'; index: number }> => {
+    if (token.kind === 'band') {
+      const recipe = token.recipe
+      only(recipe, ['id', 'x', 'y', 'width', 'height', 'radius', 'side', 'paint'])
+      if (recipe.side !== undefined) refuse()
+      const identity = identities.intern({ id: text(recipe.id), role: 'group-header', parent: owner })
+      const box = slab.appendBox({ owner, role: 'group', ...rectangleFromSize(recipe.x, recipe.y, recipe.width, recipe.height) })
+      surfaces.push(Object.freeze({ kind: 'top-band', owner, identity, box, radius: finite(recipe.radius, true), paint: captureLeafPaint(recipe.paint) }))
+      return { kind: 'surface', index: surfaces.length - 1 }
+    }
+    const fields = token.fields
+    for (const field of ['visibility', 'conditionalPaint', 'surfaceFragment', 'solidFill', 'overlapGroup', 'channels', 'transform', 'childPaints']) if ((fields as unknown as Record<string, unknown>)[field] !== undefined) refuse()
+    if (fields.owner && (fields.owner.id !== identities.entries[owner]!.id || fields.owner.role !== identities.entries[owner]!.role)) refuse()
+    const attributes = fields.attributes
+    if (attributes) only(attributes, ['className'])
+    if (fields.identity !== undefined) refuse()
+    const identity = identities.intern({ id: text(fields.id), role: fields.role, ...(attributes?.className ? { classNames: attributes.className.split(' ') } : {}), ...(identities.entries[owner]!.id !== fields.id || identities.entries[owner]!.role !== fields.role ? { parent: owner } : {}) })
+    const base = { owner, identity, diagnosticIdentity: { id: fields.id, role: fields.role }, ...(attributes?.className ? { className: attributes.className } : {}), paint: fields.paint }
+    if (token.kind === 'shape') {
+      const geometry = token.fields.geometry
+      if (geometry.kind === 'line' && options.document) {
+        only(geometry, ['kind', 'x1', 'y1', 'x2', 'y2'])
+        const start = point({ x: geometry.x1, y: geometry.y1 }, owner), end = point({ x: geometry.x2, y: geometry.y2 }, owner)
+        surfaces.push(Object.freeze({ kind: 'line', owner, identity, start, end, paint: captureLeafPaint(fields.paint), ...(attributes?.className ? { className: text(attributes.className) } : {}) }))
+        return { kind: 'surface', index: surfaces.length - 1 }
+      }
+      if (geometry.kind !== 'rect') refuse()
+      only(geometry, ['kind', 'x', 'y', 'width', 'height', 'rx', 'ry'])
+      const index = slab.appendBox({ owner, role: identities.entries[owner]!.role === 'group' ? 'group' : identities.entries[owner]!.role === 'node' ? 'node' : 'label', ...rectangleFromSize(geometry.x, geometry.y, geometry.width, geometry.height) })
+      labelOperations.push({ ...base, kind: 'rect', primitive: { kind: 'box', index }, ...(geometry.rx !== undefined ? { rx: geometry.rx } : {}), ...(geometry.ry !== undefined ? { ry: geometry.ry } : {}) })
+    } else {
+      const fields = token.fields, block = fields.block
+      for (const field of ['pageFill', 'baselineShift', 'dominantBaseline', 'fontStyle', 'textDecoration', 'spans']) if ((fields as unknown as Record<string, unknown>)[field] !== undefined) refuse()
+      if (!block) refuse()
+      for (const key of ['fontSize', 'fontWeight', 'letterSpacing'] as const) if (fields[key] !== undefined && fields[key] !== block[key]) refuse()
+      const index = slab.appendPoint({ owner, role: 'text-anchor', x: fields.x, y: fields.y })
+      let textIndex = textIndices.get(block)
+      if (textIndex === undefined) { textIndex = texts.length; texts.push(block); textIndices.set(block, textIndex) }
+      labelOperations.push({ ...base, kind: 'prepared-text', primitive: { kind: 'point', index }, text: textIndex, anchor: fields.anchor })
+    }
+    return { kind: 'leaf', index: labelOperations.length - 1 }
+  }
   const labelGroup = (recipe: GraphEdgeLabelGroupRecipe<LabelToken | ConnectorToken | null>): null => {
     only(recipe, ['id', 'connectorSceneId', 'connector', 'from', 'to', 'label', 'children'])
     for (const value of [recipe.id, recipe.connectorSceneId, recipe.from, recipe.to, recipe.label]) text(value)
@@ -178,50 +252,153 @@ export function recordGraphConnectors(context: RenderContext<PositionedGraph>, s
     const owner = identities.intern({ id: recipe.id, role: 'edge-label', from, to, classNames: ['edge-label'] })
     const first = labelOperations.length
     for (const child of recipe.children) {
-      if (child.indent !== 2 || !child.node || child.node.kind === 'connector') refuse()
-      const token = child.node, fields = token.fields
-      for (const field of ['owner', 'visibility', 'conditionalPaint', 'surfaceFragment', 'solidFill', 'overlapGroup', 'channels', 'transform', 'childPaints']) if ((fields as unknown as Record<string, unknown>)[field] !== undefined) refuse()
-      const attributes = fields.attributes
-      if (attributes) only(attributes, ['className'])
-      if (fields.identity !== undefined) refuse()
-      const identity = identities.intern({ id: fields.id, role: fields.role, parent: owner })
-      const base = { owner, identity, diagnosticIdentity: { id: fields.id, role: fields.role }, ...(attributes?.className ? { className: attributes.className } : {}), paint: fields.paint }
-      if (token.kind === 'shape') {
-        const geometry = token.fields.geometry
-        if (geometry.kind !== 'rect') refuse()
-        only(geometry, ['kind', 'x', 'y', 'width', 'height', 'rx', 'ry'])
-        const index = slab.appendBox({ owner, role: 'label', ...rectangleFromSize(geometry.x, geometry.y, geometry.width, geometry.height) })
-        labelOperations.push({ ...base, kind: 'rect', primitive: { kind: 'box', index }, ...(geometry.rx !== undefined ? { rx: geometry.rx } : {}), ...(geometry.ry !== undefined ? { ry: geometry.ry } : {}) })
-      } else {
-        const fields = token.fields, block = fields.block
-        for (const field of ['pageFill', 'baselineShift', 'dominantBaseline', 'fontStyle', 'textDecoration', 'spans']) if ((fields as unknown as Record<string, unknown>)[field] !== undefined) refuse()
-        if (!block) refuse()
-        for (const key of ['fontSize', 'fontWeight', 'letterSpacing'] as const) if (fields[key] !== undefined && fields[key] !== block[key]) refuse()
-        const index = slab.appendPoint({ owner, role: 'text-anchor', x: fields.x, y: fields.y })
-        labelOperations.push({ ...base, kind: 'prepared-text', primitive: { kind: 'point', index }, text: texts.length, anchor: fields.anchor })
-        texts.push(block)
-      }
+      if (child.indent !== 2 || !child.node || child.node.kind !== 'shape' && child.node.kind !== 'text') refuse()
+      appendLeaf(child.node, owner)
     }
     labelGroups.push(Object.freeze({ owner, id: recipe.id, connectorSceneId: recipe.connectorSceneId, connectorPublicId: connectorOp.metadata.publicId, from: recipe.from, to: recipe.to, label: recipe.label, first, count: labelOperations.length - first }))
     return null
   }
-  const factory: DrawingFactory<LabelToken | ConnectorToken | null> = { graphMarkerDefinitions: definitions, graphConnector: connector, graphEdgeLabelGroup: labelGroup,
-    shape: fields => ({ kind: 'shape', fields }), text: fields => ({ kind: 'text', fields }),
-    connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse, documentClose: refuse }
-  lowerGraphConnectorDrawing(factory, context, { visualLabels: options.visualLabels })
+  const storePending = (item: PendingGraphItem): GraphHandle => {
+    const handle = Object.freeze({ kind: 'graph-ref' as const })
+    graphHandles.set(handle, pending.length); pending.push(item)
+    return handle
+  }
+  const requireHandle = (token: GraphToken | null): GraphHandle => {
+    if (!token || token.kind !== 'graph-ref' || !graphHandles.has(token)) throw new TypeError('Graph handle does not belong to this request')
+    return token
+  }
+  const readPending = (handle: GraphHandle): PendingGraphItem => {
+    const index = graphHandles.get(handle)
+    if (index === undefined) throw new TypeError('Graph handle does not belong to this request')
+    return pending[index]!
+  }
+  const childHandles = (children: readonly { node: GraphToken | null; indent: number }[]): readonly ChildHandle[] => children.map(child => {
+    if (!Number.isSafeInteger(child.indent) || child.indent < 0) refuse()
+    return { handle: requireHandle(child.node), indent: child.indent }
+  })
+  const primitive = (token: LabelToken): GraphToken => {
+    if (!options.document) return token
+    const fields = token.fields
+    // Only this request's concrete rect/line/prepared-text fields are retained;
+    // no Scene node or caller attribute bag enters the pending registry.
+    for (const key of ['visibility', 'conditionalPaint', 'surfaceFragment', 'solidFill', 'overlapGroup', 'channels', 'transform', 'childPaints']) if ((fields as unknown as Record<string, unknown>)[key] !== undefined) refuse()
+    if (fields.identity !== undefined) refuse()
+    if (fields.attributes) only(fields.attributes, ['className'])
+    const common = { id: text(fields.id), role: fields.role, paint: captureLeafPaint(fields.paint), ...(fields.owner ? { owner: Object.freeze({ ...fields.owner }) } : {}), ...(fields.attributes ? { attributes: Object.freeze({ ...fields.attributes }) } : {}) }
+    if (token.kind === 'shape') {
+      const geometry = token.fields.geometry
+      if (geometry.kind !== 'rect' && geometry.kind !== 'line') refuse()
+      return storePending({ kind: 'leaf', token: { kind: 'shape', fields: { ...common, geometry: Object.freeze({ ...geometry }) } } })
+    }
+    const f = token.fields
+    for (const key of ['pageFill', 'baselineShift', 'dominantBaseline', 'fontStyle', 'textDecoration', 'spans']) if ((f as unknown as Record<string, unknown>)[key] !== undefined) refuse()
+    if (!f.block) refuse()
+    return storePending({ kind: 'leaf', token: { kind: 'text', fields: { ...common, text: f.text, block: f.block, x: f.x, y: f.y, fontSize: f.fontSize, fontWeight: f.fontWeight, letterSpacing: f.letterSpacing, anchor: f.anchor } } })
+  }
+  const factory: DrawingFactory<GraphToken | null> = { graphMarkerDefinitions: recipe => { definitions(recipe); return options.document ? storePending({ kind: 'defs' }) : null },
+    graphConnector: recipe => options.document ? storePending({ kind: 'connector', metadata: recipe }) : connector(recipe),
+    graphEdgeLabelGroup: recipe => {
+      if (!options.document) return labelGroup(recipe as GraphEdgeLabelGroupRecipe<LabelToken | ConnectorToken | null>)
+      const { children, connector: sourceConnector, ...metadata } = recipe
+      return storePending({ kind: 'edge-label-group', metadata, connector: requireHandle(sourceConnector), children: childHandles(children) })
+    },
+    shape: fields => primitive({ kind: 'shape', fields }), text: fields => primitive({ kind: 'text', fields }),
+    connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,
+    documentClose: () => options.document ? storePending({ kind: 'close' }) : refuse(),
+    ...(options.document ? {
+      graphDocumentOpen: (recipe: CommonDocumentRecipe) => { if (header) refuse(); header = captureCommonHeader(recipe); return storePending({ kind: 'header' }) },
+      graphNodeGroup: (recipe: GraphNodeGroupRecipe<GraphToken | null>) => {
+        const { children, ...metadata } = recipe
+        return storePending({ kind: 'node-group', metadata, children: childHandles(children) })
+      },
+      graphSubgraphGroup: (recipe: GraphSubgraphGroupRecipe<GraphToken | null>) => {
+        if (recipe.poolLane || recipe.sideHeader) refuse()
+        const { children, ...metadata } = recipe
+        return storePending({ kind: 'subgraph-group', metadata, children: childHandles(children) })
+      },
+      graphHeaderBand: (recipe: GraphHeaderBandRecipe) => storePending({ kind: 'band', metadata: { ...recipe, paint: captureLeafPaint(recipe.paint) } }),
+    } : {}),
+  }
+  if (!options.document) lowerGraphConnectorDrawing(factory, context, { visualLabels: options.visualLabels })
+  else {
+    const document = lowerGraphDrawing(factory, context)
+    if (readPending(requireHandle(document.parts[0]!)).kind !== 'header' || readPending(requireHandle(document.parts.at(-1)!)).kind !== 'close') refuse()
+    const declare = (handle: GraphHandle, parent?: number): void => {
+      const item = readPending(handle)
+      if (item.kind === 'node-group' || item.kind === 'subgraph-group') {
+        const recipe = item.metadata
+        for (const value of [recipe.id, recipe.publicId]) text(value)
+        const role = item.kind === 'node-group' ? item.metadata.role : 'group'
+        const classNames = item.kind === 'node-group' ? item.metadata.className.split(' ') : [item.metadata.kind === 'subgraph' ? 'subgraph' : 'concurrency-region']
+        const owner = identities.intern({ id: recipe.publicId, role, ...(parent !== undefined ? { parent } : {}), classNames })
+        for (const child of item.children) declare(child.handle, owner)
+      }
+    }
+    for (const token of document.parts) declare(requireHandle(token))
+    const flatten = (handle: GraphHandle, indent = 0, owner?: number): void => {
+      const item = readPending(handle)
+      if (item.kind === 'header' || item.kind === 'close') return
+      if (item.kind === 'defs') { events.push(Object.freeze({ kind: 'defs', indent })); return }
+      if (item.kind === 'connector') {
+        const actual = connector(item.metadata); pendingConnectors.set(handle, actual)
+        events.push(Object.freeze({ kind: 'connector', index: actual.index, indent })); return
+      }
+      if (item.kind === 'leaf' || item.kind === 'band') {
+        const token = item.kind === 'leaf' ? item.token : { kind: 'band' as const, recipe: item.metadata }
+        if (owner === undefined) {
+          if (token.kind === 'band') refuse()
+          owner = identities.intern({ id: token.fields.id, role: token.fields.role, ...(token.fields.attributes?.className ? { classNames: token.fields.attributes.className.split(' ') } : {}) })
+        }
+        events.push(Object.freeze({ ...appendLeaf(token, owner), indent })); return
+      }
+      let wrapper: GraphWrapper
+      if (item.kind === 'node-group') {
+        const recipe = item.metadata
+        if (recipe.channels !== undefined || !/^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/.test(recipe.className)) refuse()
+        for (const value of [recipe.label, recipe.shape, recipe.semanticShape, recipe.href, recipe.floatingNoteId]) if (value !== undefined) text(value)
+        if (recipe.href && !isSafeActionHref(recipe.href)) refuse()
+        wrapper = Object.freeze({ kind: recipe.role, owner: identities.find(recipe.publicId, recipe.role)!, diagnosticId: recipe.id, publicId: recipe.publicId, className: recipe.className, label: recipe.label, shape: recipe.shape, ...(recipe.semanticShape ? { semanticShape: recipe.semanticShape } : {}), ...(recipe.href ? { href: recipe.href } : {}), ...(recipe.floatingNoteId !== undefined ? { floatingNoteId: recipe.floatingNoteId } : {}) })
+      } else if (item.kind === 'subgraph-group') {
+        const recipe = item.metadata
+        if (recipe.label !== undefined) text(recipe.label)
+        if (recipe.parentId !== undefined) text(recipe.parentId)
+        wrapper = Object.freeze({ kind: recipe.kind, owner: identities.find(recipe.publicId, 'group')!, diagnosticId: recipe.id, publicId: recipe.publicId, ...(recipe.label !== undefined ? { label: recipe.label } : {}), ...(recipe.parentId ? { parentId: recipe.parentId } : {}) })
+      } else {
+        const recipe = item.metadata, actual = pendingConnectors.get(item.connector)
+        if (!actual || !connectorTokens.has(actual)) throw new TypeError('Companion connector token is not owned by this graph document')
+        const op = connectorTokens.get(actual)!
+        if (op.metadata.id !== recipe.connectorSceneId || op.metadata.from !== recipe.from || op.metadata.to !== recipe.to) refuse()
+        const from = identities.find(recipe.from, endpointRoles.get(recipe.from) ?? 'node')!, to = identities.find(recipe.to, endpointRoles.get(recipe.to) ?? 'node')!
+        wrapper = Object.freeze({ kind: 'edge-label', owner: identities.intern({ id: recipe.id, role: 'edge-label', from, to, classNames: ['edge-label'] }), diagnosticId: text(recipe.id), label: text(recipe.label), from: recipe.from, to: recipe.to })
+      }
+      events.push(Object.freeze({ kind: 'open', wrapper, indent }))
+      for (const child of item.children) flatten(child.handle, indent + child.indent, wrapper.owner)
+      events.push(Object.freeze({ kind: 'close', indent }))
+    }
+    for (const token of document.parts) flatten(requireHandle(token))
+    // No pending topology or raw recipe is exposed by the sealed request.
+    pending.length = 0
+  }
   if (!colors) refuse()
   const labelList = options.visualLabels ? createLeafPaintList(slab, identities, texts, labelOperations) : undefined
-  const result = Object.freeze({ geometry: labelList?.geometry ?? slab.snapshot(), identities: labelList?.identities ?? Object.freeze([...identities.entries]), operations: Object.freeze(operations), markers: Object.freeze(markers), colors, ...(labelList ? { labelList } : {}), labelGroups: Object.freeze(labelGroups) })
+  const result = Object.freeze({ geometry: labelList?.geometry ?? slab.snapshot(), identities: labelList?.identities ?? Object.freeze([...identities.entries]), operations: Object.freeze(operations), markers: Object.freeze(markers), colors, ...(labelList ? { labelList } : {}), labelGroups: Object.freeze(labelGroups), ...(options.document ? { header: header!, events: Object.freeze(events), surfaces: Object.freeze(surfaces) } : {}) })
   owned.add(result)
   return result
 }
 
+/** The actual current-order connector slice; explicit visual label selection. */
+export function recordGraphConnectors(context: RenderContext<PositionedGraph>, source: string, options: Readonly<{ visualLabels: boolean }>): RecordedGraphConnectors { return recordGraph(context, source, options) }
+/** Entire admitted drawing, one producer invocation and one request store. */
+export function recordGraphDocument(context: RenderContext<PositionedGraph>, source: string): RecordedGraphDocument { return recordGraph(context, source, { visualLabels: true, document: true }) as RecordedGraphDocument }
+export function isRecordedGraphDocument(value: unknown): value is RecordedGraphDocument { return value !== null && typeof value === 'object' && owned.has(value) && 'events' in value }
+
 /** Independent typed connector + marker emission. No Scene construction, raw d
  * admission, SVG reparsing or old whole-document finishing is used. */
-export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean }> = {}): WrittenGraphConnectors {
+export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean; boundary?: 'backend' | 'final' }> = {}): WrittenGraphConnectors {
   if (!owned.has(recorded)) throw new TypeError('Graph connector writer requires its recorded drawing')
-  only(options, ['idPrefix', 'compact'])
-  const prefix = options.idPrefix ?? '', compact = options.compact ?? false
+  only(options, ['idPrefix', 'compact', 'boundary'])
+  const prefix = options.idPrefix ?? '', compact = options.compact ?? false, final = options.boundary !== 'backend'
+  if (options.boundary !== undefined && options.boundary !== 'backend' && options.boundary !== 'final') refuse()
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean') refuse()
   const resourceId = (id: string): string => id.startsWith(prefix) ? id : prefix + id
   const colors = createCommonPaletteCssResolver(recorded.colors), output: string[] = []
@@ -229,19 +406,20 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
   const written = createGeometrySlab('raw-pixel', identities)
   const observations: Array<WrittenGraphConnectors['observation']['operations'][number]> = []
   const attribute = (name: string, value: string | number): string => {
-    if (name === 'fill' || name === 'stroke') { value = colors.attribute(String(value)) ?? value; if (safeCssPaint(String(value)) === undefined) refuse() }
+    if (final && (name === 'fill' || name === 'stroke')) { value = colors.attribute(String(value)) ?? value; if (safeCssPaint(String(value)) === undefined) refuse() }
     return ` ${name}="${escapeAttr(typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value))}"`
   }
-  const markerPaint = (value: Readonly<MarkPaint>): string => (value.fill !== undefined ? attribute('fill', value.fill) : '') + (value.stroke !== undefined ? attribute('stroke', value.stroke) : '') + (value.strokeWidth !== undefined ? attribute('stroke-width', value.strokeWidth) : '') + (value.strokeLinecap !== undefined ? attribute('stroke-linecap', value.strokeLinecap) : '') + (value.strokeLinejoin !== undefined ? attribute('stroke-linejoin', value.strokeLinejoin) : '')
+  const markerAttribute = final ? attribute : (name: string, value: string | number): string => ` ${name}="${escapeAttr(String(value))}"`
+  const markerPaint = (value: Readonly<MarkPaint>): string => (value.fill !== undefined ? markerAttribute('fill', value.fill) : '') + (value.stroke !== undefined ? markerAttribute('stroke', value.stroke) : '') + (value.strokeWidth !== undefined ? markerAttribute('stroke-width', value.strokeWidth) : '') + (value.strokeLinecap !== undefined ? markerAttribute('stroke-linecap', value.strokeLinecap) : '') + (value.strokeLinejoin !== undefined ? markerAttribute('stroke-linejoin', value.strokeLinejoin) : '')
   const newline = compact ? '' : '\n', outer = compact ? '' : '  ', inner = compact ? '' : '    '
   const resources = recorded.markers.map(marker => {
-    let open = `${outer}<marker` + attribute('id', resourceId(marker.id)) + attribute('markerWidth', marker.width) + attribute('markerHeight', marker.height) + attribute('refX', marker.refX) + attribute('refY', marker.refY) + attribute('orient', 'auto')
-    if (marker.units) open += attribute('markerUnits', marker.units)
+    let open = `${outer}<marker` + markerAttribute('id', resourceId(marker.id)) + markerAttribute('markerWidth', marker.width) + markerAttribute('markerHeight', marker.height) + markerAttribute('refX', marker.refX) + markerAttribute('refY', marker.refY) + markerAttribute('orient', 'auto')
+    if (marker.units) open += markerAttribute('markerUnits', marker.units)
     const geometry = marker.geometry, paint = markerPaint(marker.paint)
     const elements: string[] = []
-    if (geometry.kind === 'polygon') elements.push(`${inner}<polygon` + attribute('points', geometry.points.map(p => `${formatSvgNumber(p.x)} ${formatSvgNumber(p.y)}`).join(', ')) + paint + ' />')
-    else if (geometry.kind === 'circle') elements.push(`${inner}<circle` + attribute('cx', geometry.cx) + attribute('cy', geometry.cy) + attribute('r', geometry.r) + paint + ' />')
-    else for (const line of geometry.lines) elements.push(`${inner}<line` + attribute('x1', line.x1) + attribute('y1', line.y1) + attribute('x2', line.x2) + attribute('y2', line.y2) + paint + ' />')
+    if (geometry.kind === 'polygon') elements.push(`${inner}<polygon` + markerAttribute('points', geometry.points.map(p => `${final ? formatSvgNumber(p.x) : String(p.x)} ${final ? formatSvgNumber(p.y) : String(p.y)}`).join(', ')) + paint + ' />')
+    else if (geometry.kind === 'circle') elements.push(`${inner}<circle` + markerAttribute('cx', geometry.cx) + markerAttribute('cy', geometry.cy) + markerAttribute('r', geometry.r) + paint + ' />')
+    else for (const line of geometry.lines) elements.push(`${inner}<line` + markerAttribute('x1', line.x1) + markerAttribute('y1', line.y1) + markerAttribute('x2', line.x2) + markerAttribute('y2', line.y2) + paint + ' />')
     return [open + '>', ...elements, `${outer}</marker>`].join(newline)
   })
   const shadow = buildShadowDefs(recorded.colors).replace('id="bm-shadow"', `id="${resourceId('bm-shadow')}"`)
@@ -283,10 +461,10 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     const accessibility = relationAccessibility({ id: meta.publicId, role: 'edge', from: meta.from, to: meta.to }, meta.accessibleLabel, meta.direction)!
     svg += attribute('role', accessibility.role) + attribute('aria-roledescription', accessibility.roleDescription) + attribute('aria-label', accessibility.label) + ' />'
     output.push(svg)
-    const width = formatSvgNumericAttribute('stroke-width', op.stroke!.width), color = colors.attribute(op.stroke!.color) ?? op.stroke!.color
+    const width = formatSvgNumericAttribute('stroke-width', op.stroke!.width), color = final ? colors.attribute(op.stroke!.color) ?? op.stroke!.color : op.stroke!.color
     observations.push(Object.freeze({ diagnosticId: meta.id, declaredOwner: op.identity, written: true, publicIdentity: Object.freeze({ id: meta.publicId, role: 'edge', from: meta.from, to: meta.to }), route, stroke: Object.freeze({ color, width, numericWidth: cssPixelLength(width)!, ...(op.stroke!.dash ? { dash: formatSvgNumericAttribute('stroke-dasharray', op.stroke!.dash) } : {}) }), ...(op.markerStart ? { markerStart: resourceId(op.markerStart) } : {}), ...(op.markerEnd ? { markerEnd: resourceId(op.markerEnd) } : {}) }))
   }
-  const labelLeaves = recorded.labelList ? writeLeaves(recorded.labelList, recorded.colors) : undefined
+  const labelLeaves = recorded.labelList ? writeLeaves(recorded.labelList, final ? recorded.colors : undefined) : undefined
   const labels = recorded.labelGroups.map(group => {
     let pending = `<g class="edge-label" data-from="${escapeAttr(group.from)}" data-to="${escapeAttr(group.to)}" data-label="${escapeDisplayAttr(group.label)}">`
     const chunks: string[] = [], structural = (value: string): string => compact ? value.replace(/>\s*\r?\n\s*</g, '><') : value

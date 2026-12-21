@@ -90,18 +90,9 @@ export function lowerGraphDrawing<T>(
   const parts: T[] = []
 
   // SVG root with CSS variables + style block + defs
-  parts.push(marks.documentOpen(
-    {
-      id: 'prelude',
-      width: graph.width,
-      height: graph.height,
-      colors,
-      transparent,
-      font,
-      hasMonoFont: false,
-    },
-    svgOpenTag(graph.width, graph.height, colors, transparent) + '\n' +
-    buildStyleBlock(font, false, colors.shadow, colors.embedFontImport),
+  const header = { id: 'prelude', width: graph.width, height: graph.height, colors, transparent, font, hasMonoFont: false }
+  parts.push(marks.graphDocumentOpen ? marks.graphDocumentOpen(header) : marks.documentOpen(header,
+    svgOpenTag(graph.width, graph.height, colors, transparent) + '\n' + buildStyleBlock(font, false, colors.shadow, colors.embedFontImport),
   ))
   const resources = graphConnectorResources(graph, style, Boolean(marks.graphConnector))
   parts.push(drawGraphMarkerDefinitions(marks, resources.markerResources, colors))
@@ -249,6 +240,7 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
   // the parent composite draws dashed separators between them instead. Nested
   // composites inside a region still render normally.
   if (group.concurrencyRegion) {
+    if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'concurrency-region', id: `group:${group.id}`, publicId: group.id, ...(parentId ? { parentId } : {}), poolLane: false, sideHeader: false, children: group.children.map(child => ({ indent: 0, node: renderGroup(marks, child, context, group.id) })) })
     return marks.group({
       id: `group:${group.id}`,
       role: 'group',
@@ -265,7 +257,7 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
   // Opening <g> with semantic attributes for subgraph identification
   // data-id: original Mermaid subgraph ID
   // data-label: display label (may differ from ID)
-  const open =
+  const open = marks.graphSubgraphGroup ? undefined :
     `<g class="subgraph" data-id="${escapeAttr(group.id)}" data-region="subgraph" data-label="${escapeDisplayAttr(group.label)}"${parentId ? ` data-parent-id="${escapeAttr(parentId)}"` : ''}>`
 
   // Group paint is local to these marks. The State composite header keeps its
@@ -318,14 +310,12 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
       paint: separateBorder ? { fill: rectFill, stroke: 'none' } : { fill: rectFill, ...border },
     }) })
     if (!authoredFill) {
-      const headerPath = group.sideHeader
-        ? sideRoundedRectPath(band.x, band.y, band.width, band.height, radius, group.sideHeader.side)
-        : topRoundedRectPath(group.x, group.y, group.width, headerHeight, radius)
-      children.push({ indent: 2, node: marks.shape({
-        id: `group-header:${group.id}`, role: 'group-header',
-        geometry: { kind: 'path', d: headerPath },
-        paint: { fill: headerFill, ...(separateBorder ? { stroke: 'none' } : border) },
-      }) })
+      const headerPaint = { fill: headerFill, ...(separateBorder ? { stroke: 'none' } : border) }
+      if (marks.graphHeaderBand) children.push({ indent: 2, node: marks.graphHeaderBand({ id: `group-header:${group.id}`, x: group.sideHeader ? band.x : group.x, y: group.sideHeader ? band.y : group.y, width: group.sideHeader ? band.width : group.width, height: group.sideHeader ? band.height : headerHeight, radius, ...(group.sideHeader ? { side: group.sideHeader.side } : {}), paint: headerPaint }) })
+      else {
+        const headerPath = group.sideHeader ? sideRoundedRectPath(band.x, band.y, band.width, band.height, radius, group.sideHeader.side) : topRoundedRectPath(group.x, group.y, group.width, headerHeight, radius)
+        children.push({ indent: 2, node: marks.shape({ id: `group-header:${group.id}`, role: 'group-header', geometry: { kind: 'path', d: headerPath }, paint: headerPaint }) })
+      }
     }
     if (separateBorder) children.push({ indent: 2, node: marks.shape({
       id: `group-outline:${group.id}`, role: 'group', owner: { id: group.id, role: 'group' }, geometry: rect, paint: { fill: 'none', ...border },
@@ -387,10 +377,11 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
     children.push({ indent: 0, node: renderGroup(marks, child, { ...context, backdrop: surface }, group.id) })
   }
 
+  if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'subgraph', id: `group:${group.id}`, publicId: group.id, label: group.label, ...(parentId ? { parentId } : {}), poolLane: Boolean(group.poolLane), sideHeader: Boolean(group.sideHeader), children })
   return marks.group({
     id: `group:${group.id}`,
     role: 'group',
-    open,
+    open: open!,
     close: '</g>',
     children,
   })
