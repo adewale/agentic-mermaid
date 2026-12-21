@@ -1,4 +1,4 @@
-import { sceneLowering, type DrawingFactory, type DrawingDocument } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -67,6 +67,15 @@ export function renderSvg(
   return DefaultBackend.render(lowerGraphScene(ctx), { seed: 0 })
 }
 
+/** Shared producer appearance selection for the full graph and node subproducer. */
+export function graphDrawingAppearance(ctx: RenderContext<PositionedGraph>) {
+  const { colors, resolved } = ctx, options = resolved.renderOptions
+  const stateVisual = (resolved.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
+    ?? (options as RenderOptions & { stateVisual?: ResolvedStateVisualConfig }).stateVisual
+  return { font: colors.font ?? 'Inter', transparent: options.transparent ?? false, stateVisual,
+    style: resolveRenderStyle(options, stateVisual?.styleDefaults, resolved.styleFace) }
+}
+
 /**
  * Draw a positioned graph in canonical mark order for the selected consumer.
  */
@@ -77,12 +86,8 @@ export function lowerGraphDrawing<T>(
 ): DrawingDocument<T> {
   const { positioned: graph, colors, resolved } = ctx
   const options = resolved.renderOptions
-  const font = colors.font ?? 'Inter'
-  const transparent = options.transparent ?? false
+  const { font, transparent, stateVisual, style } = graphDrawingAppearance(ctx)
   const parts: T[] = []
-  const stateVisual = (resolved.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
-    ?? (options as RenderOptions & { stateVisual?: ResolvedStateVisualConfig }).stateVisual
-  const style = resolveRenderStyle(options, stateVisual?.styleDefaults, resolved.styleFace)
 
   // SVG root with CSS variables + style block + defs
   parts.push(marks.documentOpen(
@@ -724,7 +729,7 @@ function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font
  * - data-label: display label text
  * - data-shape: shape type (rectangle, diamond, circle, etc.)
  */
-function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: string, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+export function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: string, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
   const shape = renderNodeShape(marks, node, style)
   const ink = nodeTextInk(node, style, colors)
   const label = renderNodeLabel(marks, node, font, style, ink)
@@ -749,12 +754,24 @@ function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: str
   if (label) {
     children.push({ indent: 2, node: label })
   }
+  const semantic = node.semanticShape || undefined
+  const href = includeInteraction && node.href ? node.href : undefined
+  const floatingNoteId = node.floatingNoteId
+  if (marks.graphNodeGroup) {
+    const recipe: GraphNodeGroupRecipe<T> = {
+      id: `node:${node.id}`, publicId: node.id, role: node.shape === 'state-note' ? 'note' : 'node',
+      className: classAttr, label: node.label, shape: node.shape,
+      ...(semantic ? { semanticShape: semantic } : {}), ...(href ? { href } : {}),
+      ...(floatingNoteId !== undefined ? { floatingNoteId } : {}), children, channels,
+    }
+    return marks.graphNodeGroup(recipe)
+  }
   // data-semantic-shape names the Mermaid v11 `@{ shape }` id when the drawn
   // geometry is a mapping of it, so agents can explain the semantic shape
   // even when the geometry is approximate (repo #44).
-  const semanticShape = node.semanticShape ? ` data-semantic-shape="${escapeAttr(node.semanticShape)}"` : ''
-  const interaction = includeInteraction && node.href ? ` data-href="${escapeAttr(node.href)}" role="link" tabindex="0"` : ''
-  const floatingNote = node.floatingNoteId === undefined ? '' : ` data-floating-note-id="${escapeAttr(node.floatingNoteId)}"`
+  const semanticShape = semantic ? ` data-semantic-shape="${escapeAttr(semantic)}"` : ''
+  const interaction = href ? ` data-href="${escapeAttr(href)}" role="link" tabindex="0"` : ''
+  const floatingNote = floatingNoteId === undefined ? '' : ` data-floating-note-id="${escapeAttr(floatingNoteId)}"`
   return marks.group({
     id: `node:${node.id}`,
     role: node.shape === 'state-note' ? 'note' : 'node',

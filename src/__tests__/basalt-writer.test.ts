@@ -26,7 +26,9 @@ import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import type { DiagramColors } from '../theme.ts'
-import type { RenderContext, RenderOptions } from '../types.ts'
+import { recordGraphNode, writeGraphNode } from '../basalt/svg/graph-node.ts'
+import { shapeOutline } from '../shape-outline.ts'
+import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
 
 function context(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedPacketDiagram> & { request: ResolvedRenderRequest } {
   const parsed = parseRegisteredMermaid(source)
@@ -227,6 +229,11 @@ describe('Basalt packet leaf writer', () => {
     expect(written.source.revision).not.toBe(slab.revision)
     expect(written.svg).toContain('data-id="A&lt;&amp;&quot;&#10;B"')
     expect(written.svg).toContain('fill="var(--_node-fill)"')
+    for (const width of ['1.', '+1e0', ' .5px ']) {
+      const scalar = writeLeaves(createLeafPaintList(slab, ids, [], [{ kind: 'rect', primitive: { kind: 'box', index: 0 }, owner, paint: { strokeWidth: width } }]))
+      expect(scalar.observation.operations[0]!.numbers['stroke-width']).toBe(Number.parseFloat(width))
+      expect(scalar.observation.operations[0]!.paint.strokeWidth).toBe(width)
+    }
     expect(() => { (observation.numbers as Record<string, number>).x = 99 }).toThrow()
     expect(() => { (written.observation.geometry.boxes.x as unknown as number[])[0] = 99 }).toThrow()
   })
@@ -287,5 +294,84 @@ describe('Basalt packet leaf writer', () => {
     const point = slab.appendPoint({ owner, role: 'port', x: 1, y: 1 }), block = preparePixelText('A', { fontSize: 13, fontWeight: 400 })
     expect(() => createLeafPaintList(slab, ids, [block], [{ kind: 'prepared-text', owner, primitive: { kind: 'point', index: point }, text: 0, anchor: 'start', paint: { fill: '#123' } }])).toThrow('role')
     expect(() => writeLeaves({ geometry: slab.snapshot(), identities: ids.entries, texts: [], operations: [op] })).toThrow('owned paint list')
+  })
+})
+
+function graphContext(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedGraph> {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+  const artifact = positionFamilyArtifact(parsed.value, { output: 'svg', renderOptions })
+  if (!artifact || (parsed.value.kind !== 'flowchart' && parsed.value.kind !== 'state')) throw new Error('Expected a positioned real graph')
+  return { positioned: artifact.positioned as PositionedGraph, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request) }
+}
+
+/** Oracle-only raw subtree extraction. Candidate never reads/reparses old SVG. */
+function publicNodeSubtrees(svg: string): Map<string, string> {
+  const result = new Map<string, string>(), parser = new SaxesParser({ xmlns: false })
+  const starts: Array<{ start: number; id?: string }> = []
+  let start = 0
+  parser.on('opentagstart', () => { start = svg.lastIndexOf('<', parser.position) })
+  parser.on('opentag', tag => {
+    starts.push({ start, ...(tag.name === 'g' && /(?:^| )node(?: |$)/.test(tag.attributes.class ?? '') ? { id: tag.attributes['data-id'] } : {}) })
+  })
+  parser.on('closetag', () => { const open = starts.pop()!; if (open.id !== undefined) result.set(open.id, svg.slice(open.start, parser.position)) })
+  parser.write(svg).close()
+  return result
+}
+
+describe('Basalt real graph rectangular node writer', () => {
+  test('real flowchart/state node subtrees equal public bytes and keep actual owner and printed identities separate', () => {
+    const fixtures = extractOfficialCorpus()
+    const chosen = ['flowchart', 'state'].flatMap(family => fixtures.filter(fixture => fixture.family === family).slice(0, 8))
+    const counts = new Map<string, number>()
+    for (const fixture of chosen) {
+      const ctx = graphContext(fixture.source), publicNodes = publicNodeSubtrees(renderMermaidSVG(fixture.source))
+      for (const node of ctx.positioned.nodes) {
+        const geometry = shapeOutline(node, { fill: 'none' }, 0).geometry
+        if (geometry.kind !== 'rect') { expect(() => recordGraphNode(ctx, node, fixture.source)).toThrow(); continue }
+        const recorded = recordGraphNode(ctx, node, fixture.source), written = writeGraphNode(recorded, ctx.colors)
+        expect(written.svg).toBe(publicNodes.get(node.id)!)
+        expect(written.diagnosticIdentity.id).toBe(`node:${node.id}`)
+        expect(written.publicIdentity.id).toBe(node.id)
+        expect(written.leaves.observation.operations[0]!.publicIdentity?.id).toBe(`node-shape:${node.id}`)
+        for (const op of written.leaves.observation.operations) expect(op.declaredOwner.id).toBe(node.id)
+        const textOp = recorded.list.operations.find(op => op.kind === 'prepared-text')
+        if (textOp?.kind === 'prepared-text') expect(recorded.list.texts[textOp.text]).toBe(node.labelBlock!)
+        counts.set(fixture.family, (counts.get(fixture.family) ?? 0) + 1)
+      }
+    }
+    expect(counts.get('flowchart')).toBeGreaterThan(10)
+    expect(counts.get('state')).toBeGreaterThan(5)
+  })
+  test('producer metadata, safe hrefs, wrapped typography, rounded geometry, px widths and dashes retain exact public bytes', () => {
+    const sources = [
+      'flowchart LR\nA["Protected var(--_node-fill) url(#bm-shadow) & <b>Read</b> 界 é"] --> B("Rounded<br/>second line")\nclassDef hot fill:#ccffcc,stroke:#116633,stroke-width:3px,stroke-dasharray:5px 2px,color:#003300\nclass A hot\nstyle B rx:12px,ry:6\nclick A "https://example.com/a?x=1&y=2"',
+      'flowchart TD\nA@{ shape: rect, label: "Semantic metadata" } --> B([Stadium])\nstyle A stroke-width:1.2500000000001px,stroke-dasharray:3 1',
+      'stateDiagram-v2\nA : A long state display label\nB : Second line\nA --> B\nclassDef hot fill:#ffdddd,stroke:#333,stroke-width:2px\nclass A hot',
+    ]
+    for (const source of sources) for (const options of [{}, { security: 'strict', font: 'IBM Plex Sans', transparent: true }] satisfies RenderOptions[]) {
+      const ctx = graphContext(source, options), publicNodes = publicNodeSubtrees(renderMermaidSVG(source, options))
+      for (const node of ctx.positioned.nodes) {
+        const mutable = { ...node }, recorded = recordGraphNode(ctx, mutable, source), written = writeGraphNode(recorded, ctx.colors)
+        expect(written.svg).toBe(publicNodes.get(node.id)!)
+        const first = written.leaves.observation.operations[0]!
+        expect(Number.isFinite(first.numbers['stroke-width'])).toBe(true)
+        if (node.inlineStyle?.['stroke-width']) expect(first.numbers['stroke-width']).toBe(Number.parseFloat(first.paint.strokeWidth!))
+        if (node.href) expect(written.svg.includes('data-href=')).toBe(options.security !== 'strict')
+        expect(() => writeGraphNode({ ...recorded })).toThrow('recorded node')
+        expect(written.leaves.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
+        mutable.label = 'changed after recording'
+        expect(writeGraphNode(recorded, ctx.colors).svg).toBe(written.svg)
+      }
+    }
+  })
+  test('unsupported nonrectangular artwork and unsafe authored paint refuse instead of disappearing', () => {
+    const source = 'flowchart TD\nA{Decision} --> B((Circle))'
+    const ctx = graphContext(source)
+    for (const node of ctx.positioned.nodes) expect(() => recordGraphNode(ctx, node, source)).toThrow('rectangular shape')
+    const boxSource = 'flowchart TD\nA[Box]', box = graphContext(boxSource), node = box.positioned.nodes[0]!
+    expect(() => recordGraphNode(box, { ...node, href: 'javascript:alert(1)' }, boxSource)).toThrow('safe inert href')
+    expect(() => recordGraphNode(box, { ...node, inlineStyle: { fill: 'url(https://evil.invalid/paint)' } }, boxSource)).toThrow('safe CSS')
+    expect(() => recordGraphNode(box, { ...node, inlineStyle: { 'stroke-width': 'calc(1px + 2px)' } }, boxSource)).toThrow('stroke width')
   })
 })
