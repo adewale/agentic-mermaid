@@ -18,8 +18,9 @@ integration decisions and evidence; it is not a second backlog.
   The complete authenticated lane view and genuine certificate setter/getter
   are integrated; route is building the actual route-contract producer and
   audit factory. Certification is sharing the actual marker-terminal repair.
-  The low-level writer supports flat connected rectangles; ordinary node shapes
-  are its next proposed unit. The paired constructor still refuses connections.
+  The low-level writer supports flat connected plain/rounded rectangles; its
+  next unit is classic Flowchart diamonds. The paired constructor supports
+  unconnected plain/rounded requests and still refuses connections.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -69,6 +70,34 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — paired unconnected rounded requests and producer classes
+
+- Integrated `a63a7000c`: only the private constructor's existing node gate
+  changes to the qualified ordinary plain/rounded pair. Original admission,
+  hooks/parser, measurement, effective layout options and geometry/writer path
+  remain. Connections, groups, notes, media, semantic shapes, strict/alternate/
+  degraded layouts are still refused; public family selection is unchanged.
+- Clean constructor proof matches actual frozen `9dd3e4736` in 384 backend,
+  final and original-column/owner/block joins, including 128 zero/sub8 cases.
+  Eight real State/Flowchart sources, six options, default/custom metrics,
+  source/ParsedDiagram and two requests are covered without cache experiments,
+  observation hooks or a legacy whole-layout candidate. Repeats prove
+  functional independence, not a direct warm cache. Report SHA256
+  `5cddbc0434646935b293f2a8d4a9f9e1dd872bfd813c04f68a6ddc0591de4f69`;
+  runner `3fdeb712a762d6b6e27f50de64a8c1937139155fd52450f67ec96b5ae341d7b5`.
+- Integrated `148ccad87`: the existing private seal retains actual authored
+  edge/subgroup roster order and endpoints/id/nodeIds/children before calling
+  unchanged classifyRoutes on the actual source graph. Its frozen result is
+  producer metadata; BASE stays class-free and audit uses current final claims.
+  Index/iterator accessors refuse without execution. No graph facade or new
+  producer execution limit is introduced.
+- Root `a4a62381d` passes both canonical typechecks, 703 affected tests (27,044
+  assertions), five-file lint/diff. Evidence:
+  `/workspace/basalt-evidence/rounded-constructor-classes-*` and
+  `/workspace/basalt-artifacts/writer/rounded-constructor-frozen-*`.
+  Real14, connected construction, broader primitives, bounded hitch coverage,
+  full certification, cache/speed and family cutovers remain open.
 
 ### 2026-12-21 — genuine lane recipes and whole inward source repair
 
