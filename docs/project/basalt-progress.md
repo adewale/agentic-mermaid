@@ -9,11 +9,11 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/origin`, `basalt/route`, `basalt/certify`.
-  The writer lane is paused after its decorated-rectangle checkpoint; its
-  agent owns the independent origin/note stages in a separate worktree.
-  Certification is resuming on the full graph writer's emitted facts, after the
-  baseline archive review in Trident `basalt/view-review`.
+- Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
+  Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
+  Its agent has resumed the writer lane for complete documents using the actual
+  route slab. Certification is adding genuine label data to its numeric layout
+  reader; route owns the next sequential pass and has released the model file.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -63,6 +63,46 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — ninth route stage and exact label prerequisite verified
+
+- Integrated fanout `ee6b25db8` and alias accounting `a6b6f8c11`. Actual grouped
+  caption seating, marker/header/shaft paint arithmetic and source metadata
+  construction are shared with the default producer. Coordinate-free path
+  versions and weak scratch origins retain own-caption/live-vertex reference
+  decisions through journals. Equal coordinates do not establish an alias.
+  Source stage4 conditional publication and the distinct stage5 private-copy
+  and outer-restoration boundaries preserve their original decisions.
+- The original whole-paint admission and numeric admission agree on a labelled
+  invisible peer whose caption borrows a route vertex: the genuine alias costs
+  exactly four fewer units than an independent same-coordinate copy, and both
+  implementations change admission at the same budget. Retained/dropped/reordered
+  vertices, discarded reads, path-index reuse and actual unchanged foreign
+  components during packing are covered. No new refusal or layout policy is added.
+- Root runtime `1d9828268` matches all 2,012 stage1–9 checkpoints on 216 corpus
+  diagrams, with the original positioned-cache-hit row still not run. Separate
+  cold input105 matches all nine checkpoints. All 656 original public SVG bytes
+  match. Focused checks passed 542 tests; one existing randomized crossing test
+  timed out at five seconds under concurrent checks, then passed alone in three
+  seconds with its deadline unchanged. Both records are retained.
+- Integrated label prerequisite `2dbbf1b24`, retaining the original fallback
+  preparation at its legacy caller. An incomplete budgeted nearest/beside scan
+  is unknown. Independent frozen `9dd3e4736` assessment of actual direct inputs
+  agrees on label metrics and violation records in all 139 comparisons (136
+  official inputs and three seeded offsets). This prerequisite does not yet
+  admit labels in the numeric checker. Root `18ff67c3e` passes 21 owning tests
+  (805 assertions), 11-file lint and all 656 public SVG bytes.
+- Initial core typecheck exposed omitted occurrence fields in a narrow paint
+  type and one test's optional array index. Type-only/test repair `aac28cf59`
+  changes no runtime behavior. Integration `813b7cf1d` passes both canonical
+  typechecks, final lint and diff checks; earlier evidence retains its real SHA.
+- Evidence under `/workspace/basalt-evidence/`: `fanout-alias-*`,
+  `route-fanout-alias-integration.{json,log}`, `route-cold-105-prefix9.{json,log}`,
+  `public-svg-fanout-alias-parity.{json,log}`,
+  `label-route-frozen-comparison-prerequisite.{json,log}`,
+  `label-prerequisite-owning-tests.log`, `public-svg-label-prerequisite-parity.*`
+  and `fanout-label-prerequisite-typecheck-fixed.log`. Ten sequential route
+  stages, the joined writer/certification and G1–G8 cutover remain open.
 
 ### 2026-12-21 — genuine title projection verified
 

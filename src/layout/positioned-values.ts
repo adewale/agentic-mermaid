@@ -9,8 +9,9 @@
 // the graph holds nothing its authored MermaidGraph or caller still owns: a
 // projection copies each authored object it carries (ownedLabelContent).
 
-import type { PositionedGraph } from '../types.ts'
+import type { PositionedGraph, PositionedNode, PositionedGroup, MermaidNode, MermaidSubgraph } from '../types.ts'
 import { sceneAssertionsEnabled } from '../scene/assertions.ts'
+import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { prepareDisplayText, type LabelContent } from '../shared/display-text.ts'
 
 const finished = new WeakSet<object>()
@@ -48,4 +49,45 @@ export function isFinishedPositionedGraph(value: unknown): boolean {
  * authored graph owns. */
 export function ownedLabelContent(content: LabelContent): LabelContent {
   return { ...content, prepared: prepareDisplayText(content.prepared) }
+}
+
+
+/** Authored node metadata around the legacy producer's four numeric fields.
+ * The two parts preserve field insertion order without carrying geometry. */
+export function graphNodeMetadata<Classes extends readonly string[] | undefined>(id: string, node: MermaidNode, inlineStyle: PositionedNode['inlineStyle'], classNames: Classes) {
+  return {
+    beforeGeometry: {
+      id, label: node.label,
+      ...(node.labelContent ? { labelContent: ownedLabelContent(node.labelContent) } : {}),
+      ...(node.labelBlock ? { labelBlock: node.labelBlock } : {}),
+      shape: node.shape,
+      ...(node.borders !== undefined ? { borders: node.borders } : {}),
+      ...(node.floatingNoteId !== undefined ? { floatingNoteId: node.floatingNoteId } : {}),
+      ...(node.semanticShape !== undefined ? { semanticShape: node.semanticShape } : {}),
+    },
+    afterGeometry: {
+      inlineStyle, classNames,
+      ...(node.icon ? { icon: node.icon } : {}),
+      ...(node.image ? { image: node.image } : {}),
+      ...(node.imageFrame ? { imageFrame: node.imageFrame } : {}),
+      ...(node.iconForm ? { iconForm: node.iconForm } : {}),
+      ...(node.href ? { href: node.href } : {}),
+    },
+  }
+}
+
+/** Container metadata around its numeric frame and authored child roster. */
+export function graphGroupMetadata(id: string, group: MermaidSubgraph | undefined, labelBlock: PixelTextBlock | undefined, paint: PositionedGroup['inlineStyle']) {
+  return {
+    beforeGeometry: {
+      id, label: group?.label ?? '',
+      ...(labelBlock ? { labelBlock } : {}),
+      ...(group?.labelContent ? { labelContent: ownedLabelContent(group.labelContent) } : {}),
+    },
+    afterGeometry: {
+      ...(group?.headerMinHeight === undefined ? {} : { headerMinHeight: group.headerMinHeight }),
+      ...(group?.concurrencyRegion ? { concurrencyRegion: true as const } : {}),
+      ...(paint ? { inlineStyle: paint } : {}),
+    },
+  }
 }

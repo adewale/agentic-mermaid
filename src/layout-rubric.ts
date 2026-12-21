@@ -448,6 +448,31 @@ export function rubricSegmentIsDiagonal(a: Point, b: Point): boolean {
   return Math.abs(a.x - b.x) > 0.01 && Math.abs(a.y - b.y) > 0.01
 }
 
+/** Exact existing label/route relation. Callers supply the real prepared
+ * allocation; this helper neither measures missing text nor certifies ink.
+ * Without a work callback the legacy assessor preserves its original reads.
+ * An incomplete nearest-route/beside scan cannot establish a failure.
+ */
+export function labelRouteRelation(e: Pick<PositionedEdge, 'source' | 'target' | 'points' | 'labelPosition' | 'style' | 'inlineStyle'>, m: Readonly<{ width: number; height: number }>, style: Pick<ResolvedRenderStyle, 'lineWidth'>, work?: () => boolean): { best: number; allow: number; beside: boolean } | undefined {
+  const allow = (m.height + 16) / 2 + 4
+  const selfLoop = e.source === e.target
+  let best = Infinity
+  for (let i = 1; i < e.points.length; i++) {
+    if (work && !work()) return undefined
+    best = Math.min(best, selfLoop
+      ? rectToSegmentDistance(e.labelPosition!.x, e.labelPosition!.y, (m.width + 16) / 2, (m.height + 16) / 2, e.points[i - 1]!, e.points[i]!)
+      : pointToSegmentDistance(e.labelPosition!, e.points[i - 1]!, e.points[i]!))
+  }
+  const reach = edgeStrokeWidth(e, style.lineWidth ?? 1) / 2 + 2 * CAPTION_BESIDE_GAP, halo = labelHaloExtension(e, style.lineWidth ?? 1)
+  let complete = true
+  const beside = best > allow && !selfLoop && e.points.some((p, i) => {
+    if (i === 0) return false
+    if (work && !work()) { complete = false; return true }
+    return rectToSegmentDistance(e.labelPosition!.x, e.labelPosition!.y, (m.width + 16) / 2 + halo, (m.height + 16) / 2 + halo, e.points[i - 1]!, p) <= reach
+  })
+  return complete ? { best, allow, beside } : undefined
+}
+
 function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, style: ResolvedRenderStyle, withSoftMetrics: boolean): RubricResult {
   // Built without severity, then enriched + sorted by impact at the return.
   const violations: Array<Omit<RubricViolation, 'severity'>> = []
@@ -527,22 +552,9 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
       // Layout retains the text the renderer actually draws. The explicit
       // style fallback admits callers constructing older unprepared artifacts.
       const m = e.labelBlock ?? graphTextBlock(e.label, style, 'edge')
-      const allow = (m.height + 16) / 2 + 4
-      // A self-loop's label legitimately sits BESIDE the small loop stub (ELK's
-      // own placement), so its CENTRE is a pill-width from the stub while its
-      // body touches it. Measure pill-to-route for self-loops; centre-to-route
-      // for ordinary edges, where the label is meant to sit ON the line.
-      const selfLoop = e.source === e.target
-      let best = Infinity
-      for (let i = 1; i < e.points.length; i++) {
-        best = Math.min(best, selfLoop
-          ? rectToSegmentDistance(e.labelPosition.x, e.labelPosition.y, (m.width + 16) / 2, (m.height + 16) / 2, e.points[i - 1]!, e.points[i]!)
-          : pointToSegmentDistance(e.labelPosition, e.points[i - 1]!, e.points[i]!))
-      }
-      // A caption seated beside its run (captionBesideOffset) is on its
-      // route too: its halo reaches the line's stroke.
-      const reach = edgeStrokeWidth(e, style.lineWidth ?? 1) / 2 + 2 * CAPTION_BESIDE_GAP, halo = labelHaloExtension(e, style.lineWidth ?? 1)
-      const beside = best > allow && !selfLoop && e.points.some((p, i) => i > 0 && rectToSegmentDistance(e.labelPosition!.x, e.labelPosition!.y, (m.width + 16) / 2 + halo, (m.height + 16) / 2 + halo, e.points[i - 1]!, p) <= reach)
+      // The current self-loop pill and ordinary beside-halo policy is shared
+      // with numeric readers without adding legacy fallback measurement there.
+      const { best, allow, beside } = labelRouteRelation(e, m, style)!
       if (best > allow && !beside) {
         labelOffRoute++
         violations.push({ metric: 'labelOffRoute', detail: `${id} label ${best.toFixed(1)}px from its route (allowed ${allow.toFixed(1)})`, targets: [target] })
