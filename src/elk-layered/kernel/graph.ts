@@ -285,7 +285,7 @@ export interface LayoutNodeInput {
   height: number
 }
 
-/** Scalar native input; source iteration/port/child order is owned by its frontend. */
+/** Scalar direct input; source iteration/port/child order is owned by its frontend. */
 export function createLayoutNode(input: LayoutNodeInput): LayoutNode {
   const { data, id, key, sourceIndex, options, individualSpacings, x, y, width, height } = input
   const crossingMinimizationGroupId = integerOption(options, 'layered.considerModelOrder.groupModelOrder.crossingMinimizationId', 0)
@@ -380,7 +380,7 @@ export interface LayoutEdgeInput {
   sourceLabels: LayoutLabel[]
 }
 
-/** Resolved native endpoints share the JSON importer's exact hosting, implicit
+/** Resolved direct endpoints share the JSON importer's exact hosting, implicit
  * port creation, hierarchy checks and authored source-edge registration. */
 export function connectLayoutEdge(graph: LayoutGraph, input: LayoutEdgeInput): LayoutEdge | SkippedLayoutEdge {
   const { data, id, identifier, sources: sourceNodes, targets: targetNodes, options, sourceLabels } = input

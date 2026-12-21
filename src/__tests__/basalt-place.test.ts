@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
-import { elkSolver, nativeElkSolver } from '../elk-solver.ts'
+import { elkSolver, directElkSolver } from '../elk-solver.ts'
 import { DeferredDependencyError } from '../layout/certification-error.ts'
 
-test('native placement consumes owned records and emits geometry without a JSON payload', () => {
-  const solver = nativeElkSolver()
+test('direct placement consumes owned records and emits geometry without a JSON payload', () => {
+  const solver = directElkSolver()
   const options = new Map([['direction', 'RIGHT'], ['layered.considerModelOrder.strategy', 'NODES_AND_EDGES']])
   const nodes = ['Christmas', 'Go shopping'].map((id, sourceIndex) => solver.createNode({
     data: null, id, key: sourceIndex, sourceIndex, options: new Map(), individualSpacings: new Map(), x: 0, y: 0, width: 60, height: 30,
@@ -25,7 +25,7 @@ test('native placement consumes owned records and emits geometry without a JSON 
     },
   })
   // Existing public JSON entry remains an independent adapter to the same
-  // elkjs-qualified solver; native records never borrow its input/output tree.
+  // elkjs-qualified solver; direct records never borrow its input/output tree.
   const reference = elkSolver()({ id: 'root', layoutOptions: { 'elk.direction': 'RIGHT', 'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES' }, children: nodes.map(node => ({ id: node.id, width: 60, height: 30 })), edges: [{ id: 'gift', sources: ['Christmas'], targets: ['Go shopping'] }] })
   expect(boxes).toEqual([
     { kind: 'graph', x: 0, y: 0, width: reference.width, height: reference.height },
@@ -36,18 +36,18 @@ test('native placement consumes owned records and emits geometry without a JSON 
   expect(nodes.map(node => node.modelOrder)).toEqual([0, 1])
 })
 
-test('the browser native solver preserves the existing deferred dependency boundary', async () => {
+test('the browser direct solver preserves the existing deferred dependency boundary', async () => {
   const lazy = await import('../elk-solver.lazy.ts')
   let suspended: unknown
-  try { lazy.nativeElkSolver() } catch (error) { suspended = error }
+  try { lazy.directElkSolver() } catch (error) { suspended = error }
   expect(suspended).toBeInstanceOf(DeferredDependencyError)
   await (suspended as DeferredDependencyError).load()
-  expect(lazy.nativeElkSolver()).toBe(nativeElkSolver())
+  expect(lazy.directElkSolver()).toBe(directElkSolver())
   expect(lazy.elkSolver()).toBe(elkSolver())
 })
 
-test('an authored native port survives numeric emission without a JSON object or external key', () => {
-  const solver = nativeElkSolver()
+test('an authored direct port survives numeric emission without a JSON object or external key', () => {
+  const solver = directElkSolver()
   const node = solver.createNode({ data: null, id: 'actor', key: 0, sourceIndex: 0, options: new Map(), individualSpacings: new Map(), x: 0, y: 0, width: 60, height: 30 })
   const graph = solver.createGraph({ data: null, id: 'root', nodes: [node], options: new Map(), labels: [], x: 0, y: 0, width: 0, height: 0 })
   const port = solver.createSourcePort({ data: null, id: null, key: null, options: new Map(), sourceLabels: [solver.createLabel({ data: null, text: '', x: 0, y: 0, width: 0, height: 0, options: new Map() })], x: 0, y: 0, width: 0, height: 0 }, node)
