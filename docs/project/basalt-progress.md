@@ -70,6 +70,39 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — genuine lane recipes and whole inward source repair
+
+- Integrated `8558bc3c6` and owning claim guards `e8f811304`. Fresh BASE and
+  final-audit recipes use authentic sealed metadata, live slab geometry and
+  private construction. Their distinct label policies remain distinct. A
+  write-free straightening subject owns only temporary proposal points; peer
+  path reads live for one probe and are discarded before edits. Claim accessors
+  are refused without invocation. No full stage14 producer is supplied here.
+- Clean factory source preservation matches all 656 frozen `0821f8ee7`
+  producer captures, including placement, downstream passes, final geometry
+  and public view. Actual clear/blocked hitches, caption-policy distinction,
+  bundle, diamond and nested-State controls preserve rows/references. This is
+  source/factory evidence, not completed connected routing or full certification.
+- Integrated `6b1bdb1a1`, the complete source inward-approach controller and
+  exclusive local trial/title-band closure. Original trial-copy timing, cache
+  identity, candidate/tie/payment order and points→recertification→caption
+  publication remain. Four actual frozen comparisons include BOTH real3739
+  attempts at 285 work each and two zero-work controls; routes/claims/anchors,
+  counters and the entire charge sequence match.
+- Root production `9e9ee3b97` passes 663 affected tests (7,290 assertions),
+  six-file lint/diff, all 656 public SVG bytes and 2,033 stage1–11 checkpoints
+  plus 223 stage10/11 outcomes. The original cache-hit row remains not run.
+  Final `38f6729c6` passes both canonical checks after explicit genuine-claim
+  presence guards in two tests; initial static failures are retained.
+- Evidence: `/workspace/basalt-evidence/lanes-inward-*`,
+  `public-svg-lanes-inward-parity.*`, `route-lanes-inward.*`,
+  `route-contract-lanes-producer-comparison.json` and
+  `inward-approach-frozen-comparison.*`. Numeric inward binding/full15 still
+  requires genuine source14, its preceding obstacle component and remaining
+  semantic/terminal/work facts. The bounded checker cannot charge inside the
+  existing unbounded hitch probe; that coverage remains unknown until genuine
+  audit-only work hooks exist. Source14's execution policy is unchanged.
+
 ### 2026-12-21 — rounded writer pair and genuine recertification
 
 - Integrated rounded pair `9b4da0f3f` and test-index narrowing `a7e283691`.
