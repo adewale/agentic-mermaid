@@ -236,7 +236,11 @@ export function directLaneBlockers(
   ctx: LaneContext,
   axis: Axis = ctx.axis,
 ): RouteBlocker[] {
-  return collectLaneBlockers(edge, c, mainLo, mainHi, ctx, axis, false, true)
+  return directLaneGeometryBlockers(positionedLaneProofRead(ctx), edge, c, mainLo, mainHi, axis)
+}
+
+export function directLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, c: number, mainLo: number, mainHi: number, axis: Axis): RouteBlocker[] {
+  return collectLaneGeometryBlockers(read, edge, c, mainLo, mainHi, axis, false, true)
 }
 
 /** Repair candidates only need an existence proof. Stop at the first blocker;
