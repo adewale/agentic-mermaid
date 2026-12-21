@@ -1,11 +1,12 @@
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
-import type { EdgeMarker, EdgeStyle, NodeShape, PositionedDiagram, PositionedEdge, Point, RenderContext } from '../types.ts'
+import type { EdgeMarker, EdgeStyle, NodeShape, PositionedDiagram, PositionedEdge, PositionedGroup, Point, RenderContext } from '../types.ts'
 import type { ConnectorDirection, MarkerDescriptor, SceneDoc, SceneNode, ScenePoint, SemanticChannels } from './ir.ts'
 import * as marks from './marks.ts'
 import type { ConnectorPathCommands } from './connector-geometry.ts'
 import type { DiagramColors } from '../theme.ts'
 import type { diamondDrawingVertices, DocumentNodePathOperands } from '../shape-outline.ts'
 import type { MarkPaint } from './ir.ts'
+import type { graphGroupHeader } from '../graph-group-header.ts'
 
 /** One lowering program, with a consumer selected before any marks are built. */
 export interface DrawingDocument<T> extends Omit<SceneDoc, 'parts'> { parts: T[] }
@@ -78,6 +79,17 @@ export interface GraphEdgeLabelGroupRecipe<T> {
   readonly to: string
   readonly label: string
   readonly children: readonly { node: T; indent: number }[]
+}
+/** Existing group program inputs, separated from its frame and hierarchy. */
+export type GraphGroupDrawingMetadata = Readonly<Pick<PositionedGroup, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'headerHeight' | 'concurrencyRegion' | 'inlineStyle' | 'sideHeader' | 'poolLane'>>
+export interface GraphGroupDrawingFactory<T, Ref> {
+  metadata(reference: Ref): GraphGroupDrawingMetadata
+  frame(reference: Ref): Readonly<{ x: number; y: number; width: number; height: number }>
+  children(reference: Ref): readonly Ref[]
+  header(reference: Ref, style: Parameters<typeof graphGroupHeader>[1]): ReturnType<typeof graphGroupHeader>
+  shape(marks: DrawingFactory<T>, reference: Ref, fields: Parameters<typeof marks.shape>[0], sourceBody: 'full-frame' | 'derived'): T
+  text(marks: DrawingFactory<T>, reference: Ref, fields: Parameters<typeof marks.text>[0]): T
+  band(marks: DrawingFactory<T>, reference: Ref, recipe: GraphHeaderBandRecipe): T
 }
 /** Existing ordinary/concurrency subgraph wrapper; no opaque markup. */
 export interface GraphSubgraphGroupRecipe<T> {

@@ -1,5 +1,5 @@
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphNumericNodeFactory, type GraphNumericNodeRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphNumericNodeFactory, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -110,11 +110,7 @@ export function lowerGraphDrawing<T>(
   // Every second Swimlane lane's body is tinted, so a long lane reads along
   // its length; the pool's first and last lanes round its outer corners.
   if (composition?.surfaces !== false && graph.groups.length > 0) {
-    const groupContext = { style, colors, styleHeader: !stateVisual, backdrop: transparent ? undefined : groupSurface(colors.bg, colors) }
-    for (const [index, group] of graph.groups.entries()) {
-      const pool = group.poolLane && { tinted: index % 2 === 1, corners: poolLaneCorners(group, index === 0, !group.poolLane.openSide) }
-      parts.push(renderGroup(marks, group, groupContext, undefined, pool))
-    }
+    parts.push(...drawGraphGroupsFromSource(marks, graph.groups, positionedGroupFactory, style, colors, !stateVisual, transparent))
   }
 
   if (composition?.beforeEdges) parts.push(...composition.beforeEdges())
@@ -275,23 +271,52 @@ function groupSurface(fill: string, colors: DiagramColors, backdrop?: string): s
   return composite ? toHex(...composite) : undefined
 }
 
-function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, context: GroupDrawingContext, parentId?: string, poolLane?: PoolLanePaint): T {
+/** Actual group diagnostic children, distinct from semantic/public owners. */
+export function graphGroupChildIds(id: string) {
+  return { frame: `group-rect:${id}`, header: `group-header:${id}`, outline: `group-outline:${id}`, divider: `group-divider:${id}`, label: `group-label:${id}`, separator: (index: number) => `region-separator:${id}:${index}` }
+}
+const positionedGroupFactory = {
+  metadata: (group: PositionedGroup) => group,
+  frame: (group: PositionedGroup) => group,
+  children: (group: PositionedGroup) => group.children,
+  header: graphGroupHeader,
+  shape<T>(marks: DrawingFactory<T>, _group: PositionedGroup, fields: Parameters<DrawingFactory<T>['shape']>[0]): T { return marks.shape(fields) },
+  text<T>(marks: DrawingFactory<T>, _group: PositionedGroup, fields: Parameters<DrawingFactory<T>['text']>[0]): T { return marks.text(fields) },
+  band<T>(marks: DrawingFactory<T>, _group: PositionedGroup, recipe: Parameters<GraphGroupDrawingFactory<T, PositionedGroup>['band']>[2]): T {
+    if (marks.graphHeaderBand) return marks.graphHeaderBand(recipe)
+    const d = recipe.side ? sideRoundedRectPath(recipe.x, recipe.y, recipe.width, recipe.height, recipe.radius, recipe.side) : topRoundedRectPath(recipe.x, recipe.y, recipe.width, recipe.height, recipe.radius)
+    return marks.shape({ id: recipe.id, role: 'group-header', geometry: { kind: 'path', d }, paint: recipe.paint })
+  },
+}
+/** Whole existing group program, preserving root order and inherited backdrop. */
+export function drawGraphGroupsFromSource<T, Ref>(marks: DrawingFactory<T>, roots: readonly Ref[], access: GraphGroupDrawingFactory<T, Ref>, style: ResolvedRenderStyle, colors: DiagramColors, styleHeader: boolean, transparent: boolean): T[] {
+  const context = { style, colors, styleHeader, backdrop: transparent ? undefined : groupSurface(colors.bg, colors) }
+  return roots.map((reference, index) => {
+    const group = access.metadata(reference)
+    const pool = group.poolLane && { tinted: index % 2 === 1, corners: poolLaneCorners(group, index === 0, !group.poolLane.openSide) }
+    return renderGroupFromSource(marks, access, reference, context, undefined, pool)
+  })
+}
+function renderGroupFromSource<T, Ref>(marks: DrawingFactory<T>, access: GraphGroupDrawingFactory<T, Ref>, reference: Ref, context: GroupDrawingContext, parentId?: string, poolLane?: PoolLanePaint): T {
+  const group = access.metadata(reference), frame = access.frame(reference), childRefs = access.children(reference)
   const { style, colors, styleHeader, backdrop } = context
+  const ids = graphGroupChildIds(group.id)
+  const shape = (fields: Parameters<DrawingFactory<T>['shape']>[0], sourceBody: 'full-frame' | 'derived' = 'derived'): T => access.shape(marks, reference, fields, sourceBody)
   // Concurrency regions (plan §State 2c) draw no box/header of their own —
   // the parent composite draws dashed separators between them instead. Nested
   // composites inside a region still render normally.
   if (group.concurrencyRegion) {
-    if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'concurrency-region', id: `group:${group.id}`, publicId: group.id, ...(parentId ? { parentId } : {}), poolLane: false, sideHeader: false, children: group.children.map(child => ({ indent: 0, node: renderGroup(marks, child, context, group.id) })) })
+    if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'concurrency-region', id: `group:${group.id}`, publicId: group.id, ...(parentId ? { parentId } : {}), poolLane: false, sideHeader: false, children: childRefs.map(child => ({ indent: 0, node: renderGroupFromSource(marks, access, child, context, group.id) })) })
     return marks.group({
       id: `group:${group.id}`,
       role: 'group',
       open: `<g class="concurrency-region" data-id="${escapeAttr(group.id)}"${parentId ? ` data-parent-id="${escapeAttr(parentId)}"` : ''}>`,
       close: '</g>',
-      children: group.children.map(child => ({ indent: 0, node: renderGroup(marks, child, context, group.id) })),
+      children: childRefs.map(child => ({ indent: 0, node: renderGroupFromSource(marks, access, child, context, group.id) })),
     })
   }
 
-  const { block: headerBlock, band, title, angle } = graphGroupHeader(group, style)
+  const { block: headerBlock, band, title, angle } = access.header(reference, style)
   const headerHeight = band.height
   const children: Array<{ node: T; indent: number }> = []
 
@@ -309,7 +334,7 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
   const paint = group.inlineStyle
   const pool = group.poolLane ? poolLane ?? { tinted: false, corners: NO_CORNERS } : undefined
   const radius = pool ? 0 : style.groupCornerRadius
-  const poolRadius = pool ? clampedPoolRadius(group, band, style.groupCornerRadius) : 0
+  const poolRadius = pool ? clampedPoolRadius(frame, Boolean(group.sideHeader), band, style.groupCornerRadius) : 0
   // A tinted lane's body lies halfway between the body and the title band
   // paints; a lane the author fills keeps their fill. An author stroke or
   // text colour names no fill, so it leaves the tint alone.
@@ -322,57 +347,53 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
   const authoredFill = styleHeader && paint?.fill !== undefined
   let surface: string | undefined
   if (pool) {
-    children.push({ indent: 2, node: marks.shape({
-      id: `group-rect:${group.id}`, role: 'group',
+    children.push({ indent: 2, node: shape({
+      id: ids.frame, role: 'group',
       geometry: poolRadius > 0 && hasCorner(pool.corners)
-        ? { kind: 'path', d: cornerRoundedRectPath(group.x, group.y, group.width, group.height, poolRadius, pool.corners) }
-        : { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: 0, ry: 0 },
+        ? { kind: 'path', d: cornerRoundedRectPath(frame.x, frame.y, frame.width, frame.height, poolRadius, pool.corners) }
+        : { kind: 'rect', x: frame.x, y: frame.y, width: frame.width, height: frame.height, rx: 0, ry: 0 },
       paint: { fill: rectFill, stroke: 'none' },
     }) })
-    children.push({ indent: 2, node: marks.shape({
-      id: `group-header:${group.id}`, role: 'group-header',
+    children.push({ indent: 2, node: shape({
+      id: ids.header, role: 'group-header',
       geometry: { kind: 'path', d: cornerRoundedRectPath(band.x, band.y, band.width, band.height, poolRadius, bandCorners(group, pool.corners)) },
       paint: { fill: headerFill, stroke: 'none' },
     }) })
-    children.push({ indent: 2, node: marks.shape({
-      id: `group-outline:${group.id}`, role: 'group',
-      geometry: { kind: 'path', d: poolLaneOutline(group, band, poolRadius, pool.corners) },
+    children.push({ indent: 2, node: shape({
+      id: ids.outline, role: 'group',
+      geometry: { kind: 'path', d: poolLaneOutline(frame, group, band, poolRadius, pool.corners) },
       paint: { fill: 'none', ...border },
     }) })
-    if (group.children.length) surface = groupSurface(rectFill, colors, backdrop)
+    if (childRefs.length) surface = groupSurface(rectFill, colors, backdrop)
   } else {
-    const rect = { kind: 'rect' as const, x: group.x, y: group.y, width: group.width, height: group.height, rx: radius, ry: radius }
+    const rect = { kind: 'rect' as const, x: frame.x, y: frame.y, width: frame.width, height: frame.height, rx: radius, ry: radius }
     const authoredBorder = styleHeader && (paint?.stroke !== undefined || paint?.['stroke-width'] !== undefined || paint?.['stroke-dasharray'] !== undefined)
     // A distinct header fill must be drawn before a shared authored perimeter.
     // Painting coincident strokes or translucent fills twice changes their ink.
     const separateBorder = authoredBorder && !authoredFill
-    children.push({ indent: 2, node: marks.shape({
-      id: `group-rect:${group.id}`, role: 'group', geometry: rect,
+    children.push({ indent: 2, node: shape({
+      id: ids.frame, role: 'group', geometry: rect,
       paint: separateBorder ? { fill: rectFill, stroke: 'none' } : { fill: rectFill, ...border },
-    }) })
+    }, 'full-frame') })
     if (!authoredFill) {
       const headerPaint = { fill: headerFill, ...(separateBorder ? { stroke: 'none' } : border) }
-      if (marks.graphHeaderBand) children.push({ indent: 2, node: marks.graphHeaderBand({ id: `group-header:${group.id}`, x: group.sideHeader ? band.x : group.x, y: group.sideHeader ? band.y : group.y, width: group.sideHeader ? band.width : group.width, height: group.sideHeader ? band.height : headerHeight, radius, ...(group.sideHeader ? { side: group.sideHeader.side } : {}), paint: headerPaint }) })
-      else {
-        const headerPath = group.sideHeader ? sideRoundedRectPath(band.x, band.y, band.width, band.height, radius, group.sideHeader.side) : topRoundedRectPath(group.x, group.y, group.width, headerHeight, radius)
-        children.push({ indent: 2, node: marks.shape({ id: `group-header:${group.id}`, role: 'group-header', geometry: { kind: 'path', d: headerPath }, paint: headerPaint }) })
-      }
+      children.push({ indent: 2, node: access.band(marks, reference, { id: ids.header, x: group.sideHeader ? band.x : frame.x, y: group.sideHeader ? band.y : frame.y, width: group.sideHeader ? band.width : frame.width, height: group.sideHeader ? band.height : headerHeight, radius, ...(group.sideHeader ? { side: group.sideHeader.side } : {}), paint: headerPaint }) })
     }
-    if (separateBorder) children.push({ indent: 2, node: marks.shape({
-      id: `group-outline:${group.id}`, role: 'group', owner: { id: group.id, role: 'group' }, geometry: rect, paint: { fill: 'none', ...border },
-    }) })
+    if (separateBorder) children.push({ indent: 2, node: shape({
+      id: ids.outline, role: 'group', owner: { id: group.id, role: 'group' }, geometry: rect, paint: { fill: 'none', ...border },
+    }, 'full-frame') })
     if ((authoredFill || separateBorder) && !group.sideHeader) {
-      const y = group.y + headerHeight
+      const y = frame.y + headerHeight
       const rx = Math.min(rect.rx, rect.width / 2), ry = Math.min(rect.ry, rect.height / 2)
       const left = rx > 0 && ry > 0
         ? pointOnRoutingBoundary({ ...rect, rx, ry }, 'W', y)?.x ?? rect.x
         : rect.x
-      children.push({ indent: 2, node: marks.shape({
-        id: `group-divider:${group.id}`, role: 'group-header',
+      children.push({ indent: 2, node: shape({
+        id: ids.divider, role: 'group-header',
         geometry: { kind: 'line', x1: left, y1: y, x2: rect.x + rect.width - (left - rect.x), y2: y }, paint: border,
       }) })
     }
-    surface = (authoredFill || group.children.length) ? groupSurface(rectFill, colors, backdrop) : undefined
+    surface = (authoredFill || childRefs.length) ? groupSurface(rectFill, colors, backdrop) : undefined
   }
 
   // Header label (supports multi-line via <br> tags)
@@ -385,8 +406,8 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
   const centre = { x: title.x + title.width / 2, y: title.y + title.height / 2 }
   children.push({
     indent: 2,
-    node: marks.text({
-      id: `group-label:${group.id}`,
+    node: access.text(marks, reference, {
+      id: ids.label,
       role: 'group-header',
       text: headerText, block: headerBlock,
       x: angle ? centre.x : title.x,
@@ -400,11 +421,11 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
 
   // Dashed separators between concurrency regions (`--`): one line in each
   // gap between adjacent region boxes, spanning the composite's inner extent.
-  for (const sep of regionSeparators(group, headerHeight)) {
+  for (const sep of regionSeparators(reference, access, headerHeight)) {
     children.push({
       indent: 2,
-      node: marks.shape({
-        id: `region-separator:${group.id}:${sep.index}`,
+      node: shape({
+        id: ids.separator(sep.index),
         role: 'group',
         geometry: { kind: 'line', x1: sep.x1, y1: sep.y1, x2: sep.x2, y2: sep.y2 },
         paint: { stroke: rectStroke, strokeWidth: String(style.groupLineWidth), strokeDasharray: '6 4' },
@@ -414,8 +435,8 @@ function renderGroup<T>(marks: DrawingFactory<T>, group: PositionedGroup, contex
   }
 
   // Render nested groups recursively (inside this group)
-  for (const child of group.children) {
-    children.push({ indent: 0, node: renderGroup(marks, child, { ...context, backdrop: surface }, group.id) })
+  for (const child of childRefs) {
+    children.push({ indent: 0, node: renderGroupFromSource(marks, access, child, { ...context, backdrop: surface }, group.id) })
   }
 
   if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'subgraph', id: `group:${group.id}`, publicId: group.id, label: group.label, ...(parentId ? { parentId } : {}), poolLane: Boolean(group.poolLane), sideHeader: Boolean(group.sideHeader), children })
@@ -436,21 +457,21 @@ const hasCorner = (c: Corners) => c.tl || c.tr || c.br || c.bl
 /** The pool's outer corners a lane holds. Lanes titled at their side stack
  *  down the pool, so its first lane holds the top corners and its last the
  *  bottom ones; lanes titled across the top sit side by side. */
-function poolLaneCorners(group: PositionedGroup, first: boolean, last: boolean): Corners {
+function poolLaneCorners(group: Pick<PositionedGroup, 'sideHeader'>, first: boolean, last: boolean): Corners {
   return group.sideHeader
     ? { tl: first, tr: first, br: last, bl: last }
     : { tl: first, tr: last, br: last, bl: first }
 }
 
 /** The lane's corners its title band shares: the band's outer side. */
-function bandCorners(group: PositionedGroup, c: Corners): Corners {
+function bandCorners(group: Pick<PositionedGroup, 'sideHeader'>, c: Corners): Corners {
   const side = group.sideHeader?.side
   return side === 'left' ? { ...NO_CORNERS, tl: c.tl, bl: c.bl } : side === 'right' ? { ...NO_CORNERS, tr: c.tr, br: c.br } : { ...NO_CORNERS, tl: c.tl, tr: c.tr }
 }
 
 /** The look's group radius, no larger than the lane or its band allows. */
-function clampedPoolRadius(group: PositionedGroup, band: Rectangle, radius: number): number {
-  const bandDepth = group.sideHeader ? band.width : band.height
+function clampedPoolRadius(group: Pick<PositionedGroup, 'width' | 'height'>, sideHeader: boolean, band: Rectangle, radius: number): number {
+  const bandDepth = sideHeader ? band.width : band.height
   return Math.max(0, Math.min(radius, group.width / 2, group.height / 2, bandDepth))
 }
 
@@ -470,9 +491,9 @@ function cornerRoundedRectPath(x: number, y: number, width: number, height: numb
 /** A pool lane's outline: its leading edge and sides, its far edge only where
  *  no later lane draws it as their shared divider, and its title band's inner
  *  edge. The pool's outer corners it holds are rounded by `r`. */
-function poolLaneOutline(group: PositionedGroup, band: Rectangle, r: number, c: Corners): string {
+function poolLaneOutline(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>, metadata: Pick<PositionedGroup, 'poolLane' | 'sideHeader'>, band: Rectangle, r: number, c: Corners): string {
   const { x, y } = group, x1 = x + group.width, y1 = y + group.height
-  const open = group.poolLane?.openSide
+  const open = metadata.poolLane?.openSide
   const tl = c.tl ? r : 0, tr = c.tr ? r : 0, bl = c.bl ? r : 0
   const arc = (radius: number, sweep: 0 | 1, toX: number, toY: number) => radius ? ` A${radius},${radius} 0 0 ${sweep} ${toX},${toY}` : ''
   // A lane that leaves its far edge open holds no corner on that edge.
@@ -481,7 +502,7 @@ function poolLaneOutline(group: PositionedGroup, band: Rectangle, r: number, c: 
     : open === 'right'
     ? `M${x1},${y} H${x + tl}${arc(tl, 0, x, y + tl)} V${y1 - bl}${arc(bl, 0, x + bl, y1)} H${x1}`
     : cornerRoundedRectPath(x, y, group.width, group.height, r, c)
-  const side = group.sideHeader?.side
+  const side = metadata.sideHeader?.side
   const inner = side === 'left' ? `M${band.right},${y} V${y1}` : side === 'right' ? `M${band.x},${y} V${y1}` : `M${x},${y + band.height} H${x1}`
   return `${frame} ${inner}`
 }
@@ -502,17 +523,17 @@ interface RegionSeparator { index: number; x1: number; y1: number; x2: number; y
  *  regions get vertical separators; stacked regions horizontal ones), so the
  *  invariant "the separator sits between the region boxes" holds whatever the
  *  compound packing chose. */
-function regionSeparators(group: PositionedGroup, headerHeight: number): RegionSeparator[] {
-  const regions = group.children.filter(c => c.concurrencyRegion)
+function regionSeparators<T, Ref>(reference: Ref, access: GraphGroupDrawingFactory<T, Ref>, headerHeight: number): RegionSeparator[] {
+  const group = access.frame(reference), regions = access.children(reference).filter(child => access.metadata(child).concurrencyRegion)
   if (regions.length < 2) return []
-  const spread = (lo: (g: PositionedGroup) => number): number =>
+  const spread = (lo: (g: Ref) => number): number =>
     Math.max(...regions.map(lo)) - Math.min(...regions.map(lo))
-  const sideBySide = spread(g => g.x + g.width / 2) >= spread(g => g.y + g.height / 2)
-  const sorted = [...regions].sort((a, b) => sideBySide ? a.x - b.x : a.y - b.y)
+  const sideBySide = spread(g => { const frame = access.frame(g); return frame.x + frame.width / 2 }) >= spread(g => { const frame = access.frame(g); return frame.y + frame.height / 2 })
+  const sorted = [...regions].sort((a, b) => sideBySide ? access.frame(a).x - access.frame(b).x : access.frame(a).y - access.frame(b).y)
   const inset = 4
   const out: RegionSeparator[] = []
   for (let i = 1; i < sorted.length; i++) {
-    const prev = sorted[i - 1]!, next = sorted[i]!
+    const prev = access.frame(sorted[i - 1]!), next = access.frame(sorted[i]!)
     if (sideBySide) {
       const x = (prev.x + prev.width + next.x) / 2
       out.push({ index: i - 1, x1: x, y1: group.y + headerHeight + inset, x2: x, y2: group.y + group.height - inset })
