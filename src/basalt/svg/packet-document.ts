@@ -37,6 +37,6 @@ export function writePacketDocument(document: PacketDocument, context: Pick<Styl
     svg: chunks.join('\n'), leaves,
     header: Object.freeze({ width, height, transparent: recipe.transparent }),
     ...(backdrop ? { pageBackdrop: Object.freeze({ width, height, fill: 'var(--bg)' as const }) } : {}),
-    limitations: Object.freeze(['Backend boundary only: final color resolution, accessibility injection, resource namespaces, viewport repairs, CSS scoping, compaction and output-security policy are not implemented.', 'No complete glyph/paint certification: prepared text observations retain only root anchors/typography.', 'Optional font imports are the existing source-owned theme recipe, not a strict/offline output-security guarantee.']),
+    limitations: Object.freeze(['Backend boundary only: final color resolution, accessibility injection, resource namespaces, viewport repairs, CSS scoping, compaction and output-security policy are not implemented here.', 'No complete glyph/paint certification: prepared text observations retain actual emitted root/line/fragment attributes, not an independent ink proof.', 'Optional font imports are the existing source-owned theme recipe, not a strict/offline output-security guarantee.']),
   })
 }

@@ -405,13 +405,8 @@ export interface SvgOpenTagOverrides {
  *
  * @param transparent - If true, omits the background style for transparent SVGs
  */
-export function svgOpenTag(
-  width: number,
-  height: number,
-  colors: DiagramColors,
-  transparent?: boolean,
-  extra?: Record<string, string> | SvgOpenTagOverrides,
-): string {
+/** Common root's CSS, before placement in its typed style attribute. */
+export function svgRootStyle(colors: DiagramColors, transparent?: boolean): string {
   // The safe spelling is single-quoted, so it cannot close the style attribute.
   const font = colors.font === undefined ? undefined : requireSafeCssFontFamily(colors.font)
   for (const field of ['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border'] as const) {
@@ -433,10 +428,21 @@ export function svgOpenTag(
   ].filter(Boolean).join(';')
 
   const bgStyle = transparent ? '' : ';background:var(--bg)'
+  return `${vars}${bgStyle}`
+}
+
+export function svgOpenTag(
+  width: number,
+  height: number,
+  colors: DiagramColors,
+  transparent?: boolean,
+  extra?: Record<string, string> | SvgOpenTagOverrides,
+): string {
+  const commonStyle = svgRootStyle(colors, transparent)
   const overrides = isSvgOpenTagOverrides(extra) ? extra : undefined
   const attrs = overrides?.attrs ?? (extra as Record<string, string> | undefined) ?? {}
   const maxWidth = overrides?.maxWidth === undefined ? '' : `;max-width:${formatSvgNumber(overrides.maxWidth)}px`
-  const style = `${vars}${bgStyle}${overrides?.style ? `;${overrides.style}` : ''}${maxWidth}`
+  const style = `${commonStyle}${overrides?.style ? `;${overrides.style}` : ''}${maxWidth}`
   const extraAttrs = Object.entries(attrs)
     .filter(([, value]) => value !== undefined)
     .map(([key, value]) => `${key}="${value}"`)
@@ -670,9 +676,21 @@ export function inlineResolvedColors(svg: string, colors: DiagramColors): string
  * character reference or whitespace must not acquire a different fallback.
  * No SVG context exists here, so there are no family variable definitions. */
 export function resolveInlineColorAttribute(value: string, colors: DiagramColors): string | undefined {
-  const escaped = escapeAttr(value)
+  return createCommonPaletteCssResolver(colors).attribute(value)
+}
+
+/** Common document/paint values only: no family-local SVG stylesheet input.
+ * Callers supply typed source-owned CSS values, not markup to inspect.
+ */
+export function createCommonPaletteCssResolver(colors: DiagramColors): {
+  css: (value: string) => string
+  attribute: (value: string) => string | undefined
+} {
   const resolution = colorResolution(colors)
-  return resolvedInlineColorAttribute(escaped, resolution)
+  return {
+    css: value => resolution ? resolution.resolveCss(value, resolution.vars, 10) : value,
+    attribute: value => resolvedInlineColorAttribute(escapeAttr(value), resolution),
+  }
 }
 
 /** One consumer can reuse immutable palette preparation without retaining it
