@@ -19,8 +19,8 @@ export interface RouteContractOptions { preserveSelfLoops?: boolean; preserveLab
 export function applyDirectRouteContracts(state: RouteStorage, options?: RouteContractOptions) {
   const input = readRouteLaneInputs(state), producer = readRouteProducerAccess(state), lanes = createRouteProducerLanes(state, options)
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), count = nodes.length
-  const incidence = routeContractIncidence({ nodes, edges, id: lanes.read.id, edge: lanes.edge })
-  const terminals = assignTerminalRoster(edges, lanes.edge), feedback = createRouteFeedbackProducer(state, lanes, producer)
+  const incidence = routeContractIncidence<number, number>({ nodes, edges, id: lanes.read.id, edge: lanes.edge })
+  const terminals = assignTerminalRoster<number>(edges, lanes.edge), feedback = createRouteFeedbackProducer(state, lanes, producer)
   const groups = new Map<string, number>()
   const flatten = (at: number): void => { groups.set(input.groups[at]!.id, count + at); for (const child of input.groups[at]!.children) flatten(child) }
   for (const root of input.groupRoots) flatten(root)
@@ -33,7 +33,7 @@ export function applyDirectRouteContracts(state: RouteStorage, options?: RouteCo
   const caption = { ...lanes.read, nodes, edges, edge: lanes.edge, points: lanes.points, label: lanes.label, ownsInputs: input.ownsInputs, setLabel: producer.setLabel }
   input.verify()
   try {
-    return applyRouteContractGeometry({ edges, laneNodes: nodes,
+    return applyRouteContractGeometry<number, number, ReturnType<typeof lanes.unlabelled>>({ edges, laneNodes: nodes,
       axis: lanes.axis, classes: input.producerClasses, style: input.style, sideUse: lanes.sideUse, terminals,
       id: lanes.read.id, shape: lanes.shape, edge: lanes.edge, points: lanes.points, label: lanes.label,
       sourceOf: incidence.sourceOf, targetOf: incidence.targetOf, someIncoming: incidence.someIncoming,

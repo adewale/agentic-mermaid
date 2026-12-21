@@ -8,7 +8,7 @@ import type { ResolvedStateVisualConfig } from '../../../state/config.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../../shared/rectangle.ts'
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
-import { readRouteLayoutInputs, type RouteStorage } from './model.ts'
+import { readRouteLayoutInputs, readRouteNoteInputs, type RouteStorage } from './model.ts'
 import { refreshRouteStateNoteDrawing } from './notes.ts'
 import { translateRouteRows } from './origin.ts'
 
@@ -48,6 +48,9 @@ export function applyRouteTitle(state: RouteStorage, canvas: number, request: Re
   // ambient host profile must not silently measure a different request.
   const band = withTextMeasurementExecution(plan.textMeasurement, () => diagramTitleBand(title, state.setup.style))
   if (!band?.block || !isRetainedPixelText(band.block) || !isImmutablePixelTextPart(band.block)) throw new TypeError('Title preparation did not retain its genuine immutable block')
+  // Host measurement may change source descriptors. Authenticate the actual
+  // note roster before translation/refresh can consume authored data again.
+  readRouteNoteInputs(state)
   const block = band.block, owner = placement.identities.intern({ id: 'diagram-title', role: 'title' })
   const checkpoint = state.checkpoint()
   try {

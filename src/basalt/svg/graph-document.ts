@@ -27,7 +27,7 @@ export interface WrittenGraphWrapper {
   readonly declaredOwner: Readonly<{ index: number; id: string; role: string }>
   readonly publicIdentity?: Readonly<{ id: string; role: string }>
   /** Actually emitted closed wrapper fields, not computed CSS. */
-  readonly presentation: Readonly<{ kind: GraphWrapper['kind']; className: string; label?: string; shape?: string; semanticShape?: string; href?: string; floatingNoteId?: string; parentId?: string; from?: string; to?: string }>
+  readonly presentation: Readonly<{ kind: GraphWrapper['kind']; className: string; label?: string; shape?: string; semanticShape?: string; href?: string; floatingNoteId?: string; parentId?: string; from?: string; to?: string; target?: string; side?: 'left' | 'right' }>
 }
 /** Immutable enclosing-wrapper chain avoids copying ancestors per occurrence. */
 export interface GraphEmittedAncestor { readonly wrapper: WrittenGraphWrapper; readonly parent?: GraphEmittedAncestor }
@@ -89,11 +89,12 @@ function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument): {
   const kind = wrapper.kind
   const className = kind === 'edge-label' || kind === 'subgraph' || kind === 'concurrency-region' ? kind : wrapper.className!
   const presentation = Object.freeze({ kind, className,
-    ...(wrapper.label !== undefined ? { label: sanitizeDisplayLines(wrapper.label) } : {}), ...(wrapper.shape !== undefined ? { shape: wrapper.shape } : {}), ...(wrapper.semanticShape ? { semanticShape: wrapper.semanticShape } : {}), ...(wrapper.href ? { href: wrapper.href } : {}), ...(wrapper.floatingNoteId !== undefined ? { floatingNoteId: wrapper.floatingNoteId } : {}), ...(wrapper.parentId ? { parentId: wrapper.parentId } : {}), ...(wrapper.from !== undefined ? { from: wrapper.from } : {}), ...(wrapper.to !== undefined ? { to: wrapper.to } : {}) })
+    ...(wrapper.label !== undefined ? { label: sanitizeDisplayLines(wrapper.label) } : {}), ...(wrapper.shape !== undefined ? { shape: wrapper.shape } : {}), ...(wrapper.semanticShape ? { semanticShape: wrapper.semanticShape } : {}), ...(wrapper.href ? { href: wrapper.href } : {}), ...(wrapper.floatingNoteId !== undefined ? { floatingNoteId: wrapper.floatingNoteId } : {}), ...(wrapper.parentId ? { parentId: wrapper.parentId } : {}), ...(wrapper.from !== undefined ? { from: wrapper.from } : {}), ...(wrapper.to !== undefined ? { to: wrapper.to } : {}), ...(wrapper.target !== undefined ? { target: wrapper.target } : {}), ...(wrapper.side !== undefined ? { side: wrapper.side } : {}) })
   const publicIdentity = kind === 'edge-label' ? undefined : Object.freeze({ id: wrapper.publicId!, role: kind === 'subgraph' || kind === 'concurrency-region' ? 'group' : kind })
   let svg: string
   if (kind === 'edge-label') svg = `<g class="${presentation.className}" data-from="${escapeAttr(presentation.from!)}" data-to="${escapeAttr(presentation.to!)}" data-label="${escapeAttr(presentation.label!)}">`
   else if (kind === 'subgraph' || kind === 'concurrency-region') svg = `<g class="${presentation.className}" data-id="${escapeAttr(publicIdentity!.id)}"${kind === 'subgraph' ? ` data-region="subgraph" data-label="${escapeAttr(presentation.label!)}"` : ''}${presentation.parentId ? ` data-parent-id="${escapeAttr(presentation.parentId)}"` : ''} data-role="group">`
+  else if (kind === 'note') svg = `<g class="${presentation.className}" data-id="${escapeAttr(publicIdentity!.id)}" data-target="${escapeAttr(presentation.target!)}" data-side="${presentation.side}" data-role="note">`
   else svg = `<g class="${presentation.className}" data-id="${escapeAttr(publicIdentity!.id)}" data-label="${escapeAttr(presentation.label!)}" data-shape="${escapeAttr(presentation.shape!)}"${presentation.semanticShape ? ` data-semantic-shape="${escapeAttr(presentation.semanticShape)}"` : ''}${presentation.href ? ` data-href="${escapeAttr(presentation.href)}" role="link" tabindex="0"` : ''}${presentation.floatingNoteId !== undefined ? ` data-floating-note-id="${escapeAttr(presentation.floatingNoteId)}"` : ''} data-role="${publicIdentity!.role}">`
   const owner = recorded.identities[wrapper.owner]!
   return { svg, observation: Object.freeze({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, ...(wrapper.sourceChannels ? { sourceChannels: wrapper.sourceChannels } : {}), diagnosticIdentity: Object.freeze({ id: wrapper.diagnosticId, role: owner.role }), declaredOwner: Object.freeze({ index: wrapper.owner, id: owner.id, role: owner.role }), ...(publicIdentity ? { publicIdentity } : {}), presentation }) }
@@ -140,8 +141,9 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       plain(indentLines(components.definitions, event.indent).slice(event.indent)); tape.push(Object.freeze({ kind: 'defs', order: tape.length, source, resourceIds: components.observation.resourceIds })); continue
     }
     if (event.kind === 'connector') {
-      plain(indentLines(components.connectors[event.index]!, event.indent).slice(event.indent))
-      tape.push(Object.freeze({ kind: 'connector', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: event.index, observed: connectorGeometry, written: components.observation.operations[event.index]!.written })); continue
+      const index = event.noteLeader ? recorded.operations.length + event.index : event.index
+      plain(indentLines(components.connectors[index]!, event.indent).slice(event.indent))
+      tape.push(Object.freeze({ kind: 'connector', order: tape.length, source, ...(event.sourceBox !== undefined ? { sourceBox: event.sourceBox } : {}), ...(ancestors ? { ancestors } : {}), operationIndex: index, observed: connectorGeometry, written: components.observation.operations[index]!.written })); continue
     }
     if (event.kind === 'leaf') {
       chunks.push({ kind: recorded.labelList.operations[event.index]!.kind === 'prepared-text' ? 'text' : 'plain', value: indentLines(components.labelLeaves!.leaves[event.index]!, event.indent).slice(event.indent) })
