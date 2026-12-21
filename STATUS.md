@@ -98,9 +98,26 @@ PositionedGraph shadow or whole legacy pipeline wrapper. Follow plan§3/§8.3.
   setter restored original value replacement. `route-size-owning-{red,green}.log`.
   `bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference
   --out /workspace/basalt-evidence/route-size-development.json`:
- 216matched/0failed/1no-kernel-notrun,672exact stage1–3 checkpoints plus all
+  216matched/0failed/1no-kernel-notrun,672exact stage1–3 checkpoints plus all
   frozen source before/after counts equal; development dirty so unqualified.
   Clean freeze `/workspace/basalt-lanes/route-size` atde909267d now prepared;
   next qualified672proof +full656legacy preservation. Remaining16stages/final
   direct geometry not implemented, no G1/G7/cutover. Retired capacity retained,
   index rebuilds by revision; no speed claim. No canonical compiler active.
+- 2026-12-21T14:06:43Z — Pushed progress1ec0f03a8; clean `de909267d` proof finished.
+  Frozen `/workspace/basalt-lanes/route-size` remains clean. Command:
+  `bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference
+  --out /workspace/basalt-evidence/route-size-clean.json` —qualified=true,
+  candidateDirty=[],216matched/0failed/1no-kernel-notrun,672exactstage1–3
+  checkpoints and all frozen source before/after bend/straight counts equal.
+  `bun eval/basalt/capture.ts --out /workspace/basalt-evidence/route-size-producer-clean`
+  then `bun eval/basalt/compare.ts --oracle /workspace/basalt-evidence/place-kernel-reference
+  --candidate /workspace/basalt-evidence/route-size-producer-clean
+  --out /workspace/basalt-evidence/route-size-producer-comparison.json`:
+  qualified=true,bothdirty=[],656matched/0failed/0notrun,439kernel snapshots,
+  6170pass+final/view exactvs0821f8ee7. Logs use same report prefix `.log`.
+  No active checks or compiler. No stage4code; concrete stage4closure proposed
+  to root, including pure existing shape paint-bounds factoring before numeric
+  port-lane paint admission (no fabricated SceneNode), current-roster terminal
+  assignment and scalar note-room/pitch producers. Await approval before edits.
+  Stage3complete; remaining16stages/final direct geometry and G1–G8 unclaimed.
