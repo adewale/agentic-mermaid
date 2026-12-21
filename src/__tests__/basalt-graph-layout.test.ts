@@ -520,3 +520,29 @@ describe('Basalt bounded actual straight-claim mismatch', () => {
     expect(unknown.metrics.nodeOverlaps).toBe(0); expect(unknown.metrics.offOutlineEndpoints).toBe(0)
   })
 })
+
+test('an outer claim accessor stays unknown beside a real geometric failure while stale source custody still refuses', () => {
+  const state = actual(flow.source), original = state.edges[0]!, { path, label, ...metadata } = original, descriptors = Object.getOwnPropertyDescriptors(original.presentation)
+  delete descriptors.routeCertificate
+  let invoked = 0
+  const presentation = Object.create(null, descriptors)
+  Object.defineProperty(presentation, 'routeCertificate', { enumerable: true, get() { invoked++; throw new Error('Must not execute claim accessor') } })
+  const points = state.pathPoints(path), first = points[0]!, last = points.at(-1)!
+  state.addEdge({ ...metadata, presentation: Object.freeze(presentation) }, [first, { x: (first.x + last.x) / 2, y: first.y }, last], label === undefined ? undefined : state.point(label))
+  const a = state.nodes[0]!, b = state.nodes[1]!, ab = state.box(a.box), bb = state.box(b.box)
+  state.geometry.setBox(b.box, { owner: b.owner, role: 'node', ...rectangleFromSize(ab.x, ab.y, bb.width, bb.height) })
+  let result: ReturnType<typeof certifyGraphLayout> | undefined, failure: unknown
+  try { result = certifyGraphLayout(state) } catch (error) { failure = error }
+  expect(invoked).toBe(0)
+  expect(failure).toBeUndefined()
+  if (!result) throw new Error('No geometric receipt')
+  expect(result.status).toBe('failed'); expect(result.metrics.nodeOverlaps).toBe(1); expect(result.checks.unverifiedClaims).toBe(1)
+  const originalSource = state.graph.edges[0]!.source
+  state.graph.edges[0]!.source = 'changed-source-association'
+  expect(() => certifyGraphLayout(state)).toThrow('Route layout source or storage references changed')
+  expect(invoked).toBe(0)
+  state.graph.edges[0]!.source = originalSource
+  Object.defineProperty(state, 'geometry', { value: actual(flow.source).geometry })
+  expect(() => certifyGraphLayout(state)).toThrow('Route layout source or storage references changed')
+  expect(invoked).toBe(0)
+})
