@@ -151,7 +151,12 @@ export function addsLabelConflicts(positioned: Graph, staged: PositionedEdge[], 
 /** The pill covers a group's title band or a painted side of its frame runs
  *  through it: the measure's labelGroup conflict, for one candidate pill. */
 export function pillMeetsGroupFrame(pill: Rectangle, groups: readonly PositionedGroup[]): boolean {
-  return positionedFrames(groups).some(frame => meetsFrame(pill, frame))
+  return pillMeetsGeometryGroupFrame(pill, groups, group => group, group => group.children)
+}
+
+/** Same painted frame predicate over genuine current group boxes. */
+export function pillMeetsGeometryGroupFrame<Group>(pill: Rectangle, groups: readonly Group[], read: (group: Group) => Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height' | 'concurrencyRegion' | 'headerHeight'>, children: (group: Group) => readonly Group[]): boolean {
+  return geometryFrames(groups, read, children).some(frame => meetsFrame(pill, frame))
 }
 
 /** Concurrency regions draw no box of their own and reserve no title band. */

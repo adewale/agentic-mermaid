@@ -224,7 +224,7 @@ export function trimBoundaryEndpointRuns(edge: Pick<PositionedEdge, 'points'>, s
 
 /** Straightenable: rect-likes and diamonds anywhere on a side/facet; other
  *  PORT_EXACT shapes only through their exact ports. */
-export function isStraightenable(node: PositionedNode): boolean {
+export function isStraightenable(node: ShapeRoutingInput): boolean {
   const boundary = shapeRoutingProfile(node).boundary
   return boundary.kind !== 'envelope' && boundary.kind !== 'none'
 }
@@ -417,7 +417,7 @@ export interface CrossSpan {
  * has no angle claim and keeps the 4px a rectangle's face keeps from its
  * ends. Circles keep their single centred port: a small round glyph is
  * entered at its middle. */
-function ellipseFaceSpan(node: PositionedNode, side: PortSide, marked = true): CrossSpan | null {
+function ellipseFaceSpan(node: ShapeRoutingInput, side: PortSide, marked = true): CrossSpan | null {
   const boundary = shapeRoutingProfile(node).boundary
   if (node.shape !== 'ellipse' || boundary.kind !== 'ellipse') return null
   if (!marked) {
@@ -430,7 +430,7 @@ function ellipseFaceSpan(node: PositionedNode, side: PortSide, marked = true): C
 
 /** Cross-axis range where a straightened lane may attach to this node.
  * `marked` says whether the end there carries a marker. */
-export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1, marked = true): CrossSpan | null {
+export function attachSpan(node: ShapeRoutingInput, axis: Axis, facing: 1 | -1, marked = true): CrossSpan | null {
   const side = facingSide(axis, facing)
   const ellipse = ellipseFaceSpan(node, side, marked)
   if (ellipse) return ellipse
@@ -448,7 +448,7 @@ export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1, mar
  * node's rendered boundary. `facing` is +1 for the side facing forward flow
  * (source side), -1 for the side facing backward (target side).
  */
-export function anchorMain(node: PositionedNode, c: number, axis: Axis, facing: 1 | -1): number | null {
+export function anchorMain(node: ShapeRoutingInput, c: number, axis: Axis, facing: 1 | -1): number | null {
   const side = facingSide(axis, facing), profile = shapeRoutingProfile(node)
   const point = ellipseFaceSpan(node, side, false) ? pointOnRoutingBoundary(profile.boundary, side, c) : pointOnShapeSide(profile, side, c)
   return point?.[axis.main] ?? null
