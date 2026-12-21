@@ -900,6 +900,24 @@ describe('runPipeline invariant enforcement', () => {
     expect(fired).toEqual(['a', 'b'])
   })
 
+  test('diagnostic observation scopes restore on throw and exclude reentrant pipelines', () => {
+    const run = () => runPipeline<TestCtx>({ frozen: false, nodes: [], log: [] }, [mkPass({ id: 'a' }), mkPass({ id: 'skip', enabled: () => false })])
+    const outer: string[] = [], inner: string[] = []
+    passContract.withLayoutPassObserver(pass => {
+      outer.push(pass)
+      run() // The callback's own pipeline must not recursively observe itself.
+    }, () => {
+      run()
+      expect(() => passContract.withLayoutPassObserver(pass => { inner.push(pass); throw new Error('observer failed') }, run)).toThrow('observer failed')
+      run()
+      expect(() => passContract.withLayoutPassObserver(() => {}, () => Promise.resolve())).toThrow('must be synchronous')
+      run()
+    })
+    run() // No observation may leak out of the synchronous scope.
+    expect(outer).toEqual(['initial', 'a', 'initial', 'a', 'initial', 'a'])
+    expect(inner).toEqual(['initial'])
+  })
+
   test('a geometry pass cannot silently exceed its bend allowance', () => {
     const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }
     expect(() =>
