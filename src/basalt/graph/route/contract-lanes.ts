@@ -1,5 +1,5 @@
 import type { Point, RouteCertificate, RouteClass } from '../../../types.ts'
-import { axisFor, CLEARANCE, routeGeometrySideUse, type Axis } from '../../../layout/route-geometry.ts'
+import { axisFor, CLEARANCE, routeGeometrySideUse, allocateGeometryRoutePorts, type Axis } from '../../../layout/route-geometry.ts'
 import { countGeometryRouteCrossings, directLaneGeometryBlockers, hasDirectLaneGeometryBlocker, diamondSpreadGeometryAssignment, diamondSpreadGeometryTargetPortConstraint, satisfiesGeometryDiamondSpreadTargetPortConstraint, searchLabelGeometrySlot, sharedTrunkGeometryConflict, tryStraightenGeometry, routeThroughNodeGeometry, type LaneProofRead } from '../../../layout/route-lanes.ts'
 import { assignTerminalRoster, MIN_ARRIVAL_SLOT_PITCH } from '../../../layout/terminal-assignment.ts'
 import { geometryCandidateMarkerBlocker, geometryMarkerPeers } from '../../../layout/route-marker-clearance.ts'
@@ -14,7 +14,8 @@ import type { RouteLaneInputs, RouteProducerAccess } from './lane-inputs.ts'
 
 type Subject = Readonly<{ owner: number }>
 type Member = number | Subject
-type Scratch = { points: Point[]; label: Point | undefined; unlabelled?: true }
+type QueryMetadata = RouteLaneInputs['edges'][number]['presentation'] & { readonly labelBlock?: RouteLaneInputs['edges'][number]['labelBlock'] }
+type Scratch = { points: Point[]; label: Point | undefined; metadata: QueryMetadata }
 const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
 export function routeClaimDataField(value: object, key: string): unknown {
   let at: object | null = value
@@ -31,10 +32,10 @@ export function routeClaimDataField(value: object, key: string): unknown {
 
 /** One fresh numeric lane authority, shared by the base and final-audit
  * recipes. Single-subject probes own scratch only, never a shadow graph. */
-function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'producer', preserveLabels = false, producer?: RouteProducerAccess) {
+function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'audit' | 'producer', preserveLabels = false, producer?: RouteProducerAccess) {
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), axis = axisFor(input.direction)
-  const final = mode === 'audit' || mode === 'producer' && preserveLabels
-  const probes = new WeakMap<Subject, Scratch>(), owner = (at: Member) => typeof at === 'number' ? at : at.owner
+  const final = mode === 'caption' || mode === 'audit' || mode === 'producer' && preserveLabels
+  const probes = new WeakMap<Subject, Scratch>(), owner = (at: Member) => { if (typeof at === 'number') return at; if (!probes.has(at)) throw new TypeError('Expired route proof subject'); return at.owner }
   let probePoints: Map<number, Point[]> | undefined
   const scratch = (at: Subject): Scratch => probes.get(at) ?? (() => { throw new TypeError('Expired route proof subject') })()
   const claim = (at: number): RouteCertificate | undefined => {
@@ -48,11 +49,15 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'prod
     const row = input.edges[owner(at)]!, edge = row.presentation
     // The live roster reads declared data through Get; an audit subject is
     // the source's actual {...edge, points} copy and keeps spread semantics.
-    if (typeof at !== 'number') return { ...edge, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}), ...(scratch(at).unlabelled ? { label: undefined } : {}) }
+    if (typeof at !== 'number') return scratch(at).metadata
     return { id: edge.id, source: edge.source, target: edge.target, edgeIndex: edge.edgeIndex,
       style: edge.style, label: edge.label, labelContent: edge.labelContent, labelBlock: row.labelBlock,
       hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker,
       curve: edge.curve, animate: edge.animate, animation: edge.animation, inlineStyle: edge.inlineStyle, classNames: edge.classNames }
+  }
+  const copyMetadata = (at: number, withoutLabel = false): QueryMetadata => {
+    const row = input.edges[at]!
+    return Object.freeze({ ...row.presentation, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}), ...(withoutLabel ? { label: undefined } : {}) })
   }
   const points = (at: Member): Point[] => {
     if (typeof at !== 'number') return scratch(at).points
@@ -91,7 +96,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'prod
   const read: LaneProofRead<number, Member, number> = {
     nodes, edges, groups: input.groupRoots, id, shape, edge: data, points, label, style: input.style, classes, sideUse,
     finalLabelClearance: mode === 'base' ? undefined : final,
-    fixedLabels: mode === 'producer' ? preserveLabels : undefined,
+    fixedLabels: mode === 'caption' ? true : mode === 'producer' ? preserveLabels : undefined,
     group: at => { const group = input.groups[at]!; return { ...box(group.box), id: group.id, headerHeight: group.headerHeight, labelBlock: group.labelBlock, concurrencyRegion: group.concurrencyRegion } },
     children: at => input.groups[at]!.children, terminals: () => terminals,
     nodeCandidates(axis, cross) {
@@ -119,7 +124,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'prod
       return nearEdges(x - PAD, y - PAD, right + PAD, bottom + PAD)
     },
     spreadLane: (at, source, axis) => diamondSpreadGeometryAssignment(read, at, source, axis)?.sourceLane,
-    cacheCrossings: () => mode !== 'base' && !customTextMeasurementActive(),
+    cacheCrossings: () => (mode === 'audit' || mode === 'producer') && !customTextMeasurementActive(),
   }
   let markerRevision = -1, markerPeers: ReturnType<typeof geometryMarkerPeers<Member>> | undefined
   const markers = () => { if (!markerPeers || markerRevision !== input.geometry.revision) { markerRevision = input.geometry.revision; markerPeers = geometryMarkerPeers<Member>(edges, at => ({ ...data(at), points: points(at) }), input.style, input.ownsInputs, terminals) }; return markerPeers }
@@ -135,14 +140,27 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'prod
     label: (at: number) => label(at),
     unlabelled(at: number): Subject {
       const subject: Subject = Object.freeze({ owner: at })
-      probes.set(subject, { points: [], label: label(at), unlabelled: true })
+      probes.set(subject, { points: [], label: label(at), metadata: copyMetadata(at, true) })
       return subject
     },
+    copy(at: number, changes: { points?: Point[]; labelPosition?: Point | undefined }): Subject {
+      input.verify()
+      const metadata = copyMetadata(at), currentPoints = points(at), currentLabel = label(at), subject: Subject = Object.freeze({ owner: at })
+      probes.set(subject, { metadata, points: changes.points ?? currentPoints, label: Object.hasOwn(changes, 'labelPosition') ? changes.labelPosition : currentLabel })
+      return subject
+    },
+    withoutLabel(at: number): Subject {
+      input.verify()
+      const metadata = copyMetadata(at, true), currentPoints = points(at), currentLabel = label(at), subject: Subject = Object.freeze({ owner: at })
+      probes.set(subject, { metadata, points: currentPoints, label: currentLabel })
+      return subject
+    },
+    allocatePorts: classes ? () => allocateGeometryRoutePorts({ nodes, edges, id, shape, edge: data, points }, input.direction, classes) : undefined,
     blocked: (at: Member, coordinate: number, lo: number, hi: number, axis: Axis, carriesLabel?: boolean) => stablePoints(() => hasDirectLaneGeometryBlocker(read, at, coordinate, lo, hi, axis, carriesLabel)),
     hopBlockers(at: number, coordinate: number, lo: number, hi: number, axis: Axis) {
       input.verify()
       const subject: Subject = Object.freeze({ owner: at })
-      probes.set(subject, { points: [], label: label(at), unlabelled: true })
+      probes.set(subject, { points: [], label: label(at), metadata: copyMetadata(at, true) })
       try { return stablePoints(() => directLaneGeometryBlockers(read, subject, coordinate, lo, hi, axis)) }
       finally { probes.delete(subject); input.verify() }
     },
@@ -150,8 +168,8 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'prod
     pill: (at: number) => labelRectangle({ ...data(at), labelPosition: label(at) }, input.style),
     crossings: (at: number, proposed: Point[], limit?: number) => stablePoints(() => countGeometryRouteCrossings(read, proposed, at, limit)),
     addsCrossings(at: number, proposed: Point[]) { const prior = countGeometryRouteCrossings(read, points(at), at); return countGeometryRouteCrossings(read, proposed, at, prior) > prior },
-    markerBlocker: (at: number, proposed: Point[]) => geometryCandidateMarkerBlocker<Member>(at, { ...data(at), points: points(at) }, proposed, markers(), input.style, at),
-    findLabelSlot: (at: number, start: Point, end: Point) => stablePoints(() => searchLabelGeometrySlot(read, at, start, end)),
+    markerBlocker: (at: Member, proposed: Point[], peerOwner: Member = at) => geometryCandidateMarkerBlocker<Member>(at, { ...data(at), points: points(at) }, proposed, markers(), input.style, peerOwner),
+    findLabelSlot: (at: Member, start: Point, end: Point) => stablePoints(() => searchLabelGeometrySlot(read, at, start, end)),
     labelSlots(at: number) {
       const fixed = input.ownsInputs() ? { obstacles: undefined } : undefined
       return (start: Point, end: Point) => stablePoints(() => searchLabelGeometrySlot(read, at, start, end, fixed))
@@ -174,7 +192,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'audit' | 'prod
     probe(at: number, source: number, target: number, simplified: readonly Point[], axis: Axis, vertexLane?: number): boolean {
       input.verify()
       const subject: Subject = Object.freeze({ owner: at })
-      probes.set(subject, { points: simplified.map(point => ({ ...point })), label: label(at) })
+      probes.set(subject, { points: simplified.map(point => ({ ...point })), label: label(at), metadata: copyMetadata(at) })
       // The shared narrow phase deliberately reads a route repeatedly. Read
       // each live slab path once only for this write-free, synchronous probe.
       const previousPoints = probePoints; probePoints = new Map()
@@ -204,4 +222,15 @@ export function createRouteAuditLanes(storage: unknown) {
 export function createRouteProducerLanes(storage: unknown, options?: { preserveLabels?: boolean }) {
   const lanes = contractLaneRead(readRouteLaneInputs(storage), 'producer', Boolean(options?.preserveLabels), readRouteProducerAccess(storage))
   return { ...lanes, sideUse: lanes.sideUse!, straighten: lanes.straighten! }
+}
+
+/** The actual private-channel/excursion BASE recipe, with fixed/final labels
+ * and no certified classes, side occupancy or crossing cache. */
+export function createRouteCaptionLanes(storage: unknown) { return contractLaneRead(readRouteLaneInputs(storage), 'caption') }
+
+/** One genuine final-claim closing scan owns live writes and its final port
+ * allocator. The read-only audit above retains its write-free probe. */
+export function createRouteClosingLanes(storage: unknown) {
+  const lanes = contractLaneRead(readRouteLaneInputs(storage), 'audit', false, readRouteProducerAccess(storage))
+  return { ...lanes, sideUse: lanes.sideUse!, straighten: lanes.straighten!, allocatePorts: lanes.allocatePorts! }
 }

@@ -153,10 +153,10 @@ export function captureRouteLaneInputs(input: LaneCapture): RouteLaneInputs {
   }
   const edges: readonly RouteLaneEdge[] = Object.freeze(input.edges.map((row, at) => {
     const presentation = row.presentation, prototype = Object.getPrototypeOf(presentation)
-    const keys = [...new Set([...Object.getOwnPropertyNames(presentation).filter(key => key !== 'routeCertificate'), ...terminalFields])]
+    const keys = [...new Set([...Reflect.ownKeys(presentation).filter(key => key !== 'routeCertificate'), ...terminalFields])]
     const fields = keys.map(key => [key, data(presentation, key)] as const)
-    const ownKeys = Object.getOwnPropertyNames(presentation).filter(key => key !== 'routeCertificate')
-    const ownEnumerable = Object.keys(presentation).filter(key => key !== 'routeCertificate')
+    const ownKeys = Reflect.ownKeys(presentation).filter(key => key !== 'routeCertificate')
+    const ownEnumerable = Reflect.ownKeys(presentation).filter(key => key !== 'routeCertificate' && Object.getOwnPropertyDescriptor(presentation, key)!.enumerable)
     const source = base.edges[at]!
     if (field(presentation, 'label') && !prepared(source.labelBlock)) unknownFacts()
     const classes = field(presentation, 'classNames')
@@ -167,7 +167,7 @@ export function captureRouteLaneInputs(input: LaneCapture): RouteLaneInputs {
     const verify = () => {
       const current = input.edges[at]
       if (!current || current.owner !== row.owner || current.path !== row.path || current.sourceIndex !== row.sourceIndex || Object.getPrototypeOf(current.presentation) !== prototype) unknownFacts()
-      const currentKeys = Object.getOwnPropertyNames(current.presentation).filter(key => key !== 'routeCertificate'), currentEnumerable = Object.keys(current.presentation).filter(key => key !== 'routeCertificate')
+      const currentKeys = Reflect.ownKeys(current.presentation).filter(key => key !== 'routeCertificate'), currentEnumerable = Reflect.ownKeys(current.presentation).filter(key => key !== 'routeCertificate' && Object.getOwnPropertyDescriptor(current.presentation, key)!.enumerable)
       if (currentKeys.length !== ownKeys.length || currentKeys.some((key, index) => key !== ownKeys[index]) || currentEnumerable.length !== ownEnumerable.length || currentEnumerable.some((key, index) => key !== ownEnumerable[index])) unknownFacts()
       for (const [key, before] of fields) {
         const actual = data(current.presentation, key), owner = before.owner === presentation ? current.presentation : before.owner
