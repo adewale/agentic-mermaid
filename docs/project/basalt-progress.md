@@ -62,6 +62,26 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — cylinder and sixth route stage verified
+
+- Integrated writer `55080a20a` and route `6021131b9b`: the vertical database
+  cylinder preserves its five actual child paints and exact rail arithmetic;
+  rank distance preserves the source contacts, group regrowth, retirement and
+  rollback behavior. Other cylinder variants remain explicit refusals.
+- Clean root `341af0ca1` passes canonical core/repository typechecks and 299
+  affected tests (37,758 assertions). All 1,343 stage 1–6/source-metric
+  checkpoints match across 216 diagrams, with one no-kernel not-run. All 656
+  public SVG outputs match the frozen original byte for byte.
+- The closed graph writer matches backend/public bytes for 181/217 real graph
+  inputs; 36 requests are explicitly refused, with zero repairs or mismatches.
+  Evidence: `cylinder-rank-*.log`, `route-cylinder-rank.json`,
+  `public-svg-cylinder-rank-parity.json` and `graph-document-cylinder-corpus.json`
+  in `/workspace/basalt-evidence/`. These are functional checks, not timing or
+  complete family qualification. Thirteen route stages and G1–G8 remain open.
+- Next integration units are emitted-fact marker occlusion and the official
+  Document recipe. Bundle routing is progressing on its lane; current public
+  renderer selection remains unchanged.
+
 ### 2026-12-21 — subroutines, emitted markers and fifth route stage verified
 
 - Integrated writer `16d32ade0` and `6c2ecc7a9`: the actual subroutine
