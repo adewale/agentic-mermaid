@@ -20,7 +20,7 @@ import { DefaultBackend } from './scene/backend.ts'
 import type { ResolvedStateVisualConfig } from './state/config.ts'
 import { resolveMindmapIcon } from './mindmap/icons.ts'
 import { serializeMarkerResources } from './scene/marker-resources.ts'
-import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoff, markerIdPrefix, markerSuffix, graphEdgePathProjection } from './graph-connectors.ts'
+import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoff, markerIdPrefix, markerSuffix, graphEdgePathCommands, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
 import { labelOutsideShape, shapeLabelCenter } from './shape-label-room.ts'
 import { noteOutline } from './note-outline.ts'
@@ -103,7 +103,7 @@ export function lowerGraphDrawing<T>(
     svgOpenTag(graph.width, graph.height, colors, transparent) + '\n' +
     buildStyleBlock(font, false, colors.shadow, colors.embedFontImport),
   ))
-  const resources = graphConnectorResources(graph, style)
+  const resources = graphConnectorResources(graph, style, Boolean(marks.graphConnector))
   parts.push(drawGraphMarkerDefinitions(marks, resources.markerResources, colors))
 
   // 0. The diagram's frontmatter title, in the band layout reserved above.
@@ -126,14 +126,11 @@ export function lowerGraphDrawing<T>(
   // Each edge is a <polyline> with semantic data-* attributes. Its authored
   // edge id is its identity, unless a node or subgraph has that id too
   // (`A A@--> B`, which Mermaid accepts): that edge keeps its generated one.
-  const { edgeSceneIds } = drawGraphConnectors(marks, graph, style, resources, parts)
+  const { edgeSceneIds, edgeTokens } = drawGraphConnectors(marks, graph, style, resources, parts)
 
   // 3. Edge labels (positioned at midpoint of edge)
   // Each label is wrapped in <g class="edge-label">
-  for (const edge of graph.edges) {
-    const connectorSceneId = edgeSceneIds.get(edge)
-    if (composition?.edgeLabels !== false && edge.label && connectorSceneId) parts.push(renderEdgeLabel(marks, edge, font, style, connectorLabelSceneId(connectorSceneId)))
-  }
+  if (composition?.edgeLabels !== false) drawGraphEdgeLabels(marks, graph, font, style, edgeSceneIds, edgeTokens, parts)
 
   // 4. Nodes (shape + label wrapped in <g class="node">)
   for (const node of composition?.surfaces === false ? [] : graph.nodes) {
@@ -153,7 +150,7 @@ export function lowerGraphDrawing<T>(
 }
 
 /** Source-owned resource selection shared by full graph and connector slice. */
-function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderStyle) {
+function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderStyle, endpointOnly = false) {
   // Per-color arrow markers for edges with custom stroke via linkStyle
   const customStrokeColors = new Set<string>()
   const fixedMarkerColors = new Set<string | undefined>()
@@ -173,7 +170,7 @@ function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderSt
   const symbolBackoffs = new Map<PositionedEdge, { start: number; end: number }>()
   if (needsCircle || needsCross) for (const edge of graph.edges) {
     if (edge.style === 'invisible' || edge.points.length < 2) continue
-    const backoff = graphEdgeSymbolBackoff(edge, style, id => nodesById.get(id))
+    const backoff = graphEdgeSymbolBackoff(edge, style, id => nodesById.get(id), endpointOnly)
     if (backoff.start > 0 || backoff.end > 0) symbolBackoffs.set(edge, backoff)
   }
   const backedOff = new Map<string, MarkerDescriptor>()
@@ -198,6 +195,7 @@ function drawGraphConnectors<T>(marks: DrawingFactory<T>, graph: PositionedGraph
   addGroupIds(graph.groups)
   const edgeOccurrence = new Map<string, number>()
   const edgeSceneIds = new Map<PositionedEdge, string>()
+  const edgeTokens = marks.graphEdgeLabelGroup ? new Map<PositionedEdge, T>() : undefined
   for (const edge of graph.edges) {
     if (edge.points.length < 2) continue
     const pairKey = `${edge.source}->${edge.target}`
@@ -206,17 +204,26 @@ function drawGraphConnectors<T>(marks: DrawingFactory<T>, graph: PositionedGraph
     const sceneId = `edge:${pairKey}#${k}`
     edgeSceneIds.set(edge, sceneId)
     const identity = edge.id !== undefined && !nodeAndGroupIds.has(edge.id) ? edge.id : sceneId
-    parts.push(renderEdge(marks, edge, style, sceneId, identity, resources.markerResources, resources.symbolBackoffs.get(edge)))
+    const token = renderEdge(marks, edge, style, sceneId, identity, resources.markerResources, resources.symbolBackoffs.get(edge))
+    parts.push(token)
+    edgeTokens?.set(edge, token)
   }
-  return { parts, edgeSceneIds }
+  return { parts, edgeSceneIds, edgeTokens }
 }
-/** Connector leaves + definitions only; visual companion labels are a separate
- * producer. The same current-order loop also serves the full graph drawing. */
-export function lowerGraphConnectorDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedGraph>) {
-  const { style } = graphDrawingAppearance(ctx)
-  const resources = graphConnectorResources(ctx.positioned, style)
+/** Same actual later label pass as the full graph drawing. */
+function drawGraphEdgeLabels<T>(marks: DrawingFactory<T>, graph: PositionedGraph, font: string, style: ResolvedRenderStyle, edgeSceneIds: ReadonlyMap<PositionedEdge, string>, edgeTokens: ReadonlyMap<PositionedEdge, T> | undefined, parts: T[] = []): T[] {
+  for (const edge of graph.edges) {
+    const connectorSceneId = edgeSceneIds.get(edge)
+    if (edge.label && connectorSceneId) parts.push(renderEdgeLabel(marks, edge, font, style, connectorLabelSceneId(connectorSceneId), connectorSceneId, edgeTokens?.get(edge)))
+  }
+  return parts
+}
+export function lowerGraphConnectorDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedGraph>, options: Readonly<{ visualLabels?: boolean }> = {}) {
+  const { font, style } = graphDrawingAppearance(ctx)
+  const resources = graphConnectorResources(ctx.positioned, style, Boolean(marks.graphConnector))
   const definitions = drawGraphMarkerDefinitions(marks, resources.markerResources, ctx.colors)
-  return { definitions, ...drawGraphConnectors(marks, ctx.positioned, style, resources) }
+  const drawing = drawGraphConnectors(marks, ctx.positioned, style, resources)
+  return { definitions, ...drawing, labels: options.visualLabels ? drawGraphEdgeLabels(marks, ctx.positioned, font, style, drawing.edgeSceneIds, drawing.edgeTokens) : [] }
 }
 
 // ============================================================================
@@ -615,7 +622,8 @@ function renderEdge<T>(
     })
   }
 
-  const pathProjection = graphEdgePathProjection(edge, style, Boolean(marks.graphConnector))
+  const pathCommands = marks.graphConnector ? graphEdgePathCommands(edge, style) : undefined
+  const pathProjection = marks.graphConnector ? undefined : graphEdgePathProjection(edge, style)
   // Section A output is static and active SVG is rejected in every security
   // mode. Preserve authored animation intent as typed metadata plus a stable
   // dashed projection; a future motion layer can consume the same metadata.
@@ -662,9 +670,8 @@ function renderEdge<T>(
   }
 
   if (marks.graphConnector) {
-    if (pathProjection && !pathProjection.commands) throw new Error('Typed graph curve commands were not retained')
     return marks.graphConnector({ ...typedSemantics!(),
-      geometry: pathProjection ? { kind: 'path', commands: pathProjection.commands! } : { kind: 'polyline', points: edge.points },
+      geometry: pathCommands ? { kind: 'path', commands: pathCommands } : { kind: 'polyline', points: edge.points },
       stroke: { color: paint.stroke, width: paint.strokeWidth, ...(paint.strokeDasharray ? { dash: paint.strokeDasharray } : {}) },
       markers: { ...(startMarker ? { start: startMarker } : {}), ...(endMarker ? { end: endMarker } : {}) },
     })
@@ -703,7 +710,7 @@ function connectorLabelSceneId(connectorSceneId: string): string {
     : `${connectorSceneId}:label`
 }
 
-function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font: string, style: ResolvedRenderStyle, sceneId: string): T {
+function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font: string, style: ResolvedRenderStyle, sceneId: string, connectorSceneId: string, connector: T | undefined): T {
   // Use layout-computed label position when available (layout-aware, avoids collisions).
   // Fall back to geometric midpoint of the edge polyline.
   const mid = edge.labelPosition ?? calculatePathMidpoint(edge.points)
@@ -739,6 +746,10 @@ function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font
     paint: { fill: labelTextColor },
   })
 
+  if (marks.graphEdgeLabelGroup) return marks.graphEdgeLabelGroup({ id: sceneId, connectorSceneId, connector: connector as T,
+    from: edge.source, to: edge.target, label: edge.label!,
+    children: [{ indent: 2, node: halo }, { indent: 2, node: pill }, { indent: 2, node: content }],
+  })
   // Semantic wrapper: links label to its edge via data-from/data-to
   return marks.group({
     id: sceneId,

@@ -383,19 +383,20 @@ describe('Basalt real graph rectangular node writer', () => {
   })
 })
 
-function publicConnectorParts(svg: string): { definitions: string; connectors: string[] } {
-  const parser = new SaxesParser({ xmlns: false }), starts: Array<{ start: number; kind?: 'definitions' | 'connector' }> = []
+function publicConnectorParts(svg: string): { definitions: string; connectors: string[]; labels: string[] } {
+  const parser = new SaxesParser({ xmlns: false }), starts: Array<{ start: number; kind?: 'definitions' | 'connector' | 'label' }> = []
   let start = 0, definitions = ''
-  const connectors: string[] = []
+  const connectors: string[] = [], labels: string[] = []
   parser.on('opentagstart', () => { start = svg.lastIndexOf('<', parser.position - 1) })
-  parser.on('opentag', tag => starts.push({ start, ...(tag.name === 'defs' ? { kind: 'definitions' as const } : /(?:^| )edge(?: |$)/.test(tag.attributes.class ?? '') ? { kind: 'connector' as const } : {}) }))
+  parser.on('opentag', tag => starts.push({ start, ...(tag.name === 'defs' ? { kind: 'definitions' as const } : tag.name === 'g' && tag.attributes.class === 'edge-label' ? { kind: 'label' as const } : /(?:^| )edge(?: |$)/.test(tag.attributes.class ?? '') ? { kind: 'connector' as const } : {}) }))
   parser.on('closetag', () => {
     const open = starts.pop()!, bytes = svg.slice(open.start, parser.position)
     if (open.kind === 'definitions') definitions = bytes
     if (open.kind === 'connector') connectors.push(bytes)
+    if (open.kind === 'label') labels.push(bytes)
   })
   parser.write(svg).close()
-  return { definitions, connectors }
+  return { definitions, connectors, labels }
 }
 
 describe('Basalt actual graph connector and marker writer', () => {
@@ -450,10 +451,54 @@ describe('Basalt actual graph connector and marker writer', () => {
       }
       backedOff += written.observation.resourceIds.filter(id => id.includes('-back')).length
       expect(() => writeGraphConnectors({ ...recorded })).toThrow('recorded drawing')
-      expect(() => recordGraphConnectors(ctx, source, { visualLabels: true } as never)).toThrow('visual companion labels')
+      expect(written.labels).toEqual([])
+      expect(writeGraphConnectors(recordGraphConnectors(ctx, source, { visualLabels: true }), { idPrefix: options.idPrefix, compact: options.compact }).labels).toEqual(oracle.labels)
     }
     expect(controls).toBeGreaterThan(0)
     expect(invisible).toBeGreaterThan(0)
     expect(backedOff).toBeGreaterThan(0)
+  })
+})
+
+
+describe('Basalt actual companion edge labels', () => {
+  test('halo, pill and retained text match the actual later public label pass including authored connector ID differences', () => {
+    const fixtures = extractOfficialCorpus()
+    const sources = ['flowchart', 'state'].flatMap(family => fixtures.filter(fixture => fixture.family === family).slice(0, 8).map(fixture => fixture.source))
+    sources.push(
+      'flowchart LR\nA named@-->|"Read <b>bold</b><br/>second line 界 é"| B\nA -->|مرحبا| C\nnamed@{ curve: basis, animate: true }',
+      'flowchart TD\nA A@-->|"Protected var(--_line) url(#arrowhead) &amp;"| B\nA -->|second| B',
+      'stateDiagram-v2\nA --> B : first<br/>second & value\nB --> A : return',
+      'flowchart TD\nA ~~~|Still labeled| B',
+    )
+    let labels = 0, retained = 0, distinct = 0, invisible = 0
+    for (const source of sources) for (const options of [{}, { idPrefix: 'labels-', compact: true, shadow: true, font: 'IBM Plex Sans', style: { roles: { edge: { bendRadius: 12, fontSize: 15 } } } }] satisfies RenderOptions[]) {
+      const ctx = graphContext(source, options), recorded = recordGraphConnectors(ctx, source, { visualLabels: true }), written = writeGraphConnectors(recorded, { idPrefix: options.idPrefix, compact: options.compact })
+      const oracle = publicConnectorParts(renderMermaidSVG(source, options))
+      expect(written.labels).toEqual(oracle.labels)
+      expect(written.connectors.filter(Boolean)).toEqual(oracle.connectors)
+      expect(written.definitions).toBe(oracle.definitions)
+      expect(written.labelLeaves!.source).toEqual(written.source)
+      for (const [index, group] of recorded.labelGroups.entries()) {
+        const sourceOp = recorded.operations.find(op => op.metadata.id === group.connectorSceneId && op.metadata.publicId === group.connectorPublicId)!
+        expect(sourceOp).toBeDefined()
+        expect(recorded.identities[group.owner]!.id).toBe(group.id)
+        const wrapper = scanSvgStartTags(written.labels[index]!)[0]!
+        expect(wrapper.attributes.some(attribute => attribute.name === 'data-id' || attribute.name === 'data-role')).toBe(false)
+        if (group.connectorPublicId !== group.connectorSceneId) distinct++
+        if (sourceOp.metadata.style === 'invisible') invisible++
+        const textOp = recorded.labelList!.operations.slice(group.first, group.first + group.count).find(op => op.kind === 'prepared-text')!
+        if (textOp.kind !== 'prepared-text') throw new Error('Missing actual label preparation')
+        const block = recorded.labelList!.texts[textOp.text]!
+        expect(ctx.positioned.edges.some(edge => edge.labelBlock === block)).toBe(true)
+        retained++
+      }
+      expect(written.labelLeaves!.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
+      labels += oracle.labels.length
+    }
+    expect(labels).toBeGreaterThan(10)
+    expect(retained).toBe(labels)
+    expect(distinct).toBeGreaterThan(0)
+    expect(invisible).toBeGreaterThan(0)
   })
 })

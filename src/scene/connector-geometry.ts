@@ -120,7 +120,6 @@ export interface ConnectorPathCommands {
   readonly segments: readonly ConnectorPathProjectionSegment[]
 }
 export interface ConnectorPathProjection {
-  readonly commands?: ConnectorPathCommands
   readonly geometry: Extract<ConnectorGeometry, { kind: 'path' }>
   readonly contours: readonly ConnectorContourSemantics[]
 }
@@ -196,10 +195,8 @@ export function projectConnectorPath(
   }
 
   const points: ScenePoint[] = [{ ...start }]
-  const starts: ScenePoint[] = []
   let cursor = start
   for (const segment of segments) {
-    starts.push(cursor)
     if (segment.kind === 'line') {
       points.push({ ...segment.end })
     } else if (segment.kind === 'quadratic') {
@@ -217,30 +214,24 @@ export function projectConnectorPath(
     cursor = segment.end
   }
 
-  let startTangent: ScenePoint | undefined
-  for (let index = 0; index < segments.length && !startTangent; index++) {
-    startTangent = segmentStartTangent(starts[index]!, segments[index]!)
-  }
-  let endTangent: ScenePoint | undefined
-  for (let index = segments.length - 1; index >= 0 && !endTangent; index--) {
-    endTangent = segmentEndTangent(starts[index]!, segments[index]!)
-  }
+  return { geometry: { kind: 'path', d, points }, contours: connectorPathContours(start, segments) }
+}
 
-  return {
-    geometry: { kind: 'path', d, points },
-    contours: [{
-      start: { ...start },
-      end: { ...cursor },
-      closed: false,
-      ...(startTangent ? { startTangent } : {}),
-      ...(endTangent ? { endTangent } : {}),
-    }],
-  }
+/** Exact endpoint derivatives, without SVG serialization or curve sampling.
+ * Endpoint-only marker consumers must not present this as full stroke geometry. */
+export function connectorPathContours(start: ScenePoint, segments: readonly ConnectorPathProjectionSegment[]): readonly ConnectorContourSemantics[] {
+  const starts: ScenePoint[] = []
+  let cursor = start
+  for (const segment of segments) { starts.push(cursor); cursor = segment.end }
+  let startTangent: ScenePoint | undefined
+  for (let index = 0; index < segments.length && !startTangent; index++) startTangent = segmentStartTangent(starts[index]!, segments[index]!)
+  let endTangent: ScenePoint | undefined
+  for (let index = segments.length - 1; index >= 0 && !endTangent; index--) endTangent = segmentEndTangent(starts[index]!, segments[index]!)
+  return [{ start: { ...start }, end: { ...cursor }, closed: false,
+    ...(startTangent ? { startTangent } : {}), ...(endTangent ? { endTangent } : {}) }]
 }
 
 export interface RoundedConnectorPathOptions {
-  /** Retain existing controls at creation; no sampling or d parsing. */
-  readonly retainCommands?: boolean
   /** Protected straight lengths at marked endpoints, already in route units. */
   readonly terminalClearance?: { readonly start?: number; readonly end?: number }
   /** Mermaid's flowchart router measures arbitrary segments geometrically;
@@ -248,6 +239,7 @@ export interface RoundedConnectorPathOptions {
   readonly metric?: 'euclidean' | 'manhattan'
   /** Coordinate precision used by the compatibility SVG path serializer. */
   readonly precision?: number
+  /** Only the complete legacy projection samples at this tolerance. */
   readonly tolerance?: number
 }
 
@@ -298,15 +290,15 @@ function terminalTurn(points: readonly ScenePoint[], start: boolean): number {
 }
 
 /**
- * Central compatibility serializer and semantic projection for Mermaid's
- * rounded routed connectors. It intentionally supports both historical
- * distance metrics while sharing one Q-segment model and one flattening path.
+ * Numeric command producer for rounded routed connectors, before choosing any
+ * SVG serialization or sampling. Both historical distance metrics retain the
+ * same Q controls, terminal clearance and coordinate precision.
  */
-export function projectRoundedConnectorPath(
+export function roundedConnectorCommands(
   points: readonly ScenePoint[],
   radius: number,
   options: RoundedConnectorPathOptions = {},
-): ConnectorPathProjection {
+): ConnectorPathCommands {
   if (points.length === 0) {
     throw new RangeError('Rounded connector paths require at least one point')
   }
@@ -324,15 +316,12 @@ export function projectRoundedConnectorPath(
     for (let index = 1; index < points.length; index++) {
       segments.push({ kind: 'line', end: points[index]! })
     }
-    const d = `M${points.map(point => `${point.x},${point.y}`).join(' L')}`
-    const projection = projectConnectorPath(d, first, segments, options.tolerance)
-    return options.retainCommands ? { ...projection, commands: { syntax: 'rounded', start: first, segments } } : projection
+    return { syntax: 'rounded', start: first, segments }
   }
 
   // Collinear waypoints do not interrupt a protected straight terminal.
   const startTurn = clearance?.start ? terminalTurn(points, true) : -1
   const endTurn = clearance?.end ? terminalTurn(points, false) : -1
-  const parts: string[] = [`M${first.x},${first.y}`]
   for (let index = 1; index < points.length - 1; index++) {
     const previous = points[index - 1]!
     const current = points[index]!
@@ -343,24 +332,37 @@ export function projectRoundedConnectorPath(
       index === startTurn ? routeDistance(first, current, metric) - clearance!.start! : Infinity,
       index === endTurn ? routeDistance(points.at(-1)!, current, metric) - clearance!.end! : Infinity))
     if (cornerRadius <= 0) {
-      parts.push(`L${current.x},${current.y}`)
       segments.push({ kind: 'line', end: current })
       continue
     }
 
     const before = pointToward(current, previous, cornerRadius, metric, options.precision)
     const after = pointToward(current, next, cornerRadius, metric, options.precision)
-    parts.push(`L${before.x},${before.y}`)
-    parts.push(`Q${current.x},${current.y} ${after.x},${after.y}`)
     segments.push({ kind: 'line', end: before })
     segments.push({ kind: 'quadratic', control: current, end: after })
   }
 
   const last = points.at(-1)!
-  parts.push(`L${last.x},${last.y}`)
   segments.push({ kind: 'line', end: last })
-  const projection = projectConnectorPath(parts.join(' '), first, segments, options.tolerance)
-  return options.retainCommands ? { ...projection, commands: { syntax: 'rounded', start: first, segments } } : projection
+  return { syntax: 'rounded', start: first, segments }
+}
+
+/** Legacy compatibility spelling. Typed graph selection never calls this. */
+export function serializeConnectorPathCommands(commands: ConnectorPathCommands): string {
+  const { start, syntax } = commands
+  let d = syntax === 'cubic' ? `M ${start.x} ${start.y}` : `M${start.x},${start.y}`
+  for (const segment of commands.segments) {
+    if (segment.kind === 'line') d += ` L${segment.end.x},${segment.end.y}`
+    else if (segment.kind === 'quadratic') d += ` Q${segment.control.x},${segment.control.y} ${segment.end.x},${segment.end.y}`
+    else d += ` C ${segment.control1.x} ${segment.control1.y}, ${segment.control2.x} ${segment.control2.y}, ${segment.end.x} ${segment.end.y}`
+  }
+  return d
+}
+
+/** Existing complete projection for actual legacy geometry/hit/bounds users. */
+export function projectRoundedConnectorPath(points: readonly ScenePoint[], radius: number, options: RoundedConnectorPathOptions = {}): ConnectorPathProjection {
+  const commands = roundedConnectorCommands(points, radius, options)
+  return projectConnectorPath(serializeConnectorPathCommands(commands), commands.start, commands.segments, options.tolerance)
 }
 
 /** Continuous contours without reparsing SVG path data. */
