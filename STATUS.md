@@ -246,3 +246,33 @@ PositionedGraph shadow or whole legacy pipeline wrapper. Follow plan§3/§8.3.
   no G1–G8/cutover/performance claim. Next stage7 shared ownership proposal
   sent to root: bundle controller, true scalar terminal join, marker predicate
   access and existing construction-evidence record, no fake positioned graph.
+- 2026-12-21T15:40:56.462501+00:00 — Pushed consolidated stage6 proof log; source6021131b9 remains frozen/qualified. No lane check/compiler active. Next stage7 ownership coordination; root owns canonical checks.
+- 2026-12-21T15:44:54.505891+00:00 — Pushed bundle construction-evidence checkpoint (HEAD): stable path tokens plus journalled record/member restoration survive label-row replacement, translation, clipping and rollback; interior edits lose proof. Focused89 tests/717 assertions, lint4/diff passed. Stage7 producer/marker controller incomplete; root owns canonical checks, no lane compiler. Continue approved bundling closure.
+- 2026-12-21T16:01:06.135897+00:00 — Pushed coherent stage7 source checkpoint (HEAD). Development216/1566 exact checkpoints plus original source live construction/member and bend/straight evidence;0fail/1no-kernel. Focused105 tests/921 assertions, lint8/diff pass. Root owns canonical compiler; clean route-bundle freeze prepared, qualified/full656 proof next. Prerequisite58b body assertion typo718 corrected here: actual717. Remaining12 stages, no G1/G7/cutover claim.
+- 2026-12-21T16:03:29.558921+00:00 — Clean stage7 proof complete, source7eacf7d4a
+  frozen `/workspace/basalt-lanes/route-bundle`. `bun eval/basalt/route.ts --reference
+  /workspace/basalt-evidence/place-kernel-reference --reference-source
+  /workspace/basalt-lanes/place-reference --out /workspace/basalt-evidence/route-bundle-clean.json`:
+  qualified=true,both sources clean,216 matched /0 failed /1 explicit no-kernel
+  not-run;1566 exact stage1–7 snapshots. The unchanged082 producer reruns must
+  also match saved captures; its live member set/construction records and actual
+  bend/straight rubric independently match candidate ownership/counters. Missing
+  ownership or budget checkpoints fail. Real official#83 constructs all4 bus
+  routes, preserves duplicate junction points and source order, reads bends6→0 /
+  straight2→0, and restores actual ranges/activity/ownership/contributions under
+  rollback. Interior edits lose bend exemption; uniform translation retains it;
+  explicit clipping renews current construction evidence. Stage7 direct trials
+  journal real path ranges and restore before accepted publication; default
+  keeps its private staged roster/cache-copy/index behavior. No hard metric is
+  invented; the original paint/marker/contact/false-reading gates retain authority.
+  `bun eval/basalt/capture.ts --out /workspace/basalt-evidence/route-bundle-producer-clean`
+  then `bun eval/basalt/compare.ts --oracle /workspace/basalt-evidence/place-kernel-reference
+  --candidate /workspace/basalt-evidence/route-bundle-producer-clean --out
+  /workspace/basalt-evidence/route-bundle-producer-comparison.json`:qualified=true,
+  both clean,656 matched /0 failed /0 not-run. Focused105 tests/921 assertions,
+  lint8/diff green. Root owns canonical core→repo on combined source; no lane
+  check/compiler active. No G1–G8/cutover/performance claim; remaining12 stages.
+  Stage18 origin split is assigned separately; route-geometry.ts reserved there.
+  Next APPROVED stage8 numeric clipping helper +minimal pipeline delegation,
+  actual route writes/explicit construction renewal and lazy journalled endpoint
+  approach contributions enforcing the original portRate/approach budget.
