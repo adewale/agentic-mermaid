@@ -3,6 +3,8 @@ import type { ConnectorDirection, MarkerDescriptor, SceneDoc, SceneNode, ScenePo
 import * as marks from './marks.ts'
 import type { ConnectorPathCommands } from './connector-geometry.ts'
 import type { DiagramColors } from '../theme.ts'
+import type { DocumentNodePathOperands } from '../shape-outline.ts'
+import type { MarkPaint } from './ir.ts'
 
 /** One lowering program, with a consumer selected before any marks are built. */
 export interface DrawingDocument<T> extends Omit<SceneDoc, 'parts'> { parts: T[] }
@@ -55,6 +57,13 @@ export interface GraphHeaderBandRecipe {
   readonly side?: 'left' | 'right'
   readonly paint: Readonly<{ fill: string; stroke: string; strokeWidth?: string; strokeDasharray?: string }>
 }
+/** Official Document node geometry selected before its old d serialization. */
+export interface GraphDocumentNodePathRecipe {
+  readonly id: string
+  readonly role: 'node'
+  readonly geometry: DocumentNodePathOperands
+  readonly paint: Readonly<MarkPaint>
+}
 /** Actual graph resources and final-order edge metadata; no raw SVG/attrs. */
 export interface GraphMarkerDefinitionsRecipe {
   readonly id: 'defs'
@@ -88,6 +97,7 @@ export type DrawingFactory<T> = {
   graphDocumentOpen?(recipe: CommonDocumentRecipe): T
   graphSubgraphGroup?(recipe: GraphSubgraphGroupRecipe<T>): T
   graphHeaderBand?(recipe: GraphHeaderBandRecipe): T
+  graphDocumentNodePath?(recipe: GraphDocumentNodePathRecipe): T
   graphNodeGroup?(recipe: GraphNodeGroupRecipe<T>): T
   graphEdgeLabelGroup?(recipe: GraphEdgeLabelGroupRecipe<T>): T
   graphMarkerDefinitions?(recipe: GraphMarkerDefinitionsRecipe): T

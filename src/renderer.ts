@@ -24,7 +24,7 @@ import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoff, mark
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
 import { labelOutsideShape, shapeLabelCenter } from './shape-label-room.ts'
 import { noteOutline } from './note-outline.ts'
-import { paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
+import { documentNodeOutline, paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
 import { drawnStateNoteConnector } from './state-note-connector.ts'
@@ -881,7 +881,12 @@ function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, styl
   const fill = inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)'
   const stroke = inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)'
   const strokeWidth = inlineStyle?.['stroke-width'] ?? String(style.nodeLineWidth)
-  const piece = shapeOutline(node, { fill, stroke, strokeWidth, strokeDasharray: authoredStrokeDasharray(inlineStyle?.['stroke-dasharray']) ?? undefined }, style.cornerRadius)
+  const paint = { fill, stroke, strokeWidth, strokeDasharray: authoredStrokeDasharray(inlineStyle?.['stroke-dasharray']) ?? undefined }
+  if (marks.graphDocumentNodePath && node.semanticShape === 'doc') {
+    const selected = documentNodeOutline(node, paint, true)
+    return marks.graphDocumentNodePath({ id: `node-shape:${node.id}`, role: 'node', geometry: selected.geometry, paint: selected.paint })
+  }
+  const piece = shapeOutline(node, paint, style.cornerRadius)
 
   return marks.shape({
     id: `node-shape:${node.id}`,
