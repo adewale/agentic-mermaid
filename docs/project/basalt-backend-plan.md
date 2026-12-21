@@ -1,0 +1,647 @@
+# Basalt: an end-to-end rendering pipeline — plan
+
+21 December 2026. **Proposal; nothing here is implemented.** Base: main
+`78dc574`. Integration branch: `basalt-backend`. Lane branches: `basalt/<lane>`.
+`TODO.md` (PERF-2) owns status; this document explains the contract, the
+evidence behind it and how the work is staffed.
+
+"Basalt" is the working name for a new rendering pipeline that every diagram
+family runs on, from admitted source to SVG, PNG and terminal output. It keeps
+one set of data structures for positioning, drawing, validation and
+certification. It is not another graph-layout engine: the first phase keeps
+today's placement and routing decisions and must reproduce today's geometry.
+
+The owner's word for this is "backend". In this repository "backend" already
+names Scene paint backends (`src/scene/backend.ts`), so code and documents say
+**Basalt pipeline**.
+
+## 1. Summary
+
+- **The gap.** A session probe (§2.2, not a Trident result) puts Agentic
+  Mermaid's warm SVG render at 3.5–11× Mermaid 13.0.0's time on small diagrams
+  and 44× on a generated 50-node flowchart. Mermaid 13 is itself 1.4–12× slower
+  than Pele on the same fixtures.
+- **Why a pipeline, not a patch.** The CPU profile is flat: no function above
+  4.1% of samples, and about a quarter of the time is in runtime built-ins
+  (`JSON.stringify`, `structuredClone`, `Object.freeze`, array `map`/`filter`).
+  The cost is the shape of the pipeline: about seven intermediate
+  representations, defensive copies at each boundary, per-pass rebuilding of
+  obstacle sets and 8–10 re-scans of the finished SVG string. Twelve bolt-on
+  performance flags were measured in October; the study recommended none of
+  them as a default (§2.4).
+- **The design.** One integer geometry store on the existing layout grid, one
+  identity table, one measured-text table, one spatial index and one paint
+  list, shared by placement, routing, drawing and certification. The SVG is
+  written once by a single writer that is safe by construction.
+- **The safety net.** Phase A must reproduce the current pipeline's geometry
+  exactly on the real-diagram corpus, pass by pass. The existing pipeline is
+  the oracle, so aesthetics cannot drift unnoticed. This is the main
+  difference from the retired PR #449 backend, which needed a
+  non-inferiority argument it never completed.
+- **The target.** Comparable to Mermaid 13: time ratio ≤ 1.25 (geometric mean
+  across families on Trident's common-success subset), no family above 2.0,
+  with certification on and no loss on any correctness gate (§6).
+- **Theoretical best.** About 3× faster than Mermaid 13 per warm render in
+  TypeScript, about 1.5–2.3× with Agentic Mermaid's certification retained
+  (§7).
+- **Staffing.** Eighteen lanes in eight waves, each lane one sub-agent with
+  exclusive files, its own branch, an executable definition of done, and a
+  commit-and-push at least every hour and at every checkpoint (§8).
+
+## 2. Evidence
+
+### 2.1 The engines Agentic Mermaid runs today
+
+Counts are `wc -l` over non-test `.ts` at `78dc574`. `src/` holds 226,013
+non-test lines; `src/__tests__` holds 192,664.
+
+| Engine | Where | Lines | Used by |
+| --- | --- | ---: | --- |
+| ELK layered port (placement) | `src/elk-layered/kernel/`, `src/elk-instance.ts` | 7,958 | flowchart, state, agentflow, usecase, class, er, requirement, architecture, swimlane |
+| Graph engine around ELK (candidates, 19-pass route pipeline, certification) | `src/layout-engine.ts`, `src/layout/`, `src/route-contracts.ts`, `src/route-finishing.ts` | ≈21,700 | the same nine families, in part |
+| Shared orthogonal router | `src/layout/orthogonal-router.ts` | 914 | eventmodeling, gantt, swimlane, block, c4, gitgraph, architecture |
+| Own layout, one per family | `src/<family>/layout.ts` and neighbours | varies | the other 24 families |
+| Terminal cell layout and drawing | `src/ascii/` | 20,911 | every family, separately from pixel layout |
+| Scene, direct drawing, paint certification, sketch backends | `src/scene/` | 18,714 | every family |
+| SVG string post-processing and output security | `src/graphical-render.ts`, `src/svg-*.ts`, `src/output-security.ts` | ≈2,000 | every graphical output |
+
+Twenty-four of 33 families carry their own layout code, and every family has a
+second, separate terminal layout. For comparison, Mermaid's own count puts
+Pele's whole `src/` at 47.6k lines and Mermaid 13's packages at 195.3k
+([mermaid-v13 #813](https://github.com/mermaid-js/mermaid-v13/issues/813)).
+
+Between parse and the SVG string, the ELK path builds about seven forms:
+the frozen request, the family model (copied again for captions and font
+text), the ELK input and output trees (`structuredClone`d into and out of the
+cache, keyed by `JSON.stringify`), `PositionedGraph` (mutated by 19 passes, for
+up to three candidates), `FamilyPositionedView`, a direct-drawing fragment tree
+or `SceneDoc`, and the string. The string is then rewritten or re-scanned by
+about ten steps: colour inlining, viewport expansion, a full XML parse for
+uncalibrated text, id namespacing, accessibility, number formatting, style
+scoping, compaction and the output-security walk.
+
+### 2.2 Session probe: where the time goes
+
+**This is a probe, not a baseline.** One 4-vCPU cloud container, Bun 1.4.4,
+each renderer's public SVG API, 15 warm-up calls then the median of 60 renders,
+with a never-seen label in every source so result caches cannot answer. Outputs
+were not checked for correctness. `flowchart-50` is generated, so it is a
+robustness input, not a real diagram. §5 replaces all of this with Trident.
+
+| Fixture | Mermaid 13.0.0 | Pele 1.13.0 | AM `78dc574` | BM 1.1.3 | ZM 5.18.0 | AM ÷ M13 | M13 ÷ Pele |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| flowchart, 7 nodes | 1.49 ms | 0.73 | 11.43 | 7.59 | 5.88 | 7.7 | 2.1 |
+| flowchart, 50 nodes | 3.42 | 2.42 | 150.34 | 53.33 | 57.94 | 44.0 | 1.4 |
+| sequence | 0.77 | 0.29 | 5.64 | 0.09 | 0.41 | 7.4 | 2.6 |
+| class | 1.02 | 0.56 | 7.20 | 3.08 | 3.28 | 7.1 | 1.8 |
+| state | 0.85 | 0.57 | 9.22 | 4.74 | 4.41 | 10.8 | 1.5 |
+| er | 1.09 | 0.47 | 6.24 | 3.07 | 3.62 | 5.7 | 2.3 |
+| pie | 0.36 | 0.09 | 2.25 | unsupported | 0.08 | 6.3 | 3.9 |
+| gantt | 0.72 | 0.09 | 2.52 | unsupported | 0.16 | 3.5 | 8.5 |
+| mindmap | 0.75 | 0.06 | 4.98 | unsupported | 0.51 | 6.6 | 12.5 |
+
+Mermaid 12 needs a DOM and was not in this probe. Agentic Mermaid's terminal
+output took 1.3–6.3 ms on the small fixtures and 111 ms on `flowchart-50`.
+
+Stage shares from the repository's own observer
+(`withRenderStageObserver`, inclusive times):
+
+| Fixture | Total | request | layout (of which ELK) | drawing | paint certification | svg-security |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| flowchart, 7 nodes | 12.9 ms | 0.6 | 7.7 (2.2) | 2.4 | 1.4 | 0.3 |
+| flowchart, 50 nodes | 146.4 | 1.0 | 121.0 (24.9) | 11.6 | 9.2 | 1.6 |
+| sequence | 5.4 | 0.4 | 1.0 | 2.8 | 0.6 | 0.2 |
+| class | 5.5 | 0.3 | 1.5 | 2.3 | 0.8 | 0.2 |
+| pie | 2.4 | 0.4 | 0.5 | 1.0 | 0.2 | 0.1 |
+
+Three readings:
+
+1. On graphs, ELK is under a fifth of the time. The rest of `layout` is the
+   19-pass route pipeline and its certification, which is where quality comes
+   from and what must be kept.
+2. Drawing a three-slice pie costs 1.0 ms, more than Mermaid 13's whole render
+   of it (0.36 ms). Drawing and the request stage are fixed costs that every
+   family pays.
+3. Paint certification alone (0.2–1.4 ms) is the size of a whole Mermaid 13
+   render. It has to become a sweep over shared structures, not a second
+   derivation.
+
+A CPU profile of `flowchart-50` has no dominant function: `collectLaneBlockers`
+4.1%, a `port-lanes` closure 3.3%, `JSON.stringify` 2.4%, with 23.7% of samples
+in runtime built-ins. Mermaid's maintainers found the same shape when they
+compared v13 with Pele: "no large function called more often than needed", the
+excess spread 1–2% at a time
+([mermaid-v13 #866](https://github.com/mermaid-js/mermaid-v13/issues/866)).
+
+### 2.3 What Pele does, and what Mermaid 13 took from it
+
+Pele ([obsidianmd/pele](https://github.com/obsidianmd/pele), 1.13.0, MIT) is
+synchronous, has no runtime dependencies, needs no DOM, uses its own layout and
+themes with CSS variables. Mermaid 13.0.0 was published on 16 December 2026.
+
+| Idea | Pele | Mermaid 13 | Source |
+| --- | --- | --- | --- |
+| Render without a DOM | yes | yes; text measured from shipped font tables (`mermaid/fonts/*.json`), so "labels can come out slightly off" | [discussion #8685](https://github.com/orgs/mermaid-js/discussions/8685), 13.0.0 package |
+| One shared layered engine for graph families | ≈3,170 lines | Pele's engine, ported and grown to ≈5,450 lines (layout-graph translation, input checks, a tight retry, grid, sides, end labels, group titles) | #866 |
+| Shared SVG primitives (shapes, edges, clusters) in core | yes | adopted after measuring that each graph type carried its own copy | #813 |
+| SVG written as strings | template strings, escaping only inserted user text | a writer that checks every attribute against an allow-list and escapes every value; an array-join writer was tried and cost 10–18% more | #866 |
+| Themes as CSS variables, recolour without re-render | yes | yes | [v13 comparison](https://mermaid.ai/open-source/v13/) |
+| Core plus one lazily loaded module per family | `pele/core` + `pele/diagrams/*` | `@mermaid-js/core` + one `@mermaid-js/diagram-*` package per family | package manifests |
+| Hard limits on nodes, edges, depth, output | yes | yes | v13 comparison |
+
+What Mermaid 13 added on top is why it is slower than Pele: parser error
+recovery and multiple diagnostics, AST nodes with ids and source ranges,
+`data-ast` ids in the SVG, escaping everywhere, an ASCII output, plugins for ELK
+and HTML labels. Mermaid's own measurement: 1.8–3.75× Pele's CPU instructions
+per warm render, 4–5× the calls, 1.5–3.4× the allocated bytes; core plus
+flowchart is 147 KB gzip against Pele's 68 KB (#866, #813). Its core also holds
+layout validation (`layout/validate`, `layout/check`) and terminal ownership
+and repair modules beside the layout engine, which is the shape this plan
+proposes for us.
+
+Layout quality is the standing complaint about v13 in its own discussion
+(edges over labels, piled arrowheads, a nine-step flowchart 1,704 px wide), and
+a maintainer asks whether users would accept slower rendering for better
+layout. That is the trade Agentic Mermaid already made. Basalt's job is to stop
+paying more for it than it costs.
+
+Per `CLAUDE.md`, Mermaid 13 and Pele are performance peers and reference
+renderers here, never a rendering spec. The syntax pin stays Mermaid 12.2.0.
+
+### 2.4 What we already tried
+
+- **PR #449, the "Native" graph layout** (removed 17 November 2026,
+  `c6fb360c`). An alternative placement engine beside ELK. It changed
+  coordinates, so it needed six acceptance contracts including blinded
+  non-inferiority on aesthetics and parity across cold, warm, cached and
+  edited regimes. None were met
+  ([archive](archive/pr449-owned-layout/README.md)).
+- **Twelve default-off performance flags** (October 2026: `graph-index`,
+  `scene-arena`, `svg-passes`, `text-spans`, `position-cache`, `paint-bvh`,
+  `incremental-order`, `terminal-tiles`, `persistent-mutations`,
+  `gantt-intervals`, `sankey-csr`, `indexed-layout`). Each replaced one
+  structure inside the existing pipeline. The
+  [final study](flagged-performance-final-2026-10-20.md) left every flag off:
+  the best profile helped exact repeated requests and still had a slower
+  aggregate score. Two of them, `text-spans` and `position-cache`, are on by
+  default today (`src/experimental-performance.ts`), and the gap in §2.2 is
+  measured with them on.
+
+Basalt differs from both in three ways. It keeps placement and routing
+decisions, so the old pipeline is an exact oracle. It replaces the structures
+all stages share, so no stage converts into and out of a local optimisation.
+And it retires the old path family by family at cutover, so two pipelines never
+ship as alternatives.
+
+## 3. Contract
+
+**Observable contract.** For every admitted request, the Basalt pipeline
+returns the same public result shapes as today (`renderMermaidSVG`,
+`…WithReceipt`, PNG, ASCII/Unicode, resolved Scene, `verify`), with:
+
+1. the same authored identities, parents, endpoints and owned ink;
+2. in Phase A, the same geometry on the layout grid as the current pipeline;
+3. certification statuses that are never more favourable than the current
+   pipeline's for the same geometry;
+4. deterministic bytes: identical input gives identical output across runs and
+   across Bun, Node and Chromium.
+
+**Producer.** `src/basalt/` (new). **Consumers.** The public render entries,
+the agent surface (`verify`, typed mutations, `describe`), the CLI and MCP
+server, the browser bundles, the editor preview, sketch and external Scene
+backends, and Trident's adapters.
+
+**Distinctions it must preserve.** Layout certification, paint certification
+and terminal certification stay three checks with their own coverage reports.
+A certificate remains layout's claim and certification the check of the
+drawing. `passed`, `failed` and `unverified` stay distinct; unknown is never a
+pass. Pixel and terminal-cell geometry stay in separate adapters; they share
+identities and display interpretation, not coordinates. Structured, opaque and
+preserved bodies keep their meanings. `layoutSafety: 'strict'` keeps requiring
+complete passed evidence.
+
+**Evidence that would disprove it.** Any real diagram whose Phase A geometry
+differs without a reviewed classification; a seeded geometry defect that
+Basalt certifies as passed; lost or garbled content; SVG, typed body,
+serializer and terminal disagreeing; output Mermaid 12.2.0 cannot read from a
+serializer; a Trident correctness count below today's; a family slower than
+before cutover.
+
+**Not in this contract.** New syntax, new families, changes to what we read or
+write, new placement algorithms (Phase B, separately authorised), math labels,
+a WASM kernel.
+
+## 4. Architecture
+
+```mermaid
+flowchart TD
+  SRC[Admitted source] --> MODEL[Family model]
+  MODEL --> IDS[Identity table]
+  MODEL --> TEXT[Measured-text table]
+  IDS --> SLAB[Geometry slab]
+  TEXT --> SLAB
+  SLAB --> PLACE[Place]
+  PLACE --> ROUTE[Route passes]
+  ROUTE --> INDEX[Spatial index]
+  INDEX --> ROUTE
+  ROUTE --> PAINT[Paint list]
+  PAINT --> SVG[Single-pass SVG writer]
+  PAINT --> SCENE[Scene adapter]
+  SLAB --> CERT[Certification sweep]
+  INDEX --> CERT
+  PAINT --> CERT
+  CERT --> RECEIPT[Receipt, built on demand]
+  IDS --> TERM[Terminal cell slab]
+  TEXT --> TERM
+  TERM --> ASCII[ASCII and Unicode]
+```
+
+### 4.1 Shared structures
+
+These names are proposals. Each gets a glossary row in the change that
+introduces it in code.
+
+| Structure | What it holds | Replaces |
+| --- | --- | --- |
+| **Identity table** | Authored ids interned to dense integers; parent and endpoint references as integers; source spans into the one admitted source buffer | Per-stage string maps, id re-derivation in drawing, certification and terminal |
+| **Measured-text table** | Each distinct (text, face, weight, size, wrap width) measured once per request, with line breaks and run advances; built on the existing prepared-text contract | ≈92 measurement call sites with per-stage caches |
+| **Geometry slab** | Boxes, route points, label seats, ports and marker footprints in typed arrays of **integer layout-grid units** (the existing 1/128 px grid), with an owner index per primitive and a revision counter | `PositionedGraph` and the 33 `Positioned*Diagram` object graphs, `FamilyPositionedView`, defensive clones at custody boundaries |
+| **Spatial index** | A uniform grid over the slab, updated by revision, answering "what is in this band" for routing, label seating and both certifications | Per-pass obstacle collection (`collectLaneBlockers`, `obstacles`), separate paint-geometry inspection |
+| **Paint list** | Ordered draw operations that reference slab primitives and resolved paint | Direct-drawing fragment trees; the `SceneDoc` on the default path |
+| **Evidence table** | Geometric witnesses and certificates appended as decisions are made, keyed by primitive | Evidence re-derived from positioned objects and from the SVG string |
+
+Integer grid units make equality exact, which the certifiers already rely on,
+and make a slab snapshot a flat copy of a few arrays. A pass that must be able
+to roll back (the metric-budget contract in `src/layout/pass.ts`) records a
+write log and undoes it, instead of cloning the graph.
+
+The terminal adapter uses the same slab type in cell units, with the same
+identity and text tables. Cell layout rules stay in `src/ascii/`.
+
+### 4.2 Stages
+
+1. **Admission** is unchanged in meaning. The plan-building work that today
+   costs 0.3–0.6 ms per render is reduced by keying prepared options and
+   appearance on the admitted snapshot.
+2. **Parse** keeps the existing parsers and typed bodies; the agent surface
+   depends on them. Parse cost is measured separately in the baseline, and a
+   parser is rewritten only if it exceeds its budget on real diagrams.
+3. **Place.** Graph families call the ELK kernel directly from the slab: no
+   ELK JSON tree, no stringified cache key, no structured clone. Alternates
+   (`separate-hierarchy`, `without-corank`) share the kernel prefix they have
+   in common. Other families write boxes straight into the slab from a small
+   set of kits (§4.3).
+4. **Route.** The 19 passes are ported, in order, onto slab and index
+   accessors. Each pass declares the features it acts on (parallel edges,
+   self-loops, bundles, notes); a graph without the feature skips the pass.
+   Metric budgets are computed from counters the index maintains, not by
+   re-measuring the whole graph after each pass.
+5. **Paint.** Each family emits paint operations. Shapes, connectors, markers,
+   clusters, titles, axes and legends come from shared primitives.
+6. **Write.** One writer emits the SVG in a single pass. It formats each
+   number once, namespaces ids and scopes styles as it writes, and only it
+   writes bytes, so the security properties hold by construction and the
+   string is not re-parsed. The existing string inspectors stay as a
+   development-time differential oracle, the way elkjs is for the ELK port.
+7. **Certify.** Layout and paint certification sweep the slab, the index and
+   the paint list as written. Soundness does not depend on the producer's
+   beliefs: the writer records the exact values it emitted and certification
+   reads those.
+8. **Receipt.** Built on demand from the evidence table, as today.
+9. **Other outputs.** PNG rasterises the written SVG as today. Sketch looks,
+   external Scene backends and the resolved-Scene API get a `SceneDoc` from an
+   adapter over the paint list.
+
+### 4.3 Family kits
+
+| Kit | Families |
+| --- | --- |
+| Graph (ELK kernel + route passes) | flowchart, state, agentflow, usecase, class, er, requirement |
+| Placed graph (own placement + orthogonal router) | architecture, swimlane, c4, block, eventmodeling, gitgraph |
+| Lifeline | sequence, zenuml |
+| Chart (scales, ticks, axes, legends) | xychart, gantt, pie, radar, quadrant, sankey, treemap, packet |
+| Tree and list | mindmap, treeview, ishikawa, timeline, kanban, journey |
+| Region and track | venn, wardley, cynefin, railroad |
+
+### 4.4 What is removed at cutover
+
+A family cuts over when it passes §6 on Basalt. Its old layout glue, positioned
+types, positioned-view projection and direct-drawing producer are deleted in
+the same change, and the family's row leaves "Open transitions" in `TODO.md`.
+A cutover must not add net lines to `src/` outside `src/basalt/`.
+
+## 5. Baseline with Trident
+
+Trident ([adewale/trident](https://github.com/adewale/trident), `781662e` on
+10 December) already measures Pele 1.13.0, Agentic Mermaid 0.5.6, Beautiful
+Mermaid 1.1.3 and Zombie Mermaid 5.17.0 against its pinned Mermaid oracle
+(12.3.0). It does not yet measure Mermaid 13 or current Agentic Mermaid main. This
+repository pins an older Trident (`f080278e`, `eval/trident/config.json`); the
+`baseline` lane advances that pin.
+This plan reads "BM" as lukilabs/beautiful-mermaid and "ZM" as
+dfadler/zombie-mermaid.
+
+Published today ([RESULTS.md](https://github.com/adewale/trident/blob/main/RESULTS.md),
+whole-corpus passes over 1,338 accepted documentation examples; times compare
+only within one collection and are not equal-work):
+
+| Project | DaveBench SVG completed | SVG median seconds | Drawing Correctness SVG / 127 | Terminal / 127 |
+| --- | ---: | ---: | ---: | ---: |
+| Mermaid 12.3.0 | 1,338 | 30.744 | 123 | n/a |
+| Pele 1.13.0 | 1,306 | 0.648 | 125 | n/a |
+| Agentic Mermaid 0.5.6 | 1,066 | 5.879 | 122 | 124 |
+| Zombie Mermaid 5.17.0 | 906 | 1.960 | 116 | 115 |
+| Beautiful Mermaid 1.1.3 | 511 | 1.343 | 92 | 83 |
+
+A separate 29 November collection measured Agentic Mermaid HEAD `927b907` at
+1,332 completions, 4.191 s for SVG, and 126/127 on both Drawing lanes.
+
+### 5.1 Changes Trident needs (separate repository, separate change)
+
+1. **Mermaid 13 as a ranked peer while the oracle stays on 12.x.** The catalog
+   has one node per repository and the Mermaid node is the language reference.
+   Add a second node (for example `mermaid-js/mermaid@13`, adapter `mermaid`,
+   version `13.0.0`, role `peer`, its own comparison name). The browser
+   adapter loads `dist/mermaid.min.js`, which 13.0.0 still ships; that was
+   checked in the published package and not yet run. The oracle pin in
+   `tool-versions.json` must not follow npm `latest` to 13.
+2. **A Node lane for Mermaid 13.** It renders without a DOM, so unlike
+   Mermaid 12 it can join the Node comparison (`bench:peers` here).
+3. **Equal-work timing.** Report median time per family over the examples
+   every compared project completes, beside the whole-corpus totals. Confirm
+   first whether per-input times are retained in `results.json`.
+4. **Zombie Mermaid 5.18.0** is on npm; `versions` picks it up.
+
+### 5.2 Procedure (one quiet machine, nothing else running)
+
+```sh
+# Agentic Mermaid candidate, from a clean checkout of the revision to measure
+bun install --frozen-lockfile && bun run build
+npm pack --ignore-scripts --pack-destination "$PACK"
+
+# Trident, at the revision that carries §5.1
+node commands.ts mermaid:install
+bun commands.ts versions --out "$OUT/versions"
+P="mermaid-js/mermaid,mermaid-js/mermaid@13,obsidianmd/pele,adewale/agentic-mermaid,lukilabs/beautiful-mermaid,dfadler/zombie-mermaid"
+bun commands.ts prepare --catalog "$OUT/versions/catalog.json" --projects "$P" --out "$OUT/artifacts"
+bun commands.ts prepare --catalog "$OUT/versions/catalog.json" --projects adewale/agentic-mermaid \
+  --candidate-tarball "$PACK"/agentic-mermaid-*.tgz --candidate-source-revision "$SHA" --out "$OUT/head"
+bun commands.ts davebench --catalog "$OUT/versions/catalog.json" \
+  --prepared "$OUT/artifacts/community-browser-prepared.json" --projects "$P" --out "$OUT/davebench"
+bun commands.ts davebench:terminal --catalog "$OUT/versions/catalog.json" \
+  --prepared "$OUT/artifacts/community-prepared.json" --projects "$P" --out "$OUT/terminal"
+bun commands.ts drawing:correctness --catalog "$OUT/versions/catalog.json" \
+  --prepared "$OUT/artifacts/community-browser-prepared.json" \
+  --terminal-prepared "$OUT/artifacts/community-prepared.json" --out "$OUT/drawing"
+```
+
+Run the candidate through the same three collectors, then `mermaid:fidelity`,
+`drawing:structure` and `layout:observe` as the README describes. Flags above
+follow Trident's README at `781662e`; check `--help` at the pinned revision.
+
+### 5.3 What the baseline records
+
+| Question | Measure | Owner |
+| --- | --- | --- |
+| Does it render? | DaveBench completions, SVG / PNG / terminal | Trident |
+| How fast, warm? | Median ms per family on the common-success subset; whole-corpus seconds | Trident (§5.1 item 3) |
+| How fast, cold? | Fresh process or page to first consumed SVG; requested bytes, gzip | Trident, `bench:release:browser` |
+| Is the drawing right? | Drawing Correctness labels and source obligations; `drawing:structure` | Trident |
+| How does it look? | `layout:observe` crossings and overlaps; `quality:report`; `track` | Trident; this repository |
+| Where does our time go? | Stage shares per family (`bench:pipeline`), allocations, heap | this repository |
+| How fast is an edit? | Re-render after one typed mutation, per family | this repository (new measurement) |
+
+Each collection carries an A/A control (the same artifact twice) so a ratio is
+read against the machine's noise. Results stay outside Git in this repository;
+Trident's `results/` is where retained campaigns live. Benchmarks do not run in
+CI.
+
+## 6. Gates
+
+A family cuts over only when all of these hold on the exact candidate
+revision. A lane reports each as passed, failed or not run.
+
+| Gate | Requirement |
+| --- | --- |
+| G1 geometry | Phase A: slab geometry equals the current pipeline's on the layout grid for every real diagram of the family (docs corpus and user-issue fixtures), compared after every pass for graph families. Each difference is classified and reviewed; none is waved through. |
+| G2 meaning | Existing semantic tests pass with Basalt selected: identities, parents, endpoints, owned ink, serializer round-trip, terminal agreement. |
+| G3 certification | Status is never more favourable than the current pipeline's on equal geometry. Seeded defects (overlap, detached endpoint, hidden marker, clipped label) are reported as failed. |
+| G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. |
+| G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
+| G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
+| G7 speed | Warm median for the family ≤ 2.0× Mermaid 13 on the common-success subset, and faster than the current pipeline on every real diagram measured. |
+| G8 payload | Compressed startup and lazy payloads within the existing ceilings, measured on the actual request graph. |
+
+**Programme target** (after the last cutover): Agentic Mermaid ÷ Mermaid 13
+warm time ≤ 1.25 as a geometric mean across families, no family above 2.0;
+stretch ≤ 1.0. Cold start and heap no worse than today. The threshold is the
+owner's to set (§10).
+
+During the build, Basalt is selected by an internal switch that is not a
+render option, not a package export and not documented for users. It leaves no
+public form behind.
+
+## 7. Theoretical best against Mermaid 13
+
+Four bounds, from loosest to most honest.
+
+| Bound | Reasoning | Against Mermaid 13 |
+| --- | --- | --- |
+| Information floor | Read the source and write the bytes: microseconds. No renderer is near it; layout dominates. | not useful |
+| Best demonstrated in TypeScript | Pele: same language, no DOM, no certification. Mermaid's own count is 1.8–3.75× fewer instructions; the session probe gives 1.4× on a 50-node flowchart, 2–2.6× on small graph and sequence diagrams, 4–12× on simple charts, geometric mean 3.0× over nine fixtures. | **≈3× faster** |
+| Best demonstrated with compiled kernels | Ondine, a Rust port of Pele, runs Trident's SVG corpus in 0.287 s against Pele's 0.648 s (2.3×). Composed with the row above, and paid for in download size and start-up. | ≈6–7× faster |
+| With Agentic Mermaid's obligations kept | Certification, receipts, ownership and the route passes that buy layout quality are extra work Pele does not do. If Basalt holds them to 1.3–2× over a Pele-class core, which is this design's aim and is not yet demonstrated: | **≈1.5–2.3× faster** |
+
+So the theoretical best a new pipeline could give us over Mermaid 13 is about
+3× per warm render, and about 1.5–2.3× once it does everything Agentic Mermaid
+promises. The committed target is parity, because the distance from today is
+already 3.5–11× on small diagrams.
+
+Three places where the gain could exceed the warm-render ratio, none measured
+yet:
+
+- **Edits.** An agent's loop is mutate, verify, render. With a revisioned slab
+  and index, an edit that changes one label can re-measure, re-seat and
+  re-certify locally. Mermaid 13 has no typed edit path to compare with.
+- **Several outputs from one layout.** `verify`, SVG, PNG and a receipt today
+  repeat work that Basalt does once.
+- **Large graphs.** Pele and Mermaid 13 share one engine and differ by only
+  1.4× at 50 nodes; quality is where they are criticised. This is the regime
+  where a certified layout has the most to offer and the least to gain in
+  speed.
+
+One limit: in a browser, about half of a warm Pele render is the cost of
+inserting the SVG into the page
+([third-party measurement](https://dev.to/argbetech/pele-vs-mermaid-benchmark-347x-warm-14x-to-20x-on-first-render-20dj)).
+Once rendering is that cheap, what the user sees is bounded by the browser and
+by SVG size. Agentic Mermaid's SVG for the 7-node flowchart is 9.8 kB against
+Mermaid 13's 6.3 kB and Pele's 4.6 kB, so output size is part of the work.
+
+## 8. Building it with sub-agents
+
+### 8.1 Roles
+
+- **Orchestrator** (one session). Owns `basalt-backend`, the lane roster, the
+  shared contracts in `src/basalt/core/`, integration and the watchdog. Writes
+  no lane code.
+- **Lane agents** (writers). One lane, one branch, one set of files nobody
+  else may edit.
+- **Referee** (read-only). Runs the gates on each pushed lane head and reports
+  pass, fail or not run with the command output.
+- **Reviewer** (read-only). Assigned a hypothesis and an interacting boundary
+  per lane, as `CLAUDE.md` requires. May report no finding.
+- **Bench** (read-only on this repository). Runs measurements on the quiet
+  machine. Lane agents do not publish timings from shared containers.
+
+### 8.2 Lanes and waves
+
+```mermaid
+flowchart TD
+  W0[Wave 0: baseline, oracle, contracts] --> W1[Wave 1: slab, text, writer]
+  W1 --> W2[Wave 2: place, route, certify]
+  W2 --> W3[Wave 3: first graph families, sequence]
+  W3 --> W4[Wave 4: other graph families]
+  W3 --> W5[Wave 5: chart, tree, region families]
+  W4 --> W6[Wave 6: terminal, Scene adapter, PNG]
+  W5 --> W6
+  W6 --> W7[Wave 7: cutover and qualification]
+```
+
+| Wave | Lane | Owns | Definition of done |
+| --- | --- | --- | --- |
+| 0 | `baseline` | Trident changes (§5.1), the campaign | Six-project table with A/A bands, published in Trident |
+| 0 | `oracle` | `eval/basalt/` differential harness | Dumps current geometry after each pass and at the end, per real diagram; compares with a slab; stage and edit benches |
+| 0 | `contracts` | `src/basalt/core/` interfaces only | Reviewed slab, table, index, paint-list and evidence interfaces; no behaviour |
+| 1 | `slab` | `src/basalt/core/slab`, `index`, `ids` | Property-tested store, write log and rollback, index queries equal to brute force |
+| 1 | `text` | `src/basalt/core/text` | Widths and breaks equal to today's measurement on the corpus |
+| 1 | `writer` | `src/basalt/svg` | Byte-identical SVG from recorded paint lists; security inspectors agree on the corpus |
+| 2 | `place` | `src/basalt/graph/place` | G1 after ELK for all nine ELK families; elkjs differential unchanged |
+| 2 | `route` | `src/basalt/graph/route` | G1 after each of the 19 passes; two agents may split pre-freeze and post-freeze passes |
+| 2 | `certify` | `src/basalt/certify` | G3 on the corpus and on seeded defects |
+| 3–5 | one lane per kit (§4.3) | `src/basalt/families/<family>` | G1–G8 per family |
+| 6 | `terminal` | `src/basalt/terminal` | Terminal output and terminal certification unchanged on the corpus |
+| 6 | `scene` | `src/basalt/scene-adapter` | Sketch looks, external backends and resolved Scene unchanged |
+| 7 | `cutover` | deletions, docs, `TODO.md` | Old path gone per family; §6 programme target measured |
+
+Lanes in one wave touch disjoint directories. Anything shared lives in
+`src/basalt/core/` and changes only through the orchestrator: a lane that
+needs a core change pushes a proposal commit and stops on that item.
+
+**Concurrency.** `CLAUDE.md` limits parallel agents to two or three on
+disjoint files. Waves 0–2 fit that as written, with three writers each. Waves
+3–5 are where a larger swarm pays: family ports are independent, each in its
+own directory, worktree and branch. This plan therefore asks the owner to
+raise the limit for those waves (§10). Until that is granted, every wave runs
+three writers and the family waves take more rounds.
+
+### 8.3 Commit and push protocol (every lane, no exceptions)
+
+1. Work in a dedicated worktree on `basalt/<lane>`, created from
+   `basalt-backend`. Never commit on another lane's branch or on `main`.
+2. **Hourly.** At the start of each unit of work run `date -u +%s` and compare
+   it with `git log -1 --format=%ct origin/basalt/<lane>`. When 50 minutes
+   have passed, commit whatever compiles and push, before continuing. If it
+   does not compile, commit it anyway with the prefix below; a pushed broken
+   checkpoint is better than an unpushed hour.
+3. **At every checkpoint.** A checkpoint is a gate newly passed, a pass or
+   family newly matching the oracle, or a decision the next agent needs. Commit
+   and push at once.
+4. Commit subjects: `wip(basalt/<lane>): …` for hourly saves,
+   `checkpoint(basalt/<lane>): <gate> <scope>` for checkpoints. The body states
+   what was run and the result, including failures.
+5. Push with `git push -u origin basalt/<lane>`, retrying network errors up to
+   four times with backoff. Never force-push. If the push is rejected, fetch
+   and merge, then push again.
+6. After each push, append one line to `STATUS.md` at the lane root: time,
+   commit, gates passed, gates failed, next step. A replacement agent resumes
+   from that file alone.
+7. Lane branches carry work in progress. The orchestrator lands coherent
+   changes on `basalt-backend`, one rule per commit, after the referee's
+   report. No pull request is opened unless the owner asks.
+
+The orchestrator's watchdog reads `git log -1 --format=%ct` for every lane
+branch on the hour. A lane more than 75 minutes stale is messaged; one more
+than 120 minutes stale is treated as dead and restarted from its `STATUS.md`.
+Of the workflows, only `action-pinning.yml` runs on a push to a lane branch;
+the main CI runs on `main` and on pull requests, so hourly pushes do not
+consume it.
+
+### 8.4 The brief each lane agent receives
+
+Every brief states: the contract in §3; the lane's files and the files it must
+not touch; the oracle command and what output counts as done; the gates it
+owns; §8.3 verbatim; the `CLAUDE.md` rules that bite (a finding earns code only
+from real input, tests protect behaviour and not other tests, no fallback,
+retry or special case that helps only generated inputs); and what to do when
+blocked, which is to push, write the blocker in `STATUS.md` and stop.
+
+### 8.5 Why this division works for agents
+
+Every lane has an executable oracle that needs no judgement: the current
+pipeline's geometry, widths and bytes. An agent can tell on its own whether it
+is finished, and the referee can tell whether it is right. Judgement about
+aesthetics is not asked of a lane agent in Phase A.
+
+## 9. Phases
+
+| Phase | Content | Exit |
+| --- | --- | --- |
+| B0 | Baseline (§5), oracle harness, core interfaces | Baseline table published; harness reproduces today's geometry from today's pipeline |
+| A1 | Core, graph kit, flowchart and state end to end | Flowchart and state pass G1–G8 and cut over |
+| A2 | Remaining families by kit | All 33 families cut over |
+| A3 | Terminal, Scene adapter, deletion, release qualification | Programme target measured on Trident; old path removed; `TODO.md` transition entries gone |
+| B | Geometry-changing work (cheaper placement for small graphs, incremental layout on edit) | Not authorised by this plan. Each item needs real-diagram evidence under `docs/contributing/diagram-quality.md` |
+
+If A1 does not bring flowchart within 2× Mermaid 13 with G1 intact, stop and
+report before staffing A2. That is the plan's one go/no-go point.
+
+## 10. Risks and owner decisions
+
+**Risks**
+
+- *Exact geometry may be unreachable for some pass.* Iteration order and tie
+  breaks can differ on new structures. The pass-level oracle localises a
+  difference to one pass; a difference that survives review is a recorded
+  exception, not a silent change.
+- *Sharing structures weakens certification's independence.* Certification
+  reads the values the writer emitted, and the current string-based
+  certifiers remain a differential oracle in tests until the last cutover.
+- *Parity with identical geometry may be out of reach on large graphs.* The
+  19 passes do more work than Pele's router. §9's go/no-go tests this on
+  flowchart first.
+- *Two pipelines for too long.* Cutover deletes the old path per family, and
+  `TODO.md` lists each family still on it.
+- *Shared-container timings mislead.* Only the bench role publishes numbers.
+
+**Decisions for the owner**
+
+1. File the tracking issue this work closes (or ask for it to be filed).
+2. Raise the parallel-agent limit for waves 3–5, or keep three writers.
+3. Accept "≤ 1.25× Mermaid 13, no family above 2.0×" as "comparable", or set
+   another threshold.
+4. Accept Phase A's identical-geometry rule, with Phase B out of scope.
+5. Authorise the Trident changes in §5.1; this session can read that
+   repository and cannot push to it.
+6. Confirm "BM" and "ZM" as read in §5.
+
+## 11. Sources
+
+- Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
+  [discussion #8685](https://github.com/orgs/mermaid-js/discussions/8685),
+  [mermaid-v13 #866](https://github.com/mermaid-js/mermaid-v13/issues/866),
+  [mermaid-v13 #813](https://github.com/mermaid-js/mermaid-v13/issues/813),
+  and the published `mermaid@13.0.0` package.
+- Pele: [repository](https://github.com/obsidianmd/pele),
+  [compatibility notes](https://pele.run/compatibility),
+  [independent measurement](https://lleg.dev/posts/pele-mermaid-100x-faster-not-smaller/),
+  [first-render measurement](https://dev.to/argbetech/pele-vs-mermaid-benchmark-347x-warm-14x-to-20x-on-first-render-20dj).
+- Trident: [README](https://github.com/adewale/trident/blob/main/README.md),
+  [RESULTS.md](https://github.com/adewale/trident/blob/main/RESULTS.md),
+  [HEAD comparison, 29 November](https://github.com/adewale/trident/blob/main/docs/agentic-mermaid-head-2026-11-29.md).
+- This repository: [graph placement](../design/system/layout-backends.md),
+  [PR #449 archive](archive/pr449-owned-layout/README.md),
+  [flagged performance study](flagged-performance-final-2026-10-20.md),
+  [upstream lessons](upstream-lessons-2026-10-30.md).
+
+Figures quoted from other projects were read on 21 December 2026 and not
+re-measured, except the session probe in §2.2.
