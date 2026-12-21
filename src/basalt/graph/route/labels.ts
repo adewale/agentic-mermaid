@@ -17,20 +17,15 @@ class ChannelNeeded {
  * is not implemented here: the first required call aborts and rolls back ALL
  * earlier seats. Completion is neither stage16 nor a layout/paint certificate. */
 export function placeRouteCaptions(state: RouteStorage): CaptionPlacementResult {
-  const access = createRouteAccess(state), style = state.setup.style, frame = access.begin()
+  const { access, shafts } = routeCaptionShaftAccess(state), style = state.setup.style, frame = access.begin()
   const route = (edge: number) => ({ ...access.edge(edge), points: access.points(edge), labelPosition: access.label(edge) })
-  const paintAccess = captionPaintAccess(state, access), stable = paintAccess.stable
+  const stable = captionPaintAccess(state, access).stable
   const channel = (edge: number, owner = edge): never => { throw new ChannelNeeded(edge, owner) }
   try {
     repairSharedTrunkCaptions(access, style, (edge, _paint, owner) => channel(edge, owner))
     settleCaptionGeometry({ access, style, graph: state.graph, route,
       stable,
-      shafts: pay => labelGeometryShafts({ read: route, owned: access.ownsInputs,
-        pointsReference: edge => state.sourceReferences(edge).points,
-        anchorReference: edge => state.sourceReferences(edge).label,
-        hasCertificate: edge => 'routeCertificate' in state.edges[edge]!.presentation,
-        revision: paintAccess.revision, sameRevision: paintAccess.sameRevision,
-      }, style, pay, 'route-finishing'),
+      shafts,
       paint: (pay, shafts, graphSeats) => routeCaptionPaint(state, access, pay, shafts, graphSeats),
       channel: (edge, _paint, owner) => channel(edge, owner),
       markerContact: () => labelGeometryPaintClearance(access, style).overlapsMarker,
@@ -42,6 +37,25 @@ export function placeRouteCaptions(state: RouteStorage): CaptionPlacementResult 
     if (error instanceof ChannelNeeded) return { status: 'dependency-needed', dependency: 'private-channel', edge: state.edges[error.edge]!.sourceIndex, owner: state.edges[error.owner]!.sourceIndex }
     throw error
   }
+}
+
+/** One unit's genuine live array reads share publication tags. An explicit
+ * alternative array keeps its own identity, even at identical coordinates. */
+export function routeCaptionShaftAccess(state: RouteStorage) {
+  const references = new WeakMap<Point[], object>(), original = createRouteAccess(state)
+  const access = { ...original, points(edge: number) {
+    const points = original.points(edge)
+    references.set(points, state.sourceReferences(edge).points)
+    return points
+  } }
+  const route = (edge: number) => ({ ...access.edge(edge), points: access.points(edge), labelPosition: access.label(edge) })
+  const revisions = captionPaintAccess(state, access)
+  return { access, shafts: (pay: (units: number) => boolean) => labelGeometryShafts({ read: route, owned: access.ownsInputs,
+    pointsReference: (_edge, points) => references.get(points) ?? points,
+    anchorReference: edge => state.sourceReferences(edge).label,
+    hasCertificate: edge => 'routeCertificate' in state.edges[edge]!.presentation,
+    revision: revisions.revision, sameRevision: revisions.sameRevision,
+  }, state.setup.style, pay, 'route-finishing') }
 }
 
 function captionPaintAccess(state: RouteStorage, access: ReturnType<typeof createRouteAccess>) {

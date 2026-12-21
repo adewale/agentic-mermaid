@@ -12,7 +12,7 @@ import { labelGeometryShafts, labelShafts, labelSeatPaintContext } from '../layo
 import { createLayoutRouteEdges } from '../layout/route-marker-clearance.ts'
 import { repairLabelsOnSharedTrunks, settleGraphEdgeLabels } from '../route-finishing.ts'
 import { createRouteAccess } from '../basalt/graph/route/access.ts'
-import { placeRouteCaptions, routeCaptionPaint } from '../basalt/graph/route/labels.ts'
+import { placeRouteCaptions, routeCaptionPaint, routeCaptionShaftAccess } from '../basalt/graph/route/labels.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { PositionedGroup, PositionedNode } from '../types.ts'
 import { readFileSync } from 'node:fs'
@@ -229,4 +229,28 @@ test('unowned non-fixed caption paint revisions see equal-coordinate vertex copi
   inspect(false)
   edge.points = edge.points.map(point => ({ ...point })); state.setRoute(at, state.pathPoints(state.edges[at]!.path).map(point => ({ ...point })))
   inspect(true); inspect(false)
+})
+
+test('the actual owned shaft binding distinguishes alternative arrays from genuine live reads', () => {
+  actual(labeled.source, state => {
+    const at = state.edges.findIndex(row => row.presentation.label), expected = expectedDrawing(state), edge = expected.edges[at]!
+    let oldWork = 0, numericWork = 0
+    const old = labelShafts(expected.edges, state.setup.style, units => { oldWork += units; return true }, 'route-finishing')
+    const live = routeCaptionShaftAccess(state), numeric = live.shafts(units => { numericWork += units; return true })
+    const inspect = (oldPoints: typeof edge.points | undefined, points: typeof edge.points | undefined, charge: number): void => {
+      const before = oldWork, current = numericWork
+      expect(numeric(at, points)).toEqual(old(edge, oldPoints))
+      expect(oldWork - before).toBe(charge)
+      expect(numericWork - current).toBe(charge)
+    }
+    const charge = 16 + 16 * edge.points.length + 4 * (edge.inlineStyle?.['stroke-width']?.length ?? 0)
+    inspect(undefined, undefined, charge)
+    inspect(undefined, live.access.points(at), 0)
+    const alternate = edge.points.map(point => ({ ...point })), numericAlternate = live.access.points(at).map(point => ({ ...point }))
+    inspect(alternate, numericAlternate, charge)
+    inspect(alternate, numericAlternate, 0)
+    inspect(alternate.map(point => ({ ...point })), numericAlternate.map(point => ({ ...point })), charge)
+    inspect(edge.points, live.access.points(at), charge)
+    inspect(undefined, undefined, 0)
+  })
 })
