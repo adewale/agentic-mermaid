@@ -1,0 +1,35 @@
+# Basalt session probe
+
+The scripts behind the probe numbers in
+[the Basalt plan, §2.2](../../../docs/project/basalt-backend-plan.md). They size
+the gap between Agentic Mermaid and its peers on one machine. They are not a
+baseline: outputs are not checked for correctness, the fixtures are hand-built
+or generated, and the Trident campaign in the plan's §5 replaces them. Do not
+quote their numbers as a comparison between projects.
+
+Run everything from the repository root with Bun. Nothing here runs in CI, and
+nothing is written to the repository.
+
+## Peers
+
+The peer renderers are not dependencies of this package. Install them outside
+the source tree; `bench-report/` is ignored by Git:
+
+```sh
+npm install --prefix bench-report/basalt-probe-peers --ignore-scripts \
+  pele@1.13.0 mermaid@13.0.0 beautiful-mermaid@1.1.3 zombie-mermaid@5.18.0
+```
+
+`probe.mjs` resolves peers from that directory, from `BASALT_PROBE_PEERS`, or
+from its third argument.
+
+## Scripts
+
+| Command | What it prints |
+| --- | --- |
+| `bun eval/basalt/probe/probe.mjs <am\|am-ascii\|pele\|mermaid13\|bm\|zm> [renders]` | Median and minimum warm render time and output size per fixture, as one JSON line. Fifteen warm-up calls, then `renders` timed calls (default 60), each with a never-seen label. |
+| `bun eval/basalt/probe/stages.mjs [renders]` | Agentic Mermaid's inclusive time per render stage, from `withRenderStageObserver`. |
+| `bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture] [renders]` | Nothing; writes a `.cpuprofile` into `<dir>`. |
+| `bun eval/basalt/probe/profile.mjs summary <file.cpuprofile> [rows]` | Self time by function and by file. |
+
+`fixtures.mjs` holds the sources. Mermaid 12 needs a DOM and is not covered.

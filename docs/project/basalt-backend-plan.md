@@ -90,6 +90,7 @@ each renderer's public SVG API, 15 warm-up calls then the median of 60 renders,
 with a never-seen label in every source so result caches cannot answer. Outputs
 were not checked for correctness. `flowchart-50` is generated, so it is a
 robustness input, not a real diagram. §5 replaces all of this with Trident.
+The scripts are in [`eval/basalt/probe/`](../../eval/basalt/probe/README.md).
 
 | Fixture | Mermaid 13.0.0 | Pele 1.13.0 | AM `78dc574` | BM 1.1.3 | ZM 5.18.0 | AM ÷ M13 | M13 ÷ Pele |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
