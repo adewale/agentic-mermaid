@@ -29,3 +29,17 @@ The source command bootstraps shared code before loading a runner. The canonical
 repository typecheck also prepares it so returned source runners remain checked.
 Public comparisons delegate through `eval/trident/run.ts`. Keep measured evidence
 in ignored `bench-report/` or an external directory; do not commit derived results.
+
+Basalt's baseline uses `bun eval/basalt/trident.ts COMMAND [options]` and its
+separate `eval/basalt/trident-config.json` pin. That reviewed collector carries
+Mermaid 13, persistent Node SVG, per-input equal-work times and A/A calibration.
+It prepares a clean checkout and locked dependencies without registering or
+changing the product library links. Use `--prepare-only` for CI-safe setup, or
+`COMMAND --help` for the pinned command's options. `BASALT_TRIDENT_ROOT` selects
+an installed checkout of that exact collector revision; `TRIDENT_ROOT` retains
+its existing meaning for product diagnostics.
+
+The split is deliberate: newer Trident removed legacy campaign/resource modules
+that the product diagnostics still consume. Advancing their library pin would
+require a separate ownership migration. Basalt does not restore those engines
+or change existing product measurements to acquire its public-artifact baseline.
