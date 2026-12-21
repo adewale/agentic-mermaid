@@ -72,7 +72,7 @@ if (import.meta.main) {
   const selected = manifest.rows.filter(row => ['flowchart', 'state'].includes(row.family) && (!arg('--family') || row.family === arg('--family')) && (!arg('--id') || row.id.includes(arg('--id')!)))
   if (!selected.length) throw new Error('No flowchart/state reference diagrams selected')
   const stages = ['extractEdgesRecursively', 'alignLayerNodes', 'equalizePeerNodeDimensions', 'alignPortLanes', 'centerPeerBarycenters']
-  type Attempt = { stages: Record<string, Value>; metrics: Record<string, { before: { bends: number; straight: number; portRate?: number; crossings?: number; symErr?: number }; after: { bends: number; straight: number; portRate?: number; crossings?: number; symErr?: number } }>; error?: string; contacts?: { proposed: number; blocked: number; committed: number } }
+  type Attempt = { stages: Record<string, Value>; metrics: Record<string, { before: { bends: number; straight?: number; portRate?: number; crossings?: number; symErr?: number }; after: { bends: number; straight?: number; portRate?: number; crossings?: number; symErr?: number } }>; error?: string; contacts?: { proposed: number; blocked: number; committed: number } }
   let pending: Attempt | undefined, byAttempt = new Map<number, Attempt>(), observed: PassSnapshot[] = [], source = ''
   let admittedGraph: GraphPlacementInputObservation['graph'] | undefined
   let admittedStyle: GraphPlacementInputObservation['routing']['style'] | undefined
@@ -124,10 +124,12 @@ if (import.meta.main) {
         // boundary. Project both retained payloads exactly the same way.
         return referenceRubric.measureRubricMetrics(admittedGraph, { ...value, width: 0, height: 0 } as unknown as PositionedGraph, ['hard'], admittedStyle).hard!
       }
-      const hardInputs = checkpoint.pass === 'centerPeerBarycenters' && geometry !== undefined ? {
+      const hardInputs = checkpoint.pass === 'centerPeerBarycenters' && geometry !== undefined ? (() => {
+        if (prior === undefined) throw new Error('Missing centering predecessor')
+        return {
         source: { before: hard(before), after: hard(reference[at]?.geometry) },
         candidate: { before: hard(direct?.stages[prior]), after: hard(geometry) },
-      } : undefined
+      } })() : undefined
       const hardDifference = hardInputs ? difference(snapshot(hardInputs.source), snapshot(hardInputs.candidate)) : undefined
       return { attempt: checkpoint.attempt, pass: checkpoint.pass, status: !direct || geometry === undefined || mismatch || metricDifference || hardDifference ? 'failed' : 'matched', error: geometry === undefined ? direct?.error : undefined, contacts: checkpoint.pass === 'extractEdgesRecursively' ? direct?.contacts : undefined, ...(mismatch ? { mismatch } : {}), ...(sourceMetrics ? { sourceMetrics, metrics } : {}), ...(metricDifference ? { metricDifference } : {}), ...(hardInputs ? { hardInputs } : {}), ...(hardDifference ? { hardDifference } : {}) }
     })
