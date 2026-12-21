@@ -316,7 +316,11 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
         const { children, ...metadata } = recipe
         return storePending({ kind: 'subgraph-group', metadata, children: childHandles(children) })
       },
-      graphHeaderBand: (recipe: GraphHeaderBandRecipe) => storePending({ kind: 'band', metadata: { ...recipe, paint: captureLeafPaint(recipe.paint) } }),
+      graphHeaderBand: (recipe: GraphHeaderBandRecipe) => {
+        const paint = captureLeafPaint(recipe.paint)
+        if (paint.fill === undefined || paint.stroke === undefined) refuse()
+        return storePending({ kind: 'band', metadata: { ...recipe, paint: Object.freeze({ ...paint, fill: paint.fill, stroke: paint.stroke }) } })
+      },
     } : {}),
   }
   if (!options.document) lowerGraphConnectorDrawing(factory, context, { visualLabels: options.visualLabels })
