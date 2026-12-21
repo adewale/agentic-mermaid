@@ -1,3 +1,5 @@
+import { placeRouteStateNotes, refreshRouteStateNoteDrawing } from '../basalt/graph/route/notes.ts'
+import { renderPositionedMermaidSVG } from '../graphical-render.ts'
 import { createRouteStorage } from '../basalt/graph/route/model.ts'
 import { prepareRouteNodes } from '../basalt/graph/route/prepare.ts'
 import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
@@ -985,7 +987,7 @@ describe('Basalt complete closed graph document', () => {
   })
 })
 
-function nativeRouteRequest(source: string, options: RenderOptions = {}, resolution: RenderExecutionResolutionOptions = {}) {
+function nativeRouteRequest(source: string, options: RenderOptions = {}, resolution: RenderExecutionResolutionOptions = {}, finalize?: (state: RouteStorage) => void) {
   const request = resolveRenderRequestForExecution(source, options, 'svg', undefined, resolution)
   let selected: RouteStorage | undefined
   withGraphPlacementInputObserver(event => {
@@ -1009,6 +1011,7 @@ function nativeRouteRequest(source: string, options: RenderOptions = {}, resolut
     withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(name => name !== 'position-cache'), () => positionResolvedFamilyArtifact(parsed.value, request))
   })
   if (!selected) throw new Error('Source did not execute real direct placement')
+  if (finalize) withTextMeasurementExecution(resolvedRenderExecutionPlanOf(request).textMeasurement, () => finalize(selected!))
   const canvas = appendFinalRouteCanvas(selected)
   return { state: selected, request, canvas }
 }
@@ -1273,7 +1276,7 @@ function currentGraphWriterOracle(value: ReturnType<typeof nativeRouteRequest>, 
   }
   return { ...reference, positioned: { width: frame.width, height: frame.height,
     nodes: value.state.nodes.map(node => { const priorNode = prior.nodes.find(old => old.id === node.source.id); if (!priorNode) throw new Error('No original node metadata'); const body = value.state.box(node.box); return { ...priorNode, x: body.x, y: body.y, width: body.width, height: body.height, labelBlock: node.labelBlock } }),
-    edges: value.state.edges.map(edge => { const old = prior.edges.find(old => old.edgeIndex === edge.sourceIndex); if (!old) throw new Error('No original edge occurrence'); return { ...old, ...edge.presentation, points: value.state.pathPoints(edge.path), labelPosition: edge.label === undefined ? undefined : value.state.point(edge.label), labelBlock: edge.labelBlock } }), groups: value.state.groupRoots.map(projectGroup), ...(title ? { title } : {}),
+    edges: value.state.edges.map(edge => { const old = prior.edges.find(old => old.edgeIndex === edge.sourceIndex); if (!old) throw new Error('No original edge occurrence'); return { ...old, ...edge.presentation, points: value.state.pathPoints(edge.path), labelPosition: edge.label === undefined ? undefined : value.state.point(edge.label), labelBlock: edge.labelBlock } }), groups: value.state.groupRoots.map(projectGroup), notes: value.state.notes.map(row => { const old = prior.notes?.find(note => note.id === row.source.id); if (!old) throw new Error('No original note metadata'); const body = value.state.box(row.box); return { ...old, x: body.x, y: body.y, width: body.width, height: body.height, across: row.across, textBlock: row.textBlock } }), ...(title ? { title } : {}),
   } }
 }
 
@@ -1515,7 +1518,7 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
       expect(recorded.labelList.texts[op.text]).toBe(node.labelBlock)
     }
   })
-  test('late semantic shapes and State notes refuse the whole request before paint publication', () => {
+  test('late semantic shapes and unfinalized State-note facts refuse the whole request before paint publication', () => {
     for (const source of ['flowchart TD\nA{Decision}\nB@{ shape: cloud, label: "Cloud" }', 'flowchart TD\nA@{ shape: diam, label: "Semantic" }', 'stateDiagram-v2\nA\nnote right of A : Note']) {
       const value = nativeRouteRequest(source), revision = value.state.geometry.revision, points = value.state.geometry.points.x.length, paths = value.state.geometry.paths.owner.length, owners = value.state.placement.identities.entries.length
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
@@ -1793,5 +1796,111 @@ describe('Basalt whole-source viewport envelopes', () => {
       }
       if (profile) withTextMeasurementExecution(createTextMeasurementExecution(profile, 'Inter'), run); else run()
     }
+  })
+})
+
+
+function nativeNoteRequest(source: string, options: RenderOptions = {}, resolution: RenderExecutionResolutionOptions = {}) {
+  return nativeRouteRequest(source, options, resolution, state => { placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin) })
+}
+
+describe('Basalt original attached State-note drawing', () => {
+  test('genuine blocked leaders remain omitted and fractional custom/title preparations retain original operands', () => {
+    const blockedSource = 'stateDiagram-v2\nA --> B\nnote right of A : Blocked side', blocked = nativeRouteRequest(blockedSource, {}, {}, state => {
+      const anchor = state.nodes.find(node => node.source.id === 'A')!, blocker = state.nodes.find(node => node.source.id === 'B')!, box = state.box(anchor.box)
+      state.geometry.setBox(blocker.box, { owner: blocker.owner, role: 'node', ...rectangleFromSize(box.x + box.width / 2, box.y - 20, box.width * 3, box.height + 40) })
+      placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin)
+    })
+    const blockedRecord = recordRouteGraphDocument(blocked.state, blocked.canvas, blocked.request), blockedOracle = currentGraphWriterOracle(blocked, blockedSource, {}, blockedRecord)
+    expect(blocked.state.notes[0]?.leader).toBeUndefined()
+    expect(blockedRecord.noteLeaders).toHaveLength(0)
+    expect(writeGraphDocument(blockedRecord).svg).toBe(DefaultBackend.render(lowerGraphScene(blockedOracle), sceneBackendContext(blockedOracle.request)))
+    const source = '---\ntitle: Fractional actual note title\n---\nstateDiagram-v2\ndirection LR\nA --> B : retained label\nnote right of A\n <b>Bold</b> & protected\n Genuine second line\nend note', options = { padding: 13.141592653589793, style: { roles: { group: { borderColor: '#884422', headerFillColor: '#eeffcc' }, edge: { textColor: '#114433' } } } } satisfies RenderOptions
+    const profile = { id: 'test:actual-note-custom', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => Array.from(text).length * fontSize * .713 }
+    const value = nativeRouteRequest(source, options, { textMeasurement: profile }, state => {
+      placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin)
+      const note = state.notes[0]!, frame = state.box(note.box)
+      state.setNoteBox(0, rectangleFromSize(frame.x + .123456789, frame.y + .3125, frame.width + .444444444, frame.height + .078125))
+      const groups: number[] = []; const flatten = (at: number): void => { groups.push(at); for (const child of state.groups[at]!.children) flatten(child) }; for (const root of state.groupRoots) flatten(root)
+      refreshRouteStateNoteDrawing(state, groups, state.notes.map((_, at) => at))
+    })
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, options, recorded), written = writeFinalGraphSvg(recorded, { pageBackdrop: value.request.appearance.styled })
+    expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+    const note = value.state.notes[0]!, frame = value.state.box(note.box)
+    expect(value.state.geometry.points.x[note.textAnchor!]).toBe(frame.x + frame.width / 2)
+    expect(value.state.geometry.points.y[note.textAnchor!]).toBe(frame.y + frame.height / 2)
+    expect(written.viewport.status).toBe('unverified')
+    expect(recorded.labelList.texts.includes(note.textBlock)).toBe(true)
+  })
+  test('title measurement source mutation rolls back note frame/anchor/leader publication before a retry', () => {
+    const source = '---\ntitle: GuardedNoteTitle\n---\nstateDiagram-v2\nA --> B\nnote right of A : Original note', value = nativeNoteRequest(source), note = value.state.notes[0]!, text = note.source.text, before = value.state.geometry.snapshot(), frame = value.state.box(value.canvas)
+    const request = resolveRenderRequestForExecution(source, {}, 'svg', undefined, { textMeasurement: { id: 'test:note-callback-change', version: '1.0.0', measure: input => { if (input.text.includes('GuardedNoteTitle')) Reflect.set(note.source, 'text', 'Changed source'); return input.text.length * 13 } } })
+    try {
+      expect(() => recordRouteGraphDocument(value.state, value.canvas, request)).toThrow()
+      expect(value.state.box(value.canvas)).toEqual(frame)
+      expect(Array.from(value.state.geometry.boxes.y)).toEqual(Array.from(before.boxes.y))
+      expect(Array.from(value.state.geometry.points.y)).toEqual(Array.from(before.points.y))
+      expect(value.state.notes[0]).toBe(note)
+    } finally { Reflect.set(note.source, 'text', text) }
+    expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).not.toThrow()
+  })
+
+  test('node/composite notes retain conditional leaders, folded frames, source blocks and actual public identity', () => {
+    const sources = [
+      'stateDiagram-v2\nA --> B : transition\nnote left of A : Retained note\nnote right of B : Second note',
+      '---\ntitle: A genuine note title\n---\nstateDiagram-v2\ndirection LR\nstate Composite {\n A --> B\n}\nComposite --> C\nnote left of Composite\n First retained line\n Second & protected var(--_line)\nend note\nnote right of B : Inner note',
+    ]
+    for (const source of sources) for (const options of [{}, { compact: true, idPrefix: 'note-', shadow: true, transparent: true, font: 'IBM Plex Sans', padding: 13.125 }] satisfies RenderOptions[]) {
+      const value = nativeNoteRequest(source, options), sourceRows = value.state.notes.map(row => ({ box: row.box, textAnchor: row.textAnchor, leader: row.leader, block: row.textBlock })), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, options, recorded)
+      const backend = writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }), written = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: value.request.appearance.styled })
+      expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+      expect(written.svg).toBe(renderPositionedMermaidSVG(oracle.request, { positioned: oracle.positioned }, []).svg)
+      expect(written.viewport.status).toBe('unverified')
+      expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
+      expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
+      for (const [at, note] of value.state.notes.entries()) {
+        expect(note.box).toBe(sourceRows[at]!.box); expect(note.textAnchor).toBe(sourceRows[at]!.textAnchor); expect(note.leader).toBe(sourceRows[at]!.leader); expect(note.textBlock).toBe(sourceRows[at]!.block)
+        const label = recorded.labelList.operations.find(op => op.owner === note.owner && op.kind === 'prepared-text')
+        if (!label || label.kind !== 'prepared-text') throw new Error('Missing genuine note text')
+        expect(label.primitive.index).toBe(note.textAnchor)
+        expect(recorded.labelList.texts[label.text]).toBe(note.textBlock)
+        const shape = recorded.surfaces.find(op => op.owner === note.owner && op.kind === 'polygon')
+        if (!shape || shape.kind !== 'polygon') throw new Error('Missing folded polygon')
+        expect(shape.sourceBox).toBe(note.box)
+        expect(recorded.geometry.paths.pointCount[shape.path]).toBe(5)
+        const leader = recorded.noteLeaders.find(op => op.owner === note.owner)
+        expect(leader?.path).toBe(note.leader)
+        if (leader) {
+          expect(leader.from).toBe(note.source.target); expect(leader.to).toBe(`state-note:${note.source.id}`)
+          const fact = written.components.observation.operations.find(op => op.sourceKind === 'state-note-leader' && op.declaredOwner === note.owner)
+          expect(fact?.targetOwner).toBe(note.targetOwner); expect(fact?.targetKind).toBe(note.targetKind)
+          expect(fact?.publicIdentity?.id).toBe(`state-note:${note.source.id}:connector`)
+          expect(recorded.identities[note.owner]?.role).toBe('note')
+        }
+      }
+      const lastNode = written.emission.tape.findLastIndex(event => event.kind === 'open' && event.wrapper.presentation.kind === 'node'), firstNote = written.emission.tape.findIndex(event => event.kind === 'open' && event.wrapper.presentation.kind === 'note')
+      expect(firstNote).toBeGreaterThan(lastNode)
+    }
+  })
+  test('unfinalized or stale drawing facts cannot borrow a leader omission, source roster or another note context', () => {
+    const source = 'stateDiagram-v2\nA --> B\nnote right of A : Actual note', pending = nativeRouteRequest(source), revision = pending.state.geometry.revision
+    expect(() => recordRouteGraphDocument(pending.state, pending.canvas, pending.request)).toThrow()
+    expect(pending.state.geometry.revision).toBe(revision)
+    const value = nativeNoteRequest(source), foreign = nativeNoteRequest(source), row = value.state.notes[0]!, roster = value.state.notes
+    value.state.notes = foreign.state.notes
+    expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
+    value.state.notes = roster
+    const checkpoint = value.state.checkpoint()
+    value.state.setNoteLeader(0, undefined)
+    const before = value.state.geometry.revision
+    expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
+    expect(value.state.geometry.revision).toBe(before)
+    value.state.rollback(checkpoint)
+    const outer = value.state.checkpoint(), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded)
+    value.state.rollback(outer)
+    expect(value.state.notes[0]).toBe(row)
+    expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
+    expect(written.svg).toContain('Actual note')
+    expect(() => writeDirectRectangleSvg(source)).toThrow()
   })
 })

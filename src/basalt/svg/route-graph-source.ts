@@ -1,18 +1,19 @@
+import { drawnStateNoteLeader } from '../../state-note-connector.ts'
 import { cssPixelLength } from '../../shared/css-pixel-length.ts'
 import { isImmutableDisplayTextPart, type LabelContent } from '../../shared/display-text.ts'
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { frontmatterTitle } from '../../mermaid-source.ts'
-import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, drawGraphGroupsFromSource, graphConnectorResourcesFromSource, drawGraphConnectorsFromSource, drawGraphEdgeLabelsFromSource, graphEdgeOccurrences, graphNodeShapePaint, graphNodeTextInk, isOrdinaryRectangularNode, isOrdinaryDiamondNode, isClassicNumericNodeShape, isClassicNumericNode, renderClassicNumericNode, renderOrdinaryRectangularNode, renderOrdinaryDiamondNode, type GraphNodeDrawingMetadata } from '../../renderer.ts'
+import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, drawGraphGroupsFromSource, renderStateNoteFromSource, graphConnectorResourcesFromSource, drawGraphConnectorsFromSource, drawGraphEdgeLabelsFromSource, graphEdgeOccurrences, graphNodeShapePaint, graphNodeTextInk, isOrdinaryRectangularNode, isOrdinaryDiamondNode, isClassicNumericNodeShape, isClassicNumericNode, renderClassicNumericNode, renderOrdinaryRectangularNode, renderOrdinaryDiamondNode, type GraphNodeDrawingMetadata } from '../../renderer.ts'
 import { diagramTitleFields } from '../../styles.ts'
-import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
+import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
 import { isOriginalEnrolledDefaultBackend } from '../../scene/backend.ts'
 import { isSafeActionHref } from '../../output-security.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText } from '../../shared/prepared-text.ts'
 import { safeCssFontFamily } from '../../shared/css-font.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { xmlCarriableText } from '../../shared/text-controls.ts'
-import { readRouteLayoutInputs, readRouteLaneInputs, type RouteStorage } from '../graph/route/model.ts'
+import { readRouteLayoutInputs, readRouteLaneInputs, readRouteNoteInputs, type RouteNoteInputs, type RouteStorage } from '../graph/route/model.ts'
 import type { RouteTitle } from '../graph/route/title.ts'
 import { slabUsesIdentityTable } from '../core/slab.ts'
 import { captureLeafPaint } from './leaves.ts'
@@ -25,6 +26,8 @@ export interface RouteRectangleDrawing {
   readonly nodes: readonly Readonly<{ owner: number; box: number; metadata: GraphNodeDrawingMetadata }>[]
   readonly groups: readonly Readonly<{ reference: number; owner: number; box: number; metadata: GraphGroupDrawingMetadata; children: readonly number[] }>[]
   readonly groupRoots: readonly number[]
+  readonly noteInputs: RouteNoteInputs
+  readonly notes: readonly Readonly<{ reference: number; owner: number; box: number; targetOwner: number; targetKind: 'node' | 'group'; metadata: GraphStateNoteDrawingMetadata }>[]
   readonly edges: readonly Readonly<{ reference: number; owner: number; metadata: GraphEdgeDrawingMetadata }>[]
   readonly occurrences: readonly ReturnType<typeof graphEdgeOccurrences<number>>[number][]
   readonly appearance: ReturnType<typeof graphDrawingAppearance>
@@ -55,13 +58,13 @@ function optionalString(value: unknown): string | undefined { return value === u
  * rows are written. The original authentic state alone supplies slab/table.
  * Supplied request authenticity does not attest prior measurement pairing. */
 export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RouteRectangleDrawing {
-  const inputs = readRouteLayoutInputs(state), plan = resolvedRenderExecutionPlanOf(request)
+  const inputs = readRouteLayoutInputs(state), noteInputs = readRouteNoteInputs(state), plan = resolvedRenderExecutionPlanOf(request)
   if ((plan.family.id !== 'flowchart' && plan.family.id !== 'state') || request.output !== 'svg' || !isOriginalEnrolledDefaultBackend(plan.backend?.backend)) refused()
   if (request.source.originalText !== state.placement.identities.source || !slabUsesIdentityTable(state.geometry, state.placement.identities) || inputs.geometry.identity !== state.geometry.identity) refused()
   const sourceSubgraphs = state.graph.subgraphs, sourceRootCount = sourceSubgraphs.length
   const grouped = state.groups.length > 0 || state.groupRoots.length > 0 || state.graph.subgraphs.length > 0
   const lane = grouped ? readRouteLaneInputs(state) : undefined
-  if (state.notes.length || state.graph.stateNotes?.length || !grouped && state.nodes.length !== state.graph.nodes.size) refused()
+  if (noteInputs.authored.length && plan.family.id !== 'state' || !grouped && state.nodes.length !== state.graph.nodes.size) refused()
   const root = state.placement.nodes[state.placement.root], boxes = state.geometry.boxes
   if (!root || canvas === root.box || boxes.owner[canvas] !== root.owner || boxes.role[canvas] !== 'region') refused()
   for (let at = 0; at < boxes.owner.length; at++) if (at !== root.box && at !== canvas && boxes.owner[at] === root.owner && boxes.role[at] === 'region') refused()
@@ -144,6 +147,47 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
     while (at !== undefined) { parent = groupByPlaced.get(at); if (parent !== undefined) break; at = state.placement.nodes[at]?.parent }
     if (state.placement.identities.entries[row.owner]?.parent !== parent) refused()
   }
+  const notes: Array<Readonly<{ reference: number; owner: number; box: number; targetOwner: number; targetKind: 'node' | 'group'; metadata: GraphStateNoteDrawingMetadata }>> = []
+  for (const declaration of noteInputs.authored) {
+    const source = declaration.source, id = string(capture(source, 'id')), target = string(capture(source, 'target')), text = string(capture(source, 'text')), side = capture(source, 'side')
+    if (side !== 'left' && side !== 'right') refused()
+    const node = nodes.find(node => node.metadata.id === target), group = node ? undefined : groups.find(group => group.metadata.id === target)
+    const reference = noteInputs.notes.findIndex(row => row.sourceIndex === declaration.sourceIndex), row = noteInputs.notes[reference]
+    if (!node && !group) { if (row) refused(); continue }
+    const targetOwner = node?.owner ?? group!.owner, targetKind = node ? 'node' : 'group'
+    if (!row || row.source !== source || row.owner !== declaration.owner || row.targetOwner !== targetOwner || row.targetKind !== targetKind || boxes.owner[row.box] !== row.owner || boxes.role[row.box] !== 'region' || state.placement.identities.entries[row.owner]?.id !== id || state.placement.identities.entries[row.owner]?.role !== 'note') refused()
+    const block = row.textBlock
+    if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block) || block.fontSize !== appearance.style.edgeLabelFontSize || block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined) refused()
+    notes.push(Object.freeze({ reference, owner: row.owner, box: row.box, targetOwner, targetKind, metadata: Object.freeze({ id, target, side, text, textBlock: block }) }))
+  }
+  if (notes.length !== noteInputs.notes.length || notes.some((note, at) => note.reference !== at)) refused()
+  if (notes.length) {
+    captureLeafPaint({ fill: appearance.style.groupHeaderFillColor ?? 'var(--_group-hdr)', stroke: appearance.style.groupBorderColor ?? 'var(--_node-stroke)', strokeWidth: '0.75' })
+    if (safeCssPaint(appearance.style.edgeTextColor ?? 'var(--_text-sec)') === undefined) refused()
+  }
+  const noteFrame = (box: number) => ({ x: boxes.x[box]!, y: boxes.y[box]!, width: boxes.width[box]!, height: boxes.height[box]! })
+  const flatGroups: number[] = []
+  const flattenNotesGroup = (at: number): void => { flatGroups.push(at); for (const child of groups[at]!.children) flattenNotesGroup(child) }
+  for (const root of groupRoots) flattenNotesGroup(root)
+  const verifyNoteDrawing = (): void => {
+    noteInputs.verify()
+    for (const note of notes) {
+      const row = noteInputs.notes[note.reference]
+      if (!row || row.owner !== note.owner || row.box !== note.box || row.textBlock !== note.metadata.textBlock || row.targetOwner !== note.targetOwner || row.targetKind !== note.targetKind || row.textAnchor === undefined) refused()
+      const frame = noteFrame(row.box), target = row.targetKind === 'node' ? nodes.find(node => node.owner === row.targetOwner) : groups.find(group => group.owner === row.targetOwner)
+      if (!target || state.geometry.points.x[row.textAnchor] !== frame.x + frame.width / 2 || state.geometry.points.y[row.textAnchor] !== frame.y + frame.height / 2) refused()
+      const expected = drawnStateNoteLeader({ ...frame, side: note.metadata.side, across: row.across }, noteFrame(target.box), visit => {
+        for (const other of nodes) if (other.metadata.id !== note.metadata.target) visit(noteFrame(other.box))
+        for (const at of flatGroups) { const other = groups[at]!; if (other.metadata.id !== note.metadata.target) visit(noteFrame(other.box)) }
+        for (const other of notes) if (other.reference !== note.reference && other.metadata.id !== note.metadata.target) visit(noteFrame(other.box))
+      })
+      if (expected === undefined) { if (row.leader !== undefined) refused(); continue }
+      if (row.leader === undefined || state.geometry.paths.pointCount[row.leader] !== expected.length) refused()
+      const start = state.geometry.paths.pointStart[row.leader]!
+      for (const [at, point] of expected.entries()) if (state.geometry.points.x[start + at] !== point.x || state.geometry.points.y[start + at] !== point.y) refused()
+    }
+  }
+  verifyNoteDrawing()
   const groupOwners = new Set(groups.map(group => group.owner))
   const edges = state.edges.map((row, reference) => {
     const declared = state.placement.identities.entries[row.owner]
@@ -198,18 +242,20 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
   for (let at = 0; at < state.geometry.points.owner.length; at++) if (state.geometry.points.active[at] && state.geometry.points.role[at] === 'text-anchor' && nodeOwners.has(state.geometry.points.owner[at]!)) throw new TypeError('Direct graph paint was already recorded; roll back that phase before retrying')
   const verify = (): void => {
     readRouteLayoutInputs(state)
-    if (state.graph.subgraphs !== sourceSubgraphs || state.graph.subgraphs.length !== sourceRootCount || state.nodes.length !== sourceCount || state.graph.nodes.size !== graphNodeCount || state.edges.length !== edgeCount || state.graph.edges.length !== sourceEdgeCount || state.groups.length !== groups.length || state.groupRoots.length !== groupRoots.length || state.notes.length || state.graph.stateNotes?.length || frontmatterTitle(request.source.frontmatter) !== sourceTitle) refused()
+    if (state.graph.subgraphs !== sourceSubgraphs || state.graph.subgraphs.length !== sourceRootCount || state.nodes.length !== sourceCount || state.graph.nodes.size !== graphNodeCount || state.edges.length !== edgeCount || state.graph.edges.length !== sourceEdgeCount || state.groups.length !== groups.length || state.groupRoots.length !== groupRoots.length || frontmatterTitle(request.source.frontmatter) !== sourceTitle) refused()
     if (lane && readRouteLaneInputs(state) !== lane) refused()
+    if (readRouteNoteInputs(state) !== noteInputs) refused()
+    verifyNoteDrawing()
     for (const node of nodes) if (boxes.owner[node.box] !== node.owner || boxes.role[node.box] !== 'node' || state.placement.identities.entries[node.owner]?.id !== node.metadata.id || state.placement.identities.entries[node.owner]?.role !== 'node') refused()
     for (const guard of guards) guard()
   }
   verify()
-  return Object.freeze({ state, canvas, request, nodes: Object.freeze(nodes), groups: Object.freeze(groups), groupRoots, edges: Object.freeze(edges), occurrences: Object.freeze(occurrences), appearance, colors, verify })
+  return Object.freeze({ state, canvas, request, nodes: Object.freeze(nodes), groups: Object.freeze(groups), groupRoots, noteInputs, notes: Object.freeze(notes), edges: Object.freeze(edges), occurrences: Object.freeze(occurrences), appearance, colors, verify })
 }
 
 /** One genuine source program over numeric frame references. No legacy graph
  * or node is materialized, and all prepared blocks retain their exact identity. */
-export function lowerRouteRectangleDrawing<T>(marks: DrawingFactory<T>, rectangles: GraphRectangleNodeFactory<T, number>, diamonds: GraphDiamondNodeFactory<T, number>, numerics: GraphNumericNodeFactory<T, number>, groups: GraphGroupDrawingFactory<T, number>, edges: GraphEdgeDrawingFactory<T, number>, boundTitle: (title: RouteTitle, fields: Parameters<DrawingFactory<T>['text']>[0]) => T, input: RouteRectangleDrawing): DrawingDocument<T> {
+export function lowerRouteRectangleDrawing<T>(marks: DrawingFactory<T>, rectangles: GraphRectangleNodeFactory<T, number>, diamonds: GraphDiamondNodeFactory<T, number>, numerics: GraphNumericNodeFactory<T, number>, groups: GraphGroupDrawingFactory<T, number>, notes: GraphStateNoteDrawingFactory<T, number> & { connection(reference: number): { points: Array<{ x: number; y: number }>; role: 'node' | 'group' } | undefined }, edges: GraphEdgeDrawingFactory<T, number>, boundTitle: (title: RouteTitle, fields: Parameters<DrawingFactory<T>['text']>[0]) => T, input: RouteRectangleDrawing): DrawingDocument<T> {
   const { state, canvas, appearance, colors } = input, { style, font, transparent } = appearance
   input.verify()
   const width = state.geometry.boxes.width[canvas]!, height = state.geometry.boxes.height[canvas]!
@@ -234,6 +280,7 @@ export function lowerRouteRectangleDrawing<T>(marks: DrawingFactory<T>, rectangl
     ? renderOrdinaryDiamondNode(marks, diamonds, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict')
     : isOrdinaryRectangularNode(node.metadata) ? renderOrdinaryRectangularNode(marks, rectangles, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict')
     : renderClassicNumericNode(marks, numerics, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict'))
+  for (const note of input.notes) parts.push(renderStateNoteFromSource<T, number>(marks, notes, note.reference, font, style, notes.connection(note.reference)))
   parts.push(marks.documentClose())
   return { family: 'flowchart', width, height, colors, transparent, parts }
 }
