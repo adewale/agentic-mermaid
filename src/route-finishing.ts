@@ -632,12 +632,12 @@ function settleEdgeLabelPills(input:
   const { positioned, style }: LabelInputs = detached ? input.view : input
   const graph = input.mode === 'graph' ? input.graph : undefined
   const options: LabelOptions & { clippedOnly?: boolean } | undefined = detached ? { seats: input.view.search } : input.options
-  const access = positionedCaptionAccess(positioned, style)
+  const access = positionedCaptionAccess(positioned, style), fixedView = detached ? input.view : undefined
   let hitches: number | undefined
-  settleCaptionGeometry({ access: detached ? { ...access, setLabel(edge, point) { if (point) input.view.commit(edge, point) } } : access, style, graph,
+  settleCaptionGeometry({ access: detached ? { ...access, setLabel(edge, point) { if (point) fixedView!.commit(edge, point) } } : access, style, graph,
     options, route: edge => edge,
     seats: (labeled, clear, rect, intersects) => options?.seats?.(positioned, style, labeled, clear, rect, intersects),
-    fixedRescue: detached ? pay => input.view.rescue(pay) : undefined,
+    fixedRescue: detached ? pay => fixedView!.rescue(pay) : undefined,
     stable: pay => labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay),
     shafts: pay => labelShafts(positioned.edges, style, pay, 'route-finishing'),
     paint: (pay, shafts, graphSeats) => labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts, graphSeats ? 'graph-rescue' : undefined),
