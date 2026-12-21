@@ -29,19 +29,32 @@ export function labelHaloPadding(edge: Pick<PositionedEdge, 'style'>, style: Lab
 /** Whether `edge`'s caption at `point` would knock out part of another
  * visible edge's line: its halo reaches that line's stroke. */
 export function captionMasksLine(edge: PositionedEdge, point: Point, edges: readonly PositionedEdge[], style: LabelMetricsStyle): boolean {
-  const pill = pillRectangle(point.x, point.y, edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)), halo = labelHaloPadding(edge, style)
-  return edges.some(other => {
-    if (other === edge || other.style === 'invisible') return false
-    const knockout = labelHaloRectangle(pill, halo + edgeStrokeWidth(other, style.lineWidth ?? 1) / 2)
-    return other.points.some((p, i) => i > 0 && segmentEntersLabelRectangle(other.points[i - 1]!, p, knockout))
+  return captionGeometryMasksLine({ edges, edge: value => value, points: value => value.points }, edge, point, style)
+}
+
+type CaptionMaskRead<Edge> = { readonly edges: readonly Edge[]; edge(edge: Edge): Pick<PositionedEdge, 'style' | 'inlineStyle' | 'label' | 'labelContent' | 'labelBlock'>; points(edge: Edge): readonly Point[] }
+
+/** Existing mask predicate over authored handles. Identity excludes ONLY the
+ * actual own shaft; fresh scalar descriptors never become edge identities. */
+export function captionGeometryMasksLine<Edge>(read: CaptionMaskRead<Edge>, edge: Edge, point: Point, style: LabelMetricsStyle): boolean {
+  const data = read.edge(edge)
+  const pill = pillRectangle(point.x, point.y, data.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(data.label!, data.labelContent), style)), halo = labelHaloPadding(data, style)
+  return read.edges.some(other => {
+    if (other === edge || read.edge(other).style === 'invisible') return false
+    const knockout = labelHaloRectangle(pill, halo + edgeStrokeWidth(read.edge(other), style.lineWidth ?? 1) / 2)
+    return read.points(other).some((p, i) => i > 0 && segmentEntersLabelRectangle(read.points(other)[i - 1]!, p, knockout))
   })
 }
 
 /** A caption seated beside its run (not on it) may not knock out another
  * line: beside its own line, it would read as naming that one too. */
 export function besideSeatMasks(edge: PositionedEdge, point: Point, edges: readonly PositionedEdge[], style: LabelMetricsStyle): boolean {
-  const block = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)
-  return !captionCentredOnRun(point, block, edge.points) && captionMasksLine(edge, point, edges, style)
+  return besideGeometrySeatMasks({ edges, edge: value => value, points: value => value.points }, edge, point, style)
+}
+
+export function besideGeometrySeatMasks<Edge>(read: CaptionMaskRead<Edge>, edge: Edge, point: Point, style: LabelMetricsStyle): boolean {
+  const data = read.edge(edge), block = data.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(data.label!, data.labelContent), style)
+  return !captionCentredOnRun(point, block, read.points(edge)) && captionGeometryMasksLine(read, edge, point, style)
 }
 
 /** Owned label-only passes leave routes fixed. Reentrant host measurement
