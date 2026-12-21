@@ -1,3 +1,5 @@
+import type { Rectangle } from '../../shared/rectangle.ts'
+
 /** Internal Basalt storage contracts. No conversion or snapping happens here. */
 export type GeometryUnit = 'layout-grid' | 'raw-pixel' | 'cell'
 export type PixelGeometryUnit = Exclude<GeometryUnit, 'cell'>
@@ -35,6 +37,11 @@ export interface BoxColumns {
   readonly y: NumericColumn
   readonly width: NumericColumn
   readonly height: NumericColumn
+  /** Retain the producer's opposite edges, as Rectangle does. Re-adding raw
+   * pixel width/height can change a face by floating-point roundoff.
+   */
+  readonly right: NumericColumn
+  readonly bottom: NumericColumn
 }
 
 export interface PointColumns {
@@ -64,13 +71,13 @@ export interface GeometryView<Unit extends GeometryUnit> {
   readonly paths: PathColumns
 }
 
-export interface BoxInput {
+/** Construct bounds with rectangleFromSize/rectangleFromEdges so the pair the
+ * producer already owns is preserved. Do not assert x + width === right on
+ * raw pixels: a valid rectangleFromEdges result need not round-trip that sum.
+ */
+export interface BoxInput extends Rectangle {
   readonly owner: number
   readonly role: BoxRole
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
 }
 
 export interface PointInput {
@@ -91,7 +98,8 @@ declare const checkpoint: unique symbol
 export interface GeometryCheckpoint { readonly [checkpoint]: true }
 
 /** All writes validate before mutation. A failed write changes neither values
- * nor revision. Dimensions/range counts are nonnegative; references must exist.
+ * nor revision. Dimensions/range counts are nonnegative, opposite edges are
+ * ordered, and references must exist. All six box fields are retained as given.
  * Every changed column and appended row participates in the write log.
  */
 export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Unit> {
@@ -109,16 +117,14 @@ export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Un
   rollback(checkpoint: GeometryCheckpoint): void
 }
 
-export interface QueryBand {
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
-}
+export type QueryBand = Rectangle
 
 /** Uniform-grid candidate lookup, not a shape-intersection or certification
  * verdict. Results match brute-force primitive bounds, in box/point/path then
  * row order. Path bounds enclose all its points; empty paths have no bounds.
+ * Interior overlap uses rectanglesOverlap's predicate, including its treatment
+ * of zero-size bounds inside a nonempty band. Touching also includes shared
+ * edges; queries retain their caller's exact opposite edges like stored boxes.
  */
 export interface SpatialIndex<Unit extends GeometryUnit> {
   readonly unit: Unit
