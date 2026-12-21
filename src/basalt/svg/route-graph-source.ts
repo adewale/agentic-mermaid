@@ -4,9 +4,9 @@ import { isImmutableDisplayTextPart, type LabelContent } from '../../shared/disp
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { frontmatterTitle } from '../../mermaid-source.ts'
-import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, drawGraphGroupsFromSource, renderStateNoteFromSource, graphConnectorResourcesFromSource, drawGraphConnectorsFromSource, drawGraphEdgeLabelsFromSource, graphEdgeOccurrences, graphNodeShapePaint, graphNodeTextInk, isOrdinaryRectangularNode, isOrdinaryDiamondNode, isClassicNumericNodeShape, isClassicNumericNode, isNumericSemanticNode, renderNumericSemanticNode, renderClassicNumericNode, renderOrdinaryRectangularNode, renderOrdinaryDiamondNode, type GraphNodeDrawingMetadata } from '../../renderer.ts'
+import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, drawGraphGroupsFromSource, renderStateNoteFromSource, graphConnectorResourcesFromSource, drawGraphConnectorsFromSource, drawGraphEdgeLabelsFromSource, graphEdgeOccurrences, graphNodeShapePaint, graphNodeTextInk, isOrdinaryRectangularNode, isOrdinaryDiamondNode, isClassicNumericNodeShape, isClassicNumericNode, isNumericSemanticNode, isSemanticPathNode, renderSemanticPathNode, renderNumericSemanticNode, renderClassicNumericNode, renderOrdinaryRectangularNode, renderOrdinaryDiamondNode, type GraphNodeDrawingMetadata } from '../../renderer.ts'
 import { diagramTitleFields } from '../../styles.ts'
-import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
+import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
 import { isOriginalEnrolledDefaultBackend } from '../../scene/backend.ts'
 import { isSafeActionHref } from '../../output-security.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText } from '../../shared/prepared-text.ts'
@@ -99,7 +99,7 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
     if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block) || block.fontSize !== appearance.style.nodeLabelFontSize || block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined) refused()
     if (!Number.isFinite(boxes.x[row.box]! + boxes.width[row.box]! / 2) || !Number.isFinite(boxes.y[row.box]! + boxes.height[row.box]! / 2)) refused()
     const metadata: GraphNodeDrawingMetadata = Object.freeze({ id, label, shape, ...(semanticShape !== undefined ? { semanticShape } : {}), ...(borders !== undefined ? { borders } : {}), labelBlock: block, ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(href ? { href } : {}), ...(floatingNoteId !== undefined ? { floatingNoteId } : {}) })
-    if (!isClassicNumericNode(metadata) && !isNumericSemanticNode(metadata)) refused()
+    if (!isClassicNumericNode(metadata) && !isNumericSemanticNode(metadata) && !isSemanticPathNode(metadata)) refused()
     captureLeafPaint(graphNodeShapePaint(inlineStyle, appearance.style))
     if (safeCssPaint(graphNodeTextInk(metadata, appearance.style, colors)) === undefined) refused()
     return Object.freeze({ owner: row.owner, box: row.box, metadata })
@@ -255,7 +255,7 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
 
 /** One genuine source program over numeric frame references. No legacy graph
  * or node is materialized, and all prepared blocks retain their exact identity. */
-export function lowerRouteRectangleDrawing<T>(marks: DrawingFactory<T>, rectangles: GraphRectangleNodeFactory<T, number>, diamonds: GraphDiamondNodeFactory<T, number>, numerics: GraphNumericNodeFactory<T, number>, groups: GraphGroupDrawingFactory<T, number>, notes: GraphStateNoteDrawingFactory<T, number> & { connection(reference: number): { points: Array<{ x: number; y: number }>; role: 'node' | 'group' } | undefined }, edges: GraphEdgeDrawingFactory<T, number>, boundTitle: (title: RouteTitle, fields: Parameters<DrawingFactory<T>['text']>[0]) => T, input: RouteRectangleDrawing): DrawingDocument<T> {
+export function lowerRouteRectangleDrawing<T>(marks: DrawingFactory<T>, rectangles: GraphRectangleNodeFactory<T, number>, diamonds: GraphDiamondNodeFactory<T, number>, numerics: GraphNumericNodeFactory<T, number>, paths: GraphSemanticPathNodeFactory<T, number>, groups: GraphGroupDrawingFactory<T, number>, notes: GraphStateNoteDrawingFactory<T, number> & { connection(reference: number): { points: Array<{ x: number; y: number }>; role: 'node' | 'group' } | undefined }, edges: GraphEdgeDrawingFactory<T, number>, boundTitle: (title: RouteTitle, fields: Parameters<DrawingFactory<T>['text']>[0]) => T, input: RouteRectangleDrawing): DrawingDocument<T> {
   const { state, canvas, appearance, colors } = input, { style, font, transparent } = appearance
   input.verify()
   const width = state.geometry.boxes.width[canvas]!, height = state.geometry.boxes.height[canvas]!
@@ -279,7 +279,7 @@ export function lowerRouteRectangleDrawing<T>(marks: DrawingFactory<T>, rectangl
   for (const node of input.nodes) parts.push(isOrdinaryDiamondNode(node.metadata)
     ? renderOrdinaryDiamondNode(marks, diamonds, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict')
     : isOrdinaryRectangularNode(node.metadata) ? renderOrdinaryRectangularNode(marks, rectangles, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict')
-    : isClassicNumericNode(node.metadata) ? renderClassicNumericNode(marks, numerics, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict') : renderNumericSemanticNode(marks, numerics, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict'))
+    : isClassicNumericNode(node.metadata) ? renderClassicNumericNode(marks, numerics, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict') : isNumericSemanticNode(node.metadata) ? renderNumericSemanticNode(marks, numerics, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict') : renderSemanticPathNode(marks, paths, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict'))
   for (const note of input.notes) parts.push(renderStateNoteFromSource<T, number>(marks, notes, note.reference, font, style, notes.connection(note.reference)))
   parts.push(marks.documentClose())
   return { family: 'flowchart', width, height, colors, transparent, parts }

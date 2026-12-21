@@ -3,6 +3,8 @@ import type { Point } from '../../types.ts'
 
 /** Projection of the closed source templates, not an admitted command stream.
  * Vertices and controls keep separate callbacks and ownership/role checks. */
+export function mapSemanticPathProgram<P, Q>(program: DocumentNodePathProgram<P>, vertex: (point: P) => Q, control: (point: P) => Q, scalar?: (value: number) => number): DocumentNodePathProgram<Q>
+export function mapSemanticPathProgram<P, Q>(program: SemanticNodePathProgram<P>, vertex: (point: P) => Q, control: (point: P) => Q, scalar?: (value: number) => number): SemanticNodePathProgram<Q>
 export function mapSemanticPathProgram<P, Q>(program: SemanticNodePathProgram<P>, vertex: (point: P) => Q, control: (point: P) => Q, scalar: (value: number) => number = value => value): SemanticNodePathProgram<Q> {
   const doc = (value: DocumentNodePathProgram<P>): DocumentNodePathProgram<Q> => Object.freeze({ kind: 'document-path', start: vertex(value.start), topRight: vertex(value.topRight), rightShoulder: vertex(value.rightShoulder), firstControl: control(value.firstControl), middle: vertex(value.middle), secondControl: control(value.secondControl), leftShoulder: vertex(value.leftShoulder) })
   switch (program.kind) {

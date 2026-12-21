@@ -1,3 +1,5 @@
+import type { SemanticNodePathProgram } from '../../shape-outline.ts'
+import { mapSemanticPathProgram, semanticPathData } from './semantic-path.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
 import { decodeXML } from 'entities'
 import { escapeAttr } from '../../multiline-utils.ts'
@@ -38,7 +40,7 @@ export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContex
   | Readonly<{ kind: 'leaf' | 'connector' | 'surface'; operationIndex: number; observed: GeometryContext; written: boolean }>
 )
 export interface WrittenGraphSurface {
-  readonly kind: 'line' | 'top-band' | 'circle' | 'ellipse' | 'polygon' | 'document-path'
+  readonly kind: 'line' | 'top-band' | 'circle' | 'ellipse' | 'polygon' | 'document-path' | 'semantic-path'
   readonly declaredOwner: number
   readonly sourceIndex: number
   /** Original semantic body in source geometry, distinct from written polygon operands. */
@@ -51,7 +53,7 @@ export interface WrittenGraphSurface {
   /** Post-format operands actually serialized, never recovered by parsing d. */
   readonly geometry: Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }> | Readonly<{ kind: 'top-band'; x: number; y: number; right: number; bottom: number; radius: number; topStart?: number; topEnd?: number; shoulderY?: number }>
     | Readonly<{ kind: 'circle'; cx: number; cy: number; r: number }> | Readonly<{ kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }>
-    | Readonly<{ kind: 'polygon'; pointStart: number; pointCount: number; closed: true }> | DocumentNodePathRefs
+    | Readonly<{ kind: 'polygon'; pointStart: number; pointCount: number; closed: true }> | DocumentNodePathRefs | Readonly<{ kind: 'semantic-path'; program: SemanticNodePathProgram<number> }>
   /** Document paths retain explicit command refs, never a fake polyline row. */
   readonly primitive?: Readonly<{ kind: 'box' | 'path' | 'ellipse'; index: number }>
   readonly paint: LeafPaint
@@ -183,6 +185,17 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       const start = surfaceSlab.appendPoint({ owner: op.owner, role, x: facts.x1, y: facts.y1 })
       surfaceSlab.appendPoint({ owner: op.owner, role, x: facts.x2, y: facts.y2 })
       primitive = Object.freeze({ kind: 'path', index: surfaceSlab.appendPath({ owner: op.owner, pointStart: start, pointCount: 2 }) })
+    } else if (op.kind === 'semantic-path') {
+      tag = 'path'
+      const emitted = (index: number, role: 'shape-vertex' | 'curve-control'): number => {
+        if (view.points.owner[index] !== op.owner || view.points.active[index] !== 1 || view.points.role[index] !== role) throw new TypeError('Semantic path requires current owner-bound vertices and controls')
+        return surfaceSlab.appendPoint({ owner: op.owner, role, x: n(view.points.x[index]!), y: n(view.points.y[index]!) })
+      }
+      const program = mapSemanticPathProgram(op.program, index => emitted(index, 'shape-vertex'), index => emitted(index, 'curve-control'), n)
+      const read = (index: number) => ({ x: surfaceSlab.points.x[index]!, y: surfaceSlab.points.y[index]! })
+      geometry = attribute('d', semanticPathData(mapSemanticPathProgram(program, read, read), formatSvgNumber))
+      facts = Object.freeze({ kind: 'semantic-path', program })
+      primitive = undefined
     } else if (op.kind === 'document-path') {
       tag = 'path'
       const emittedPoint = (index: number, role: 'shape-vertex' | 'curve-control') => {
