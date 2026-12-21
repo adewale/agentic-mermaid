@@ -29,6 +29,7 @@ export function createSpatialIndex<Unit extends GeometryUnit>(geometry: Geometry
     const next: Row[] = []
     for (let i = 0; i < geometry.boxes.owner.length; i++) next.push({ ref: Object.freeze({ kind: 'box', index: i }), bounds: { x: geometry.boxes.x[i]!, y: geometry.boxes.y[i]!, right: geometry.boxes.right[i]!, bottom: geometry.boxes.bottom[i]! } })
     for (let i = 0; i < geometry.points.owner.length; i++) {
+      if (geometry.points.active[i] !== 1) continue
       const x = geometry.points.x[i]!, y = geometry.points.y[i]!
       next.push({ ref: Object.freeze({ kind: 'point', index: i }), bounds: { x, y, right: x, bottom: y } })
     }
@@ -37,6 +38,7 @@ export function createSpatialIndex<Unit extends GeometryUnit>(geometry: Geometry
       if (!count) continue
       let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity
       for (let at = start; at < start + count; at++) {
+        if (geometry.points.active[at] !== 1) throw new RangeError('Path references a retired point')
         const px = geometry.points.x[at]!, py = geometry.points.y[at]!
         x = Math.min(x, px); y = Math.min(y, py); right = Math.max(right, px); bottom = Math.max(bottom, py)
       }

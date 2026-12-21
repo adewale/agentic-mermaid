@@ -433,13 +433,14 @@ npm pack --ignore-scripts --pack-destination "$PACK"
 node commands.ts mermaid:install
 bun commands.ts versions --out "$OUT/versions"
 P="mermaid-js/mermaid,mermaid-js/mermaid@13,obsidianmd/pele,adewale/agentic-mermaid,lukilabs/beautiful-mermaid,dfadler/zombie-mermaid"
+T="adewale/agentic-mermaid,mermaid-js/mermaid@13,lukilabs/beautiful-mermaid,dfadler/zombie-mermaid"
 bun commands.ts prepare --catalog "$OUT/versions/catalog.json" --projects "$P" --out "$OUT/artifacts"
 bun commands.ts prepare --catalog "$OUT/versions/catalog.json" --projects adewale/agentic-mermaid \
   --candidate-tarball "$PACK"/agentic-mermaid-*.tgz --candidate-source-revision "$SHA" --out "$OUT/head"
 bun commands.ts davebench --catalog "$OUT/versions/catalog.json" \
   --prepared "$OUT/artifacts/community-browser-prepared.json" --projects "$P" --out "$OUT/davebench"
 bun commands.ts davebench:terminal --catalog "$OUT/versions/catalog.json" \
-  --prepared "$OUT/artifacts/community-prepared.json" --projects "$P" --out "$OUT/terminal"
+  --prepared "$OUT/artifacts/community-prepared.json" --projects "$T" --out "$OUT/terminal"
 bun commands.ts drawing:correctness --catalog "$OUT/versions/catalog.json" \
   --prepared "$OUT/artifacts/community-browser-prepared.json" \
   --terminal-prepared "$OUT/artifacts/community-prepared.json" --out "$OUT/drawing"
@@ -448,6 +449,8 @@ bun commands.ts drawing:correctness --catalog "$OUT/versions/catalog.json" \
 Run the candidate through the same three collectors, then `mermaid:fidelity`,
 `drawing:structure` and `layout:observe` as the README describes. Flags above
 follow Trident's README at `781662e`; check `--help` at the pinned revision.
+The terminal selection includes only declared bindings; Mermaid 12 and Pele are
+reported as not applicable there, rather than sent to a nonexistent API.
 
 ### 5.3 What the baseline records
 

@@ -20,16 +20,16 @@ mkdirSync(out, { recursive: true })
 const rows = []
 for (const [index, diagram] of selected.entries()) {
   const capture = adapter.capture(diagram, options)
-  if (capture.id !== diagram.id || !Array.isArray(capture.passes)) throw new Error(`Adapter returned an invalid capture for ${diagram.id}`)
+  if (capture.id !== diagram.id || !Array.isArray(capture.passes) || !Array.isArray(capture.placements)) throw new Error(`Adapter returned an invalid capture for ${diagram.id}`)
   const file = `${String(index).padStart(5, '0')}.json`
   writeFileSync(join(out, file), JSON.stringify(capture))
   const grid = capture.view ? offGrid(capture.view) : []
-  rows.push({ id: diagram.id, family: capture.family, url: diagram.url, sourceSha256: createHash('sha256').update(diagram.source).digest('hex'), file, error: capture.error, passCount: capture.passes.length, offGrid: grid })
+  rows.push({ id: diagram.id, family: capture.family, url: diagram.url, sourceSha256: createHash('sha256').update(diagram.source).digest('hex'), file, error: capture.error, passCount: capture.passes.length, placementCount: capture.placements.length, offGrid: grid })
 }
 if (sourceRevision !== revision(root) || JSON.stringify(dirty) !== JSON.stringify(trackedChanges(root))) throw new Error('Producer checkout changed during capture; no manifest published')
-const manifest = { schema: 1, revision: sourceRevision, dirty, adapter: adapterFile ? resolve(adapterFile) : 'current-pipeline', adapterTracked: !adapterFile || adapterIsTracked(root, adapterFile), options, rows }
+const manifest = { schema: 2, revision: sourceRevision, dirty, adapter: adapterFile ? resolve(adapterFile) : 'current-pipeline', adapterTracked: !adapterFile || adapterIsTracked(root, adapterFile), options, rows }
 writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2))
 const errors = rows.filter(row => row.error).length
 const offGridRows = rows.filter(row => row.offGrid.length)
-console.log(JSON.stringify({ revision: manifest.revision, diagrams: rows.length, captured: rows.length - errors, errors, passSnapshots: rows.reduce((n, row) => n + row.passCount, 0), offGridDiagrams: offGridRows.length, offGridFamilies: [...new Set(offGridRows.map(row => row.family))], out: resolve(out) }, null, 2))
+console.log(JSON.stringify({ revision: manifest.revision, diagrams: rows.length, captured: rows.length - errors, errors, placementSnapshots: rows.reduce((n, row) => n + row.placementCount, 0), passSnapshots: rows.reduce((n, row) => n + row.passCount, 0), offGridDiagrams: offGridRows.length, offGridFamilies: [...new Set(offGridRows.map(row => row.family))], out: resolve(out) }, null, 2))
 // A capture records pre-existing refusals; it makes no G1/G2 correctness claim.

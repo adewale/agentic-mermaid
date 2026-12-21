@@ -13,7 +13,7 @@ export interface LayoutLabel {
   originalLabelEdge?: LayoutEdge
   endLabelEdge?: LayoutEdge
   labelSide?: 'UNKNOWN' | 'ABOVE' | 'BELOW' | 'INLINE'
-  data: object
+  data: object | null
   text: string | null
   active: boolean
   inputX: number
@@ -85,7 +85,7 @@ export interface SkippedLayoutEdge {
   containerGraph?: LayoutGraph
   containerId?: string | null
   noLayout: true
-  data: object
+  data: object | null
   options: Options
   sourceLabels: LayoutLabel[]
 }
@@ -170,7 +170,7 @@ export interface LayoutGraph {
   phaseOptions?: Options
   random?: import('./random.ts').Random
   parentNode?: LayoutNode
-  data: object
+  data: object | null
   id: string | null
   nodes: LayoutNode[]
   edges: LayoutEdge[]
@@ -200,9 +200,7 @@ export function importGraph(data: object, reuse?: LayerReuse): LayoutGraph {
   const x = numberMember(data, 'x'), y = numberMember(data, 'y'), width = numberMember(data, 'width'), height = numberMember(data, 'height')
   const ports = arrayMember(data, 'ports')
   if (ports?.some(port => isJsonObject(jsonValue(port)))) throw new Error('ELK TypeScript port: graph ports are not implemented yet')
-  const aspectRatio = numberOption(options, 'aspectRatio', 1.600000023841858)
-  const requested = enumOption(options, 'direction', ['UNDEFINED', 'RIGHT', 'LEFT', 'DOWN', 'UP'] as const, 'UNDEFINED')
-  const direction = requested === 'UNDEFINED' ? aspectRatio >= 1 ? 'RIGHT' : 'DOWN' : requested
+  const direction = layoutGraphDirection(options)
   const labels = importLabels(data)
   const nodes: LayoutNode[] = []
   const children = arrayMember(data, 'children')
@@ -210,10 +208,43 @@ export function importGraph(data: object, reuse?: LayerReuse): LayoutGraph {
     const child = jsonValue(children[index])
     if (isJsonObject(child)) nodes.push(importNode(child, index))
   }
-  const graph: LayoutGraph = { data, id, nodes, edges: [], sourceEdges: [], containedEdges: [], options, labels, padding: paddingOption(options, { top: 12, right: 12, bottom: 12, left: 12 }), offsetX: 0, offsetY: 0, maxModelOrderNodes: 0, modelOrderGroupCount: 0, direction, x, y, width, height }
-  const ids = new Map<string | number, LayoutNode>(), portIds = new Map<string | number, LayoutPort>(), graphs: LayoutGraph[] = []
+  const graph = createLayoutGraph({ data, id, nodes, options, labels, x, y, width, height, direction })
+  const ids = new Map<string | number, LayoutNode>(), portIds = new Map<string | number, LayoutPort>()
   const register = (nodes: LayoutNode[]): void => { for (const node of nodes) { if (node.key !== null) ids.set(node.key, node); for (const port of node.sourcePorts) if (port.key !== null) portIds.set(port.key, port); register(node.children) } }
   register(nodes)
+  return initializeLayoutGraph(graph, reuse, current => importEdges(current, ids, portIds))
+}
+
+export interface LayoutGraphInput {
+  data: object | null
+  id: string | null
+  nodes: LayoutNode[]
+  options: Options
+  labels: LayoutLabel[]
+  direction?: Direction
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export function createLayoutGraph(input: LayoutGraphInput): LayoutGraph {
+  const { data, id, nodes, options, labels, x, y, width, height } = input
+  const direction = input.direction ?? layoutGraphDirection(options)
+  return { data, id, nodes, edges: [], sourceEdges: [], containedEdges: [], options, labels, padding: paddingOption(options, { top: 12, right: 12, bottom: 12, left: 12 }), offsetX: 0, offsetY: 0, maxModelOrderNodes: 0, modelOrderGroupCount: 0, direction, x, y, width, height }
+}
+
+function layoutGraphDirection(options: Options): Direction {
+  const aspectRatio = numberOption(options, 'aspectRatio', 1.600000023841858)
+  const requested = enumOption(options, 'direction', ['UNDEFINED', 'RIGHT', 'LEFT', 'DOWN', 'UP'] as const, 'UNDEFINED')
+  return requested === 'UNDEFINED' ? aspectRatio >= 1 ? 'RIGHT' : 'DOWN' : requested
+}
+
+/** Shared hierarchy/port/model-order initialization, independent of JSON access.
+ * Frontends connect their own edges after all hierarchy graphs exist, in the
+ * same root-first traversal used by the original importer. */
+export function initializeLayoutGraph(graph: LayoutGraph, reuse: LayerReuse | undefined, connectEdges: (graph: LayoutGraph) => void): LayoutGraph {
+  const graphs: LayoutGraph[] = []
   const buildGraphs = (current: LayoutGraph, inherited: 'SEPARATE_CHILDREN' | 'INCLUDE_CHILDREN', compoundRoot?: LayoutGraph): void => {
     current.reuse = reuse
     const requested = enumOption(current.options, 'hierarchyHandling', ['INHERIT', 'SEPARATE_CHILDREN', 'INCLUDE_CHILDREN'] as const, 'INHERIT')
@@ -237,20 +268,40 @@ export function importGraph(data: object, reuse?: LayerReuse): LayoutGraph {
     }
   }
   buildGraphs(graph, 'SEPARATE_CHILDREN')
-  for (const current of graphs) { importEdges(current, ids, portIds); assignModelOrder(current) }
+  for (const current of graphs) { connectEdges(current); assignModelOrder(current) }
   for (const current of graphs) if (current.nodes.some(node => node.nestedGraph !== undefined) && (current.parentNode === undefined || current.parentNode.nestedGraph !== current)) assignCompoundModelOrder(current)
   return graph
 }
+export interface LayoutNodeInput {
+  data: object | null
+  id: string
+  key: string | number | null
+  sourceIndex: number
+  options: Options
+  individualSpacings: Options
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Scalar direct input; source iteration/port/child order is owned by its frontend. */
+export function createLayoutNode(input: LayoutNodeInput): LayoutNode {
+  const { data, id, key, sourceIndex, options, individualSpacings, x, y, width, height } = input
+  const crossingMinimizationGroupId = integerOption(options, 'layered.considerModelOrder.groupModelOrder.crossingMinimizationId', 0)
+  const node: LayoutNode = { padding: { top: 0, right: 0, bottom: 0, left: 0 }, minimumSize: vectorOption(options, 'nodeSize.minimum'), position: optionalVectorOption(options, 'position'), crossingMinimizationGroupId, crossingMinimizationGroupIdentity: crossingMinimizationGroupId >= -128 && crossingMinimizationGroupId <= 127 ? crossingMinimizationGroupId : {}, margin: { top: 0, right: 0, bottom: 0, left: 0 }, individualSpacings, type: 'NORMAL', portConstraints: enumOption(options, 'portConstraints', ['UNDEFINED', 'FREE', 'FIXED_SIDE', 'FIXED_ORDER', 'FIXED_RATIO', 'FIXED_POS'] as const, 'FREE'), data, id, key, sourceIndex, options, x, y, width, height, ports: [], sourcePorts: [], labels: [], sourceLabels: [], children: [], rank: 0, priority: integerOption(options, 'priority', 0), noLayout: booleanOption(options, 'noLayout', false) }
+  return node
+}
+
 function importNode(data: JsonObject, sourceIndex: number): LayoutNode {
   const key = elementKey(data), id = primitiveString(readMember(data, 'id')) ?? ''
   const options = importOptions(data), individualSpacings = readIndividualSpacings(data)
   const x = numberMember(data, 'x'), y = numberMember(data, 'y'), width = numberMember(data, 'width'), height = numberMember(data, 'height')
-  const crossingMinimizationGroupId = integerOption(options, 'layered.considerModelOrder.groupModelOrder.crossingMinimizationId', 0)
-  const node: LayoutNode = { padding: { top: 0, right: 0, bottom: 0, left: 0 }, minimumSize: vectorOption(options, 'nodeSize.minimum'), position: optionalVectorOption(options, 'position'), crossingMinimizationGroupId, crossingMinimizationGroupIdentity: crossingMinimizationGroupId >= -128 && crossingMinimizationGroupId <= 127 ? crossingMinimizationGroupId : {}, margin: { top: 0, right: 0, bottom: 0, left: 0 }, individualSpacings, type: 'NORMAL', portConstraints: enumOption(options, 'portConstraints', ['UNDEFINED', 'FREE', 'FIXED_SIDE', 'FIXED_ORDER', 'FIXED_RATIO', 'FIXED_POS'] as const, 'FREE'), data, id, key, sourceIndex, options, x, y, width, height, ports: [], sourcePorts: [], labels: [], sourceLabels: [], children: [], rank: 0, priority: integerOption(options, 'priority', 0), noLayout: booleanOption(options, 'noLayout', false) }
+  const node = createLayoutNode({ data, id, key, sourceIndex, options, individualSpacings, x, y, width, height })
   const portData = arrayMember(data, 'ports')
   if (portData !== null) for (let index = 0; index < portData.length; index++) { const port = jsonValue(portData[index]); if (isJsonObject(port)) node.ports.push(importPort(port, node)) }
   node.sourcePorts = node.ports.slice()
-  node.ports = node.ports.filter(port => !booleanOption(port.options, 'noLayout', false))
+  node.ports = node.ports.filter(layoutPortActive)
   node.sourceLabels = importLabels(data)
   node.labels = node.sourceLabels.filter(label => label.active)
   const childData = arrayMember(data, 'children')
@@ -269,13 +320,30 @@ function importLabels(data: object): LayoutLabel[] {
     if ('id' in label) primitiveString(readMember(label, 'id'))
     const options = importOptions(label)
     const x = numberMember(label, 'x'), y = numberMember(label, 'y'), width = numberMember(label, 'width'), height = numberMember(label, 'height')
-    result.push({ data: label, text, active: text !== null && text.length > 0 && !booleanOption(options, 'noLayout', false), inputX: x, inputY: y, inputWidth: width, inputHeight: height, options, x, y, width, height })
+    result.push(createLayoutLabel({ data: label, text, options, x, y, width, height }))
   }
   return result
 }
+
+export interface LayoutLabelInput {
+  data: object | null
+  text: string | null
+  options: Options
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export function createLayoutLabel(input: LayoutLabelInput): LayoutLabel {
+  const { data, text, options, x, y, width, height } = input
+  return { data, text, active: text !== null && text.length > 0 && !booleanOption(options, 'noLayout', false), inputX: x, inputY: y, inputWidth: width, inputHeight: height, options, x, y, width, height }
+}
+
 function readIndividualSpacings(data: object): Options { const raw = objectMember(data, 'individualSpacings'); return raw === null ? new Map() : importOptionObject(raw) }
 
 function importEdges(graph: LayoutGraph, ids: Map<string | number, LayoutNode>, portIds: Map<string | number, LayoutPort>): void {
+  if (graph.data === null) throw new Error('JSON graph did not exist in input')
   const edgeData = arrayMember(graph.data, 'edges')
   if (edgeData === null) return
   for (let index = 0; index < edgeData.length; index++) {
@@ -297,43 +365,64 @@ function importEdges(graph: LayoutGraph, ids: Map<string | number, LayoutNode>, 
     if (sourceNodes.length === 0 || targetNodes.length === 0) throw new Error("An edge must have at least one source and one target (edge id: '" + id + "').")
     const options = importOptions(data)
     if (arrayMember(data, 'sections')?.length) throw new Error('ELK TypeScript port: authored edge sections are not implemented yet')
-    const sourceLabels = importLabels(data), labels = sourceLabels.filter(label => label.active)
-    const isDescendant = (child: LayoutNode, parent: LayoutNode): boolean => { for (let node = child.parent; node !== undefined; node = node.parent) if (node === parent) return true; return false }
-    for (const source of sourceNodes) if ('node' in source && source.insideConnections !== undefined) for (const target of targetNodes) { const targetNode = 'node' in target ? target.node : target; if (isDescendant(targetNode, source.node) || targetNode === source.node && booleanOption(options, 'insideSelfLoops.yo', false)) source.insideConnections = true }
-    for (const target of targetNodes) if ('node' in target && target.insideConnections !== undefined) for (const source of sourceNodes) if (isDescendant('node' in source ? source.node : source, target.node)) target.insideConnections = true
-    const incident = sourceNodes.concat(targetNodes).map(shape => 'node' in shape ? shape.node : shape)
-    let container: LayoutNode | undefined
-    if (incident.length === 2 && incident[0]!.parent === incident[1]!.parent) container = incident[0]!.parent
-    else {
-      container = incident[0]!
-      for (const node of incident.slice(1)) if (container !== undefined && node !== container && !isDescendant(node, container)) {
-        const ancestors = new Set<LayoutNode>(); for (let current: LayoutNode | undefined = node; current !== undefined; current = current.parent) ancestors.add(current)
-        while (container !== undefined && !ancestors.has(container)) container = container.parent
-      }
-    }
-    let topGraph = graph; while (topGraph.ownerNode?.layoutGraph !== undefined) topGraph = topGraph.ownerNode.layoutGraph
-    const owner = container?.contentGraph ?? topGraph, containerId = container === undefined ? topGraph.id : container.id
-    const hierarchical = enumOption(owner.options, 'hierarchyHandling', ['INHERIT', 'SEPARATE_CHILDREN', 'INCLUDE_CHILDREN'] as const, 'INHERIT') === 'INCLUDE_CHILDREN'
-    const sourceNode = 'node' in sourceNodes[0]! ? sourceNodes[0]!.node : sourceNodes[0]!, targetNode = 'node' in targetNodes[0]! ? targetNodes[0]!.node : targetNodes[0]!
-    const connectsToGraph = sourceNode.layoutGraph === owner && targetNode === owner.ownerNode || targetNode.layoutGraph === owner && sourceNode === owner.ownerNode
-    if (booleanOption(options, 'noLayout', false) || hierarchical && (sourceNode.noLayout || targetNode.noLayout) || !hierarchical && !connectsToGraph && (sourceNode.layoutGraph !== owner || targetNode.layoutGraph !== owner)) {
-      const skipped: SkippedLayoutEdge = { sourceShape: sourceNodes[0], targetShape: targetNodes[0], noLayout: true, containerGraph: owner, containerId, data, options, sourceLabels }
-      graph.sourceEdges.push(skipped); owner.containedEdges.push(skipped); continue
-    }
-    if (sourceNode.noLayout || targetNode.noLayout) {
-      const describe = (node: LayoutNode): string => { const id = node.id || node.sourceLabels[0]?.text; return 'ElkNode' + (id ? ' \"' + id + '\"' : '') + ' (' + node.x + ',' + node.y + ' | ' + node.width + ',' + node.height + ')' }
-      const label = identifier || sourceLabels[0]?.text
-      throw new Error('org.eclipse.elk.core.UnsupportedGraphException: The source or the target of edge ElkEdge' + (label ? ' \"' + label + '\"' : '') + ' ' + describe(sourceNode) + ' -> ' + describe(targetNode) + ' could not be found. This usually happens when an edge connects a node laid out by ELK Layered to a node in another level of hierarchy laid out by either another instance of ELK Layered or another layout algorithm alltogether. The former can be solved by setting the hierarchyHandling option to INCLUDE_CHILDREN.')
-    }
-    if (sourceNodes.length !== 1 || targetNodes.length !== 1) throw new Error('ELK TypeScript port: hyperedge transformation is not implemented yet')
-    const sourceShape = sourceNodes[0]!, targetShape = targetNodes[0]!
-    const source = 'node' in sourceShape && sourceShape.node.ports.includes(sourceShape) ? sourceShape : createPort(sourceNode.layoutGraph ?? owner, sourceNode, 'OUTPUT'), target = 'node' in targetShape && targetShape.node.ports.includes(targetShape) ? targetShape : createPort(targetNode.layoutGraph ?? owner, targetNode, 'INPUT')
-    const edge: LayoutEdge = { containerGraph: owner, containerId, coordinateOrigin: sourceNode.parent !== targetNode.parent && !isDescendant(targetNode, sourceNode) ? owner : undefined, sourceShapeKey: sourceShape.key, targetShapeKey: targetShape.key, data, source, target, options, labels, sourceLabels, reversed: false, priorityDirection: integerOption(options, 'layered.priority.direction', 0), priorityShortness: integerOption(options, 'layered.priority.shortness', 0), bends: [] }
-    source.outgoing.push(edge); target.incoming.push(edge)
-    if (source.incoming.length > 1 || source.outgoing.length > 1 || target.incoming.length > 1 || target.outgoing.length > 1) owner.hasHyperedges = true
-    owner.edges.push(edge); owner.containedEdges.push(edge); graph.sourceEdges.push(edge)
+    const sourceLabels = importLabels(data)
+    connectLayoutEdge(graph, { data, id, identifier, sources: sourceNodes, targets: targetNodes, options, sourceLabels })
   }
 }
+
+export interface LayoutEdgeInput {
+  data: object | null
+  id: string
+  identifier: string | null
+  sources: (LayoutNode | LayoutPort)[]
+  targets: (LayoutNode | LayoutPort)[]
+  options: Options
+  sourceLabels: LayoutLabel[]
+}
+
+/** Resolved direct endpoints share the JSON importer's exact hosting, implicit
+ * port creation, hierarchy checks and authored source-edge registration. */
+export function connectLayoutEdge(graph: LayoutGraph, input: LayoutEdgeInput): LayoutEdge | SkippedLayoutEdge {
+  const { data, id, identifier, sources: sourceNodes, targets: targetNodes, options, sourceLabels } = input
+  if (sourceNodes.length === 0 || targetNodes.length === 0) throw new Error("An edge must have at least one source and one target (edge id: '" + id + "').")
+  const labels = sourceLabels.filter(label => label.active)
+  const isDescendant = (child: LayoutNode, parent: LayoutNode): boolean => { for (let node = child.parent; node !== undefined; node = node.parent) if (node === parent) return true; return false }
+  for (const source of sourceNodes) if ('node' in source && source.insideConnections !== undefined) for (const target of targetNodes) { const targetNode = 'node' in target ? target.node : target; if (isDescendant(targetNode, source.node) || targetNode === source.node && booleanOption(options, 'insideSelfLoops.yo', false)) source.insideConnections = true }
+  for (const target of targetNodes) if ('node' in target && target.insideConnections !== undefined) for (const source of sourceNodes) if (isDescendant('node' in source ? source.node : source, target.node)) target.insideConnections = true
+  const incident = sourceNodes.concat(targetNodes).map(shape => 'node' in shape ? shape.node : shape)
+  let container: LayoutNode | undefined
+  if (incident.length === 2 && incident[0]!.parent === incident[1]!.parent) container = incident[0]!.parent
+  else {
+    container = incident[0]!
+    for (const node of incident.slice(1)) if (container !== undefined && node !== container && !isDescendant(node, container)) {
+      const ancestors = new Set<LayoutNode>(); for (let current: LayoutNode | undefined = node; current !== undefined; current = current.parent) ancestors.add(current)
+      while (container !== undefined && !ancestors.has(container)) container = container.parent
+    }
+  }
+  let topGraph = graph; while (topGraph.ownerNode?.layoutGraph !== undefined) topGraph = topGraph.ownerNode.layoutGraph
+  const owner = container?.contentGraph ?? topGraph, containerId = container === undefined ? topGraph.id : container.id
+  const hierarchical = enumOption(owner.options, 'hierarchyHandling', ['INHERIT', 'SEPARATE_CHILDREN', 'INCLUDE_CHILDREN'] as const, 'INHERIT') === 'INCLUDE_CHILDREN'
+  const sourceNode = 'node' in sourceNodes[0]! ? sourceNodes[0]!.node : sourceNodes[0]!, targetNode = 'node' in targetNodes[0]! ? targetNodes[0]!.node : targetNodes[0]!
+  const connectsToGraph = sourceNode.layoutGraph === owner && targetNode === owner.ownerNode || targetNode.layoutGraph === owner && sourceNode === owner.ownerNode
+  if (booleanOption(options, 'noLayout', false) || hierarchical && (sourceNode.noLayout || targetNode.noLayout) || !hierarchical && !connectsToGraph && (sourceNode.layoutGraph !== owner || targetNode.layoutGraph !== owner)) {
+    const skipped: SkippedLayoutEdge = { sourceShape: sourceNodes[0], targetShape: targetNodes[0], noLayout: true, containerGraph: owner, containerId, data, options, sourceLabels }
+    graph.sourceEdges.push(skipped); owner.containedEdges.push(skipped); return skipped
+  }
+  if (sourceNode.noLayout || targetNode.noLayout) {
+    const describe = (node: LayoutNode): string => { const id = node.id || node.sourceLabels[0]?.text; return 'ElkNode' + (id ? ' \"' + id + '\"' : '') + ' (' + node.x + ',' + node.y + ' | ' + node.width + ',' + node.height + ')' }
+    const label = identifier || sourceLabels[0]?.text
+    throw new Error('org.eclipse.elk.core.UnsupportedGraphException: The source or the target of edge ElkEdge' + (label ? ' \"' + label + '\"' : '') + ' ' + describe(sourceNode) + ' -> ' + describe(targetNode) + ' could not be found. This usually happens when an edge connects a node laid out by ELK Layered to a node in another level of hierarchy laid out by either another instance of ELK Layered or another layout algorithm alltogether. The former can be solved by setting the hierarchyHandling option to INCLUDE_CHILDREN.')
+  }
+  if (sourceNodes.length !== 1 || targetNodes.length !== 1) throw new Error('ELK TypeScript port: hyperedge transformation is not implemented yet')
+  const sourceShape = sourceNodes[0]!, targetShape = targetNodes[0]!
+  const source = 'node' in sourceShape && sourceShape.node.ports.includes(sourceShape) ? sourceShape : createPort(sourceNode.layoutGraph ?? owner, sourceNode, 'OUTPUT'), target = 'node' in targetShape && targetShape.node.ports.includes(targetShape) ? targetShape : createPort(targetNode.layoutGraph ?? owner, targetNode, 'INPUT')
+  const edge: LayoutEdge = { containerGraph: owner, containerId, coordinateOrigin: sourceNode.parent !== targetNode.parent && !isDescendant(targetNode, sourceNode) ? owner : undefined, sourceShapeKey: sourceShape.key, targetShapeKey: targetShape.key, data, source, target, options, labels, sourceLabels, reversed: false, priorityDirection: integerOption(options, 'layered.priority.direction', 0), priorityShortness: integerOption(options, 'layered.priority.shortness', 0), bends: [] }
+  source.outgoing.push(edge); target.incoming.push(edge)
+  if (source.incoming.length > 1 || source.outgoing.length > 1 || target.incoming.length > 1 || target.outgoing.length > 1) owner.hasHyperedges = true
+  owner.edges.push(edge); owner.containedEdges.push(edge); graph.sourceEdges.push(edge)
+  return edge
+}
+
 export function createPort(graph: LayoutGraph, node: LayoutNode, type: 'INPUT' | 'OUTPUT'): LayoutPort {
   const constraints = enumOption(node.options, 'portConstraints', ['UNDEFINED', 'FREE', 'FIXED_SIDE', 'FIXED_ORDER', 'FIXED_RATIO', 'FIXED_POS'] as const, 'UNDEFINED')
   const collect = !isSideFixed(constraints) && (booleanOption(graph.options, 'layered.mergeEdges', false) || booleanOption(node.options, 'hypernode', false))
@@ -370,10 +459,31 @@ export function reverseEdge(edge: LayoutEdge, adaptPorts: boolean): void {
 
 function importPort(data: JsonObject, node: LayoutNode): LayoutPort {
   const key = elementKey(data), id = primitiveString(readMember(data, 'id')), options = importOptions(data)
-  const x = numberMember(data, 'x'), y = numberMember(data, 'y'), width = numberMember(data, 'width'), height = numberMember(data, 'height'), sourceLabels = importLabels(data), labels = sourceLabels.filter(label => label.active)
+  const x = numberMember(data, 'x'), y = numberMember(data, 'y'), width = numberMember(data, 'width'), height = numberMember(data, 'height'), sourceLabels = importLabels(data)
+  return createLayoutPort({ data, key, id, options, x, y, width, height, sourceLabels }, node)
+}
+
+export interface LayoutPortInput {
+  data: object | null
+  key: string | number | null
+  id: string | null
+  options: Options
+  x: number
+  y: number
+  width: number
+  height: number
+  sourceLabels: LayoutLabel[]
+}
+
+export function createLayoutPort(input: LayoutPortInput, node: LayoutNode): LayoutPort {
+  const { data, key, id, options, x, y, width, height, sourceLabels } = input
+  const labels = sourceLabels.filter(label => label.active)
   const port: LayoutPort = { data, key, id, index: optionalIntegerOption(options, 'port.index'), options, labels, sourceLabels, node, incoming: [], outgoing: [], x, y, width, height, side: enumOption(options, 'port.side', ['UNDEFINED', 'NORTH', 'EAST', 'SOUTH', 'WEST'] as const, 'UNDEFINED'), collect: null, anchorX: 0, anchorY: 0, borderOffset: optionalNumberOption(options, 'port.borderOffset') ?? null, ratio: 0, explicitAnchor: false }
   return port
 }
+
+export function layoutPortActive(port: LayoutPort): boolean { return !booleanOption(port.options, 'noLayout', false) }
+
 export function initializePort(port: LayoutPort, direction: Direction): void {
   const node = port.node, { x, y, width, height, options } = port
   port.side = enumOption(options, 'port.side', ['UNDEFINED', 'NORTH', 'EAST', 'SOUTH', 'WEST'] as const, 'UNDEFINED')

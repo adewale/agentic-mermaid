@@ -1,14 +1,15 @@
+import { elkPlacementTarget, singleLeafOuterSize, type PlacementNodeInput, type PlacementTarget } from './basalt/graph/place/target.ts'
 import { stateNoteConnector } from './state-note-connector.ts'
 import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth, graphWithNodeFontText, retainGraphText } from './layout/graph-measurement.ts'
 export { estimateNodeSize, retainGraphText } from './layout/graph-measurement.ts'
-import { reserveRankCorridors, seatReservedTracks, type ParallelTracks } from './layout/rank-reservations.ts'
+import { reservePlacementRankCorridors, seatReservedTracks, type ParallelTracks } from './layout/rank-reservations.ts'
 import { customTextMeasurementActive } from './text-measurement-profile.ts'
 import { translateRoute } from './layout/route-values.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { contractBipartiteBlocks, expandJunctionLayout, JUNCTION_SIZE } from './layout/junction-contraction.ts'
 import { measureLabelConflicts } from './layout/label-conflicts.ts'
 import { contractedLayoutCostReceipt, type LayoutCostReceipt, layoutCostReceipt } from './layout/layout-cost.ts'
-import { applyLayoutHints } from './layout/layout-hints.ts'
+import { applyPlacementHints } from './layout/layout-hints.ts'
 import { forwardLinkFlags } from './layout/forward-links.ts'
 import { layoutOptimization } from './layout/optimization-context.ts'
 import { crossingBudget } from './layout/route-crossings.ts'
@@ -25,7 +26,7 @@ import { preparePixelText } from './shared/prepared-text.ts'
 import type { ElkExtendedEdge, ElkNode, LayoutOptions } from 'elkjs'
 import { resolveClassInlineStyle, resolveEdgeInlineStyle, resolveNodeInlineStyle } from './color-resolver.ts'
 import type { LayerReuse } from './elk-layered/kernel/graph.ts'
-import { elkLayoutSync, fitElkSizesToLayoutGrid, snapElkLayoutToGrid } from './elk-instance.ts'
+import { observeElkPlacement, elkLayoutSync, fitElkSizesToLayoutGrid, snapElkLayoutToGrid } from './elk-instance.ts'
 import { graphEdgeMarkerPaintRegions } from './graph-connectors.ts'
 import { DeferredDependencyError, directionToElk, runElkGraphBackend } from './layout/backend.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
@@ -438,6 +439,15 @@ function mermaidToElk(
   opts: ElkConversionOptions,
   style: ResolvedRenderStyle,
 ): { elkGraph: ElkGraphNode; tracks?: ParallelTracks } {
+  return mermaidToPlacement(graph, opts, style, elkPlacementTarget)
+}
+
+function mermaidToPlacement<Node, Edge>(
+  graph: MermaidGraph,
+  opts: ElkConversionOptions,
+  style: ResolvedRenderStyle,
+  target: PlacementTarget<Node, Edge>,
+): { elkGraph: Node; tracks?: ParallelTracks } {
   const { hook, corridor } = graphTerminalDemands(style, graph)
   // Projected families replace these temporary graph connectors with their
   // own measured glyphs/routes; their placement contracts retain their sizes.
@@ -584,7 +594,7 @@ function mermaidToElk(
   }
 
   // Build the root ELK graph
-  const elkGraph: ElkGraphNode = {
+  const elkGraph = target.createNode({
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
@@ -642,9 +652,7 @@ function mermaidToElk(
         'elk.layered.crossingMinimization.forceNodeModelOrder': 'false',
       } : {}),
     },
-    children: [],
-    edges: [],
-  }
+  }, { kind: 'root' }, true)
 
   // Projected families such as architecture may rely on parser child order
   // inside compounds for stable boundary routing; root-level group-vs-node
@@ -657,12 +665,12 @@ function mermaidToElk(
   for (const id of rootOrder) {
     const sg = topLevelSubgraphs.get(id)
     if (sg) {
-      elkGraph.children!.push(subgraphToElk(sg, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, directions, linedUp))
+      target.addChild(elkGraph, subgraphToPlacement(sg, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, directions, linedUp, target))
       continue
     }
     const node = graph.nodes.get(id)
     if (node && !subgraphNodeIds.has(id) && !subgraphIds.has(id)) {
-      elkGraph.children!.push(nodeToElkLeaf(id, node, style, routePortHints, graph.direction, opts.stateVisual, opts.nodeSizes?.get(id), opts.markerPortExtents?.get(id)))
+      target.addChild(elkGraph, target.createNode(leafPlacementInput(id, node, style, routePortHints, graph.direction, opts.stateVisual, opts.nodeSizes?.get(id), opts.markerPortExtents?.get(id)), { kind: 'node', id }))
     }
   }
 
@@ -672,21 +680,32 @@ function mermaidToElk(
       routePortHints.byEndpoint.get(endpointKey(index, 'source'))?.portId ?? edge.source,
       routePortHints.byEndpoint.get(endpointKey(index, 'target'))?.portId ?? edge.target,
       style, balancingLabels)
-    elkGraph.edges!.push(elkEdge)
+    target.addEdge(elkGraph, target.createEdge(elkEdge, index))
   }
 
   // Add root-hosted cross-hierarchy edges (using ports when SEPARATE, direct when INCLUDE_CHILDREN)
   for (const edge of crossEdgesByHost.get(null) ?? []) {
-    elkGraph.edges!.push(edge)
+    target.addEdge(elkGraph, target.createEdge(edge, (edge as ElkHierarchySegment).hierarchySegment.edgeIndex))
   }
 
-  if (useSourceAwareChildOrder && !opts.layoutHints && !opts.stateVisual && withinLayoutPreferenceBudget(graph)) orderCompleteGroupPaths(elkGraph, graph)
-  applyLayoutHints(elkGraph, graph, opts.layoutHints)
-  if (separateHierarchy && subgraphPorts.size > 0) preserveHierarchyPortConstraints(elkGraph, subgraphPorts)
-  runParallelFeedbackBetweenLayers(elkGraph, graph)
+  if (useSourceAwareChildOrder && !opts.layoutHints && !opts.stateVisual && withinLayoutPreferenceBudget(graph)) orderCompleteGroupPaths(elkGraph, graph, target)
+  applyPlacementHints(elkGraph, graph, opts.layoutHints, target)
+  if (separateHierarchy && subgraphPorts.size > 0) preserveHierarchyPortConstraints(elkGraph, subgraphPorts, target)
+  runParallelFeedbackBetweenLayers(elkGraph, graph, target)
   const tracks = opts.nodeSizes?.size || opts.layoutHints || opts.preserveSubgraphChildOrder || opts.stateVisual || customTextMeasurementActive()
-    ? undefined : reserveRankCorridors(elkGraph, graph, style, i => routePortHints.byEndpoint.get(endpointKey(i, 'source'))?.routeClass === 'primary-forward')
+    ? undefined : reservePlacementRankCorridors(elkGraph, graph, style, i => routePortHints.byEndpoint.get(endpointKey(i, 'source'))?.routeClass === 'primary-forward', target)
   return { elkGraph, tracks }
+}
+
+/** The actual authored graph producer, with explicit target ownership. Direct
+ * callers receive flat handles, not an imported/reconstructed ElkNode tree. */
+export function prepareGraphPlacement<Node, Edge>(graph: MermaidGraph, options: LayoutEngineOptions, target: PlacementTarget<Node, Edge>): { elkGraph: Node; tracks?: ParallelTracks } {
+  const stateVisual = (options as StateRenderOptions).stateVisual
+  const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
+  const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
+  const result = mermaidToPlacement(graph, opts, style, target)
+  reservePlacementStateNoteRoom(result.elkGraph, graph, style, stateVisual?.noteMargin ?? 18, target)
+  return result
 }
 
 /** Feedback links run around the nodes through outer channels, each loop
@@ -700,7 +719,7 @@ function mermaidToElk(
  * links'. Where the forward links are more (mermaid-rs-renderer#29's three
  * from Forseti to Baldr against two back), the gap stays theirs: the links
  * back would cross them there (1 crossing -> 5). */
-function runParallelFeedbackBetweenLayers(root: ElkNode, graph: MermaidGraph): void {
+function runParallelFeedbackBetweenLayers<Node, Edge>(root: Node, graph: MermaidGraph, target: PlacementTarget<Node, Edge>): void {
   const classes = classifyRoutes(graph)
   const back = new Map<string, number>(), forward = new Map<string, number>()
   const key = (source: string, target: string) => `${source}\u0000${target}`
@@ -714,9 +733,9 @@ function runParallelFeedbackBetweenLayers(root: ElkNode, graph: MermaidGraph): v
   }
   const marked = new Set(graph.edges.flatMap((edge, index) => classes[index] === 'feedback' && betweenLayers(edge) ? [`e${index}`] : []))
   if (marked.size === 0) return
-  const visit = (scope: ElkNode): void => {
-    for (const edge of scope.edges ?? []) if (marked.has(edge.id)) edge.layoutOptions = { ...edge.layoutOptions, 'agentic.layered.feedbackEdges.betweenLayers': 'true' }
-    for (const child of scope.children ?? []) visit(child)
+  const visit = (scope: Node): void => {
+    for (const edge of target.edges(scope) ?? []) if (marked.has(target.edge(edge).id)) target.edge(edge).layoutOptions = { ...target.edge(edge).layoutOptions, 'agentic.layered.feedbackEdges.betweenLayers': 'true' }
+    for (const child of target.children(scope) ?? []) visit(child)
   }
   visit(root)
 }
@@ -724,14 +743,14 @@ function runParallelFeedbackBetweenLayers(root: ElkNode, graph: MermaidGraph): v
 /** Independent paths through the same flat groups share one row order. Local
  * source ordering cannot see these cross-scope relationships. Only the private
  * ELK children are reordered, after every path and scope has been checked. */
-function orderCompleteGroupPaths(root: ElkNode, graph: MermaidGraph): void {
+function orderCompleteGroupPaths<Node, Edge>(root: Node, graph: MermaidGraph, target: PlacementTarget<Node, Edge>): void {
   const groups = graph.subgraphs, count = graph.nodes.size
   if ((graph.direction !== 'LR' && graph.direction !== 'RL') || groups.length < 2
     || count !== groups.length * (count - graph.edges.length)
     || groups.some(group => group.children.length > 0 || group.nodeIds.length === 0 || group.direction !== undefined && group.direction !== graph.direction)) return
-  const owners = new Map<string, string>(), scopes = new Map(root.children?.map(node => [node.id, node]))
+  const owners = new Map<string, string>(), scopes = new Map(target.children(root)?.map(node => [target.node(node).id, node]))
   for (const group of groups) {
-    if (scopes.get(group.id)?.children?.length !== group.nodeIds.length) return
+    if ((scopes.has(group.id) ? target.children(scopes.get(group.id)!)?.length : undefined) !== group.nodeIds.length) return
     for (const id of group.nodeIds) {
       if (!graph.nodes.has(id) || owners.has(id)) return
       owners.set(id, group.id)
@@ -760,8 +779,8 @@ function orderCompleteGroupPaths(root: ElkNode, graph: MermaidGraph): void {
   }
   if (visited !== count) return
   for (const group of groups) {
-    const scope = scopes.get(group.id)!, children = new Map(scope.children!.map(node => [node.id, node]))
-    scope.children = order.get(group.id)!.map(id => children.get(id)!)
+    const scope = scopes.get(group.id)!, children = new Map(target.children(scope)!.map(node => [target.node(node).id, node]))
+    target.setChildren(scope, order.get(group.id)!.map(id => children.get(id)!))
   }
 }
 
@@ -984,7 +1003,7 @@ function reservedPortPitches(elk: ElkNode): Map<string, number> {
  * port spacing, which this engine does not override. */
 export const ELK_PORT_SPACING = 10
 
-function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle, hints: RoutePortHints, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, placementSize?: PlacementSize, markerPortDemand?: MarkerPortDemand): ElkGraphNode {
+function leafPlacementInput(id: string, node: MermaidNode, style: ResolvedRenderStyle, hints: RoutePortHints, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, placementSize?: PlacementSize, markerPortDemand?: MarkerPortDemand): PlacementNodeInput {
   const size = placementSize ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, stateVisual, node.labelBlock, node.imageFrame, node.semanticShape)
   const horizontal = direction === 'LR' || direction === 'RL'
   let crossSize = horizontal ? size.height : size.width
@@ -999,7 +1018,7 @@ function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle
   }
   // A choice stays a square diamond: its facets slope with its proportions.
   const square = node.shape === 'state-choice' && crossSize > (horizontal ? size.height : size.width)
-  const elkNode: ElkGraphNode = {
+  const elkNode: PlacementNodeInput = {
     id,
     width: horizontal && !square ? size.width : crossSize,
     height: horizontal || square ? crossSize : size.height,
@@ -1012,12 +1031,12 @@ function nodeToElkLeaf(id: string, node: MermaidNode, style: ResolvedRenderStyle
   // One that centres them on some faces only (centreFaces) leaves ELK to
   // choose each port's face and order, and centres the ports on those faces.
   if (placementSize?.centreFaces) elkNode.layoutOptions = { ...(elkNode.layoutOptions ?? {}), ...Object.fromEntries(placementSize.centreFaces.map(face => [`elk.portAlignment.${ELK_FACE[face]}`, 'CENTER'])) }
-  if (placementSize?.portSpacing !== undefined && placementSize.portSpacing > ELK_PORT_SPACING) (elkNode as unknown as Record<string, unknown>).individualSpacings = { 'elk.spacing.portPort': String(placementSize.portSpacing) }
+  if (placementSize?.portSpacing !== undefined && placementSize.portSpacing > ELK_PORT_SPACING) elkNode.individualSpacings = { 'elk.spacing.portPort': String(placementSize.portSpacing) }
   const ports = hints.byNode.get(id)
   if (ports && ports.length > 0) {
     const constraint = ports.some(p => p.constraint === 'FIXED_ORDER') ? 'FIXED_ORDER' : 'FIXED_SIDE'
     elkNode.layoutOptions = { ...(elkNode.layoutOptions ?? {}), 'elk.portConstraints': constraint }
-    ;(elkNode as unknown as Record<string, unknown>).ports = ports.map(p => ({
+    ;elkNode.ports = ports.map(p => ({
       id: p.portId,
       width: 0,
       height: 0,
@@ -1074,29 +1093,30 @@ function usesSeparateHierarchy(graph: MermaidGraph, opts: Pick<ElkConversionOpti
  * ELK's forced model-order heuristic skips the constraint resolver that keeps
  * non-flow port dummies on their declared side. Preserve the model-order
  * preference, but let those port constraints resolve before exporting routes. */
-function preserveHierarchyPortConstraints(root: ElkNode, syntheticPorts: ReadonlyMap<string, readonly HierarchyPort[]>): void {
+function preserveHierarchyPortConstraints<Node, Edge>(root: Node, syntheticPorts: ReadonlyMap<string, readonly HierarchyPort[]>, target: PlacementTarget<Node, Edge>): void {
   const horizontal = (direction: string | undefined): boolean => direction === 'RIGHT' || direction === 'LEFT'
-  const visit = (scope: ElkNode): void => {
-    const scopeHorizontal = horizontal(scope.layoutOptions?.['elk.direction'])
+  const visit = (scope: Node): void => {
+    const scopeHorizontal = horizontal(target.node(scope).layoutOptions?.['elk.direction'])
     let needsPortConstraints = false
-    for (const child of scope.children ?? []) {
-      if (child.children === undefined) continue
-      if (!needsPortConstraints && syntheticPorts.has(child.id)) {
+    for (const child of target.children(scope) ?? []) {
+      if (target.children(child) === undefined) continue
+      if (!needsPortConstraints && syntheticPorts.has(target.node(child).id)) {
         // An unspecified side follows the child's flow before child export;
         // a different parent axis therefore makes it a non-flow fixed port.
-        needsPortConstraints = horizontal(child.layoutOptions?.['elk.direction']) !== scopeHorizontal
-          || (child.ports ?? []).some(port => {
+        needsPortConstraints = horizontal(target.node(child).layoutOptions?.['elk.direction']) !== scopeHorizontal
+          || (target.node(child).ports ?? []).some(port => {
             const side = port.layoutOptions?.['elk.port.side']
             return scopeHorizontal ? side === 'NORTH' || side === 'SOUTH' : side === 'EAST' || side === 'WEST'
           })
       }
       visit(child)
     }
-    if (needsPortConstraints && scope.layoutOptions?.['elk.layered.crossingMinimization.forceNodeModelOrder'] === 'true') {
-      scope.layoutOptions['elk.layered.crossingMinimization.forceNodeModelOrder'] = 'false'
+    const options = target.node(scope).layoutOptions
+    if (needsPortConstraints && options?.['elk.layered.crossingMinimization.forceNodeModelOrder'] === 'true') {
+      options['elk.layered.crossingMinimization.forceNodeModelOrder'] = 'false'
       // Adjacency hints may enable forcing in a nested scope. Its requested
       // child sequence remains an ELK preference while port constraints win.
-      scope.layoutOptions['elk.layered.considerModelOrder.strategy'] ??= 'NODES_AND_EDGES'
+      options['elk.layered.considerModelOrder.strategy'] ??= 'NODES_AND_EDGES'
     }
   }
   visit(root)
@@ -1114,7 +1134,7 @@ const EMPTY_GROUP_BODY = { width: 24, height: 16 }
  * When using SEPARATE hierarchy handling (for direction override support),
  * also adds hierarchical ports for cross-hierarchy edges.
  */
-function subgraphToElk(
+function subgraphToPlacement<Node, Edge>(
   sg: MermaidSubgraph,
   graph: MermaidGraph,
   opts: ElkConversionOptions,
@@ -1129,7 +1149,8 @@ function subgraphToElk(
   separateHierarchy: boolean,
   directions: ReadonlyMap<string, Direction>,
   linedUp: ReadonlySet<string>,
-): ElkGraphNode {
+  target: PlacementTarget<Node, Edge>,
+): Node {
   // Concurrency regions draw no header band of their own, so they reserve
   // only the plain padding at the top (plan §State 2c).
   const titleBlock = graphGroupTitleBlocks(graph, style).get(sg.id)
@@ -1202,17 +1223,15 @@ function subgraphToElk(
     layoutOptions['elk.nodeSize.minimum'] = `(${titleWidth}, 0)`
   }
 
-  const elkNode: ElkGraphNode = {
+  const elkNode = target.createNode({
     id: sg.id,
     layoutOptions,
     labels: sg.label ? [{ text: sg.label }] : undefined,
-    children: [],
-    edges: [],
     ...(sg.headerMinHeight !== undefined && sg.nodeIds.length === 0 && sg.children.length === 0 ? {
       width: Math.max(titleWidth, 2 * style.groupPaddingX),
       height: measuredHeaderHeight + 2 * style.groupPaddingY,
     } : {}),
-  }
+  }, { kind: 'group', id: sg.id }, true)
 
   // Add hierarchical ports for cross-hierarchy edges (when using SEPARATE)
   const ports = subgraphPorts.get(sg.id) ?? []
@@ -1223,7 +1242,7 @@ function subgraphToElk(
     // so its legitimate exterior north-face contact is unaffected.
     const avoidHeader = measuredHeaderHeight > 0
     const flow = layoutFlow(graph.direction)
-    elkNode.ports = ports.map(port => {
+    target.node(elkNode).ports = ports.map(port => {
       const preferred = port.direction === 'in' ? flow.targetSide : flow.sourceSide
       const side = preferred === 'N' ? (port.direction === 'in' ? 'W' : 'E') : preferred
       // FIXED_SIDE with no side lets ELK's importer pick one: NORTH on an
@@ -1235,7 +1254,7 @@ function subgraphToElk(
       // in a TB chart cross twice as often with their ports pinned).
       return { id: port.id, ...(avoidHeader && (preferred === 'N' || effectiveDirection === 'BT' || effectiveDirection === graph.direction) ? { layoutOptions: { 'elk.port.side': elkPortSide(side) } } : {}) }
     })
-    if (avoidHeader) elkNode.layoutOptions!['elk.portConstraints'] = 'FIXED_SIDE'
+    if (avoidHeader) target.node(elkNode).layoutOptions!['elk.portConstraints'] = 'FIXED_SIDE'
   }
 
   // Add direct child nodes and nested subgraphs. Flowchart-like graphs use
@@ -1250,21 +1269,21 @@ function subgraphToElk(
   const nested = new Map(sg.children.map(child => [child.id, child])), placed = new Set<MermaidSubgraph>()
   const addNested = (child: MermaidSubgraph) => {
     placed.add(child)
-    elkNode.children!.push(subgraphToElk(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions, linedUp))
+    target.addChild(elkNode, subgraphToPlacement(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions, linedUp, target))
   }
   for (const id of childOrder) {
     const node = sg.nodeIds.includes(id) ? graph.nodes.get(id) : undefined
     if (node) {
-      elkNode.children!.push(nodeToElkLeaf(id, node, style, routePortHints, effectiveDirection, opts.stateVisual, opts.nodeSizes?.get(id), opts.markerPortExtents?.get(id)))
+      target.addChild(elkNode, target.createNode(leafPlacementInput(id, node, style, routePortHints, effectiveDirection, opts.stateVisual, opts.nodeSizes?.get(id), opts.markerPortExtents?.get(id)), { kind: 'node', id }))
     } else if ((sourceAware || linesUp) && nested.has(id)) addNested(nested.get(id)!)
   }
 
   // An empty group would collapse to a 0x0 frame. An unpainted placement
   // body (never a positioned node: it has no authored entry) reserves a
   // frame under the title band, at least as wide as the title.
-  if (!sg.concurrencyRegion && sg.headerMinHeight === undefined && elkNode.children!.length === 0 && sg.children.length === 0) {
+  if (!sg.concurrencyRegion && sg.headerMinHeight === undefined && target.children(elkNode)!.length === 0 && sg.children.length === 0) {
     const title = sg.label ? Math.ceil((sg.titleOffset ?? style.groupLabelPaddingX) + graphTextBlock(resolveLabelContent(sg.label, sg.labelContent), style, 'group').width + style.groupLabelPaddingX) : 0
-    elkNode.children!.push({ id: `${EMPTY_GROUP_BODY_PREFIX}${sg.id}`, width: Math.max(title - 2 * style.groupPaddingX, EMPTY_GROUP_BODY.width), height: EMPTY_GROUP_BODY.height })
+    target.addChild(elkNode, target.createNode({ id: `${EMPTY_GROUP_BODY_PREFIX}${sg.id}`, width: Math.max(title - 2 * style.groupPaddingX, EMPTY_GROUP_BODY.width), height: EMPTY_GROUP_BODY.height }, { kind: 'empty-body', group: sg.id }))
   }
 
   // Nested subgraphs the order above did not place follow the nodes.
@@ -1277,13 +1296,13 @@ function subgraphToElk(
       routePortHints.byEndpoint.get(endpointKey(index, 'source'))?.portId ?? edge.source,
       routePortHints.byEndpoint.get(endpointKey(index, 'target'))?.portId ?? edge.target,
       style, balancingLabels)
-    elkNode.edges!.push(elkEdge)
+    target.addEdge(elkNode, target.createEdge(elkEdge, index))
   }
 
   // Each retained segment references direct children or this compound's own
   // boundary ports, without skipping an enclosing layout scope.
   for (const edge of crossEdgesByHost.get(sg.id) ?? []) {
-    elkNode.edges!.push(edge)
+    target.addEdge(elkNode, target.createEdge(edge, (edge as ElkHierarchySegment).hierarchySegment.edgeIndex))
   }
 
   return elkNode
@@ -1762,17 +1781,21 @@ function stateNoteRoom(nodes: readonly PositionedNode[], groups: readonly Positi
  * state's layer is as wide as the row and its neighbours keep clear.
  */
 function reserveStateNoteRoom(elkGraph: ElkGraphNode, graph: MermaidGraph, style: ResolvedRenderStyle, noteGap: number): ElkGraphNode {
+  return reservePlacementStateNoteRoom(elkGraph, graph, style, noteGap, elkPlacementTarget)
+}
+
+function reservePlacementStateNoteRoom<Node, Edge>(elkGraph: Node, graph: MermaidGraph, style: ResolvedRenderStyle, noteGap: number, target: PlacementTarget<Node, Edge>): Node {
   if (!graph.stateNotes?.length) return elkGraph
   const stacks = stateNoteStacks(graph, style)
   if (notesAcrossFlow(graph)) {
-    const visit = (node: ElkGraphNode): void => {
-      for (const child of node.children ?? []) {
+    const visit = (node: Node): void => {
+      for (const child of target.children(node) ?? []) {
         for (const side of ['right', 'left'] as const) {
-          const key = `${side}\u0000${child.id}`, stack = stacks.get(key)
+          const key = `${side}\u0000${target.node(child).id}`, stack = stacks.get(key)
           // A composite's size is known only once ELK has laid out its
           // members, so no room can be placed against its frame here.
-          if (stack === undefined || child.children?.length) continue
-          child.labels = [...child.labels ?? [], { text: key, x: ((child.width ?? 0) - stack.along) / 2, y: side === 'right' ? (child.height ?? 0) + noteGap : -noteGap - stack.outward, width: stack.along, height: stack.outward }]
+          if (stack === undefined || target.children(child)?.length) continue
+          target.node(child).labels = [...target.node(child).labels ?? [], { text: key, x: ((target.node(child).width ?? 0) - stack.along) / 2, y: side === 'right' ? (target.node(child).height ?? 0) + noteGap : -noteGap - stack.outward, width: stack.along, height: stack.outward }]
         }
         visit(child)
       }
@@ -1785,12 +1808,12 @@ function reserveStateNoteRoom(elkGraph: ElkGraphNode, graph: MermaidGraph, style
     const target = key.slice(key.indexOf('\u0000') + 1)
     reach.set(target, Math.max(reach.get(target) ?? 0, outward))
   }
-  const visit = (node: ElkGraphNode): void => {
-    for (const child of node.children ?? []) {
-      const extent = reach.get(child.id)
+  const visit = (node: Node): void => {
+    for (const child of target.children(node) ?? []) {
+      const extent = reach.get(target.node(child).id)
       if (extent !== undefined) {
         const spacing = String(extent + noteGap * 2)
-        ;(child as ElkGraphNode & { individualSpacings?: Record<string, string> }).individualSpacings = { 'elk.spacing.nodeNode': spacing, 'elk.spacing.edgeNode': spacing }
+        ;target.node(child).individualSpacings = { 'elk.spacing.nodeNode': spacing, 'elk.spacing.edgeNode': spacing }
       }
       visit(child)
     }
@@ -2554,45 +2577,113 @@ export function translatePositionedGraph(positioned: PositionedGraph, dy: number
  * across the flow, keep ELK's placement: moving them would detach that edge.
  */
 function orderConcurrencyRegions(elkResult: ElkNode, graph: MermaidGraph): void {
-  const elkNodes = new Map<string, ElkNode>()
-  const index = (node: ElkNode): void => { elkNodes.set(node.id, node); for (const child of node.children ?? []) index(child) }
+  orderPlacementConcurrencyRegions<ElkNode, ElkExtendedEdge>(elkResult, graph, {
+    id: node => node.id, children: node => node.children ?? [], ports: node => (node.ports ?? []).map(port => port.id), edges: node => node.edges ?? [],
+    container: edge => edge.container, ends: edge => [...edge.sources, ...edge.targets], value: (node, field) => node[field] ?? 0, setAxis: (node, axis, value) => { node[axis] = value },
+  })
+}
+
+export interface ConcurrencyRegionAccess<Node, Edge> {
+  id(node: Node): string
+  children(node: Node): readonly Node[]
+  ports(node: Node): readonly string[]
+  edges(node: Node): readonly Edge[]
+  container(edge: Edge): string | undefined
+  ends(edge: Edge): readonly string[]
+  value(node: Node, field: 'x' | 'y' | 'width' | 'height'): number
+  setAxis(node: Node, axis: 'x' | 'y', value: number): void
+}
+
+/** The same authored concurrency-region order over either coordinate store. */
+export function orderPlacementConcurrencyRegions<Node, Edge>(elkResult: Node, graph: MermaidGraph, access: ConcurrencyRegionAccess<Node, Edge>): void {
+  const elkNodes = new Map<string, Node>()
+  const index = (node: Node): void => { elkNodes.set(access.id(node), node); for (const child of access.children(node)) index(child) }
   index(elkResult)
   const directions = resolvedSubgraphDirections(graph)
   // Whether an edge held outside the subtree reaches a node or port in it, or
   // one held inside reports its sections relative to a container outside it.
-  const reachedFromOutside = (region: ElkNode): boolean => {
+  const reachedFromOutside = (region: Node): boolean => {
     const inside = new Set<string>()
-    const claim = (node: ElkNode): void => {
-      inside.add(node.id)
-      for (const port of node.ports ?? []) inside.add(port.id)
-      for (const child of node.children ?? []) claim(child)
+    const claim = (node: Node): void => {
+      inside.add(access.id(node))
+      for (const port of access.ports(node)) inside.add(port)
+      for (const child of access.children(node)) claim(child)
     }
     claim(region)
-    const crosses = (node: ElkNode, held: boolean): boolean =>
-      (node.edges ?? []).some(edge => held
-        ? edge.container !== undefined && !inside.has(edge.container)
-        : [...edge.sources, ...edge.targets].some(end => inside.has(end)))
-      || (node.children ?? []).some(child => crosses(child, held || child === region))
+    const crosses = (node: Node, held: boolean): boolean =>
+      (access.edges(node)).some(edge => held
+        ? access.container(edge) !== undefined && !inside.has(access.container(edge)!)
+        : access.ends(edge).some(end => inside.has(end)))
+      || (access.children(node)).some(child => crosses(child, held || child === region))
     return crosses(elkResult, false)
   }
   const visit = (sg: MermaidSubgraph): void => {
     for (const child of sg.children) visit(child)
     const regions = sg.children.filter(child => child.concurrencyRegion).map(child => elkNodes.get(child.id))
     if (regions.length < 2 || regions.some(region => region === undefined)) return
-    const authored = regions as ElkNode[]
+    const authored = regions as Node[]
     const direction = directions.get(sg.id) ?? graph.direction
     const [at, size] = direction === 'LR' || direction === 'RL' ? ['y', 'height'] as const : ['x', 'width'] as const
-    const placed = [...authored].sort((a, b) => (a[at] ?? 0) - (b[at] ?? 0))
+    const placed = [...authored].sort((a, b) => access.value(a, at) - access.value(b, at))
     if (placed.every((region, i) => region === authored[i])) return
-    const gaps = placed.slice(1).map((region, i) => (region[at] ?? 0) - (placed[i]![at] ?? 0) - (placed[i]![size] ?? 0))
+    const gaps = placed.slice(1).map((region, i) => access.value(region, at) - access.value(placed[i]!, at) - access.value(placed[i]!, size))
     if (gaps.some(gap => gap < -1e-6) || authored.some(reachedFromOutside)) return
-    let cursor = placed[0]![at] ?? 0
+    let cursor = access.value(placed[0]!, at)
     authored.forEach((region, i) => {
-      region[at] = cursor
-      cursor += (region[size] ?? 0) + (gaps[i] ?? 0)
+      access.setAxis(region, at, cursor)
+      cursor += access.value(region, size) + (gaps[i] ?? 0)
     })
   }
   for (const sg of graph.subgraphs) visit(sg)
+}
+
+export interface GraphPlacementInputObservation {
+  /** Borrowed input: observers must not mutate this graph or its nested data. */
+  readonly graph: Readonly<MermaidGraph>
+  readonly kind: 'kernel' | 'single-node'
+  readonly overrides: Readonly<Record<string, string>>
+  readonly singleNodePadding?: number
+  readonly routing: Readonly<{ style: ResolvedRenderStyle; mergeEdges: boolean; layoutPadding: number; stateNoteMargin: number; stateOutlines: boolean; linkRankFallback?: LinkRankFallback }>
+  /** Private numeric copy, safe for the diagnostic solver to update. */
+  readonly reuse?: LayerReuse
+  produce<Node, Edge>(target: PlacementTarget<Node, Edge>): { elkGraph: Node; tracks?: ParallelTracks }
+}
+type GraphPlacementInputObserver = (event: GraphPlacementInputObservation) => void
+let graphPlacementInputObserver: GraphPlacementInputObserver | undefined
+
+export function withGraphPlacementInputObserver<T>(observer: GraphPlacementInputObserver, run: () => T): T {
+  const previous = graphPlacementInputObserver
+  graphPlacementInputObserver = observer
+  try {
+    const result = run()
+    if (result !== null && typeof result === 'object' && 'then' in result && typeof result.then === 'function') {
+      void Promise.resolve(result).catch(() => {})
+      throw new TypeError('Placement input observation scopes must be synchronous')
+    }
+    return result
+  } finally { graphPlacementInputObserver = previous }
+}
+
+function observeGraphPlacementInput(graph: MermaidGraph, opts: ElkConversionOptions, style: ResolvedRenderStyle, reuse: LayerReuse | undefined, overrides: Record<string, string>, kind: 'kernel' | 'single-node', mergeEdges: boolean, linkRankFallback: LinkRankFallback | undefined): void {
+  const observer = graphPlacementInputObserver
+  if (!observer) return
+  const copiedReuse: LayerReuse | undefined = reuse ? { ranks: new Map([...reuse.ranks].map(([key, ranks]) => [key, ranks.map(rank => [...rank])])), slots: new Map([...reuse.slots].map(([key, slots]) => [key, [...slots]])) } : undefined
+  graphPlacementInputObserver = undefined
+  try {
+    const result: unknown = observer({ graph, kind, overrides: Object.freeze({ ...overrides }), reuse: copiedReuse, ...(kind === 'single-node' ? { singleNodePadding: opts.padding } : {}),
+      routing: Object.freeze({ style: Object.freeze({ ...style }), mergeEdges, layoutPadding: opts.padding, stateNoteMargin: kind === 'single-node' ? 18 : opts.stateVisual?.noteMargin ?? 18, stateOutlines: kind !== 'single-node' && Boolean(opts.stateVisual), linkRankFallback }),
+      produce(target) {
+        const result = mermaidToPlacement(graph, opts, style, target)
+        reservePlacementStateNoteRoom(result.elkGraph, graph, style, opts.stateVisual?.noteMargin ?? 18, target)
+        if (Object.keys(overrides).length) target.node(result.elkGraph).layoutOptions = { ...target.node(result.elkGraph).layoutOptions, ...overrides }
+        return result
+      },
+    })
+    if (result !== null && typeof result === 'object' && 'then' in result && typeof result.then === 'function') {
+      void Promise.resolve(result).catch(() => {})
+      throw new TypeError('Placement input observers must be synchronous')
+    }
+  } finally { graphPlacementInputObserver = observer }
 }
 
 function layoutCandidate(
@@ -2615,14 +2706,15 @@ function layoutCandidate(
   // pipeline and certification. Compound/state/connected graphs still use ELK.
   if (graph.nodes.size === 1 && graph.edges.length === 0 && graph.subgraphs.length === 0
     && !graph.stateNotes?.length && !stateVisual && elkGraph.children?.length === 1) {
+    observeGraphPlacementInput(graph, opts, style, reuse, {}, 'single-node', mergeEdges, options.linkRankFallback)
     // The ELK boundary's layout grid applies to this placement as to ELK's.
     const child = fitElkSizesToLayoutGrid(elkGraph).children![0]!
     const result = snapElkLayoutToGrid({
       ...elkGraph,
-      width: child.width! + 2 * opts.padding,
-      height: child.height! + 2 * opts.padding,
+      ...singleLeafOuterSize(child.width!, child.height!, opts.padding),
       children: [{ ...child, x: opts.padding, y: opts.padding }],
     })
+    observeElkPlacement(result, 'single-node')
     return elkToPositioned(result, graph, mergeEdges, opts.padding, style, 18, options.linkRankFallback)
   }
   // ELK Layered can reject rare
@@ -2653,6 +2745,7 @@ function layoutCandidate(
     if (Object.keys(overrides).length > 0) {
       attempt.layoutOptions = { ...attempt.layoutOptions, ...overrides }
     }
+    observeGraphPlacementInput(graph, opts, style, reuse, overrides, 'kernel', mergeEdges, options.linkRankFallback)
     layoutOptimization()?.recordLayoutProducer()
     try {
       const candidate = elkLayoutSync(attempt, reuse)

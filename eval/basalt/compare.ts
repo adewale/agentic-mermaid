@@ -8,7 +8,7 @@ interface Manifest { schema: number; revision: string; dirty: string[]; adapter:
 const load = (root: string): Manifest => JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'))
 const oracleRoot = resolve(arg('--oracle')!), candidateRoot = resolve(arg('--candidate')!)
 const oracle = load(oracleRoot), candidate = load(candidateRoot)
-if (oracle.schema !== 1 || candidate.schema !== 1) throw new Error('Unsupported oracle capture schema')
+if (oracle.schema !== 2 || candidate.schema !== 2) throw new Error('Unsupported oracle capture schema; schema 2 kernel-grid checkpoints require fresh captures')
 if (!Array.isArray(oracle.dirty) || !Array.isArray(candidate.dirty)) throw new Error('Capture has no producer worktree status; recapture with the current harness')
 if (!oracle.rows.length || !candidate.rows.length) throw new Error('Refusing an empty comparison')
 if (difference(oracle.options, candidate.options)) throw new Error('Render options differ; refusing unequal-work comparison')
@@ -22,7 +22,10 @@ const rows = oracle.rows.map(row => {
   const actual = JSON.parse(readFileSync(join(candidateRoot, other.file), 'utf8')) as Capture
   if (expected.error || actual.error) return { id: row.id, status: actual.error === expected.error ? 'not-run' : 'failed', reason: 'Layout refused', oracleError: expected.error, candidateError: actual.error }
   if (expected.final === undefined || actual.final === undefined || expected.view === undefined || actual.view === undefined) return { id: row.id, status: 'failed', reason: 'Missing final geometry' }
-  const mismatch = difference(snapshot({ family: expected.family, passes: expected.passes, final: expected.final, view: expected.view }), snapshot({ family: actual.family, passes: actual.passes, final: actual.final, view: actual.view }))
+  if (!Array.isArray(expected.placements) || !Array.isArray(actual.placements)) return { id: row.id, status: 'failed', reason: 'Missing kernel-grid checkpoints' }
+  // Runtime cache outcomes are diagnostic. Every actual placement checkpoint,
+  // its order and exact geometry must still agree across implementations.
+  const mismatch = difference(snapshot({ family: expected.family, placements: expected.placements.map(row => row.geometry), passes: expected.passes, final: expected.final, view: expected.view }), snapshot({ family: actual.family, placements: actual.placements.map(row => row.geometry), passes: actual.passes, final: actual.final, view: actual.view }))
   return { id: row.id, status: mismatch ? 'failed' : 'matched', ...(mismatch ? { mismatch } : {}) }
 })
 for (const row of candidate.rows) if (!oracle.rows.some(expected => expected.id === row.id)) rows.push({ id: row.id, status: 'failed', reason: 'Unexpected candidate diagram' })

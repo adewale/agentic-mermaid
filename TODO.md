@@ -51,8 +51,9 @@ route-contract extraction preserves the existing pipeline manifest and order.
   Zombie Mermaid, the gates and the sub-agent lanes. Implementation started:
   exact geometry/identity storage, transactional rollback, a provisional spatial
   index, the measured-text table and the real-input oracle are in place. The
-  rectangle/prepared-text leaf writer is in place; full-document writing,
-  remaining primitives, family ports and all cutovers remain unfinished.
+  rectangle/prepared-text leaves and complete packet backend documents are in
+  place; final public SVG finishing, remaining primitives, family ports and all
+  cutovers remain unfinished.
   [Progress and resume instructions](docs/project/basalt-progress.md)
   record landed evidence; lane `STATUS.md` files record work in progress.
   Owner decisions: no tracking issue on this one occasion, so this entry is
