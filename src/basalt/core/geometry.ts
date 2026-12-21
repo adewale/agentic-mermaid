@@ -20,11 +20,12 @@ export interface NumericColumn {
 
 export type BoxRole = 'node' | 'group' | 'label' | 'marker' | 'region'
 /** Curve controls locate off-curve construction data, not painted route ink. */
-export type PointRole = 'route' | 'curve-control' | 'port' | 'text-anchor'
+export type PointRole = 'route' | 'curve-control' | 'shape-vertex' | 'port' | 'text-anchor'
 export type PrimitiveRef =
   | Readonly<{ kind: 'box'; index: number }>
   | Readonly<{ kind: 'point'; index: number }>
   | Readonly<{ kind: 'path'; index: number }>
+  | Readonly<{ kind: 'ellipse'; index: number }>
 
 /** Half-open allocated ranges [0, length), with no spare capacity exposed.
  * Owners are dense indices into the request's IdentityTable. Every column in a
@@ -43,6 +44,23 @@ export interface BoxColumns {
    */
   readonly right: NumericColumn
   readonly bottom: NumericColumn
+}
+
+/** Exact producer centers/radii. Bounds are a derived broadphase envelope,
+ * never a source from which an emitter may reconstruct these operands. */
+export interface EllipseColumns {
+  readonly owner: NumericColumn
+  readonly cx: NumericColumn
+  readonly cy: NumericColumn
+  readonly rx: NumericColumn
+  readonly ry: NumericColumn
+}
+export interface EllipseInput {
+  readonly owner: number
+  readonly cx: number
+  readonly cy: number
+  readonly rx: number
+  readonly ry: number
 }
 
 export interface PointColumns {
@@ -74,6 +92,7 @@ export interface GeometryView<Unit extends GeometryUnit> {
   readonly boxes: BoxColumns
   readonly points: PointColumns
   readonly paths: PathColumns
+  readonly ellipses: EllipseColumns
 }
 
 /** Construct bounds with rectangleFromSize/rectangleFromEdges so the pair the
@@ -110,6 +129,8 @@ export interface GeometryCheckpoint { readonly [checkpoint]: true }
 export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Unit> {
   appendBox(input: BoxInput): number
   setBox(index: number, input: BoxInput): void
+  appendEllipse(input: EllipseInput): number
+  setEllipse(index: number, input: EllipseInput): void
   appendPoint(input: PointInput): number
   setPoint(index: number, input: PointInput): void
   appendPath(input: PathInput): number

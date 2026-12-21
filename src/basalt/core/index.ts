@@ -44,6 +44,11 @@ export function createSpatialIndex<Unit extends GeometryUnit>(geometry: Geometry
       }
       next.push({ ref: Object.freeze({ kind: 'path', index: i }), bounds: { x, y, right, bottom } })
     }
+    // Preserve existing box/point/path result order; the new kind follows.
+    for (let i = 0; i < geometry.ellipses.owner.length; i++) {
+      const ellipse = geometry.ellipses
+      next.push({ ref: Object.freeze({ kind: 'ellipse', index: i }), bounds: { x: ellipse.cx[i]! - ellipse.rx[i]!, y: ellipse.cy[i]! - ellipse.ry[i]!, right: ellipse.cx[i]! + ellipse.rx[i]!, bottom: ellipse.cy[i]! + ellipse.ry[i]! } })
+    }
     rows = next
     divisions = Math.max(1, Math.ceil(Math.sqrt(rows.length)))
     extent = rows.reduce<Bounds>((all, row) => ({ x: Math.min(all.x, row.bounds.x), y: Math.min(all.y, row.bounds.y), right: Math.max(all.right, row.bounds.right), bottom: Math.max(all.bottom, row.bounds.bottom) }), { x: Infinity, y: Infinity, right: -Infinity, bottom: -Infinity })
