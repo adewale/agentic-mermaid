@@ -64,6 +64,48 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — independent note placement and foreign-node crossings verified
+
+- Integrated notes `ef3c91c88` and omitted-leader regression `cb76b119c`.
+  The existing seat search now has one numeric authority for obstacle/order,
+  four-pixel steps, header room, reversed-attempt scoring and authored output
+  order. Genuine note IDs are predeclared; target references are explicit and
+  do not invent containment. One request-owned region frame per note is reused
+  through nested journals. Final centres and conditionally drawn leaders are
+  computed after the winning frame and note-only origin shift.
+- The note shift preserves its own `-min + layoutPadding` policy; it does not
+  borrow stage eighteen's paint-margin rule. Current route/construction writes
+  use their owning seams. Note frames and leaders are separate from graph-edge
+  metrics and the bounded node/edge layout-check read view. Review restored the
+  default no-note pre-allocation return in root `a9a4197ac`.
+- Outside-Git guarded original `9dd3e4736` execution compares the actual private
+  note pass and actual conditional-leader helper against clean `cb76b119c`:
+  36/36 exact over nine sources, untouched/fractional inputs and padding 0/21.5,
+  including 68 drawn leaders and four actual omissions. Retained helper/report/log:
+  `/workspace/basalt-artifacts/origin/notes-frozen-proof*`. This isolates the
+  note function on genuine current prefix inputs; sequential stage nineteen
+  still waits for stages 9–18.
+- Integrated checker `19ee12f44`: foreign-node crossings reuse the existing
+  route/shape helpers, all edge styles, actual endpoint ID exclusions, authored
+  occurrence warnings and first hit per edge/node. Index candidates stay in
+  node roster order; the six-field fallback and each candidate/segment remain
+  budgeted. Enrolled Flowchart and State seeds preserve endpoints while the old
+  audit reports the same crossings; all 136 official inputs match four inspected
+  metrics. Whole-layout status remains failed/unverified.
+- Combined clean root `a9a4197ac` passes canonical core/repository typechecks,
+  278 affected tests (5,219 assertions), all 1,789 stage 1–8 checkpoints with
+  original ownership/budgets, and all 656 original public SVG bytes. The cached
+  canonical-equivalent row remains explicitly not-run. Evidence under
+  `/workspace/basalt-evidence/`: `notes-crossing-{typecheck,tests}.log`,
+  `route-notes-crossing.json` and `public-svg-notes-crossing-parity.json`.
+- Next: exact final-canvas epilogue on actual slab rows, before title/output
+  integration. The writer still has legacy positioned inputs and 32 graph
+  refusals; note geometry alone does not enroll note SVGs. Route nine's grouped
+  paint has a separate unresolved degenerate route/anchor alias-accounting
+  premise. Observed alias-free corpus data does not close that work-policy gap.
+  No full stage-nine, sequential stage-eighteen/nineteen, family gate, cutover
+  or speed claim is made.
+
 ### 2026-12-21 — authenticated layout checks and fan-out prerequisites verified
 
 - Integrated route `c1115a7c8`, custody `34549d279` and numeric checker
