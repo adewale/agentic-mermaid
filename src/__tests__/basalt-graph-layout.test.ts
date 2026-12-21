@@ -550,6 +550,14 @@ test('an outer claim accessor stays unknown beside a real geometric failure whil
 })
 
 describe('Basalt bounded occurrence and actual terminal sharing obligation', () => {
+  const sameReferences = (state: RouteStorage, before: readonly ReturnType<RouteStorage['sourceReferences']>[]) => {
+    for (const [at, expected] of before.entries()) {
+      const current = state.sourceReferences(at)
+      expect(current.points).toBe(expected.points); expect(current.label).toBe(expected.label)
+      expect(current.vertices).toHaveLength(expected.vertices.length)
+      for (const [vertex, token] of expected.vertices.entries()) expect(current.vertices[vertex]).toBe(token)
+    }
+  }
   const fixture = (id: string) => readFileSync(new URL(`../../eval/layout-compare/fixtures/${id}.mmd`, import.meta.url), 'utf8')
   test('real2131 collapsed twins retain source order and strict half-pixel point distinctions', () => {
     const state = actual(fixture('mermaid-2131')), pair = state.edges.map((edge, at) => ({ edge, at })).filter(({ edge }) => edge.presentation.source === 'state2' && edge.presentation.target === 'state1').slice(0, 2)
@@ -564,7 +572,7 @@ describe('Basalt bounded occurrence and actual terminal sharing obligation', () 
       expect(checked.violations.filter(v => v.kind === 'indistinctOccurrences')).toEqual(expected)
       const projected = project(state), fullHard = hardViolations(assessLayout(state.graph, projected, state.setup.style))
       expect(measureRubricMetrics(state.graph, projected, ['hard'], state.setup.style).hard).toBe(fullHard.filter(v => v.metric !== 'indistinctOccurrences').length)
-      expect(state.geometry.snapshot()).toEqual(before); expect(state.edges).toEqual(rows); expect(state.edges.map((_, at) => state.sourceReferences(at))).toEqual(refs)
+      expect(state.geometry.snapshot()).toEqual(before); for (const [at, row] of rows.entries()) expect(state.edges[at]).toBe(row); sameReferences(state, refs)
       state.rollback(checkpoint)
     }
     expect(certifyGraphLayout(state).metrics.indistinctOccurrences).toBe(0)
@@ -599,7 +607,7 @@ describe('Basalt bounded occurrence and actual terminal sharing obligation', () 
     }
     expect(incomplete).toBe(true); expect(retained).toBe(true)
     expect(certifyGraphLayout(state).metrics.indistinctOccurrences).toBe(3)
-    expect(state.geometry.snapshot()).toEqual(before); expect(state.edges.map((_, at) => state.sourceReferences(at))).toEqual(refs)
+    expect(state.geometry.snapshot()).toEqual(before); sameReferences(state, refs)
   })
 })
 
