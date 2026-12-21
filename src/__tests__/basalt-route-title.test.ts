@@ -66,7 +66,7 @@ function checkTranslated(value: ReturnType<typeof prepared>) {
   const recipe = applyRouteTitle(state, canvas, request)
   if (!recipe) throw new Error('Missing source title')
   const band = { text: recipe.text, width: recipe.block.width, height: recipe.block.height + DIAGRAM_TITLE_GAP, block: recipe.block }
-  translatePositionedGraph(before, band.height)
+  translatePositionedGraph({ ...before, width: frame.width, height: frame.height }, band.height)
   expect(project(state)).toEqual(before)
   const expectedTitle = positionDiagramTitle(band, state.box(canvas).width, state.setup.layoutPadding)
   expect(state.point(recipe.anchor)).toEqual({ x: expectedTitle.x, y: expectedTitle.y })
