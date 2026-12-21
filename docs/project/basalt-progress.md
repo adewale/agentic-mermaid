@@ -9,7 +9,7 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lane: `basalt/writer`; Trident: `basalt/baseline`.
+- Active AM lanes: `basalt/writer`, `basalt/place`; Trident: `basalt/baseline`.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
   `basalt/slab`, `basalt/text`, `basalt/bridge`.
 - Initial source oracle: AM `9dd3e47360a3a96c0c10aabb943b342bb650a5bb`.
@@ -218,3 +218,30 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 - Next: quiet terminal A0/A1, then remaining correctness/fidelity evidence and
   the next concrete writer/placement implementation. No G1–G8 family gate
   is claimed by a leaf-only writer or a baseline collection.
+
+### 2026-12-21 — timed baseline stages finished; next implementation lanes
+
+- Terminal A0 completed 12 runs (11:50:09–11:51:26 UTC); original-AM A1
+  completed three (11:51:38–11:52:20). Zero timeouts or blocked lanes. A/A
+  passed actual child-runtime/artifact/input/method equality; flowchart point
+  0.917 has observed envelope 0.605–1.351. The four-peer common set contains
+  505 inputs; supplementary AM/Mermaid 13 set contains 1,334. Unsupported
+  terminal APIs remain not applicable. Corrected the plan's terminal example.
+- Trident retained terminal evidence in data-only `fa8c02284ad05427d302f6cc7007eee0a6df4ed0`.
+  Collector code stays at `180b0f0`; all original measured revision identities
+  remain explicit. Drawing/Fidelity and structure/layout qualification are
+  still running against the frozen original package. Resource-related
+  timeouts cannot qualify a result.
+- Writers resumed after all timed stages. `basalt/writer` owns typed packet
+  document/group recipes and the pre-finishing document writer; optional
+  hooks in DrawingFactory/shared document/packet producers must preserve
+  existing factories and avoid discarded string construction.
+- New `basalt/place` starts from `2dd0614e8`. It owns the native ELK boundary,
+  shared graph initialization/numeric emission, deferred solver provider,
+  direct flowchart/state slab placement and the missing `kernel-grid` oracle
+  checkpoint. Kernel float scratch is temporary; retained output is the slab.
+  It must preserve current ordering, parent/port/edge scopes and exact snap/
+  offset arithmetic. Other ELK families require their own builders.
+- Core interfaces still suffice; graph topology belongs to the graph kit.
+  Routing/certification, complete final writing, family ports and G1–G8
+  cutovers remain unfinished. Existing public rendering stays selected.
