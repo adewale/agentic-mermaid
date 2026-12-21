@@ -103,7 +103,7 @@ revision/provenance is required for a qualified report, as for the full oracle.
 ## Direct graph routing checkpoints
 
 `route.ts` compares the actual slab extraction, layer alignment, peer-sizing
-and port-lane consumers against the same frozen flowchart/state source. It retains
+port-lane and peer-centering consumers against the same frozen flowchart/state source. It retains
 source occurrences, prepared text, hierarchy segments and presentation separately from
 mutable raw-pixel boxes, paths and anchors. Shared controllers use the existing
 iteration order, arithmetic and shape/marker admission predicates. Candidate
@@ -119,11 +119,23 @@ bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-ref
 ```
 
 Each retained checkpoint compares exact geometry and the source's before/after
-bend, straight-route, port-attachment and crossing measurements. The source
+bend, straight-route, port-attachment, crossing and peer-symmetry measurements. The source
 checkout must be clean at the capture revision; its original rubric measures
 the retained source payload independently of the candidate's lifted helpers.
-The report explicitly covers only the first four stages; the remaining fifteen
-stages still need direct consumers.
+The report explicitly covers only the first five stages; the remaining fourteen
+stages still need direct consumers. Centering keeps the original bounded
+paint-support packing, source ordering and soft budgets. Its direct candidate
+stages real slab edits in a nested journal and republishes only the accepted
+edit sequence; the default path retains its established private candidate.
+The symErr metric still uses the rubric's strict body-gap predicate, distinct
+from the controller's center-distance preference. On soft-budget rejection,
+rollback restores bodies, group/canvas frames, active point/path ranges, source
+contacts, reserved label frames, anchors/presence and metadata. Prepared text,
+source semantics and effective style are unchanged by the controller. The
+frozen source's original hard rubric independently reads both before/after
+payloads in evaluation; production does not add an unused hard sweep.
+Symmetry is currently measured over the actual numeric roster before/after;
+this checkpoint makes no incremental-counter or G7 claim.
 
 Ordinary caption shifts, terminal-slot seating and labelled off-outline repair
 share the existing source rules. Caption seating uses simple paint clearance,
