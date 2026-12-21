@@ -1234,7 +1234,9 @@ test.each([false, true])('fresh direct audit and BASE probes match original lane
     expect(findRouteHitchesGeometry(audit).map(({ edge, deviationPx }) => ({ edge, deviationPx }))).toEqual(expected)
     state.rollback(checkpoint)
     let invoked = 0
-    const claim = Object.create(positioned.edges[0]!.routeCertificate)
+    const originalClaim = positioned.edges[0]!.routeCertificate
+    if (!originalClaim) throw new Error('Actual source did not issue its expected route claim')
+    const claim = Object.create(originalClaim)
     Object.defineProperty(claim, 'routeClass', { get() { invoked++; return 'primary-forward' } })
     const frame = state.checkpoint(); state.setRouteCertificate(0, claim)
     expect(() => createRouteAuditLanes(state)).toThrow('Route claim accessors')
@@ -1311,7 +1313,11 @@ test('fresh lane audit matches actual source fanout geometry over a real bundle,
       readingOracle = true
       try { claims = layoutGraphSync(parseMermaid(source)).edges } finally { readingOracle = false }
       routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
-      for (const [at, edge] of state.edges.entries()) state.setRouteCertificate(at, claims.find(claim => claim.edgeIndex === edge.presentation.edgeIndex)?.routeCertificate)
+      for (const [at, edge] of state.edges.entries()) {
+        const claim = claims.find(claim => claim.edgeIndex === edge.presentation.edgeIndex)?.routeCertificate
+        if (!claim) throw new Error('Actual source did not issue the expected occurrence claim')
+        state.setRouteCertificate(at, claim)
+      }
       const before = state.geometry.snapshot(), references = state.edges.map((_, at) => state.sourceReferences(at)), rows = [...state.edges]
       const audit = createRouteAuditLanes(state), constructed = state.hasConstructedBundle
       state.hasConstructedBundle = () => false
