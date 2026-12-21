@@ -80,7 +80,7 @@ const numeric = (value: number): void => { if (!Number.isFinite(value) || value 
 function keys(input: object, allowed: readonly string[]): void {
   if (Object.keys(input).some(key => !allowed.includes(key))) throw new TypeError('Unsupported writer field')
 }
-function capturePaint(input: LeafPaint): LeafPaint {
+export function captureLeafPaint(input: LeafPaint): LeafPaint {
   keys(input, ['fill', 'stroke', 'strokeWidth', 'strokeDasharray'])
   const paint = { fill: input.fill, stroke: input.stroke, strokeWidth: input.strokeWidth, strokeDasharray: input.strokeDasharray }
   for (const value of [paint.fill, paint.stroke]) if (value !== undefined && safeCssPaint(value) === undefined) throw new TypeError('Writer paint must be non-fetching safe CSS')
@@ -116,7 +116,7 @@ export function createLeafPaintList<Unit extends PixelGeometryUnit>(slab: Geomet
     if (className !== undefined && (typeof className !== 'string' || !CLASS_TOKENS.test(className))) throw new TypeError('Writer class names must be inert CSS tokens')
     const diagnostic = input.diagnosticIdentity ? { id: input.diagnosticIdentity.id, role: input.diagnosticIdentity.role } : undefined
     if (diagnostic) { keys(input.diagnosticIdentity!, ['id', 'role']); carriable(diagnostic.id); carriable(diagnostic.role) }
-    const base = { owner: input.owner, ...(input.identity !== undefined ? { identity: input.identity } : {}), ...(className !== undefined ? { className } : {}), ...(diagnostic ? { diagnosticIdentity: Object.freeze(diagnostic) } : {}), paint: capturePaint(input.paint) }
+    const base = { owner: input.owner, ...(input.identity !== undefined ? { identity: input.identity } : {}), ...(className !== undefined ? { className } : {}), ...(diagnostic ? { diagnosticIdentity: Object.freeze(diagnostic) } : {}), paint: captureLeafPaint(input.paint) }
     if (input.kind === 'rect') {
       if (input.primitive.kind !== 'box') throw new TypeError('Rectangle must reference a box')
       reference(input.primitive.index, geometry.boxes.owner.length)

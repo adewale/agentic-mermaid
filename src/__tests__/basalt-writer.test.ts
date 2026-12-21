@@ -26,7 +26,9 @@ import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import type { DiagramColors } from '../theme.ts'
-import { recordGraphConnectors, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
+import { writeGraphDocument, writeFinalGraphSvg, isConstructedGraphSvg } from '../basalt/svg/graph-document.ts'
+import { lowerGraphScene, lowerGraphDrawing } from '../renderer.ts'
+import { recordGraphDocument, recordGraphConnectors, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
 import { recordGraphNode, writeGraphNode } from '../basalt/svg/graph-node.ts'
 import { shapeOutline } from '../shape-outline.ts'
 import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
@@ -304,12 +306,12 @@ describe('Basalt packet leaf writer', () => {
   })
 })
 
-function graphContext(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedGraph> {
+function graphContext(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedGraph> & { request: ResolvedRenderRequest } {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
   const artifact = positionFamilyArtifact(parsed.value, { output: 'svg', renderOptions })
   if (!artifact || (parsed.value.kind !== 'flowchart' && parsed.value.kind !== 'state')) throw new Error('Expected a positioned real graph')
-  return { positioned: artifact.positioned as PositionedGraph, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request) }
+  return { positioned: artifact.positioned as PositionedGraph, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request), request: artifact.request }
 }
 
 /** Oracle-only raw subtree extraction. Candidate never reads/reparses old SVG. */
@@ -500,5 +502,68 @@ describe('Basalt actual companion edge labels', () => {
     expect(retained).toBe(labels)
     expect(distinct).toBeGreaterThan(0)
     expect(invisible).toBeGreaterThan(0)
+  })
+})
+
+
+describe('Basalt complete closed graph document', () => {
+  test('real corpus requests in the closed subset preserve complete backend and unchanged-viewport public documents', () => {
+    const fixtures = extractOfficialCorpus(), chosen = ['flowchart', 'state'].flatMap(family => fixtures.filter(fixture => fixture.family === family).slice(0, 8))
+    const simpleGroups = (groups: PositionedGraph['groups']): boolean => groups.every(group => !group.poolLane && !group.sideHeader && simpleGroups(group.children))
+    let admitted = 0, publicExact = 0
+    for (const fixture of chosen) {
+      const ctx = graphContext(fixture.source)
+      const eligible = !ctx.positioned.notes?.length && simpleGroups(ctx.positioned.groups) && ctx.positioned.nodes.every(node => {
+        const outline = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0)
+        return outline.geometry.kind === 'rect' && !outline.solid && !node.icon && !node.image
+      })
+      if (!eligible) { expect(() => recordGraphDocument(ctx, fixture.source)).toThrow(); continue }
+      const recorded = recordGraphDocument(ctx, fixture.source), context = sceneBackendContext(ctx.request), backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(context.style) })
+      expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), context)); admitted++
+      const publicSvg = renderMermaidSVG(fixture.source), root = scanSvgStartTags(publicSvg)[0]!
+      const viewBox = root.attributes.find(attribute => attribute.name === 'viewBox')!.value
+      const available = `0 0 ${recorded.header.width} ${recorded.header.height}`
+      if (viewBox === available) {
+        const accessibility = ctx.request.source.accessibility
+        expect(writeFinalGraphSvg(recorded, { title: accessibility.title, description: accessibility.descr, pageBackdrop: Boolean(context.style) }).svg).toBe(publicSvg)
+        publicExact++
+      }
+    }
+    expect(admitted).toBeGreaterThan(2)
+    expect(publicExact).toBeGreaterThan(2)
+  })
+  test('actual one-request graph documents match independent backend and fixed-viewport public bytes', () => {
+    const sources = [
+      'flowchart TD\nA[Start] -->|continue| B(Finish)',
+      'flowchart LR\nsubgraph outer [Outer & title]\nsubgraph inner [Inner]\nA[Alpha] --> B(Beta)\nend\nC[Gamma]\nend\nB named@-->|"<b>Read</b><br/>界 é"| C\nnamed@{ curve: basis }',
+      'flowchart TD\nsubgraph g [Authored fill]\nA --> B\nend\nstyle g fill:#ddffdd,stroke:#116633,stroke-width:2px,stroke-dasharray:3 1',
+      '---\ntitle: Display title\n---\nstateDiagram-v2\nA : Alpha\nB : Beta\nA --> B : advance',
+    ]
+    for (const source of sources) for (const options of [{}, { compact: true, idPrefix: 'full-', shadow: true, transparent: true, font: 'IBM Plex Sans', style: { roles: { group: { cornerRadius: 7 }, edge: { bendRadius: 12 } } } }] satisfies RenderOptions[]) {
+      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), backendContext = sceneBackendContext(ctx.request)
+      const backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(backendContext.style) })
+      expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
+      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
+      const accessibility = ctx.request.source.accessibility
+      const final = writeFinalGraphSvg(recorded, { pageBackdrop: Boolean(backendContext.style), idPrefix: options.idPrefix, compact: options.compact, title: accessibility.title, description: accessibility.descr })
+      expect(final.svg).toBe(renderMermaidSVG(source, options))
+      expect(final.viewport.status).toBe('unverified')
+      expect(recorded.labelList.geometry).toBe(recorded.geometry)
+      expect(recorded.labelList.identities).toBe(recorded.identities)
+      expect(final.components.source.identity).toBe(recorded.geometry.identity)
+      expect(isConstructedGraphSvg(final)).toBe(true)
+      expect(isConstructedGraphSvg({ ...final })).toBe(false)
+      const before = final.svg
+      expect(() => (recorded.events as unknown[]).push({})).toThrow()
+      expect(writeFinalGraphSvg(recorded, { pageBackdrop: Boolean(backendContext.style), idPrefix: options.idPrefix, compact: options.compact, title: accessibility.title, description: accessibility.descr }).svg).toBe(before)
+    }
+  })
+  test('unsupported artwork refuses the whole document while explicit copied-node recording remains available', () => {
+    for (const source of ['flowchart TD\nA{Decision} --> B', 'stateDiagram-v2\n[*] --> A', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
+      const ctx = graphContext(source)
+      expect(() => recordGraphDocument(ctx, source)).toThrow()
+    }
+    const source = 'flowchart TD\nA[Original]', ctx = graphContext(source), supplied = { ...ctx.positioned.nodes[0]!, label: 'Copied mutable node' }
+    expect(() => recordGraphNode(ctx, supplied, source)).not.toThrow()
   })
 })
