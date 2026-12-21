@@ -1976,6 +1976,20 @@ describe('Basalt closed numeric semantic and partial-border programs', () => {
     // This huge seed proves raw provenance only; original backend admission is
     // independently exercised and recorded by the external frozen oracle.
   })
+  test('invalid original cap operands roll back partial derived writes and allow a repaired source-frame retry', () => {
+    const value = nativeRouteRequest('flowchart TD\nA@{ shape: h-cyl, label: "" }', {}, {}, state => {
+      const node = state.nodes[0]!
+      state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(16.125, 18.3125, 14, 14) })
+    }), node = value.state.nodes[0]!, before = value.state.geometry.snapshot()
+    expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow('Invalid box dimensions')
+    const after = value.state.geometry.snapshot()
+    for (const table of ['boxes', 'points', 'paths', 'ellipses'] as const) expect(after[table]).toEqual(before[table])
+    expect(after.revision).toBeGreaterThan(before.revision)
+    value.state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(16.125, 18.3125, 32, 20.000000002) })
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
+    expect(writeFinalGraphSvg(recorded).svg).toContain('data-semantic-shape="h-cyl"')
+  })
   test('late serialized paths and metadata replacement refuse atomically without widening paired requests', () => {
     const source = 'flowchart LR\nA@{ shape: lin-cyl, label: "Disk" } --> B@{ shape: cloud, label: "Unjoined path" }', value = nativeRouteRequest(source), revision = value.state.geometry.revision, owners = value.state.placement.identities.entries.length
     expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
