@@ -6,8 +6,10 @@ import { withLayoutPassObserver } from '../layout/pass.ts'
 import { parseMermaid } from '../parser.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { applyRouteContracts } from '../route-contracts.ts'
+import { resolveRenderStyle } from '../styles.ts'
 import { terminalAssignment } from '../layout/terminal-assignment.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite, transferConstructedBundleRoute } from '../layout/bundle-routes.ts'
+import { measureLabelConflicts } from '../layout/label-conflicts.ts'
 import type { Point } from '../types.ts'
 import { seatArrivalsOnSourceLanes, exchangeCrossedArrivals } from '../layout/passes/arrival-slots.ts'
 
@@ -108,4 +110,16 @@ test('legacy supplied settlement sees the same spread-copy anchors that a descri
   }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText)))
   if (failure) throw failure
   expect(visited).toBe(true)
+})
+
+test('legacy label conflict measurement consumes the original live accessor values in source order', () => {
+  const real = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#74')!, graph = parseMermaid(real.source), frozen = layoutGraphSync(graph)
+  const node = frozen.nodes.find(node => node.id === 'A')!, near = { x: node.x + node.width / 2, y: node.y + node.height / 2 }, far = { x: 1_000_000, y: 1_000_000 }
+  const edge = { ...frozen.edges[0]! }, positioned = { nodes: frozen.nodes, edges: [edge], groups: frozen.groups }
+  let reads = 0
+  Object.defineProperty(edge, 'labelPosition', { configurable: true, enumerable: true, get() { return ++reads <= 2 ? far : near } })
+  expect(measureLabelConflicts(positioned, resolveRenderStyle()).labelNode).toBe(1)
+  expect(reads).toBe(4)
+  Object.defineProperty(edge, 'labelPosition', { configurable: true, enumerable: true, value: far })
+  expect(measureLabelConflicts(positioned, resolveRenderStyle()).labelNode).toBe(0)
 })
