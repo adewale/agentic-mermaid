@@ -30,7 +30,7 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
       if (!value) return lanes.edge(at)
       const record = records.get(value)
       if (!record) throw new TypeError('Arrival proposal is not an actual source copy')
-      return lanes.edge(record)
+      return lanes.read.edge(record)
     }
     const points = (at: number): Point[] => geometry(at)?.points ?? lanes.points(at)
     const label = (at: number) => { const value = geometry(at); return value ? value.labelPosition : lanes.label(at) }
@@ -67,11 +67,11 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
       // Source13 spreads before its later live caption read. Keep that
       // metadata snapshot and the copied record's current caption together.
       const subject = lanes.copy(at, { points })
-      return copy(at, { points, labelPosition: lanes.label(subject) }, subject)
+      return copy(at, { points, labelPosition: lanes.read.label(subject) }, subject)
     },
     slide(at, target, along, offset) {
-      const subject = lanes.copy(at, {}), data = lanes.edge(subject)
-      const moved = slideTerminalGeometry(lanes.points(subject), { labelPosition: lanes.label(subject), labelBlock: data.labelBlock }, lanes.shape(target), along, offset, 'end')
+      const subject = lanes.copy(at, {}), data = lanes.read.edge(subject)
+      const moved = slideTerminalGeometry(lanes.read.points(subject), { labelPosition: lanes.read.label(subject), labelBlock: data.labelBlock }, lanes.shape(target), along, offset, 'end')
       return moved ? copy(at, moved, subject) : undefined
     },
     straight(at, source, target, lane, axis, proposal) {
@@ -79,8 +79,8 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
       if (!search || search.emptyRelaxed) return undefined
       const proven = proveLaneGeometry<number, number, number>(read, at, source, target, lane, axis, search)
       if ('blockers' in proven) return undefined
-      const subject = lanes.copy(at, {}), data = lanes.edge(subject)
-      return copy(at, { points: [proven.start, proven.end], labelPosition: data.label ? proven.slot ?? undefined : lanes.label(subject) }, subject)
+      const subject = lanes.copy(at, {}), data = lanes.read.edge(subject)
+      return copy(at, { points: [proven.start, proven.end], labelPosition: data.label ? proven.slot ?? undefined : lanes.read.label(subject) }, subject)
     },
     clearNodes(at, points) { const data = lanes.edge(at); return routeClearOfGeometryNodes(points, { nodes, id: lanes.read.id, box: lanes.shape }, new Set([data.source, data.target])) },
     markerBlocked(proposal, involved) {
