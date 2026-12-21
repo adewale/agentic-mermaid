@@ -33,3 +33,28 @@ test('base geometry refusal does not coerce an invalid scalar before the source 
   expect(result.attempt).toEqual({ strategy: 'invalid-scalar', violations: [`node ${first.id}: non-finite or negative geometry`] })
   expect(coerced).toBe(0)
 })
+
+test('legacy missing-block header uses full source preparation before the prepared geometry boundary', async () => {
+  const { graphGroupHeader, graphGroupHeaderFromBlock } = await import('../graph-group-header.ts'), { graphTextBlock } = await import('../graph-text.ts')
+  const style = resolveRenderStyle({ styleFace: { group: { fontSize: 27, fontWeight: 700, letterSpacing: 1.25, textTransform: 'uppercase' } } })
+  const group = { id: 'actual-style-header', label: 'Retained Mixed Header', x: 3.25, y: 7.5, width: 300, height: 180, headerHeight: undefined, children: [] }
+  const actual = graphGroupHeader(group, style), prepared = graphTextBlock(group.label, style, 'group')
+  expect(actual.block.prepared.lines.flatMap(line => line.map(run => run.text)).join('')).toBe('RETAINED MIXED HEADER')
+  expect(actual.block.prepared.transform).toBe('uppercase')
+  expect(actual.block.fontSize).toBe(27)
+  expect(actual.block.fontWeight).toBe(700)
+  expect(actual.block.letterSpacing).toBe(1.25)
+  expect(actual).toEqual(graphGroupHeaderFromBlock(group, prepared, { groupHeaderFontSize: style.groupHeaderFontSize, groupLabelPaddingX: style.groupLabelPaddingX }))
+})
+
+test('prepared header geometry requires no missing label or fallback text fields', async () => {
+  const { graphGroupHeader, graphGroupHeaderFromBlock } = await import('../graph-group-header.ts'), { graphTextBlock } = await import('../graph-text.ts')
+  const style = resolveRenderStyle({}), block = graphTextBlock('Actual retained header', style, 'group')
+  for (const sideHeader of [undefined, { side: 'right' as const, width: 45.5 }]) {
+    const geometry = { x: 13.25, y: 29.5, width: 180.5, height: 200.25, headerHeight: 47.25, ...(sideHeader ? { sideHeader } : {}) }
+    const actual = graphGroupHeaderFromBlock(geometry, block, { groupHeaderFontSize: style.groupHeaderFontSize, groupLabelPaddingX: style.groupLabelPaddingX })
+    const supplied = { ...geometry, id: 'prepared', label: 'Not a replacement preparation', labelBlock: block, children: [] }
+    expect(actual).toEqual(graphGroupHeader(supplied, style))
+    expect(actual.block).toBe(block)
+  }
+})
