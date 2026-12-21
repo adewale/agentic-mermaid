@@ -14,12 +14,13 @@ integration decisions and evidence; it is not a second backlog.
   Eight partial numeric layout predicates and bounded caption placement are
   integrated. Genuine BASE/audit/producer lane factories, both feedback
   components and the complete source self-loop lifecycle are integrated.
-  Numeric loops use the constructor-captured producer capability. Certification
-  is scoping the complete post-freeze repair stage15; route is joining the
-  actual central14 controller and enclosing hard allowance before settling
-  arrivals12/13.
+  Numeric loops and the whole central14 producer use constructor-captured
+  authority. The complete source obstacle/marker/inward sequence is shared;
+  certification is binding numeric stage15. Route owns the enclosing hard
+  violation-record allowance and joined arrivals12/13/14. These remain open.
   The low-level same-slab writer supports flat connected classic numeric Flow
-  shapes and State pseudostates. Writer is scoping group frames/headers next.
+  shapes, State pseudostates and ordinary nested group/header programs. Writer
+  is extending the existing viewport policy across this closed cohort.
   The paired constructor remains unconnected plain/rounded only. Source viewport
   expansion remains unconnected plain/rounded/classic Flow-diamond plus title;
   other cohorts retain explicit fixed/unverified viewport status.
@@ -72,6 +73,68 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — ordinary groups and complete route-controller source boundaries
+
+- Group `d403212aa` is integrated as `307e184c6`; explicit generic typing
+  `a2230ac46` preserves its runtime. The whole existing group program consumes
+  original frame/header/block/child handles, including inherited backdrop,
+  authored separate perimeters/dividers, nested wrappers and State's nonpainting
+  concurrency regions/separators. Semantic parents stay separate from globally
+  painted nodes; role-keyed node/group joins retain node-only marker backoff.
+  No recursive positioned-group model or parent repair is introduced.
+- Frozen9dd group proof: 88/88 raw geometry/header/text/paint/source joins and
+  backend bytes match. Independently attempted final outputs are 80 exact and
+  eight different, zero refusals. The eight protected wrapped-header cases
+  need the old viewport expansion and remain fixed/unverified here. Their
+  difference is retained, not counted as final parity. Report:
+  `/workspace/basalt-artifacts/writer/groups-writer-frozen-report.json`
+  (`5905da22591e40130aa6c4fbba4162ce4858491dbb095f29da38bf18b7c939ff`).
+  Paired admission and viewport policy remain narrower.
+- Whole central14 producer `0e281b0f9` is integrated as `f5599f6a8`. The
+  actual authored/fixed-point/late-loop/final-claim controller, endpoint CSR
+  and container scalar arithmetic are shared with the default source. One
+  genuine lane context supplies numeric straightening, feedback, loops,
+  captions, ports and actual claims. Late rejected repairs restore actual
+  journalled rows/references; retained pre-normalization geometry is only the
+  source-required recovery evidence. Frozen default-source comparison is
+  qualified 656/656 against `0821f8ee7` at exact `0e281b0f9`. The first valid
+  corrected standalone producer comparison matches 216 diagrams/223 actual
+  controller checkpoints, zero failures, plus one original cache-hit not-run.
+  Both full source captures match retained082. The first valid report
+  incorrectly compared a raw two-entry candidate ledger with one reached
+  producer entry for5094. Both sources reject attempt0 at rank6 and reach
+  the producer on attempt1. The corrected join uses actual attempt IDs and
+  retains the exact pre-prefix refusal separately. Earlier215/1/1 and
+  invalid-undefined snapshot reports remain. Evidence: `route-whole-producer-
+  frozen.json`, `route-whole-5094-diagnostic.json` and
+  `route-whole-producer-attempt-join-mismatch.json` in the evidence directory.
+  This is standalone producer parity, separate from joined14 qualification.
+  Preserve-options testing caught two metadata-forwarding mistakes (12 versus
+  12.375px hook), corrected without changing source arithmetic. The initial
+  evaluation snapshot failure on undefined labels remains a harness diagnostic.
+- Source15 `fdd666e8d` is integrated as `17d74969f`: ALL obstacle/header
+  rerouting precedes actual marker and inward repairs. Required handle access
+  preserves source-local header bands, fallback order, delayed endpoint Gets,
+  trial/reference restoration and exact work charges. Frozen9dd comparison
+  matches nine cases, including an accessor-observed real row's ordered
+  read/write/work trace, on eight genuine preceding14 contexts. Title reseats
+  retain the observed zero titleBandRepairs distinction. Literal private rows
+  in both source namespaces have no constructed-bundle proof; actual inward
+  skip uses original membership. Existing genuine bundle recertification proof
+  remains separate. Evidence: `post-freeze-source-frozen-comparison.*`.
+- Root `17d74969f` passes 762 affected tests (34,321 assertions/nine files),
+  fifteen-file lint/diff and all 656 public SVG bytes. Initial static checks
+  found group inference plus two type-domain errors; `a2230ac46`/`85f14e8d1`
+  change annotations only. Both canonical checks pass at `85f14e8d1`. Initial
+  group run had 213 pass/one sandbox helper EPERM; the identical scoped
+  membership test passes with required permissions (one test/301 assertions).
+  Original failures and both retry outcomes remain. Root logs:
+  `/workspace/basalt-evidence/group-writer-*`, `groups-contracts-obstacles-*`,
+  `public-svg-group-writer-parity.*` and
+  `public-svg-groups-contracts-obstacles-parity.*`.
+- Enclosing hard metric, actual12/13/14 sequence, numeric15, remaining routes,
+  the eight final group viewport differences and full G1–G8 remain unfinished.
 
 ### 2026-12-21 — genuine numeric self-loop lifecycle and producer publication
 
