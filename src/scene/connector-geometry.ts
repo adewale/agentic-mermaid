@@ -112,7 +112,15 @@ export type ConnectorPathProjectionSegment =
       readonly end: ScenePoint
     }
 
+/** Exact commands retained only when a typed graph consumer requests them.
+ * The lexical forms preserve the current producers' public path spellings. */
+export interface ConnectorPathCommands {
+  readonly syntax: 'rounded' | 'cubic'
+  readonly start: ScenePoint
+  readonly segments: readonly ConnectorPathProjectionSegment[]
+}
 export interface ConnectorPathProjection {
+  readonly commands?: ConnectorPathCommands
   readonly geometry: Extract<ConnectorGeometry, { kind: 'path' }>
   readonly contours: readonly ConnectorContourSemantics[]
 }
@@ -231,6 +239,8 @@ export function projectConnectorPath(
 }
 
 export interface RoundedConnectorPathOptions {
+  /** Retain existing controls at creation; no sampling or d parsing. */
+  readonly retainCommands?: boolean
   /** Protected straight lengths at marked endpoints, already in route units. */
   readonly terminalClearance?: { readonly start?: number; readonly end?: number }
   /** Mermaid's flowchart router measures arbitrary segments geometrically;
@@ -315,7 +325,8 @@ export function projectRoundedConnectorPath(
       segments.push({ kind: 'line', end: points[index]! })
     }
     const d = `M${points.map(point => `${point.x},${point.y}`).join(' L')}`
-    return projectConnectorPath(d, first, segments, options.tolerance)
+    const projection = projectConnectorPath(d, first, segments, options.tolerance)
+    return options.retainCommands ? { ...projection, commands: { syntax: 'rounded', start: first, segments } } : projection
   }
 
   // Collinear waypoints do not interrupt a protected straight terminal.
@@ -348,7 +359,8 @@ export function projectRoundedConnectorPath(
   const last = points.at(-1)!
   parts.push(`L${last.x},${last.y}`)
   segments.push({ kind: 'line', end: last })
-  return projectConnectorPath(parts.join(' '), first, segments, options.tolerance)
+  const projection = projectConnectorPath(parts.join(' '), first, segments, options.tolerance)
+  return options.retainCommands ? { ...projection, commands: { syntax: 'rounded', start: first, segments } } : projection
 }
 
 /** Continuous contours without reparsing SVG path data. */

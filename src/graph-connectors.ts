@@ -116,7 +116,7 @@ export function graphEdgeTerminalClearance(edge: Pick<PositionedEdge, 'style' | 
   }
 }
 
-function pointsToCurveProjection(points: Point[]): ConnectorPathProjection {
+function pointsToCurveProjection(points: Point[], retainCommands: boolean): ConnectorPathProjection {
   const first = points[0]!
   let d = `M ${first.x} ${first.y}`
   const segments: ConnectorPathProjectionSegment[] = []
@@ -132,13 +132,14 @@ function pointsToCurveProjection(points: Point[]): ConnectorPathProjection {
       end: point,
     })
   }
-  return projectConnectorPath(d, first, segments)
+  const projection = projectConnectorPath(d, first, segments)
+  return retainCommands ? { ...projection, commands: { syntax: 'cubic', start: first, segments } } : projection
 }
 
 /** The same typed path drives marker tangents during placement and lowering. */
-export function graphEdgePathProjection(edge: PositionedEdge, style: { edgeBendRadius?: number; lineWidth?: number }): ConnectorPathProjection | undefined {
-  return edge.curve ? pointsToCurveProjection(edge.points)
-    : (style.edgeBendRadius ?? 0) > 0 ? projectRoundedConnectorPath(edge.points, style.edgeBendRadius!, { terminalClearance: graphEdgeTerminalClearance(edge, style) }) : undefined
+export function graphEdgePathProjection(edge: PositionedEdge, style: { edgeBendRadius?: number; lineWidth?: number }, retainCommands = false): ConnectorPathProjection | undefined {
+  return edge.curve ? pointsToCurveProjection(edge.points, retainCommands)
+    : (style.edgeBendRadius ?? 0) > 0 ? projectRoundedConnectorPath(edge.points, style.edgeBendRadius!, { terminalClearance: graphEdgeTerminalClearance(edge, style), retainCommands }) : undefined
 }
 
 /** Reserve painted endpoint resources before opaque labels are moved. These

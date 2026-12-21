@@ -26,6 +26,7 @@ import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import type { DiagramColors } from '../theme.ts'
+import { recordGraphConnectors, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
 import { recordGraphNode, writeGraphNode } from '../basalt/svg/graph-node.ts'
 import { shapeOutline } from '../shape-outline.ts'
 import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
@@ -379,5 +380,80 @@ describe('Basalt real graph rectangular node writer', () => {
     expect(() => recordGraphNode(box, { ...node, href: 'javascript:alert(1)' }, boxSource)).toThrow('safe inert href')
     expect(() => recordGraphNode(box, { ...node, inlineStyle: { fill: 'url(https://evil.invalid/paint)' } }, boxSource)).toThrow('safe CSS')
     expect(() => recordGraphNode(box, { ...node, inlineStyle: { 'stroke-width': 'calc(1px + 2px)' } }, boxSource)).toThrow('stroke width')
+  })
+})
+
+function publicConnectorParts(svg: string): { definitions: string; connectors: string[] } {
+  const parser = new SaxesParser({ xmlns: false }), starts: Array<{ start: number; kind?: 'definitions' | 'connector' }> = []
+  let start = 0, definitions = ''
+  const connectors: string[] = []
+  parser.on('opentagstart', () => { start = svg.lastIndexOf('<', parser.position - 1) })
+  parser.on('opentag', tag => starts.push({ start, ...(tag.name === 'defs' ? { kind: 'definitions' as const } : /(?:^| )edge(?: |$)/.test(tag.attributes.class ?? '') ? { kind: 'connector' as const } : {}) }))
+  parser.on('closetag', () => {
+    const open = starts.pop()!, bytes = svg.slice(open.start, parser.position)
+    if (open.kind === 'definitions') definitions = bytes
+    if (open.kind === 'connector') connectors.push(bytes)
+  })
+  parser.write(svg).close()
+  return { definitions, connectors }
+}
+
+describe('Basalt actual graph connector and marker writer', () => {
+  test('real current-order connector leaves and resources match final public bytes without reconstructing sampled curves', () => {
+    const fixtures = extractOfficialCorpus()
+    const chosen = ['flowchart', 'state'].flatMap(family => fixtures.filter(fixture => fixture.family === family).slice(0, 8))
+    let count = 0, quadratics = 0
+    for (const fixture of chosen) {
+      const options = { style: { roles: { edge: { bendRadius: 12 } } } }
+      const ctx = graphContext(fixture.source, options), recorded = recordGraphConnectors(ctx, fixture.source, { visualLabels: false })
+      const written = writeGraphConnectors(recorded), oracle = publicConnectorParts(renderMermaidSVG(fixture.source, options))
+      expect(written.definitions).toBe(oracle.definitions)
+      expect(written.connectors.filter(Boolean)).toEqual(oracle.connectors)
+      expect(written.observation.operations.length).toBe(ctx.positioned.edges.filter(edge => edge.points.length >= 2).length)
+      for (const op of written.observation.operations) {
+        expect(op.written).toBe(op.route !== undefined)
+        if (op.route?.kind === 'path') for (const command of op.route.commands) if (command.kind === 'quadratic') {
+          expect(written.observation.geometry.points.role[command.control]).toBe('curve-control')
+          expect(written.observation.geometry.points.role[command.end]).toBe('route')
+          quadratics++
+        }
+      }
+      expect(written.observation.geometry.paths.owner.length).toBe(0)
+      expect(written.source).toEqual({ identity: recorded.geometry.identity, revision: recorded.geometry.revision })
+      count += oracle.connectors.length
+    }
+    expect(count).toBeGreaterThan(20)
+    expect(quadratics).toBeGreaterThan(0)
+  })
+  test('curves, marker kinds, colors, fixed widths, backoffs, namespaces and semantic metadata retain exact bytes', () => {
+    const sources = [
+      'flowchart TD\nA{Decision} x--x B((Circle))\nA o--o C([Stadium])\nB o--x C',
+      'flowchart LR\nA[Alpha] o--o B[Beta]\nB x--x C[Gamma]\nC <--> A\nA -.-> C\nB ==> A\nC ~~~ B\nlinkStyle 0 stroke:#ff0000,stroke-width:3px\nlinkStyle 1 stroke:rgb(10 20 30),stroke-width:2px',
+      'flowchart TD\nA e1@--> B\nA e2@--> B\nA A@--> C\nB --> B\nclassDef hot stroke:#ff0000,stroke-width:2px\nclass e1 hot',
+      'flowchart LR\nA[Start] curve@--> B[Middle] --> C[End]\nC --> A\ncurve@{ curve: basis, animate: true, animation: fast }',
+      'flowchart TD\nA -->|Protected & <b>bold</b> var(--_line) url(#arrowhead)| B',
+    ]
+    let controls = 0, invisible = 0, backedOff = 0
+    for (const source of sources) for (const options of [{}, { idPrefix: 'edges-', compact: true, shadow: true }, { style: { roles: { edge: { bendRadius: 12 } } } }] satisfies RenderOptions[]) {
+      const ctx = graphContext(source, options), recorded = recordGraphConnectors(ctx, source, { visualLabels: false })
+      const written = writeGraphConnectors(recorded, { idPrefix: options.idPrefix, compact: options.compact }), oracle = publicConnectorParts(renderMermaidSVG(source, options))
+      expect(written.definitions).toBe(oracle.definitions)
+      expect(written.connectors.filter(Boolean)).toEqual(oracle.connectors)
+      for (const op of written.observation.operations) {
+        if (!op.written) { expect(op.publicIdentity).toBeUndefined(); expect(op.route).toBeUndefined(); invisible++; continue }
+        if (op.markerStart) expect(written.observation.resourceIds).toContain(op.markerStart)
+        if (op.markerEnd) expect(written.observation.resourceIds).toContain(op.markerEnd)
+        if (op.route?.kind === 'path') for (const command of op.route.commands) if (command.kind === 'cubic') {
+          for (const at of [command.control1, command.control2]) expect(written.observation.geometry.points.role[at]).toBe('curve-control')
+          controls++
+        }
+      }
+      backedOff += written.observation.resourceIds.filter(id => id.includes('-back')).length
+      expect(() => writeGraphConnectors({ ...recorded })).toThrow('recorded drawing')
+      expect(() => recordGraphConnectors(ctx, source, { visualLabels: true } as never)).toThrow('visual companion labels')
+    }
+    expect(controls).toBeGreaterThan(0)
+    expect(invisible).toBeGreaterThan(0)
+    expect(backedOff).toBeGreaterThan(0)
   })
 })

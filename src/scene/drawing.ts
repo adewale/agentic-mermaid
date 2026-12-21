@@ -1,6 +1,8 @@
-import type { NodeShape, PositionedDiagram, RenderContext } from '../types.ts'
-import type { SceneDoc, SceneNode, SemanticChannels } from './ir.ts'
+import type { EdgeMarker, EdgeStyle, NodeShape, PositionedDiagram, RenderContext } from '../types.ts'
+import type { ConnectorDirection, MarkerDescriptor, SceneDoc, SceneNode, ScenePoint, SemanticChannels } from './ir.ts'
 import * as marks from './marks.ts'
+import type { ConnectorPathCommands } from './connector-geometry.ts'
+import type { DiagramColors } from '../theme.ts'
 
 /** One lowering program, with a consumer selected before any marks are built. */
 export interface DrawingDocument<T> extends Omit<SceneDoc, 'parts'> { parts: T[] }
@@ -22,11 +24,39 @@ export interface GraphNodeGroupRecipe<T> {
   readonly channels?: SemanticChannels
   readonly children: readonly { node: T; indent: number }[]
 }
+/** Actual graph resources and final-order edge metadata; no raw SVG/attrs. */
+export interface GraphMarkerDefinitionsRecipe {
+  readonly id: 'defs'
+  readonly markerResources: readonly MarkerDescriptor[]
+  readonly colors: DiagramColors
+}
+export interface GraphConnectorRecipe {
+  readonly id: string
+  readonly publicId: string
+  readonly from: string
+  readonly to: string
+  readonly direction: ConnectorDirection
+  readonly style: EdgeStyle
+  readonly classNames: readonly string[]
+  readonly hasArrowStart: boolean
+  readonly hasArrowEnd: boolean
+  readonly startMarker?: EdgeMarker
+  readonly endMarker?: EdgeMarker
+  readonly label?: string
+  readonly accessibleLabel?: string
+  readonly curve?: string
+  readonly animation?: string
+  readonly geometry: Readonly<{ kind: 'polyline'; points: readonly ScenePoint[] }> | Readonly<{ kind: 'path'; commands: ConnectorPathCommands }>
+  readonly stroke?: Readonly<{ color: string; width: string; dash?: string }>
+  readonly markers?: Readonly<{ start?: MarkerDescriptor; end?: MarkerDescriptor }>
+}
 export type DrawingFactory<T> = {
   [K in 'shape' | 'text' | 'connector' | 'documentOpen' | 'documentContent' | 'documentText' | 'definitions' | 'documentClose']: (...args: Parameters<typeof marks[K]>) => T
 } & {
   commonDocumentOpen?(recipe: CommonDocumentRecipe): T
   graphNodeGroup?(recipe: GraphNodeGroupRecipe<T>): T
+  graphMarkerDefinitions?(recipe: GraphMarkerDefinitionsRecipe): T
+  graphConnector?(recipe: GraphConnectorRecipe): T
   group(fields: Omit<Parameters<typeof marks.group>[0], 'children'> & { children: Array<{ node: T; indent: number }> }): T
   pathArtwork(fields: Parameters<typeof marks.pathArtwork>[0]): T
 }
