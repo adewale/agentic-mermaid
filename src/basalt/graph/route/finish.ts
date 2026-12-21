@@ -1,5 +1,5 @@
 import { closeGeometryRouteContracts, shortenRouteExcursionGeometry, frameGeometryCrossingSignature } from '../../../route-finishing.ts'
-import { orthogonalShaftInk, labelGeometryShafts } from '../../../layout/graph-paint-support.ts'
+import { orthogonalShaftInk, labelGeometryShafts, measureLabelGeometryPaint } from '../../../layout/graph-paint-support.ts'
 import { labelRectangle } from '../../../shared/edge-label-geometry.ts'
 import { routeClearanceGeometryFindings } from '../../../route-clearance.ts'
 import { invalidEndpointApproaches, withinLayoutPreferenceBudget } from '../../../layout/route-geometry.ts'
@@ -81,7 +81,10 @@ function shortenRouteExcursions(context: RouteCaptionContext): void {
         hasCertificate: at => typeof at === 'number' ? 'routeCertificate' in input.edges[at]!.presentation : 'routeCertificate' in subject(at).metadata,
         revision: at => recordRevision(route(at), 'points'), sameRevision: (prior, at) => sameRevision(prior, route(at), 'points'),
       }, input.style, pay, 'route-finishing')
-      return context.paint(pay, (at, points) => shafts(envelope(at), points), false)
+      return measureLabelGeometryPaint({ ...access, edge: route, stable: context.stable, owned: input.ownsInputs,
+        revision: at => typeof at === 'number' ? context.revision(at) : recordRevision(route(at), 'labelPosition'),
+        sameRevision: (prior, at) => typeof at === 'number' ? context.sameRevision(prior, at) : sameRevision(prior, route(at), 'labelPosition'),
+      }, input.style, pay, (at, points) => shafts(envelope(at), points))
     },
     setPoints: (at, points) => producer.setRoute(live(at), points), setLabel: (at, point) => producer.setLabel(live(at), point),
     setClaim: (at, claim) => producer.setRouteCertificate(live(at), claim),
