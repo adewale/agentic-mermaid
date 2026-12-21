@@ -327,7 +327,7 @@ describe('Basalt real graph rectangular node writer', () => {
     for (const fixture of chosen) {
       const ctx = graphContext(fixture.source), publicNodes = publicNodeSubtrees(renderMermaidSVG(fixture.source))
       for (const node of ctx.positioned.nodes) {
-        const geometry = shapeOutline(node, { fill: 'none' }, 0).geometry
+        const geometry = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0).geometry
         if (geometry.kind !== 'rect') { expect(() => recordGraphNode(ctx, node, fixture.source)).toThrow(); continue }
         const recorded = recordGraphNode(ctx, node, fixture.source), written = writeGraphNode(recorded, ctx.colors)
         expect(written.svg).toBe(publicNodes.get(node.id)!)
