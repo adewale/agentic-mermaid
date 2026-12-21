@@ -1,3 +1,4 @@
+import { seatCaptionGeometry } from '../../../layout/label-seat.ts'
 import { placementPortPitches, stateNoteRoomFromFrames } from '../../../layout-engine.ts'
 import { alignPortLaneGeometry, admitPortLaneGeometry, portLaneRouteChanged, withinPortLaneGeometryBudget } from '../../../layout/passes/port-lanes.ts'
 import { portLaneJournal, type PortLaneStorage } from '../../../layout/passes/port-access.ts'
@@ -128,8 +129,8 @@ export function alignRoutePorts(state: RouteStorage) {
         const next = offOutlineRoute(shape(source), shape(target), points(at), state.graph.direction, edge, state.setup.style,
           values => routeClearOfNodes(values, nodes.map(node => ({ id: id(node), ...shape(node) })), new Set([edge.source, edge.target])))
         if (!next) continue
-        if (edge.label) throw new Error('Direct labelled endpoint repair needs the caption-seat consumer')
         access.setPoints(at, next)
+        seatCaptionGeometry(access, at, state.setup.style)
       }
     })
     if (!accepted) { transaction.rollback(); open = false; return { before, after: before } }

@@ -225,3 +225,61 @@ test('zero-width subpixel bodies retain the old spanning-segment rejection throu
   expect(state.box(node('A').box).y).toBe(-4.75)
   expect(state.pathPoints(state.edges[aligned]!.path)).toEqual([{ x: 10, y: 0.25 }, { x: 100, y: 0.25 }])
 })
+
+test('caption seating creates an owned anchor and nested rollback restores absence when an invisible handle-zero trunk forbids every preferred seat', async () => {
+  const { createRouteStorage } = await import('../basalt/graph/route/model.ts')
+  const { seatCaptionGeometry } = await import('../layout/label-seat.ts')
+  const original = routeSource('flowchart LR\nA[hidden source] ~~~ B[hidden target]\nC[label source] -->|fallback caption| D[label target]')
+  const state = createRouteStorage(original.placement, original.topology, original.graph, original.setup)
+  // Borrow only immutable prepared/source metadata into a new actual request.
+  // The invariant supplies ordinary valid route rows with an absent anchor.
+  for (const node of original.nodes) {
+    state.addNode(node)
+    state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(1000, 1000, 40, 40) })
+  }
+  const sources = [original.edges.find(edge => edge.presentation.style === 'invisible')!, original.edges.find(edge => edge.presentation.label)!]
+  for (const [at, edge] of sources.entries()) state.addEdge({ sourceIndex: edge.sourceIndex, owner: edge.owner, from: edge.from, to: edge.to, presentation: edge.presentation, labelBlock: edge.labelBlock, segments: edge.segments }, at === 0 ? [{ x: -100, y: 0 }, { x: 100, y: 0 }] : [{ x: 0, y: 0 }, { x: 20, y: 0 }])
+  const nodes = state.nodes.map((_, at) => at), edges = state.edges.map((_, at) => at), at = 1
+  const access = {
+    nodes, edges, groups: state.groupRoots,
+    id: (at: number) => state.placement.nodes[state.nodes[at]!.placed]!.id,
+    shape(at: number) { const node = state.nodes[at]!, source = node.source; return { ...state.box(node.box), shape: source.shape, semanticShape: source.semanticShape, borders: source.borders, inlineStyle: node.inlineStyle } },
+    edge: (at: number) => ({ ...state.edges[at]!.presentation, labelBlock: state.edges[at]!.labelBlock }),
+    points: (at: number) => state.pathPoints(state.edges[at]!.path),
+    label: (at: number) => { const row = state.edges[at]!.label; return row === undefined ? undefined : state.point(row) },
+    group(at: number) { const row = state.groups[at]!; return { ...state.box(row.box), id: row.source.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.source.concurrencyRegion } },
+    children: (at: number) => state.groups[at]!.children,
+    ownsInputs: state.ownsLayoutInputs,
+    setLabel: (at: number, point: { x: number; y: number } | undefined) => state.setLabel(at, point),
+  }
+  const before = state.edges[at]!, length = state.geometry.points.owner.length, metrics = state.preContractMetrics, outer = state.checkpoint(), inner = state.checkpoint()
+  expect(before.label).toBeUndefined()
+  seatCaptionGeometry(access, at, state.setup.style, { x: 5, y: 0 })
+  state.commit(inner)
+  const anchor = state.edges[at]!.label!
+  // The 20px route has no 16px-clear dense seats. Its sole preferred seat is
+  // forbidden even by invisible edge handle0, so failed searches retain the
+  // installed midpoint, not the preferred point and not anchor absence.
+  expect(state.point(anchor)).toEqual({ x: 10, y: 0 })
+  expect(state.geometry.points.owner[anchor]).toBe(before.owner)
+  expect(state.geometry.points.role[anchor]).toBe('text-anchor')
+  expect(state.geometry.points.active[anchor]).toBe(1)
+  expect(state.geometry.points.owner.length).toBe(length + 1)
+  expect(state.preContractMetrics).toEqual(metrics)
+  expect(state.index.query(rectangleFromSize(9, -1, 2, 2), 'touching')).toContainEqual({ kind: 'point', index: anchor })
+  // With the invisible trunk moved away, the sole seat is off-trunk but its
+  // pill covers a foreign card. The explicit second family still picks it;
+  // replacing this source rule with stronger paint admission would retain10.
+  state.setRoute(0, [{ x: -100, y: 200 }, { x: 100, y: 200 }])
+  const card = state.nodes.find(node => state.placement.nodes[node.placed]!.id === 'A')!
+  state.geometry.setBox(card.box, { owner: card.owner, role: 'node', ...rectangleFromSize(0, -5, 10, 10) })
+  seatCaptionGeometry(access, at, state.setup.style, { x: 5, y: 0 })
+  expect(state.point(anchor)).toEqual({ x: 5, y: 0 })
+  expect(state.edges[at]!.label).toBe(anchor)
+  expect(state.geometry.points.owner.length).toBe(length + 1)
+  state.rollback(outer)
+  expect(state.edges[at]).toBe(before)
+  expect(state.edges[at]!.label).toBeUndefined()
+  expect(state.geometry.points.owner.length).toBe(length)
+  expect(state.index.query(rectangleFromSize(9, -1, 2, 2), 'touching')).not.toContainEqual({ kind: 'point', index: anchor })
+})

@@ -1,3 +1,4 @@
+import { positionedCaptionAccess, type CaptionGeometry } from './caption-geometry.ts'
 import type { Point, PositionedEdge, PositionedNode, PositionedGroup } from '../types.ts'
 import type { RenderedLayout } from '../agent/types.ts'
 import { LABEL_PILL_PADDING, LABEL_INTERIOR_TOLERANCE as INTERIOR_TOLERANCE, segmentEntersLabelRectangle, labelRectangle } from '../shared/edge-label-geometry.ts'
@@ -51,15 +52,22 @@ export function measureLabelConflicts(
   style: Style,
   involved?: ReadonlySet<number>,
 ): LabelConflictCounts {
-  const labels = positionedLabels(positioned.edges, style)
+  return measureLabelGeometryConflicts(positionedCaptionAccess(positioned, style), style, involved)
+}
+
+export function measureLabelGeometryConflicts<Node, Edge, Group>(access: CaptionGeometry<Node, Edge, Group>, style: Style, involved?: ReadonlySet<number>): LabelConflictCounts {
+  const labels = access.edges.flatMap((edge, edgeIndex) => { const pill = captionGeometryPill(access, edge, style); return pill ? [{ edgeIndex, pill }] : [] })
   if (labels.length === 0) return emptyCounts()
-  return countLabelConflicts(
-    labels,
-    positioned.nodes.map(node => rectangleFromSize(node.x, node.y, node.width, node.height)),
-    positioned.edges.map(edge => ({ points: edge.points, hidden: edge.style === 'invisible' })),
-    involved,
-    positionedFrames(positioned.groups ?? []),
-  )
+  return countLabelConflicts(labels,
+    access.nodes.map(node => { const box = access.shape(node); return rectangleFromSize(box.x, box.y, box.width, box.height) }),
+    access.edges.map(edge => ({ points: access.points(edge), hidden: access.edge(edge).style === 'invisible' })), involved,
+    geometryFrames(access.groups, group => access.group(group), group => access.children(group)))
+}
+
+function captionGeometryPill<Node, Edge, Group>(access: CaptionGeometry<Node, Edge, Group>, edge: Edge, style: Style): Rectangle | null {
+  const data = access.edge(edge)
+  if (!data.label) return null
+  return labelRectangle({ ...data, labelPosition: access.label(edge) ?? calculatePathMidpoint(access.points(edge)) }, style)
 }
 
 function positionedPill(edge: PositionedEdge, style: Style): Rectangle | null {
@@ -86,27 +94,30 @@ function entersPill(points: readonly Point[], pill: Rectangle): boolean {
  * though that pair is fixed. The opposite direction follows the moving pill.
  * Build on the first admitted trial, never across a reroute or another seat. */
 export function movingCaptionScore(edge: PositionedEdge, graph: Graph, style: Style) {
-  if (!ownsLayoutRouteInputs(graph.edges, style) || !graph.edges.includes(edge)) return undefined
+  return movingCaptionGeometryScore(positionedCaptionAccess(graph, style), edge, style)
+}
+
+export function movingCaptionGeometryScore<Node, Edge, Group>(access: CaptionGeometry<Node, Edge, Group>, edge: Edge, style: Style) {
+  if (!access.ownsInputs() || !access.edges.includes(edge)) return undefined
   const prepare = () => {
     const peers: Rectangle[] = [], routes: Point[][] = []
     let fixed = 0
-    for (const other of graph.edges) {
+    for (const other of access.edges) {
       if (other === edge) continue
-      if (other.style !== 'invisible') routes.push(other.points)
-      const pill = positionedPill(other, style)
+      if (access.edge(other).style !== 'invisible') routes.push(access.points(other))
+      const pill = captionGeometryPill(access, other, style)
       if (!pill) continue
       peers.push(pill)
-      if (edge.style !== 'invisible' && entersPill(edge.points, pill)) fixed++
+      if (access.edge(edge).style !== 'invisible' && entersPill(access.points(edge), pill)) fixed++
     }
-    const nodes = graph.nodes.map(node => rectangleFromSize(node.x, node.y, node.width, node.height))
-    const frames = positionedFrames(graph.groups ?? [])
+    const nodes = access.nodes.map(node => { const box = access.shape(node); return rectangleFromSize(box.x, box.y, box.width, box.height) })
+    const frames = geometryFrames(access.groups, group => access.group(group), group => access.children(group))
     return { peers, routes, fixed, nodes, frames }
   }
   let inputs: ReturnType<typeof prepare> | undefined
   return (): LabelConflictCounts => {
     const { peers, routes, fixed, nodes, frames } = inputs ??= prepare()
-    const pill = positionedPill(edge, style)
-    const counts = emptyCounts()
+    const pill = captionGeometryPill(access, edge, style), counts = emptyCounts()
     counts.labelEdge = fixed
     if (pill) {
       for (const other of peers) if (overlappingInteriors(pill, other)) counts.labelLabel++
@@ -145,11 +156,15 @@ export function pillMeetsGroupFrame(pill: Rectangle, groups: readonly Positioned
 
 /** Concurrency regions draw no box of their own and reserve no title band. */
 function positionedFrames(groups: readonly PositionedGroup[]): Frame[] {
+  return geometryFrames(groups, group => group, group => group.children)
+}
+
+function geometryFrames<Group>(groups: readonly Group[], read: (group: Group) => Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height' | 'concurrencyRegion' | 'headerHeight'>, children: (group: Group) => readonly Group[]): Frame[] {
   const frames: Frame[] = []
-  const visit = (group: PositionedGroup): void => {
-    const outline = !group.concurrencyRegion
+  const visit = (at: Group): void => {
+    const group = read(at), outline = !group.concurrencyRegion
     frames.push({ box: rectangleFromSize(group.x, group.y, group.width, group.height), header: outline ? group.headerHeight ?? 0 : 0, outline })
-    group.children.forEach(visit)
+    children(at).forEach(visit)
   }
   groups.forEach(visit)
   return frames
