@@ -174,3 +174,21 @@ test('published source-loop paths refresh the actual slab index without synthesi
     expect(Object.hasOwn(state.edges[0]!.presentation, 'routeCertificate')).toBe(Object.hasOwn(presentation, 'routeCertificate'))
   })
 })
+
+test('loop publication uses genuine constructor writers without invoking replaced public setters', () => {
+  actual('flowchart TD\nA -->|again| A', state => {
+    const originalRoute = state.setRoute, originalLabel = state.setLabel, row = state.edges[0]!, before = state.geometry.revision
+    let routeCalls = 0, labelCalls = 0
+    state.setRoute = () => { routeCalls++; throw new Error('Replaced public route setter must not run') }
+    state.setLabel = () => { labelCalls++; throw new Error('Replaced public label setter must not run') }
+    try {
+      const router = createRouteSelfLoopRouter(state)
+      expect(router(0)).not.toBeNull()
+      expect(routeCalls).toBe(0); expect(labelCalls).toBe(0)
+      expect(state.geometry.revision).toBeGreaterThan(before)
+      const bounds = routeBounds(state.pathPoints(row.path))
+      expect(state.index.query(bounds, 'touching').some(ref => ref.kind === 'path' && ref.index === row.path)).toBe(true)
+      expect(state.edges[0]!.label).not.toBeUndefined()
+    } finally { state.setRoute = originalRoute; state.setLabel = originalLabel }
+  })
+})
