@@ -24,9 +24,12 @@ import type { PositionedEdge } from '../types.ts'
 
 export type TerminalEnd = 'start' | 'end'
 
+/** Authored terminal metadata, independent of a route's geometry storage. */
+export type TerminalPresentation = Pick<PositionedEdge, 'source' | 'target' | 'style' | 'curve' | 'animate' | 'animation' | 'inlineStyle' | 'classNames' | 'label' | 'hasArrowEnd' | 'hasArrowStart' | 'endMarker' | 'startMarker' | 'edgeIndex'>
+
 /** Two edges draw the same shaft: identical stroke, curve, animation, inline
  * style and authored classes. One shared shaft paints over any difference. */
-export function paintsAlike(a: PositionedEdge, b: PositionedEdge): boolean {
+export function paintsAlike(a: TerminalPresentation, b: TerminalPresentation): boolean {
   if (a.style !== b.style || a.curve !== b.curve || a.animate !== b.animate || a.animation !== b.animation) return false
   const styleA = a.inlineStyle ?? {}, styleB = b.inlineStyle ?? {}
   for (const key in styleA) if (!(key in styleB) || styleB[key] !== styleA[key]) return false
@@ -37,14 +40,14 @@ export function paintsAlike(a: PositionedEdge, b: PositionedEdge): boolean {
   return true
 }
 
-const marker = (edge: PositionedEdge, end: TerminalEnd): string | undefined =>
+const marker = (edge: TerminalPresentation, end: TerminalEnd): string | undefined =>
   end === 'end' ? (edge.hasArrowEnd ? edge.endMarker ?? 'arrow' : undefined) : (edge.hasArrowStart ? edge.startMarker ?? 'arrow' : undefined)
 
 /** The share/merge rule. One terminal's shaft and glyph stand for each end
  * merged into it, so the ends must be different relationships (a repeated
  * occurrence stays countable), paint identically, carry the same glyph, and at
  * most one of them may be named. */
-function mayMerge(a: PositionedEdge, b: PositionedEdge, end: TerminalEnd): boolean {
+function mayMerge(a: TerminalPresentation, b: TerminalPresentation, end: TerminalEnd): boolean {
   if (a.label && b.label) return false
   if (end === 'end' ? a.source === b.source : a.target === b.target) return false
   return marker(a, end) === marker(b, end) && paintsAlike(a, b)
@@ -54,25 +57,25 @@ function mayMerge(a: PositionedEdge, b: PositionedEdge, end: TerminalEnd): boole
  * (`{ ...edge, points }`, or one stripped of its label for a lane proof) is
  * read as the roster edge with the same `edgeIndex`, so every consumer judges
  * the authored end, never a transient view of it. */
-export interface TerminalAssignment {
+export interface TerminalAssignment<Edge = PositionedEdge> {
   /** Whether `a` and `b` end at one node at `end` and may share that terminal. */
-  shares(a: PositionedEdge, b: PositionedEdge, end: TerminalEnd): boolean
+  shares(a: Edge, b: Edge, end: TerminalEnd): boolean
   /** Slot plans on one face for ends (`end` of each edge) that would
    * otherwise meet at its port, most preferred first: see `planTerminalSlots`. */
-  terminalSlots(ends: readonly PositionedEdge[], face: TerminalFace, end: TerminalEnd): TerminalSlot[][]
+  terminalSlots(ends: readonly Edge[], face: TerminalFace<Edge>, end: TerminalEnd): TerminalSlot<Edge>[][]
 }
 
 /** A face, measured along it: the port's coordinate, how far a slot may sit
  * from it, and where each route comes from (an arrival) or goes to (a
  * departure). */
-export interface TerminalFace {
+export interface TerminalFace<Edge = PositionedEdge> {
   port: number
   reach: number
-  approach: (edge: PositionedEdge) => number
+  approach: (edge: Edge) => number
 }
 
 /** Ends that share one terminal, `offset` from the face's port along it. */
-export interface TerminalSlot { members: PositionedEdge[]; offset: number }
+export interface TerminalSlot<Edge = PositionedEdge> { members: Edge[]; offset: number }
 
 /** Spacing between neighbouring terminal slots, and the least a crowded face
  * may squeeze it to: an arrowhead's height (5 at the default stroke) plus a
@@ -88,23 +91,23 @@ export const MIN_ARRIVAL_SLOT_PITCH = 6
  * approach order and then mirrored, so a producer that can measure the
  * routes it is building may pick the plan that crosses least. Plans whose
  * slots do not fit the face are left out. */
-function planTerminalSlots(shares: (a: PositionedEdge, b: PositionedEdge) => boolean, ends: readonly PositionedEdge[], face: TerminalFace): TerminalSlot[][] {
+function planTerminalSlots<Edge>(shares: (a: Edge, b: Edge) => boolean, ends: readonly Edge[], face: TerminalFace<Edge>): TerminalSlot<Edge>[][] {
   const ordered = [...ends].sort((a, b) => face.approach(a) - face.approach(b))
-  const sets: PositionedEdge[][] = []
+  const sets: Edge[][] = []
   for (const edge of ordered) {
     const home = sets.find(members => members.every(member => shares(member, edge)))
     if (home) home.push(edge)
     else sets.push([edge])
   }
   if (sets.length < 2) return [sets.map(members => ({ members, offset: 0 }))]
-  const mean = (members: readonly PositionedEdge[]) => members.reduce((sum, edge) => sum + face.approach(edge), 0) / members.length
+  const mean = (members: readonly Edge[]) => members.reduce((sum, edge) => sum + face.approach(edge), 0) / members.length
   sets.sort((a, b) => mean(a) - mean(b))
   const keepers = sets.map((_, index) => index).sort((a, b) => sets[b]!.length - sets[a]!.length
     || Math.abs(mean(sets[a]!) - face.port) - Math.abs(mean(sets[b]!) - face.port) || a - b)
   // Of a keeper's two orders, the one moving each set toward where it comes
   // from goes first.
-  const drift = (plan: TerminalSlot[]) => plan.reduce((sum, slot) => sum + slot.members.reduce((total, edge) => total + Math.abs(face.approach(edge) - face.port - slot.offset), 0), 0)
-  const plans: TerminalSlot[][] = []
+  const drift = (plan: TerminalSlot<Edge>[]) => plan.reduce((sum, slot) => sum + slot.members.reduce((total, edge) => total + Math.abs(face.approach(edge) - face.port - slot.offset), 0), 0)
+  const plans: TerminalSlot<Edge>[][] = []
   for (const keeper of keepers) {
     const steps = Math.max(keeper, sets.length - 1 - keeper)
     const pitch = Math.min(ARRIVAL_SLOT_PITCH, face.reach / steps)
@@ -121,31 +124,41 @@ function planTerminalSlots(shares: (a: PositionedEdge, b: PositionedEdge) => boo
  * shrinks, or when the entry it holds for an edge index is no longer the
  * roster's entry at that position (replaced by a new object), so the rule
  * always judges the roster's current entry. */
-export function assignTerminals(edges: readonly PositionedEdge[]): TerminalAssignment {
-  const authored = new Map<number, { member: PositionedEdge; at: number }>()
+export function assignTerminalRoster<Edge>(edges: readonly Edge[], presentationOf: (edge: Edge) => TerminalPresentation): TerminalAssignment<Edge> {
+  const authored = new Map<number, { member: Edge; at: number }>()
   let indexed = -1
   const reindex = (): void => {
     authored.clear()
-    edges.forEach((member, at) => { if (member.edgeIndex !== undefined && !authored.has(member.edgeIndex)) authored.set(member.edgeIndex, { member, at }) })
+    edges.forEach((member, at) => {
+      const { edgeIndex } = presentationOf(member)
+      if (edgeIndex !== undefined && !authored.has(edgeIndex)) authored.set(edgeIndex, { member, at })
+    })
     indexed = edges.length
   }
-  const resolve = (edge: PositionedEdge): PositionedEdge => {
-    if (edge.edgeIndex === undefined) return edge
+  const resolve = (edge: Edge): Edge => {
+    const { edgeIndex } = presentationOf(edge)
+    if (edgeIndex === undefined) return edge
     if (indexed !== edges.length) reindex()
-    let entry = authored.get(edge.edgeIndex)
-    if (entry && edges[entry.at] !== entry.member) { reindex(); entry = authored.get(edge.edgeIndex) }
+    let entry = authored.get(edgeIndex)
+    if (entry && edges[entry.at] !== entry.member) { reindex(); entry = authored.get(edgeIndex) }
     return entry?.member ?? edge
   }
   return {
     shares(a, b, end) {
-      if (end === 'end' ? a.target !== b.target : a.source !== b.source) return false
+      const pa = presentationOf(a), pb = presentationOf(b)
+      if (end === 'end' ? pa.target !== pb.target : pa.source !== pb.source) return false
       const ra = resolve(a), rb = resolve(b)
-      return ra === rb || mayMerge(ra, rb, end)
+      return ra === rb || mayMerge(presentationOf(ra), presentationOf(rb), end)
     },
     terminalSlots(ends, face, end) {
       return planTerminalSlots((a, b) => this.shares(a, b, end), ends, face)
     },
   }
+}
+
+/** Record the default positioned-edge roster with its existing lazy authority. */
+export function assignTerminals(edges: readonly PositionedEdge[]): TerminalAssignment {
+  return assignTerminalRoster(edges, edge => edge)
 }
 
 const recorded = new WeakMap<readonly PositionedEdge[], TerminalAssignment>()

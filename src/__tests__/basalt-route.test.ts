@@ -10,7 +10,7 @@ import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 
-function routeSource(source: string): RouteStorage {
+function routeSource(source: string, visit?: (state: RouteStorage) => void): RouteStorage {
   const states: RouteStorage[] = []
   withGraphPlacementInputObserver(event => {
     const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
@@ -20,7 +20,8 @@ function routeSource(source: string): RouteStorage {
     const edges = event.graph.edges.map((edge, index) => identities.intern({ id: edge.id ?? `source-edge:${index}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
     const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
     const placed = placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding)
-    states.push(extractDirectRoutes(placed, dense, event.graph, event.routing).state)
+    const state = extractDirectRoutes(placed, dense, event.graph, event.routing).state
+    states.push(state); visit?.(state)
   }, () => renderMermaidSVG(source, { embedFontImport: false }))
   if (!states[0]) throw new Error('Source did not execute graph placement')
   return states[0]
@@ -140,4 +141,87 @@ test('real peer sizing replaces its two-point route atomically and restores rang
   expect([state.geometry.points.active[start], state.geometry.points.active[start + 1]]).toEqual([1, 1])
   expect(state.nodes.map(node => state.box(node.box))).toEqual(boxes)
   expect(state.index.query(rectangleFromSize(635, 113, 1, 1), 'touching')).toContainEqual({ kind: 'point', index: start })
+})
+
+
+test('port-lane ownership follows the actual execution, effective style and live custom profile', async () => {
+  const { bindLayoutRouteEligibility, createLayoutRouteEdges, ownsLayoutRouteInputs, withRouteMarkerCache } = await import('../layout/route-marker-clearance.ts')
+  const { createTextMeasurementExecution, withTextMeasurementExecution } = await import('../text-measurement-profile.ts')
+  const { resolveRenderStyle } = await import('../styles.ts')
+  const style = resolveRenderStyle({}), raw = bindLayoutRouteEligibility({}, style)
+  expect(raw(style)).toBe(false)
+  const state = routeSource(officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#7')!.source, current => {
+    const edges = createLayoutRouteEdges(current.setup.style)
+    expect(current.ownsLayoutInputs()).toBe(true)
+    expect(ownsLayoutRouteInputs(edges, current.setup.style)).toBe(true)
+    const owner = {}, bound = bindLayoutRouteEligibility(owner, current.setup.style)
+    expect(bound(current.setup.style)).toBe(true)
+    expect(bound({ ...current.setup.style })).toBe(false)
+    withRouteMarkerCache(() => {
+      expect(current.ownsLayoutInputs()).toBe(false)
+      expect(bound(current.setup.style)).toBe(false)
+      expect(ownsLayoutRouteInputs(edges, current.setup.style)).toBe(false)
+    })
+    expect(() => withRouteMarkerCache(() => { expect(current.ownsLayoutInputs()).toBe(false); throw new Error('nested guard') })).toThrow('nested guard')
+    expect(current.ownsLayoutInputs()).toBe(true)
+    const profile = createTextMeasurementExecution({ id: 'port-guard', version: '1.0.0', measure: () => 7 }, 'Inter')
+    withTextMeasurementExecution(profile, () => {
+      expect(current.ownsLayoutInputs()).toBe(false)
+      expect(bound(current.setup.style)).toBe(false)
+      expect(ownsLayoutRouteInputs(edges, current.setup.style)).toBe(false)
+    })
+    expect(current.ownsLayoutInputs()).toBe(true)
+  })
+  expect(state.ownsLayoutInputs()).toBe(false)
+  withRouteMarkerCache(() => expect(state.ownsLayoutInputs()).toBe(false))
+})
+
+test('official port-lane case shrinks current routes and rolls back body, activity and metric writes', async () => {
+  const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts } = await import('../basalt/graph/route/index.ts')
+  const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#92')!.source
+  let observed = false
+  routeSource(source, state => {
+    alignRouteLayers(state); equalizeRoutePeers(state)
+    const first = state.edges.findIndex(edge => edge.presentation.source === 'B' && edge.presentation.target === 'C'), second = state.edges.findIndex(edge => edge.presentation.source === 'B' && edge.presentation.target === 'E')
+    const start = state.geometry.paths.pointStart[state.edges[first]!.path]!, old = state.pathPoints(state.edges[first]!.path), boxes = state.nodes.map(node => state.box(node.box)), paths = state.edges.map(edge => edge.path)
+    expect(old).toEqual([{ x: 87.234375, y: 219.421875 }, { x: 87.234375, y: 255.046875 }, { x: 70.4296875, y: 255.046875 }, { x: 70.4296875, y: 335.734375 }])
+    const frame = state.checkpoint(), result = alignRoutePorts(state)
+    // Frozen082 source, measured with its independent rubric implementation.
+    expect(result).toEqual({ before: { bends: 8, straight: 1, portRate: 0.6, crossings: 0 }, after: { bends: 4, straight: 3, portRate: 0.8, crossings: 0 } })
+    expect(state.pathPoints(state.edges[first]!.path)).toEqual([{ x: 63.6015625, y: 172.1640625 }, { x: 63.6015625, y: 335.734375 }])
+    expect(state.pathPoints(state.edges[second]!.path)).toEqual([{ x: 158.1171875, y: 172.1640625 }, { x: 158.1171875, y: 335.734375 }])
+    for (const [id, x] of [['C', 33.171875], ['D', 19.2890625], ['E', 125.2890625]] as const) expect(state.box(state.nodes.find(node => state.placement.nodes[node.placed]!.id === id)!.box).x).toBe(x)
+    expect(state.edges.map(edge => edge.path)).toEqual(paths)
+    expect(state.geometry.points.active[start]).toBe(0)
+    const current = Array.from({ length: state.geometry.points.owner.length }, (_, at) => Number(state.geometry.points.active[at] === 1 && state.geometry.points.role[at] === 'route')).reduce((a, b) => a + b, 0)
+    expect(current).toBe(state.edges.reduce((sum, edge) => sum + state.geometry.paths.pointCount[edge.path]!, 0))
+    expect(state.index.query(rectangleFromSize(87, 219, 1, 1), 'touching')).not.toContainEqual({ kind: 'point', index: start })
+    state.rollback(frame)
+    expect(state.pathPoints(state.edges[first]!.path)).toEqual(old)
+    expect(state.nodes.map(node => state.box(node.box))).toEqual(boxes)
+    expect(state.geometry.points.active[start]).toBe(1)
+    expect(state.preContractMetrics).toEqual({ bends: 8, straight: 1 })
+    observed = true
+  })
+  expect(observed).toBe(true)
+})
+
+
+test('zero-width subpixel bodies retain the old spanning-segment rejection through indexed port proposals', async () => {
+  const { alignRoutePorts } = await import('../basalt/graph/route/ports.ts')
+  const state = routeSource('flowchart LR\nA[thin source] --> B[thin target]\nC[foreign source] --> D[foreign target]')
+  const node = (name: string) => state.nodes.find(row => state.placement.nodes[row.placed]!.id === name)!
+  for (const [name, x, y, width, height] of [['A', 0, 10, 10, 10], ['B', 100, 0, 0, 0.5], ['C', 70, 9, 10, 10], ['D', 120, 11, 10, 10]] as const) {
+    const row = node(name)
+    state.geometry.setBox(row.box, { owner: row.owner, role: 'node', ...rectangleFromSize(x, y, width, height) })
+  }
+  const aligned = state.edges.findIndex(edge => edge.presentation.source === 'A'), foreign = state.edges.findIndex(edge => edge.presentation.source === 'C')
+  state.setRoute(aligned, [{ x: 10, y: 15 }, { x: 100, y: 15 }])
+  state.setRoute(foreign, [{ x: 80, y: 14 }, { x: 120, y: 16 }])
+  // B's proposed inset face is reversed on both axes. The unchanged scalar
+  // guard rejects the foreign spanning shaft, so A is the safe alternative.
+  alignRoutePorts(state)
+  expect(state.box(node('B').box)).toMatchObject({ x: 100, y: 0, width: 0, height: 0.5 })
+  expect(state.box(node('A').box).y).toBe(-4.75)
+  expect(state.pathPoints(state.edges[aligned]!.path)).toEqual([{ x: 10, y: 0.25 }, { x: 100, y: 0.25 }])
 })

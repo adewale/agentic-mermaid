@@ -834,28 +834,34 @@ export function nodePaintBounds(node: SceneNode, parentTransform?: SceneTransfor
   return paintBounds(node, parentTransform, documentFont)
 }
 
+/** Current shape paint bounds over genuine geometry and paint inputs.
+ * No mark identity, document, label or admission record is constructed. */
+export function shapePaintBounds(geometry: Geometry, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
+  if (transform && !inverseMatrix(transformMatrix(transform))) return undefined
+  const local = geometryBounds(geometry)
+  if (!local) return undefined
+  const open = ['polygon', 'polyline', 'path', 'compound'].includes(geometry.kind)
+  // A compound's pieces may stroke more widely than its summary paint.
+  let base: Rectangle | undefined
+  for (const piecePaint of [paint, ...childPaints ?? []]) {
+    const extent = paintedStrokeExtent(piecePaint, open)
+    const box = extent === undefined ? undefined : strokedBox(geometry, local, extent, piecePaint.strokeLinecap, piecePaint.vectorEffect === 'non-scaling-stroke', transform)
+    if (!box) return undefined
+    base = base ? unionSceneBounds(base, box) : box
+  }
+  if (!conditionalPaint) return base
+  const alternate = paintedStrokeExtent(conditionalPaint, ['polygon', 'polyline', 'path', 'compound'].includes(geometry.kind))
+  if (!base || alternate === undefined) return undefined
+  const alternateBounds = strokedBox(geometry, local, alternate, conditionalPaint.strokeLinecap, conditionalPaint.vectorEffect === 'non-scaling-stroke', transform)
+  return alternateBounds ? unionSceneBounds(base, alternateBounds) : undefined
+}
+
 function paintBounds(node: SceneNode, parentTransform: SceneTransform | undefined, documentFont: string | undefined): Rectangle | undefined {
   const transform = composedTransform(parentTransform, node.transform)
+  if (node.kind === 'shape') return shapePaintBounds(node.geometry, node.paint, node.childPaints, node.conditionalPaint, transform)
   if (transform && !inverseMatrix(transformMatrix(transform))) return undefined
   let local: Rectangle | undefined
-  if (node.kind === 'shape') {
-    local = geometryBounds(node.geometry)
-    if (!local) return undefined
-    const open = ['polygon', 'polyline', 'path', 'compound'].includes(node.geometry.kind)
-    // A compound's pieces may stroke more widely than its summary paint.
-    let base: Rectangle | undefined
-    for (const paint of [node.paint, ...node.childPaints ?? []]) {
-      const extent = paintedStrokeExtent(paint, open)
-      const box = extent === undefined ? undefined : strokedBox(node.geometry, local, extent, paint.strokeLinecap, paint.vectorEffect === 'non-scaling-stroke', transform)
-      if (!box) return undefined
-      base = base ? unionSceneBounds(base, box) : box
-    }
-    if (!node.conditionalPaint) return base
-    const alternate = paintedStrokeExtent(node.conditionalPaint, ['polygon', 'polyline', 'path', 'compound'].includes(node.geometry.kind))
-    if (!base || alternate === undefined) return undefined
-    const alternateBounds = strokedBox(node.geometry, local, alternate, node.conditionalPaint.strokeLinecap, node.conditionalPaint.vectorEffect === 'non-scaling-stroke', transform)
-    return alternateBounds ? unionSceneBounds(base, alternateBounds) : undefined
-  } else if (node.kind === 'connector') {
+  if (node.kind === 'connector') {
     return connectorPaintBounds(node, transform)
   } else if (node.kind === 'text') {
     // nodeWorldBounds already uses the retained occupied band/offset. Apply
