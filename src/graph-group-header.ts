@@ -15,8 +15,14 @@ import { groupTitleStartX } from './shared/group-title.ts'
  * coordinates: for a turned title, the block's height wide and its width
  * tall. Renderer, certification and family routers read these rects, so the
  * reserved header is the header that is drawn. */
-export function graphGroupHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'headerHeight' | 'labelBlock' | 'label' | 'labelContent'> & Partial<Pick<PositionedGroup, 'height' | 'sideHeader'>>, style: Pick<ResolvedRenderStyle, 'groupHeaderFontSize' | 'groupLabelPaddingX'>): { block: PixelTextBlock; band: Rectangle; title: Rectangle; angle: 0 | -90 } {
+export function graphGroupHeader(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'headerHeight' | 'labelBlock' | 'label' | 'labelContent'> & Partial<Pick<PositionedGroup, 'height' | 'sideHeader'>>, style: ResolvedRenderStyle): { block: PixelTextBlock; band: Rectangle; title: Rectangle; angle: 0 | -90 } {
   const block = group.labelBlock ?? graphTextBlock(resolveLabelContent(group.label, group.labelContent), style, 'group')
+  return graphGroupHeaderFromBlock(group, block, style)
+}
+
+/** The same header geometry after actual preparation. This performs no text
+ * fallback and gives no font/profile or glyph-ink attestation. */
+export function graphGroupHeaderFromBlock(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'headerHeight'> & Partial<Pick<PositionedGroup, 'height' | 'sideHeader'>>, block: PixelTextBlock, style: Pick<ResolvedRenderStyle, 'groupHeaderFontSize' | 'groupLabelPaddingX'>): { block: PixelTextBlock; band: Rectangle; title: Rectangle; angle: 0 | -90 } {
   const side = group.sideHeader
   if (side) {
     const band = rectangleFromSize(side.side === 'right' ? group.x + group.width - side.width : group.x, group.y, side.width, group.height ?? 0)
