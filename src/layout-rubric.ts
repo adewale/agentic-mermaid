@@ -443,6 +443,11 @@ export function nodeBodiesOverlap(a: Pick<PositionedNode, 'x' | 'y' | 'width' | 
   return ox > 0.5 && oy > 0.5
 }
 
+/** Existing hard rubric diagonal predicate over actual consecutive points. */
+export function rubricSegmentIsDiagonal(a: Point, b: Point): boolean {
+  return Math.abs(a.x - b.x) > 0.01 && Math.abs(a.y - b.y) > 0.01
+}
+
 function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, style: ResolvedRenderStyle, withSoftMetrics: boolean): RubricResult {
   // Built without severity, then enriched + sorted by impact at the return.
   const violations: Array<Omit<RubricViolation, 'severity'>> = []
@@ -496,7 +501,7 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
 
     for (let i = 1; i < e.points.length; i++) {
       const a = e.points[i - 1]!, b = e.points[i]!
-      if (Math.abs(a.x - b.x) > 0.01 && Math.abs(a.y - b.y) > 0.01) {
+      if (rubricSegmentIsDiagonal(a, b)) {
         diagonal++
         violations.push({ metric: 'diagonalSegments', detail: `${id} segment ${i}`, targets: [target] })
       }
