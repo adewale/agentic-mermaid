@@ -37,7 +37,7 @@ type PendingGraphItem =
   | { kind: 'band'; metadata: GraphHeaderBandRecipe }
   | { kind: 'document-path'; metadata: GraphDocumentNodePathRecipe }
   | { kind: 'connector'; metadata: GraphConnectorRecipe }
-  | { kind: 'node-group'; metadata: Omit<GraphNodeGroupRecipe<never>, 'children'>; children: readonly ChildHandle[] }
+  | { kind: 'node-group'; metadata: Omit<GraphNodeGroupRecipe<never>, 'children' | 'labelChild' | 'frameChild'>; children: readonly ChildHandle[]; labelChild?: GraphHandle; frameChild?: GraphHandle }
   | { kind: 'subgraph-group'; metadata: Omit<GraphSubgraphGroupRecipe<never>, 'children'>; children: readonly ChildHandle[] }
   | { kind: 'edge-label-group'; metadata: Omit<GraphEdgeLabelGroupRecipe<never>, 'children' | 'connector'>; connector: GraphHandle; children: readonly ChildHandle[] }
   | { kind: 'header' } | { kind: 'defs' } | { kind: 'close' }
@@ -60,7 +60,16 @@ export type GraphSurface = Readonly<{ owner: number; identity?: number; paint: L
   (DocumentNodePathRefs | Readonly<{ kind: 'line'; start: number; end: number }> | Readonly<{ kind: 'top-band'; box: number; radius: number }> | Readonly<{ kind: 'circle' | 'ellipse'; ellipse: number }> | Readonly<{ kind: 'polygon'; path: number }>)
 export interface GraphCompoundOccurrence { readonly diagnosticIdentity: Readonly<{ id: string; role: string }>; readonly childIndex: number; readonly childCount: 2 | 3 | 5 }
 /** Compound occurrence grouping is source custody, not a new SVG wrapper. */
-export type GraphEvent = Readonly<{ indent: number; compound?: GraphCompoundOccurrence }> & (Readonly<{ kind: 'open'; wrapper: GraphWrapper }> | Readonly<{ kind: 'close' }> | Readonly<{ kind: 'defs' }> | Readonly<{ kind: 'leaf' | 'surface' | 'connector'; index: number }>)
+export interface GraphLabelObligation {
+  readonly id: string
+  readonly frame: 'node'
+  /** Raw semantic declaration and primary placement, distinct from written geometry. */
+  readonly declaredAvailable: Readonly<{ x: number; y: number; width: number; height: number }>
+  readonly declaredPlacement: Readonly<{ x: number; y: number }>
+  /** Same leaf observation/slab as the text; absent for an unproved frame. */
+  readonly availableOperation?: number
+}
+export type GraphEvent = Readonly<{ indent: number; compound?: GraphCompoundOccurrence; labelObligation?: GraphLabelObligation }> & (Readonly<{ kind: 'open'; wrapper: GraphWrapper }> | Readonly<{ kind: 'close' }> | Readonly<{ kind: 'defs' }> | Readonly<{ kind: 'leaf' | 'surface' | 'connector'; index: number }>)
 export interface RecordedGraphDocument extends RecordedGraphConnectors {
   readonly header: CommonDocumentRecipe
   readonly labelList: LeafPaintList<'raw-pixel'>
@@ -408,8 +417,9 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
       graphDocumentOpen: (recipe: CommonDocumentRecipe) => { if (header) refuse(); header = captureCommonHeader(recipe); return storePending({ kind: 'header' }) },
       graphNodeGroup: (recipe: GraphNodeGroupRecipe<GraphToken | null>) => {
         if (recipe.shape === 'state-note') refuse()
-        const { children, ...metadata } = recipe
-        return storePending({ kind: 'node-group', metadata, children: childHandles(children) })
+        const { children, labelChild, frameChild, labelObligation, ...rest } = recipe
+        const metadata = { ...rest, ...(labelObligation ? { labelObligation: Object.freeze({ id: text(labelObligation.id), frame: labelObligation.frame, available: Object.freeze({ ...labelObligation.available }) }) } : {}) }
+        return storePending({ kind: 'node-group', metadata, children: childHandles(children), ...(labelChild !== undefined ? { labelChild: requireHandle(labelChild) } : {}), ...(frameChild !== undefined ? { frameChild: requireHandle(frameChild) } : {}) })
       },
       graphSubgraphGroup: (recipe: GraphSubgraphGroupRecipe<GraphToken | null>) => {
         if (recipe.poolLane || recipe.sideHeader) refuse()
@@ -444,6 +454,7 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
       }
     }
     for (const token of document.parts) declare(requireHandle(token))
+    const leafByHandle = new Map<GraphHandle, number>(), eventByLeaf = new Map<number, number>(), obligations: Array<{ label: GraphHandle; frame?: GraphHandle; owner: number; declaration: NonNullable<GraphNodeGroupRecipe<never>['labelObligation']> }> = []
     const flatten = (handle: GraphHandle, indent = 0, owner?: number): void => {
       const item = readPending(handle)
       if (item.kind === 'header' || item.kind === 'close') return
@@ -478,12 +489,26 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
             const compound = Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount })
             events.push(Object.freeze({ ...appendLeaf(piece, owner, compound), indent, compound }))
           }
-        } else events.push(Object.freeze({ ...appendLeaf(token, owner), indent }))
+        } else {
+          const event = appendLeaf(token, owner)
+          if (event.kind === 'leaf') { leafByHandle.set(handle, event.index); eventByLeaf.set(event.index, events.length) }
+          events.push(Object.freeze({ ...event, indent }))
+        }
         return
       }
       let wrapper: GraphWrapper
       if (item.kind === 'node-group') {
         const recipe = item.metadata
+        if (recipe.labelObligation && item.labelChild) {
+          const declaration = recipe.labelObligation, label = readPending(item.labelChild)
+          if (declaration.id !== recipe.publicId || declaration.frame !== 'node' || !recipe.label.trim()
+            || item.children.filter(child => child.handle === item.labelChild).length !== 1
+            || label.kind !== 'leaf' || label.token.kind !== 'text') throw new TypeError('Node label obligation requires its unique actual prepared-text child')
+          for (const value of Object.values(declaration.available)) finite(value)
+          if (declaration.available.width < 0 || declaration.available.height < 0) refuse()
+          const frame = item.frameChild && item.children.filter(child => child.handle === item.frameChild).length === 1 ? item.frameChild : undefined
+          obligations.push({ label: item.labelChild, ...(frame ? { frame } : {}), owner: identities.find(recipe.publicId, recipe.role)!, declaration })
+        }
         if (!/^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/.test(recipe.className)) refuse()
         const status = recipe.channels?.status
         if (recipe.channels && (Object.keys(recipe.channels).some(key => key !== 'status') || !(recipe.shape === 'state-start' && status === 'start' || recipe.shape === 'state-end' && status === 'end'))) refuse()
@@ -508,6 +533,18 @@ function recordGraph(context: RenderContext<PositionedGraph>, source: string, op
       events.push(Object.freeze({ kind: 'close', indent }))
     }
     for (const token of document.parts) flatten(requireHandle(token))
+    for (const binding of obligations) {
+      const labelIndex = leafByHandle.get(binding.label), label = readPending(binding.label)
+      if (labelIndex === undefined || label.kind !== 'leaf' || label.token.kind !== 'text') continue
+      const frame = binding.frame && readPending(binding.frame), frameIndex = binding.frame && leafByHandle.get(binding.frame), declared = binding.declaration.available
+      const geometry = frame?.kind === 'leaf' && frame.token.kind === 'shape' ? frame.token.fields.geometry : undefined
+      const sourceMatches = geometry?.kind === 'rect' && geometry.x === declared.x && geometry.y === declared.y && geometry.width === declared.width && geometry.height === declared.height
+      const operation = frameIndex === undefined ? undefined : labelOperations[frameIndex]
+      const availableOperation = sourceMatches && operation?.kind === 'rect' && operation.owner === binding.owner && labelOperations[labelIndex]!.owner === binding.owner ? frameIndex : undefined
+      const obligation: GraphLabelObligation = Object.freeze({ id: binding.declaration.id, frame: 'node', declaredAvailable: declared, declaredPlacement: Object.freeze({ x: label.token.fields.x, y: label.token.fields.y }), ...(availableOperation !== undefined ? { availableOperation } : {}) })
+      const eventIndex = eventByLeaf.get(labelIndex)!
+      events[eventIndex] = Object.freeze({ ...events[eventIndex]!, labelObligation: obligation })
+    }
     // No pending topology or raw recipe is exposed by the sealed request.
     pending.length = 0
   }

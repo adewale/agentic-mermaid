@@ -10,7 +10,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
 import { buildStyleBlock, createCommonPaletteCssResolver, svgOpenTag, svgRootStyle } from '../../theme.ts'
-import { isRecordedGraphDocument, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type WrittenGraphConnectors } from './graph-connectors.ts'
+import { isRecordedGraphDocument, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
 
 export interface GraphDocumentOptions { readonly pageBackdrop?: boolean }
@@ -29,7 +29,7 @@ export interface WrittenGraphWrapper {
 }
 /** Immutable enclosing-wrapper chain avoids copying ancestors per occurrence. */
 export interface GraphEmittedAncestor { readonly wrapper: WrittenGraphWrapper; readonly parent?: GraphEmittedAncestor }
-export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContext; ancestors?: GraphEmittedAncestor; compound?: GraphCompoundOccurrence }> & (
+export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContext; ancestors?: GraphEmittedAncestor; compound?: GraphCompoundOccurrence; labelObligation?: GraphLabelObligation }> & (
   | Readonly<{ kind: 'open' | 'close'; wrapper: WrittenGraphWrapper }>
   | Readonly<{ kind: 'defs'; resourceIds: readonly string[] }>
   | Readonly<{ kind: 'backdrop'; width: number; height: number; fill: string }>
@@ -132,7 +132,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     }
     if (event.kind === 'leaf') {
       chunks.push({ kind: recorded.labelList.operations[event.index]!.kind === 'prepared-text' ? 'text' : 'plain', value: indentLines(components.labelLeaves!.leaves[event.index]!, event.indent).slice(event.indent) })
-      tape.push(Object.freeze({ kind: 'leaf', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: event.index, observed: leafGeometry, written: true, ...(event.compound ? { compound: event.compound } : {}) })); continue
+      tape.push(Object.freeze({ kind: 'leaf', order: tape.length, source, ...(ancestors ? { ancestors } : {}), operationIndex: event.index, observed: leafGeometry, written: true, ...(event.compound ? { compound: event.compound } : {}), ...(event.labelObligation ? { labelObligation: event.labelObligation } : {}) })); continue
     }
     const op = recorded.surfaces[event.index]!, view = recorded.geometry
     const n = (value: number): number => Number(formatSvgNumber(value))
