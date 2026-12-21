@@ -12,8 +12,9 @@ integration decisions and evidence; it is not a second backlog.
 - Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
   Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
   Its agent has resumed the writer lane for complete documents using the actual
-  route slab. Certification is adding genuine label data to its numeric layout
-  reader; route owns the next sequential pass and has released the model file.
+  route slab. Six numeric layout predicates are integrated; the certification
+  lane is tracing final caption settlement while route owns the next sequential
+  pass. The live-label model extension is frozen after verification.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -63,6 +64,34 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — live label geometry inspected without copied proof data
+
+- Integrated `364d03dd8` as `8ea8c8337`. The authenticated layout reader retains
+  the genuine constructor-owned immutable text block, source label and stroke
+  facts, and a live anchor getter. Its existing private occurrence token rejects
+  stale getters after rollback and index reuse; current anchor owner, role and
+  activity are checked. Label/certificate row replacements and ordinary nested
+  rollback keep the original read capability valid.
+- The numeric checker now inspects the exact original label-off-route predicate
+  across all styles, including self-loop pill contact and the ordinary beside
+  halo rule. Missing genuine preparation/anchor/style and incomplete scans are
+  counted as unverified labels. There is no candidate fallback measurement or
+  text-ink claim. Known defects remain failed if later work exhausts its budget.
+- Independent frozen `9dd3e4736` assessment matches all six inspected metric
+  counts and exact label violation records in 139 comparisons across 136
+  official inputs and three recorded defects/near-route controls. Candidate
+  checking reads only authentic state/slab facts; the legacy projection is
+  expected-assessor input only. The same root revision passes 95 owning tests
+  (1,777 assertions), four-file lint/diff checks, both canonical typechecks and
+  all 2,012 stage1–9 checkpoints on 216 diagrams. The in-order cache-hit row
+  remains explicitly not run. Lane affected checks separately passed 247 tests.
+- Evidence under `/workspace/basalt-evidence/`: `live-label-frozen-comparison.*`,
+  `live-label-integration-tests.log`, `live-label-lint.log`,
+  `live-label-typecheck.log` and `route-live-label.{json,log}`. There is still no
+  passed whole-layout receipt: certificate-dependent bends/hitches, distinct
+  occurrences, complete correspondence, paint and terminal obligations remain
+  open. No public renderer selection or performance claim changes.
 
 ### 2026-12-21 — ninth route stage and exact label prerequisite verified
 
