@@ -64,6 +64,43 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — final canvas authority and diagonal checks verified
+
+- Integrated canvas `23f27db75`: the original immutable snapped root seeds
+  final layout sizing, followed by actual nodes, recursive groups, every live
+  edge point (including invisible edges), prepared pills/anchor floors and
+  notes in the original arithmetic order. One additional root-owner region in
+  the same slab is the final canvas; the original seed stays unchanged. The
+  one-shot phase participates in rollback and adds no edit cache or model state.
+- The guarded frozen oracle executes the exact private `9dd3e4736` epilogue
+  block verbatim with actual frozen helpers, not a hand-copied algorithm or the
+  full layout entry. All 44 comparisons match across 18 real current inputs,
+  variants and eight owning supports at clean canvas `23f27db75`. Whole source
+  and slice identities are recorded in
+  `/workspace/basalt-artifacts/origin/canvas-frozen-proof*`. This qualifies that
+  block's behavior; sequential finalization still requires joined stages 1–19.
+- Integrated checker `ab23ca410`: the exact existing strict 0.01-on-both-axes
+  diagonal predicate is shared with the old rubric. Every actual consecutive
+  segment is checked across all styles, with source occurrence IDs and original
+  segment detail. Existing endpoints remain intact in both enrolled defect
+  seeds; all 136 official inputs agree on five inspected metrics. Certificate-
+  dependent bends/hitches, full labels and distinct occurrences stay unverified.
+- Root canvas runtime `5c635b591` passes 113 tests (792 assertions), four-file
+  lint/diff checks, all 1,789 stage 1–8 checkpoints with original ownership/
+  budgets and all 656 original public SVG bytes. Combined root `52cc9abf3`
+  passes canonical core/repository typechecks, 289 tests (5,319 assertions) and
+  seven-file lint/diff checks. Earlier runtime reports retain their actual SHA.
+- Evidence under `/workspace/basalt-evidence/`: `canvas-integration-tests.log`,
+  `route-canvas.json`, `public-svg-canvas-parity.json` and
+  `canvas-diagonal-{typecheck,tests}.log`. Canvas is layout sizing, not title
+  projection, ink containment, viewport repair or a paint certificate.
+- Next: authenticated title context and same-slab title projection; remaining
+  source route-proof obligations; and route nine's alias decision metadata.
+  The latter must preserve actual borrowed-anchor and source-copy behavior,
+  including conditional stage-four publication and stage-five copies, before
+  the scoped stage-nine corpus match can qualify a complete implementation.
+  No family cutover, speed claim or whole G1–G8 completion follows.
+
 ### 2026-12-21 — independent note placement and foreign-node crossings verified
 
 - Integrated notes `ef3c91c88` and omitted-leader regression `cb76b119c`.

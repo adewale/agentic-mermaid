@@ -41,8 +41,8 @@ function project(state: RouteStorage): PositionedGraph {
     groups: state.groupRoots.map(group), edges: state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })) }
 }
 const fixtures = officialDiagrams(), flow = fixtures.find(fixture => fixture.source.trim() === 'flowchart LR\n    Start --> Stop')!, stateFixture = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#0')!
-const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode } }
-const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode'])
+const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments } }
+const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode', 'diagonalSegments'])
 const findings = (state: RouteStorage) => hardViolations(assessLayout(state.graph, project(state), state.setup.style)).filter(v => coveredKinds.has(v.metric)).map(v => {
   if (!v.targets) throw new Error(`Scoped old layout violation ${v.metric} has no actual targets`)
   return { kind: v.metric, targets: v.targets, detail: v.detail }
@@ -218,6 +218,73 @@ describe('Basalt numeric hard layout slice', () => {
     expect(partial.checks.exhausted).toBe(true)
     expect(partial.status).toBe('failed')
     expect(certifyGraphLayout(state, { maxOperations: 0 }).status).toBe('unverified')
+  })
+
+  function slantFirstSegment(state: RouteStorage, at = 0): void {
+    const edge = state.edges[at]!, route = state.pathPoints(edge.path), a = route[0]!, b = route[1]!
+    const middle = { x: (a.x + b.x) / 2 + (a.x === b.x ? 3 : 0), y: (a.y + b.y) / 2 + (a.y === b.y ? 3 : 0) }
+    state.setRoute(at, [a, middle, ...route.slice(1)])
+  }
+
+  test('enrolled Flowchart/State interior-point defects reproduce both old diagonal findings with endpoints preserved', () => {
+    for (const fixture of [flow, stateFixture]) {
+      const state = actual(fixture.source), edge = state.edges[0]!, before = state.pathPoints(edge.path)
+      expect(certifyGraphLayout(state).violations.filter(v => v.kind === 'diagonalSegments')).toEqual([])
+      expect(edge.presentation.routeCertificate).toBeUndefined()
+      slantFirstSegment(state)
+      const after = state.pathPoints(edge.path), checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'diagonalSegments')
+      expect(after[0]).toEqual(before[0]); expect(after.at(-1)).toEqual(before.at(-1))
+      expect(expected).toHaveLength(2)
+      expect(checked.violations.filter(v => v.kind === 'diagonalSegments')).toEqual(expected)
+      expect(checked.metrics.diagonalSegments).toBe(2)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.status).toBe('failed')
+      expect(certifyCandidate(state.graph, state.setup.style, { strategy: 'actual-diagonal-seed', produce: () => project(state) }).certified).toBeUndefined()
+    }
+  })
+
+  test('raw 0.01 diagonal policy stays strict on both axes and leaves cardinal and degenerate segments alone', () => {
+    for (const delta of [0.0099, 0.01, 0.0101]) for (const swapped of [false, true]) {
+      const state = actual(flow.source), last = swapped ? { x: delta, y: 2 } : { x: 2, y: delta }
+      state.setRoute(0, [{ x: 0, y: 0 }, last])
+      const checked = certifyGraphLayout(state)
+      expect(checked.metrics.diagonalSegments).toBe(delta > 0.01 ? 1 : 0)
+      expect(checked.metrics).toEqual(metrics(state))
+    }
+    for (const route of [[{ x: 0, y: 0 }, { x: 2, y: 0 }], [{ x: 0, y: 0 }, { x: 0, y: 2 }], [{ x: 0, y: 0 }, { x: 0, y: 0 }]]) {
+      const state = actual(flow.source)
+      state.setRoute(0, route)
+      expect(certifyGraphLayout(state).metrics.diagonalSegments).toBe(0)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+  })
+
+  test('diagonals inspect every style and name each authored or parallel segment without certificate exemptions', () => {
+    for (const arrow of ['-->', '-.->', '==>', '~~~']) {
+      const state = actual(`flowchart LR\nA ${arrow} B`)
+      slantFirstSegment(state)
+      expect(certifyGraphLayout(state).metrics.diagonalSegments).toBe(2)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+    const state = actual('flowchart LR\nA named@--> B\nA --> B')
+    for (let at = 0; at < state.edges.length; at++) slantFirstSegment(state, at)
+    const checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'diagonalSegments')
+    expect(checked.violations.filter(v => v.kind === 'diagonalSegments')).toEqual(expected)
+    expect(checked.violations.filter(v => v.kind === 'diagonalSegments').map(v => v.targets[0])).toEqual(['named', 'named', 'A->B#1', 'A->B#1'])
+  })
+
+  test('a known diagonal defect survives later budget exhaustion while unvisited work stays unverified', () => {
+    const state = actual(flow.source)
+    slantFirstSegment(state)
+    const full = certifyGraphLayout(state), partial = certifyGraphLayout(state, { maxOperations: full.checks.operations - 1 })
+    expect(full.metrics.diagonalSegments).toBe(2)
+    expect(partial.metrics.diagonalSegments).toBe(2)
+    expect(partial.checks.exhausted).toBe(true)
+    expect(partial.status).toBe('failed')
+    const empty = certifyGraphLayout(state, { maxOperations: 0 })
+    expect(empty.metrics.diagonalSegments).toBe(0)
+    expect(empty.status).toBe('unverified')
+    expect(empty.checks.exhausted).toBe(true)
   })
 
 })
