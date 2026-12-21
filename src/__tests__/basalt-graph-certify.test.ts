@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { parseRegisteredMermaid } from '../agent/core.ts'
 import { positionFamilyArtifact } from '../agent/family-layouts.ts'
-import { certifyGraphTextOcclusion } from '../basalt/certify/graph-paint.ts'
+import { certifyGraphPaint } from '../basalt/certify/graph-paint.ts'
 import { recordGraphDocument } from '../basalt/svg/graph-connectors.ts'
 import { writeFinalGraphSvg, writeGraphDocument, type WrittenGraphDocument } from '../basalt/svg/graph-document.ts'
 import { resolvedFamilyRenderContextOf, type ResolvedRenderRequest } from '../render-contract.ts'
@@ -41,6 +41,13 @@ function coveredCaption(options: RenderOptions = {}) {
   return { ctx, a, edge }
 }
 const caption = 'edge-label:A->B#0:text', card = 'node-shape:A'
+const officialMarker = extractOfficialCorpus().find(fixture => fixture.family === 'flowchart' && fixture.source.trim() === 'flowchart LR\n    Start --> Stop')!
+const markerFaults = (receipt: ReturnType<typeof oldCheck>) => receipt.issues.filter(issue => issue.code === 'MARKER_OCCLUDED').map(issue => ({ id: issue.id, by: issue.by }))
+function markerContext(mode: 'baseline' | 'covered' | 'partial' = 'covered') {
+  const ctx = context(officialMarker.source), edge = ctx.positioned.edges[0]!, stop = ctx.positioned.nodes.find(node => node.id === 'Stop')!
+  if (mode !== 'baseline') edge.points[edge.points.length - 1] = { x: mode === 'covered' ? Math.round(stop.x + stop.width / 2) : stop.x + 1, y: edge.points.at(-1)!.y }
+  return { ctx, edge, stop }
+}
 
 /** Independent XML readback supplies the expected written numbers and order.
  * It is a development oracle only; the candidate never parses SVG or a Scene.
@@ -80,9 +87,10 @@ describe('Basalt graph occupied text cover', () => {
       const ctx = context(fixture.source)
       let output: WrittenGraphDocument
       try { output = write(ctx, fixture.source) } catch { continue } // Full writer's closed geometry admission, not a fabricated fallback.
-      const checked = certifyGraphTextOcclusion(output), prior = textFaults(oldCheck(ctx))
+      const checked = certifyGraphPaint(output), old = oldCheck(ctx), prior = textFaults(old)
       compareWrittenLeaves(output)
       for (const fault of textFaults(checked.receipt)) expect(prior).toContainEqual(fault)
+      for (const fault of markerFaults(checked.receipt)) expect(markerFaults(old)).toContainEqual(fault)
       expect(checked.receipt.status).not.toBe('passed')
       expect(checked.output).toBe(output)
       expect(checked.source).toEqual(output.source)
@@ -96,7 +104,7 @@ describe('Basalt graph occupied text cover', () => {
   }, 30000)
 
   test('a genuinely emitted caption hidden by a later node fails without inventing a label DOM identity', () => {
-    const { ctx } = coveredCaption(), output = write(ctx, source), checked = certifyGraphTextOcclusion(output)
+    const { ctx } = coveredCaption(), output = write(ctx, source), checked = certifyGraphPaint(output)
     compareWrittenLeaves(output)
     expect(textFaults(checked.receipt)).toContainEqual({ id: caption, by: card })
     expect(textFaults(oldCheck(ctx))).toContainEqual({ id: caption, by: card })
@@ -116,7 +124,7 @@ describe('Basalt graph occupied text cover', () => {
     const roundedSource = 'flowchart TD\nA(Alpha) -->|X| B[Beta]', rounded = context(roundedSource), r = rounded.positioned.nodes.find(node => node.id === 'A')!
     rounded.positioned.edges[0]!.labelPosition = { x: r.x + 5, y: r.y + 10 }
     for (const [ctx, input] of [[partial.ctx, source], [alpha, alphaSource], [rounded, roundedSource]] as const) {
-      const checked = certifyGraphTextOcclusion(write(ctx, input))
+      const checked = certifyGraphPaint(write(ctx, input))
       expect(textFaults(checked.receipt)).not.toContainEqual({ id: caption, by: card })
       expect(textFaults(oldCheck(ctx))).not.toContainEqual({ id: caption, by: card })
       expect(checked.receipt.status).not.toBe('passed')
@@ -127,15 +135,15 @@ describe('Basalt graph occupied text cover', () => {
     const input = 'flowchart TD\nA[Alpha]\nB[Beta]', ctx = context(input), a = ctx.positioned.nodes.find(node => node.id === 'A')!, b = ctx.positioned.nodes.find(node => node.id === 'B')!
     Object.assign(b, { x: a.x - 20, y: a.y - 20, width: a.width + 40, height: a.height + 40 })
     a.inlineStyle = { fill: 'none', stroke: 'none' }
-    expect(textFaults(certifyGraphTextOcclusion(write(ctx, input)).receipt)).toContainEqual({ id: 'node-label:A', by: 'node-shape:B' })
+    expect(textFaults(certifyGraphPaint(write(ctx, input)).receipt)).toContainEqual({ id: 'node-label:A', by: 'node-shape:B' })
     ctx.positioned.nodes = [b, a]
-    expect(textFaults(certifyGraphTextOcclusion(write(ctx, input)).receipt)).not.toContainEqual({ id: 'node-label:A', by: 'node-shape:B' })
+    expect(textFaults(certifyGraphPaint(write(ctx, input)).receipt)).not.toContainEqual({ id: 'node-label:A', by: 'node-shape:B' })
     expect(textFaults(oldCheck(ctx))).not.toContainEqual({ id: 'node-label:A', by: 'node-shape:B' })
     // A repeated drawn occurrence with the same owner is not an exemption:
     // the later opaque artwork still hides the earlier actual text.
     const same = context('flowchart TD\nA[Alpha]'), first = same.positioned.nodes[0]!
     same.positioned.nodes = [first, { ...first, x: first.x - 20, y: first.y - 20, width: first.width + 40, height: first.height + 40 }]
-    expect(textFaults(certifyGraphTextOcclusion(write(same, 'flowchart TD\nA[Alpha]')).receipt)).toContainEqual({ id: 'node-label:A', by: 'node-shape:A' })
+    expect(textFaults(certifyGraphPaint(write(same, 'flowchart TD\nA[Alpha]')).receipt)).toContainEqual({ id: 'node-label:A', by: 'node-shape:A' })
     expect(textFaults(oldCheck(same))).toContainEqual({ id: 'node-label:A', by: 'node-shape:A' })
   })
 
@@ -147,19 +155,113 @@ describe('Basalt graph occupied text cover', () => {
     transferRetainedPixelText(original, custom)
     expect(hasDefaultPixelTextMeasurement(custom)).toBe(false)
     edge.labelBlock = custom
-    const checked = certifyGraphTextOcclusion(write(ctx, source))
+    const checked = certifyGraphPaint(write(ctx, source))
     expect(textFaults(checked.receipt)).not.toContainEqual({ id: caption, by: card })
     expect(checked.texts.occurrences.some(row => row.id === caption)).toBe(false)
     const genuine = write(coveredCaption().ctx, source)
-    expect(() => certifyGraphTextOcclusion({ ...genuine })).toThrow('genuine')
-    expect(certifyGraphTextOcclusion(genuine, { maxOperations: 0 }).receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
-    expect(certifyGraphTextOcclusion(genuine, { maxOcclusionPairs: 0 }).receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
+    expect(() => certifyGraphPaint({ ...genuine })).toThrow('genuine')
+    expect(certifyGraphPaint(genuine, { maxOperations: 0 }).receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
+    expect(certifyGraphPaint(genuine, { maxOcclusionPairs: 0 }).receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
     const backend = writeGraphDocument(recordGraphDocument(coveredCaption().ctx, source))
-    expect(textFaults(certifyGraphTextOcclusion(backend).receipt)).toEqual([])
+    expect(textFaults(certifyGraphPaint(backend).receipt)).toEqual([])
     for (const options of [{ shadow: true }, { font: 'IBM Plex Sans', embedFontImport: true }] satisfies RenderOptions[]) {
-      const result = certifyGraphTextOcclusion(write(coveredCaption(options).ctx, source))
+      const result = certifyGraphPaint(write(coveredCaption(options).ctx, source))
       expect(textFaults(result.receipt)).toEqual([])
       expect(result.receipt.status).toBe('unverified')
     }
+  })
+})
+
+
+describe('Basalt actual emitted marker cover', () => {
+  test('the enrolled Start→Stop endpoint fails only after its actual arrow is hidden inside the later node', () => {
+    const baseline = markerContext('baseline'), covered = markerContext(), base = certifyGraphPaint(write(baseline.ctx, officialMarker.source))
+    expect(markerFaults(oldCheck(baseline.ctx))).toEqual([])
+    expect(markerFaults(base.receipt)).toEqual([])
+    const output = write(covered.ctx, officialMarker.source), checked = certifyGraphPaint(output)
+    const fault = { id: 'edge:Start->Stop#0', by: 'node-shape:Stop' }
+    expect(markerFaults(oldCheck(covered.ctx))).toContainEqual(fault)
+    expect(markerFaults(checked.receipt)).toContainEqual(fault)
+    expect(checked.receipt.status).toBe('failed')
+    const limited = certifyGraphPaint(output, { maxOcclusionPairs: 0 })
+    expect(markerFaults(limited.receipt)).toEqual([])
+    expect(limited.receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
+    expect(limited.receipt.status).toBe('unverified')
+    const targetIndex = checked.markers.occurrences.findIndex(row => row.position === 'end')
+    expect(checked.markers.occurrences[targetIndex]!.inkEstablished).toBe(true)
+    const dom = new JSDOM('')
+    try {
+      const xml = new dom.window.DOMParser().parseFromString(output.svg, 'image/svg+xml')
+      const connector = xml.querySelector('[data-relationship="flowchart-edge"]')!, reference = connector.getAttribute('marker-end')!
+      const marker = [...xml.querySelectorAll('marker')].find(row => row.getAttribute('id') === reference.slice(5, -1))!
+      const polygon = marker.querySelector('polygon')!
+      expect(polygon.getAttribute('stroke-linejoin')).toBe('round')
+      expect(polygon.getAttribute('fill')).toMatch(/^#[0-9a-f]{6}$/i)
+      const numbers = polygon.getAttribute('points')!.trim().split(/[\s,]+/).map(Number)
+      const local = Array.from({ length: numbers.length / 2 }, (_, index) => [numbers[index * 2]!, numbers[index * 2 + 1]!])
+      const points = connector.getAttribute('points')!.trim().split(/\s+/).map(pair => pair.split(',').map(Number)), end = points.at(-1)!
+      const factor = marker.getAttribute('markerUnits') === 'userSpaceOnUse' ? 1 : Number(connector.getAttribute('stroke-width'))
+      const refX = Number(marker.getAttribute('refX')), refY = Number(marker.getAttribute('refY'))
+      const actual = local.map(([x, y]) => ({ x: end[0]! + (x! - refX) * factor, y: end[1]! + (y! - refY) * factor }))
+      // A round stroke reaches half its written width beyond every vertex.
+      // This uncut envelope holds the viewport-clipped ink, not vice versa.
+      const radius = Number(polygon.getAttribute('stroke-width')) / 2 * factor, boxes = checked.markers.geometry.boxes
+      expect(boxes.x[targetIndex]).toBe(Math.min(...actual.map(p => p.x)) - radius)
+      expect(boxes.right[targetIndex]).toBe(Math.max(...actual.map(p => p.x)) + radius)
+      expect(boxes.y[targetIndex]).toBe(Math.min(...actual.map(p => p.y)) - radius)
+      expect(boxes.bottom[targetIndex]).toBe(Math.max(...actual.map(p => p.y)) + radius)
+      const centroid = { x: local.reduce((sum, point) => sum + point[0]!, 0) / local.length, y: local.reduce((sum, point) => sum + point[1]!, 0) / local.length }
+      expect(centroid.x).toBeGreaterThan(0); expect(centroid.x).toBeLessThan(Number(marker.getAttribute('markerWidth')))
+      expect(centroid.y).toBeGreaterThan(0); expect(centroid.y).toBeLessThan(Number(marker.getAttribute('markerHeight')))
+      const binding = output.components.observation.operations[0]!.markerEndBinding!
+      expect(checked.markers.occurrences[targetIndex]!.resource).toBe(marker.getAttribute('id')!)
+      expect(output.components.observation.markerDefinitions[binding.definition]!.id).toBe(binding.id)
+    } finally { dom.window.close() }
+  })
+
+  test('partial, translucent, collapsed and curved terminal contexts stay unknown rather than claiming hidden ink', () => {
+    const partial = markerContext('partial'), alpha = markerContext(), invisible = markerContext(), collapsed = markerContext(), curved = markerContext()
+    alpha.stop.inlineStyle = { fill: 'rgba(255,255,255,0.5)' }
+    invisible.edge.inlineStyle = { stroke: 'rgba(0,0,0,0)' }
+    collapsed.edge.points = [collapsed.edge.points.at(-1)!, collapsed.edge.points.at(-1)!]
+    curved.edge.points = [curved.edge.points[0]!, { x: curved.stop.x - 15, y: curved.stop.y - 20 }, curved.edge.points.at(-1)!]
+    curved.edge.curve = 'basis'
+    for (const [name, value] of [['partial', partial], ['alpha', alpha], ['invisible', invisible], ['collapsed', collapsed], ['curved', curved]] as const) {
+      const output = write(value.ctx, officialMarker.source), checked = certifyGraphPaint(output)
+      if (name === 'curved') expect(output.components.observation.operations[0]!.route!.kind).toBe('path')
+      expect(markerFaults(checked.receipt)).toEqual([])
+      expect(checked.receipt.status).not.toBe('passed')
+    }
+  })
+
+  test('owned repaint uses actual authored identity, resource and placement instead of diagnostic names or counts', () => {
+    const input = 'flowchart LR\nStart named@--> Stop\nStart named@--> Stop'
+    const arrange = (last: 'same' | 'elsewhere' | 'curved') => {
+      const ctx = context(input), stop = ctx.positioned.nodes.find(node => node.id === 'Stop')!, first = ctx.positioned.edges[0]!.points[0]!
+      const end = { x: Math.round(stop.x + stop.width / 2), y: first.y }
+      // The parser deliberately drops a repeated authored ID. This invariant
+      // seed gives two copied layout occurrences one actual declared owner;
+      // both genuine writer paths must honor the resulting repaint order.
+      for (const edge of ctx.positioned.edges) { edge.id = 'named'; edge.points = [{ ...first }, { ...end }] }
+      if (last === 'elsewhere') ctx.positioned.edges[1]!.points[1] = { x: Math.round(stop.x - 20), y: first.y }
+      if (last === 'curved') {
+        ctx.positioned.edges[1]!.points = [{ ...first }, { x: stop.x - 15, y: stop.y - 20 }, { ...end }]
+        ctx.positioned.edges[1]!.curve = 'basis'
+      }
+      return ctx
+    }
+    const same = arrange('same'), checked = certifyGraphPaint(write(same, input))
+    expect(markerFaults(checked.receipt)).toContainEqual({ id: 'edge:Start->Stop#1', by: 'node-shape:Stop' })
+    expect(markerFaults(checked.receipt)).not.toContainEqual({ id: 'edge:Start->Stop#0', by: 'node-shape:Stop' })
+    expect(markerFaults(oldCheck(same))).toEqual(markerFaults(checked.receipt))
+    expect(checked.markers.occurrences.length).toBe(1)
+    expect(checked.markers.occurrences[0]!.owner).toEqual({ id: 'named', role: 'edge' })
+    expect(checked.markers.occurrences[0]!.id).toBe('edge:Start->Stop#1')
+    const elsewhere = arrange('elsewhere'), different = certifyGraphPaint(write(elsewhere, input))
+    expect(markerFaults(different.receipt)).toContainEqual({ id: 'edge:Start->Stop#0', by: 'node-shape:Stop' })
+    expect(markerFaults(oldCheck(elsewhere))).toEqual(markerFaults(different.receipt))
+    const unknown = certifyGraphPaint(write(arrange('curved'), input))
+    expect(markerFaults(unknown.receipt)).toEqual([])
+    expect(unknown.receipt.status).not.toBe('passed')
   })
 })

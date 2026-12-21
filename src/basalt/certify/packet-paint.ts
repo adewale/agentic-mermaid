@@ -9,7 +9,7 @@ import { createIdentityTable } from '../core/ids.ts'
 import { createSpatialIndex } from '../core/index.ts'
 import { createGeometrySlab } from '../core/slab.ts'
 import { isConstructedPacketSvg, type ConstructedPacketSvg } from '../svg/final-packet.ts'
-import { rectangleCoversText } from './text-cover.ts'
+import { rectangleContains } from './rectangle-cover.ts'
 
 export interface PacketPaintCheck {
   /** Bound to this genuine output, not a caller-selected palette or viewport. */
@@ -164,7 +164,7 @@ export function certifyPacketPaint(output: ConstructedPacketSvg, options: { read
         if (pairs >= maxPairs) { exhausted = true; break }
         pairs++
         const interior = later.interior
-        if (rectangleCoversText(interior, text.bounds)) {
+        if (rectangleContains(interior, text.bounds)) {
           issue({ code: 'TEXT_OCCLUDED', id: text.id, by: later.id, message: `Retained text is fully covered by later opaque artwork owned by ${later.owner.id}` }, true)
           break
         }
