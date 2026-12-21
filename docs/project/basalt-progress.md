@@ -16,9 +16,9 @@ integration decisions and evidence; it is not a second backlog.
   components and the complete source self-loop lifecycle are integrated.
   Numeric loops and the whole central14 producer use constructor-captured
   authority. The complete numeric obstacle/marker/inward sequence is integrated;
-  certification is porting remaining label/route finishing16/17. Route owns
-  the enclosing hard violation-record allowance and joined arrivals12/13/14.
-  Complete sequential routing qualification remains open.
+  certification is porting remaining label/route finishing16/17. The actual14
+  hard-record/metric allowance is integrated; route is joining arrivals12/13
+  with genuine private-copy execution. Complete sequential routing remains open.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
   existing source viewport finishing for the whole admitted program including
@@ -74,6 +74,49 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — actual contract-stage admission and live note custody
+
+- Integrated `d93b3f440` as `649f87a9e`: all seven actual14 readings and the
+  unchanged shared straight/bends/portRate allowance. Hard counts violation
+  records, including actual audit/hitch probes, with no new execution limit or
+  indistinct-occurrence substitution. Final claims, private constructed-bundle
+  evidence and nested-loop exclusions determine bends; source pair-crossing
+  and opposing-run kernels retain their arithmetic. Required rejection keeps
+  producer writes until the original caller-owned rollback.
+- Clean frozen082 comparison matches 216 diagrams/223 actual controller
+  checkpoints after genuine10/11, zero failures; original105 cache-hit and
+  5094 pre-prefix refusal remain distinct. All seven before/after readings,
+  produced geometry/claims and gate outcomes match. Default-source comparison
+  is qualified656/656. Evidence: `route-contract-gate-frozen.json` and
+  `route-contract-gate-producer-comparison.json` in the evidence directory.
+  These exclude actual12/13 settlement and whole sequential qualification.
+- Independent review at final `a3abdd9d0` matches17 frozen082 comparisons:
+  endpoint faults, raw4bends+1hitch=2records, invisible obligations, bare/genuine
+  bundles, reserved tracks, and a real diamond budget rejection. Sixteen admit;
+  one rejects straight1→0 with allowance0. Both source/direct retain writes;
+  measurement preserves source tuples and caller rollback restores exact
+  rows/references/columns. Nested-loop and malformed-input failure precedence
+  were not executable-covered by that review. `route-contract-review.*`
+  retains the17 cases and separate initial15-case evidence.
+- Note-reader `5a8a681c1` is integrated as `b0e158fc5`. The existing layout
+  reader registry now also serves original constructor-owned authored notes
+  and live rows. Source descriptor capture never invokes authored getters;
+  unknown note facts leave partial/lane readers usable. Public substitutions
+  and foreign rows reject; normal journal replacements and missing-target
+  identities remain distinct. This is a note-writer prerequisite, not complete
+  note drawing or earlier measurement-execution attestation.
+- Root passes549 affected tests (20,335 assertions/nine files), eleven-file
+  lint/diff, public656 bytes and both canonical checks at `a3abdd9d0`.
+  The two final metric controls also pass (44 assertions). Initial core caught
+  two test type domains plus an overly required line-width type: the helper
+  already uses its existing missing-width fallback, so the signature now
+  matches it without adding a guard/default. Repo was initially not run;
+  both final checks pass. Logs: `contract-gate-note-reader-*`,
+  `contract-gate-final-scoped.log` and `public-svg-contract-gate-note-reader-parity.*`
+  under `/workspace/basalt-evidence`.
+- Private12/13 copy ownership, final label finishing16/17, whole State-note
+  drawing, complete family certification and G1–G8/cutover remain open.
 
 ### 2026-12-21 — complete post-freeze binder and current-cohort viewport parity
 
