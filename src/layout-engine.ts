@@ -38,6 +38,7 @@ import { finishPositionedGraph, graphNodeMetadata, graphGroupMetadata } from './
 import type { ElkHierarchySegment } from './layout/passes/elk-edges.ts'
 import { terminalHookLength } from './layout/route-geometry.ts'
 import { mergeUncertifiedLayout } from './layout/uncertified-layout.ts'
+import { graphCanvasBounds } from './layout/graph-canvas.ts'
 import { notesAcrossFlow, noteSideKey, stateNoteSize, stateNoteStacks, placeStateNoteGeometry } from './layout/state-note-seats.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from './layout-rubric.ts'
 import { measureRenderStage } from './render-stages.ts'
@@ -51,7 +52,7 @@ import { formatSvgNumber } from './shared/svg-number.ts'
 import { rectangleFromEdges, rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
 import type { ResolvedStateVisualConfig, StateRenderOptions } from './state/config.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
-import { ARROW_HEAD, diagramTitleBand, FLOWCHART_DOTTED_DASH, positionDiagramTitle, resolveRenderStyle, titleOnlyCanvas } from './styles.ts'
+import { diagramTitleBand, FLOWCHART_DOTTED_DASH, positionDiagramTitle, resolveRenderStyle, titleOnlyCanvas } from './styles.ts'
 import type { DiamondFacet, Direction, MermaidEdge, MermaidGraph, MermaidNode, MermaidSubgraph, NodeShape, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, PositionedStateNote, RenderOptions, RouteClass } from './types.ts'
 import {
   alignLayerNodes,
@@ -1919,38 +1920,18 @@ function finishGraphGeometry(
   const crossings = ownsLayoutRouteInputs(edges, style) ? crossingBudget() : undefined
   runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: (c, metrics) => measureLayoutPass(c, metrics, crossings) })
 
-  // Calculate final bounds including all edge points
-  // ELK should include edges in its dimensions, but we verify and expand if needed
-  let width = initial.width
-  let height = initial.height
-  const arrowMargin = ARROW_HEAD.width
-  const padding = layoutPadding
-
-  for (const node of nodes) {
-    width = Math.max(width, node.x + node.width + padding)
-    height = Math.max(height, node.y + node.height + padding)
-  }
-  for (const bound of flattenGroupBounds(groups)) {
-    width = Math.max(width, bound.right + padding)
-    height = Math.max(height, bound.bottom + padding)
-  }
-  for (const edge of edges) {
-    for (const p of edge.points) {
-      width = Math.max(width, p.x + arrowMargin + padding)
-      height = Math.max(height, p.y + arrowMargin + padding)
-    }
-    const pill = edge.labelBlock ? labelRectangle(edge, style) : null
-    if (pill) {
-      // Retain the established minimum label-area clearance while expanding
-      // it for the actual prepared footprint of larger/styled labels.
-      width = Math.max(width, edge.labelPosition!.x + 60 + padding, pill.right + padding)
-      height = Math.max(height, edge.labelPosition!.y + 20 + padding, pill.bottom + padding)
-    }
-  }
-  for (const note of ctx.notes) {
-    width = Math.max(width, note.x + note.width + padding)
-    height = Math.max(height, note.y + note.height + padding)
-  }
+  // Calculate final bounds through the same numeric authority as direct
+  // slab finalization; keep the original placement seed and producer order.
+  const { width, height } = graphCanvasBounds(initial, layoutPadding, {
+    visitNodes(visit) { for (const node of nodes) visit(node.x, node.y, node.width, node.height) },
+    visitGroups(visit) { for (const bound of flattenGroupBounds(groups)) visit(bound.right, bound.bottom) },
+    edgeCount: edges.length,
+    edgePointCount: at => edges[at]!.points.length,
+    edgePoint: (at, index) => edges[at]!.points[index]!,
+    edgePill: at => edges[at]!.labelBlock ? labelRectangle(edges[at]!, style) : null,
+    edgeAnchor: at => edges[at]!.labelPosition!,
+    visitNotes(visit) { for (const note of ctx.notes) visit(note.x, note.y, note.width, note.height) },
+  })
 
   const positioned: PositionedGraph = {
     width,
