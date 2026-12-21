@@ -1,0 +1,63 @@
+import { applyRouteContractGeometry, containerRouteGeometry, routeContractIncidence } from '../../../route-contracts.ts'
+import { seatCaptionGeometry } from '../../../layout/label-seat.ts'
+import { allocateGeometryRoutePorts, invalidEndpointApproaches, isStraightenable } from '../../../layout/route-geometry.ts'
+import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
+import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
+import { createRouteProducerLanes } from './contract-lanes.ts'
+import { createRouteFeedbackProducer } from './feedback.ts'
+import { readRouteLaneInputs, readRouteProducerAccess, type RouteStorage } from './model.ts'
+import { createRouteSelfLoopRouter } from './self-loops.ts'
+
+export interface RouteContractOptions { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean }
+
+/** The actual source14 authored, fixed-point and final-claim producer. The
+ * enclosing pipeline's metric allowance is separate, just as in the source;
+ * source12/13 private settling also invokes this producer without that gate. */
+export function applyDirectRouteContracts(state: RouteStorage, options?: RouteContractOptions) {
+  const input = readRouteLaneInputs(state), producer = readRouteProducerAccess(state), lanes = createRouteProducerLanes(state, options)
+  const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), count = nodes.length
+  const incidence = routeContractIncidence({ nodes, edges, id: lanes.read.id, edge: lanes.edge })
+  const terminals = assignTerminalRoster(edges, lanes.edge), feedback = createRouteFeedbackProducer(state, lanes, producer)
+  const groups = new Map<string, number>()
+  const flatten = (at: number): void => { groups.set(input.groups[at]!.id, count + at); for (const child of input.groups[at]!.children) flatten(child) }
+  for (const root of input.groupRoots) flatten(root)
+  const endpoint = (id: string): number | undefined => {
+    const group = groups.get(id)
+    if (group !== undefined) return group
+    const node = incidence.nodeMap.get(id)
+    return node !== undefined && isStraightenable(lanes.shape(node)) ? node : undefined
+  }
+  const caption = { ...lanes.read, nodes, edges, edge: lanes.edge, points: lanes.points, label: lanes.label, ownsInputs: input.ownsInputs, setLabel: producer.setLabel }
+  input.verify()
+  try {
+    return applyRouteContractGeometry({ edges, laneNodes: nodes,
+      axis: lanes.axis, classes: input.producerClasses, style: input.style, sideUse: lanes.sideUse, terminals,
+      id: lanes.read.id, shape: lanes.shape, edge: lanes.edge, points: lanes.points, label: lanes.label,
+      sourceOf: incidence.sourceOf, targetOf: incidence.targetOf, someIncoming: incidence.someIncoming,
+      captureOriginal(at) {
+        // Only these authored routes are consumed by the actual late-loop
+        // restoration decision. Retain their real source array references;
+        // every other route remains solely in its live slab range.
+        const edge = lanes.edge(at), routeClass = input.producerClasses[edge.edgeIndex ?? -1] ?? 'primary-forward'
+        return edge.source !== edge.target && edge.style !== 'invisible' && !input.isBundled(at) && (routeClass === 'primary-forward' || routeClass === 'feedback') ? lanes.points(at) : undefined
+      },
+      isBundled: input.isBundled, hasConstructed: input.hasConstructed,
+      bundleBefore: producer.bundleBeforeRewrite, retainBundle: producer.retainBundleAfterRewrite,
+      unlabelled: lanes.unlabelled, blocked: lanes.blocked, straighten: lanes.straighten,
+      marker: lanes.markerBlocker, throughNode: lanes.throughNode, addsCrossings: lanes.addsCrossings, crossings: lanes.crossings,
+      findSlot: lanes.findLabelSlot, labelSlots: lanes.labelSlots,
+      caption: (at, preferred) => seatCaptionGeometry(caption, at, input.style, preferred),
+      spreadConstraint: lanes.spreadConstraint, tightenFeedback: feedback.tighten, shortenFeedback: feedback.shorten,
+      feedbackKind: (at, routeClass, source, target, axis) => feedbackDetourKind({ points: lanes.points(at) }, routeClass, source === undefined ? undefined : lanes.shape(source), target === undefined ? undefined : lanes.shape(target), axis),
+      invalid: (at, source, target, points) => invalidEndpointApproaches({ points: points ?? lanes.points(at) }, source === undefined ? undefined : lanes.shape(source), target === undefined ? undefined : lanes.shape(target)),
+      container(at) {
+        const edge = lanes.edge(at), source = endpoint(edge.source), target = endpoint(edge.target)
+        return source === undefined || target === undefined ? null : containerRouteGeometry(lanes.points(at), source, target, lanes.shape)
+      },
+      allocatePorts: () => allocateGeometryRoutePorts({ nodes, edges, id: lanes.read.id, shape: lanes.shape, edge: lanes.edge, points: lanes.points }, input.direction, input.producerClasses),
+      createLoops: (blockers, reserved) => createRouteSelfLoopRouter(state, reserved, blockers),
+      beginRecovery() { const frame = producer.checkpoint(); return { commit: () => producer.commit(frame), rollback: () => producer.rollback(frame) } },
+      setPoints: producer.setRoute, setLabel: producer.setLabel, setClaim: producer.setRouteCertificate,
+    }, options)
+  } finally { input.verify() }
+}
