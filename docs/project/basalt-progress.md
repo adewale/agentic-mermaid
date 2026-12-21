@@ -15,10 +15,11 @@ integration decisions and evidence; it is not a second backlog.
   route slab. Six numeric layout predicates and a bounded caption-placement unit
   are integrated. Route owns the genuine route-contract producer dependency;
   certification owns arrival controllers and the shared bend/hitch predicates.
-  Route owns the complete authenticated lane view and actual route-contract
-  producer; its genuine certificate setter/getter prerequisites are integrated.
-  The writer's paired rectangle constructor is integrated; connected drawing
-  is its approved next bounded unit, with connected requests still refused.
+  The complete authenticated lane view and genuine certificate setter/getter
+  are integrated; route is building the actual route-contract producer and
+  audit factory. Certification is sharing the actual marker-terminal repair.
+  The low-level writer supports flat connected rectangles; ordinary node shapes
+  are its next proposed unit. The paired constructor still refuses connections.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -69,6 +70,55 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — connected same-slab writer and sealed lane facts
+
+- Integrated drawing source `50f27de35`, binding `fcf883b35`, exact marker-ID
+  types `bc951bdfb`, endpoint custody `20e487de2`, observation correction
+  `3ca82623a` and literal animation admission `f5067e68b`. The low-level writer
+  now accepts flat ordinary rectangles with existing connectors, resources and
+  prepared captions. Semantic edge owners remain distinct from final occurrence
+  diagnostics and printed IDs. Original paths, anchors and blocks are retained;
+  only derived curve/paint/fallback operands are appended to the same slab.
+  The selected typed drawing builds no discarded Scene metadata, path strings
+  or samples. The paired request constructor still refuses connected requests.
+- Actual frozen `9dd3e4736` rendering of the SAME current geometry matches all
+  84 backend/final bytes, original-column/path/owner/block joins and genuine
+  block equivalences: seven real sources, three options, default/custom metrics
+  and actual extraction/stage11 states with real reserved tracks and parallel
+  decisions. The expected-only projection never enters the candidate. This
+  is bounded writer evidence, not qualification of connected routing.
+- Independent review reproduced replaced `state.box` methods changing marker
+  resources without changing owned geometry. The repair reads the six actual
+  source columns, including unnormalised corners. The repeated original
+  circle/cross probe now ignores that method, preserves original rows and emits
+  identical resources/bytes. Wrong-anchor point overrides still refuse and
+  roll back. The original failure and initial non-iterable test observation
+  error remain in the evidence; final connected checks are five/367 assertions.
+  Earlier lane commit test counts were premature; completed logs are authoritative.
+- Integrated `a210e5e0e`: the actual extraction publication seals complete lane
+  metadata and handles after genuine group recursion/freeze and edge extraction.
+  Original style/class aliases, exact cross-style enumeration/inherited presence,
+  genuine group title blocks and child/root rosters are retained. Geometry,
+  claims, source references and construction remain live through private bindings.
+  Replaced public helper methods confer no lane authority. Missing complete facts
+  leave the existing partial reader usable; there is no new geometric proof bit.
+- Root `7ea394ce8` passes core typechecking, 907 affected tests (29,739 assertions),
+  85 marker/contact tests (3,124 assertions), 18-file lint/diff, all 656 original
+  public SVG bytes and 2,033 stage1–11 checkpoints plus 223 stage10/11 outcomes.
+  The original in-order cache-hit row remains not run. Both canonical typechecks
+  pass. Earlier marker-ID/animation static failures are retained, followed
+  by actual narrow declaration fixes without casts or dummy geometry.
+- Final writer proof source `f5067e68b`; report SHA256
+  `ab7532f966400a3d854a92948c7448745e861126e237661ba32856cacf2c1637`,
+  runner `d90a58c8cc6e59c99eb00adaf5802bb465fc998b40c25091629c14d25c77af37`.
+  Evidence: `/workspace/basalt-artifacts/writer/connected-writer-frozen-*`;
+  `/workspace/basalt-evidence/connected-reader-*`,
+  `public-svg-connected-reader-parity.*`, `route-connected-reader.*` and
+  `writer-helper-override-review-repaired.*`. Earlier proof/failure reports are
+  preserved. Real stage14, complete stage12–17 sequencing, nonrectangle/group/
+  note drawing, full certification, viewport/glyph proof, cache/speed, family
+  gates and public cutovers remain open.
+
 ### 2026-12-21 — route-contract prerequisites and arrival review
 
 - Integrated source port/straightener `04708ea8c`, actual claim setter/getter
@@ -95,10 +145,15 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   source13 evaluated a spread copy that omitted a hidden/inherited first-run
   anchor, but published the original anchor. These are deliberate mutations
   of real mermaid6337 state, not occurrences in the unmodified corpus. The
-  integration is held for an owning repair using the actual copy boundary;
-  no fallback or routing rule is authorized. Source12's 25 adjacent copy,
-  callback, rejection and failure controls match frozen source, including an
-  earlier accepted move surviving a later rejection or exception.
+  repair `d03205cb9` restores the actual spread boundary and one copied record
+  for trial and publication. Adjacent `13ceae01c` restores the legacy label
+  checker to its existing source authority; its generic numeric checker is
+  unchanged. The old adapter reported zero conflicts in a deliberate live-read
+  control where original/fixed report one. Clean frozen comparison matches all
+  four full source13 states and accessor traces; actual old source is red for
+  hidden/inherited/accessor variants. Source12's 25 earlier controls at `2d6c`
+  match frozen source, including earlier acceptance surviving later failure.
+  These are source-preserving repairs, with no new fallback or routing rule.
 - Evidence: `/workspace/basalt-evidence/routing-prerequisites-*`,
   `public-svg-routing-prerequisites-parity.*`, `route-routing-prerequisites.*`,
   `hard-source-frozen-comparison.*` and `arrival-review-*`. Stage12/13 direct
