@@ -62,6 +62,36 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — subroutines, emitted markers and fifth route stage verified
+
+- Integrated writer `16d32ade0` and `6c2ecc7a9`: the actual subroutine
+  rectangle/rail compound retains child paint/order and first-only DOM hooks.
+  The marker serializer records actual formatted local geometry, paint, units,
+  viewport/presentation absence and definition-reference bindings. These facts
+  are not marker ink certificates. Root's subroutine checks pass both canonical
+  projects, 36 tests (11,452 assertions) and 172/217 admitted backend/public
+  comparisons; 45 refusals remain explicit.
+- Integrated route `30a1d586d`: peer centering uses the same proposal order,
+  original origins/callback boundary, journalled sparse edits and soft budgets.
+  Exact rollback restores hard-rubric inputs; no fabricated hard measurement
+  or new hard admission rule is introduced. The real `pele-110` accepted case
+  preserves the source policy even when its intermediate hard reading rises.
+- Root runtime `458ce71a0` passes 292 affected tests (25,461 assertions), all
+  1,120 stage 1–5/source-metric snapshots across 216 diagrams, one no-kernel
+  not-run, and all 656 reference public SVG bytes. The new writer still matches
+  172 backend/public real diagrams with 45 refusals. Initial core checking found
+  two evaluation-only typing errors; `4957f8353` fixes the stage-specific metric
+  type and predecessor guard without inventing values. Root `01c34baf3` passes
+  canonical core/repository checking; retained runtime reports still cite
+  `458ce71a0`, and only the evaluation runner differs.
+- Evidence: `subroutine-integration-*.log`,
+  `marker-facts-centering-*.log`, `route-marker-facts-centering.json`,
+  `public-svg-marker-facts-centering-parity.json` and
+  `graph-document-marker-corpus.json` in `/workspace/basalt-evidence/`.
+  The 15:30 UTC GitHub watchdog found every active lane fresh. Stage six,
+  remaining path/shape coverage and hidden-marker proof are next; fourteen
+  route stages and whole-family G1–G8/cutovers remain unfinished.
+
 ### 2026-12-21 — numeric shapes, hidden text and caption repair verified
 
 - Integrated writer `e3e9a9f7c`, `3d6b0d818` and `f6cefabb5`: exact Float64
