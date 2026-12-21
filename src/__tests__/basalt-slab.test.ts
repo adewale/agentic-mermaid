@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import type { BoxInput, GeometryCheckpoint, GeometryUnit, GeometryView, PathInput, PointInput } from '../basalt/core/geometry.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
+import { createSpatialIndex } from '../basalt/core/index.ts'
 import { createGeometrySlab } from '../basalt/core/slab.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
@@ -26,6 +27,7 @@ function rows(slab: GeometryView<GeometryUnit>) {
 describe('Basalt identity and geometry ownership', () => {
   test('interns the semantic pair, preserving references and source ownership without overwrite', () => {
     const ids = identities()
+    const roster = ids.entries
     expect(ids.entries[3]).toEqual({ id: 'A->B', role: 'edge', from: 1, to: 2 })
     expect(ids.find('A', 'node')).toBe(1)
     expect(ids.find('A', 'label')).toBeUndefined()
@@ -36,6 +38,7 @@ describe('Basalt identity and geometry ownership', () => {
     expect(() => ids.intern({ id: 'bad', role: 'node', source: { start: 0, end: 100 } })).toThrow()
     const input = { id: 'retained', role: 'node' as const, classNames: ['first'], source: { start: 0, end: 3 } }
     const at = ids.intern(input)
+    expect(roster[at]).toBe(ids.entries[at])
     input.classNames[0] = 'changed'; input.source.end = 9
     expect(ids.entries[at]!.classNames).toEqual(['first'])
     expect(ids.entries[at]!.source).toEqual({ start: 0, end: 3 })
@@ -104,6 +107,108 @@ describe('Basalt identity and geometry ownership', () => {
     slab.setPoint(0, { owner: 1, role: 'port', x: 2, y: 3 })
     slab.rollback(noop)
     expect(slab.revision).toBe(unchanged)
+  })
+
+  test('retained read views follow storage growth while earlier snapshots stay detached', () => {
+    const slab = createGeometrySlab('layout-grid', identities())
+    const coordinates = slab.points.x, roles = slab.points.role
+    const before = slab.snapshot(), token = slab.checkpoint()
+    for (let i = 0; i < 257; i++) slab.appendPoint({ owner: 1, role: 'route', x: i * 128, y: -i * 128 })
+    expect(coordinates.length).toBe(257)
+    for (let i = 0; i < 257; i++) expect(coordinates[i]).toBe(i * 128)
+    expect(roles.length).toBe(257)
+    expect(before.points.x.length).toBe(0)
+    slab.rollback(token)
+    expect(coordinates.length).toBe(0)
+    expect(coordinates[0]).toBeUndefined()
+    slab.appendPoint({ owner: 2, role: 'port', x: 7, y: 9 })
+    expect(coordinates[0]).toBe(7)
+    expect(Array.from(roles)).toEqual(['port'])
+  })
+})
+
+function bruteForce(model: ReturnType<typeof rows>, band: ReturnType<typeof rectangleFromSize>, contact: 'interior' | 'touching') {
+  const candidates: Array<{ kind: 'box' | 'point' | 'path'; index: number; x: number; y: number; right: number; bottom: number }> = []
+  model.boxes.forEach((box, index) => candidates.push({ ...box, kind: 'box', index }))
+  model.points.forEach((point, index) => candidates.push({ kind: 'point', index, x: point.x, y: point.y, right: point.x, bottom: point.y }))
+  model.paths.forEach((path, index) => {
+    const points = model.points.slice(path.pointStart, path.pointStart + path.pointCount)
+    if (points.length) candidates.push({ kind: 'path', index, x: Math.min(...points.map(point => point.x)), y: Math.min(...points.map(point => point.y)), right: Math.max(...points.map(point => point.x)), bottom: Math.max(...points.map(point => point.y)) })
+  })
+  return candidates.filter(b => contact === 'interior'
+    ? band.x < b.right && b.x < band.right && band.y < b.bottom && b.y < band.bottom
+    : band.x <= b.right && b.x <= band.right && band.y <= b.bottom && b.y <= band.bottom).map(({ kind, index }) => ({ kind, index }))
+}
+
+describe('Basalt uniform-grid query bounds', () => {
+  test('keeps zero-size interior and touching rules, empty paths, and repeated queries after rollback', () => {
+    const slab = createGeometrySlab('raw-pixel', identities())
+    const index = createSpatialIndex(slab)
+    expect(index.query(rectangleFromSize(0, 0, 10, 10), 'interior')).toEqual([])
+    slab.appendBox({ owner: 1, role: 'node', ...rectangleFromSize(0, 0, 10, 10) })
+    slab.appendPoint({ owner: 1, role: 'port', x: 0, y: 5 })
+    slab.appendPoint({ owner: 2, role: 'port', x: 5, y: 5 })
+    slab.appendPath({ owner: 3, pointStart: 0, pointCount: 0 })
+    slab.appendPath({ owner: 3, pointStart: 0, pointCount: 2 })
+    const query = rectangleFromSize(0, 0, 10, 10)
+    expect(index.query(query, 'interior')).toEqual([{ kind: 'box', index: 0 }, { kind: 'point', index: 1 }, { kind: 'path', index: 1 }])
+    expect(index.query(query, 'touching')).toEqual([{ kind: 'box', index: 0 }, { kind: 'point', index: 0 }, { kind: 'point', index: 1 }, { kind: 'path', index: 1 }])
+    const before = index.query(query, 'interior'), token = slab.checkpoint()
+    slab.setPoint(1, { owner: 2, role: 'port', x: 25, y: 25 })
+    expect(index.query(query, 'interior')).toEqual([{ kind: 'box', index: 0 }, { kind: 'path', index: 1 }])
+    slab.rollback(token)
+    expect(index.query(query, 'interior')).toEqual(before)
+    expect(index.revision).toBe(slab.revision)
+    expect(() => (before as unknown as unknown[]).push({})).toThrow()
+  })
+
+  test('normalizes finite extreme and subnormal point coordinates without overflow or quantization', () => {
+    for (const x of [Number.MAX_VALUE, Number.MIN_VALUE]) {
+      const slab = createGeometrySlab('raw-pixel', identities())
+      slab.appendPoint({ owner: 1, role: 'port', x: -x, y: 0 })
+      slab.appendPoint({ owner: 2, role: 'port', x, y: 0 })
+      const index = createSpatialIndex(slab)
+      const band = rectangleFromEdges(-x, 0, 0, 0)
+      expect(index.query(band, 'touching')).toEqual([{ kind: 'point', index: 0 }])
+      expect(index.query(band, 'interior')).toEqual([])
+    }
+  })
+
+  test('queries equal an independent brute-force model through geometry changes and rollback', () => {
+    const item = fc.record({ x: fc.integer({ min: -1000, max: 1000 }), y: fc.integer({ min: -1000, max: 1000 }), width: fc.integer({ min: 0, max: 400 }), height: fc.integer({ min: 0, max: 400 }) })
+    fc.assert(fc.property(fc.array(item, { maxLength: 80 }), fc.array(item, { minLength: 1, maxLength: 15 }), (items, queries) => {
+      const slab = createGeometrySlab('raw-pixel', identities())
+      const model: ReturnType<typeof rows> = { boxes: [], points: [], paths: [] }
+      const index = createSpatialIndex(slab)
+      items.forEach((item, i) => {
+        const box: BoxInput = { owner: i % 4, role: i % 2 ? 'group' : 'label', ...rectangleFromSize(item.x / 100, item.y / 100, item.width / 100, item.height / 100) }
+        const point: PointInput = { owner: i % 4, role: 'route', x: item.x / 100, y: item.y / 100 }
+        const path: PathInput = { owner: 3, pointStart: 0, pointCount: i + 1 }
+        slab.appendBox(box); model.boxes.push(box)
+        slab.appendPoint(point); model.points.push(point)
+        slab.appendPath(path); model.paths.push(path)
+      })
+      const check = () => {
+        for (const query of queries) for (const contact of ['interior', 'touching'] as const) {
+          const band = rectangleFromSize(query.x / 100, query.y / 100, query.width / 100, query.height / 100)
+          expect(index.query(band, contact)).toEqual(bruteForce(model, band, contact))
+        }
+      }
+      check()
+      const token = slab.checkpoint(), before = structuredClone(model)
+      if (model.points.length) {
+        const point: PointInput = { owner: 1, role: 'port', x: queries[0]!.x / 100, y: queries[0]!.y / 100 }
+        slab.setPoint(0, point); model.points[0] = point
+        const box: BoxInput = { owner: 1, role: 'marker', ...rectangleFromSize(point.x, point.y, 0, 0) }
+        slab.setBox(0, box); model.boxes[0] = box
+        const path: PathInput = { owner: 3, pointStart: 0, pointCount: 0 }
+        slab.setPath(0, path); model.paths[0] = path
+      }
+      check()
+      slab.rollback(token)
+      model.boxes = before.boxes; model.points = before.points; model.paths = before.paths
+      check()
+    }), fcParameters({ numRuns: 200 }))
   })
 })
 
