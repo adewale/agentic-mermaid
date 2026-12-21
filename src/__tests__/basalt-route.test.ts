@@ -1234,7 +1234,9 @@ test.each([false, true])('fresh direct audit and BASE probes match original lane
     expect(findRouteHitchesGeometry(audit).map(({ edge, deviationPx }) => ({ edge, deviationPx }))).toEqual(expected)
     state.rollback(checkpoint)
     let invoked = 0
-    const claim = Object.create(positioned.edges[0]!.routeCertificate)
+    const originalClaim = positioned.edges[0]!.routeCertificate
+    if (!originalClaim) throw new Error('Actual source did not issue its expected route claim')
+    const claim = Object.create(originalClaim)
     Object.defineProperty(claim, 'routeClass', { get() { invoked++; return 'primary-forward' } })
     const frame = state.checkpoint(); state.setRouteCertificate(0, claim)
     expect(() => createRouteAuditLanes(state)).toThrow('Route claim accessors')
@@ -1311,7 +1313,11 @@ test('fresh lane audit matches actual source fanout geometry over a real bundle,
       readingOracle = true
       try { claims = layoutGraphSync(parseMermaid(source)).edges } finally { readingOracle = false }
       routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
-      for (const [at, edge] of state.edges.entries()) state.setRouteCertificate(at, claims.find(claim => claim.edgeIndex === edge.presentation.edgeIndex)?.routeCertificate)
+      for (const [at, edge] of state.edges.entries()) {
+        const claim = claims.find(claim => claim.edgeIndex === edge.presentation.edgeIndex)?.routeCertificate
+        if (!claim) throw new Error('Actual source did not issue the expected occurrence claim')
+        state.setRouteCertificate(at, claim)
+      }
       const before = state.geometry.snapshot(), references = state.edges.map((_, at) => state.sourceReferences(at)), rows = [...state.edges]
       const audit = createRouteAuditLanes(state), constructed = state.hasConstructedBundle
       state.hasConstructedBundle = () => false
@@ -1322,4 +1328,127 @@ test('fresh lane audit matches actual source fanout geometry over a real bundle,
     expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
   }
   expect(bundleExemptions).toBeGreaterThan(0)
+})
+
+test('sealed producer classes retain actual authored topology while audit and BASE keep their own policies', async () => {
+  const { createRouteAuditLanes, createRouteBaseLanes } = await import('../basalt/graph/route/contract-lanes.ts')
+  const { createRouteStorage } = await import('../basalt/graph/route/model.ts')
+  const { prepareRouteNodes } = await import('../basalt/graph/route/prepare.ts')
+  const { extractSourceRoutes, keepRouteGroupEndsOffCorners } = await import('../basalt/graph/route/extract.ts')
+  const source = 'flowchart LR\nsubgraph G[Classification group]\nA[Class source] --> B[Class target]\nB --> A\nend\nA --> C[Foreign scope]\nG --> D[Container target]\nA --> A'
+  routeSource(source, state => {
+    const input = readRouteLaneInputs(state), before = state.geometry.snapshot(), references = state.edges.map((_, at) => state.sourceReferences(at))
+    expect(input.producerClasses).toEqual(['primary-forward', 'feedback', 'cross-hierarchy', 'container', 'self-loop'])
+    expect(Object.isFrozen(input.producerClasses)).toBe(true)
+    expect(createRouteBaseLanes(state).read.classes).toBeUndefined()
+    // No claims have been issued by actual14; final audit does not substitute
+    // authored producer classes for missing current producer claims.
+    expect(createRouteAuditLanes(state).read.classes).toEqual([])
+    const group = state.graph.subgraphs[0]!, nodeIds = group.nodeIds, children = group.children
+    group.nodeIds = nodeIds.toReversed()
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    group.nodeIds = nodeIds
+    expect(readRouteLaneInputs(state)).toBe(input)
+    nodeIds.reverse()
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    nodeIds.reverse()
+    expect(readRouteLaneInputs(state)).toBe(input)
+    group.children = [...children]
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    group.children = children
+    const edges = state.graph.edges
+    state.graph.edges = edges.toReversed()
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    state.graph.edges = edges
+    expect(readRouteLaneInputs(state)).toBe(input)
+    let iterationReads = 0
+    Object.defineProperty(nodeIds, Symbol.iterator, { get() { iterationReads++; return Array.prototype[Symbol.iterator] }, configurable: true })
+    try { expect(() => readRouteLaneInputs(state)).toThrow(); expect(iterationReads).toBe(0) }
+    finally { Reflect.deleteProperty(nodeIds, Symbol.iterator) }
+    const raw = createRouteStorage(state.placement, state.topology, state.graph, state.setup)
+    prepareRouteNodes(raw); extractSourceRoutes(raw); keepRouteGroupEndsOffCorners(raw)
+    const descriptor = Object.getOwnPropertyDescriptor(nodeIds, '0')!
+    let executed = 0
+    Object.defineProperty(nodeIds, '0', { get() { executed++; return descriptor.value }, configurable: true, enumerable: true })
+    try { raw.sealLaneInputs(); expect(() => readRouteLaneInputs(raw)).toThrow(); expect(executed).toBe(0) }
+    finally { Object.defineProperty(nodeIds, '0', descriptor) }
+    expect(state.geometry.snapshot()).toEqual(before); expect(state.edges.map((_, at) => state.sourceReferences(at))).toEqual(references)
+  })
+})
+
+test.each(['TD', 'RL', 'BT', 'LR'].flatMap((direction, turns) => ['clear', 'node', 'crossing'].map(blocker => ({ direction, turns, blocker }))))('actual slab outer feedback preserves source channel, paint and rejection in $direction/$blocker', async ({ direction, turns, blocker }) => {
+  const { tightenRouteOuterFeedback } = await import('../basalt/graph/route/feedback.ts')
+  const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
+  const { tightenOuterFeedback } = await import('../layout/route-feedback.ts')
+  const { buildRouteLaneContext, classifyRoutes } = await import('../layout/route-geometry.ts')
+  const { hasConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const source = `flowchart ${direction}\nA[Slab return target] --> B[Slab intermediate]\nB --> C[Slab return source]\nC -->|return| A\nWall[Slab channel wall]${blocker === 'node' ? '\nN[Slab channel blocker]' : blocker === 'crossing' ? '\nD[Slab crossing from] --- E[Slab crossing to]' : ''}`
+  const rotate = (point: { x: number; y: number }) => { let { x, y } = point; for (let at = 0; at < turns; at++) [x, y] = [500 - y, x]; return { x, y } }
+  routeSource(source, state => {
+    const graph = parseMermaid(source), output = layoutGraphSync(graph)
+    const oracle = { ...output, nodes: output.nodes.map(node => ({ ...node })), edges: output.edges.map(edge => ({ ...edge })) }
+    const values: [string, number, number, number, number][] = [['A', 300, 0, 40, 40], ['B', 300, 100, 40, 40], ['C', 100, 200, 40, 40], ['Wall', 360, -60, 10, 340]]
+    if (blocker === 'node') values.push(['N', 90, 210, 10, 20])
+    if (blocker === 'crossing') values.push(['D', 88, 206, 4, 4], ['E', 88, 230, 4, 4])
+    const boxes = new Map<string, { x: number; y: number; width: number; height: number }>()
+    for (const [name, x, y, width, height] of values) {
+      const a = rotate({ x, y }), b = rotate({ x: x + width, y: y + height })
+      boxes.set(name, { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) })
+    }
+    const access = createRouteAccess(state)
+    for (const node of oracle.nodes) Object.assign(node, boxes.get(node.id)!)
+    for (const at of access.nodes) access.setBox(at, boxes.get(access.id(at))!)
+    const routes = [[[320, 40], [320, 100]], [[320, 140], [320, 180], [120, 180], [120, 200]], [[120, 240], [120, 260], [80, 260], [80, -20], [320, -20], [320, 0]], ...(blocker === 'crossing' ? [[[90, 210], [90, 230]]] : [])]
+    for (const [at, edge] of oracle.edges.entries()) {
+      const points = () => routes[edge.edgeIndex!]!.map(([x, y]) => rotate({ x: x!, y: y! }))
+      edge.points = points(); state.setRoute(at, points())
+      if (edge.edgeIndex === 2) { edge.labelPosition = rotate({ x: 80, y: 100 }); state.setLabel(at, rotate({ x: 80, y: 100 })) }
+    }
+    const bundled = new Set<typeof oracle.edges[number]>(), { ctx } = buildRouteLaneContext(oracle, graph, state.setup.style, classifyRoutes(graph), edge => bundled.has(edge) && hasConstructedBundleRoute(edge))
+    const back = oracle.edges.find(edge => edge.edgeIndex === 2)!, at = state.edges.findIndex(edge => edge.presentation.edgeIndex === 2)
+    const expected = tightenOuterFeedback(back, ctx, new Map(oracle.nodes.map(node => [node.id, node])))
+    if (blocker === 'clear') {
+      expect(expected).toBe(true)
+      expect(back.points).toEqual([[100, 220], [80, 220], [80, 20], [300, 20]].map(([x, y]) => rotate({ x: x!, y: y! })))
+    }
+    if (blocker === 'crossing') expect(expected).toBe(false)
+    const before = state.geometry.snapshot(), references = state.edges.map((_, index) => state.sourceReferences(index)), rows = [...state.edges], frame = state.checkpoint()
+    expect(tightenRouteOuterFeedback(state, at)).toBe(expected)
+    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual(oracle.edges.map(edge => edge.points))
+    expect(state.point(state.edges[at]!.label!)).toEqual(back.labelPosition!)
+    expect(Object.hasOwn(state.edges[at]!.presentation, 'routeCertificate')).toBe(Object.hasOwn(rows[at]!.presentation, 'routeCertificate'))
+    if (!expected) expect(state.geometry.snapshot()).toEqual(before)
+    else {
+      expect(state.sourceReferences(at).points).not.toBe(references[at]!.points)
+      expect(state.geometry.paths.pointCount[state.edges[at]!.path]).toBe(back.points.length)
+    }
+    state.rollback(frame)
+    const after = state.geometry.snapshot()
+    expect({ boxes: after.boxes, paths: after.paths, points: after.points }).toEqual({ boxes: before.boxes, paths: before.paths, points: before.points })
+    expect(state.edges).toEqual(rows); expect(state.edges.map((_, index) => state.sourceReferences(index))).toEqual(references)
+  })
+})
+
+test('complete producer lanes guard inherited node outline width without changing partial shape admission', async () => {
+  const { createRouteProducerLanes } = await import('../basalt/graph/route/contract-lanes.ts')
+  const { readRouteLayoutInputs } = await import('../basalt/graph/route/model.ts')
+  routeSource('flowchart LR\nS[Outline width source] --> T[Outline width target]\nstyle S fill:#eee', state => {
+    const input = readRouteLaneInputs(state), node = input.nodes.find(node => node.source.id === 'S')!, before = state.geometry.snapshot()
+    expect(node.inlineStyle).toBeDefined()
+    const key = 'stroke-width', previous = Object.getOwnPropertyDescriptor(Object.prototype, key)
+    expect(previous).toBeUndefined()
+    Object.defineProperty(Object.prototype, key, { value: '8', configurable: true })
+    try {
+      expect(() => createRouteProducerLanes(state)).toThrow()
+      expect(readRouteLayoutInputs(state).geometry.identity).toBe(state.geometry.identity)
+    } finally { if (previous) Object.defineProperty(Object.prototype, key, previous); else Reflect.deleteProperty(Object.prototype, key) }
+    expect(readRouteLaneInputs(state)).toBe(input)
+    let executed = 0
+    Object.defineProperty(Object.prototype, key, { get() { executed++; return '8' }, configurable: true })
+    try { expect(() => createRouteProducerLanes(state)).toThrow(); expect(executed).toBe(0) }
+    finally { if (previous) Object.defineProperty(Object.prototype, key, previous); else Reflect.deleteProperty(Object.prototype, key) }
+    expect(state.geometry.snapshot()).toEqual(before)
+  })
 })

@@ -236,7 +236,11 @@ export function directLaneBlockers(
   ctx: LaneContext,
   axis: Axis = ctx.axis,
 ): RouteBlocker[] {
-  return collectLaneBlockers(edge, c, mainLo, mainHi, ctx, axis, false, true)
+  return directLaneGeometryBlockers(positionedLaneProofRead(ctx), edge, c, mainLo, mainHi, axis)
+}
+
+export function directLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, c: number, mainLo: number, mainHi: number, axis: Axis): RouteBlocker[] {
+  return collectLaneGeometryBlockers(read, edge, c, mainLo, mainHi, axis, false, true)
 }
 
 /** Repair candidates only need an existence proof. Stop at the first blocker;
@@ -993,7 +997,7 @@ export function routeAddsCrossings(points: Point[], edge: PositionedEdge, ctx: L
   return countRouteCrossings(points, edge, ctx, prior) > prior
 }
 
-export function routeEntersNodeBox(points: readonly Point[], node: PositionedNode): boolean {
+export function routeEntersNodeBox(points: readonly Point[], node: ShapeRoutingInput): boolean {
   const boundary = node.shape === 'cylinder' ? shapeRoutingProfile(node).boundary : undefined
   // These canonical decorations add internal lines to a full rectangle; they
   // do not leave an empty contact band around its body. Other symbols keep

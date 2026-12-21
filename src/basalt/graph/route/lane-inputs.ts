@@ -1,11 +1,11 @@
-import type { Direction, Point } from '../../../types.ts'
-import type { LabelMetricsStyle } from '../../../layout/route-geometry.ts'
+import type { Direction, MermaidGraph, Point, RouteClass } from '../../../types.ts'
+import { classifyRoutes, type LabelMetricsStyle } from '../../../layout/route-geometry.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
 import type { RouteEdge, RouteGroup, RouteLayoutEdge, RouteLayoutInputs, RouteLayoutNode, RouteNode } from './model.ts'
 
 type Field = { readonly owner?: object; readonly value: unknown; readonly present: boolean }
-type Data = (value: object, key: string) => Field
-type Retain = (value: object, keys: readonly string[], exactKeys?: boolean) => () => void
+type Data = (value: object, key: PropertyKey) => Field
+type Retain = (value: object, keys: readonly PropertyKey[], exactKeys?: boolean) => () => void
 export interface RouteLaneGroup {
   readonly owner: number
   readonly box: number
@@ -24,6 +24,8 @@ export interface RouteLaneInputs extends Omit<RouteLayoutInputs, 'edges'> {
   readonly groupRoots: readonly number[]
   readonly style: Readonly<LabelMetricsStyle & { groupLabelPaddingX?: number }>
   readonly direction: Direction
+  /** Actual semantic classifier result; the audit uses final claims instead. */
+  readonly producerClasses: readonly RouteClass[]
   point(at: number): Point
   pathPoints(path: number): Point[]
   sourceReferences(at: number): Readonly<{ points: object; vertices: readonly object[]; label?: object }>
@@ -34,6 +36,7 @@ export interface RouteLaneInputs extends Omit<RouteLayoutInputs, 'edges'> {
 }
 interface LaneCapture {
   readonly base: RouteLayoutInputs
+  readonly graph: MermaidGraph
   readonly nodes: readonly RouteNode[]
   readonly edges: readonly RouteEdge[]
   readonly groups: readonly RouteGroup[]
@@ -67,9 +70,49 @@ export function captureRouteLaneInputs(input: LaneCapture): RouteLaneInputs {
   const { data, retain, base } = input, guards: Array<() => void> = []
   const field = <T extends object, K extends keyof T & string>(value: T, key: K): T[K] => data(value, key).value as T[K]
   const nodeCount = input.nodes.length, edgeCount = input.edges.length, groupCount = input.groups.length
+  guards.push(retain(input.graph, ['edges', 'subgraphs']))
+  // Admit the exact authored topology before invoking its unchanged semantic
+  // classifier. The roster and its iteration cannot run authored accessors.
+  const array = (value: unknown, methods: readonly ('map' | 'flatMap')[] = []): unknown[] => {
+    if (!Array.isArray(value)) unknownFacts()
+    const keys: PropertyKey[] = [...Object.getOwnPropertyNames(value), ...Array.from({ length: value.length }, (_, at) => String(at)), Symbol.iterator]
+    for (const key of [Symbol.iterator, ...methods, ...(methods.length ? ['constructor'] : [])]) {
+      const expected = key === Symbol.iterator ? Array.prototype[Symbol.iterator] : key === 'constructor' ? Array : Array.prototype[key as 'map' | 'flatMap']
+      if (data(value, key).value !== expected) unknownFacts()
+      keys.push(key)
+    }
+    guards.push(retain(value, keys, true))
+    return value
+  }
+  const authored = array(data(input.graph, 'edges').value, ['map', 'flatMap'])
+  for (let at = 0; at < authored.length; at++) {
+    const edge = data(authored, String(at)).value
+    if (!edge || typeof edge !== 'object') unknownFacts()
+    guards.push(retain(edge, ['source', 'target']))
+  }
+  const scopes = new Set<object>()
+  const scope = (values: unknown): void => {
+    const groups = array(values)
+    if (scopes.has(groups)) unknownFacts()
+    scopes.add(groups)
+    for (let at = 0; at < groups.length; at++) {
+      const group = data(groups, String(at)).value
+      if (!group || typeof group !== 'object') unknownFacts()
+      guards.push(retain(group, ['id', 'nodeIds', 'children']))
+      const members = array(data(group, 'nodeIds').value)
+      for (let index = 0; index < members.length; index++) if (typeof data(members, String(index)).value !== 'string') unknownFacts()
+      scope(data(group, 'children').value)
+    }
+    scopes.delete(groups)
+  }
+  scope(data(input.graph, 'subgraphs').value)
+  const producerClasses = Object.freeze(classifyRoutes(input.graph))
   if (!Object.isFrozen(input.style)) unknownFacts()
   guards.push(retain(input.style, [...new Set([...Object.getOwnPropertyNames(input.style), ...styleFields])], true))
-  const nodes: readonly RouteLayoutNode[] = Object.freeze(input.nodes.map((node, at) => Object.freeze({ ...base.nodes[at]!, ...(node.inlineStyle ? { inlineStyle: node.inlineStyle } : {}) })))
+  const nodes: readonly RouteLayoutNode[] = Object.freeze(input.nodes.map((node, at) => {
+    if (node.inlineStyle) guards.push(retain(node.inlineStyle, ['stroke-width']))
+    return Object.freeze({ ...base.nodes[at]!, ...(node.inlineStyle ? { inlineStyle: node.inlineStyle } : {}) })
+  }))
   const styles = [...new Set(input.edges.flatMap(edge => field(edge.presentation, 'inlineStyle') ? [field(edge.presentation, 'inlineStyle')!] : []))]
   const styleKeys = [...new Set(styles.flatMap(style => enumerable(style)))]
   for (const style of styles) {
@@ -125,7 +168,7 @@ export function captureRouteLaneInputs(input: LaneCapture): RouteLaneInputs {
   }
   const occurrence = (at: number): void => { if (!Number.isSafeInteger(at) || at < 0 || at >= edgeCount) unknownFacts(); void edges[at]!.routeCertificate }
   verify()
-  return Object.freeze({ geometry: base.geometry, index: base.index, identities: base.identities, nodes, edges, groups, groupRoots: roots, style: input.style, direction: input.direction,
+  return Object.freeze({ geometry: base.geometry, index: base.index, identities: base.identities, nodes, edges, groups, groupRoots: roots, style: input.style, direction: input.direction, producerClasses,
     point: input.point, pathPoints: input.pathPoints, sourceReferences: input.sourceReferences,
     hasConstructed(at: number) { occurrence(at); return input.hasConstructed(at) },
     isBundled(at: number) { occurrence(at); return input.isBundled(at) },
