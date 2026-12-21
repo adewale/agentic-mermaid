@@ -110,7 +110,7 @@ export function lowerGraphDrawing<T>(
   // Every second Swimlane lane's body is tinted, so a long lane reads along
   // its length; the pool's first and last lanes round its outer corners.
   if (composition?.surfaces !== false && graph.groups.length > 0) {
-    parts.push(...drawGraphGroupsFromSource(marks, graph.groups, positionedGroupFactory, style, colors, !stateVisual, transparent))
+    parts.push(...drawGraphGroupsFromSource<T, PositionedGroup>(marks, graph.groups, positionedGroupFactory, style, colors, !stateVisual, transparent))
   }
 
   if (composition?.beforeEdges) parts.push(...composition.beforeEdges())
