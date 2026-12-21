@@ -10,8 +10,22 @@ import { createRouteProducerLanes } from './contract-lanes.ts'
 import { createRouteFeedbackProducer } from './feedback.ts'
 import { readRouteLaneInputs, readRouteProducerAccess, type RouteStorage } from './model.ts'
 import { createRouteSelfLoopRouter } from './self-loops.ts'
+import type { ArrivalProposal } from '../../../layout/passes/arrival-slots.ts'
 
 export interface RouteContractOptions { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean }
+
+/** Source12/13 settle a fresh unregistered points-only copy with the actual
+ * raw producer. The enclosing required stage14 allowance is not part of this
+ * private trial. Only its requested scalar/decision outcome escapes. */
+export function settleRouteContractTrial<Result>(state: RouteStorage, proposal: ArrivalProposal<number> | undefined, readOutcome: () => Result): Result {
+  const producer = readRouteProducerAccess(state)
+  return producer.withPointCopy(() => {
+    applyDirectRouteContracts(state)
+    return readOutcome()
+  }, proposal === undefined ? undefined : () => {
+    for (const [at, value] of proposal) { producer.setRoute(at, value.points); producer.setLabel(at, value.labelPosition) }
+  })
+}
 
 /** The actual source14 authored, fixed-point and final-claim producer. The
  * enclosing pipeline's metric allowance is separate, just as in the source;
