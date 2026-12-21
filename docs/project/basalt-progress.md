@@ -50,6 +50,29 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 
 ## Integration record
 
+### 2026-12-21 — exact baseline archive review completed with explicit gaps
+
+- Trident `dbf2015f0523686928b0a1823314511774083748` admits only the
+  original AM 0.6.0 source/archive tuple, after consumed-field review and
+  independent production replay. Native click links and Architecture icon text
+  are now read; Event Modeling reference/raw-inline encodings and Agentflow
+  edge presentation remain adapter gaps. No source parser or SDK API was added.
+- Forty schema/version tests (265 assertions) and the canonical Trident
+  typecheck pass. Root's clean `478f88d` probes independently retain the native
+  values, distinguish missing mappings from unsupported capabilities, and
+  preserve the named-icon and absent-value controls. Evidence and the exact
+  admission decision are [retained in Trident](https://github.com/adewale/trident/blob/dbf2015f0523686928b0a1823314511774083748/docs/evidence/basalt-am06-view-review-2026-12-21/admission/README.md).
+- The original blocked Fidelity results remain unchanged. Changed getters and
+  enumeration require a fresh full 352-file control/original-AM collection;
+  subset splicing and offline promotion are not justified. The clean collector
+  is frozen at `/workspace/basalt-lanes/view-qualified`; input preflight passes.
+  Collection is prepared, not launched, pending a quiet window after current
+  implementation checks. This is partial view admission, not B0/G5 or speed
+  qualification.
+- GitHub watchdog at 14:32 UTC found no stale lanes. Writer `1f256c7fd` saves
+  the full-document WIP before its 50-minute limit; its known typing and
+  emitted-fact gaps remain explicit, and it is not integrated.
+
 ### 2026-12-21 — visual edges and variable-length peer routing verified
 
 - Integrated writer `6e6ad26a6`: actual companion-label groups preserve their
