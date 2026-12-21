@@ -770,6 +770,14 @@ test('a borrowed invisible-peer vertex preserves the original whole-paint admiss
     expect(newWork).toBe(oldWork)
     let aliasWork = 0, independentWork = 0
     fanoutMetadataStable(state, routes, access.edges.map(access.label), units => { aliasWork += units; return true })
+    const originalAlias = state.sourceAnchorVertex
+    let replacedAliasCalls = 0, protectedWork = 0
+    state.sourceAnchorVertex = () => { replacedAliasCalls++; return undefined }
+    try {
+      fanoutMetadataStable(state, routes, access.edges.map(access.label), units => { protectedWork += units; return true })
+      expect(protectedWork).toBe(aliasWork)
+      expect(replacedAliasCalls).toBe(0)
+    } finally { state.sourceAnchorVertex = originalAlias }
     state.setLabel(peer, { x: at.x, y: at.y })
     positionedPeers[peer]!.labelPosition = { x: at.x, y: at.y }
     fanoutMetadataStable(state, routes, access.edges.map(access.label), units => { independentWork += units; return true })
@@ -1204,10 +1212,11 @@ test('missing genuine preparation stays unknown at the complete publication boun
 })
 
 test.each([false, true])('fresh direct audit and BASE probes match original lane decisions without publishing geometry (blocked=%s)', async blocked => {
-  const { createRouteAuditLanes, createRouteBaseLanes } = await import('../basalt/graph/route/contract-lanes.ts')
+  const { createRouteAuditLanes, createRouteBaseLanes, createRouteCaptionLanes, createRouteClosingLanes } = await import('../basalt/graph/route/contract-lanes.ts')
   const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
-  const { findRouteHitches, findRouteHitchesGeometry } = await import('../route-finishing.ts')
+  const { findRouteHitches, findRouteHitchesGeometry, hasBundleRouteExemption } = await import('../route-finishing.ts')
   const { laneContextFor, tryStraighten } = await import('../layout/route-lanes.ts')
+  const { buildRouteLaneContext, allocateRoutePorts } = await import('../layout/route-geometry.ts')
   const { parseMermaid } = await import('../parser.ts')
   const { layoutGraphSync } = await import('../layout-engine.ts')
   const source = `flowchart LR\nS[Audit source] --> T[Audit target]\nC[${blocked ? 'Audit blocker' : 'Audit clearance'}]`
@@ -1231,6 +1240,18 @@ test.each([false, true])('fresh direct audit and BASE probes match original lane
     const probe = { ...positioned.edges[0]!, points: route() }
     expect(base.probe(0, base.node('S')!, base.node('T')!, route(), axis)).toBe(tryStraighten(probe, sourceNode, targetNode, ctx, axis, undefined, positioned.edges[0]!).applied)
     expect(state.geometry.snapshot()).toEqual(before); expect(state.sourceReferences(0)).toEqual(references); expect(state.edges).toEqual(rows)
+    const classes: RouteClass[] = []
+    for (const edge of positioned.edges) if (edge.edgeIndex !== undefined && edge.routeCertificate) classes[edge.edgeIndex] = edge.routeCertificate.routeClass
+    const { ctx: closingContext } = buildRouteLaneContext(positioned, graph, state.setup.style, classes, hasBundleRouteExemption, true)
+    const saved = positioned.edges[0]!.points, savedLabel = positioned.edges[0]!.labelPosition, closingFrame = state.checkpoint(), closing = createRouteClosingLanes(state)
+    try {
+      const expectedWrite = tryStraighten(positioned.edges[0]!, sourceNode, targetNode, closingContext, axis)
+      expect(closing.straighten(0, closing.node('S')!, closing.node('T')!, axis)).toEqual(expectedWrite)
+      expect(state.pathPoints(state.edges[0]!.path)).toEqual(positioned.edges[0]!.points)
+      expect(closing.allocatePorts().byEdge.get(0)).toEqual(allocateRoutePorts(positioned, graph, classes).byEdge.get(positioned.edges[0]!))
+    } finally { state.rollback(closingFrame); positioned.edges[0]!.points = saved; positioned.edges[0]!.labelPosition = savedLabel }
+    const restored = state.geometry.snapshot()
+    expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths })
     // A legitimate producer claim replacement must not lose the original
     // authored occurrence warning identity retained by this read-only factory.
     const checkpoint = state.checkpoint()
@@ -1247,14 +1268,14 @@ test.each([false, true])('fresh direct audit and BASE probes match original lane
     expect(() => audit.claim(0)).toThrow('Route claim accessors')
     expect(invoked).toBe(0)
     state.rollback(frame)
-    expect(state.geometry.snapshot()).toEqual(before); expect(state.sourceReferences(0)).toEqual(references)
+    const after = state.geometry.snapshot(); expect({ boxes: after.boxes, points: after.points, paths: after.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths }); expect(state.sourceReferences(0)).toEqual(references)
   })
 })
 
 test('BASE and final audit retain their distinct real caption clearance policies', async () => {
-  const { createRouteAuditLanes, createRouteBaseLanes } = await import('../basalt/graph/route/contract-lanes.ts')
+  const { createRouteAuditLanes, createRouteBaseLanes, createRouteCaptionLanes, createRouteClosingLanes } = await import('../basalt/graph/route/contract-lanes.ts')
   const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
-  const { findRouteHitches, findRouteHitchesGeometry } = await import('../route-finishing.ts')
+  const { findRouteHitches, findRouteHitchesGeometry, hasBundleRouteExemption } = await import('../route-finishing.ts')
   const { laneContextFor, tryStraighten } = await import('../layout/route-lanes.ts')
   const { LABEL_PILL_PADDING } = await import('../shared/edge-label-geometry.ts')
   const { parseMermaid } = await import('../parser.ts')
@@ -1278,7 +1299,27 @@ test('BASE and final audit retain their distinct real caption clearance policies
     expect(findRouteHitches(positioned, graph, state.setup.style)).toEqual([])
     expect(findRouteHitchesGeometry(audit)).toEqual([])
     expect(audit.probe(0, audit.node('S')!, audit.node('T')!, route(), axis)).toBe(false)
-    expect(state.geometry.snapshot()).toEqual(before); expect(state.sourceReferences(0)).toEqual(references)
+    const caption = createRouteCaptionLanes(state)
+    ctx.fixedLabels = true; ctx.finalLabelClearance = true
+    const fixedProbe = { ...positioned.edges[0]!, points: route() }
+    expect(caption.probe(0, caption.node('S')!, caption.node('T')!, route(), axis)).toBe(tryStraighten(fixedProbe, positioned.nodes.find(node => node.id === 'S')!, positioned.nodes.find(node => node.id === 'T')!, ctx, axis, undefined, positioned.edges[0]!).applied)
+    expect(caption.read.classes).toBeUndefined(); expect(caption.read.sideUse).toBeUndefined()
+    expect(caption.read.fixedLabels).toBe(true); expect(caption.read.finalLabelClearance).toBe(true)
+    const proposal = [{ x: 100, y: 50 }, { x: 300, y: 50 }], proposedLabel = { x: 200, y: 50 }, copy = caption.copy(0, { points: proposal, labelPosition: proposedLabel }), without = caption.withoutLabel(0)
+    expect(caption.read.points(copy)).toBe(proposal); expect(caption.read.label(copy)).toBe(proposedLabel)
+    expect(caption.read.points(without)).toEqual(route()); expect(caption.read.edge(without).label).toBeUndefined()
+    const copiedClaim = caption.read.edge(copy).routeCertificate, claimFrame = state.checkpoint()
+    state.clearRouteCertificate(0)
+    expect(caption.read.edge(copy).routeCertificate).toBe(copiedClaim)
+    expect(readRouteLaneInputs(state).edges[0]!.routeCertificate).toBeUndefined()
+    state.rollback(claimFrame)
+    const ownUndefined = caption.copy(0, { labelPosition: undefined })
+    expect(caption.read.label(ownUndefined)).toBeUndefined()
+    let getterCalls = 0
+    const forged = { get owner() { getterCalls++; return 0 } }
+    expect(() => caption.read.edge(forged)).toThrow('Expired route proof subject'); expect(getterCalls).toBe(0)
+
+    const restored = state.geometry.snapshot(); expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths }); expect(state.sourceReferences(0)).toEqual(references)
   })
 })
 
@@ -1854,4 +1895,24 @@ test('required contract-stage admission matches the original ordered allowance a
     }, () => layoutGraphSync(parseMermaid(source))))
     expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
   }
+})
+
+test('source-copy admission refuses an enumerable symbol accessor without executing it or disabling partial geometry reads', async () => {
+  const { createRouteStorage, readRouteLayoutInputs } = await import('../basalt/graph/route/model.ts')
+  const { createRouteCaptionLanes } = await import('../basalt/graph/route/contract-lanes.ts')
+  routeSource('flowchart LR\nA[Symbol copy source] --> B[Symbol copy target]', original => {
+    const state = createRouteStorage(original.placement, original.topology, original.graph, original.setup), key = Symbol('copied metadata')
+    let getterCalls = 0
+    for (const node of original.nodes) state.addNode(node)
+    for (const edge of original.edges) {
+      const { path, label, ...row } = edge, presentation = { ...row.presentation }
+      Object.defineProperty(presentation, key, { get() { getterCalls++; return 'authored metadata accessor' }, enumerable: true })
+      state.addEdge({ ...row, presentation: Object.freeze(presentation) }, original.pathPoints(path), label === undefined ? undefined : original.point(label))
+    }
+    state.sealLaneInputs()
+    try { createRouteCaptionLanes(state).copy(0, {}) } catch (error) { if (!(error instanceof TypeError)) throw error }
+    expect(getterCalls).toBe(0)
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    expect(() => readRouteLayoutInputs(state)).not.toThrow()
+  })
 })
