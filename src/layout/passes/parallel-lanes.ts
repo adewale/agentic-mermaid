@@ -17,6 +17,19 @@ import { routeCandidateMarkerBlocker } from '../route-marker-clearance.ts'
 import { portLaneInkClear, portLaneInkWork, withinPortLaneBudget } from './port-lanes.ts'
 import type { PortLaneRead } from './port-access.ts'
 
+/** Original stage10/11 enablement over the actual relationship metadata. */
+export function hasParallelGeometryPair<Edge>(edges: readonly Edge[], data: (edge: Edge) => Pick<PositionedEdge, 'source' | 'target' | 'label'>, labeledOnly = false): boolean {
+  const seen = new Set<string>()
+  for (const member of edges) {
+    const edge = data(member)
+    if (edge.source === edge.target || (labeledOnly && !edge.label)) continue
+    const pair = JSON.stringify([edge.source, edge.target])
+    if (seen.has(pair)) return true
+    seen.add(pair)
+  }
+  return false
+}
+
 export function segmentIntersectsLabelBox(a: Point, b: Point, box: { x: number; y: number; w: number; h: number }, pad = 2): boolean {
   const x1 = box.x - pad, x2 = box.x + box.w + pad, y1 = box.y - pad, y2 = box.y + box.h + pad
   if (Math.abs(a.x - b.x) < 0.01) {
@@ -265,12 +278,16 @@ function parallelLaneProposalAllowed(edges: PositionedEdge[], proposed: Parallel
   }
   if (options?.labelClearance && !parallelLaneLabelAdmission(edges, proposed, options.labelClearance)) return false
   const extraCrossings = countEdgeCrossings(candidate, involved) - countEdgeCrossings(edges, involved)
-  if (!options?.allowCrossingsForOverlap) return extraCrossings <= 0
+  if (!options?.allowCrossingsForOverlap) return parallelCrossingBudgetAccepts(extraCrossings)
   const repairedPairs = countParallelRouteOverlaps(edges, involved) - countParallelRouteOverlaps(candidate, involved)
+  return parallelCrossingBudgetAccepts(extraCrossings, repairedPairs)
+}
+
+/** Same source budget on this proposal alone; unrelated buckets cannot pay. */
+export function parallelCrossingBudgetAccepts(extraCrossings: number, repairedPairs?: number): boolean {
+  if (repairedPairs === undefined) return extraCrossings <= 0
   if (repairedPairs < 0) return false
   if (extraCrossings <= 0) return true
-  // Evaluate this proposal alone: unrelated bucket improvements cannot pay for
-  // a crossing introduced solely to reduce bends or move preferred ports.
   return extraCrossings <= repairedPairs
 }
 
