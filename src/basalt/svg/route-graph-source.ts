@@ -102,6 +102,7 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
     const presentation = row.presentation
     const id = optionalString(capture(presentation, 'id')), source = string(capture(presentation, 'source')), target = string(capture(presentation, 'target'))
     const label = optionalString(capture(presentation, 'label')), curve = optionalString(capture(presentation, 'curve')), animation = optionalString(capture(presentation, 'animation'))
+    if (animation !== undefined && animation !== 'fast' && animation !== 'slow') refused()
     const style = capture(presentation, 'style'), hasArrowStart = capture(presentation, 'hasArrowStart'), hasArrowEnd = capture(presentation, 'hasArrowEnd'), animate = capture(presentation, 'animate')
     if (style !== 'solid' && style !== 'dotted' && style !== 'thick' && style !== 'invisible') refused()
     if (typeof hasArrowStart !== 'boolean' || typeof hasArrowEnd !== 'boolean' || animate !== undefined && typeof animate !== 'boolean') refused()
