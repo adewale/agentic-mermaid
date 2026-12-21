@@ -35,3 +35,7 @@ export { emitRouteFanouts } from './fanout.ts'
 export { routeParallelLanes } from './parallel.ts'
 
 export { routeDuplicateLanes } from './duplicates.ts'
+
+export { seatRouteSourceLanes, exchangeRouteArrivals } from './arrivals.ts'
+
+export { runRouteContractStage } from './contracts.ts'
