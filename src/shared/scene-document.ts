@@ -11,7 +11,13 @@ export function sceneDocument(family: string, size: { width: number; height: num
 
 export function drawingDocument<T>(marks: DrawingFactory<T>, family: string, size: { width: number; height: number }, colors: DiagramColors, transparent: boolean, parts: T[]): DrawingDocument<T> {
   const font = colors.font ?? 'Inter'
-  const shadow = buildShadowDefs(colors)
+  const recipe = { id: 'prelude', width: size.width, height: size.height, colors, transparent, font, hasMonoFont: false }
+  let open: T
+  if (marks.commonDocumentOpen) open = marks.commonDocumentOpen(recipe)
+  else {
+    const shadow = buildShadowDefs(colors)
+    open = marks.documentOpen(recipe, `${svgOpenTag(size.width, size.height, colors, transparent)}\n${buildStyleBlock(font, false, colors.shadow, colors.embedFontImport)}${shadow ? `\n<defs>${shadow}</defs>` : ''}`)
+  }
   return {
     family,
     width: size.width,
@@ -19,7 +25,7 @@ export function drawingDocument<T>(marks: DrawingFactory<T>, family: string, siz
     colors,
     transparent,
     parts: [
-      marks.documentOpen({ id: 'prelude', width: size.width, height: size.height, colors, transparent, font, hasMonoFont: false }, `${svgOpenTag(size.width, size.height, colors, transparent)}\n${buildStyleBlock(font, false, colors.shadow, colors.embedFontImport)}${shadow ? `\n<defs>${shadow}</defs>` : ''}`),
+      open,
       ...parts,
       marks.documentClose(),
     ],

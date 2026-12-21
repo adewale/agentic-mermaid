@@ -6,11 +6,17 @@ import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createGeometrySlab } from '../basalt/core/slab.ts'
 import { createLeafPaintList, writeLeaves } from '../basalt/svg/leaves.ts'
 import { recordPacketLeaves } from '../basalt/svg/packet-recorder.ts'
-import { lowerPacketScene } from '../packet/renderer.ts'
+import { recordPacketDocument } from '../basalt/svg/packet-recorder.ts'
+import { writePacketDocument } from '../basalt/svg/packet-document.ts'
+import { captureCommonHeader, writeCommonHeader } from '../basalt/svg/common-header.ts'
+import { lowerPacketDrawing, lowerPacketScene } from '../packet/renderer.ts'
 import type { PositionedPacketDiagram } from '../packet/types.ts'
 import { resolvedFamilyRenderContextOf } from '../render-contract.ts'
 import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy } from '../output-security.ts'
 import type { SceneNode } from '../scene/ir.ts'
+import { DefaultBackend } from '../scene/backend.ts'
+import { drawDirect } from '../scene/direct-drawing.ts'
+import type { DrawingProducer } from '../scene/drawing.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
@@ -62,7 +68,59 @@ describe('Basalt packet leaf writer', () => {
       expect(verifySvgDocumentEnvelope(svg)).toBe(true)
       expect(verifyNoExternalRefs(svg).ok).toBe(true)
       expect(applyOutputSecurityPolicy(svg, 'strict').svg).toBe(svg)
+      const recordedDocument = recordPacketDocument(ctx, fixture.source)
+      expect(writePacketDocument(recordedDocument).svg).toBe(DefaultBackend.render(lowerPacketScene(ctx), { seed: 0 }))
     }
+  })
+
+  test('complete backend documents preserve fonts, resources, transparency, title bands and field-group boundaries', () => {
+    const official = extractOfficialCorpus().find(fixture => fixture.family === 'packet')!.source
+    // Existing packet-family regression: title + partial fields + descending
+    // bit order and Unicode, without changing what each field's width encodes.
+    const titled = '\uFEFF---\ntitle: Register\nconfig:\n  packet:\n    bitsPerRow: 8\n    bitOrder: descending\n---\n%% retained wrapper\npacket\n+3: "Mode"\n+1: "EN"\n+4: "界"\n'
+    const scenarios: Array<{ source: string; options: RenderOptions; backdrop?: boolean }> = [
+      { source: official, options: { font: 'IBM Plex Sans', shadow: true }, backdrop: true },
+      { source: official, options: { font: '"Open Sans", Arial', transparent: true, shadow: true }, backdrop: true },
+      { source: official, options: { font: 'var(--brand-font)', bg: '#111827', fg: '#e5e7eb' } },
+      { source: official, options: { font: 'Inter', embedFontImport: true } },
+      { source: titled, options: { font: 'Inter', style: { roles: { node: { paddingX: 20, cornerRadius: 11 }, 'group-header': { letterSpacing: 0.5 } } } }, backdrop: true },
+    ]
+    for (const { source, options, backdrop } of scenarios) {
+      const ctx = context(source, options), document = recordPacketDocument(ctx, source)
+      const backendContext = { seed: 0, ...(backdrop ? { style: {} } : {}) }
+      const written = writePacketDocument(document, backendContext)
+      expect(written.svg).toBe(DefaultBackend.render(lowerPacketScene(ctx), backendContext))
+      expect(written.svg).toBe(drawDirect(lowerPacketDrawing as DrawingProducer, ctx, 'packet', backendContext.style, true).svg)
+      const root = scanSvgStartTags(written.svg)[0]!
+      const rootAttributes = Object.fromEntries(root.attributes.map(attribute => [attribute.name, attribute.value]))
+      expect(written.header.width).toBe(Number(rootAttributes.width))
+      expect(written.header.height).toBe(Number(rootAttributes.height))
+      expect(verifySvgDocumentEnvelope(written.svg)).toBe(true)
+      if (!options.embedFontImport) expect(verifyNoExternalRefs(written.svg).ok).toBe(true)
+      else expect(written.svg).toContain('@import url(')
+      expect(Boolean(written.pageBackdrop)).toBe(Boolean(backdrop && !options.transparent))
+      expect(document.groups.length).toBe(ctx.positioned.fields.length)
+      document.groups.forEach((group, i) => {
+        const field = ctx.positioned.fields[i]!
+        expect({ fieldId: group.fieldId, start: group.start, end: group.end }).toEqual({ fieldId: field.fieldId, start: field.start, end: field.end })
+        expect(document.list.identities[group.owner]!.id).toBe(field.id)
+      })
+      const before = written.svg
+      ctx.positioned.fields[0]!.fieldId = 'changed-after-capture'
+      expect(writePacketDocument(document, backendContext).svg).toBe(before)
+      expect(written.leaves.observation.operations.filter(operation => operation.kind === 'prepared-text').every(operation => !operation.complete)).toBe(true)
+    }
+  })
+
+  test('only source-owned typed document recipes can introduce shell or resource bytes', () => {
+    const recipe = { id: 'prelude', width: 100, height: 80, colors: { bg: '#fff', fg: '#111' }, transparent: false, font: 'Inter', hasMonoFont: false }
+    expect(() => writeCommonHeader(recipe)).toThrow('constructor-owned')
+    expect(() => captureCommonHeader({ ...recipe, extraCss: '</style><script>run()</script>' } as never)).toThrow('Unsupported common header field')
+    expect(() => captureCommonHeader({ ...recipe, colors: { bg: 'url(https://untrusted.invalid)', fg: '#111' } })).toThrow('safe palette')
+    const owned = captureCommonHeader(recipe), before = writeCommonHeader(owned)
+    recipe.colors.bg = '#123456'
+    expect(writeCommonHeader(owned)).toBe(before)
+    expect(() => writePacketDocument({ header: owned, list: {} as never, groups: [], parts: [] })).toThrow('recorded document')
   })
 
   test('records post-format rectangle numbers independently of source geometry and preserves semantic escaping', () => {
