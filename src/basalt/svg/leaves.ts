@@ -13,7 +13,8 @@ import { createGeometrySlab, slabUsesIdentityTable } from '../core/slab.ts'
 import type { IdentityEntry, IdentityTable } from '../core/tables.ts'
 
 export interface LeafPaint { readonly fill?: string; readonly stroke?: string; readonly strokeWidth?: string }
-interface LeafBase { readonly owner: number; readonly identity?: number; readonly className?: string; readonly paint: LeafPaint }
+export type WrittenIdentity = Readonly<Pick<IdentityEntry, 'id' | 'role'>>
+interface LeafBase { readonly owner: number; readonly identity?: number; readonly className?: string; readonly paint: LeafPaint; readonly diagnosticIdentity?: WrittenIdentity }
 export interface RectangleOperation extends LeafBase {
   readonly kind: 'rect'
   readonly primitive: Readonly<{ kind: 'box'; index: number }>
@@ -40,6 +41,11 @@ export interface WrittenLeafOperation {
   readonly owner: number
   readonly primitive: LeafOperation['primitive']
   readonly sourcePrimitive: LeafOperation['primitive']
+  /** Source diagnostic name and declared ownership are not emitted DOM ids. */
+  readonly diagnosticIdentity?: WrittenIdentity
+  readonly declaredOwner: Readonly<{ index: number; id: string; role: IdentityEntry['role'] }>
+  readonly publicIdentity?: WrittenIdentity
+  readonly className?: string
   /** Rectangle scalar observations are complete. Actual text root/line/fragment
    * attributes are retained below, but no independent glyph/ink containment or
    * paint proof may be inferred from this emission trace.
@@ -90,7 +96,7 @@ export function createLeafPaintList<Unit extends PixelGeometryUnit>(slab: Geomet
   const retained = Object.freeze([...texts])
   for (const block of retained) if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block)) throw new TypeError('Writer requires genuine immutable prepared pixel text')
   const captured = operations.map(input => {
-    keys(input, input.kind === 'rect' ? ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'rx', 'ry'] : ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'text', 'anchor'])
+    keys(input, input.kind === 'rect' ? ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'rx', 'ry', 'diagnosticIdentity'] : ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'text', 'anchor', 'diagnosticIdentity'])
     reference(input.owner, roster.length)
     if (input.identity !== undefined) {
       reference(input.identity, roster.length)
@@ -100,7 +106,9 @@ export function createLeafPaintList<Unit extends PixelGeometryUnit>(slab: Geomet
     keys(input.primitive, ['kind', 'index'])
     const className = input.className
     if (className !== undefined && (typeof className !== 'string' || !CLASS_TOKENS.test(className))) throw new TypeError('Writer class names must be inert CSS tokens')
-    const base = { owner: input.owner, ...(input.identity !== undefined ? { identity: input.identity } : {}), ...(className !== undefined ? { className } : {}), paint: capturePaint(input.paint) }
+    const diagnostic = input.diagnosticIdentity ? { id: input.diagnosticIdentity.id, role: input.diagnosticIdentity.role } : undefined
+    if (diagnostic) { keys(input.diagnosticIdentity!, ['id', 'role']); carriable(diagnostic.id); carriable(diagnostic.role) }
+    const base = { owner: input.owner, ...(input.identity !== undefined ? { identity: input.identity } : {}), ...(className !== undefined ? { className } : {}), ...(diagnostic ? { diagnosticIdentity: Object.freeze(diagnostic) } : {}), paint: capturePaint(input.paint) }
     if (input.kind === 'rect') {
       if (input.primitive.kind !== 'box') throw new TypeError('Rectangle must reference a box')
       reference(input.primitive.index, geometry.boxes.owner.length)
@@ -135,6 +143,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
   for (const op of list.operations) {
     const numbers: Record<string, number> = {}
     const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string } = {}
+    let publicIdentity: WrittenIdentity | undefined, emittedClass: string | undefined
     const attribute = (name: string, value: string | number): string => {
       if (typeof value === 'string' && (name === 'fill' || name === 'stroke') && resolveColor) {
         value = resolveColor.attribute(value) ?? value
@@ -146,12 +155,13 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (name === 'stroke-width') writtenPaint.strokeWidth = text
       return ` ${name}="${escapeAttr(text)}"`
     }
-    const hooks = (): string => op.className !== undefined ? attribute('class', op.className) : ''
+    const hooks = (): string => op.className !== undefined ? attribute('class', emittedClass = op.className) : ''
     const paint = (): string => (op.paint.fill !== undefined ? attribute('fill', op.paint.fill) : '') + (op.paint.stroke !== undefined ? attribute('stroke', op.paint.stroke) : '') + (op.paint.strokeWidth !== undefined ? attribute('stroke-width', op.paint.strokeWidth) : '')
     const identity = (): string => {
       if (op.identity === undefined) return ''
       const entry = list.identities[op.identity]!
       if (!hasDomSvgIdentityRole(entry.role)) return ''
+      publicIdentity = Object.freeze({ id: entry.id, role: entry.role })
       return attribute('data-id', entry.id) + attribute('data-role', entry.role)
     }
     let svg: string, primitive: LeafOperation['primitive']
@@ -179,7 +189,8 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       primitive = Object.freeze({ kind: 'point', index: emitted.appendPoint({ owner: op.owner, role: 'text-anchor', x: numbers.x, y: numbers.y }) })
     }
     leaves.push(svg)
-    observed.push(Object.freeze({ kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, complete: op.kind === 'rect', numbers: Object.freeze(numbers), paint: Object.freeze(writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: Object.freeze(textEmission) } : {}) }))
+    const declared = list.identities[op.owner]!
+    observed.push(Object.freeze({ kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : {}), declaredOwner: Object.freeze({ index: op.owner, id: declared.id, role: declared.role }), ...(publicIdentity ? { publicIdentity } : {}), ...(emittedClass !== undefined ? { className: emittedClass } : {}), complete: op.kind === 'rect', numbers: Object.freeze(numbers), paint: Object.freeze(writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: Object.freeze(textEmission) } : {}) }))
   }
   return Object.freeze({ svg: leaves.join('\n'), leaves: Object.freeze(leaves), source: Object.freeze({ identity: list.geometry.identity, revision: list.geometry.revision }), observation: Object.freeze({ geometry: emitted.snapshot(), operations: Object.freeze(observed) }), limitations: Object.freeze(['Leaf output only; document shell, style/font resources, accessibility injection, namespaces and final security policy are not implemented by this leaf emitter.', 'Prepared text observations include actual root/line/fragment attributes; descendant glyph ink and independent paint certification remain unverified.', 'Retained prepared-block ownership does not establish measurement execution/profile provenance.']) })
 }
