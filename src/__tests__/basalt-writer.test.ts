@@ -1,3 +1,5 @@
+import { createRouteStorage } from '../basalt/graph/route/model.ts'
+import { prepareRouteNodes } from '../basalt/graph/route/prepare.ts'
 import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
 import { recordDirectRectangleDocument, writeDirectRectangleSvg } from '../basalt/svg/direct-rectangle.ts'
 import { prepareRenderInput } from '../agent/render-input.ts'
@@ -1068,7 +1070,7 @@ describe('Basalt authentic same-slab rectangle documents', () => {
     expect(value.request.renderOptions.padding).toBe(3.141592653589793)
   })
   test('late unsupported content and source accessors refuse before paint or identity publication', () => {
-    for (const source of ['flowchart TD\nA\nB((Circle))', 'flowchart LR\nA --> B', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\nA\nnote right of A : Note', 'stateDiagram-v2\nA : Alpha\nB : Beta']) {
+    for (const source of ['flowchart TD\nA\nB((Circle))', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\nA\nnote right of A : Note', 'stateDiagram-v2\nA : Alpha\nB : Beta']) {
       const value = nativeRouteRequest(source), revision = value.state.geometry.revision, ids = value.state.placement.identities.entries.length, boxes = value.state.geometry.boxes.owner.length, points = value.state.geometry.points.owner.length
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow('empty or flat')
       expect(value.state.geometry.revision).toBe(revision)
@@ -1242,5 +1244,121 @@ describe('Basalt constructor-owned direct rectangle requests', () => {
     for (const source of ['flowchart TD\nA --> B', 'flowchart TD\nA((Circle))', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\nA : Alpha', 'packet\n+8: "A"']) expect(() => writeDirectRectangleSvg(source)).toThrow()
     expect(() => writeDirectRectangleSvg('flowchart TD\nA', { layoutSafety: 'strict' })).toThrow()
     expect(() => writeDirectRectangleSvg('flowchart TD\nA', { graphLayout: { quality: 'balanced' } })).toThrow()
+  })
+})
+
+
+/** Expected-only scalar view for the OLD renderer. The candidate receives only
+ * authentic current RouteStorage and never this projection or legacy output. */
+function currentGraphWriterOracle(value: ReturnType<typeof nativeRouteRequest>, source: string, options: RenderOptions, recorded: ReturnType<typeof recordRouteGraphDocument>) {
+  const reference = graphContext(source, options), prior = reference.positioned
+  const frame = value.state.box(value.canvas), titleOwner = value.state.placement.identities.find('diagram-title', 'title')
+  const titleOp = recorded.labelList.operations.find(op => op.owner === titleOwner && op.kind === 'prepared-text')
+  const title = titleOp?.kind === 'prepared-text' ? { text: recorded.labelList.texts[titleOp.text]!.text, block: recorded.labelList.texts[titleOp.text]!, x: recorded.geometry.points.x[titleOp.primitive.index]!, y: recorded.geometry.points.y[titleOp.primitive.index]! } : undefined
+  return { ...reference, positioned: { width: frame.width, height: frame.height,
+    nodes: value.state.nodes.map(node => { const priorNode = prior.nodes.find(old => old.id === node.source.id); if (!priorNode) throw new Error('No original node metadata'); const body = value.state.box(node.box); return { ...priorNode, x: body.x, y: body.y, width: body.width, height: body.height, labelBlock: node.labelBlock } }),
+    edges: value.state.edges.map(edge => { const old = prior.edges.find(old => old.edgeIndex === edge.sourceIndex); if (!old) throw new Error('No original edge occurrence'); return { ...old, ...edge.presentation, points: value.state.pathPoints(edge.path), labelPosition: edge.label === undefined ? undefined : value.state.point(edge.label), labelBlock: edge.labelBlock } }), groups: [], ...(title ? { title } : {}),
+  } }
+}
+
+describe('Basalt same-current-geometry connected rectangle writer', () => {
+  test('resources, final occurrences and prepared companion labels match the old renderer on the same current geometry', () => {
+    const sources = [
+      'flowchart LR\nA e1@-->|First| B\nA e2@-->|Second| B\nB -->|Return| A\nclassDef hot stroke:#996633,stroke-width:3px\nclass e1 hot',
+      'flowchart TD\nA[Alpha] A@-->|Authored ID collision| B[Beta]\nA o--o B\nA x--x B',
+      'flowchart LR\nA -->|<b>Bold</b><br/>var(--_line) 界| B\nB -.->|Dotted| C\nA ==>|Thick| C',
+      'flowchart LR\nA e1@-->|Curved| B\nA e2@-->|Animated| B\ne1@{curve: basis}\ne2@{animate: true}',
+      '---\ntitle: Current geometry title\n---\nflowchart LR\nA -->|Retained label| B',
+    ]
+    const options = [{}, { style: { roles: { edge: { bendRadius: 7.125 } } }, shadow: true, idPrefix: 'same-', compact: true }] satisfies RenderOptions[]
+    for (const source of sources) for (const option of options) {
+      const value = nativeRouteRequest(source, option), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, option, recorded)
+      expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+      const expected = recordGraphDocument(oracle, source), finalOptions = { idPrefix: option.idPrefix, compact: option.compact, pageBackdrop: value.request.appearance.styled }
+      expect(writeFinalGraphSvg(recorded, finalOptions).svg).toBe(writeFinalGraphSvg(expected, finalOptions).svg)
+      expect(recorded.operations.map(operation => operation.metadata.id)).toEqual(expected.operations.map(operation => operation.metadata.id))
+      expect(recorded.operations.map(operation => operation.metadata.publicId)).toEqual(expected.operations.map(operation => operation.metadata.publicId))
+      expect(recorded.markers.map(marker => marker.id)).toEqual(expected.markers.map(marker => marker.id))
+      for (const operation of recorded.operations) {
+        const row = value.state.edges.find(edge => edge.path === operation.sourcePath)
+        expect(row?.owner).toBe(operation.identity)
+        const refs = operation.route.kind === 'polyline' ? operation.route.points : [operation.route.start, ...operation.route.commands.flatMap(command => command.kind === 'line' ? [command.end] : command.kind === 'quadratic' ? [command.control, command.end] : [command.control1, command.control2, command.end])]
+        for (const ref of refs) expect(recorded.geometry.points.owner[ref]).toBe(operation.identity)
+        if (operation.route.kind === 'path') for (const command of operation.route.commands) {
+          if (command.kind === 'quadratic') expect(recorded.geometry.points.role[command.control]).toBe('curve-control')
+          if (command.kind === 'cubic') { expect(recorded.geometry.points.role[command.control1]).toBe('curve-control'); expect(recorded.geometry.points.role[command.control2]).toBe('curve-control') }
+        }
+      }
+    }
+  })
+  test('short and invisible occurrences plus a missing anchor preserve the source conditions and rollback custody', () => {
+    const source = 'flowchart LR\nA -->|Short| B\nA -->|Visible| B\nB -->|Fallback| A', original = nativeRouteRequest(source, { style: { roles: { edge: { bendRadius: 8 } } } })
+    // Seed the genuine owning constructor with a legal absent label anchor.
+    // The current source setter deliberately cannot remove an active anchor.
+    // These are actual direct placement/extraction inputs, never legacy output.
+    const state = createRouteStorage(original.state.placement, original.state.topology, original.state.graph, original.state.setup)
+    prepareRouteNodes(state)
+    for (const [at, edge] of original.state.edges.entries()) {
+      const { path, label, ...metadata } = edge
+      state.addEdge(metadata, original.state.pathPoints(path), at === 2 || label === undefined ? undefined : original.state.point(label))
+    }
+    const value = { ...original, state, canvas: appendFinalRouteCanvas(state) }, checkpoint = state.checkpoint()
+    value.state.setRoute(0, [value.state.pathPoints(value.state.edges[0]!.path)[0]!])
+    const sourcePaths = value.state.edges.map(edge => edge.path), sourceAnchors = value.state.edges.map(edge => edge.label), before = value.state.geometry.snapshot()
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, { style: { roles: { edge: { bendRadius: 8 } } } }, recorded)
+    expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+    expect(recorded.operations.map(operation => operation.metadata.id)).toEqual(['edge:A->B#0', 'edge:B->A#0'])
+    expect(value.state.edges.map(edge => edge.path)).toEqual(sourcePaths)
+    expect(value.state.edges.map(edge => edge.label)).toEqual(sourceAnchors)
+    expect(value.state.edges[2]!.label).toBeUndefined()
+    expect(recorded.geometry.points.owner.length).toBeGreaterThan(before.points.owner.length)
+    value.state.rollback(checkpoint)
+    expect(isRecordedGraphDocument(recorded)).toBe(false)
+    expect(() => writeGraphDocument(recorded)).toThrow('stale')
+    const invisible = nativeRouteRequest('flowchart LR\nA ~~~ B')
+    const hidden = recordRouteGraphDocument(invisible.state, invisible.canvas, invisible.request)
+    expect(hidden.operations).toHaveLength(1)
+    expect(writeGraphConnectors(hidden).observation.operations[0]!.written).toBe(false)
+    expect(writeGraphConnectors(hidden).connectors).toEqual([''])
+  })
+  test('uncaptured authored edge accessors reject without execution and late class edits stale the sealed source', () => {
+    const source = 'flowchart LR\nA named@-->|Label| B\nclassDef hot stroke:#336699\nclass named hot', original = nativeRouteRequest(source)
+    const state = createRouteStorage(original.state.placement, original.state.topology, original.state.graph, original.state.setup)
+    prepareRouteNodes(state)
+    let reads = 0
+    for (const edge of original.state.edges) {
+      const { path, label, presentation, ...metadata } = edge, { curve: _curve, ...data } = presentation
+      const guarded = Object.freeze(Object.assign(Object.create({ get curve() { reads++; return 'basis' } }), data))
+      state.addEdge({ ...metadata, presentation: guarded }, original.state.pathPoints(path), label === undefined ? undefined : original.state.point(label))
+    }
+    const canvas = appendFinalRouteCanvas(state), revision = state.geometry.revision, owners = state.placement.identities.entries.length
+    expect(reads).toBe(0)
+    expect(() => recordRouteGraphDocument(state, canvas, original.request)).toThrow()
+    expect(reads).toBe(0)
+    expect(state.geometry.revision).toBe(revision)
+    expect(state.placement.identities.entries.length).toBe(owners)
+    const value = nativeRouteRequest(source), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), classes = value.state.edges[0]!.presentation.classNames
+    if (!classes) throw new Error('Expected actual authored classes')
+    classes.push('changed')
+    try { expect(isRecordedGraphDocument(recorded)).toBe(false); expect(() => writeGraphDocument(recorded)).toThrow() } finally { classes.pop() }
+    expect(isRecordedGraphDocument(recorded)).toBe(true)
+  })
+  test('actual route and prepared anchor handles retain semantic owners independently from printed edge IDs', () => {
+    const source = 'flowchart LR\nA[Alpha] named@-->|Retained label| B[Beta]', value = nativeRouteRequest(source), before = value.state.edges.map(edge => ({ path: edge.path, anchor: edge.label, block: edge.labelBlock }))
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, {}, recorded)
+    expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+    expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
+    for (const [at, operation] of recorded.operations.entries()) {
+      const row = value.state.edges[at]!, start = recorded.geometry.paths.pointStart[row.path]!, count = recorded.geometry.paths.pointCount[row.path]!
+      expect(operation.identity).toBe(row.owner)
+      expect(operation.sourcePath).toBe(before[at]!.path)
+      expect(writeGraphConnectors(recorded).observation.operations[at]!.sourcePath).toBe(before[at]!.path)
+      expect(operation.route.kind).toBe('polyline')
+      if (operation.route.kind === 'polyline') expect(operation.route.points).toEqual(Array.from({ length: count }, (_, index) => start + index))
+      const label = recorded.labelList.operations.find(op => op.kind === 'prepared-text' && op.primitive.index === before[at]!.anchor)
+      expect(label?.owner).toBe(row.owner)
+      if (label?.kind === 'prepared-text') expect(recorded.labelList.texts[label.text]).toBe(before[at]!.block)
+    }
+    expect(() => writeDirectRectangleSvg(source)).toThrow()
   })
 })
