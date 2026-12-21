@@ -1,5 +1,5 @@
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
-import type { EdgeMarker, EdgeStyle, NodeShape, PositionedDiagram, PositionedEdge, PositionedGroup, Point, RenderContext } from '../types.ts'
+import type { EdgeMarker, EdgeStyle, NodeShape, PositionedDiagram, PositionedEdge, PositionedGroup, PositionedStateNote, Point, RenderContext } from '../types.ts'
 import type { ConnectorDirection, MarkerDescriptor, SceneDoc, SceneNode, ScenePoint, SemanticChannels } from './ir.ts'
 import * as marks from './marks.ts'
 import type { ConnectorPathCommands } from './connector-geometry.ts'
@@ -91,6 +91,32 @@ export interface GraphGroupDrawingFactory<T, Ref> {
   text(marks: DrawingFactory<T>, reference: Ref, fields: Parameters<typeof marks.text>[0]): T
   band(marks: DrawingFactory<T>, reference: Ref, recipe: GraphHeaderBandRecipe): T
 }
+/** The existing attached-State-note program, with its frame and genuine
+ * drawing handles supplied by the selected consumer. */
+export type GraphStateNoteDrawingMetadata = Readonly<Pick<PositionedStateNote, 'id' | 'target' | 'side' | 'text' | 'textContent' | 'textBlock'>>
+export interface GraphStateNoteLeaderRecipe {
+  readonly id: string
+  readonly from: string
+  readonly to: string
+  readonly targetRole: 'node' | 'group'
+  readonly points: Point[]
+  readonly paint: Readonly<{ stroke: string; strokeWidth: string; strokeDasharray: '4 3' }>
+}
+export interface GraphStateNoteDrawingFactory<T, Ref> {
+  metadata(reference: Ref): GraphStateNoteDrawingMetadata
+  frame(reference: Ref): Readonly<{ x: number; y: number; width: number; height: number }>
+  anchor(reference: Ref): Point
+  shape(marks: DrawingFactory<T>, reference: Ref, fields: Parameters<typeof marks.shape>[0]): T
+  text(marks: DrawingFactory<T>, reference: Ref, fields: Parameters<typeof marks.text>[0]): T
+  leader(marks: DrawingFactory<T>, reference: Ref, recipe: GraphStateNoteLeaderRecipe): T
+}
+export interface GraphStateNoteGroupRecipe<T> {
+  readonly id: string
+  readonly publicId: string
+  readonly target: string
+  readonly side: 'left' | 'right'
+  readonly children: readonly { node: T; indent: number }[]
+}
 /** Existing ordinary/concurrency subgraph wrapper; no opaque markup. */
 export interface GraphSubgraphGroupRecipe<T> {
   readonly kind: 'subgraph' | 'concurrency-region'
@@ -151,6 +177,7 @@ export type DrawingFactory<T> = {
   commonDocumentOpen?(recipe: CommonDocumentRecipe): T
   graphDocumentOpen?(recipe: CommonDocumentRecipe): T
   graphSubgraphGroup?(recipe: GraphSubgraphGroupRecipe<T>): T
+  graphStateNoteGroup?(recipe: GraphStateNoteGroupRecipe<T>): T
   graphHeaderBand?(recipe: GraphHeaderBandRecipe): T
   graphDocumentNodePath?(recipe: GraphDocumentNodePathRecipe): T
   graphNodeGroup?(recipe: GraphNodeGroupRecipe<T>): T

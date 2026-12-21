@@ -16,14 +16,15 @@ integration decisions and evidence; it is not a second backlog.
   components and the complete source self-loop lifecycle are integrated.
   Numeric loops and the whole central14 producer use constructor-captured
   authority. The complete numeric obstacle/marker/inward sequence is integrated;
-  certification is porting remaining label/route finishing16/17. The actual14
-  hard-record/metric allowance is integrated; route is joining arrivals12/13
-  with genuine private-copy execution. Complete sequential routing remains open.
+  numeric label/route finishing16/17 is integrated as component behavior. The
+  actual14 hard-record/metric allowance is integrated; route is joining
+  arrivals12/13 with genuine private-copy execution. Full sequence remains open.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
   existing source viewport finishing for the whole admitted program including
-  connectors/markers/companion labels/title. Writer is adding State attached
-  notes. The paired constructor remains unconnected plain/rounded only.
+  connectors/markers/companion labels/title and attached State notes. Writer is
+  adding the closed numeric semantic/partial-border cohort. The paired
+  constructor remains unconnected plain/rounded only.
   Unsupported complete programs stay fixed/unknown; paint stays unverified.
   Trident code/evidence is on `basalt/baseline`; the separate reviewed Fidelity
   collection is retained below. Full baseline qualification remains incomplete.
@@ -74,6 +75,68 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — State-note drawing and complete numeric label-finishing tail
+
+- Integrated note consumer `aad10ec0d`/callback repair `7cd078704`, whole source
+  finishing `32b27a890`/forwarding repair `4d244b2d8`, protected recipes
+  `f736afed9`/live-type fix `bb94f4564`, and numeric tail `a2a98f62c` with
+  `ad898efe8`/`64e66c2c2`/`b974eafe0`; final root `d28390695`.
+- Attached State notes retain original owner/frame/text-anchor/leader/block and
+  node-or-group relation. Only the existing five fold vertices are derived;
+  note-owned leaders stay separate from graph-edge membership while preserving
+  actual emitted identities/order/ARIA. Complete authenticated notes participate
+  in the existing viewport policy. The repaired frozen9dd matrix is72/72 exact
+  in raw joins/paint/extrema/decisions/backend/finals. Its parser-materialized
+  undeclared-target fixture is not an orphan-omission proof; true missing-target
+  behavior remains separately covered by constructor/placement tests.
+- A genuine title measurement callback exposed a custody defect: replacing a
+  note target/public roster with an accessor executed2/3 getters before eventual
+  rejection. Reauthentication now occurs after valid band measurement and before
+  title owner/geometry publication. Repaired probes execute0 getters, reject,
+  restore exact rows/geometry and retry successfully; original probes remain.
+  Evidence: `/workspace/basalt-artifacts/writer/state-note-*` (final72 report
+  `6898472c1f1452e8fb11f0fdeafe3b4ae94f2163d47c262cd760b9c4640b05a9`).
+- Caption/closing factories supply actual fixed/final BASE, final-claim live
+  straightening/port allocation and exact private query copies. Paid root
+  metadata validates real opaque anchor/vertex aliases, preserving its four-unit
+  distinction without invoking a replaced public helper. Actual spread testing
+  exposed enumerable Symbol getters omitted by complete edge capture; the same
+  descriptor/key policy now includes them, with0 getter calls and partial reader
+  continuation. These are constructor facts, not independent geometry proof.
+- Complete numeric16 performs shared-trunk private channels and settlement;
+  numeric17 performs closing, port reissue, excursions and clipped seats. Actual
+  source limits/order/cache identities/fresh dotted envelopes and fresh-array
+  rejection restoration remain. Publication uses captured writers; caller-owned
+  journals retain source throw semantics. Closing's genuine4→2 hitch repair
+  works with replaced public setters and restores exact refs on caller rollback.
+- Source forwarding review found a missed foreign-owner anchor argument that
+  bypassed one channel rejection, plus a generic-owner halo lookup. Actual9dd
+  and the repair reject the seeded real2131 x30 case; the prior extraction
+  published peer3. The x120 positive control publishes3/4 in both. Nullable slot
+  typing and live/probe handle typing preserve source domains, not new policy.
+  Evidence: `tail-channel-owner-{original,before,repaired}.json`.
+- Frozen source-tail proof retains ALL25 phase outputs/claims/ref flags equal,
+ 24/25 strict rows. The deliberate getter trace differs from9dd (3281 versus
+ 1072 calls), but clean pre-unit6dbc and this unit match exactly1072; this is an
+  inherited limit, not relabelled as a pass or repaired outside scope. Numeric
+  final proof retains310 matching rows and one pre-tail5094 rank-refusal/error;
+  its process exits1/partial qualification. A separate real public-path retry
+  supplies two matching active/escaped attempt1 rows, retaining attempt0. No
+  synthetic fallback or private-bundle proof transport is used. Reports:
+  `finishing-tail-source-forwarding-frozen-comparison.*`,
+  `finishing-tail-preunit-trace.*`, `numeric-finishing-tail-final-frozen-comparison.*`
+  and `numeric-tail-5094-public-family-frozen-comparison.*` in the evidence directory.
+- Root `8404829fc` broad check passes841 tests (38,754 assertions/ten files),
+  lint and public656 bytes. The excursion paint adapter then directly instantiates
+  the existing helper over its genuine live-plus-envelope domain. Final
+  `d28390695` passes163 affected tests (25,761 assertions/five files), focused
+  lint/diff and both canonical checks. Earlier static failures, including the
+  domain mismatch, remain in `notes-finishing-source-*`, `notes-tail-factories-*`
+  and `notes-complete-tail-*`; final checks are `notes-tail-final-*`.
+- Actual12/13 sequencing, complete pipeline/family certification, semantic/path/
+  media coverage, performance gates and all cutovers remain unfinished. Paired
+  request admission is still plain/rounded/unconnected; paint stays unverified.
 
 ### 2026-12-21 — actual contract-stage admission and live note custody
 
