@@ -1,3 +1,4 @@
+import { captureRouteLaneInputs, type RouteLaneInputs } from './lane-inputs.ts'
 import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
 import { bindLayoutRouteEligibility } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout-rubric.ts'
@@ -64,6 +65,8 @@ export interface RouteLayoutEdge {
   readonly label?: number
   /** Only resolved source inline stroke-width, not a complete paint style. */
   readonly inlineStrokeWidth?: string
+  /** Live producer claim, never an independently verified layout fact. */
+  readonly routeCertificate?: RouteEdge['presentation']['routeCertificate']
 }
 export interface RouteLayoutInputs {
   readonly geometry: GeometryView<'raw-pixel'>
@@ -79,6 +82,13 @@ const layoutReaders = new WeakMap<object, () => RouteLayoutInputs>()
 export function readRouteLayoutInputs(value: unknown): RouteLayoutInputs {
   const read = value !== null && typeof value === 'object' ? layoutReaders.get(value) : undefined
   if (!read) throw new TypeError('Layout checking requires authentic RouteStorage')
+  return read()
+}
+const laneReaders = new WeakMap<object, () => RouteLaneInputs>()
+/** Complete lane facts require the actual constructor publication seal. */
+export function readRouteLaneInputs(value: unknown): RouteLaneInputs {
+  const read = value !== null && typeof value === 'object' ? laneReaders.get(value) : undefined
+  if (!read) throw new TypeError('Lane checking requires authentic RouteStorage')
   return read()
 }
 function changedLayoutInputs(): never { throw new TypeError('Route layout source or storage references changed') }
@@ -129,6 +139,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const portPoints = Object.freeze(placement.ports.map(port => geometry.appendPoint({ owner: old.points.owner[port.point]!, role: 'port', x: old.points.x[port.point]! / 128, y: old.points.y[port.point]! / 128 })))
   const index = createSpatialIndex(geometry), nodes: RouteNode[] = [], groups: RouteGroup[] = [], groupRoots: number[] = [], edges: RouteEdge[] = [], notes: RouteNote[] = []
   const bundleTokens: object[] = [], bundleMembers = new Set<number>()
+  let laneSealed = false, sealedLanes: RouteLaneInputs | undefined, laneError: unknown
   const layoutNodes: RouteLayoutNode[] = [], layoutEdges: RouteLayoutEdge[] = []
   const nodeGuards: Array<() => void> = [], edgeGuards: Array<() => void> = []
   const verifyGraph = retainDataFields(graph, ['nodes', 'edges']), graphNodes = graph.nodes, graphEdges = graph.edges
@@ -188,7 +199,15 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     }
     const read: RouteLayoutEdge = Object.freeze({ owner: row.owner, from: row.from, to: row.to, path: row.path, sourceIndex: row.sourceIndex,
       presentation: Object.freeze({ id: presentation.id, source: presentation.source, target: presentation.target, edgeIndex: presentation.edgeIndex, style: presentation.style, label: presentation.label }),
-      ...(labelBlock ? { labelBlock } : {}), get label() { return currentLabel() }, ...(inlineStrokeWidth !== undefined ? { inlineStrokeWidth } : {}) })
+      ...(labelBlock ? { labelBlock } : {}), get label() { return currentLabel() }, ...(inlineStrokeWidth !== undefined ? { inlineStrokeWidth } : {}),
+      get routeCertificate() {
+        currentLabel()
+        const field = resolveDataField(edges[at]!.presentation, 'routeCertificate')
+        // Descriptor admission does not execute an authored accessor. This is
+        // the exact current typed producer value, not a new proof authority.
+        return field.value as RouteEdge['presentation']['routeCertificate']
+      },
+    })
     edgeGuards.push(() => {
       verifySource(); verifyPresentation(); verifyStroke?.()
       const actual = edges[at], identity = placement.identities.entries[row.owner]
@@ -293,7 +312,28 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const bundleJustifiesBends = (at: number): boolean => bundleMembers.has(at) && hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path))
   const bendContribution = (at: number): number => edges[at]!.presentation.style === 'invisible' || bundleJustifiesBends(at) ? 0 : routePointBends(geometry.paths.pointCount[edges[at]!.path]!)
   const eligibility = bindLayoutRouteEligibility(geometry, setup.style)
+  const sourceReferences = (at: number): Readonly<{ points: object; vertices: readonly object[]; label?: object }> => {
+    const edge = edges[at]
+    if (!edge) throw new RangeError('Unknown source route occurrence')
+    return Object.freeze({ points: sourcePaths.get(edge.path)!.reference, vertices: sourcePaths.get(edge.path)!.pointReferences,
+      ...(edge.label === undefined ? {} : { label: anchorReferences.get(edge.label) }) })
+  }
+  const hasConstructed = (at: number): boolean => hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path))
   const storage = {
+    /** Complete metadata capture at the real authored-route publication.
+     * Unknown complete facts do not disable the established partial reader. */
+    sealLaneInputs(): void {
+      if (laneSealed) throw new TypeError('Route lane metadata is already sealed')
+      laneSealed = true
+      try {
+        const direction = resolveDataField(graph, 'direction'), keepDirection = retainDataFields(graph, ['direction'])
+        sealedLanes = captureRouteLaneInputs({ base: readRouteLayoutInputs(storage), nodes, edges, groups, roots: groupRoots,
+          style: setupStyle, direction: direction.value as MermaidGraph['direction'], data: resolveDataField, retain: retainDataFields,
+          verifyBase() { readRouteLayoutInputs(storage); keepDirection() }, point, pathPoints, sourceReferences,
+          hasConstructed, isBundled: at => bundleMembers.has(at), ownsInputs: () => eligibility(setupStyle),
+        })
+      } catch (error) { laneError = error }
+    },
     ownsLayoutInputs: (): boolean => eligibility(storage.setup.style),
     placement, topology, graph, setup, geometry, index, portPoints,
     nodes: roster(nodes), groups: roster(groups), groupRoots: roster(groupRoots), edges: roster(edges), notes: roster(notes),
@@ -301,12 +341,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     sourceAnchorVertex,
     /** Coordinate-free identities of the actual source array/anchor values.
      * Publication epochs and geometry revision do not establish these facts. */
-    sourceReferences(at: number): Readonly<{ points: object; vertices: readonly object[]; label?: object }> {
-      const edge = edges[at]
-      if (!edge) throw new RangeError('Unknown source route occurrence')
-      return Object.freeze({ points: sourcePaths.get(edge.path)!.reference, vertices: sourcePaths.get(edge.path)!.pointReferences,
-        ...(edge.label === undefined ? {} : { label: anchorReferences.get(edge.label) }) })
-    },
+    sourceReferences,
     /** Actual source private-copy boundary. Conditional publication keeps the
      * old route generation or old anchor reference independently. */
     beginSourceValueCopy() {
@@ -396,6 +431,15 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const row = Object.freeze({ ...value, path, ...(anchor !== undefined ? { label: anchor } : {}) })
       captureEdge(row); edges.push(row); return at
     },
+    /** A claim from the actual route producer. Auditors still prove current
+     * geometry; retain the exact object and ordinary field insertion order. */
+    setRouteCertificate(at: number, certificate: NonNullable<RouteEdge['presentation']['routeCertificate']>): void {
+      const edge = edges[at]
+      if (!edge) throw new RangeError('Unknown route occurrence')
+      if (Object.hasOwn(edge.presentation, 'routeCertificate') && edge.presentation.routeCertificate === certificate) return
+      remember(() => { edges[at] = edge })
+      edges[at] = Object.freeze({ ...edge, presentation: Object.freeze({ ...edge.presentation, routeCertificate: certificate }) })
+    },
     clearRouteCertificate(at: number): void {
       const edge = edges[at]!
       if (Object.hasOwn(edge.presentation, 'routeCertificate') && edge.presentation.routeCertificate === undefined) return
@@ -403,7 +447,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       edges[at] = Object.freeze({ ...edge, presentation: Object.freeze({ ...edge.presentation, routeCertificate: undefined }) })
     },
     isBundled: (at: number): boolean => bundleMembers.has(at),
-    hasConstructedBundle: (at: number): boolean => hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path)),
+    hasConstructedBundle: hasConstructed,
     retainBundles(values: readonly number[]): void {
       if (values.some(at => !Number.isSafeInteger(at) || at < 0 || at >= edges.length)) throw new RangeError('Unknown bundle route')
       const unique = [...new Set(values)], records = unique.map(at => checkpointConstructedGeometry(bundleTokens[at]!)), prior = unique.map(at => bundleMembers.has(at)), before = unique.reduce((sum, at) => sum + bendContribution(at), 0)
@@ -462,6 +506,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     for (const verify of nodeGuards) verify()
     for (const verify of edgeGuards) verify()
     return inputs
+  })
+  laneReaders.set(storage, () => {
+    if (!sealedLanes) throw laneError ?? new TypeError('Complete route lane facts are not sealed')
+    sealedLanes.verify(); return sealedLanes
   })
   return storage
 }

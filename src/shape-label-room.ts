@@ -157,13 +157,16 @@ function symbolLabelSide(node: Pick<PositionedNode, 'height'>, room: { height: n
 }
 
 /** Centre of a node's label: the middle of the region its shape leaves free. */
+export function rectangleLabelCenter(x: number, y: number, width: number, height: number): Point {
+  return { x: x + width / 2, y: y + height / 2 }
+}
 export function shapeLabelCenter(
   node: Pick<PositionedNode, 'semanticShape' | 'x' | 'y' | 'width' | 'height'>,
   measured: { width: number; height: number },
 ): Point {
   const { x, y, width: w, height: h } = node
   const room = shapeLabelRoom(node)
-  const centre = { x: x + w / 2, y: y + h / 2 }
+  const centre = rectangleLabelCenter(x, y, w, h)
   if (!room) return centre
   const label = drawnLabel(measured)
   switch (room.kind) {

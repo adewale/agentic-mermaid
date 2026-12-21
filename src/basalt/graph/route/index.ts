@@ -14,6 +14,7 @@ export function extractDirectRoutes(placement: DirectPlacement, topology: DenseP
   prepareRouteNodes(state)
   extractSourceRoutes(state)
   const contacts = keepRouteGroupEndsOffCorners(state)
+  state.sealLaneInputs()
   return { state, contacts }
 }
 
@@ -30,3 +31,7 @@ export { bundleRoutePaths } from './bundles.ts'
 export { clipRouteShapes } from './clip.ts'
 
 export { emitRouteFanouts } from './fanout.ts'
+
+export { routeParallelLanes } from './parallel.ts'
+
+export { routeDuplicateLanes } from './duplicates.ts'

@@ -34,6 +34,7 @@ import type { MarginInfo } from './layout/geometry.ts'
 import { calculatePathMidpoint, DEFAULTS, findSubgraph, flattenGroupBounds, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossSize, nodeCrossStart, nodeMainCenter, nodeMainSize, nodeMainStart, pointAtPathDistance, polylineLength, positionedNodeCenter, boxesWithinGap } from './layout/geometry.ts'
 import type { LayoutPass, PassContextBase, PassMetrics, RubricMetric } from './layout/pass.ts'
 import { runPipeline } from './layout/pass.ts'
+import { hasParallelGeometryPair } from './layout/passes/parallel-lanes.ts'
 import { finishPositionedGraph, graphNodeMetadata, graphGroupMetadata } from './layout/positioned-values.ts'
 import type { ElkHierarchySegment } from './layout/passes/elk-edges.ts'
 import { terminalHookLength } from './layout/route-geometry.ts'
@@ -700,13 +701,26 @@ function mermaidToPlacement<Node, Edge>(
 
 /** The actual authored graph producer, with explicit target ownership. Direct
  * callers receive flat handles, not an imported/reconstructed ElkNode tree. */
-export function prepareGraphPlacement<Node, Edge>(graph: MermaidGraph, options: LayoutEngineOptions, target: PlacementTarget<Node, Edge>): { elkGraph: Node; tracks?: ParallelTracks } {
+/** Existing conversion/setup scalars shared by default and direct producers. */
+export function graphPlacementSetup(options: LayoutEngineOptions) {
   const stateVisual = (options as StateRenderOptions).stateVisual
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
-  const result = mermaidToPlacement(graph, opts, style, target)
-  reservePlacementStateNoteRoom(result.elkGraph, graph, style, stateVisual?.noteMargin ?? 18, target)
-  return result
+  const noteMargin = stateVisual?.noteMargin ?? 18
+  const mergeEdges = (options.mergeEdges ?? DEFAULTS.mergeEdges) && !options.layoutCost?.relaxed.includes('edge-bundling')
+  return { opts, style, noteMargin, mergeEdges }
+}
+/** The default bypass's exact admission. Empty requests still use the real
+ * placement root; a State visual never accidentally selects this bypass. */
+export function singleGraphLeafPadding(graph: MermaidGraph, opts: Pick<ElkConversionOptions, 'padding' | 'stateVisual'>, childCount: number | undefined): number | undefined {
+  return graph.nodes.size === 1 && graph.edges.length === 0 && graph.subgraphs.length === 0
+    && !graph.stateNotes?.length && !opts.stateVisual && childCount === 1 ? opts.padding : undefined
+}
+export function prepareGraphPlacement<Node, Edge>(graph: MermaidGraph, options: LayoutEngineOptions, target: PlacementTarget<Node, Edge>) {
+  const setup = graphPlacementSetup(options)
+  const result = mermaidToPlacement(graph, setup.opts, setup.style, target)
+  reservePlacementStateNoteRoom(result.elkGraph, graph, setup.style, setup.noteMargin, target)
+  return { ...result, setup, singleNodePadding: singleGraphLeafPadding(graph, setup.opts, target.children(result.elkGraph)?.length) }
 }
 
 /** Feedback links run around the nodes through outer channels, each loop
@@ -1500,14 +1514,7 @@ export interface LayoutPassContext extends PassContextBase {
 /** Necessary precondition for lane splitters. Avoid measuring their crossing
  * budgets when the diagram has no directed parallel pair to separate. */
 function hasParallelPair(edges: readonly Pick<PositionedEdge, 'source' | 'target' | 'label'>[], labeledOnly = false): boolean {
-  const seen = new Set<string>()
-  for (const edge of edges) {
-    if (edge.source === edge.target || (labeledOnly && !edge.label)) continue
-    const pair = JSON.stringify([edge.source, edge.target])
-    if (seen.has(pair)) return true
-    seen.add(pair)
-  }
-  return false
+  return hasParallelGeometryPair(edges, edge => edge, labeledOnly)
 }
 
 /** A cosmetic centering proposal owns only coordinates, routes and label anchors.
@@ -2042,6 +2049,11 @@ function graphWithDisplayCaptions(graph: MermaidGraph, style: ResolvedRenderStyl
   return display
 }
 
+/** The source pre-sizing text projection, shared without a positioned graph. */
+export function prepareGraphLayoutText(graph: MermaidGraph, style: ResolvedRenderStyle): MermaidGraph {
+  return graphWithDisplayCaptions(graphWithNodeFontText(graph, style), style)
+}
+
 /**
  * Lay out a parsed MermaidGraph using ELK.js (synchronous).
  * Returns a fully positioned graph ready for rendering.
@@ -2062,7 +2074,7 @@ function layoutGraphWithBudget(graph: MermaidGraph, options: LayoutEngineOptions
   assertMermaidGraphWork(graph)
   anticipateCrossingCounts(graph.edges.reduce((visible, edge) => edge.style === 'invisible' ? visible : visible + 1, 0))
   const style = resolveRenderStyle(options, (options as StateRenderOptions).stateVisual?.styleDefaults, options.styleFace)
-  const positioned = layoutUntitledGraph(graphWithDisplayCaptions(graphWithNodeFontText(graph, style), style), options)
+  const positioned = layoutUntitledGraph(prepareGraphLayoutText(graph, style), options)
   retainGraphText(positioned, style)
   const band = diagramTitleBand(options.diagramTitle, resolveRenderStyle(options, (options as StateRenderOptions).stateVisual?.styleDefaults, options.styleFace))
   if (!band) return positioned
@@ -2211,6 +2223,11 @@ export function withGraphPlacementInputObserver<T>(observer: GraphPlacementInput
   } finally { graphPlacementInputObserver = previous }
 }
 
+/** Exact source routing setup, independent of a diagnostic observer. */
+export function graphPlacementRoutingSetup(opts: Pick<ElkConversionOptions, 'padding' | 'stateVisual'>, style: ResolvedRenderStyle, kind: 'kernel' | 'single-node', mergeEdges: boolean, linkRankFallback: LinkRankFallback | undefined): GraphPlacementInputObservation['routing'] {
+  return Object.freeze({ style: Object.freeze({ ...style }), mergeEdges, layoutPadding: opts.padding, stateNoteMargin: kind === 'single-node' ? 18 : opts.stateVisual?.noteMargin ?? 18, stateOutlines: kind !== 'single-node' && Boolean(opts.stateVisual), linkRankFallback })
+}
+
 function observeGraphPlacementInput(graph: MermaidGraph, opts: ElkConversionOptions, style: ResolvedRenderStyle, reuse: LayerReuse | undefined, overrides: Record<string, string>, kind: 'kernel' | 'single-node', mergeEdges: boolean, linkRankFallback: LinkRankFallback | undefined): void {
   const observer = graphPlacementInputObserver
   if (!observer) return
@@ -2218,7 +2235,7 @@ function observeGraphPlacementInput(graph: MermaidGraph, opts: ElkConversionOpti
   graphPlacementInputObserver = undefined
   try {
     const result: unknown = observer({ graph, kind, overrides: Object.freeze({ ...overrides }), reuse: copiedReuse, ...(kind === 'single-node' ? { singleNodePadding: opts.padding } : {}),
-      routing: Object.freeze({ style: Object.freeze({ ...style }), mergeEdges, layoutPadding: opts.padding, stateNoteMargin: kind === 'single-node' ? 18 : opts.stateVisual?.noteMargin ?? 18, stateOutlines: kind !== 'single-node' && Boolean(opts.stateVisual), linkRankFallback }),
+      routing: graphPlacementRoutingSetup(opts, style, kind, mergeEdges, linkRankFallback),
       produce(target) {
         const result = mermaidToPlacement(graph, opts, style, target)
         reservePlacementStateNoteRoom(result.elkGraph, graph, style, opts.stateVisual?.noteMargin ?? 18, target)
@@ -2238,21 +2255,17 @@ function layoutCandidate(
   options: LayoutEngineOptions,
   reuse?: LayerReuse,
 ): PositionedGraph {
-  const stateVisual = (options as StateRenderOptions).stateVisual
-  const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
-  const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
-  const noteMargin = stateVisual?.noteMargin ?? 18
+  const { opts, style, noteMargin, mergeEdges } = graphPlacementSetup(options)
+  const stateVisual = opts.stateVisual
   const toElk = () => {
     const { elkGraph, tracks } = mermaidToElk(graph, opts, style)
     return { elkGraph: reserveStateNoteRoom(elkGraph, graph, style, noteMargin), tracks }
   }
   const { elkGraph, tracks } = toElk()
-  const mergeEdges = (options.mergeEdges ?? DEFAULTS.mergeEdges) && !options.layoutCost?.relaxed.includes('edge-bundling')
   // An unconnected leaf has no ranking, crossing, packing or routing choice.
   // Use the same measured node and padding, then retain the complete geometry
   // pipeline and certification. Compound/state/connected graphs still use ELK.
-  if (graph.nodes.size === 1 && graph.edges.length === 0 && graph.subgraphs.length === 0
-    && !graph.stateNotes?.length && !stateVisual && elkGraph.children?.length === 1) {
+  if (singleGraphLeafPadding(graph, opts, elkGraph.children?.length) !== undefined) {
     observeGraphPlacementInput(graph, opts, style, reuse, {}, 'single-node', mergeEdges, options.linkRankFallback)
     // The ELK boundary's layout grid applies to this placement as to ELK's.
     const child = fitElkSizesToLayoutGrid(elkGraph).children![0]!

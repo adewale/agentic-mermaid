@@ -107,7 +107,7 @@ revision/provenance is required for a qualified report, as for the full oracle.
 ## Direct graph routing checkpoints
 
 `route.ts` compares the actual slab extraction, layer alignment, peer-sizing
-port-lane, peer-centering, rank-distance, bundle, shape-clipping and symmetric-fanout consumers against the same frozen flowchart/state source. It retains
+port-lane, peer-centering, rank-distance, bundle, shape-clipping, symmetric-fanout, symmetric-parallel and duplicate-lane consumers against the same frozen flowchart/state source. It retains
 source occurrences, prepared text, hierarchy segments and presentation separately from
 mutable raw-pixel boxes, paths and anchors. Shared controllers use the existing
 iteration order, arithmetic and shape/marker admission predicates. Candidate
@@ -132,6 +132,25 @@ the stability meter saves the four duplicate x/y field/value visits. Owning test
 compare the actual old and direct whole-paint admission at that work boundary,
 including an invisible short route whose ink guard does not refuse it.
 
+Parallel routing discharges the genuine placement reservation against current
+faces, or runs the original general-lane search. Reserved seats publish only
+paths/anchors; general lanes also clear certificates and record construction.
+The harness compares that actual `tracksSeated` decision, current construction
+membership and source symmetry/crossing budgets as well as geometry. Later
+passes must consume the decision returned by this execution. Each source attempt
+also compares actual stage10 enablement. Disabled executions must preserve the
+post-fanout geometry and slab revision; absent source checkpoints cannot hide
+candidate writes.
+
+Duplicate lanes consume the actual preceding reservation decision. Their
+journalled proposals retain the original directed-pair/span overlap authority,
+local crossing allowance per repaired pair and single work budget shared across
+the bounded endpoint-offset trials. Numeric pair measurements borrow each path
+once and discard those reads before editing. Only integer contributions survive
+between writes; actual incident route writes and rollback update them. Labelled
+inner rescue retains the private marker-bound and label-peer semantics. Both
+enabled and skipped source11 executions compare the unconditional post-state;
+skips must leave the slab revision unchanged.
 
 ```sh
 bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference \
@@ -143,7 +162,7 @@ Each retained checkpoint compares exact geometry and the source's before/after
 bend, straight-route, port-attachment, crossing and peer-symmetry measurements. The source
 checkout must be clean at the capture revision; its original rubric measures
 the retained source payload independently of the candidate's lifted helpers.
-The report explicitly covers only the first nine stages; the remaining ten
+The report explicitly covers only the first eleven stages; the remaining eight
 stages still need direct consumers. Centering keeps the original bounded
 paint-support packing, source ordering and soft budgets. Its direct candidate
 stages real slab edits in a nested journal and republishes only the accepted

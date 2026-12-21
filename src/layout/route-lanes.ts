@@ -797,36 +797,55 @@ export function tryStraighten(
   restrictToLane?: number,
   peerOwner: PositionedEdge = edge,
 ): StraightenAttempt {
-  const search = laneSearch(edge, source, target, ctx, axis, restrictToLane)
+  const writes: Pick<StraightenGeometryAccess<PositionedNode, PositionedEdge, PositionedGroup>, 'markerBlocker' | 'reducesOpposingInk' | 'setPoints' | 'setLabel'> = {
+    markerBlocker: (member, points, owner) => laneMarkerBlocker(ctx, member, points, owner),
+    reducesOpposingInk(member, points, current) {
+      const others = ctx.edges.filter(other => other !== member)
+      return countOpposingRouteOverlaps([{ ...member, points }, ...others]) <
+        countOpposingRouteOverlaps([{ ...member, points: current }, ...others])
+    },
+    setPoints: (member, points) => setRoutePoints(ctx, member, points),
+    setLabel(member, point) { member.labelPosition = point },
+  }
+  return tryStraightenGeometry(Object.assign(positionedLaneProofRead(ctx), writes), edge, source, target, axis, restrictToLane, peerOwner)
+}
+
+export interface StraightenGeometryAccess<Node, Edge, Group> extends LaneProofRead<Node, Edge, Group> {
+  markerBlocker(edge: Edge, points: Point[], peerOwner: Edge): RouteBlocker | undefined
+  reducesOpposingInk(edge: Edge, points: Point[], current: Point[]): boolean
+  setPoints(edge: Edge, points: Point[]): void
+  setLabel(edge: Edge, point: Point | undefined): void
+}
+
+/** Original ranked lane search and contact-preserving publication, using
+ * genuine geometry reads and the caller's actual marker/overlap authority. */
+export function tryStraightenGeometry<Node, Edge, Group>(access: StraightenGeometryAccess<Node, Edge, Group>, edge: Edge, source: Node, target: Node, axis: Axis, restrictToLane?: number, peerOwner: Edge = edge): StraightenAttempt {
+  const search = laneSearchGeometry(access, edge, source, target, axis, restrictToLane)
   if (!search) return { applied: false, blockers: [] }
-  if (search.emptyRelaxed) return { applied: false, blockers: [{ kind: 'span', id: edgeId(edge) }] }
+  if (search.emptyRelaxed) return { applied: false, blockers: [{ kind: 'span', id: edgeId(access.edge(edge)) }] }
 
   const blockers: RouteBlocker[] = []
   for (let candidateIndex = 0; candidateIndex < search.candidates.length; candidateIndex++) {
     const c = search.candidates[candidateIndex]!
-    const proven = proveLane(edge, source, target, c, ctx, axis, search)
+    const proven = proveLaneGeometry(access, edge, source, target, c, axis, search)
     if ('blockers' in proven) {
       blockers.push(...proven.blockers)
       continue
     }
-    const markerBlocker = laneMarkerBlocker(ctx, edge, [proven.start, proven.end], peerOwner)
+    const markerBlocker = access.markerBlocker(edge, [proven.start, proven.end], peerOwner)
     if (markerBlocker) { blockers.push(markerBlocker); continue }
-    const current = simplifyPolyline(edge.points)
+    const current = simplifyPolyline(access.points(edge))
     if (current.length === 2 && Math.abs(current[0]![axis.cross] - current[1]![axis.cross]) <= EPS) {
-      const priorContacts = Number(Boolean(portAt(source, current[0]!))) + Number(Boolean(portAt(target, current[1]!)))
-      const nextContacts = Number(Boolean(portAt(source, proven.start))) + Number(Boolean(portAt(target, proven.end)))
+      const priorContacts = Number(Boolean(portAt(access.shape(source), current[0]!))) + Number(Boolean(portAt(access.shape(target), current[1]!)))
+      const nextContacts = Number(Boolean(portAt(access.shape(source), proven.start))) + Number(Boolean(portAt(access.shape(target), proven.end)))
       const losesContacts = nextContacts < priorContacts
-      const reducesOpposingInk = () => {
-        const others = ctx.edges.filter(other => other !== edge)
-        return countOpposingRouteOverlaps([{ ...edge, points: [proven.start, proven.end] }, ...others]) <
-          countOpposingRouteOverlaps([{ ...edge, points: current }, ...others])
-      }
-      if (losesContacts && countRouteCrossings([proven.start, proven.end], edge, ctx) >= countRouteCrossings(current, edge, ctx) && !reducesOpposingInk()) {
+
+      if (losesContacts && countGeometryRouteCrossings(access, [proven.start, proven.end], edge) >= countGeometryRouteCrossings(access, current, edge) && !access.reducesOpposingInk(edge, [proven.start, proven.end], current)) {
         const lane = current[0]![axis.cross]
         // The aesthetic inset may exclude an existing valid contact near a
         // corner. Re-prove its actual boundary and clear lane, rather than
         // replacing a canonical contact solely to satisfy that inset.
-        const priorProof = proveLane(edge, source, target, lane, ctx, axis, {
+        const priorProof = proveLaneGeometry(access, edge, source, target, lane, axis, {
           ...search,
           overlapLo: Math.min(search.overlapLo, lane), overlapHi: Math.max(search.overlapHi, lane),
           relaxedLo: Math.min(search.relaxedLo, lane), relaxedHi: Math.max(search.relaxedHi, lane),
@@ -836,7 +855,7 @@ export function tryStraighten(
         if (!('blockers' in priorProof) &&
           Math.hypot(priorProof.start.x - current[0]!.x, priorProof.start.y - current[0]!.y) <= EPS &&
           Math.hypot(priorProof.end.x - current[1]!.x, priorProof.end.y - current[1]!.y) <= EPS) {
-          if (edge.label) edge.labelPosition = priorProof.slot ?? undefined
+          if (access.edge(edge).label) access.setLabel(edge, priorProof.slot ?? undefined)
           return { applied: true, blockers: [] }
         }
         // A cosmetic spacing candidate that loses canonical contacts is not a
@@ -846,8 +865,8 @@ export function tryStraighten(
         continue
       }
     }
-    setRoutePoints(ctx, edge, [proven.start, proven.end])
-    if (edge.label) edge.labelPosition = proven.slot ?? undefined
+    access.setPoints(edge, [proven.start, proven.end])
+    if (access.edge(edge).label) access.setLabel(edge, proven.slot ?? undefined)
     return { applied: true, blockers: [], usedCandidateIndex: candidateIndex }
   }
   return { applied: false, blockers: dedupeBlockers(blockers) }

@@ -1,4 +1,5 @@
-import { resolvedRenderExecutionPlanOf, resolvedFamilyRenderContextOf, type ResolvedRenderRequest } from '../../../render-contract.ts'
+import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
+import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../../render-contract.ts'
 import { frontmatterTitle } from '../../../mermaid-source.ts'
 import { DEFAULTS } from '../../../layout/geometry.ts'
 import { graphTitleProjection } from '../../../layout/graph-title.ts'
@@ -36,7 +37,7 @@ export function applyRouteTitle(state: RouteStorage, canvas: number, request: Re
   readRouteLayoutInputs(state)
   const title = frontmatterTitle(request.source.frontmatter)
   if (title === undefined) return undefined
-  const context = resolvedFamilyRenderContextOf(request), visual = (context.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
+  const context = effectiveFamilyLayoutContext(request), visual = (context.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
   const actualStyle = resolveRenderStyle(context.renderOptions, visual?.styleDefaults, context.styleFace), padding = context.renderOptions.padding ?? DEFAULTS.padding
   if (padding !== state.setup.layoutPadding || actualStyle.groupFont !== state.setup.style.groupFont || actualStyle.groupTextTransform !== state.setup.style.groupTextTransform || actualStyle.groupLetterSpacing !== state.setup.style.groupLetterSpacing) throw new TypeError('Title execution style differs from the actual route setup')
   const { geometry, placement } = state, root = placement.nodes[placement.root]

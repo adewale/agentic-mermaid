@@ -12,9 +12,14 @@ integration decisions and evidence; it is not a second backlog.
 - Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
   Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
   Its agent has resumed the writer lane for complete documents using the actual
-  route slab. Six numeric layout predicates are integrated; the certification
-  lane is tracing final caption settlement while route owns the next sequential
-  pass. The live-label model extension is frozen after verification.
+  route slab. Six numeric layout predicates and a bounded caption-placement unit
+  are integrated. Route owns the genuine route-contract producer dependency;
+  certification owns arrival controllers and the shared bend/hitch predicates.
+  The complete authenticated lane view and genuine certificate setter/getter
+  are integrated; route is building the actual route-contract producer and
+  audit factory. Certification is sharing the actual marker-terminal repair.
+  The low-level writer supports flat connected rectangles; ordinary node shapes
+  are its next proposed unit. The paired constructor still refuses connections.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -64,6 +69,239 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — connected same-slab writer and sealed lane facts
+
+- Integrated drawing source `50f27de35`, binding `fcf883b35`, exact marker-ID
+  types `bc951bdfb`, endpoint custody `20e487de2`, observation correction
+  `3ca82623a` and literal animation admission `f5067e68b`. The low-level writer
+  now accepts flat ordinary rectangles with existing connectors, resources and
+  prepared captions. Semantic edge owners remain distinct from final occurrence
+  diagnostics and printed IDs. Original paths, anchors and blocks are retained;
+  only derived curve/paint/fallback operands are appended to the same slab.
+  The selected typed drawing builds no discarded Scene metadata, path strings
+  or samples. The paired request constructor still refuses connected requests.
+- Actual frozen `9dd3e4736` rendering of the SAME current geometry matches all
+  84 backend/final bytes, original-column/path/owner/block joins and genuine
+  block equivalences: seven real sources, three options, default/custom metrics
+  and actual extraction/stage11 states with real reserved tracks and parallel
+  decisions. The expected-only projection never enters the candidate. This
+  is bounded writer evidence, not qualification of connected routing.
+- Independent review reproduced replaced `state.box` methods changing marker
+  resources without changing owned geometry. The repair reads the six actual
+  source columns, including unnormalised corners. The repeated original
+  circle/cross probe now ignores that method, preserves original rows and emits
+  identical resources/bytes. Wrong-anchor point overrides still refuse and
+  roll back. The original failure and initial non-iterable test observation
+  error remain in the evidence; final connected checks are five/367 assertions.
+  Earlier lane commit test counts were premature; completed logs are authoritative.
+- Integrated `a210e5e0e`: the actual extraction publication seals complete lane
+  metadata and handles after genuine group recursion/freeze and edge extraction.
+  Original style/class aliases, exact cross-style enumeration/inherited presence,
+  genuine group title blocks and child/root rosters are retained. Geometry,
+  claims, source references and construction remain live through private bindings.
+  Replaced public helper methods confer no lane authority. Missing complete facts
+  leave the existing partial reader usable; there is no new geometric proof bit.
+- Root `7ea394ce8` passes core typechecking, 907 affected tests (29,739 assertions),
+  85 marker/contact tests (3,124 assertions), 18-file lint/diff, all 656 original
+  public SVG bytes and 2,033 stage1–11 checkpoints plus 223 stage10/11 outcomes.
+  The original in-order cache-hit row remains not run. Both canonical typechecks
+  pass. Earlier marker-ID/animation static failures are retained, followed
+  by actual narrow declaration fixes without casts or dummy geometry.
+- Final writer proof source `f5067e68b`; report SHA256
+  `ab7532f966400a3d854a92948c7448745e861126e237661ba32856cacf2c1637`,
+  runner `d90a58c8cc6e59c99eb00adaf5802bb465fc998b40c25091629c14d25c77af37`.
+  Evidence: `/workspace/basalt-artifacts/writer/connected-writer-frozen-*`;
+  `/workspace/basalt-evidence/connected-reader-*`,
+  `public-svg-connected-reader-parity.*`, `route-connected-reader.*` and
+  `writer-helper-override-review-repaired.*`. Earlier proof/failure reports are
+  preserved. Real stage14, complete stage12–17 sequencing, nonrectangle/group/
+  note drawing, full certification, viewport/glyph proof, cache/speed, family
+  gates and public cutovers remain open.
+
+### 2026-12-21 — route-contract prerequisites and arrival review
+
+- Integrated source port/straightener `04708ea8c`, actual claim setter/getter
+  `5c161bafa`/`bd9150759`, source arrival controllers `8a011cbf5` and hard
+  bend/hitch predicates `569213e61`. The legacy adapters retain actual context,
+  constructed-route state, port reissue, mutation order and private settlement
+  callbacks. No positioned candidate is constructed by the direct helpers.
+- The claim setter retains the actual producer object and journalled row
+  replacement; the live reader guards the original occurrence and descriptor
+  without executing a `routeCertificate` property accessor. Neither confers geometric proof.
+  Full lane facts and the actual stage14 producer remain in the route lane.
+- Hard-check source preservation matches actual frozen `9dd3e4736` in 221
+  cases: 217 genuine graph inputs plus four seeded source variants. Raw bends
+  differ from rendered bends and hitch distance. The source routing budget uses
+  violation-record count, not summed metric magnitudes; its hard-only reading
+  omits indistinct occurrences. The existing six predicates do not replace it.
+- Root `b6f0bf43e` passes 821 affected tests (11,223 assertions), all 656 public
+  SVG bytes and 2,033 stage1–11 checkpoints with 223 stage10/11 outcomes.
+  The original in-order cache-hit row remains not run. Canonical checks initially
+  failed at shape/readonly type seams; type-only `ad7e1e793`/`75c78625f` retain
+  the unchanged arithmetic and short-path array identity. Both canonical checks
+  and nine-file lint pass at `2d6c22201`.
+- Independent arrival review found an introduced trial/publication mismatch:
+  source13 evaluated a spread copy that omitted a hidden/inherited first-run
+  anchor, but published the original anchor. These are deliberate mutations
+  of real mermaid6337 state, not occurrences in the unmodified corpus. The
+  repair `d03205cb9` restores the actual spread boundary and one copied record
+  for trial and publication. Adjacent `13ceae01c` restores the legacy label
+  checker to its existing source authority; its generic numeric checker is
+  unchanged. The old adapter reported zero conflicts in a deliberate live-read
+  control where original/fixed report one. Clean frozen comparison matches all
+  four full source13 states and accessor traces; actual old source is red for
+  hidden/inherited/accessor variants. Source12's 25 earlier controls at `2d6c`
+  match frozen source, including earlier acceptance surviving later failure.
+  These are source-preserving repairs, with no new fallback or routing rule.
+- Evidence: `/workspace/basalt-evidence/routing-prerequisites-*`,
+  `public-svg-routing-prerequisites-parity.*`, `route-routing-prerequisites.*`,
+  `hard-source-frozen-comparison.*` and `arrival-review-*`. Stage12/13 direct
+  execution still requires real stage14; complete hard certification,
+  remaining routing, connected construction and G1–G8 remain open.
+
+### 2026-12-21 — paired direct rectangle requests verified end to end
+
+- Integrated source setup `e4e353ca7`/`807b3b590`, constructor `7f4d4ff91` and
+  ownership regression `529fa18d6`. The internal source-or-ParsedDiagram entry
+  owns actual admission, original enrolled hooks/backend, the single existing
+  parser, active measurement, effective layout options and direct placement
+  through existing applicable preparation, origin/canvas/title and final writing.
+  It invokes no observation hook, legacy whole layout or positioned adapter.
+- Default execution and the constructor share the original parser/setup,
+  reserved paint-margin context, pre-sizing text, conversion/routing scalars and
+  singleton predicate. The authored request/receipt metadata is not rewritten.
+  Sub8 inputs now use the actual effective8 authority. Same-name copied hooks
+  do not acquire original family enrollment; the captured request cannot be
+  exchanged for another state or measurement execution through this entry.
+- Clean source-bound frozen `9dd3e4736` proof matches all 480 backend bytes,
+  final bytes and original-column/owner/emitted-block joins: ten genuine sources,
+  six option/appearance combinations, default/custom metrics, source/parsed
+  inputs and two requests. All 160 padding0/sub8 cases match. No cache experiment
+  override is used; repeated results establish functional independence, not a
+  direct warm-cache implementation. Earlier failed/refused evidence is retained.
+- Root `2095e1b53` passes both canonical typechecks, 213 affected tests (20,086
+  assertions), nine-file lint/diff, all 656 original public SVG bytes and all
+  2,033 stage1–11 checkpoints with 223 stage10/11 outcomes. The original in-order
+  cache-hit row remains not run. A fresh process importing only the new module
+  also renders successfully. Source parser/callback/legacy-observer tripwire
+  tests protect the actual construction boundary.
+- Evidence: `/workspace/basalt-artifacts/writer/direct-constructor-frozen-*`;
+  report SHA256 `c7ea1389a4a097ecedf07ecb68f38d545009c8ed0699135aaa788aec1e6036d1`.
+  Root `/workspace/basalt-evidence/paired-constructor-*`,
+  `public-svg-paired-constructor-parity.*` and `route-paired-constructor.*`.
+  Connected/nonrectangle/group/note/media, strict/alternate/degraded layouts,
+  complete certification, viewport repair, caching/speed and public selection
+  remain unsupported or unverified. The older low-level tuple API still does
+  not attest prior measurement pairing; the new private constructor owns it.
+
+### 2026-12-21 — duplicate bands and bounded caption placement verified
+
+- Integrated duplicate-lane source `cdc86cf74` and binding `bceab06e2`.
+  Stage11 preserves directed-pair/span visibility, labelled inner rescue,
+  forward/back target buckets, bounded marker offsets, actual construction and
+  certificate presence. Local overlap counts roll back with real slab trials;
+  each pair reads its paths once per stable measurement, then discards them.
+  Real source10 track discharge controls skips, not a caller proof flag.
+- Integrated caption controllers/cache authority `cecdca820`/`f5165c068`,
+  source-reference tokens `7a064b536`, adapter clarity `69846c315` and bounded
+  placement `96d3fafcf`. Tokens distinguish actual arrays, vertices and anchors
+  without coordinates. Equal-valued copies retain the original shaft-versus-
+  label-cache distinctions. The first unavailable private-channel call returns
+  dependency-needed and rolls back the entire unit, including earlier seats.
+  This is independent caption placement on current inputs, not complete stage16.
+- Root `e85eddc9e` passes 976 affected tests (33,493 assertions), all 656 original
+  public SVG bytes, 2,033 stage1–11 checkpoints and 223 execution/skip outcomes
+  for each of stages10/11. The in-order positioned-cache-hit row remains not run.
+  Actual frozen `9dd3e4736` label functions match all 224 successful prefix1–9
+  callbacks across 217 sources; mermaid5094's first rank abort remains recorded
+  alongside its later actual admitted callback. No fallback is reconstructed.
+- Independent review matches total unowned paint-constructor work/admission on
+  all 224 callbacks. It also exposed a future-channel cache gap: a fresh equal-
+  coordinate alternative array incorrectly avoided the original 48-unit charge.
+  Local weak live-read tags/raw alternative identity repair `d8784f663` fixes it.
+  Current channel rollback had prevented that branch from completing; its real
+  geometry/certificate authority remains unfinished.
+- Initial canonical core found an optional-clearance return declaration and a
+  generic handle passed to a stroke helper. `8ebfa4747` uses actual metadata and
+  the correct optional type; root `5b4b4901a` passes both canonical typechecks.
+  Regression `45d71b327` distinguishes the incorrect20.15px scalar from20.65px;
+  root `1fd4a4709` passes core typecheck, nine owning tests (439 assertions),
+  ten-file lint/diff and cold105's nine checkpoints plus both no-write outcomes.
+  Earlier reports retain their actual revisions. Generic clipped-descriptor
+  identity and full stage17 remain explicitly unqualified.
+- Evidence under `/workspace/basalt-evidence/`: `duplicates-captions-*`,
+  `route-duplicates-captions{,-cold105}.{json,log}`,
+  `public-svg-duplicates-captions-parity.*`, `caption-prefix9-root-frozen-comparison.*`,
+  `caption-review-{unowned-totals,alternative-array}.*` and
+  `caption-{alternative,canonical}-repair-*`. Eight sequential route stages,
+  complete certification, direct warm caching and all G1–G8 cutovers remain open.
+
+### 2026-12-21 — first complete documents borrow the actual route slab
+
+- Integrated rectangle source kernel `3bd018d86` and direct document `4774605d5`.
+  Empty or flat unconnected ordinary rectangles now produce complete backend
+  and final documents from authentic route storage. Body operations retain the
+  original box handles and column objects; node label anchors are appended in
+  that slab. The private constructor creates the title from its captured actual
+  request and retains it privately, rather than accepting a caller recipe.
+- Review restored the original unspecified-radius-to-zero fallback. It also
+  caught a full source-column copy in the old leaf recorder: the direct path now
+  borrows actual readonly columns and identity roster, with revision/association
+  checks before and after emission. Mutations, value-restoring rollback and
+  owner-table growth invalidate a record. Legacy packet/positioned capture keeps
+  its snapshot behavior. Unsupported rosters, diagnostic collisions and repeated
+  publication do not append geometry or rename semantic owners; failures roll
+  back title and paint together. Formatted output observations remain separate.
+- Root runtime `2187e91b2` passes 133 affected tests (24,132 assertions), all 656
+  original public SVG bytes, and the existing legacy graph writer's 185 backend/
+  final cases with 32 explicit refusals. Initial canonical core found readonly
+  metadata and generic inference declarations; type-only repair `81ae3e0c4`
+  fixes them. Input-capture test correction `c46303bb7` uses actual public
+  positioning. Root `dde98d26f` passes both canonical typechecks, 36 writer tests
+  (17,381 assertions), nine-file lint and diff checks.
+- Guarded frozen `9dd3e4736` comparison matches 56 backend/final byte pairs and
+  original-column joins. Its existing position-cache experiment override is
+  explicit: this is forced-cold writer evidence. Six additional fresh-process
+  controls use default cache settings and match empty/titled/singleton backend
+  and final output. The initial 56-case failure report is retained: twelve cases
+  had captured unreserved padding instead of the public producer's effective
+  padding. Corrected evidence retains fourteen sub8 cases as refused/unverified
+  without writes, alongside supported fractional-padding cases.
+- Evidence: `/workspace/basalt-artifacts/writer/native-{frozen,default-cache}-report.json`
+  and retained proof scripts/logs; root `/workspace/basalt-evidence/direct-writer-*`,
+  `public-svg-direct-writer-parity.*` and `graph-document-direct-writer-corpus.*`.
+  Rounded/other shapes, connections, groups, notes, media, viewport repair, prior
+  measurement pairing, direct warm-cache behavior and family cutover remain open.
+
+### 2026-12-21 — parallel lanes and reserved-track discharge verified
+
+- Integrated source controllers `74c0d6a6e` and direct binding `b92c8a389`.
+  Stage10 uses the actual placement producer's reserved-track plan and retains
+  its real discharge outcome for later passes. Reserved seats replace routes
+  and anchors; general parallel lanes additionally clear certificate presence
+  and retain actual construction. Original attempt order, marker/label/shaft
+  admission and symmetry/crossing budgets are preserved without a new hard guard.
+  The engine delegates its unchanged enablement selector to the shared authority.
+- Root `fd806d440` passes 353 affected tests (3,223 assertions), both canonical
+  typechecks, all 2,023 observed stage1–10 checkpoints and all 656 original public
+  SVG bytes. Scope includes real admitted reservations and diamond/general
+  publication paths, certificate/construction distinctions and journal rollback.
+- Coverage follow-up `5c6b27a08` closes a disabled-pass blind spot: the harness
+  records unconditional post10 geometry and compares each actual attempt's
+  execution outcome to the frozen source pass presence. Disabled attempts must
+  equal source stage9 geometry and leave the slab revision unchanged. Root
+  `2205d6064` matches all 2,023 checkpoints and 223 execution/skip outcomes on 216
+  diagrams; the original in-order cache-hit row remains not run. Supplemental
+  cold input105 matches nine checkpoints and its disabled/no-write outcome.
+  Its 29 owning tests (358 assertions), six-file lint/diff checks and both
+  canonical typechecks pass. The follow-up changes no production runtime.
+- Evidence under `/workspace/basalt-evidence/`: `parallel-stage10-*`,
+  `route-parallel-stage10.{json,log}`, `public-svg-parallel-stage10-parity.*`,
+  `parallel-skips-*`, `route-parallel-skips.{json,log}` and
+  `route-parallel-skips-cold105.{json,log}`. Earlier reports retain their actual
+  source revisions. Sequential duplicate lanes and later routing, the joined
+  writer/certification, direct warm-cache behavior and G1–G8 cutover remain open.
 
 ### 2026-12-21 — live label geometry inspected without copied proof data
 

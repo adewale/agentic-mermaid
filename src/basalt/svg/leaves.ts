@@ -71,6 +71,14 @@ export interface WrittenLeaves {
 }
 
 const ownedLists = new WeakSet<object>()
+const liveLists = new WeakMap<object, { readonly slab: GeometrySlab<PixelGeometryUnit>; readonly identities: IdentityTable; readonly revision: number; readonly ownerCount: number }>()
+/** Native records borrow source columns. They are usable only at the captured
+ * revision/association; detached post-format observations remain separate. */
+export function assertLeafPaintListCurrent(list: LeafPaintList<PixelGeometryUnit>): void {
+  if (!ownedLists.has(list)) throw new TypeError('Writer requires its owned paint list')
+  const live = liveLists.get(list)
+  if (live && (live.slab.revision !== live.revision || live.slab.identity !== list.geometry.identity || !slabUsesIdentityTable(live.slab, live.identities) || live.identities.entries !== list.identities || live.identities.entries.length !== live.ownerCount)) throw new TypeError('Native paint list source is stale or its owner association changed')
+}
 const CLASS_TOKENS = /^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/
 const NUMERIC = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/
 const reference = (index: number, count: number): void => {
@@ -99,10 +107,19 @@ export function captureLeafPaint(input: LeafPaint): LeafPaint {
  * prepared blocks. No SVG, raw attribute bag, or opaque serialization enters.
  */
 export function createLeafPaintList<Unit extends PixelGeometryUnit>(slab: GeometrySlab<Unit>, identities: IdentityTable, texts: readonly PixelTextBlock[], operations: readonly LeafOperation[]): LeafPaintList<Unit> {
+  return captureLeafPaintList(slab, identities, texts, operations, false)
+}
+/** Direct request boundary only: retain actual readonly source columns, with
+ * no source snapshot or second raw geometry store. Callers finish mutation
+ * before capturing; edits/rollback invalidate this record for emission. */
+export function createLiveLeafPaintList<Unit extends PixelGeometryUnit>(slab: GeometrySlab<Unit>, identities: IdentityTable, texts: readonly PixelTextBlock[], operations: readonly LeafOperation[]): LeafPaintList<Unit> {
+  return captureLeafPaintList(slab, identities, texts, operations, true)
+}
+function captureLeafPaintList<Unit extends PixelGeometryUnit>(slab: GeometrySlab<Unit>, identities: IdentityTable, texts: readonly PixelTextBlock[], operations: readonly LeafOperation[], live: boolean): LeafPaintList<Unit> {
   if (!slabUsesIdentityTable(slab, identities)) throw new TypeError('Writer identity table does not own this slab')
   if (slab.unit !== 'layout-grid' && slab.unit !== 'raw-pixel') throw new TypeError('Leaf writer requires pixel geometry')
-  const geometry = slab.snapshot()
-  const roster = Object.freeze([...identities.entries])
+  const geometry = live ? Object.freeze({ identity: slab.identity, unit: slab.unit, get revision() { return slab.revision }, boxes: slab.boxes, points: slab.points, paths: slab.paths, ellipses: slab.ellipses }) : slab.snapshot()
+  const roster = live ? identities.entries : Object.freeze([...identities.entries])
   for (const entry of roster) { carriable(entry.id); carriable(entry.role) }
   const retained = Object.freeze([...texts])
   for (const block of retained) if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block)) throw new TypeError('Writer requires genuine immutable prepared pixel text')
@@ -138,6 +155,7 @@ export function createLeafPaintList<Unit extends PixelGeometryUnit>(slab: Geomet
   })
   const list = Object.freeze({ geometry, identities: roster, texts: retained, operations: Object.freeze(captured) })
   ownedLists.add(list)
+  if (live) liveLists.set(list, { slab, identities, revision: slab.revision, ownerCount: identities.entries.length })
   return list
 }
 
@@ -145,7 +163,7 @@ export function createLeafPaintList<Unit extends PixelGeometryUnit>(slab: Geomet
  * finishing scans. Shared prepared typography is reused, not remeasured.
  */
 export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<Unit>, palette?: DiagramColors): WrittenLeaves {
-  if (!ownedLists.has(list)) throw new TypeError('Writer requires its owned paint list')
+  assertLeafPaintListCurrent(list)
   const identities: IdentityTable = { source: '', entries: list.identities, find: () => undefined, intern: () => { throw new Error('Observation identities are fixed') } }
   const emitted = createGeometrySlab('raw-pixel', identities)
   const observed: WrittenLeafOperation[] = [], leaves: string[] = []
@@ -210,5 +228,6 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     const declared = list.identities[op.owner]!
     observed.push(Object.freeze({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : {}), declaredOwner: Object.freeze({ index: op.owner, id: declared.id, role: declared.role }), ...(publicIdentity ? { publicIdentity } : {}), ...(emittedClass !== undefined ? { className: emittedClass } : {}), complete: op.kind === 'rect', numbers: Object.freeze(numbers), paint: Object.freeze(writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: Object.freeze(textEmission), typography: Object.freeze({ fontSize: typography.fontSize!, fontWeight: typography.fontWeight!, ...(typography.fontFamily !== undefined ? { fontFamily: typography.fontFamily } : {}), ...(typography.letterSpacing !== undefined ? { letterSpacing: typography.letterSpacing } : {}) }) } : {}) }))
   }
+  assertLeafPaintListCurrent(list)
   return Object.freeze({ svg: leaves.join('\n'), leaves: Object.freeze(leaves), source: Object.freeze({ identity: list.geometry.identity, revision: list.geometry.revision }), observation: Object.freeze({ geometry: emitted.snapshot(), operations: Object.freeze(observed) }), limitations: Object.freeze(['Leaf output only; document shell, style/font resources, accessibility injection, namespaces and final security policy are not implemented by this leaf emitter.', 'Prepared text observations include actual root/line/fragment attributes; descendant glyph ink and independent paint certification remain unverified.', 'Retained prepared-block ownership does not establish measurement execution/profile provenance.']) })
 }

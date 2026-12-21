@@ -13,6 +13,7 @@ import { measureLabelConflicts } from './label-conflicts.ts'
 import { CLEARANCE } from './route-geometry.ts'
 import { routeCandidateMarkersClear, routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
+import type { PortLaneRead } from './passes/port-access.ts'
 
 export interface ParallelTracks {
   readonly face: number
@@ -90,26 +91,45 @@ export function reservePlacementRankCorridors<Node, Edge>(root: Node, graph: Mer
 
 /** Discharge the reservation against the actual faces after node movers.
  * A miss leaves every occurrence available to the usual lane search. */
+export interface ReservedTrackProposal<Edge> { readonly edge: Edge; readonly points: Point[]; readonly label: Point }
+export interface ReservedTrackAccess<Node, Edge> extends Pick<PortLaneRead<Node, Edge, never>, 'nodes' | 'edges' | 'id' | 'shape' | 'edge'> {
+  admit(proposed: readonly ReservedTrackProposal<Edge>[]): boolean
+  publish(proposed: readonly ReservedTrackProposal<Edge>[]): void
+}
+
 export function seatReservedTracks(plan: ParallelTracks, nodes: PositionedNode[], edges: PositionedEdge[], graph: MermaidGraph, style: ResolvedRenderStyle): boolean {
+  return seatReservedTrackGeometry(plan, { nodes, edges, id: node => node.id, shape: node => node, edge: edge => edge,
+    admit(proposed) {
+      const candidate = proposed.map(({ edge, points, label }) => ({ ...edge, points, labelPosition: label }))
+      return candidate.every((edge, i) => routeCandidateMarkersClear(edges[i]!, edge.points, candidate, style, edge))
+        && !measureLabelConflicts({ nodes, edges: candidate }, style).total
+        && portLaneInkClear(nodes, candidate, nodes, edges, [], style)
+    },
+    publish(proposed) { for (const { edge, points, label } of proposed) { edge.points = points; edge.labelPosition = label } },
+  }, graph)
+}
+
+/** The reserved-plan discharge uses the actual current faces. It does not
+ * renew construction or clear certificates when its numeric seats publish. */
+export function seatReservedTrackGeometry<Node, Edge>(plan: ParallelTracks, access: ReservedTrackAccess<Node, Edge>, graph: MermaidGraph): boolean {
+  const { nodes, edges } = access, shape = access.shape, data = access.edge
   const { main, cross, sign, isHorizontal } = layoutFlow(graph.direction)
-  const source = nodes.find(node => node.id === edges[0]?.source), target = nodes.find(node => node.id === edges[0]?.target)
-  if (!source || !target || edges.length !== graph.edges.length) return false
+  const first = edges[0]
+  if (first === undefined) return false
+  const source = nodes.find(node => access.id(node) === data(first).source), target = nodes.find(node => access.id(node) === data(first).target)
+  if (source === undefined || target === undefined || edges.length !== graph.edges.length) return false
   const across = isHorizontal ? 'height' : 'width', along = isHorizontal ? 'width' : 'height'
-  const start = source[main] + (sign > 0 ? source[along] : 0), end = target[main] + (sign < 0 ? target[along] : 0)
-  const lo = Math.max(source[cross], target[cross]), hi = Math.min(source[cross] + source[across], target[cross] + target[across])
+  const start = shape(source)[main] + (sign > 0 ? shape(source)[along] : 0), end = shape(target)[main] + (sign < 0 ? shape(target)[along] : 0)
+  const lo = Math.max(shape(source)[cross], shape(target)[cross]), hi = Math.min(shape(source)[cross] + shape(source)[across], shape(target)[cross] + shape(target)[across])
   if (hi - lo + 1e-6 < plan.face || (end - start) * sign + 1e-6 < plan.gap) return false
   const middle = (start + end + sign * (plan.lead - plan.tail)) / 2
-  const candidate = edges.map(edge => {
-    const index = edge.edgeIndex!
+  const proposed = edges.map(edge => {
+    const index = data(edge).edgeIndex!
     const lane = (lo + hi) / 2 + (index - (edges.length - 1) / 2) * plan.pitch
     const at = (along: number): Point => isHorizontal ? { x: along, y: lane } : { x: lane, y: along }
-    return { ...edge, points: [at(start), at(end)], labelPosition: at(middle + sign * (index % 2 - 0.5) * (plan.row + CLEARANCE)) }
+    return { edge, points: [at(start), at(end)], label: at(middle + sign * (index % 2 - 0.5) * (plan.row + CLEARANCE)) }
   })
-  if (!candidate.every((edge, i) => routeCandidateMarkersClear(edges[i]!, edge.points, candidate, style, edge))) return false
-  if (measureLabelConflicts({ nodes, edges: candidate }, style).total || !portLaneInkClear(nodes, candidate, nodes, edges, [], style)) return false
-  for (const [i, edge] of edges.entries()) {
-    edge.points = candidate[i]!.points
-    edge.labelPosition = candidate[i]!.labelPosition
-  }
+  if (!access.admit(proposed)) return false
+  access.publish(proposed)
   return true
 }

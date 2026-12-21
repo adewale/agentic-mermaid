@@ -1,4 +1,5 @@
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe } from './scene/drawing.ts'
+import type { ShapeRoutingInput } from './shape-outline.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -20,11 +21,11 @@ import { DefaultBackend } from './scene/backend.ts'
 import type { ResolvedStateVisualConfig } from './state/config.ts'
 import { resolveMindmapIcon } from './mindmap/icons.ts'
 import { serializeMarkerResources } from './scene/marker-resources.ts'
-import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoff, markerIdPrefix, markerSuffix, graphEdgePathCommands, graphEdgePathProjection } from './graph-connectors.ts'
+import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoffFromRoute, markerIdPrefix, markerSuffix, graphEdgePathCommands, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
-import { labelOutsideShape, shapeLabelCenter } from './shape-label-room.ts'
+import { labelOutsideShape, shapeLabelCenter, rectangleLabelCenter } from './shape-label-room.ts'
 import { noteOutline } from './note-outline.ts'
-import { documentNodeOutline, paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
+import { documentNodeOutline, rectangleDrawingRadii, shapeSurfacePaint, applyShapeStrokeDash, paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
 import { drawnStateNoteConnector } from './state-note-connector.ts'
@@ -68,12 +69,20 @@ export function renderSvg(
 }
 
 /** Shared producer appearance selection for the full graph and node subproducer. */
-export function graphDrawingAppearance(ctx: RenderContext<PositionedGraph>) {
+export function graphDrawingAppearance(ctx: Pick<RenderContext<PositionedGraph>, 'colors' | 'resolved'>) {
   const { colors, resolved } = ctx, options = resolved.renderOptions
   const stateVisual = (resolved.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
     ?? (options as RenderOptions & { stateVisual?: ResolvedStateVisualConfig }).stateVisual
   return { font: colors.font ?? 'Inter', transparent: options.transparent ?? false, stateVisual,
     style: resolveRenderStyle(options, stateVisual?.styleDefaults, resolved.styleFace) }
+}
+
+/** The actual common header, independent of any positioned graph carrier. */
+export function drawGraphDocumentHeader<T>(marks: DrawingFactory<T>, width: number, height: number, colors: DiagramColors, font: string, transparent: boolean): T {
+  const header = { id: 'prelude', width, height, colors, transparent, font, hasMonoFont: false }
+  return marks.graphDocumentOpen ? marks.graphDocumentOpen(header) : marks.documentOpen(header,
+    svgOpenTag(width, height, colors, transparent) + '\n' + buildStyleBlock(font, false, colors.shadow, colors.embedFontImport),
+  )
 }
 
 /**
@@ -90,10 +99,7 @@ export function lowerGraphDrawing<T>(
   const parts: T[] = []
 
   // SVG root with CSS variables + style block + defs
-  const header = { id: 'prelude', width: graph.width, height: graph.height, colors, transparent, font, hasMonoFont: false }
-  parts.push(marks.graphDocumentOpen ? marks.graphDocumentOpen(header) : marks.documentOpen(header,
-    svgOpenTag(graph.width, graph.height, colors, transparent) + '\n' + buildStyleBlock(font, false, colors.shadow, colors.embedFontImport),
-  ))
+  parts.push(drawGraphDocumentHeader(marks, graph.width, graph.height, colors, font, transparent))
   const resources = graphConnectorResources(graph, style, Boolean(marks.graphConnector))
   parts.push(drawGraphMarkerDefinitions(marks, resources.markerResources, colors))
 
@@ -141,14 +147,24 @@ export function lowerGraphDrawing<T>(
 }
 
 /** Source-owned resource selection shared by full graph and connector slice. */
-function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderStyle, endpointOnly = false) {
-  // Per-color arrow markers for edges with custom stroke via linkStyle
+function graphMarkerRequests(style: ResolvedRenderStyle) {
   const customStrokeColors = new Set<string>()
   const fixedMarkerColors = new Set<string | undefined>()
   if (style.edgeStrokeColor) customStrokeColors.add(style.edgeStrokeColor)
+  return { customStrokeColors, fixedMarkerColors }
+}
+/** Real zero-edge resource branch; no fabricated empty graph is required. */
+export function graphMarkersWithoutEdges(style: ResolvedRenderStyle): readonly MarkerDescriptor[] {
+  const { customStrokeColors, fixedMarkerColors } = graphMarkerRequests(style)
+  return flowchartMarkerResources(customStrokeColors, fixedMarkerColors, false, false)
+}
+export function graphConnectorResourcesFromSource<T, Ref>(references: readonly Ref[], source: GraphEdgeDrawingFactory<T, Ref>, nodeAt: (id: string) => ShapeRoutingInput | undefined, style: ResolvedRenderStyle, endpointOnly = false) {
+  // Per-color arrow markers for edges with custom stroke via linkStyle
+  const { customStrokeColors, fixedMarkerColors } = graphMarkerRequests(style)
   let needsCircle = false
   let needsCross = false
-  for (const edge of graph.edges) {
+  for (const reference of references) {
+    const edge = source.metadata(reference)
     if (edge.inlineStyle?.stroke) customStrokeColors.add(edge.inlineStyle.stroke)
     if (edge.inlineStyle?.['stroke-width']) fixedMarkerColors.add(edge.inlineStyle.stroke ?? style.edgeStrokeColor)
     if (edge.startMarker === 'circle' || edge.endMarker === 'circle') needsCircle = true
@@ -157,16 +173,19 @@ function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderSt
   const baseMarkerResources = flowchartMarkerResources(customStrokeColors, fixedMarkerColors, needsCircle, needsCross)
   // A circle or cross end whose node would hide part of it moves back along
   // its route until it is whole; each distance has a resource of its own.
-  const nodesById = new Map(graph.nodes.map(node => [node.id, node]))
-  const symbolBackoffs = new Map<PositionedEdge, { start: number; end: number }>()
-  if (needsCircle || needsCross) for (const edge of graph.edges) {
-    if (edge.style === 'invisible' || edge.points.length < 2) continue
-    const backoff = graphEdgeSymbolBackoff(edge, style, id => nodesById.get(id), endpointOnly)
-    if (backoff.start > 0 || backoff.end > 0) symbolBackoffs.set(edge, backoff)
+  const symbolBackoffs = new Map<Ref, { start: number; end: number }>()
+  if (needsCircle || needsCross) for (const reference of references) {
+    const edge = source.metadata(reference)
+    if (edge.style === 'invisible') continue
+    const points = source.points(reference)
+    if (points.length < 2) continue
+    const backoff = graphEdgeSymbolBackoffFromRoute(edge, points, style, nodeAt, endpointOnly)
+    if (backoff.start > 0 || backoff.end > 0) symbolBackoffs.set(reference, backoff)
   }
   const backedOff = new Map<string, MarkerDescriptor>()
-  for (const [edge, backoff] of symbolBackoffs) for (const position of ['start', 'end'] as const) {
+  for (const [reference, backoff] of symbolBackoffs) for (const position of ['start', 'end'] as const) {
     if (backoff[position] <= 0) continue
+    const edge = source.metadata(reference)
     const base = baseMarkerResources.find(marker => marker.id === edgeMarkerId(edge, position, style))
     if (!base) continue
     const variant = backedOffMarker(base, position, backoff[position], edge.style === 'thick' ? style.lineWidth * 2 : style.lineWidth)
@@ -175,39 +194,61 @@ function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderSt
   const markerResources = [...baseMarkerResources, ...backedOff.values()]
   return { markerResources, symbolBackoffs }
 }
-function drawGraphMarkerDefinitions<T>(marks: DrawingFactory<T>, markerResources: readonly MarkerDescriptor[], colors: DiagramColors): T {
+const positionedEdgeFactory = {
+  metadata: (edge: PositionedEdge) => edge, points: (edge: PositionedEdge) => edge.points, anchor: (edge: PositionedEdge) => edge.labelPosition, block: (edge: PositionedEdge) => edge.labelBlock,
+  connector<T>(marks: DrawingFactory<T>, _edge: PositionedEdge, recipe: GraphConnectorRecipe): T { return marks.graphConnector!(recipe) },
+  text<T>(marks: DrawingFactory<T>, _edge: PositionedEdge, fields: Parameters<DrawingFactory<T>['text']>[0]): T { return marks.text(fields) },
+}
+function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderStyle, endpointOnly = false) {
+  const nodesById = new Map(graph.nodes.map(node => [node.id, node]))
+  return graphConnectorResourcesFromSource(graph.edges, positionedEdgeFactory, id => nodesById.get(id), style, endpointOnly)
+}
+export function drawGraphMarkerDefinitions<T>(marks: DrawingFactory<T>, markerResources: readonly MarkerDescriptor[], colors: DiagramColors): T {
   if (marks.graphMarkerDefinitions) return marks.graphMarkerDefinitions({ id: 'defs', markerResources, colors })
   const shadow = buildShadowDefs(colors)
   return marks.definitions({ id: 'defs', markerResources }, ['<defs>', serializeMarkerResources(markerResources), ...(shadow ? [shadow] : []), '</defs>'].join('\n'))
+}
+/** Existing final draw-order identity allocation, shared before paint writes. */
+export function graphEdgeOccurrences<Ref>(references: readonly Ref[], metadata: (reference: Ref) => ReturnType<GraphEdgeDrawingFactory<never, Ref>['metadata']>, pointCount: (reference: Ref) => number, nodeAndGroupIds: ReadonlySet<string>) {
+  const edgeOccurrence = new Map<string, number>()
+  const result: Array<{ reference: Ref; sceneId: string; publicId: string }> = []
+  for (const reference of references) {
+    const edge = metadata(reference)
+    if (pointCount(reference) < 2) continue
+    const pairKey = `${edge.source}->${edge.target}`, k = edgeOccurrence.get(pairKey) ?? 0
+    edgeOccurrence.set(pairKey, k + 1)
+    const sceneId = `edge:${pairKey}#${k}`
+    result.push({ reference, sceneId, publicId: edge.id !== undefined && !nodeAndGroupIds.has(edge.id) ? edge.id : sceneId })
+  }
+  return result
+}
+export function drawGraphConnectorsFromSource<T, Ref>(marks: DrawingFactory<T>, references: readonly Ref[], source: GraphEdgeDrawingFactory<T, Ref>, nodeAndGroupIds: ReadonlySet<string>, style: ResolvedRenderStyle, resources: ReturnType<typeof graphConnectorResourcesFromSource<T, Ref>>, parts: T[] = [], occurrences: readonly ReturnType<typeof graphEdgeOccurrences<Ref>>[number][] = graphEdgeOccurrences(references, reference => source.metadata(reference), reference => source.points(reference).length, nodeAndGroupIds)) {
+  const edgeSceneIds = new Map<Ref, string>()
+  const edgeTokens = marks.graphEdgeLabelGroup ? new Map<Ref, T>() : undefined
+  for (const { reference, sceneId, publicId: identity } of occurrences) {
+    edgeSceneIds.set(reference, sceneId)
+    const token = renderGraphEdge(marks, source, reference, style, sceneId, identity, resources.markerResources, resources.symbolBackoffs.get(reference))
+    parts.push(token)
+    edgeTokens?.set(reference, token)
+  }
+  return { parts, edgeSceneIds, edgeTokens }
+}
+/** Same actual later label pass as the full graph drawing. */
+export function drawGraphEdgeLabelsFromSource<T, Ref>(marks: DrawingFactory<T>, references: readonly Ref[], source: GraphEdgeDrawingFactory<T, Ref>, font: string, style: ResolvedRenderStyle, edgeSceneIds: ReadonlyMap<Ref, string>, edgeTokens: ReadonlyMap<Ref, T> | undefined, parts: T[] = []): T[] {
+  for (const reference of references) {
+    const edge = source.metadata(reference), connectorSceneId = edgeSceneIds.get(reference)
+    if (edge.label && connectorSceneId) parts.push(renderGraphEdgeLabel(marks, source, reference, font, style, connectorLabelSceneId(connectorSceneId), connectorSceneId, edgeTokens?.get(reference)))
+  }
+  return parts
 }
 function drawGraphConnectors<T>(marks: DrawingFactory<T>, graph: PositionedGraph, style: ResolvedRenderStyle, resources: ReturnType<typeof graphConnectorResources>, parts: T[] = []) {
   const nodeAndGroupIds = new Set(graph.nodes.map(node => node.id))
   const addGroupIds = (groups: readonly PositionedGroup[]): void => groups.forEach(group => { nodeAndGroupIds.add(group.id); addGroupIds(group.children) })
   addGroupIds(graph.groups)
-  const edgeOccurrence = new Map<string, number>()
-  const edgeSceneIds = new Map<PositionedEdge, string>()
-  const edgeTokens = marks.graphEdgeLabelGroup ? new Map<PositionedEdge, T>() : undefined
-  for (const edge of graph.edges) {
-    if (edge.points.length < 2) continue
-    const pairKey = `${edge.source}->${edge.target}`
-    const k = edgeOccurrence.get(pairKey) ?? 0
-    edgeOccurrence.set(pairKey, k + 1)
-    const sceneId = `edge:${pairKey}#${k}`
-    edgeSceneIds.set(edge, sceneId)
-    const identity = edge.id !== undefined && !nodeAndGroupIds.has(edge.id) ? edge.id : sceneId
-    const token = renderEdge(marks, edge, style, sceneId, identity, resources.markerResources, resources.symbolBackoffs.get(edge))
-    parts.push(token)
-    edgeTokens?.set(edge, token)
-  }
-  return { parts, edgeSceneIds, edgeTokens }
+  return drawGraphConnectorsFromSource<T, PositionedEdge>(marks, graph.edges, positionedEdgeFactory, nodeAndGroupIds, style, resources, parts)
 }
-/** Same actual later label pass as the full graph drawing. */
 function drawGraphEdgeLabels<T>(marks: DrawingFactory<T>, graph: PositionedGraph, font: string, style: ResolvedRenderStyle, edgeSceneIds: ReadonlyMap<PositionedEdge, string>, edgeTokens: ReadonlyMap<PositionedEdge, T> | undefined, parts: T[] = []): T[] {
-  for (const edge of graph.edges) {
-    const connectorSceneId = edgeSceneIds.get(edge)
-    if (edge.label && connectorSceneId) parts.push(renderEdgeLabel(marks, edge, font, style, connectorLabelSceneId(connectorSceneId), connectorSceneId, edgeTokens?.get(edge)))
-  }
-  return parts
+  return drawGraphEdgeLabelsFromSource<T, PositionedEdge>(marks, graph.edges, positionedEdgeFactory, font, style, edgeSceneIds, edgeTokens, parts)
 }
 export function lowerGraphConnectorDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedGraph>, options: Readonly<{ visualLabels?: boolean }> = {}) {
   const { font, style } = graphDrawingAppearance(ctx)
@@ -447,7 +488,7 @@ function poolLaneOutline(group: PositionedGroup, band: Rectangle, r: number, c: 
 
 /** The shared marker resource an edge end draws, before any symbol backoff:
  * its kind, then its custom stroke colour and fixed width. */
-function edgeMarkerId(edge: PositionedEdge, position: 'start' | 'end', style: ResolvedRenderStyle): string {
+function edgeMarkerId(edge: Pick<PositionedEdge, 'startMarker' | 'endMarker' | 'inlineStyle'>, position: 'start' | 'end', style: Pick<ResolvedRenderStyle, 'edgeStrokeColor'>): string {
   const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
   const suffix = `${color ? `-${markerSuffix(color)}` : ''}${edge.inlineStyle?.['stroke-width'] ? '-fixed' : ''}`
   const prefix = markerIdPrefix((position === 'start' ? edge.startMarker : edge.endMarker) ?? 'arrow')
@@ -548,26 +589,29 @@ function renderStateNote<T>(marks: DrawingFactory<T>, note: PositionedStateNote,
 // Edge rendering
 // ============================================================================
 
-function renderEdge<T>(
+function renderGraphEdge<T, Ref>(
   marks: DrawingFactory<T>,
-  edge: PositionedEdge,
+  source: GraphEdgeDrawingFactory<T, Ref>,
+  reference: Ref,
   style: ResolvedRenderStyle,
   sceneId: string,
   identityId: string,
   markerResources: readonly MarkerDescriptor[],
   symbolBackoff?: { start: number; end: number },
 ): T {
+  const edge = source.metadata(reference), points = source.points(reference), anchor = source.anchor(reference)
   const lineStyle = edge.style === 'dotted' ? 'dotted'
     : edge.style === 'thick' ? 'thick'
     : edge.style === 'invisible' ? 'invisible'
     : 'solid'
   const labelSceneId = connectorLabelSceneId(sceneId)
-  const labelAnchor = edge.labelPosition ?? calculatePathMidpoint(edge.points)
+  const labelAnchor = anchor ?? calculatePathMidpoint(points)
   const labelTextColor = style.edgeTextColor ?? 'var(--_text-sec)'
-  const labels: readonly ConnectorLabelDescriptor[] = edge.label ? [{
+  const labelPlan = edge.label ? prepareDisplayText(resolveLabelContent(edge.label, edge.labelContent)) : undefined
+  const labels = (): readonly ConnectorLabelDescriptor[] => edge.label ? [{
     id: `${sceneId}:label`,
     text: edge.label,
-    textContent: { value: edge.label, prepared: prepareDisplayText(resolveLabelContent(edge.label, edge.labelContent)) },
+    textContent: { value: edge.label, prepared: labelPlan! },
     anchor: labelAnchor,
     paint: { fill: labelTextColor },
     fontSize: style.edgeLabelFontSize,
@@ -577,44 +621,46 @@ function renderEdge<T>(
   const authoredClassNames = (edge.classNames ?? [])
     .map(name => name.replace(/[^A-Za-z0-9_-]/g, ''))
     .filter(Boolean)
-  const connectorSemantics = {
+  const direction = edge.source === edge.target ? 'self' : arrowheadDirection(edge.hasArrowStart, edge.hasArrowEnd)
+  const connectorSemantics = () => ({
     identity: { id: identityId, ...(authoredClassNames.length ? { classNames: authoredClassNames } : {}) },
     endpoints: { from: edge.source, to: edge.target },
     relationship: {
       kind: 'flowchart-edge',
-      direction: edge.source === edge.target ? 'self' : arrowheadDirection(edge.hasArrowStart, edge.hasArrowEnd),
+      direction,
     },
     route: {
       ownership: 'layout',
       bendRadius: style.edgeBendRadius,
-      labelAnchors: edge.labelPosition ? [edge.labelPosition] : [],
+      labelAnchors: anchor ? [anchor] : [],
     },
-    labels,
-  } as const
+    labels: labels(),
+  } as const)
   const typedSemantics = marks.graphConnector ? (): Omit<GraphConnectorRecipe, 'geometry' | 'stroke' | 'markers'> => ({
     id: sceneId, publicId: identityId, from: edge.source, to: edge.target,
-    direction: connectorSemantics.relationship.direction, style: edge.style, classNames: authoredClassNames,
+    direction, style: edge.style, classNames: authoredClassNames,
     hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd,
     ...(edge.hasArrowStart ? { startMarker: edge.startMarker ?? 'arrow' } : {}),
     ...(edge.hasArrowEnd ? { endMarker: edge.endMarker ?? 'arrow' } : {}),
-    ...(edge.label ? { label: sanitizeDisplayLines(edge.label), accessibleLabel: displayText(labels[0]!.textContent!.prepared, 'literal') } : {}),
+    ...(edge.label ? { label: sanitizeDisplayLines(edge.label), accessibleLabel: displayText(labelPlan!, 'literal') } : {}),
     ...(edge.curve ? { curve: edge.curve } : {}), ...(edge.animate ? { animation: edge.animation ?? 'slow' } : {}),
   }) : undefined
   // Invisible links (~~~) shape the layout but draw no stroke or markers.
   if (edge.style === 'invisible') {
-    if (marks.graphConnector) return marks.graphConnector({ ...typedSemantics!(), geometry: { kind: 'polyline', points: edge.points } })
+    if (marks.graphConnector) return source.connector(marks, reference, { ...typedSemantics!(), geometry: { kind: 'polyline', points: points } })
+    const semantics = connectorSemantics()
     return marks.connector({
       id: sceneId,
       role: 'edge',
-      geometry: { kind: 'polyline', points: edge.points },
+      geometry: { kind: 'polyline', points: points },
       lineStyle: 'invisible',
       paint: {},
-      ...connectorSemantics,
+      ...semantics,
     })
   }
 
-  const pathCommands = marks.graphConnector ? graphEdgePathCommands(edge, style) : undefined
-  const pathProjection = marks.graphConnector ? undefined : graphEdgePathProjection(edge, style)
+  const pathCommands = marks.graphConnector ? graphEdgePathCommands({ points, style: edge.style, inlineStyle: edge.inlineStyle, curve: edge.curve, hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style) : undefined
+  const pathProjection = marks.graphConnector ? undefined : graphEdgePathProjection({ points, style: edge.style, inlineStyle: edge.inlineStyle, curve: edge.curve, hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style)
   // Section A output is static and active SVG is rejected in every security
   // mode. Preserve authored animation intent as typed metadata plus a stable
   // dashed projection; a future motion layer can consume the same metadata.
@@ -640,6 +686,22 @@ function renderEdge<T>(
   // edge style, arrow presence and markers, the label, curve and animation.
   // Identity (data-id from an authored v11.6 edge ID, data-from/data-to) comes
   // from the connector's typed identity.
+
+  const paint = {
+    stroke: markerColor ?? 'var(--_line)',
+    strokeWidth: edge.inlineStyle?.['stroke-width'] ?? String(baseStrokeWidth),
+    ...(effectiveDashArray ? { strokeDasharray: effectiveDashArray } : {}),
+  }
+
+  if (marks.graphConnector) {
+    return source.connector(marks, reference, { ...typedSemantics!(),
+      geometry: pathCommands ? { kind: 'path', commands: pathCommands } : { kind: 'polyline', points: points },
+      stroke: { color: paint.stroke, width: paint.strokeWidth, ...(paint.strokeDasharray ? { dash: paint.strokeDasharray } : {}) },
+      markers: { ...(startMarker ? { start: startMarker } : {}), ...(endMarker ? { end: endMarker } : {}) },
+    })
+  }
+
+  const semantics = connectorSemantics()
   const attributes: MarkAttributes = {
     className: ['edge', ...authoredClassNames].join(' '),
     data: {
@@ -654,19 +716,6 @@ function renderEdge<T>(
     },
   }
 
-  const paint = {
-    stroke: markerColor ?? 'var(--_line)',
-    strokeWidth: edge.inlineStyle?.['stroke-width'] ?? String(baseStrokeWidth),
-    ...(effectiveDashArray ? { strokeDasharray: effectiveDashArray } : {}),
-  }
-
-  if (marks.graphConnector) {
-    return marks.graphConnector({ ...typedSemantics!(),
-      geometry: pathCommands ? { kind: 'path', commands: pathCommands } : { kind: 'polyline', points: edge.points },
-      stroke: { color: paint.stroke, width: paint.strokeWidth, ...(paint.strokeDasharray ? { dash: paint.strokeDasharray } : {}) },
-      markers: { ...(startMarker ? { start: startMarker } : {}), ...(endMarker ? { end: endMarker } : {}) },
-    })
-  }
 
   if (style.edgeBendRadius > 0 || edge.curve) {
     if (!pathProjection) throw new Error(`Missing path projection for flowchart edge "${sceneId}"`)
@@ -677,8 +726,8 @@ function renderEdge<T>(
       lineStyle,
       paint,
       markers: { ...(startMarker ? { start: startMarker } : {}), mid: [], ...(endMarker ? { end: endMarker } : {}) },
-      ...connectorSemantics,
-      route: { ...connectorSemantics.route, contours: pathProjection.contours },
+      ...semantics,
+      route: { ...semantics.route, contours: pathProjection.contours },
       attributes,
     })
   }
@@ -686,31 +735,35 @@ function renderEdge<T>(
   return marks.connector({
     id: sceneId,
     role: 'edge',
-    geometry: { kind: 'polyline', points: edge.points },
+    geometry: { kind: 'polyline', points: points },
     lineStyle,
     paint,
     markers: { ...(startMarker ? { start: startMarker } : {}), mid: [], ...(endMarker ? { end: endMarker } : {}) },
-    ...connectorSemantics,
+    ...semantics,
     attributes,
   })
 }
 
-function connectorLabelSceneId(connectorSceneId: string): string {
+export function connectorLabelSceneId(connectorSceneId: string): string {
   return connectorSceneId.startsWith('edge:')
     ? `edge-label:${connectorSceneId.slice('edge:'.length)}`
     : `${connectorSceneId}:label`
 }
 
-function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font: string, style: ResolvedRenderStyle, sceneId: string, connectorSceneId: string, connector: T | undefined): T {
+export function graphEdgeLabelChildIds(sceneId: string) {
+  return { halo: `${sceneId}:halo`, pill: `${sceneId}:pill`, text: `${sceneId}:text` }
+}
+function renderGraphEdgeLabel<T, Ref>(marks: DrawingFactory<T>, source: GraphEdgeDrawingFactory<T, Ref>, reference: Ref, font: string, style: ResolvedRenderStyle, sceneId: string, connectorSceneId: string, connector: T | undefined): T {
+  const edge = source.metadata(reference)
   // Use layout-computed label position when available (layout-aware, avoids collisions).
   // Fall back to geometric midpoint of the edge polyline.
-  const mid = edge.labelPosition ?? calculatePathMidpoint(edge.points)
-  const block = edge.labelBlock ?? graphTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style, 'edge')
-  const label = block.text
+  const mid = source.anchor(reference) ?? calculatePathMidpoint(source.points(reference))
+  const block = source.block(reference) ?? graphTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style, 'edge')
+  const label = block.text, ids = graphEdgeLabelChildIds(sceneId)
   const inner = pillRectangle(mid.x, mid.y, block)
   const outer = labelHaloRectangle(inner, labelHaloExtension(edge, style.lineWidth))
   const halo = marks.shape({
-    id: `${sceneId}:halo`,
+    id: ids.halo,
     role: 'chrome',
     geometry: { kind: 'rect', x: outer.x, y: outer.y, width: outer.width, height: outer.height, rx: LABEL_HALO_RADIUS, ry: LABEL_HALO_RADIUS },
     paint: { fill: 'var(--bg)', stroke: 'none' },
@@ -720,14 +773,14 @@ function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font
   // Wrap in <g class="edge-label"> with reference to the edge it belongs to
   // The label's pill: the text's own band plus padding.
   const pill = marks.shape({
-    id: `${sceneId}:pill`,
+    id: ids.pill,
     role: 'chrome',
     geometry: { kind: 'rect', x: inner.x, y: inner.y, width: inner.width, height: inner.height, rx: 2, ry: 2 },
     paint: { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '1' },
   })
   const labelTextColor = style.edgeTextColor ?? 'var(--_text-sec)'
-  const content = marks.text({
-    id: `${sceneId}:text`,
+  const content = source.text(marks, reference, {
+    id: ids.text,
     role: 'label',
     text: label, block,
     x: mid.x,
@@ -767,11 +820,48 @@ function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font
  * - data-label: display label text
  * - data-shape: shape type (rectangle, diamond, circle, etc.)
  */
+export type GraphNodeDrawingMetadata = Pick<PositionedNode, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle' | 'href' | 'floatingNoteId' | 'icon' | 'image' | 'imageFrame'> & { readonly classNames?: readonly string[] }
+
+/** Closed ordinary-rectangle admission, shared by default and numeric drawing. */
+export function isPlainRectangleNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): boolean {
+  return node.shape === 'rectangle' && node.semanticShape === undefined && node.icon === undefined && node.image === undefined && node.imageFrame === undefined
+    && (node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
+}
+const positionedRectangleFactory = {
+  frame: (node: PositionedNode) => node,
+  rectangle<T>(marks: DrawingFactory<T>, node: PositionedNode, fields: Parameters<GraphRectangleNodeFactory<T, PositionedNode>['rectangle']>[2]): T {
+    return marks.shape({ id: fields.id, role: fields.role, geometry: { kind: 'rect', x: node.x, y: node.y, width: node.width, height: node.height, rx: fields.rx, ry: fields.ry }, paint: fields.paint })
+  },
+}
+/** The actual child diagnostic spellings used by this source producer. */
+export function plainRectangleChildIds(id: string): { shape: string; label: string } {
+  return { shape: `node-shape:${id}`, label: `node-label:${id}` }
+}
+
+/** Same source paint/text/wrapper program for original frames or slab handles.
+ * Metadata never acquires coordinates and the direct factory need not build a
+ * discarded primitive or a PositionedNode to select its existing rectangle. */
+export function renderPlainRectangleNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphRectangleNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+  if (!isPlainRectangleNode(node)) throw new TypeError('Plain rectangle producer requires its closed source subset')
+  const frame = factory.frame(reference), paint = nodeShapePaint(node.inlineStyle, style), selectedPaint = shapeSurfacePaint(paint)
+  if (paint.strokeDasharray !== undefined) applyShapeStrokeDash(selectedPaint, paint.strokeDasharray)
+  const radii = rectangleDrawingRadii(node.inlineStyle, frame.width, frame.height, style.cornerRadius ?? 0)
+  const ids = plainRectangleChildIds(node.id)
+  const shape = factory.rectangle(marks, reference, { id: ids.shape, role: 'node', rx: radii.rx, ry: radii.ry, paint: selectedPaint })
+  const ink = nodeTextInk(node, style, colors), block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
+  const centre = rectangleLabelCenter(frame.x, frame.y, frame.width, frame.height)
+  const label = marks.text({ id: ids.label, role: 'label', text: block.text, block, x: centre.x, y: centre.y, fontSize: style.nodeLabelFontSize, anchor: 'middle', paint: { fill: ink } })
+  return renderNodeGroup(marks, node, frame, shape, label, ink, style, includeInteraction)
+}
+
 export function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: string, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+  if (isPlainRectangleNode(node)) return renderPlainRectangleNode<T, PositionedNode>(marks, positionedRectangleFactory, node, node, style, colors, includeInteraction)
   const shape = renderNodeShape(marks, node, style)
   const ink = nodeTextInk(node, style, colors)
   const label = renderNodeLabel(marks, node, font, style, ink)
-
+  return renderNodeGroup(marks, node, node, shape, label, ink, style, includeInteraction, node)
+}
+function renderNodeGroup<T>(marks: DrawingFactory<T>, node: GraphNodeDrawingMetadata, frame: Readonly<{ x: number; y: number; width: number; height: number }>, shape: T, label: T | null, ink: string, style: ResolvedRenderStyle, includeInteraction: boolean, mediaNode?: PositionedNode): T {
   // Combine shape and label inside a semantic group
   // This enables reliable node identification without heuristics
   // #81: append user-assigned Mermaid class names so external stylesheets can
@@ -787,7 +877,7 @@ export function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, fo
     undefined
 
   const children: Array<{ node: T; indent: number }> = [{ indent: 2, node: shape }]
-  const media = renderFlowchartMedia(marks, node, ink, style)
+  const media = mediaNode ? renderFlowchartMedia(marks, mediaNode, ink, style) : null
   if (media) children.push({ indent: 2, node: media })
   if (label) {
     children.push({ indent: 2, node: label })
@@ -801,7 +891,7 @@ export function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, fo
       className: classAttr, label: node.label, shape: node.shape,
       ...(semantic ? { semanticShape: semantic } : {}), ...(href ? { href } : {}),
       ...(floatingNoteId !== undefined ? { floatingNoteId } : {}), children, channels,
-      ...(label && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: node.x, y: node.y, width: node.width, height: node.height } } } : {}),
+      ...(label && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: frame.x, y: frame.y, width: frame.width, height: frame.height } } } : {}),
     }
     return marks.graphNodeGroup(recipe)
   }
@@ -873,16 +963,18 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
   return null
 }
 
-function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, style: ResolvedRenderStyle): T {
-  const { inlineStyle } = node
-
+function nodeShapePaint(inlineStyle: PositionedNode['inlineStyle'], style: ResolvedRenderStyle) {
   // Resolve fill and stroke — inline styles (from mermaid `style` directives)
   // override the CSS variable defaults. When no inline style is present, the
   // CSS variable handles theming automatically via color-mix() derivation.
   const fill = inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)'
   const stroke = inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)'
   const strokeWidth = inlineStyle?.['stroke-width'] ?? String(style.nodeLineWidth)
-  const paint = { fill, stroke, strokeWidth, strokeDasharray: authoredStrokeDasharray(inlineStyle?.['stroke-dasharray']) ?? undefined }
+  return { fill, stroke, strokeWidth, strokeDasharray: authoredStrokeDasharray(inlineStyle?.['stroke-dasharray']) ?? undefined }
+}
+
+function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, style: ResolvedRenderStyle): T {
+  const paint = nodeShapePaint(node.inlineStyle, style)
   if (marks.graphDocumentNodePath && node.semanticShape === 'doc') {
     const selected = documentNodeOutline(node, paint, true)
     return marks.graphDocumentNodePath({ id: `node-shape:${node.id}`, role: 'node', geometry: selected.geometry, paint: selected.paint })
@@ -907,7 +999,7 @@ function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, styl
  * on the author's fill, the Style's text color, or else the theme tone inked
  * for the node fill it sits on (a shape that paints no fill, or a symbol whose
  * label sits beside it, leaves its label on the page). */
-function nodeTextInk(node: PositionedNode, style: ResolvedRenderStyle, colors: DiagramColors): string {
+function nodeTextInk(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'inlineStyle'>, style: ResolvedRenderStyle, colors: DiagramColors): string {
   const onNode = style.nodeTextColor ?? (node.inlineStyle?.fill || !paintsNodeFill(node) || labelOutsideShape(node)
     ? 'var(--_text)'
     : toneOnFill('var(--_text)', style.nodeFillColor ?? 'var(--_node-fill)', colors))
@@ -949,3 +1041,4 @@ function renderNodeLabel<T>(marks: DrawingFactory<T>, node: PositionedNode, font
  */
 
 export const lowerGraphScene = sceneLowering<PositionedGraph>(lowerGraphDrawing)
+export { nodeShapePaint as graphNodeShapePaint, nodeTextInk as graphNodeTextInk }

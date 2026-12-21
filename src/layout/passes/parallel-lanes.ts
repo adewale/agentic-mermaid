@@ -7,7 +7,7 @@ import { countEdgeCrossings, countParallelRouteOverlaps, onShapeOutline } from '
 import { PORT_EXACT, simplifyPolyline, centerOutLabelSamples } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { calculatePathMidpoint, layoutFlow, nodeCrossSize, boxesWithinGap } from '../geometry.ts'
-import { nodeInsideGroups, routeClearOfNodes } from './shared.ts'
+import { nodeInsideFrames, routeClearOfNodes, type FlowBox } from './shared.ts'
 import { labelBoxAt, longestSegmentMidpoint, readableLabelGap, bundledLabelCandidates } from './bundled-labels.ts'
 import type { BundledLabelCandidate } from './bundled-labels.ts'
 import { retainConstructedBundleRoutes } from '../bundle-routes.ts'
@@ -15,6 +15,20 @@ import { labelHaloExtension } from '../../shared/edge-label-geometry.ts'
 import { graphEdgeMarkerPaintRegions, graphEdgeTerminalClearance } from '../../graph-connectors.ts'
 import { routeCandidateMarkerBlocker } from '../route-marker-clearance.ts'
 import { portLaneInkClear, portLaneInkWork, withinPortLaneBudget } from './port-lanes.ts'
+import type { PortLaneRead } from './port-access.ts'
+
+/** Original stage10/11 enablement over the actual relationship metadata. */
+export function hasParallelGeometryPair<Edge>(edges: readonly Edge[], data: (edge: Edge) => Pick<PositionedEdge, 'source' | 'target' | 'label'>, labeledOnly = false): boolean {
+  const seen = new Set<string>()
+  for (const member of edges) {
+    const edge = data(member)
+    if (edge.source === edge.target || (labeledOnly && !edge.label)) continue
+    const pair = JSON.stringify([edge.source, edge.target])
+    if (seen.has(pair)) return true
+    seen.add(pair)
+  }
+  return false
+}
 
 export function segmentIntersectsLabelBox(a: Point, b: Point, box: { x: number; y: number; w: number; h: number }, pad = 2): boolean {
   const x1 = box.x - pad, x2 = box.x + box.w + pad, y1 = box.y - pad, y2 = box.y + box.h + pad
@@ -30,10 +44,14 @@ export function segmentIntersectsLabelBox(a: Point, b: Point, box: { x: number; 
 }
 
 export function labelTouchesNeighborRoute(edge: PositionedEdge, labelBox: { x: number; y: number; w: number; h: number }, edges: PositionedEdge[]): boolean {
+  return labelTouchesGeometryRoutes(edge, labelBox, edges, edge => edge.points)
+}
+
+export function labelTouchesGeometryRoutes<Edge>(member: Edge, labelBox: { x: number; y: number; w: number; h: number }, edges: Iterable<Edge>, points: (edge: Edge) => Point[]): boolean {
   for (const other of edges) {
-    if (other === edge) continue
-    for (let i = 1; i < other.points.length; i++) {
-      if (segmentIntersectsLabelBox(other.points[i - 1]!, other.points[i]!, labelBox)) return true
+    if (other === member) continue
+    for (let i = 1; i < points(other).length; i++) {
+      if (segmentIntersectsLabelBox(points(other)[i - 1]!, points(other)[i]!, labelBox)) return true
     }
   }
   return false
@@ -51,7 +69,7 @@ export function parallelRoutesCross(first: Point[], second: Point[]): boolean {
   return false
 }
 
-export function symmetricParallelOuterLanePoints(source: PositionedNode, target: PositionedNode, direction: Direction, lane: number, index: number, count: number, sourceFraction = (index + 1) / (count + 1), targetFraction = sourceFraction): Point[] {
+export function symmetricParallelOuterLanePoints(source: FlowBox, target: FlowBox, direction: Direction, lane: number, index: number, count: number, sourceFraction = (index + 1) / (count + 1), targetFraction = sourceFraction): Point[] {
   const f = layoutFlow(direction)
   if (f.isHorizontal) {
     const p: Point = { x: f.sourceSide === 'E' ? source.x + source.width : source.x, y: source.y + source.height * sourceFraction }
@@ -69,6 +87,16 @@ export function symmetricParallelOuterLanePoints(source: PositionedNode, target:
   return simplifyPolyline([p, { x: p.x, y: y1 }, { x: lane, y: y1 }, { x: lane, y: y2 }, { x: q.x, y: y2 }, q])
 }
 
+export type ParallelGeometryRead<Node, Edge, Group> = Pick<PortLaneRead<Node, Edge, Group>,
+  'nodes' | 'edges' | 'groups' | 'id' | 'shape' | 'edge' | 'points' | 'group' | 'children'>
+interface LabelBox { x: number; y: number; w: number; h: number }
+export interface SymmetricParallelAccess<Node, Edge, Group> extends ParallelGeometryRead<Node, Edge, Group> {
+  draftLabelPeers(member: ParallelLaneProposal<Edge>, proposed: ParallelLaneProposal<Edge>[], neighbors: readonly Edge[]): (box: LabelBox) => boolean
+  clearRoute(points: Point[], exclude: ReadonlySet<string>): boolean
+  admit(proposed: ParallelLaneProposal<Edge>[]): boolean | 'marker-blocked'
+  publish(proposed: ParallelLaneProposal<Edge>[]): void
+}
+
 export function applySymmetricParallelEdgeLanes(
   nodes: PositionedNode[],
   edges: PositionedEdge[],
@@ -77,26 +105,44 @@ export function applySymmetricParallelEdgeLanes(
   bundled: Set<PositionedEdge>,
   style: LabelMetricsStyle,
 ): void {
-  const nodeMap = new Map(nodes.map(n => [n.id, n]))
+  applySymmetricParallelGeometry({ nodes, edges, groups, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points,
+    group: group => group, children: group => group.children,
+    draftLabelPeers(member, proposed, neighbors) {
+      const routes = [...neighbors, ...proposed.filter(other => other !== member).map(other => ({ ...other.edge, points: other.points }))]
+      return box => labelTouchesNeighborRoute(member.edge, box, routes)
+    },
+    clearRoute: (points, exclude) => routeClearOfNodes(points, nodes, exclude),
+    admit: proposed => parallelLaneProposalAllowed(edges, proposed, style),
+    publish: proposed => publishParallelLanes(proposed, bundled),
+  }, graph, style)
+}
+
+/** Current symmetric labelled-pair controller. Source factories retain their
+ * private staged records; direct consumers supply real handles and slab trials. */
+export function applySymmetricParallelGeometry<Node, Edge, Group>(access: SymmetricParallelAccess<Node, Edge, Group>, graph: MermaidGraph, style: LabelMetricsStyle): void {
+  const { nodes, edges } = access, shape = access.shape, data = access.edge, pointsOf = access.points
+  const frames = function* (groups: readonly Group[]): Generator<FlowBox> { for (const group of groups) { yield access.group(group); yield* frames(access.children(group)) } }
+  const inside = (node: Node) => nodeInsideFrames(shape(node), frames(access.groups))
+  const nodeMap = new Map(nodes.map(n => [access.id(n), n]))
   const f = layoutFlow(graph.direction)
-  const byPair = new Map<string, PositionedEdge[]>()
+  const byPair = new Map<string, Edge[]>()
   for (const edge of edges) {
-    if (edge.source === edge.target || !edge.label) continue
-    const source = nodeMap.get(edge.source)
-    const target = nodeMap.get(edge.target)
-    if (!source || !target || !PORT_EXACT.has(source.shape)
-      || !PORT_EXACT.has(target.shape)) continue
-    if (nodeInsideGroups(source, groups) || nodeInsideGroups(target, groups)) continue
-    const key = `${edge.source}\0${edge.target}`
+    if (data(edge).source === data(edge).target || !data(edge).label) continue
+    const source = nodeMap.get(data(edge).source)
+    const target = nodeMap.get(data(edge).target)
+    if (source === undefined || target === undefined || !PORT_EXACT.has(shape(source).shape)
+      || !PORT_EXACT.has(shape(target).shape)) continue
+    if (inside(source) || inside(target)) continue
+    const key = `${data(edge).source}\0${data(edge).target}`
     if (!byPair.has(key)) byPair.set(key, [])
     byPair.get(key)!.push(edge)
   }
   for (const group of byPair.values()) {
-    group.sort((a, b) => (a.edgeIndex ?? 0) - (b.edgeIndex ?? 0))
+    group.sort((a, b) => (data(a).edgeIndex ?? 0) - (data(b).edgeIndex ?? 0))
     if (group.length !== 2) continue
-    const source = nodeMap.get(group[0]!.source)!
-    const target = nodeMap.get(group[0]!.target)!
-    const labelBoxes = group.map(edge => labelBoxAt(edge, { x: 0, y: 0 }, style))
+    const source = nodeMap.get(data(group[0]!).source)!
+    const target = nodeMap.get(data(group[0]!).target)!
+    const labelBoxes = group.map(edge => labelBoxAt(data(edge), { x: 0, y: 0 }, style))
     const labelWidths = labelBoxes.map(box => box.width)
     const labelHeights = labelBoxes.map(box => box.height)
     const lanePadding = (f.isHorizontal ? Math.max(...labelHeights) : Math.max(...labelWidths)) / 2 + 18
@@ -104,43 +150,43 @@ export function applySymmetricParallelEdgeLanes(
     const slots = [[1 / 3, 2 / 3], [1 / 6, 1 / 3], [2 / 3, 5 / 6]]
     const attempts = gaps.map(gap => ({
       lanes: f.isHorizontal
-        ? [Math.min(source.y, target.y) - gap, Math.max(source.y + source.height, target.y + target.height) + gap]
-        : [Math.min(source.x, target.x) - gap, Math.max(source.x + source.width, target.x + target.width) + gap],
+        ? [Math.min(shape(source).y, shape(target).y) - gap, Math.max(shape(source).y + shape(source).height, shape(target).y + shape(target).height) + gap]
+        : [Math.min(shape(source).x, shape(target).x) - gap, Math.max(shape(source).x + shape(source).width, shape(target).x + shape(target).width) + gap],
       sourceSlots: slots[0]!, targetSlots: slots[0]!,
     }))
     // A feeder or feedback edge can occupy one outside lane. Keep the other
     // outside lane and try an inside lane with both arrivals on the free half
     // of the target face, rather than wrapping across that neighboring route.
-    if (source.shape === 'diamond') for (const attempt of [...attempts]) {
+    if (shape(source).shape === 'diamond') for (const attempt of [...attempts]) {
       for (const sourceSlots of slots) for (const targetSlots of slots) {
-        const targetLanes = targetSlots.map(slot => target[f.cross] + nodeCrossSize(target, graph.direction) * slot)
-        const sourceLanes = sourceSlots.map(slot => source[f.cross] + nodeCrossSize(source, graph.direction) * slot)
+        const targetLanes = targetSlots.map(slot => shape(target)[f.cross] + nodeCrossSize(shape(target), graph.direction) * slot)
+        const sourceLanes = sourceSlots.map(slot => shape(source)[f.cross] + nodeCrossSize(shape(source), graph.direction) * slot)
         for (const lanes of [attempt.lanes, [attempt.lanes[0]!, targetLanes[1]!], [targetLanes[0]!, attempt.lanes[1]!], [attempt.lanes[0]!, sourceLanes[1]!], [sourceLanes[0]!, attempt.lanes[1]!]]) {
           attempts.push({ lanes, sourceSlots, targetSlots })
         }
       }
     }
     for (const { lanes, sourceSlots, targetSlots } of attempts) {
-      const proposed: Array<{ edge: PositionedEdge; points: Point[]; label: Point }> = []
+      const proposed: Array<{ edge: Edge; points: Point[]; label: Point }> = []
       let ok = true
       for (let i = 0; i < group.length; i++) {
         const edge = group[i]!
         const points = simplifyPolyline(clipEdgeToShape(
-          clipEdgeToShape(symmetricParallelOuterLanePoints(source, target, graph.direction, lanes[i]!, i, group.length, sourceSlots[i], targetSlots[i]), source, true),
-          target, false,
+          clipEdgeToShape(symmetricParallelOuterLanePoints(shape(source), shape(target), graph.direction, lanes[i]!, i, group.length, sourceSlots[i], targetSlots[i]), shape(source), true),
+          shape(target), false,
         ))
-        if (!onShapeOutline(source, points[0]!) || !onShapeOutline(target, points.at(-1)!)) { ok = false; break }
-        if (!routeClearOfNodes(points, nodes, new Set([source.id, target.id]))) { ok = false; break }
+        if (!onShapeOutline(shape(source), points[0]!) || !onShapeOutline(shape(target), points.at(-1)!)) { ok = false; break }
+        if (!access.clearRoute(points, new Set([access.id(source), access.id(target)]))) { ok = false; break }
         proposed.push({ edge, points, label: longestSegmentMidpoint(points) })
       }
       if (!ok) continue
-      if (source.shape === 'diamond') {
+      if (shape(source).shape === 'diamond') {
         const neighbors = edges.filter(edge => !group.includes(edge))
-        if (parallelRoutesCross(proposed[0]!.points, proposed[1]!.points) || proposed.some(p => neighbors.some(edge => parallelRoutesCross(p.points, edge.points)))) continue
+        if (parallelRoutesCross(proposed[0]!.points, proposed[1]!.points) || proposed.some(p => neighbors.some(edge => parallelRoutesCross(p.points, pointsOf(edge))))) continue
         const candidateSets = proposed.map(p => {
-          const routes = [...neighbors, ...proposed.filter(other => other !== p).map(other => ({ ...other.edge, points: other.points }))]
-          return bundledLabelCandidates(p.edge, p.points, nodes, graph.direction, style)
-            .filter(candidate => !labelTouchesNeighborRoute(p.edge, { x: candidate.box.x, y: candidate.box.y, w: candidate.box.width, h: candidate.box.height }, routes))
+          const touches = access.draftLabelPeers(p, proposed, neighbors)
+          return bundledLabelCandidates(data(p.edge), p.points, nodes.map(shape), graph.direction, style)
+            .filter(candidate => !touches({ x: candidate.box.x, y: candidate.box.y, w: candidate.box.width, h: candidate.box.height }))
         })
         let labels: [BundledLabelCandidate, BundledLabelCandidate] | undefined
         for (const first of candidateSets[0]!) {
@@ -152,11 +198,11 @@ export function applySymmetricParallelEdgeLanes(
         proposed[1]!.label = labels[1].point
       }
       for (const p of proposed) {
-        const box = labelBoxAt(p.edge, p.label, style)
-        if (source.shape !== 'diamond' && labelTouchesNeighborRoute(p.edge, { x: box.x, y: box.y, w: box.width, h: box.height }, edges)) ok = false
+        const box = labelBoxAt(data(p.edge), p.label, style)
+        if (shape(source).shape !== 'diamond' && labelTouchesGeometryRoutes(p.edge, { x: box.x, y: box.y, w: box.width, h: box.height }, edges, pointsOf)) ok = false
       }
-      if (!ok || parallelLaneProposalAllowed(edges, proposed, style) !== true) continue
-      publishParallelLanes(proposed, bundled)
+      if (!ok || access.admit(proposed) !== true) continue
+      access.publish(proposed)
       break
     }
   }
@@ -184,7 +230,7 @@ export function applySymmetricParallelEdgeLanes(
  * duplicates use private lanes below. Fully labeled pairs are owned by
  * `applySymmetricParallelEdgeLanes`; other cases remain with route certification.
  */
-type ParallelLaneProposal = { edge: PositionedEdge; points: Point[]; label?: Point }
+export type ParallelLaneProposal<Edge = PositionedEdge> = { edge: Edge; points: Point[]; label?: Point }
 
 /** Publish only admitted proposals, preserving edge identity and replacing
  * route certificates before recording constructed bundle ownership. */
@@ -232,33 +278,74 @@ function parallelLaneProposalAllowed(edges: PositionedEdge[], proposed: Parallel
   }
   if (options?.labelClearance && !parallelLaneLabelAdmission(edges, proposed, options.labelClearance)) return false
   const extraCrossings = countEdgeCrossings(candidate, involved) - countEdgeCrossings(edges, involved)
-  if (!options?.allowCrossingsForOverlap) return extraCrossings <= 0
+  if (!options?.allowCrossingsForOverlap) return parallelCrossingBudgetAccepts(extraCrossings)
   const repairedPairs = countParallelRouteOverlaps(edges, involved) - countParallelRouteOverlaps(candidate, involved)
+  return parallelCrossingBudgetAccepts(extraCrossings, repairedPairs)
+}
+
+/** Same source budget on this proposal alone; unrelated buckets cannot pay. */
+export function parallelCrossingBudgetAccepts(extraCrossings: number, repairedPairs?: number): boolean {
+  if (repairedPairs === undefined) return extraCrossings <= 0
   if (repairedPairs < 0) return false
   if (extraCrossings <= 0) return true
-  // Evaluate this proposal alone: unrelated bucket improvements cannot pay for
-  // a crossing introduced solely to reduce bends or move preferred ports.
   return extraCrossings <= repairedPairs
 }
 
+export interface DuplicateParallelAccess<Node, Edge, Group> extends ParallelGeometryRead<Node, Edge, Group> {
+  label(edge: Edge): Point | undefined
+  clearRoute(points: Point[], exclude: ReadonlySet<string>): boolean
+  draftLabelPeers(member: ParallelLaneProposal<Edge>, proposed: ParallelLaneProposal<Edge>[], neighbors: readonly Edge[]): (box: LabelBox) => boolean
+  markerBoxes(proposed: ParallelLaneProposal<Edge>[], outside: readonly Edge[]): FlowBox[]
+  labelLabelConflicts(edges: readonly Edge[]): number
+  labelAdmission(proposed: ParallelLaneProposal<Edge>[], style: ResolvedRenderStyle): boolean
+  admit(proposed: ParallelLaneProposal<Edge>[], options?: { labelClearance?: ResolvedRenderStyle }): boolean | 'marker-blocked'
+  withinBudget(): boolean
+  inkClear(proposed: ParallelLaneProposal<Edge>[], budget: { remaining: number }): boolean
+  publish(proposed: ParallelLaneProposal<Edge>[], preSeparated?: Set<Edge>): void
+}
+
 export function applyParallelDuplicateLanes(
-  nodes: PositionedNode[],
-  edges: PositionedEdge[],
-  groups: PositionedGroup[],
-  graph: MermaidGraph,
-  bundled: Set<PositionedEdge>,
-  style: LabelMetricsStyle,
-  preserveLabels?: ResolvedRenderStyle,
+  nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph,
+  bundled: Set<PositionedEdge>, style: LabelMetricsStyle, preserveLabels?: ResolvedRenderStyle,
 ): void {
-  const nodeMap = new Map(nodes.map(n => [n.id, n]))
+  applyParallelDuplicateGeometry({ nodes, edges, groups, id: node => node.id, shape: node => node, edge: edge => edge,
+    points: edge => edge.points, label: edge => edge.labelPosition, group: group => group, children: group => group.children,
+    clearRoute: (points, exclude) => routeClearOfNodes(points, nodes, exclude),
+    draftLabelPeers(member, proposed, neighbors) {
+      const routes = [...neighbors, ...proposed.filter(other => other !== member).map(other => ({ ...other.edge, points: other.points }))]
+      return box => labelTouchesNeighborRoute(member.edge, box, routes)
+    },
+    markerBoxes(proposed, outside) {
+      const candidateRoutes = [...outside, ...proposed.map(p => ({ ...p.edge, points: p.points }))]
+      return candidateRoutes.flatMap(edge => graphEdgeMarkerPaintRegions(edge, style)).flatMap(marker => marker.bounds ? [{ x: marker.bounds.x, y: marker.bounds.y, width: marker.bounds.right - marker.bounds.x, height: marker.bounds.bottom - marker.bounds.y }] : [])
+    },
+    labelLabelConflicts: edges => measureLabelConflicts({ nodes: [], edges }, style).labelLabel,
+    labelAdmission: (proposed, style) => parallelLaneLabelAdmission(edges, proposed, { nodes, style }),
+    admit: (proposed, options) => parallelLaneProposalAllowed(edges, proposed, style, { allowCrossingsForOverlap: true, ...(options?.labelClearance ? { labelClearance: { nodes, style: options.labelClearance } } : {}) }),
+    withinBudget: () => withinPortLaneBudget(nodes, edges, groups),
+    inkClear(proposed, budget) {
+      const updates = new Map(proposed.map(proposal => [proposal.edge, proposal.points]))
+      const staged = edges.map(edge => updates.has(edge) ? { ...edge, points: updates.get(edge)! } : edge)
+      return portLaneInkClear(nodes, staged, nodes, edges, groups, style, budget)
+    },
+    publish: (proposed, preSeparated) => publishParallelLanes(proposed, bundled, preSeparated),
+  }, graph, style, preserveLabels)
+}
+
+/** Existing duplicate bucket controller; source factories and direct handle
+ * storage supply their own real staged admission and publication boundaries. */
+export function applyParallelDuplicateGeometry<Node, Edge, Group>(access: DuplicateParallelAccess<Node, Edge, Group>, graph: MermaidGraph, style: LabelMetricsStyle, preserveLabels?: ResolvedRenderStyle): void {
+  const { nodes, edges } = access, shape = access.shape, data = access.edge, pointsOf = access.points
+  const frames = function* (groups: readonly Group[]): Generator<FlowBox> { for (const group of groups) { yield access.group(group); yield* frames(access.children(group)) } }
+  const inside = (node: Node) => nodeInsideFrames(shape(node), frames(access.groups))
+  const nodeMap = new Map(nodes.map(n => [access.id(n), n]))
   const f = layoutFlow(graph.direction)
   const TARGET_SEP = 14
   const MARGIN = 5
   const BASE_GAP = 16
-  const proposalOptions = { allowCrossingsForOverlap: true,
-    ...(preserveLabels ? { labelClearance: { nodes, style: preserveLabels } } : {}) }
-  const mainSize = (n: PositionedNode) => (f.isHorizontal ? n.width : n.height)
-  const crossSize = (n: PositionedNode) => (f.isHorizontal ? n.height : n.width)
+  const proposalOptions = { ...(preserveLabels ? { labelClearance: preserveLabels } : {}) }
+  const mainSize = (n: Node) => (f.isHorizontal ? shape(n).width : shape(n).height)
+  const crossSize = (n: Node) => (f.isHorizontal ? shape(n).height : shape(n).width)
   const mk = (mainVal: number, crossVal: number): Point =>
     f.isHorizontal ? { x: mainVal, y: crossVal } : { x: crossVal, y: mainVal }
 
@@ -278,22 +365,22 @@ export function applyParallelDuplicateLanes(
   // with mirrored exit/entry sides and jog direction. Gated on a genuine
   // duplicate (same source >= 2) per face, so pure distinct-peer fan-in is left
   // to the merge-centering pass (issue #26 WS3).
-  const highSide = (n: PositionedNode) => n[f.main] + mainSize(n)
-  const lowSide = (n: PositionedNode) => n[f.main]
+  const highSide = (n: Node) => shape(n)[f.main] + mainSize(n)
+  const lowSide = (n: Node) => shape(n)[f.main]
   const sourceOnHigh = f.sourceSide === 'E' || f.sourceSide === 'S'
   const targetOnLow = f.targetSide === 'W' || f.targetSide === 'N'
   // Forward uses the flow sides; feedback uses their opposites.
-  const exitSide = (n: PositionedNode, back: boolean) => (sourceOnHigh !== back ? highSide(n) : lowSide(n))
-  const entrySide = (n: PositionedNode, back: boolean) => (targetOnLow !== back ? lowSide(n) : highSide(n))
-  const preSeparated = new Set<PositionedEdge>()
-  const routesShareCollinearRun = (a: PositionedEdge, b: PositionedEdge): boolean => {
-    for (let i = 1; i < a.points.length; i++) {
-      const a0 = a.points[i - 1]!, a1 = a.points[i]!
+  const exitSide = (n: Node, back: boolean) => (sourceOnHigh !== back ? highSide(n) : lowSide(n))
+  const entrySide = (n: Node, back: boolean) => (targetOnLow !== back ? lowSide(n) : highSide(n))
+  const preSeparated = new Set<Edge>()
+  const routesShareCollinearRun = (a: Edge, b: Edge): boolean => {
+    for (let i = 1; i < pointsOf(a).length; i++) {
+      const a0 = pointsOf(a)[i - 1]!, a1 = pointsOf(a)[i]!
       const aVertical = Math.abs(a0.x - a1.x) < 0.5
       const aHorizontal = Math.abs(a0.y - a1.y) < 0.5
       if (!aVertical && !aHorizontal) continue
-      for (let j = 1; j < b.points.length; j++) {
-        const b0 = b.points[j - 1]!, b1 = b.points[j]!
+      for (let j = 1; j < pointsOf(b).length; j++) {
+        const b0 = pointsOf(b)[j - 1]!, b1 = pointsOf(b)[j]!
         if (aVertical) {
           if (Math.abs(b0.x - b1.x) >= 0.5 || Math.abs(a0.x - b0.x) >= 1) continue
           const overlap = Math.min(Math.max(a0.y, a1.y), Math.max(b0.y, b1.y)) -
@@ -313,45 +400,45 @@ export function applyParallelDuplicateLanes(
   // Labelled duplicates can remain coincident when the symmetric outer lanes
   // are blocked, including pairs where both occurrences have labels. Separate
   // their shared run before route certificates freeze the geometry.
-  const byDirectedPair = new Map<string, PositionedEdge[]>()
+  const byDirectedPair = new Map<string, Edge[]>()
   for (const edge of edges) {
-    if (edge.source === edge.target) continue
-    const source = nodeMap.get(edge.source)
-    const target = nodeMap.get(edge.target)
-    if (!source || !target) continue
-    if (!PORT_EXACT.has(source.shape) || !PORT_EXACT.has(target.shape)) continue
-    if (nodeInsideGroups(source, groups) || nodeInsideGroups(target, groups)) continue
+    if (data(edge).source === data(edge).target) continue
+    const source = nodeMap.get(data(edge).source)
+    const target = nodeMap.get(data(edge).target)
+    if (source === undefined || target === undefined) continue
+    if (!PORT_EXACT.has(shape(source).shape) || !PORT_EXACT.has(shape(target).shape)) continue
+    if (inside(source) || inside(target)) continue
     const forwardGap = (entrySide(target, false) - exitSide(source, false)) * f.sign
     const feedbackGap = (exitSide(source, true) - entrySide(target, true)) * f.sign
     if (forwardGap <= BASE_GAP && feedbackGap <= BASE_GAP) continue
-    const key = `${edge.source}\0${edge.target}`
+    const key = `${data(edge).source}\0${data(edge).target}`
     if (!byDirectedPair.has(key)) byDirectedPair.set(key, [])
     byDirectedPair.get(key)!.push(edge)
   }
 
-  const haloBoxAt = (edge: PositionedEdge, point: Point) => {
-    const box = labelBoxAt(edge, point, style), halo = labelHaloExtension(edge, style.lineWidth ?? 1)
+  const haloBoxAt = (edge: Edge, point: Point) => {
+    const box = labelBoxAt(data(edge), point, style), halo = labelHaloExtension(data(edge), style.lineWidth ?? 1)
     return { x: box.x - halo, y: box.y - halo, width: box.width + 2 * halo, height: box.height + 2 * halo }
   }
-  const separateLabeledPair = (bucket: PositionedEdge[], back: boolean, sep: number, placement: 'source' | 'target' | 'original', shift = 0): boolean | 'marker-blocked' => {
-    bucket.sort((a, b) => (a.edgeIndex ?? 0) - (b.edgeIndex ?? 0))
-    const source = nodeMap.get(bucket[0]!.source)!
-    const target = nodeMap.get(bucket[0]!.target)!
+  const separateLabeledPair = (bucket: Edge[], back: boolean, sep: number, placement: 'source' | 'target' | 'original', shift = 0): boolean | 'marker-blocked' => {
+    bucket.sort((a, b) => (data(a).edgeIndex ?? 0) - (data(b).edgeIndex ?? 0))
+    const source = nodeMap.get(data(bucket[0]!).source)!
+    const target = nodeMap.get(data(bucket[0]!).target)!
     const exitMain = exitSide(source, back)
     const entryMain = entrySide(target, back)
     const k = bucket.length
     if (sep < 4) return false
     // Compact endpoint seats do not shrink a caption's painted footprint.
     // Reserve that main-axis space between jogs before final label seating.
-    const jogPitch = bucket.every(edge => edge.label) ? Math.max(sep, ...bucket.map(edge => {
+    const jogPitch = bucket.every(edge => data(edge).label) ? Math.max(sep, ...bucket.map(edge => {
       const box = haloBoxAt(edge, { x: 0, y: 0 })
       return (f.isHorizontal ? box.width : box.height) + readableLabelGap(style)
     })) : sep
     const fromTarget = placement === 'target'
-    const sourceCenter = source[f.cross] + crossSize(source) / 2 + shift
-    const targetCenter = target[f.cross] + crossSize(target) / 2 + shift
+    const sourceCenter = shape(source)[f.cross] + crossSize(source) / 2 + shift
+    const targetCenter = shape(target)[f.cross] + crossSize(target) / 2 + shift
 
-    const lanes: Array<{ edge: PositionedEdge; sCross: number; tCross: number }> = []
+    const lanes: Array<{ edge: Edge; sCross: number; tCross: number }> = []
     const col: number[] = []
     for (let i = 0; i < k; i++) {
       const sCross = sourceCenter + (i - (k - 1) / 2) * sep
@@ -365,7 +452,7 @@ export function applyParallelDuplicateLanes(
     }
     if ((lanes[0]!.tCross - lanes[0]!.sCross > 0) !== fromTarget) col.reverse()
 
-    const proposed: Array<{ edge: PositionedEdge; points: Point[]; label?: Point }> = []
+    const proposed: Array<{ edge: Edge; points: Point[]; label?: Point }> = []
     for (let i = 0; i < k; i++) {
       const { edge, sCross, tCross } = lanes[i]!
       const jog = col[i]!
@@ -374,63 +461,62 @@ export function applyParallelDuplicateLanes(
         : [mk(exitMain, sCross), mk(jog, sCross), mk(jog, tCross), mk(entryMain, tCross)]
       const clipped = simplifyPolyline(
         clipEdgeToShape(
-          clipEdgeToShape(raw, source, true),
-          target,
+          clipEdgeToShape(raw, shape(source), true),
+          shape(target),
           false,
         ),
       )
       if (clipped.length < 2 ||
-        !onShapeOutline(source, clipped[0]!) ||
-        !onShapeOutline(target, clipped[clipped.length - 1]!) ||
-        !routeClearOfNodes(clipped, nodes, new Set([source.id, target.id]))) {
+        !onShapeOutline(shape(source), clipped[0]!) ||
+        !onShapeOutline(shape(target), clipped[clipped.length - 1]!) ||
+        !access.clearRoute(clipped, new Set([access.id(source), access.id(target)]))) {
         return false
       }
-      proposed.push({ edge, points: clipped, label: edge.label ? longestSegmentMidpoint(clipped) : undefined })
+      proposed.push({ edge, points: clipped, label: data(edge).label ? longestSegmentMidpoint(clipped) : undefined })
     }
-    const admission = parallelLaneProposalAllowed(edges, proposed, style, { allowCrossingsForOverlap: true })
+    const admission = access.admit(proposed)
     if (admission !== true) return admission
     if (placement !== 'original') {
       const outside = edges.filter(edge => !bucket.includes(edge))
-      const candidateRoutes = [...outside, ...proposed.map(p => ({ ...p.edge, points: p.points }))]
-      const markers = candidateRoutes.flatMap(edge => graphEdgeMarkerPaintRegions(edge, style)).flatMap(marker => marker.bounds ? [{ x: marker.bounds.x, y: marker.bounds.y, width: marker.bounds.right - marker.bounds.x, height: marker.bounds.bottom - marker.bounds.y }] : [])
-      const labels = outside.filter(edge => edge.label).map(edge => haloBoxAt(edge, edge.labelPosition ?? calculatePathMidpoint(edge.points)))
+      const markers = access.markerBoxes(proposed, outside)
+      const labels = outside.filter(edge => data(edge).label).map(edge => haloBoxAt(edge, access.label(edge) ?? calculatePathMidpoint(pointsOf(edge))))
       for (const p of proposed) {
-        if (!p.edge.label) continue
-        const neighbors = [...outside, ...proposed.filter(other => other !== p).map(other => ({ ...other.edge, points: other.points }))]
-        const label = bundledLabelCandidates(p.edge, p.points, nodes, graph.direction, style).find(candidate => {
+        if (!data(p.edge).label) continue
+        const touches = access.draftLabelPeers(p, proposed, outside)
+        const label = bundledLabelCandidates(data(p.edge), p.points, nodes.map(shape), graph.direction, style).find(candidate => {
           const box = haloBoxAt(p.edge, candidate.point)
-          return !nodes.some(node => boxesWithinGap(box, node, 2)) && !markers.some(marker => boxesWithinGap(box, marker, 0)) &&
-            !labels.some(other => boxesWithinGap(box, other, 2)) && !labelTouchesNeighborRoute(p.edge, { x: box.x, y: box.y, w: box.width, h: box.height }, neighbors)
+          return !nodes.some(node => boxesWithinGap(box, shape(node), 2)) && !markers.some(marker => boxesWithinGap(box, marker, 0)) &&
+            !labels.some(other => boxesWithinGap(box, other, 2)) && !touches({ x: box.x, y: box.y, w: box.width, h: box.height })
         })
         if (!label) return false
         p.label = label.point
         labels.push(haloBoxAt(p.edge, p.label))
       }
     }
-    if (proposalOptions.labelClearance && !parallelLaneLabelAdmission(edges, proposed, proposalOptions.labelClearance)) return false
-    publishParallelLanes(proposed, bundled, preSeparated)
+    if (proposalOptions.labelClearance && !access.labelAdmission(proposed, proposalOptions.labelClearance)) return false
+    access.publish(proposed, preSeparated)
     return true
   }
 
   for (const bucket of byDirectedPair.values()) {
-    if (bucket.length < 2 || !bucket.some(edge => edge.label)) continue
-    if (!bucket.some(edge => edge.label && bucket.some(other => other !== edge && routesShareCollinearRun(edge, other)))) continue
+    if (bucket.length < 2 || !bucket.some(edge => data(edge).label)) continue
+    if (!bucket.some(edge => data(edge).label && bucket.some(other => other !== edge && routesShareCollinearRun(edge, other)))) continue
     // Shared routing alone does not make a labelled group defective. Keep
     // ELK's already separated captions instead of replacing their safe seats.
-    if (bucket.every(edge => edge.label) && measureLabelConflicts({ nodes: [], edges: bucket }, style).labelLabel === 0) continue
-    const source = nodeMap.get(bucket[0]!.source)
-    const target = nodeMap.get(bucket[0]!.target)
-    if (!source || !target) continue
+    if (bucket.every(edge => data(edge).label) && access.labelLabelConflicts(bucket) === 0) continue
+    const source = nodeMap.get(data(bucket[0]!).source)
+    const target = nodeMap.get(data(bucket[0]!).target)
+    if (source === undefined || target === undefined) continue
     const back = !((entrySide(target, false) - exitSide(source, false)) * f.sign > BASE_GAP)
     const capacity = (Math.min(crossSize(source), crossSize(target)) - 2 * MARGIN) / (bucket.length - 1)
-    const required = Math.max(TARGET_SEP, ...bucket.filter(edge => edge.label).map(edge => {
+    const required = Math.max(TARGET_SEP, ...bucket.filter(edge => data(edge).label).map(edge => {
       const box = haloBoxAt(edge, { x: 0, y: 0 })
       return (f.isHorizontal ? box.height : box.width) / 2 + 3
     }))
     const separate = (sep: number, placement: 'source' | 'target' | 'original'): boolean => {
       const first = separateLabeledPair(bucket, back, sep, placement)
       if (first === true) return true
-      if (first !== 'marker-blocked' || !withinPortLaneBudget(nodes, edges, groups)) return false
+      if (first !== 'marker-blocked' || !access.withinBudget()) return false
       // A feeder may occupy the centred pair. Sample the same bounded face
       // window in the existing centre-out order, retaining full marker proof.
       const room = (capacity - sep) * (bucket.length - 1) / 2
@@ -445,7 +531,7 @@ export function applyParallelDuplicateLanes(
     // Do not partially widen a cramped face or move a label onto a new obstacle.
     // Keep the existing construction when no complete halo-safe proposal fits.
     if (separate(Math.min(TARGET_SEP, capacity), 'original')) continue
-    if (bucket.every(edge => edge.label)) {
+    if (bucket.every(edge => data(edge).label)) {
       // A crowded face may fit narrower lanes. Actual marker admission, not
       // the preferred pitch, decides whether those slots can be published.
       const compact = Math.min(TARGET_SEP / 2, capacity)
@@ -453,46 +539,46 @@ export function applyParallelDuplicateLanes(
     }
   }
 
-  const fwdByTarget = new Map<string, PositionedEdge[]>()
-  const backByTarget = new Map<string, PositionedEdge[]>()
+  const fwdByTarget = new Map<string, Edge[]>()
+  const backByTarget = new Map<string, Edge[]>()
   for (const edge of edges) {
     if (preSeparated.has(edge)) continue
-    if (edge.source === edge.target || edge.label) continue
-    const source = nodeMap.get(edge.source)
-    const target = nodeMap.get(edge.target)
-    if (!source || !target) continue
-    if (!PORT_EXACT.has(source.shape) || !PORT_EXACT.has(target.shape)) continue
-    if (nodeInsideGroups(source, groups) || nodeInsideGroups(target, groups)) continue
+    if (data(edge).source === data(edge).target || data(edge).label) continue
+    const source = nodeMap.get(data(edge).source)
+    const target = nodeMap.get(data(edge).target)
+    if (source === undefined || target === undefined) continue
+    if (!PORT_EXACT.has(shape(source).shape) || !PORT_EXACT.has(shape(target).shape)) continue
+    if (inside(source) || inside(target)) continue
     // Forward: target sits ahead on the source's flow side, side-to-side with
     // room for a lane. Feedback: target sits behind, so the edge enters the
     // hub's flow-exit face. Anything else stays with its route contract.
-    const push = (m: Map<string, PositionedEdge[]>) => {
-      if (!m.has(edge.target)) m.set(edge.target, [])
-      m.get(edge.target)!.push(edge)
+    const push = (m: Map<string, Edge[]>) => {
+      if (!m.has(data(edge).target)) m.set(data(edge).target, [])
+      m.get(data(edge).target)!.push(edge)
     }
     if ((entrySide(target, false) - exitSide(source, false)) * f.sign > BASE_GAP) push(fwdByTarget)
     else if ((exitSide(source, true) - entrySide(target, true)) * f.sign > BASE_GAP) push(backByTarget)
   }
 
-  const distribute = (bucket: PositionedEdge[], back: boolean): void => {
+  const distribute = (bucket: Edge[], back: boolean): void => {
     if (bucket.length < 2) return
     // Gate: act only when a real duplicate shares this face. Without one this is
     // ordinary distinct fan-in, which merge-centering renders as a clean merge.
     const srcCounts = new Map<string, number>()
-    for (const edge of bucket) srcCounts.set(edge.source, (srcCounts.get(edge.source) ?? 0) + 1)
+    for (const edge of bucket) srcCounts.set(data(edge).source, (srcCounts.get(data(edge).source) ?? 0) + 1)
     if (![...srcCounts.values()].some(count => count >= 2)) return
 
-    const target = nodeMap.get(bucket[0]!.target)!
+    const target = nodeMap.get(data(bucket[0]!).target)!
     const entryMain = entrySide(target, back)
-    const tCenter = target[f.cross] + crossSize(target) / 2
+    const tCenter = shape(target)[f.cross] + crossSize(target) / 2
 
     // Order by source cross-position (duplicates from one source kept adjacent
     // and stable by edgeIndex) so the assigned lanes never cross.
-    const srcCenter = (edge: PositionedEdge) => {
-      const s = nodeMap.get(edge.source)!
-      return s[f.cross] + crossSize(s) / 2
+    const srcCenter = (edge: Edge) => {
+      const s = nodeMap.get(data(edge).source)!
+      return shape(s)[f.cross] + crossSize(s) / 2
     }
-    bucket.sort((a, b) => srcCenter(a) - srcCenter(b) || (a.edgeIndex ?? 0) - (b.edgeIndex ?? 0))
+    bucket.sort((a, b) => srcCenter(a) - srcCenter(b) || (data(a).edgeIndex ?? 0) - (data(b).edgeIndex ?? 0))
 
     const k = bucket.length
     const sep = Math.min(TARGET_SEP, (crossSize(target) - 2 * MARGIN) / (k - 1))
@@ -500,27 +586,27 @@ export function applyParallelDuplicateLanes(
 
     // Duplicates from the same source also need distinct exit lanes on their
     // shared source side, else their source endpoints would overlap.
-    const bySource = new Map<string, PositionedEdge[]>()
+    const bySource = new Map<string, Edge[]>()
     for (const edge of bucket) {
-      if (!bySource.has(edge.source)) bySource.set(edge.source, [])
-      bySource.get(edge.source)!.push(edge)
+      if (!bySource.has(data(edge).source)) bySource.set(data(edge).source, [])
+      bySource.get(data(edge).source)!.push(edge)
     }
 
     // Lay out each lane (source exit slot, target entry slot, riser column),
     // then order the riser columns so duplicate lanes NEST instead of crossing.
-    const lanes: Array<{ edge: PositionedEdge; source: PositionedNode; exitMain: number; sCross: number; tCross: number }> = []
+    const lanes: Array<{ edge: Edge; source: Node; exitMain: number; sCross: number; tCross: number }> = []
     const steps: Array<{ exitMain: number; offset: number }> = []
     for (let i = 0; i < k; i++) {
       const edge = bucket[i]!
-      const source = nodeMap.get(edge.source)!
+      const source = nodeMap.get(data(edge).source)!
       const exitMain = exitSide(source, back)
       const tCross = tCenter + (i - (k - 1) / 2) * sep
 
-      const sibs = bySource.get(edge.source)!
+      const sibs = bySource.get(data(edge).source)!
       const sSep = sibs.length > 1
         ? Math.min(sep, (crossSize(source) - 2 * MARGIN) / (sibs.length - 1))
         : 0
-      const sCross = source[f.cross] + crossSize(source) / 2 + (sibs.indexOf(edge) - (sibs.length - 1) / 2) * sSep
+      const sCross = shape(source)[f.cross] + crossSize(source) / 2 + (sibs.indexOf(edge) - (sibs.length - 1) / 2) * sSep
 
       lanes.push({ edge, source, exitMain, sCross, tCross })
       steps.push({ exitMain, offset: i })
@@ -544,7 +630,7 @@ export function applyParallelDuplicateLanes(
       // separation/order is preserved.
       for (let a = 0; a < k;) {
         let b = a
-        while (b + 1 < k && bucket[b + 1]!.source === bucket[a]!.source) b++
+        while (b + 1 < k && data(bucket[b + 1]!).source === data(bucket[a]!).source) b++
         if (b > a && lanes[a]!.tCross - lanes[a]!.sCross > 0) {
           const slice = col.slice(a, b + 1).reverse()
           for (let r = a; r <= b; r++) col[r] = slice[r - a]!
@@ -555,8 +641,8 @@ export function applyParallelDuplicateLanes(
     }
     let col = columns(sep)
 
-    const proposalFor = (offset: number): ParallelLaneProposal[] | undefined => {
-      const proposed: ParallelLaneProposal[] = []
+    const proposalFor = (offset: number): ParallelLaneProposal<Edge>[] | undefined => {
+      const proposed: ParallelLaneProposal<Edge>[] = []
       for (let i = 0; i < k; i++) {
         const { edge, source, exitMain } = lanes[i]!
         const sCross = lanes[i]!.sCross, tCross = lanes[i]!.tCross + offset
@@ -567,22 +653,22 @@ export function applyParallelDuplicateLanes(
         } else {
           pts = [mk(exitMain, sCross), mk(jog, sCross), mk(jog, tCross), mk(entryMain, tCross)]
         }
-        pts = clipEdgeToShape(pts, source, true)
-        pts = clipEdgeToShape(pts, target, false)
+        pts = clipEdgeToShape(pts, shape(source), true)
+        pts = clipEdgeToShape(pts, shape(target), false)
         pts = simplifyPolyline(pts)
-        const protectedPoints = extendTerminalRuns(pts, graphEdgeTerminalClearance(edge, style))
+        const protectedPoints = extendTerminalRuns(pts, graphEdgeTerminalClearance(data(edge), style))
         if (!protectedPoints) return undefined
         pts = protectedPoints
         if (pts.length < 2 ||
-          !onShapeOutline(source, pts[0]!) ||
-          !onShapeOutline(target, pts[pts.length - 1]!) ||
-          !routeClearOfNodes(pts, nodes, new Set([source.id, target.id]))) return undefined
+          !onShapeOutline(shape(source), pts[0]!) ||
+          !onShapeOutline(shape(target), pts[pts.length - 1]!) ||
+          !access.clearRoute(pts, new Set([access.id(source), access.id(target)]))) return undefined
         proposed.push({ edge, points: pts })
       }
       return proposed
     }
     let proposed = proposalFor(0)
-    let firstAdmission = proposed ? parallelLaneProposalAllowed(edges, proposed, style, proposalOptions) : false
+    let firstAdmission = proposed ? access.admit(proposed, proposalOptions) : false
     // When the flow gap cannot hold every full step, a column past it falls
     // back to the gap's midpoint and the staircase may no longer nest. A
     // refused proposal is harmless while the current routes still reach both
@@ -593,51 +679,48 @@ export function applyParallelDuplicateLanes(
       const gaps = steps.map(({ exitMain }) => Math.abs(entryMain - exitMain))
       const tightened = Math.min(...gaps.map((gap, i) => (i === 0 ? Infinity : (gap - 2 * BASE_GAP) / i)))
       const sameEnd = (a: Point, b: Point) => Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5
-      const unreadable = bucket.some((edge, i) => edge.points.length < 2
-        || !onShapeOutline(nodeMap.get(edge.source)!, edge.points[0]!) || !onShapeOutline(target, edge.points.at(-1)!)
-        || bucket.some((other, j) => j < i && other.points.length > 1 && sameEnd(other.points.at(-1)!, edge.points.at(-1)!)))
+      const unreadable = bucket.some((edge, i) => pointsOf(edge).length < 2
+        || !onShapeOutline(shape(nodeMap.get(data(edge).source)!), pointsOf(edge)[0]!) || !onShapeOutline(shape(target), pointsOf(edge).at(-1)!)
+        || bucket.some((other, j) => j < i && pointsOf(other).length > 1 && sameEnd(pointsOf(other).at(-1)!, pointsOf(edge).at(-1)!)))
       if (unreadable && tightened >= 4 && gaps.some((gap, i) => BASE_GAP + i * sep >= gap - 4)) {
         const full = col
         col = columns(tightened)
         const retry = proposalFor(0)
-        if (retry && parallelLaneProposalAllowed(edges, retry, style, proposalOptions) === true) { proposed = retry; firstAdmission = true }
+        if (retry && access.admit(retry, proposalOptions) === true) { proposed = retry; firstAdmission = true }
         else col = full
       }
     }
     if (!proposed) return
     if (firstAdmission !== true) {
-      if (firstAdmission !== 'marker-blocked' || !withinPortLaneBudget(nodes, edges, groups)) return
+      if (firstAdmission !== 'marker-blocked' || !access.withinBudget()) return
       // The existing five-pixel face margins bound a common translation of
       // these SAME target slots while preserving the allocated source slots.
       // Keep every accepted centre proposal;
       // only a marker-refused one may try the two endpoints of that window.
       let low = -Infinity, high = Infinity
       for (const lane of lanes) {
-        low = Math.max(low, lane.source[f.cross] + MARGIN - lane.sCross, target[f.cross] + MARGIN - lane.tCross)
-        high = Math.min(high, lane.source[f.cross] + crossSize(lane.source) - MARGIN - lane.sCross,
-          target[f.cross] + crossSize(target) - MARGIN - lane.tCross)
+        low = Math.max(low, shape(lane.source)[f.cross] + MARGIN - lane.sCross, shape(target)[f.cross] + MARGIN - lane.tCross)
+        high = Math.min(high, shape(lane.source)[f.cross] + crossSize(lane.source) - MARGIN - lane.sCross,
+          shape(target)[f.cross] + crossSize(target) - MARGIN - lane.tCross)
       }
       if (!Number.isFinite(low) || !Number.isFinite(high) || low > 0 || high < 0) return
       const budget = portLaneInkWork()
-      const guardedOptions = { ...proposalOptions, labelClearance: { nodes, style: style as ResolvedRenderStyle } }
-      let accepted: ParallelLaneProposal[] | undefined
+      const guardedOptions = { ...proposalOptions, labelClearance: style as ResolvedRenderStyle }
+      let accepted: ParallelLaneProposal<Edge>[] | undefined
       for (const offset of [low, high]) {
         if (budget.remaining <= 0) break
         if (offset === 0) continue
         const candidate = proposalFor(offset)
-        if (!candidate || parallelLaneProposalAllowed(edges, candidate, style, guardedOptions) !== true) continue
-        const updates = new Map(candidate.map(proposal => [proposal.edge, proposal.points]))
-        const staged = edges.map(edge => updates.has(edge) ? { ...edge, points: updates.get(edge)! } : edge)
-        // Reuse the existing complete served shaft/node/header admission and
-        // ONE shared work allowance; no refund/reset between the two variants.
-        if (!portLaneInkClear(nodes, staged, nodes, edges, groups, style, budget)) continue
+        if (!candidate || access.admit(candidate, guardedOptions) !== true) continue
+        // ONE work allowance is shared by both endpoint variants.
+        if (!access.inkClear(candidate, budget)) continue
         accepted = candidate
         break
       }
       if (!accepted) return
       proposed = accepted
     }
-    publishParallelLanes(proposed, bundled)
+    access.publish(proposed)
   }
 
   for (const bucket of fwdByTarget.values()) distribute(bucket, false)

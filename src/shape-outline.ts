@@ -109,6 +109,12 @@ interface NumericDocumentNodeOutline { geometry: DocumentNodePathOperands; paint
 function applyStrokeDash(mark: MarkPaint, dash: string): void {
   if (mark.stroke && mark.stroke !== 'none') mark.strokeDasharray = dash
 }
+/** Exact ordinary-rectangle parameters shared by source drawing consumers. */
+export function rectangleDrawingRadii(style: Readonly<Record<string, string>> | undefined, width: number, height: number, radius: number): { rx: number; ry: number; authored: boolean } {
+  const radii = authoredRectRadii(style, width, height)
+  return { ...(radii ?? { rx: radius, ry: radius }), authored: radii !== undefined }
+}
+export { surface as shapeSurfacePaint, applyStrokeDash as applyShapeStrokeDash }
 export function documentNodeOutline(node: ShapeRoutingInput, paint: Paint, numeric: true): NumericDocumentNodeOutline
 export function documentNodeOutline(node: ShapeRoutingInput, paint: Paint, numeric?: false): RenderedShapeOutline
 /** One operand authority. The selected numeric branch builds no d/Scene/ink. */
@@ -846,11 +852,11 @@ function semanticOutline(node: ShapeRoutingInput, paint: Paint): RenderedShapeOu
 
 function rect(node: ShapeRoutingInput, paint: Paint, radius: number): RenderedShapeOutline {
   const { x, y, width, height } = node
-  const radii = authoredRectRadii(node.inlineStyle, width, height)
+  const radii = rectangleDrawingRadii(node.inlineStyle, width, height, radius)
   return {
-    geometry: { kind: 'rect', x, y, width, height, ...(radii ?? { rx: radius, ry: radius }) },
+    geometry: { kind: 'rect', x, y, width, height, rx: radii.rx, ry: radii.ry },
     paint: surface(paint),
-    routing: { kind: 'rect', x, y, width, height, ...(radii?.rx && radii.ry ? radii : {}) },
+    routing: { kind: 'rect', x, y, width, height, ...(radii.authored && radii.rx && radii.ry ? { rx: radii.rx, ry: radii.ry } : {}) },
   }
 }
 function circle(cx: number, cy: number, r: number, paint: Paint): RenderedShapeOutline {
