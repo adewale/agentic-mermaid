@@ -12,6 +12,7 @@ import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../..
 import { buildStyleBlock, createCommonPaletteCssResolver, svgOpenTag, svgRootStyle } from '../../theme.ts'
 import { isRecordedGraphDocument, assertRecordedGraphSource, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
+import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './viewport.ts'
 
 export interface GraphDocumentOptions { readonly pageBackdrop?: boolean }
 export interface GraphFinalOptions extends GraphDocumentOptions { readonly idPrefix?: string; readonly compact?: boolean; readonly title?: string; readonly description?: string }
@@ -70,7 +71,15 @@ export interface WrittenGraphDocument {
   readonly source: WrittenGraphConnectors['source']
   readonly surfaces: readonly WrittenGraphSurface[]
   readonly emission: Readonly<{ identity: symbol; source: GeometryContext; document?: GraphFinalDocumentContext; leafGeometry: GeometryContext; connectorGeometry: GeometryContext; surfaceGeometry: GeometryView<'raw-pixel'>; tape: readonly GraphEmittedEvent[] }>
-  readonly viewport: Readonly<{ status: 'unverified'; relation: 'fixed-unrepaired'; x: 0; y: 0; width: number; height: number }>
+  readonly viewport: Readonly<{
+    status: 'unverified'
+    relation: 'fixed-unrepaired' | 'source-policy-unchanged' | 'source-policy-expanded'
+    x: number; y: number; width: number; height: number
+    /** Actual formatted original header, retained independently of expansion. */
+    sourceFrame: Readonly<{ x: 0; y: 0; width: number; height: number }>
+    /** Original raw-source policy decision; not final observed ink evidence. */
+    sourcePolicy?: GraphSourceViewportPolicy
+  }>
   readonly limitations: readonly string[]
 }
 const outputs = new WeakSet<object>()
@@ -213,11 +222,17 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   return { components, chunks, surfaces: Object.freeze(surfaces), final,
     emission: Object.freeze({ identity: Symbol('graph document emission'), source, leafGeometry, connectorGeometry, surfaceGeometry: surfaceSlab.snapshot(), tape: Object.freeze(tape) }) }
 }
-function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, document?: GraphFinalDocumentContext): WrittenGraphDocument {
+function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy): WrittenGraphDocument {
   assertRecordedGraphSource(recorded)
   const written = Object.freeze({ svg, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, source: output.components.source, surfaces: output.surfaces, emission: document ? Object.freeze({ ...output.emission, document }) : output.emission,
-    viewport: Object.freeze({ status: 'unverified' as const, relation: 'fixed-unrepaired' as const, x: 0 as const, y: 0 as const, width: Number(formatSvgNumber(recorded.header.width)), height: Number(formatSvgNumber(recorded.header.height)) }),
-    limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'Fixed/unrepaired viewport, glyph/curve/marker ink, computed CSS visibility, layout certification and final output-security admission remain unverified.']) })
+    viewport: Object.freeze({ status: 'unverified' as const,
+      relation: policy ? policy.expanded ? 'source-policy-expanded' as const : 'source-policy-unchanged' as const : 'fixed-unrepaired' as const,
+      x: policy ? Number(formatSvgNumber(policy.viewport.x)) : 0, y: policy ? Number(formatSvgNumber(policy.viewport.y)) : 0,
+      width: Number(formatSvgNumber(policy?.viewport.width ?? recorded.header.width)), height: Number(formatSvgNumber(policy?.viewport.height ?? recorded.header.height)),
+      sourceFrame: Object.freeze({ x: 0 as const, y: 0 as const, width: Number(formatSvgNumber(recorded.header.width)), height: Number(formatSvgNumber(recorded.header.height)) }),
+      ...(policy ? { sourcePolicy: policy } : {}),
+    }),
+    limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The bounded raw-source viewport policy is not final glyph/shape/shadow ink or computed CSS proof. Unsupported drawing contexts keep a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
   outputs.add(written)
   return written
 }
@@ -229,18 +244,21 @@ export function writeGraphDocument(recorded: RecordedGraphDocument, options: Gra
   return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output)
 }
 /** Static final construction, without old finishing scans or certificate reuse.
- * Public-byte equivalence requires an unchanged viewport; repairs are not inferred. */
+ * Its bounded unconnected source-envelope projection preserves the original
+ * policy without importing an old certificate or inferring final ink. */
 export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: GraphFinalOptions = {}): WrittenGraphDocument {
   if (Object.keys(options).some(key => !['idPrefix', 'compact', 'pageBackdrop', 'title', 'description'].includes(key))) throw new TypeError('Unsupported graph finishing option')
   const prefix = options.idPrefix ?? '', compact = options.compact ?? false
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean' || options.pageBackdrop !== undefined && typeof options.pageBackdrop !== 'boolean' || options.title !== undefined && typeof options.title !== 'string' || options.description !== undefined && typeof options.description !== 'string') throw new TypeError('Invalid graph finishing option')
   const output = body(recorded, true, prefix, options.pageBackdrop ?? false), recipe = recorded.header, colors = createCommonPaletteCssResolver(recipe.colors)
-  const width = formatSvgNumber(recipe.width), height = formatSvgNumber(recipe.height)
+  const width = formatSvgNumber(recipe.width), height = formatSvgNumber(recipe.height), policy = graphSourceViewportPolicy(recorded)
+  const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : `0 0 ${width} ${height}`
   let css = colors.css(buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport).slice(7, -8))
   const shadowId = 'bm-shadow'.startsWith(prefix) ? 'bm-shadow' : prefix + 'bm-shadow'
   if (shadowId !== 'bm-shadow' && css.includes('url(#bm-shadow)')) css = escapeAttr(decodeXML(css.replace(/\r\n?/g, '\n')).replaceAll('url(#bm-shadow)', `url(#${shadowId})`))
   const rootStyle = colors.css(svgRootStyle(recipe.colors, recipe.transparent))
-  let attrs = ` xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="${rootStyle}"`
+  let attrs = ` xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"`
+  attrs += policy?.expanded ? ` style="${rootStyle}" viewBox="${viewBox}"` : ` viewBox="${viewBox}" style="${rootStyle}"`
   const text = (value: string): string => sanitizeDisplayLines(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   let accessibility = ''
   if (options.title) { attrs += ` role="img" aria-labelledby="${prefix}svg-title"`; accessibility += `<title id="${prefix}svg-title">${text(options.title)}</title>` }
@@ -250,8 +268,8 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const scope = SVG_STYLE_SCOPE_PREFIX + hash.finish(), root = `<svg${attrs} class="${scope}">`, scopedCss = scopeCss(css, scope), style = `<style>${scopedCss}</style>`
   const document: GraphFinalDocumentContext = Object.freeze({ fontFamilyTemplate: recipe.font,
     styling: Object.freeze({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(shadowId), fontImport: css.includes('@import ') }),
-    root: Object.freeze({ width, height, viewBox: `0 0 ${width} ${height}`, style: rootStyle, className: scope }), scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
-  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, document)
+    root: Object.freeze({ width, height, viewBox, style: rootStyle, className: scope }), scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
+  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, document, policy)
   const chunks: string[] = [], structural = (value: string): string => value.replace(/>\s*\r?\n\s*</g, '><')
   let pending = root
   const protectedChunk = (value: string): void => { chunks.push(structural(pending), value); pending = '' }
@@ -260,5 +278,5 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   pending += '\n'; protectedChunk(style)
   for (const chunk of output.chunks) { if (chunk.kind === 'text') protectedChunk(chunk.value); else pending += chunk.value }
   chunks.push(structural(pending))
-  return result(recorded, chunks.join(''), output, document)
+  return result(recorded, chunks.join(''), output, document, policy)
 }

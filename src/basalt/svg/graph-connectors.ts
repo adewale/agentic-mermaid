@@ -810,6 +810,13 @@ export function assertRecordedGraphSource(recorded: RecordedGraphConnectors): vo
   nativeRecords.get(recorded)?.verify()
   if (recorded.labelList) assertLeafPaintListCurrent(recorded.labelList)
 }
+/** Scope of the original joined producer, not an inference from skipped or
+ * invisible emitted routes. Only its genuinely empty edge roster qualifies. */
+export function hasUnconnectedRouteGraphSource(recorded: RecordedGraphDocument): boolean {
+  assertRecordedGraphSource(recorded)
+  const source = nativeRecords.get(recorded)
+  return source !== undefined && source.edges.length === 0
+}
 export function isRecordedGraphDocument(value: unknown): value is RecordedGraphDocument {
   if (value === null || typeof value !== 'object' || !ownedDocuments.has(value)) return false
   try { assertRecordedGraphSource(value as RecordedGraphDocument); return true } catch { return false }
