@@ -77,7 +77,7 @@ export interface WrittenGraphDocument {
     x: number; y: number; width: number; height: number
     /** Actual formatted original header, retained independently of expansion. */
     sourceFrame: Readonly<{ x: 0; y: 0; width: number; height: number }>
-    /** Original raw-source policy decision; not final observed ink evidence. */
+    /** Existing mixed header/shape/text envelope decision; not final observed ink evidence. */
     sourcePolicy?: GraphSourceViewportPolicy
   }>
   readonly limitations: readonly string[]
@@ -232,7 +232,7 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
       sourceFrame: Object.freeze({ x: 0 as const, y: 0 as const, width: Number(formatSvgNumber(recorded.header.width)), height: Number(formatSvgNumber(recorded.header.height)) }),
       ...(policy ? { sourcePolicy: policy } : {}),
     }),
-    limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The bounded raw-source viewport policy is not final glyph/shape/shadow ink or computed CSS proof. Unsupported drawing contexts keep a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
+    limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The existing viewport policy mixes written header/shapes with raw paint/text; it is not final glyph/shape/shadow ink or computed CSS proof. Unsupported drawing contexts keep a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
   outputs.add(written)
   return written
 }
