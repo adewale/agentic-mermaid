@@ -85,30 +85,45 @@ export function hasBundleRouteExemption(edge: PositionedEdge): boolean {
  * straightening, which belongs to the certifying straightener alone.
  */
 export function recertifyReroutedEdge(edge: PositionedEdge, saved: RouteCertificate | undefined, sourceNode?: PositionedNode, targetNode?: PositionedNode): void {
+  recertifyReroutedGeometry<PositionedNode, PositionedEdge>({ points: edge => edge.points, port: portAt, constructed: hasConstructedBundleRoute,
+    setClaim(edge, claim) { edge.routeCertificate = claim },
+  }, edge, saved, sourceNode, targetNode)
+}
+
+/** Actual route/shape/construction and publication authority. The saved
+ * claim is read in place as source metadata, never treated as proof. */
+export interface RouteRecertificationRead<Node, Edge> {
+  points(edge: Edge): Point[]
+  port(node: Node, point: Point): RouteCertificate['sourcePort']
+  constructed(edge: Edge): boolean
+  setClaim(edge: Edge, claim: RouteCertificate | undefined): void
+}
+
+export function recertifyReroutedGeometry<Node, Edge>(read: RouteRecertificationRead<Node, Edge>, edge: Edge, saved: RouteCertificate | undefined, sourceNode?: Node, targetNode?: Node): void {
   if (!saved) {
-    edge.routeCertificate = undefined
+    read.setClaim(edge, undefined)
     return
   }
   const base = {
     edgeIndex: saved.edgeIndex,
     routeClass: saved.routeClass,
-    bendCount: bendCount(edge.points),
+    bendCount: bendCount(read.points(edge)),
     directLaneClear: saved.directLaneClear,
     directLaneBlockedBy: saved.directLaneBlockedBy,
-    sourcePort: sourceNode && edge.points.length > 0 ? portAt(sourceNode, edge.points[0]!) : saved.sourcePort,
-    targetPort: targetNode && edge.points.length > 0 ? portAt(targetNode, edge.points[edge.points.length - 1]!) : saved.targetPort,
+    sourcePort: sourceNode !== undefined && read.points(edge).length > 0 ? read.port(sourceNode, read.points(edge)[0]!) : saved.sourcePort,
+    targetPort: targetNode !== undefined && read.points(edge).length > 0 ? read.port(targetNode, read.points(edge)[read.points(edge).length - 1]!) : saved.targetPort,
     sourcePortAssignment: saved.sourcePortAssignment,
     targetPortAssignment: saved.targetPortAssignment,
     ...(saved.loopSide !== undefined ? { loopSide: saved.loopSide } : {}),
   }
-  if (edge.points.length === 2 && bendCount(edge.points) === 0) {
-    edge.routeCertificate = { ...base, invariant: 'straight' }
+  if (read.points(edge).length === 2 && bendCount(read.points(edge)) === 0) {
+    read.setClaim(edge, { ...base, invariant: 'straight' })
     return
   }
-  edge.routeCertificate = {
+  read.setClaim(edge, {
     ...base,
-    invariant: saved.invariant === 'straight' || (saved.invariant === 'bundle' && !hasConstructedBundleRoute(edge)) ? 'explained-detour' : saved.invariant,
-  }
+    invariant: saved.invariant === 'straight' || (saved.invariant === 'bundle' && !read.constructed(edge)) ? 'explained-detour' : saved.invariant,
+  })
 }
 
 // =====================================================================// Validation (consumed by verifyMermaid as ROUTE_HITCH)
