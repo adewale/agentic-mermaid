@@ -12,7 +12,7 @@ integration decisions and evidence; it is not a second backlog.
 - Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
   Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
   Its agent has resumed the writer lane for complete documents using the actual
-  route slab. Six numeric layout predicates and a bounded caption-placement unit
+  route slab. Seven partial numeric layout predicates and a bounded caption-placement unit
   are integrated. Route owns the genuine route-contract producer dependency;
   certification owns arrival controllers and the shared bend/hitch predicates.
   The complete authenticated lane view and genuine certificate setter/getter
@@ -70,6 +70,31 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — bounded raw-bend mismatches with guarded unknown claims
+
+- Integrated `7502ca57d` and targeted repair `1a308d1b6`. The numeric checker
+  adds the unchanged raw straight-claim mismatch to its six existing metrics.
+  Actual raw point count and getter-free invariant/prototype visits are charged;
+  invisible/collinear routes keep source rules. A four-bend defect is one
+  violation record. Claims remain metadata, not construction authority.
+- Review reproduced an outer certificate accessor preventing return of a known
+  node-overlap fault. The narrow optional-read repair revalidates authentic
+  inputs, the SAME private occurrence/label getter and unchanged geometry before
+  marking only unreadable claim data unknown. Getter execution stays zero;
+  stale source and geometry substitution still refuse. Known failures survive.
+- Clean actual frozen auditor comparison matches all 139 cases (136 genuine
+  direct inputs plus three claim/geometry variants), seven partial metric counts
+  and exact raw violation records. Earlier source/probe evidence is retained.
+  Root `68cf28e88` passes both canonical typechecks, 204 affected tests (5,004
+  assertions), owning lint/diff. Evidence: `/workspace/basalt-evidence/raw-claim-*`,
+  `raw-bend-frozen-comparison.*` and `raw-outer-claim-frozen-comparison.*`.
+- Custody admission/final validation is mandatory outside the geometry-search
+  allowance. Hitches and complete source14 violation-record totals remain
+  unavailable: the existing genuine probe cannot be charged internally yet.
+  The checker never returns a whole passed receipt. Audit-only hooks are
+  deferred; source14 retains its original execution policy and excludes
+  indistinct occurrences from its hard-only allowance.
 
 ### 2026-12-21 — paired unconnected rounded requests and producer classes
 
