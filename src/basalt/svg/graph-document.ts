@@ -10,7 +10,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
 import { buildStyleBlock, createCommonPaletteCssResolver, svgOpenTag, svgRootStyle } from '../../theme.ts'
-import { isRecordedGraphDocument, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
+import { isRecordedGraphDocument, assertRecordedGraphSource, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
 
 export interface GraphDocumentOptions { readonly pageBackdrop?: boolean }
@@ -87,6 +87,7 @@ function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument): {
   return { svg, observation: Object.freeze({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, ...(wrapper.sourceChannels ? { sourceChannels: wrapper.sourceChannels } : {}), diagnosticIdentity: Object.freeze({ id: wrapper.diagnosticId, role: owner.role }), declaredOwner: Object.freeze({ index: wrapper.owner, id: owner.id, role: owner.role }), ...(publicIdentity ? { publicIdentity } : {}), presentation }) }
 }
 function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, backdrop: boolean) {
+  assertRecordedGraphSource(recorded)
   if (!isRecordedGraphDocument(recorded)) throw new TypeError('Graph document writer requires its recorded drawing')
   const components = writeGraphConnectors(recorded, { idPrefix: prefix, boundary: final ? 'final' : 'backend' })
   const palette = createCommonPaletteCssResolver(recorded.colors), chunks: Chunk[] = []
@@ -211,6 +212,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     emission: Object.freeze({ identity: Symbol('graph document emission'), source, leafGeometry, connectorGeometry, surfaceGeometry: surfaceSlab.snapshot(), tape: Object.freeze(tape) }) }
 }
 function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, document?: GraphFinalDocumentContext): WrittenGraphDocument {
+  assertRecordedGraphSource(recorded)
   const written = Object.freeze({ svg, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, source: output.components.source, surfaces: output.surfaces, emission: document ? Object.freeze({ ...output.emission, document }) : output.emission,
     viewport: Object.freeze({ status: 'unverified' as const, relation: 'fixed-unrepaired' as const, x: 0 as const, y: 0 as const, width: Number(formatSvgNumber(recorded.header.width)), height: Number(formatSvgNumber(recorded.header.height)) }),
     limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'Fixed/unrepaired viewport, glyph/curve/marker ink, computed CSS visibility, layout certification and final output-security admission remain unverified.']) })
