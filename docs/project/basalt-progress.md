@@ -16,7 +16,8 @@ integration decisions and evidence; it is not a second backlog.
   are integrated. Route owns the genuine route-contract producer dependency;
   certification owns arrival controllers and is tracing remaining hard checks.
   The model's reference-token extension is frozen; route owns its next actual
-  certificate-claim setter. The writer's paired constructor is queued for review.
+  certificate-claim setter. The writer's paired rectangle constructor is integrated;
+  connected drawing is its next proposed unit.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -66,6 +67,41 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — paired direct rectangle requests verified end to end
+
+- Integrated source setup `e4e353ca7`/`807b3b590`, constructor `7f4d4ff91` and
+  ownership regression `529fa18d6`. The internal source-or-ParsedDiagram entry
+  owns actual admission, original enrolled hooks/backend, the single existing
+  parser, active measurement, effective layout options and direct placement
+  through existing applicable preparation, origin/canvas/title and final writing.
+  It invokes no observation hook, legacy whole layout or positioned adapter.
+- Default execution and the constructor share the original parser/setup,
+  reserved paint-margin context, pre-sizing text, conversion/routing scalars and
+  singleton predicate. The authored request/receipt metadata is not rewritten.
+  Sub8 inputs now use the actual effective8 authority. Same-name copied hooks
+  do not acquire original family enrollment; the captured request cannot be
+  exchanged for another state or measurement execution through this entry.
+- Clean source-bound frozen `9dd3e4736` proof matches all 480 backend bytes,
+  final bytes and original-column/owner/emitted-block joins: ten genuine sources,
+  six option/appearance combinations, default/custom metrics, source/parsed
+  inputs and two requests. All 160 padding0/sub8 cases match. No cache experiment
+  override is used; repeated results establish functional independence, not a
+  direct warm-cache implementation. Earlier failed/refused evidence is retained.
+- Root `2095e1b53` passes both canonical typechecks, 213 affected tests (20,086
+  assertions), nine-file lint/diff, all 656 original public SVG bytes and all
+  2,033 stage1–11 checkpoints with 223 stage10/11 outcomes. The original in-order
+  cache-hit row remains not run. A fresh process importing only the new module
+  also renders successfully. Source parser/callback/legacy-observer tripwire
+  tests protect the actual construction boundary.
+- Evidence: `/workspace/basalt-artifacts/writer/direct-constructor-frozen-*`;
+  report SHA256 `c7ea1389a4a097ecedf07ecb68f38d545009c8ed0699135aaa788aec1e6036d1`.
+  Root `/workspace/basalt-evidence/paired-constructor-*`,
+  `public-svg-paired-constructor-parity.*` and `route-paired-constructor.*`.
+  Connected/nonrectangle/group/note/media, strict/alternate/degraded layouts,
+  complete certification, viewport repair, caching/speed and public selection
+  remain unsupported or unverified. The older low-level tuple API still does
+  not attest prior measurement pairing; the new private constructor owns it.
 
 ### 2026-12-21 — duplicate bands and bounded caption placement verified
 
