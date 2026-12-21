@@ -57,7 +57,13 @@ export interface RouteLayoutEdge {
   readonly to: number
   readonly path: number
   readonly sourceIndex: number
-  readonly presentation: Readonly<Pick<RouteEdge['presentation'], 'id' | 'source' | 'target' | 'edgeIndex' | 'style'>>
+  readonly presentation: Readonly<Pick<RouteEdge['presentation'], 'id' | 'source' | 'target' | 'edgeIndex' | 'style' | 'label'>>
+  /** Original constructor-owned immutable preparation, never remeasured here. */
+  readonly labelBlock?: PixelTextBlock
+  /** Current private text-anchor handle; row replacements/rollback stay live. */
+  readonly label?: number
+  /** Only resolved source inline stroke-width, not a complete paint style. */
+  readonly inlineStrokeWidth?: string
 }
 export interface RouteLayoutInputs {
   readonly geometry: GeometryView<'raw-pixel'>
@@ -65,6 +71,8 @@ export interface RouteLayoutInputs {
   readonly identities: readonly IdentityEntry[]
   readonly nodes: readonly RouteLayoutNode[]
   readonly edges: readonly RouteLayoutEdge[]
+  /** Actual resolved request line width; missing is not defaulted by readers. */
+  readonly lineWidth?: number
 }
 const layoutReaders = new WeakMap<object, () => RouteLayoutInputs>()
 /** A constructor-owned numeric read boundary, not a structural certificate. */
@@ -124,6 +132,8 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const layoutNodes: RouteLayoutNode[] = [], layoutEdges: RouteLayoutEdge[] = []
   const nodeGuards: Array<() => void> = [], edgeGuards: Array<() => void> = []
   const verifyGraph = retainDataFields(graph, ['nodes', 'edges']), graphNodes = graph.nodes, graphEdges = graph.edges
+  const verifySetupStyle = retainDataFields(setup, ['style']), setupStyle = setup.style, verifyLineWidth = retainDataFields(setupStyle, ['lineWidth'])
+  const sourceLineWidth = setupStyle.lineWidth, lineWidth = typeof sourceLineWidth === 'number' && Number.isFinite(sourceLineWidth) ? sourceLineWidth : undefined
   const captureNode = (row: RouteNode): void => {
     const source = row.source, style = row.inlineStyle, verifySource = retainDataFields(source, ['id', 'shape', 'semanticShape', 'borders'])
     // ShapeRoutingInput reads rx/ry through Get, including hidden/inherited
@@ -153,22 +163,45 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const captureEdge = (row: RouteEdge): void => {
     const source = graphEdges[row.sourceIndex], presentation = row.presentation
     if (!source) changedLayoutInputs()
-    const verifySource = retainDataFields(source, ['id', 'source', 'target', 'style']), verifyPresentation = retainDataFields(presentation, ['id', 'source', 'target', 'edgeIndex', 'style'])
+    const verifySource = retainDataFields(source, ['id', 'source', 'target', 'style', 'label']), verifyPresentation = retainDataFields(presentation, ['id', 'source', 'target', 'edgeIndex', 'style', 'label', 'inlineStyle'])
+    const inlineStyle = presentation.inlineStyle, verifyStroke = inlineStyle && retainDataFields(inlineStyle, ['stroke-width'])
+    const inlineStrokeWidth = inlineStyle?.['stroke-width']
+    if (inlineStrokeWidth !== undefined && typeof inlineStrokeWidth !== 'string') changedLayoutInputs()
+    const block = row.labelBlock
+    let labelBlock: PixelTextBlock | undefined
+    if (block && isImmutablePixelTextPart(block) && isRetainedPixelText(block)) {
+      // Transferable retention alone cannot turn a frozen caller copy (or
+      // another immutable text part) into an actual prepared pixel block.
+      const unit = Object.getOwnPropertyDescriptor(block, 'unit'), width = Object.getOwnPropertyDescriptor(block, 'width'), height = Object.getOwnPropertyDescriptor(block, 'height')
+      if (unit && 'value' in unit && unit.value === 'px' && width && 'value' in width && typeof width.value === 'number' && Number.isFinite(width.value) && width.value >= 0
+        && height && 'value' in height && typeof height.value === 'number' && Number.isFinite(height.value) && height.value >= 0) labelBlock = block
+    }
+    const at = layoutEdges.length, occurrence = bundleTokens[at]
+    const currentLabel = (): number | undefined => {
+      const actual = edges[at]
+      // This existing private token only prevents a stale getter surviving
+      // append/rollback ABA; it is not a bundle or route proof.
+      if (!actual || bundleTokens[at] !== occurrence || actual.owner !== row.owner || actual.path !== row.path || actual.sourceIndex !== row.sourceIndex || actual.labelBlock !== block) changedLayoutInputs()
+      const label = actual.label
+      if (label !== undefined && (!Number.isSafeInteger(label) || geometry.points.active[label] !== 1 || geometry.points.owner[label] !== row.owner || geometry.points.role[label] !== 'text-anchor')) changedLayoutInputs()
+      return label
+    }
     const read: RouteLayoutEdge = Object.freeze({ owner: row.owner, from: row.from, to: row.to, path: row.path, sourceIndex: row.sourceIndex,
-      presentation: Object.freeze({ id: presentation.id, source: presentation.source, target: presentation.target, edgeIndex: presentation.edgeIndex, style: presentation.style }) })
-    const at = layoutEdges.length
+      presentation: Object.freeze({ id: presentation.id, source: presentation.source, target: presentation.target, edgeIndex: presentation.edgeIndex, style: presentation.style, label: presentation.label }),
+      ...(labelBlock ? { labelBlock } : {}), get label() { return currentLabel() }, ...(inlineStrokeWidth !== undefined ? { inlineStrokeWidth } : {}) })
     edgeGuards.push(() => {
-      verifySource(); verifyPresentation()
+      verifySource(); verifyPresentation(); verifyStroke?.()
       const actual = edges[at], identity = placement.identities.entries[row.owner]
       if (!actual || graphEdges[row.sourceIndex] !== source || actual.owner !== row.owner || actual.from !== row.from || actual.to !== row.to || actual.path !== row.path || actual.sourceIndex !== row.sourceIndex
         || geometry.paths.owner[row.path] !== row.owner || identity?.from !== row.from || identity.to !== row.to) changedLayoutInputs()
       // Label/certificate edits replace rows and may replace the presentation;
       // all immutable occurrence fields still have to match their add boundary.
-      for (const key of ['id', 'source', 'target', 'edgeIndex', 'style'] as const) {
+      for (const key of ['id', 'source', 'target', 'edgeIndex', 'style', 'label', 'inlineStyle'] as const) {
         const before = resolveDataField(presentation, key), field = resolveDataField(actual.presentation, key)
         const owner = before.owner === presentation ? actual.presentation : before.owner
-        if (Object.getPrototypeOf(actual.presentation) !== Object.getPrototypeOf(presentation) || field.present !== before.present || field.owner !== owner || field.value !== read.presentation[key]) changedLayoutInputs()
+        if (Object.getPrototypeOf(actual.presentation) !== Object.getPrototypeOf(presentation) || field.present !== before.present || field.owner !== owner || field.value !== before.value) changedLayoutInputs()
       }
+      currentLabel()
     })
     layoutEdges.push(read)
   }
@@ -182,9 +215,21 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   // These tags contain reference decisions, never coordinates or old geometry.
   // A fresh version object on every publication cannot ABA after rollback.
   type SourceVertex = { readonly path: number; version: object; vertex: number }
-  type SourcePath = { readonly version: object; readonly vertices: readonly SourceVertex[] }
+  type SourcePath = { readonly version: object; readonly vertices: readonly SourceVertex[]; readonly reference: object; readonly pointReferences: readonly object[] }
   const sourcePaths = new Map<number, SourcePath>(), sourceAnchors = new Map<number, SourceVertex>()
   const sourceReads = new WeakMap<object, SourceVertex>()
+  const arrayReads = new WeakMap<object, object>(), pointReads = new WeakMap<object, object>(), anchorReferences = new Map<number, object>()
+  const reference = (reads: WeakMap<object, object>, value: object): object => {
+    let token = reads.get(value)
+    if (!token) { token = Object.freeze({}); reads.set(value, token) }
+    return token
+  }
+  const anchorReference = (row: number, token: object | undefined): void => {
+    const before = anchorReferences.get(row)
+    if (before === token) return
+    remember(() => { if (before) anchorReferences.set(row, before); else anchorReferences.delete(row) })
+    if (token) anchorReferences.set(row, token); else anchorReferences.delete(row)
+  }
   const sourcePath = (path: number, value: SourcePath | undefined): void => {
     const before = sourcePaths.get(path)
     remember(() => { if (before) sourcePaths.set(path, before); else sourcePaths.delete(path) })
@@ -202,7 +247,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const origin = sourceReads.get(value)
       return origin?.path === path ? origin : { path, version, vertex }
     })
-    sourcePath(path, { version, vertices })
+    sourcePath(path, { version, vertices, reference: reference(arrayReads, values), pointReferences: Object.freeze(values.map(value => reference(pointReads, value))) })
     values.forEach((value, vertex) => {
       const origin = vertices[vertex]!, beforeVersion = origin.version, beforeVertex = origin.vertex
       if (beforeVersion !== version || beforeVertex !== vertex) {
@@ -222,15 +267,22 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const point = (at: number) => {
     const value = { x: geometry.points.x[at]!, y: geometry.points.y[at]! }, origin = sourceAnchors.get(at)
     if (origin) sourceReads.set(value, origin)
+    const token = anchorReferences.get(at)
+    if (token) pointReads.set(value, token)
     return value
   }
   const pathPoints = (at: number) => {
     const start = geometry.paths.pointStart[at]!, count = geometry.paths.pointCount[at]!
-    return Array.from({ length: count }, (_, i) => {
+    const values = Array.from({ length: count }, (_, i) => {
       const value = point(start + i), origin = sourcePaths.get(at)?.vertices[i]
       if (origin) sourceReads.set(value, origin)
+      const token = sourcePaths.get(at)?.pointReferences[i]
+      if (token) pointReads.set(value, token)
       return value
     })
+    const token = sourcePaths.get(at)?.reference
+    if (token) arrayReads.set(values, token)
+    return values
   }
   const writePath = (owner: number, values: readonly { x: number; y: number }[]): number => {
     const pointStart = geometry.points.owner.length
@@ -247,20 +299,28 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     nodes: roster(nodes), groups: roster(groups), groupRoots: roster(groupRoots), edges: roster(edges), notes: roster(notes),
     box, point, pathPoints,
     sourceAnchorVertex,
+    /** Coordinate-free identities of the actual source array/anchor values.
+     * Publication epochs and geometry revision do not establish these facts. */
+    sourceReferences(at: number): Readonly<{ points: object; vertices: readonly object[]; label?: object }> {
+      const edge = edges[at]
+      if (!edge) throw new RangeError('Unknown source route occurrence')
+      return Object.freeze({ points: sourcePaths.get(edge.path)!.reference, vertices: sourcePaths.get(edge.path)!.pointReferences,
+        ...(edge.label === undefined ? {} : { label: anchorReferences.get(edge.label) }) })
+    },
     /** Actual source private-copy boundary. Conditional publication keeps the
      * old route generation or old anchor reference independently. */
     beginSourceValueCopy() {
-      const before = edges.map(edge => ({ path: edge.path, route: sourcePaths.get(edge.path)!, label: edge.label, anchor: edge.label === undefined ? undefined : sourceAnchors.get(edge.label) }))
+      const before = edges.map(edge => ({ path: edge.path, route: sourcePaths.get(edge.path)!, label: edge.label, anchor: edge.label === undefined ? undefined : sourceAnchors.get(edge.label), anchorReference: edge.label === undefined ? undefined : anchorReferences.get(edge.label) }))
       for (const row of before) {
         const version = Object.freeze({})
-        sourcePath(row.path, { version, vertices: row.route.vertices.map((_, vertex) => ({ path: row.path, version, vertex })) })
-        if (row.label !== undefined) sourceAnchor(row.label, undefined)
+        sourcePath(row.path, { version, vertices: row.route.vertices.map((_, vertex) => ({ path: row.path, version, vertex })), reference: Object.freeze({}), pointReferences: Object.freeze(row.route.vertices.map(() => Object.freeze({}))) })
+        if (row.label !== undefined) { sourceAnchor(row.label, undefined); anchorReference(row.label, Object.freeze({})) }
       }
       return { publish(pointsChanged: (at: number) => boolean, labelChanged: (at: number) => boolean) {
         before.forEach((row, at) => {
           if (!pointsChanged(at)) sourcePath(row.path, row.route)
           const label = edges[at]!.label
-          if (!labelChanged(at) && label !== undefined) sourceAnchor(label, row.anchor)
+          if (!labelChanged(at) && label !== undefined) { sourceAnchor(label, row.anchor); anchorReference(label, row.anchorReference) }
         })
       } }
     },
@@ -272,7 +332,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         for (const [at, vertex] of decisions.entries()) if (vertex !== undefined && (edges[at]?.label === undefined || !sourcePaths.get(edges[at]!.path)?.vertices[vertex])) throw new Error('Source anchor decision no longer fits its published path')
         decisions.forEach((vertex, at) => {
           const edge = edges[at]!
-          if (edge.label !== undefined) sourceAnchor(edge.label, vertex === undefined ? undefined : sourcePaths.get(edge.path)!.vertices[vertex])
+          if (edge.label !== undefined) {
+            sourceAnchor(edge.label, vertex === undefined ? undefined : sourcePaths.get(edge.path)!.vertices[vertex])
+            if (vertex !== undefined) anchorReference(edge.label, sourcePaths.get(edge.path)!.pointReferences[vertex])
+          }
         })
       }
     },
@@ -325,7 +388,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const at = edges.length, pointCount = points.length, path = writePath(value.owner, points)
       const anchor = label ? geometry.appendPoint({ owner: value.owner, role: 'text-anchor', ...label }) : undefined
       publishSourcePath(path, points)
-      if (anchor !== undefined && label) sourceAnchor(anchor, sourceReads.get(label))
+      if (anchor !== undefined && label) { sourceAnchor(anchor, sourceReads.get(label)); anchorReference(anchor, reference(pointReads, label)) }
       const visible = value.presentation.style !== 'invisible'
       addContributions(visible, pointCount, 1)
       remember(() => { edges.length = at; layoutEdges.length = at; edgeGuards.length = at; bundleTokens.length = at; bundleMembers.delete(at); addContributions(visible, pointCount, -1) })
@@ -372,10 +435,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     },
     setLabel(at: number, value: { x: number; y: number } | undefined): void {
       const edge = edges[at]!
-      if (value && edge.label !== undefined) { geometry.setPoint(edge.label, { owner: edge.owner, role: 'text-anchor', x: value.x, y: value.y }); sourceAnchor(edge.label, sourceReads.get(value)); return }
+      if (value && edge.label !== undefined) { geometry.setPoint(edge.label, { owner: edge.owner, role: 'text-anchor', x: value.x, y: value.y }); sourceAnchor(edge.label, sourceReads.get(value)); anchorReference(edge.label, reference(pointReads, value)); return }
       if (value && edge.label === undefined) {
         const label = geometry.appendPoint({ owner: edge.owner, role: 'text-anchor', x: value.x, y: value.y })
-        sourceAnchor(label, sourceReads.get(value))
+        sourceAnchor(label, sourceReads.get(value)); anchorReference(label, reference(pointReads, value))
         remember(() => { edges[at] = edge })
         edges[at] = Object.freeze({ ...edge, label }); return
       }
@@ -391,10 +454,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     rollback(frame: RouteCheckpoint): void { if (frames.at(-1) !== frame) throw new Error('Route checkpoint must close in LIFO order'); geometry.rollback(frame.geometry); frames.pop(); for (let at = journal.length - 1; at >= frame.start; at--) journal[at]!(); journal.length = frame.start },
   }
   const readonlyGeometry: GeometryView<'raw-pixel'> = Object.freeze({ identity: geometry.identity, unit: geometry.unit, get revision() { return geometry.revision }, boxes: geometry.boxes, points: geometry.points, paths: geometry.paths, ellipses: geometry.ellipses })
-  const inputs: RouteLayoutInputs = Object.freeze({ geometry: readonlyGeometry, index, identities: placement.identities.entries, nodes: roster(layoutNodes), edges: roster(layoutEdges) })
+  const inputs: RouteLayoutInputs = Object.freeze({ geometry: readonlyGeometry, index, identities: placement.identities.entries, nodes: roster(layoutNodes), edges: roster(layoutEdges), ...(lineWidth !== undefined ? { lineWidth } : {}) })
   const verifyStorage = retainDataFields(storage, ['geometry', 'index', 'placement', 'topology', 'graph', 'setup', 'nodes', 'groups', 'groupRoots', 'edges', 'portPoints'])
   layoutReaders.set(storage, () => {
-    verifyStorage(); verifyGraph()
+    verifyStorage(); verifyGraph(); verifySetupStyle(); verifyLineWidth()
     if (nodes.length !== layoutNodes.length || edges.length !== layoutEdges.length) changedLayoutInputs()
     for (const verify of nodeGuards) verify()
     for (const verify of edgeGuards) verify()

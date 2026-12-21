@@ -3,14 +3,16 @@ import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { layoutGraphSync, withGraphPlacementInputObserver } from '../layout-engine.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { parseMermaid } from '../parser.ts'
-import { assessLayout, hardViolations, nodeBodiesOverlap } from '../layout-rubric.ts'
+import { assessLayout, hardViolations, nodeBodiesOverlap, labelRouteRelation } from '../layout-rubric.ts'
 import { certifyCandidate } from '../layout/certification.ts'
 import { certifyGraphLayout } from '../basalt/certify/graph-layout.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
 import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } from '../basalt/graph/route/index.ts'
-import type { RouteStorage } from '../basalt/graph/route/model.ts'
+import { createRouteStorage, readRouteLayoutInputs, type RouteStorage } from '../basalt/graph/route/model.ts'
+import { edgeStrokeWidth, labelHaloExtension, CAPTION_BESIDE_GAP } from '../shared/edge-label-geometry.ts'
+import { isImmutablePixelTextPart, transferRetainedPixelText } from '../shared/prepared-text.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 import type { PositionedGraph, PositionedGroup } from '../types.ts'
 
@@ -41,8 +43,8 @@ function project(state: RouteStorage): PositionedGraph {
     groups: state.groupRoots.map(group), edges: state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })) }
 }
 const fixtures = officialDiagrams(), flow = fixtures.find(fixture => fixture.source.trim() === 'flowchart LR\n    Start --> Stop')!, stateFixture = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#0')!
-const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode } }
-const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode'])
+const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments, labelOffRoute: m.labelOffRoute } }
+const coveredKinds = new Set(['nodeOverlaps', 'offOutlineEndpoints', 'endpointApproaches', 'edgeThroughNode', 'diagonalSegments', 'labelOffRoute'])
 const findings = (state: RouteStorage) => hardViolations(assessLayout(state.graph, project(state), state.setup.style)).filter(v => coveredKinds.has(v.metric)).map(v => {
   if (!v.targets) throw new Error(`Scoped old layout violation ${v.metric} has no actual targets`)
   return { kind: v.metric, targets: v.targets, detail: v.detail }
@@ -220,4 +222,229 @@ describe('Basalt numeric hard layout slice', () => {
     expect(certifyGraphLayout(state, { maxOperations: 0 }).status).toBe('unverified')
   })
 
+  function slantFirstSegment(state: RouteStorage, at = 0): void {
+    const edge = state.edges[at]!, route = state.pathPoints(edge.path), a = route[0]!, b = route[1]!
+    const middle = { x: (a.x + b.x) / 2 + (a.x === b.x ? 3 : 0), y: (a.y + b.y) / 2 + (a.y === b.y ? 3 : 0) }
+    state.setRoute(at, [a, middle, ...route.slice(1)])
+  }
+
+  test('enrolled Flowchart/State interior-point defects reproduce both old diagonal findings with endpoints preserved', () => {
+    for (const fixture of [flow, stateFixture]) {
+      const state = actual(fixture.source), edge = state.edges[0]!, before = state.pathPoints(edge.path)
+      expect(certifyGraphLayout(state).violations.filter(v => v.kind === 'diagonalSegments')).toEqual([])
+      expect(edge.presentation.routeCertificate).toBeUndefined()
+      slantFirstSegment(state)
+      const after = state.pathPoints(edge.path), checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'diagonalSegments')
+      expect(after[0]).toEqual(before[0]); expect(after.at(-1)).toEqual(before.at(-1))
+      expect(expected).toHaveLength(2)
+      expect(checked.violations.filter(v => v.kind === 'diagonalSegments')).toEqual(expected)
+      expect(checked.metrics.diagonalSegments).toBe(2)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.status).toBe('failed')
+      expect(certifyCandidate(state.graph, state.setup.style, { strategy: 'actual-diagonal-seed', produce: () => project(state) }).certified).toBeUndefined()
+    }
+  })
+
+  test('raw 0.01 diagonal policy stays strict on both axes and leaves cardinal and degenerate segments alone', () => {
+    for (const delta of [0.0099, 0.01, 0.0101]) for (const swapped of [false, true]) {
+      const state = actual(flow.source), last = swapped ? { x: delta, y: 2 } : { x: 2, y: delta }
+      state.setRoute(0, [{ x: 0, y: 0 }, last])
+      const checked = certifyGraphLayout(state)
+      expect(checked.metrics.diagonalSegments).toBe(delta > 0.01 ? 1 : 0)
+      expect(checked.metrics).toEqual(metrics(state))
+    }
+    for (const route of [[{ x: 0, y: 0 }, { x: 2, y: 0 }], [{ x: 0, y: 0 }, { x: 0, y: 2 }], [{ x: 0, y: 0 }, { x: 0, y: 0 }]]) {
+      const state = actual(flow.source)
+      state.setRoute(0, route)
+      expect(certifyGraphLayout(state).metrics.diagonalSegments).toBe(0)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+  })
+
+  test('diagonals inspect every style and name each authored or parallel segment without certificate exemptions', () => {
+    for (const arrow of ['-->', '-.->', '==>', '~~~']) {
+      const state = actual(`flowchart LR\nA ${arrow} B`)
+      slantFirstSegment(state)
+      expect(certifyGraphLayout(state).metrics.diagonalSegments).toBe(2)
+      expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
+    }
+    const state = actual('flowchart LR\nA named@--> B\nA --> B')
+    for (let at = 0; at < state.edges.length; at++) slantFirstSegment(state, at)
+    const checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'diagonalSegments')
+    expect(checked.violations.filter(v => v.kind === 'diagonalSegments')).toEqual(expected)
+    expect(checked.violations.filter(v => v.kind === 'diagonalSegments').map(v => v.targets[0])).toEqual(['named', 'named', 'A->B#1', 'A->B#1'])
+  })
+
+  test('a known diagonal defect survives later budget exhaustion while unvisited work stays unverified', () => {
+    const state = actual(flow.source)
+    slantFirstSegment(state)
+    const full = certifyGraphLayout(state), partial = certifyGraphLayout(state, { maxOperations: full.checks.operations - 1 })
+    expect(full.metrics.diagonalSegments).toBe(2)
+    expect(partial.metrics.diagonalSegments).toBe(2)
+    expect(partial.checks.exhausted).toBe(true)
+    expect(partial.status).toBe('failed')
+    const empty = certifyGraphLayout(state, { maxOperations: 0 })
+    expect(empty.metrics.diagonalSegments).toBe(0)
+    expect(empty.status).toBe('unverified')
+    expect(empty.checks.exhausted).toBe(true)
+  })
+
+})
+
+
+describe('Basalt existing label-route computation prerequisite', () => {
+  const labeledFlow = fixtures.find(fixture => fixture.id === 'official/flowchart:flowchart.md#74')!, labeledState = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#13')!
+  function input(state: RouteStorage, at: number) {
+    const edge = state.edges[at]!
+    if (edge.label === undefined || !edge.labelBlock) throw new Error('Actual prepared label and anchor required')
+    return { source: edge.presentation.source, target: edge.presentation.target, style: edge.presentation.style, inlineStyle: edge.presentation.inlineStyle, points: state.pathPoints(edge.path), labelPosition: state.point(edge.label) }
+  }
+  const oldLabels = (state: RouteStorage) => hardViolations(assessLayout(state.graph, project(state), state.setup.style)).filter(v => v.metric === 'labelOffRoute')
+
+  test('enrolled label-only failures retain the independently recorded original distances and accepted near route', () => {
+    for (const [fixture, shift, expected, distance] of [[labeledFlow, 30, true, '29.2'], [labeledState, 30, false, undefined], [labeledState, 60, true, '27.2']] as const) {
+      const state = actual(fixture.source), at = state.edges.findIndex(edge => edge.presentation.label && edge.label !== undefined && edge.labelBlock), edge = state.edges[at]!, original = state.point(edge.label!), points = state.pathPoints(edge.path)
+      expect(oldLabels(state)).toEqual([])
+      expect(isImmutablePixelTextPart(edge.labelBlock!)).toBe(true)
+      const horizontal = Math.abs(points[0]!.y - points[1]!.y) <= 0.01
+      state.setLabel(at, horizontal ? { x: original.x, y: original.y + shift } : { x: original.x + shift, y: original.y })
+      const relation = labelRouteRelation(input(state, at), edge.labelBlock!, state.setup.style)!
+      expect(relation.best > relation.allow && !relation.beside).toBe(expected)
+      expect(oldLabels(state).length).toBe(expected ? 1 : 0)
+      if (distance !== undefined) expect(relation.best.toFixed(1)).toBe(distance)
+      expect(relation.allow.toFixed(1)).toBe('19.1')
+      expect(state.pathPoints(edge.path)).toEqual(points)
+    }
+  })
+
+  test('legacy label/helper integration covers actual official captions without new measurement', () => {
+    let labels = 0
+    for (const fixture of fixtures.filter(row => row.id.startsWith('official/flowchart:') || row.id.startsWith('official/state:'))) {
+      const state = actual(fixture.source)
+      let failed = 0
+      for (const [at, edge] of state.edges.entries()) {
+        if (!edge.presentation.label || edge.label === undefined || state.pathPoints(edge.path).length < 2) continue
+        if (!edge.labelBlock || !isImmutablePixelTextPart(edge.labelBlock)) throw new Error('Actual source omitted immutable preparation')
+        const relation = labelRouteRelation(input(state, at), edge.labelBlock, state.setup.style)!
+        if (relation.best > relation.allow && !relation.beside) failed++
+        labels++
+      }
+      expect(failed).toBe(oldLabels(state).length)
+    }
+    expect(labels).toBeGreaterThan(10)
+  }, 30000)
+
+  test('self-loop pill contact, nearest later segment and existing authored stroke/beside policy stay distinct', () => {
+    const loop = actual('flowchart LR\nA -->|Loop caption| A'), edge = loop.edges[0]!, block = edge.labelBlock!, first = loop.pathPoints(edge.path)[0]!
+    loop.setLabel(0, { x: first.x + (block.width + 16) / 2, y: first.y + (block.height + 16) / 2 })
+    expect(labelRouteRelation(input(loop, 0), block, loop.setup.style)!.best).toBe(0)
+    expect(oldLabels(loop)).toEqual([])
+    const later = actual(labeledFlow.source)
+    later.setRoute(0, [{ x: 100, y: 100 }, { x: 110, y: 100 }, { x: 110, y: 0 }, { x: 0, y: 0 }]); later.setLabel(0, { x: 0, y: 0 })
+    expect(labelRouteRelation(input(later, 0), later.edges[0]!.labelBlock!, later.setup.style)!.best).toBe(0)
+    expect(labelRouteRelation(input(later, 0), later.edges[0]!.labelBlock!, later.setup.style, () => false)).toBeUndefined()
+    for (const source of ['flowchart LR\nA -->|text| B', 'flowchart LR\nA ==>|text| B', 'flowchart LR\nA -->|text| B\nlinkStyle 0 stroke-width:8px']) {
+      const state = actual(source), row = state.edges[0]!, m = row.labelBlock!, lineWidth = state.setup.style.lineWidth
+      const boundary = (m.height + 16) / 2 + labelHaloExtension(row.presentation, lineWidth) + edgeStrokeWidth(row.presentation, lineWidth) / 2 + 2 * CAPTION_BESIDE_GAP
+      state.setRoute(0, [{ x: 0, y: 0 }, { x: 100, y: 0 }]); state.setLabel(0, { x: 50, y: boundary })
+      const accepted = labelRouteRelation(input(state, 0), m, state.setup.style)!
+      expect(accepted.best).toBeGreaterThan(accepted.allow)
+      expect(accepted.beside).toBe(true)
+      state.setLabel(0, { x: 50, y: boundary + 0.0001 })
+      const rejected = labelRouteRelation(input(state, 0), m, state.setup.style)!
+      expect(rejected.beside).toBe(false)
+      expect(oldLabels(state)).toHaveLength(1)
+    }
+  })
+
+  test('an incomplete nearest or beside scan is unknown rather than a false failure', () => {
+    const state = actual(labeledFlow.source), edge = state.edges[0]!, anchor = state.point(edge.label!)
+    state.setLabel(0, { x: anchor.x, y: anchor.y + 30 })
+    let work = 0
+    expect(labelRouteRelation(input(state, 0), edge.labelBlock!, state.setup.style, () => ++work <= 1)).toBeUndefined()
+    expect(work).toBe(2)
+    const later = actual(labeledFlow.source)
+    later.setRoute(0, [{ x: 100, y: 100 }, { x: 110, y: 100 }, { x: 110, y: 0 }, { x: 0, y: 0 }]); later.setLabel(0, { x: 0, y: 0 })
+    let segments = 0
+    expect(labelRouteRelation(input(later, 0), later.edges[0]!.labelBlock!, later.setup.style, () => ++segments <= 1)).toBeUndefined()
+    expect(labelRouteRelation(input(later, 0), later.edges[0]!.labelBlock!, later.setup.style)!.best).toBe(0)
+  })
+
+  test('the legacy caller retains its fallback preparation and mutable style read order', () => {
+    const state = actual(labeledFlow.source), edge = state.edges[0]!, anchor = state.point(edge.label!)
+    state.setLabel(0, { x: anchor.x, y: anchor.y + 30 })
+    const before = oldLabels(state), fallback = project(state)
+    delete fallback.edges[0]!.labelBlock
+    expect(hardViolations(assessLayout(state.graph, fallback, state.setup.style)).filter(v => v.metric === 'labelOffRoute')).toEqual(before)
+    let reads = 0
+    const style = { ...state.setup.style, get lineWidth() { return ++reads === 1 ? 1 : 10 } }
+    expect(labelRouteRelation(input(state, 0), edge.labelBlock!, style)!.beside).toBe(true)
+    reads = 0
+    expect(hardViolations(assessLayout(state.graph, project(state), style)).filter(v => v.metric === 'labelOffRoute')).toEqual([])
+  })
+})
+
+
+describe('Basalt authenticated label layout client', () => {
+  const labeledFlow = fixtures.find(fixture => fixture.id === 'official/flowchart:flowchart.md#74')!, labeledState = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#13')!
+  test('live actual anchors reproduce the independently recorded label-only failures and accepted near seat', () => {
+    for (const [fixture, shift, failed] of [[labeledFlow, 30, true], [labeledState, 30, false], [labeledState, 60, true]] as const) {
+      const state = actual(fixture.source), at = state.edges.findIndex(edge => edge.presentation.label && edge.label !== undefined), edge = state.edges[at]!, view = readRouteLayoutInputs(state), row = view.edges[at]!, anchor = state.point(edge.label!), points = state.pathPoints(edge.path), before = certifyGraphLayout(state)
+      expect(before.metrics.labelOffRoute).toBe(0)
+      state.setLabel(at, Math.abs(points[0]!.y - points[1]!.y) <= 0.01 ? { x: anchor.x, y: anchor.y + shift } : { x: anchor.x + shift, y: anchor.y })
+      state.clearRouteCertificate(at)
+      const checked = certifyGraphLayout(state)
+      expect(view.edges[at]).toBe(row)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.metrics.labelOffRoute).toBe(failed ? 1 : 0)
+      expect(checked.violations.filter(v => v.kind === 'labelOffRoute')).toEqual(findings(state).filter(v => v.kind === 'labelOffRoute'))
+      expect(checked.checks.unverifiedLabels).toBe(0)
+      expect(checked.status).toBe(failed ? 'failed' : 'unverified')
+      expect(state.pathPoints(edge.path)).toEqual(points)
+    }
+  })
+
+  test('missing preparation, anchor or line-width facts never acquire a fallback label pass', () => {
+    const base = actual(labeledFlow.source), original = base.edges[0]!, { path: _path, label: _label, ...metadata } = original, points = base.pathPoints(original.path), anchor = base.point(original.label!)
+    const fake = Object.freeze({ ...original.labelBlock! })
+    transferRetainedPixelText(original.labelBlock!, fake)
+    const descriptors = Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(base.setup.style)).filter(([key]) => key !== 'lineWidth'))
+    for (const missing of ['block', 'anchor', 'width', 'forged'] as const) {
+      const setup = missing === 'width' ? { ...base.setup, style: Object.create(null, descriptors) } : base.setup
+      const state = createRouteStorage(base.placement, base.topology, base.graph, setup)
+      state.addEdge({ ...metadata, ...(missing === 'block' ? { labelBlock: undefined } : missing === 'forged' ? { labelBlock: fake } : {}) }, points, missing === 'anchor' ? undefined : anchor)
+      const checked = certifyGraphLayout(state)
+      expect(checked.metrics.labelOffRoute).toBe(0)
+      expect(checked.checks.labels).toBe(1)
+      expect(checked.checks.unverifiedLabels).toBe(1)
+      expect(checked.status).toBe('unverified')
+    }
+  })
+
+  test('authentic multiline and shaped allocations remain layout facts rather than glyph-ink claims', () => {
+    for (const source of ['flowchart LR\nA -->|"first<br/>second"| B', 'flowchart LR\nA -->|مرحبا| B']) {
+      const state = actual(source), row = readRouteLayoutInputs(state).edges[0]!, checked = certifyGraphLayout(state)
+      expect(row.labelBlock).toBe(state.edges[0]!.labelBlock)
+      expect(checked.checks.labels).toBe(1)
+      expect(checked.checks.unverifiedLabels).toBe(0)
+      expect(checked.metrics).toEqual(metrics(state))
+      expect(checked.status).not.toBe('passed')
+    }
+  })
+
+  test('incomplete label scans stay unknown and a completed failure survives later exhaustion', () => {
+    const state = actual(labeledState.source), at = state.edges.findIndex(edge => edge.presentation.label && edge.label !== undefined), edge = state.edges[at]!, anchor = state.point(edge.label!)
+    state.setLabel(at, { x: anchor.x + 60, y: anchor.y })
+    const full = certifyGraphLayout(state)
+    expect(full.metrics.labelOffRoute).toBe(1)
+    let incomplete = false, retainedFailure = false
+    for (let allowance = 0; allowance < full.checks.operations; allowance++) {
+      const partial = certifyGraphLayout(state, { maxOperations: allowance })
+      expect(partial.checks.operations).toBeLessThanOrEqual(allowance)
+      if (partial.checks.unverifiedLabels && partial.metrics.labelOffRoute === 0 && partial.status === 'unverified') incomplete = true
+      if (partial.metrics.labelOffRoute === 1 && partial.checks.exhausted && partial.status === 'failed') retainedFailure = true
+    }
+    expect(incomplete).toBe(true)
+    expect(retainedFailure).toBe(true)
+  })
 })

@@ -1,4 +1,4 @@
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -22,9 +22,9 @@ import { resolveMindmapIcon } from './mindmap/icons.ts'
 import { serializeMarkerResources } from './scene/marker-resources.ts'
 import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoff, markerIdPrefix, markerSuffix, graphEdgePathCommands, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
-import { labelOutsideShape, shapeLabelCenter } from './shape-label-room.ts'
+import { labelOutsideShape, shapeLabelCenter, rectangleLabelCenter } from './shape-label-room.ts'
 import { noteOutline } from './note-outline.ts'
-import { documentNodeOutline, paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
+import { documentNodeOutline, rectangleDrawingRadii, shapeSurfacePaint, applyShapeStrokeDash, paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
 import { drawnStateNoteConnector } from './state-note-connector.ts'
@@ -68,12 +68,20 @@ export function renderSvg(
 }
 
 /** Shared producer appearance selection for the full graph and node subproducer. */
-export function graphDrawingAppearance(ctx: RenderContext<PositionedGraph>) {
+export function graphDrawingAppearance(ctx: Pick<RenderContext<PositionedGraph>, 'colors' | 'resolved'>) {
   const { colors, resolved } = ctx, options = resolved.renderOptions
   const stateVisual = (resolved.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
     ?? (options as RenderOptions & { stateVisual?: ResolvedStateVisualConfig }).stateVisual
   return { font: colors.font ?? 'Inter', transparent: options.transparent ?? false, stateVisual,
     style: resolveRenderStyle(options, stateVisual?.styleDefaults, resolved.styleFace) }
+}
+
+/** The actual common header, independent of any positioned graph carrier. */
+export function drawGraphDocumentHeader<T>(marks: DrawingFactory<T>, width: number, height: number, colors: DiagramColors, font: string, transparent: boolean): T {
+  const header = { id: 'prelude', width, height, colors, transparent, font, hasMonoFont: false }
+  return marks.graphDocumentOpen ? marks.graphDocumentOpen(header) : marks.documentOpen(header,
+    svgOpenTag(width, height, colors, transparent) + '\n' + buildStyleBlock(font, false, colors.shadow, colors.embedFontImport),
+  )
 }
 
 /**
@@ -90,10 +98,7 @@ export function lowerGraphDrawing<T>(
   const parts: T[] = []
 
   // SVG root with CSS variables + style block + defs
-  const header = { id: 'prelude', width: graph.width, height: graph.height, colors, transparent, font, hasMonoFont: false }
-  parts.push(marks.graphDocumentOpen ? marks.graphDocumentOpen(header) : marks.documentOpen(header,
-    svgOpenTag(graph.width, graph.height, colors, transparent) + '\n' + buildStyleBlock(font, false, colors.shadow, colors.embedFontImport),
-  ))
+  parts.push(drawGraphDocumentHeader(marks, graph.width, graph.height, colors, font, transparent))
   const resources = graphConnectorResources(graph, style, Boolean(marks.graphConnector))
   parts.push(drawGraphMarkerDefinitions(marks, resources.markerResources, colors))
 
@@ -141,11 +146,20 @@ export function lowerGraphDrawing<T>(
 }
 
 /** Source-owned resource selection shared by full graph and connector slice. */
-function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderStyle, endpointOnly = false) {
-  // Per-color arrow markers for edges with custom stroke via linkStyle
+function graphMarkerRequests(style: ResolvedRenderStyle) {
   const customStrokeColors = new Set<string>()
   const fixedMarkerColors = new Set<string | undefined>()
   if (style.edgeStrokeColor) customStrokeColors.add(style.edgeStrokeColor)
+  return { customStrokeColors, fixedMarkerColors }
+}
+/** Real zero-edge resource branch; no fabricated empty graph is required. */
+export function graphMarkersWithoutEdges(style: ResolvedRenderStyle): readonly MarkerDescriptor[] {
+  const { customStrokeColors, fixedMarkerColors } = graphMarkerRequests(style)
+  return flowchartMarkerResources(customStrokeColors, fixedMarkerColors, false, false)
+}
+function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderStyle, endpointOnly = false) {
+  // Per-color arrow markers for edges with custom stroke via linkStyle
+  const { customStrokeColors, fixedMarkerColors } = graphMarkerRequests(style)
   let needsCircle = false
   let needsCross = false
   for (const edge of graph.edges) {
@@ -175,7 +189,7 @@ function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderSt
   const markerResources = [...baseMarkerResources, ...backedOff.values()]
   return { markerResources, symbolBackoffs }
 }
-function drawGraphMarkerDefinitions<T>(marks: DrawingFactory<T>, markerResources: readonly MarkerDescriptor[], colors: DiagramColors): T {
+export function drawGraphMarkerDefinitions<T>(marks: DrawingFactory<T>, markerResources: readonly MarkerDescriptor[], colors: DiagramColors): T {
   if (marks.graphMarkerDefinitions) return marks.graphMarkerDefinitions({ id: 'defs', markerResources, colors })
   const shadow = buildShadowDefs(colors)
   return marks.definitions({ id: 'defs', markerResources }, ['<defs>', serializeMarkerResources(markerResources), ...(shadow ? [shadow] : []), '</defs>'].join('\n'))
@@ -767,11 +781,48 @@ function renderEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedEdge, font
  * - data-label: display label text
  * - data-shape: shape type (rectangle, diamond, circle, etc.)
  */
+export type GraphNodeDrawingMetadata = Pick<PositionedNode, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle' | 'href' | 'floatingNoteId' | 'icon' | 'image' | 'imageFrame'> & { readonly classNames?: readonly string[] }
+
+/** Closed ordinary-rectangle admission, shared by default and numeric drawing. */
+export function isPlainRectangleNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): boolean {
+  return node.shape === 'rectangle' && node.semanticShape === undefined && node.icon === undefined && node.image === undefined && node.imageFrame === undefined
+    && (node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
+}
+const positionedRectangleFactory = {
+  frame: (node: PositionedNode) => node,
+  rectangle<T>(marks: DrawingFactory<T>, node: PositionedNode, fields: Parameters<GraphRectangleNodeFactory<T, PositionedNode>['rectangle']>[2]): T {
+    return marks.shape({ id: fields.id, role: fields.role, geometry: { kind: 'rect', x: node.x, y: node.y, width: node.width, height: node.height, rx: fields.rx, ry: fields.ry }, paint: fields.paint })
+  },
+}
+/** The actual child diagnostic spellings used by this source producer. */
+export function plainRectangleChildIds(id: string): { shape: string; label: string } {
+  return { shape: `node-shape:${id}`, label: `node-label:${id}` }
+}
+
+/** Same source paint/text/wrapper program for original frames or slab handles.
+ * Metadata never acquires coordinates and the direct factory need not build a
+ * discarded primitive or a PositionedNode to select its existing rectangle. */
+export function renderPlainRectangleNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphRectangleNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+  if (!isPlainRectangleNode(node)) throw new TypeError('Plain rectangle producer requires its closed source subset')
+  const frame = factory.frame(reference), paint = nodeShapePaint(node.inlineStyle, style), selectedPaint = shapeSurfacePaint(paint)
+  if (paint.strokeDasharray !== undefined) applyShapeStrokeDash(selectedPaint, paint.strokeDasharray)
+  const radii = rectangleDrawingRadii(node.inlineStyle, frame.width, frame.height, style.cornerRadius ?? 0)
+  const ids = plainRectangleChildIds(node.id)
+  const shape = factory.rectangle(marks, reference, { id: ids.shape, role: 'node', rx: radii.rx, ry: radii.ry, paint: selectedPaint })
+  const ink = nodeTextInk(node, style, colors), block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
+  const centre = rectangleLabelCenter(frame.x, frame.y, frame.width, frame.height)
+  const label = marks.text({ id: ids.label, role: 'label', text: block.text, block, x: centre.x, y: centre.y, fontSize: style.nodeLabelFontSize, anchor: 'middle', paint: { fill: ink } })
+  return renderNodeGroup(marks, node, frame, shape, label, ink, style, includeInteraction)
+}
+
 export function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, font: string, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+  if (isPlainRectangleNode(node)) return renderPlainRectangleNode<T, PositionedNode>(marks, positionedRectangleFactory, node, node, style, colors, includeInteraction)
   const shape = renderNodeShape(marks, node, style)
   const ink = nodeTextInk(node, style, colors)
   const label = renderNodeLabel(marks, node, font, style, ink)
-
+  return renderNodeGroup(marks, node, node, shape, label, ink, style, includeInteraction, node)
+}
+function renderNodeGroup<T>(marks: DrawingFactory<T>, node: GraphNodeDrawingMetadata, frame: Readonly<{ x: number; y: number; width: number; height: number }>, shape: T, label: T | null, ink: string, style: ResolvedRenderStyle, includeInteraction: boolean, mediaNode?: PositionedNode): T {
   // Combine shape and label inside a semantic group
   // This enables reliable node identification without heuristics
   // #81: append user-assigned Mermaid class names so external stylesheets can
@@ -787,7 +838,7 @@ export function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, fo
     undefined
 
   const children: Array<{ node: T; indent: number }> = [{ indent: 2, node: shape }]
-  const media = renderFlowchartMedia(marks, node, ink, style)
+  const media = mediaNode ? renderFlowchartMedia(marks, mediaNode, ink, style) : null
   if (media) children.push({ indent: 2, node: media })
   if (label) {
     children.push({ indent: 2, node: label })
@@ -801,7 +852,7 @@ export function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, fo
       className: classAttr, label: node.label, shape: node.shape,
       ...(semantic ? { semanticShape: semantic } : {}), ...(href ? { href } : {}),
       ...(floatingNoteId !== undefined ? { floatingNoteId } : {}), children, channels,
-      ...(label && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: node.x, y: node.y, width: node.width, height: node.height } } } : {}),
+      ...(label && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: frame.x, y: frame.y, width: frame.width, height: frame.height } } } : {}),
     }
     return marks.graphNodeGroup(recipe)
   }
@@ -873,16 +924,18 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
   return null
 }
 
-function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, style: ResolvedRenderStyle): T {
-  const { inlineStyle } = node
-
+function nodeShapePaint(inlineStyle: PositionedNode['inlineStyle'], style: ResolvedRenderStyle) {
   // Resolve fill and stroke — inline styles (from mermaid `style` directives)
   // override the CSS variable defaults. When no inline style is present, the
   // CSS variable handles theming automatically via color-mix() derivation.
   const fill = inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)'
   const stroke = inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)'
   const strokeWidth = inlineStyle?.['stroke-width'] ?? String(style.nodeLineWidth)
-  const paint = { fill, stroke, strokeWidth, strokeDasharray: authoredStrokeDasharray(inlineStyle?.['stroke-dasharray']) ?? undefined }
+  return { fill, stroke, strokeWidth, strokeDasharray: authoredStrokeDasharray(inlineStyle?.['stroke-dasharray']) ?? undefined }
+}
+
+function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, style: ResolvedRenderStyle): T {
+  const paint = nodeShapePaint(node.inlineStyle, style)
   if (marks.graphDocumentNodePath && node.semanticShape === 'doc') {
     const selected = documentNodeOutline(node, paint, true)
     return marks.graphDocumentNodePath({ id: `node-shape:${node.id}`, role: 'node', geometry: selected.geometry, paint: selected.paint })
@@ -907,7 +960,7 @@ function renderNodeShape<T>(marks: DrawingFactory<T>, node: PositionedNode, styl
  * on the author's fill, the Style's text color, or else the theme tone inked
  * for the node fill it sits on (a shape that paints no fill, or a symbol whose
  * label sits beside it, leaves its label on the page). */
-function nodeTextInk(node: PositionedNode, style: ResolvedRenderStyle, colors: DiagramColors): string {
+function nodeTextInk(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'inlineStyle'>, style: ResolvedRenderStyle, colors: DiagramColors): string {
   const onNode = style.nodeTextColor ?? (node.inlineStyle?.fill || !paintsNodeFill(node) || labelOutsideShape(node)
     ? 'var(--_text)'
     : toneOnFill('var(--_text)', style.nodeFillColor ?? 'var(--_node-fill)', colors))
@@ -949,3 +1002,4 @@ function renderNodeLabel<T>(marks: DrawingFactory<T>, node: PositionedNode, font
  */
 
 export const lowerGraphScene = sceneLowering<PositionedGraph>(lowerGraphDrawing)
+export { nodeShapePaint as graphNodeShapePaint, nodeTextInk as graphNodeTextInk }

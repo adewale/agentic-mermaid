@@ -9,11 +9,12 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/origin`, `basalt/route`, `basalt/certify`.
-  The writer lane is paused after its decorated-rectangle checkpoint; its
-  agent owns the independent origin/note stages in a separate worktree.
-  Certification is resuming on the full graph writer's emitted facts, after the
-  baseline archive review in Trident `basalt/view-review`.
+- Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
+  Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
+  Its agent has resumed the writer lane for complete documents using the actual
+  route slab. Six numeric layout predicates are integrated; the certification
+  lane is tracing final caption settlement while route owns the next sequential
+  pass. The live-label model extension is frozen after verification.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
   finished and its retained results expose an exact-archive view-review gap.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
@@ -63,6 +64,224 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — first complete documents borrow the actual route slab
+
+- Integrated rectangle source kernel `3bd018d86` and direct document `4774605d5`.
+  Empty or flat unconnected ordinary rectangles now produce complete backend
+  and final documents from authentic route storage. Body operations retain the
+  original box handles and column objects; node label anchors are appended in
+  that slab. The private constructor creates the title from its captured actual
+  request and retains it privately, rather than accepting a caller recipe.
+- Review restored the original unspecified-radius-to-zero fallback. It also
+  caught a full source-column copy in the old leaf recorder: the direct path now
+  borrows actual readonly columns and identity roster, with revision/association
+  checks before and after emission. Mutations, value-restoring rollback and
+  owner-table growth invalidate a record. Legacy packet/positioned capture keeps
+  its snapshot behavior. Unsupported rosters, diagnostic collisions and repeated
+  publication do not append geometry or rename semantic owners; failures roll
+  back title and paint together. Formatted output observations remain separate.
+- Root runtime `2187e91b2` passes 133 affected tests (24,132 assertions), all 656
+  original public SVG bytes, and the existing legacy graph writer's 185 backend/
+  final cases with 32 explicit refusals. Initial canonical core found readonly
+  metadata and generic inference declarations; type-only repair `81ae3e0c4`
+  fixes them. Input-capture test correction `c46303bb7` uses actual public
+  positioning. Root `dde98d26f` passes both canonical typechecks, 36 writer tests
+  (17,381 assertions), nine-file lint and diff checks.
+- Guarded frozen `9dd3e4736` comparison matches 56 backend/final byte pairs and
+  original-column joins. Its existing position-cache experiment override is
+  explicit: this is forced-cold writer evidence. Six additional fresh-process
+  controls use default cache settings and match empty/titled/singleton backend
+  and final output. The initial 56-case failure report is retained: twelve cases
+  had captured unreserved padding instead of the public producer's effective
+  padding. Corrected evidence retains fourteen sub8 cases as refused/unverified
+  without writes, alongside supported fractional-padding cases.
+- Evidence: `/workspace/basalt-artifacts/writer/native-{frozen,default-cache}-report.json`
+  and retained proof scripts/logs; root `/workspace/basalt-evidence/direct-writer-*`,
+  `public-svg-direct-writer-parity.*` and `graph-document-direct-writer-corpus.*`.
+  Rounded/other shapes, connections, groups, notes, media, viewport repair, prior
+  measurement pairing, direct warm-cache behavior and family cutover remain open.
+
+### 2026-12-21 — parallel lanes and reserved-track discharge verified
+
+- Integrated source controllers `74c0d6a6e` and direct binding `b92c8a389`.
+  Stage10 uses the actual placement producer's reserved-track plan and retains
+  its real discharge outcome for later passes. Reserved seats replace routes
+  and anchors; general parallel lanes additionally clear certificate presence
+  and retain actual construction. Original attempt order, marker/label/shaft
+  admission and symmetry/crossing budgets are preserved without a new hard guard.
+  The engine delegates its unchanged enablement selector to the shared authority.
+- Root `fd806d440` passes 353 affected tests (3,223 assertions), both canonical
+  typechecks, all 2,023 observed stage1–10 checkpoints and all 656 original public
+  SVG bytes. Scope includes real admitted reservations and diamond/general
+  publication paths, certificate/construction distinctions and journal rollback.
+- Coverage follow-up `5c6b27a08` closes a disabled-pass blind spot: the harness
+  records unconditional post10 geometry and compares each actual attempt's
+  execution outcome to the frozen source pass presence. Disabled attempts must
+  equal source stage9 geometry and leave the slab revision unchanged. Root
+  `2205d6064` matches all 2,023 checkpoints and 223 execution/skip outcomes on 216
+  diagrams; the original in-order cache-hit row remains not run. Supplemental
+  cold input105 matches nine checkpoints and its disabled/no-write outcome.
+  Its 29 owning tests (358 assertions), six-file lint/diff checks and both
+  canonical typechecks pass. The follow-up changes no production runtime.
+- Evidence under `/workspace/basalt-evidence/`: `parallel-stage10-*`,
+  `route-parallel-stage10.{json,log}`, `public-svg-parallel-stage10-parity.*`,
+  `parallel-skips-*`, `route-parallel-skips.{json,log}` and
+  `route-parallel-skips-cold105.{json,log}`. Earlier reports retain their actual
+  source revisions. Sequential duplicate lanes and later routing, the joined
+  writer/certification, direct warm-cache behavior and G1–G8 cutover remain open.
+
+### 2026-12-21 — live label geometry inspected without copied proof data
+
+- Integrated `364d03dd8` as `8ea8c8337`. The authenticated layout reader retains
+  the genuine constructor-owned immutable text block, source label and stroke
+  facts, and a live anchor getter. Its existing private occurrence token rejects
+  stale getters after rollback and index reuse; current anchor owner, role and
+  activity are checked. Label/certificate row replacements and ordinary nested
+  rollback keep the original read capability valid.
+- The numeric checker now inspects the exact original label-off-route predicate
+  across all styles, including self-loop pill contact and the ordinary beside
+  halo rule. Missing genuine preparation/anchor/style and incomplete scans are
+  counted as unverified labels. There is no candidate fallback measurement or
+  text-ink claim. Known defects remain failed if later work exhausts its budget.
+- Independent frozen `9dd3e4736` assessment matches all six inspected metric
+  counts and exact label violation records in 139 comparisons across 136
+  official inputs and three recorded defects/near-route controls. Candidate
+  checking reads only authentic state/slab facts; the legacy projection is
+  expected-assessor input only. The same root revision passes 95 owning tests
+  (1,777 assertions), four-file lint/diff checks, both canonical typechecks and
+  all 2,012 stage1–9 checkpoints on 216 diagrams. The in-order cache-hit row
+  remains explicitly not run. Lane affected checks separately passed 247 tests.
+- Evidence under `/workspace/basalt-evidence/`: `live-label-frozen-comparison.*`,
+  `live-label-integration-tests.log`, `live-label-lint.log`,
+  `live-label-typecheck.log` and `route-live-label.{json,log}`. There is still no
+  passed whole-layout receipt: certificate-dependent bends/hitches, distinct
+  occurrences, complete correspondence, paint and terminal obligations remain
+  open. No public renderer selection or performance claim changes.
+
+### 2026-12-21 — ninth route stage and exact label prerequisite verified
+
+- Integrated fanout `ee6b25db8` and alias accounting `a6b6f8c11`. Actual grouped
+  caption seating, marker/header/shaft paint arithmetic and source metadata
+  construction are shared with the default producer. Coordinate-free path
+  versions and weak scratch origins retain own-caption/live-vertex reference
+  decisions through journals. Equal coordinates do not establish an alias.
+  Source stage4 conditional publication and the distinct stage5 private-copy
+  and outer-restoration boundaries preserve their original decisions.
+- The original whole-paint admission and numeric admission agree on a labelled
+  invisible peer whose caption borrows a route vertex: the genuine alias costs
+  exactly four fewer units than an independent same-coordinate copy, and both
+  implementations change admission at the same budget. Retained/dropped/reordered
+  vertices, discarded reads, path-index reuse and actual unchanged foreign
+  components during packing are covered. No new refusal or layout policy is added.
+- Root runtime `1d9828268` matches all 2,012 stage1–9 checkpoints on 216 corpus
+  diagrams, with the original positioned-cache-hit row still not run. Separate
+  cold input105 matches all nine checkpoints. All 656 original public SVG bytes
+  match. Focused checks passed 542 tests; one existing randomized crossing test
+  timed out at five seconds under concurrent checks, then passed alone in three
+  seconds with its deadline unchanged. Both records are retained.
+- Integrated label prerequisite `2dbbf1b24`, retaining the original fallback
+  preparation at its legacy caller. An incomplete budgeted nearest/beside scan
+  is unknown. Independent frozen `9dd3e4736` assessment of actual direct inputs
+  agrees on label metrics and violation records in all 139 comparisons (136
+  official inputs and three seeded offsets). This prerequisite does not yet
+  admit labels in the numeric checker. Root `18ff67c3e` passes 21 owning tests
+  (805 assertions), 11-file lint and all 656 public SVG bytes.
+- Initial core typecheck exposed omitted occurrence fields in a narrow paint
+  type and one test's optional array index. Type-only/test repair `aac28cf59`
+  changes no runtime behavior. Integration `813b7cf1d` passes both canonical
+  typechecks, final lint and diff checks; earlier evidence retains its real SHA.
+- Evidence under `/workspace/basalt-evidence/`: `fanout-alias-*`,
+  `route-fanout-alias-integration.{json,log}`, `route-cold-105-prefix9.{json,log}`,
+  `public-svg-fanout-alias-parity.{json,log}`,
+  `label-route-frozen-comparison-prerequisite.{json,log}`,
+  `label-prerequisite-owning-tests.log`, `public-svg-label-prerequisite-parity.*`
+  and `fanout-label-prerequisite-typecheck-fixed.log`. Ten sequential route
+  stages, the joined writer/certification and G1–G8 cutover remain open.
+
+### 2026-12-21 — genuine title projection verified
+
+- Integrated title controller `f32bae70f` and custody clarification `653ca411a`.
+  The default adapter delegates its original title-only/band projection without
+  changing subsequent strict/report findings. The owned consumer updates the
+  existing final canvas and appends its title anchor in the same slab, retaining
+  the genuine prepared block. Notes move by their frames before their final
+  centres and conditional leaders are recomputed by the existing drawing loop.
+- The actual supplied request determines title measurement, including explicit
+  default execution under an ambient host profile. Matching source/style does
+  not prove that this request produced earlier route geometry; the future joined
+  constructor must retain that pairing. This recipe is not a layout certificate.
+- Guarded clean-source comparison at `f32bae70f` executes the exact frozen
+  `9dd3e4736` private title block with its actual helpers: 44/44 exact across
+  22 default and 22 custom cases, including true empty graphs, widening,
+  multiline titles, fractional notes and 44 outer rollbacks. Evidence is
+  `/workspace/basalt-artifacts/origin/title-frozen-proof*`; full sequential
+  routing, findings/certification and viewport repair are outside that proof.
+- Root runtime `ab209e612` passes 161 focused tests (2,902 assertions), five-file
+  lint and all 656 original public SVG bytes. Canonical core initially found a
+  test-only missing width/height context; `cef8feba1` repairs that fixture.
+  Integration `0d7d0aa91` passes both canonical typechecks, the eight owning
+  tests (68 assertions), lint and diff checks. Production runtime is unchanged
+  by that test repair or the custody comment; earlier reports retain their SHA.
+- Evidence under `/workspace/basalt-evidence/`: `title-integration-tests.log`,
+  `public-svg-title-parity.{json,log}`, initial `title-typecheck.log`, corrected
+  `title-typecheck-fixed.log`, `title-test-fixture-fixed.log` and
+  `title-lint-final.log`. No family cutover or speed claim is made.
+
+### 2026-12-21 — supplemental cold check covers the cache-hit input
+
+- The original in-order reference for `official/flowchart:flowchart.md#105`
+  remains unchanged: its positioned-cache hit executes no placement or pass
+  hooks. A separate capture at clean frozen `0821f8ee7` runs this input alone,
+  producing one real placement and 17 pass snapshots. Its final geometry and
+  rendered view exactly equal the retained warm-cache result, with the same
+  source identity and options.
+- The existing direct-route harness at clean integration `1c171eeb4` matches
+  all eight implemented checkpoints against that supplemental cold capture:
+  one diagram, zero failures and zero not-run checkpoints. No cache was disabled
+  and no legacy result was copied into the candidate. The original corpus
+  report retains its cache-hit not-run row; this is separate evidence.
+- Evidence: `/workspace/basalt-evidence/place-kernel-cold-105/`,
+  `route-cold-105-prefix8.{json,log}` and
+  `route-cold-105-reference-binding.{json,log}`. Direct warm-cache pipeline
+  equivalence and the remaining route stages are still unverified.
+
+### 2026-12-21 — final canvas authority and diagonal checks verified
+
+- Integrated canvas `23f27db75`: the original immutable snapped root seeds
+  final layout sizing, followed by actual nodes, recursive groups, every live
+  edge point (including invisible edges), prepared pills/anchor floors and
+  notes in the original arithmetic order. One additional root-owner region in
+  the same slab is the final canvas; the original seed stays unchanged. The
+  one-shot phase participates in rollback and adds no edit cache or model state.
+- The guarded frozen oracle executes the exact private `9dd3e4736` epilogue
+  block verbatim with actual frozen helpers, not a hand-copied algorithm or the
+  full layout entry. All 44 comparisons match across 18 real current inputs,
+  variants and eight owning supports at clean canvas `23f27db75`. Whole source
+  and slice identities are recorded in
+  `/workspace/basalt-artifacts/origin/canvas-frozen-proof*`. This qualifies that
+  block's behavior; sequential finalization still requires joined stages 1–19.
+- Integrated checker `ab23ca410`: the exact existing strict 0.01-on-both-axes
+  diagonal predicate is shared with the old rubric. Every actual consecutive
+  segment is checked across all styles, with source occurrence IDs and original
+  segment detail. Existing endpoints remain intact in both enrolled defect
+  seeds; all 136 official inputs agree on five inspected metrics. Certificate-
+  dependent bends/hitches, full labels and distinct occurrences stay unverified.
+- Root canvas runtime `5c635b591` passes 113 tests (792 assertions), four-file
+  lint/diff checks, all 1,789 stage 1–8 checkpoints with original ownership/
+  budgets and all 656 original public SVG bytes. Combined root `52cc9abf3`
+  passes canonical core/repository typechecks, 289 tests (5,319 assertions) and
+  seven-file lint/diff checks. Earlier runtime reports retain their actual SHA.
+- Evidence under `/workspace/basalt-evidence/`: `canvas-integration-tests.log`,
+  `route-canvas.json`, `public-svg-canvas-parity.json` and
+  `canvas-diagonal-{typecheck,tests}.log`. Canvas is layout sizing, not title
+  projection, ink containment, viewport repair or a paint certificate.
+- Next: authenticated title context and same-slab title projection; remaining
+  source route-proof obligations; and route nine's alias decision metadata.
+  The latter must preserve actual borrowed-anchor and source-copy behavior,
+  including conditional stage-four publication and stage-five copies, before
+  the scoped stage-nine corpus match can qualify a complete implementation.
+  No family cutover, speed claim or whole G1–G8 completion follows.
 
 ### 2026-12-21 — independent note placement and foreign-node crossings verified
 

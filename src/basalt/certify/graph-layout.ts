@@ -1,4 +1,4 @@
-import { nodeBodiesOverlap, onShapeOutline } from '../../layout-rubric.ts'
+import { nodeBodiesOverlap, onShapeOutline, rubricSegmentIsDiagonal, labelRouteRelation } from '../../layout-rubric.ts'
 import { invalidEndpointApproaches } from '../../layout/route-geometry.ts'
 import type { LayoutCertificationViolation } from '../../layout/uncertified-layout.ts'
 import { positionedEdgeWarningIds } from '../../shared/edge-selectors.ts'
@@ -11,8 +11,8 @@ export interface GraphLayoutCheck {
   readonly geometry: Readonly<{ identity: symbol; revision: number }>
   readonly violations: readonly LayoutCertificationViolation[]
   /** Only these actual hard predicates were inspected, never a whole rubric. */
-  readonly metrics: Readonly<{ nodeOverlaps: number; offOutlineEndpoints: number; endpointApproaches: number; edgeThroughNode: number }>
-  readonly checks: Readonly<{ operations: number; maxOperations: number; nodePairs: number; endpoints: number; routeNodeCandidates: number; segments: number; exhausted: boolean }>
+  readonly metrics: Readonly<{ nodeOverlaps: number; offOutlineEndpoints: number; endpointApproaches: number; edgeThroughNode: number; diagonalSegments: number; labelOffRoute: number }>
+  readonly checks: Readonly<{ operations: number; maxOperations: number; nodePairs: number; endpoints: number; routeNodeCandidates: number; segments: number; diagonalChecks: number; labels: number; unverifiedLabels: number; exhausted: boolean }>
   readonly limitations: readonly string[]
 }
 
@@ -24,7 +24,7 @@ export function certifyGraphLayout(storage: unknown, options: { readonly maxOper
   const input = readRouteLayoutInputs(storage), geometry = input.geometry, revision = geometry.revision
   const maxOperations = options.maxOperations ?? 100_000
   if (!Number.isSafeInteger(maxOperations) || maxOperations < 0) throw new RangeError('Layout check allowance must be a nonnegative safe integer')
-  let operations = 0, exhausted = false, nodePairs = 0, endpoints = 0, nodeOverlaps = 0, offOutlineEndpoints = 0, endpointApproaches = 0, edgeThroughNode = 0, routeNodeCandidates = 0, segments = 0
+  let operations = 0, exhausted = false, nodePairs = 0, endpoints = 0, nodeOverlaps = 0, offOutlineEndpoints = 0, endpointApproaches = 0, edgeThroughNode = 0, routeNodeCandidates = 0, segments = 0, diagonalSegments = 0, diagonalChecks = 0, labelOffRoute = 0, labels = 0, unverifiedLabels = 0
   const violations: LayoutCertificationViolation[] = []
   const work = (): boolean => { if (operations >= maxOperations) { exhausted = true; return false }; operations++; return true }
   const issue = (kind: string, targets: readonly string[], detail: string): void => { violations.push(Object.freeze({ kind, targets: Object.freeze([...targets]), detail })) }
@@ -75,6 +75,17 @@ export function certifyGraphLayout(storage: unknown, options: { readonly maxOper
     if (exhausted) break
     const source = nodeByOwner.get(edge.from), target = nodeByOwner.get(edge.to), id = `${edge.presentation.source}->${edge.presentation.target}`, warning = warnings.get(edge.presentation)!
     const shape = (node: NonNullable<typeof source>) => ({ ...box(node.box), shape: node.source.shape, semanticShape: node.source.semanticShape, borders: node.source.borders, inlineStyle: node.inlineStyle })
+    // The hard diagonal rule has no style, shape or certificate exemption.
+    // Count every actual consecutive segment, rather than only the first hit.
+    for (let segment = 1; segment < points.length; segment++) {
+      if (!work()) break
+      diagonalChecks++
+      if (rubricSegmentIsDiagonal(points[segment - 1]!, points[segment]!)) {
+        diagonalSegments++
+        issue('diagonalSegments', [warning], `${id} segment ${segment}`)
+      }
+    }
+    if (exhausted) break
     // Old off-outline checks include invisible edges. Only the approach audit
     // excludes them. A group owner is not silently promoted to a node outline.
     for (const [node, end, name] of [[source, points[0], 'source'], [target, points.at(-1), 'target']] as const) {
@@ -90,6 +101,22 @@ export function certifyGraphLayout(storage: unknown, options: { readonly maxOper
     if (edge.presentation.style !== 'invisible' && work()) {
       const invalid = invalidEndpointApproaches({ points }, source && shape(source), target && shape(target))
       if (invalid) { endpointApproaches += invalid; issue('endpointApproaches', [warning], `${id}: ${invalid} inward or tangent exact endpoint shaft(s)`) }
+    }
+    if (exhausted) break
+    if (edge.presentation.label) {
+      if (!work()) break
+      labels++
+      const anchor = edge.label, block = edge.labelBlock, lineWidth = input.lineWidth
+      if (anchor === undefined || !block || lineWidth === undefined || points.length < 2) unverifiedLabels++
+      else {
+        const relation = labelRouteRelation({ source: edge.presentation.source, target: edge.presentation.target, points, labelPosition: point(anchor), style: edge.presentation.style,
+          ...(edge.inlineStrokeWidth !== undefined ? { inlineStyle: { 'stroke-width': edge.inlineStrokeWidth } } : {}) }, block, { lineWidth }, work)
+        if (!relation) unverifiedLabels++
+        else if (relation.best > relation.allow && !relation.beside) {
+          labelOffRoute++
+          issue('labelOffRoute', [warning], `${id} label ${relation.best.toFixed(1)}px from its route (allowed ${relation.allow.toFixed(1)})`)
+        }
+      }
     }
     if (exhausted) break
     if (points.length < 2) continue
@@ -127,7 +154,7 @@ export function certifyGraphLayout(storage: unknown, options: { readonly maxOper
   readRouteLayoutInputs(storage)
   if (geometry.revision !== revision) throw new TypeError('Layout geometry changed during certification')
   return Object.freeze({ status: violations.length ? 'failed' : 'unverified', geometry: Object.freeze({ identity: geometry.identity, revision }), violations: Object.freeze(violations),
-    metrics: Object.freeze({ nodeOverlaps, offOutlineEndpoints, endpointApproaches, edgeThroughNode }), checks: Object.freeze({ operations, maxOperations, nodePairs, endpoints, routeNodeCandidates, segments, exhausted }),
-    limitations: Object.freeze(['Only node body overlap, node outline endpoints, exact endpoint approaches and foreign-node polyline crossings are inspected; no passed whole-layout receipt is available.', 'The spatial index is broad phase only. Groups, complete correspondence, route/route crossings, full route obligations, labels, viewport, paint and terminal certification remain unverified.', ...(exhausted ? ['The check allowance was exhausted; unvisited obligations remain unverified.'] : [])]),
+    metrics: Object.freeze({ nodeOverlaps, offOutlineEndpoints, endpointApproaches, edgeThroughNode, diagonalSegments, labelOffRoute }), checks: Object.freeze({ operations, maxOperations, nodePairs, endpoints, routeNodeCandidates, segments, diagonalChecks, labels, unverifiedLabels, exhausted }),
+    limitations: Object.freeze(['Only node body overlap, node outline endpoints, exact endpoint approaches, foreign-node polyline crossings, diagonal segments and genuinely prepared label/route relations are inspected; no passed whole-layout receipt is available.', 'The spatial index is broad phase only. Groups, complete correspondence, route/route crossings, full route obligations, labels, viewport, paint and terminal certification remain unverified.', 'Certificate-dependent bend and hitch proofs, distinct occurrence/terminal-sharing and label container/ink obligations are not inspected; missing preparation, anchor or style facts remain unverified.', ...(exhausted ? ['The check allowance was exhausted; unvisited obligations remain unverified.'] : [])]),
   })
 }
