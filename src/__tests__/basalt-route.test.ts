@@ -1591,7 +1591,7 @@ test('constructor producer authority survives public method replacement and jour
     const producer = readRouteProducerAccess(state), input = readRouteLaneInputs(state), before = state.geometry.snapshot(), row = state.edges[0]!, refs = input.sourceReferences(0), witness = producer.bundleBeforeRewrite(0)
     const claim = layoutGraphSync(parseMermaid(source)).edges[0]!.routeCertificate
     if (!claim || !witness) throw new Error('Actual source producer claim and construction are required')
-    const methods = ['setRoute', 'setLabel', 'setRouteCertificate', 'bundleBeforeRewrite', 'retainBundleAfterRewrite', 'checkpoint', 'commit', 'rollback', 'beginSourceValueCopy', 'captureSourceAnchorDecisions'] as const
+    const methods = ['setRoute', 'setLabel', 'setRouteCertificate', 'clearRouteCertificate', 'bundleBeforeRewrite', 'retainBundleAfterRewrite', 'checkpoint', 'commit', 'rollback', 'beginSourceValueCopy', 'captureSourceAnchorDecisions'] as const
     const descriptors = Object.fromEntries(methods.map(key => [key, Object.getOwnPropertyDescriptor(state, key)!]))
     let replacedCalls = 0
     for (const key of methods) Object.defineProperty(state, key, { value() { replacedCalls++; throw new Error('Replaced public method') }, configurable: true })
@@ -1601,7 +1601,10 @@ test('constructor producer authority survives public method replacement and jour
       const outer = producer.checkpoint(), inner = producer.checkpoint()
       producer.setRoute(0, clipEdgeToShape(routes[0]!, { shape: 'rectangle', x: 90, y: -10, width: 20, height: 20 }, false))
       producer.retainBundleAfterRewrite(0, witness)
-      producer.setLabel(0, { x: 75, y: 0 }); producer.setRouteCertificate(0, claim)
+      producer.setLabel(0, { x: 75, y: 0 }); producer.clearRouteCertificate(0)
+      expect(Object.hasOwn(state.edges[0]!.presentation, 'routeCertificate')).toBe(true)
+      expect(input.edges[0]!.routeCertificate).toBeUndefined()
+      producer.setRouteCertificate(0, claim)
       expect(input.hasConstructed(0)).toBe(true)
       expect(input.edges[0]!.routeCertificate).toBe(claim)
       expect(input.point(input.edges[0]!.label!)).toEqual({ x: 75, y: 0 })
@@ -1679,4 +1682,58 @@ test('the whole direct contract producer matches actual authored repairs, fixed-
     }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText))))
     expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
   }
+})
+
+test('complete lane facts retain actual merge policy and pre-pipeline group projection presence rather than authored membership', async () => {
+  const { createRouteStorage, readRouteLayoutInputs, readRouteProducerAccess } = await import('../basalt/graph/route/model.ts')
+  const original = routeSource('flowchart LR\nsubgraph BeforePipeline[Pre-pipeline metadata]\nA[First source] --> B[Second source]\nend')
+  const make = (setup = { ...original.setup }) => {
+    const state = createRouteStorage(original.placement, original.topology, original.graph, setup)
+    for (const node of original.nodes) state.addNode(node)
+    const group = (at: number, parent?: number): void => { const next = state.addGroup(original.groups[at]!, parent); for (const child of original.groups[at]!.children) group(child, next) }
+    for (const at of original.groupRoots) group(at)
+    for (const edge of original.edges) { const { path, label, ...metadata } = edge; state.addEdge(metadata, original.pathPoints(path), label === undefined ? undefined : original.point(label)) }
+    state.sealLaneInputs()
+    return state
+  }
+  const setup = { ...original.setup, mergeEdges: false }, state = make(setup), input = readRouteLaneInputs(state)
+  expect(input.mergeEdges).toBe(false)
+  expect(original.groups[0]!.source.nodeIds).toEqual(['A', 'B'])
+  expect('nodeIds' in input.groups[0]!).toBe(false)
+  expect('sideHeader' in input.groups[0]!).toBe(false)
+  const producer = readRouteProducerAccess(state), frame = producer.checkpoint(), row = state.edges[0]!
+  producer.clearRouteCertificate(0)
+  expect(Object.hasOwn(state.edges[0]!.presentation, 'routeCertificate')).toBe(true)
+  expect(input.edges[0]!.routeCertificate).toBeUndefined()
+  producer.rollback(frame); expect(state.edges[0]).toBe(row)
+  setup.mergeEdges = true
+  expect(() => readRouteLaneInputs(state)).toThrow()
+  expect(() => readRouteLayoutInputs(state)).not.toThrow()
+  setup.mergeEdges = false
+  expect(readRouteLaneInputs(state)).toBe(input)
+  const priorMembers = Object.getOwnPropertyDescriptor(Object.prototype, 'nodeIds'), members = Object.freeze(['B'])
+  let inherited: RouteStorage | undefined
+  try {
+    Object.defineProperty(Object.prototype, 'nodeIds', { value: members, configurable: true })
+    inherited = make()
+    const group = readRouteLaneInputs(inherited).groups[0]!
+    expect(group.nodeIds).toBe(members)
+    expect(Object.hasOwn(group, 'nodeIds')).toBe(false)
+  } finally { if (priorMembers) Object.defineProperty(Object.prototype, 'nodeIds', priorMembers); else Reflect.deleteProperty(Object.prototype, 'nodeIds') }
+  if (!inherited) throw new Error('Actual inherited projection was not captured')
+  expect(() => readRouteLaneInputs(inherited)).toThrow()
+  const priorHeader = Object.getOwnPropertyDescriptor(Object.prototype, 'sideHeader')
+  let executed = 0
+  try {
+    Object.defineProperty(Object.prototype, 'sideHeader', { get() { executed++; return { side: 'left', width: 100 } }, configurable: true })
+    const unknown = make()
+    expect(() => readRouteLaneInputs(unknown)).toThrow()
+    expect(() => readRouteLayoutInputs(unknown)).not.toThrow()
+    expect(executed).toBe(0)
+  } finally { if (priorHeader) Object.defineProperty(Object.prototype, 'sideHeader', priorHeader); else Reflect.deleteProperty(Object.prototype, 'sideHeader') }
+  const accessorSetup = { ...original.setup }
+  Object.defineProperty(accessorSetup, 'mergeEdges', { get() { executed++; return true } })
+  const unknown = make(accessorSetup)
+  expect(() => readRouteLaneInputs(unknown)).toThrow()
+  expect(executed).toBe(0)
 })

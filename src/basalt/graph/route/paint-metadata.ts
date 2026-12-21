@@ -10,7 +10,7 @@ type Retain = (value: object, keys: readonly PropertyKey[], exact?: boolean) => 
 export function captureRoutePaintMetadata(input: {
   readonly nodes: readonly RouteNode[]; readonly edges: readonly RouteEdge[]; readonly groups: readonly RouteGroup[]; readonly roots: readonly number[]
   readonly style: object; readonly data: Data; readonly retain: Retain; readonly guards: Array<() => void>
-}): () => boolean {
+}): { stable(): boolean; group(at: number): object } {
   const { data, retain, guards } = input
   const content = (value: unknown): void => {
     if (!value) return
@@ -49,7 +49,7 @@ export function captureRoutePaintMetadata(input: {
   // The self-loop source passes [...groupMap.values()], whose children point
   // to those same records. Preserve both its flattened order and its aliases.
   const groups = [...byId.values()]
-  return () => {
+  const stable = () => {
     const edges: object[] = []
     for (const row of input.edges) {
       const descriptors: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(row.presentation)
@@ -60,4 +60,5 @@ export function captureRoutePaintMetadata(input: {
     }
     return paintMetadataInputsStable([nodes, edges, groups, input.style])
   }
+  return { stable, group(at) { const value = records.get(at); if (!value) throw new TypeError('Missing actual group metadata projection'); return value } }
 }
