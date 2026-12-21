@@ -3,7 +3,7 @@ import { isImmutableDisplayTextPart, type LabelContent } from '../../shared/disp
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { frontmatterTitle } from '../../mermaid-source.ts'
-import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, graphConnectorResourcesFromSource, drawGraphConnectorsFromSource, drawGraphEdgeLabelsFromSource, graphEdgeOccurrences, graphNodeShapePaint, graphNodeTextInk, isPlainRectangleNode, renderPlainRectangleNode, type GraphNodeDrawingMetadata } from '../../renderer.ts'
+import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, graphConnectorResourcesFromSource, drawGraphConnectorsFromSource, drawGraphEdgeLabelsFromSource, graphEdgeOccurrences, graphNodeShapePaint, graphNodeTextInk, isOrdinaryRectangularNode, renderOrdinaryRectangularNode, type GraphNodeDrawingMetadata } from '../../renderer.ts'
 import { diagramTitleFields } from '../../styles.ts'
 import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
 import { isOriginalEnrolledDefaultBackend } from '../../scene/backend.ts'
@@ -76,7 +76,7 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
     if (!source || typeof source !== 'object') refused()
     const id = string(capture(source, 'id')), label = string(capture(source, 'label')), shape = capture(source, 'shape')
     const semanticShape = optionalString(capture(source, 'semanticShape')), borders = optionalString(capture(source, 'borders'))
-    if (shape !== 'rectangle' || semanticShape !== undefined || capture(source, 'icon') !== undefined || capture(source, 'image') !== undefined || capture(source, 'imageFrame') !== undefined) refused()
+    if ((shape !== 'rectangle' && shape !== 'rounded') || semanticShape !== undefined || capture(source, 'icon') !== undefined || capture(source, 'image') !== undefined || capture(source, 'imageFrame') !== undefined) refused()
     if (ids.has(id) || frames.has(row.box) || boxes.owner[row.box] !== row.owner || boxes.role[row.box] !== 'node' || state.placement.identities.entries[row.owner]?.id !== id || state.placement.identities.entries[row.owner]?.role !== 'node') refused()
     ids.add(id); frames.add(row.box)
     const rawStyle = capture(row, 'inlineStyle')
@@ -90,8 +90,8 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
     const block = row.labelBlock
     if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block) || block.fontSize !== appearance.style.nodeLabelFontSize || block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined) refused()
     if (!Number.isFinite(boxes.x[row.box]! + boxes.width[row.box]! / 2) || !Number.isFinite(boxes.y[row.box]! + boxes.height[row.box]! / 2)) refused()
-    const metadata: GraphNodeDrawingMetadata = Object.freeze({ id, label, shape: 'rectangle', ...(borders !== undefined ? { borders } : {}), labelBlock: block, ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(href ? { href } : {}), ...(floatingNoteId !== undefined ? { floatingNoteId } : {}) })
-    if (!isPlainRectangleNode(metadata)) refused()
+    const metadata: GraphNodeDrawingMetadata = Object.freeze({ id, label, shape, ...(borders !== undefined ? { borders } : {}), labelBlock: block, ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(href ? { href } : {}), ...(floatingNoteId !== undefined ? { floatingNoteId } : {}) })
+    if (!isOrdinaryRectangularNode(metadata)) refused()
     captureLeafPaint(graphNodeShapePaint(inlineStyle, appearance.style))
     if (safeCssPaint(graphNodeTextInk(metadata, appearance.style, colors)) === undefined) refused()
     return Object.freeze({ owner: row.owner, box: row.box, metadata })
@@ -179,7 +179,7 @@ export function lowerRouteRectangleDrawing<T>(marks: DrawingFactory<T>, rectangl
   }
   const connectors = drawGraphConnectorsFromSource(marks, references, edges, new Set(nodesById.keys()), style, resources, parts, input.occurrences)
   drawGraphEdgeLabelsFromSource(marks, references, edges, font, style, connectors.edgeSceneIds, connectors.edgeTokens, parts)
-  for (const node of input.nodes) parts.push(renderPlainRectangleNode(marks, rectangles, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict'))
+  for (const node of input.nodes) parts.push(renderOrdinaryRectangularNode(marks, rectangles, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict'))
   parts.push(marks.documentClose())
   return { family: 'flowchart', width, height, colors, transparent, parts }
 }
