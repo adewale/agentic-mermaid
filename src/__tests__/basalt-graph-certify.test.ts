@@ -4,9 +4,9 @@ import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { parseRegisteredMermaid } from '../agent/core.ts'
 import { positionFamilyArtifact, projectGraphPositioned } from '../agent/family-layouts.ts'
 import { certifyGraphPaint } from '../basalt/certify/graph-paint.ts'
-import { recordGraphDocument } from '../basalt/svg/graph-connectors.ts'
+import { recordRouteGraphDocument, recordGraphDocument } from '../basalt/svg/graph-connectors.ts'
 import { writeFinalGraphSvg, writeGraphDocument, type WrittenGraphDocument } from '../basalt/svg/graph-document.ts'
-import { resolvedFamilyRenderContextOf, type ResolvedRenderRequest } from '../render-contract.ts'
+import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf, type ResolvedRenderRequest } from '../render-contract.ts'
 import { lowerGraphScene } from '../renderer.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
@@ -363,4 +363,49 @@ describe('Basalt genuine primary node label containment', () => {
     expect(checked.status).not.toBe('passed')
   })
 
+})
+
+
+test('source-frame canvas uncertainty and noncanvas failures survive genuine nonzero root expansion', async () => {
+  const { withGraphPlacementInputObserver, layoutGraphSync } = await import('../layout-engine.ts')
+  const { parseMermaid } = await import('../parser.ts'), { createIdentityTable } = await import('../basalt/core/ids.ts')
+  const { createPlacementTopology, compilePlacementTopology } = await import('../basalt/graph/place/topology.ts'), { placeGraph } = await import('../basalt/graph/place/direct.ts')
+  const { extractDirectRoutes } = await import('../basalt/graph/route/index.ts'), { appendFinalRouteCanvas } = await import('../basalt/graph/route/canvas.ts')
+  const { rectangleFromSize } = await import('../shared/rectangle.ts')
+  const source = 'flowchart TD\nA[Start]\nstyle A stroke-width:128px'
+  const request = resolveRenderRequestForExecution(source, {}, 'svg')
+  for (const wholeCanvas of [true, false]) {
+    let state: import('../basalt/graph/route/model.ts').RouteStorage | undefined, failure: unknown
+    withGraphPlacementInputObserver(event => {
+      if (state) return
+      try {
+        const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' })
+        for (const id of event.graph.nodes.keys()) identities.intern({ id, role: 'node' })
+        const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
+        state = extractDirectRoutes(placeGraph(dense, { identities, root, edges: [] }, event.reuse, event.singleNodePadding), dense, event.graph, event.routing).state
+      } catch (error) { failure = error }
+    }, () => layoutGraphSync(parseMermaid(source)))
+    if (failure) throw failure
+    if (!state) throw new Error('Missing actual direct source placement')
+    const node = state.nodes[0]!, block = node.labelBlock!
+    state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(0, 0, Math.ceil(block.width) - 6, Math.ceil(block.height) + 30) })
+    const canvas = appendFinalRouteCanvas(state), body = state.box(node.box), owner = state.geometry.boxes.owner[canvas]!
+    state.geometry.setBox(canvas, { owner, role: 'region', ...rectangleFromSize(0, 0, body.width + (wholeCanvas ? 0 : 40), body.height + (wholeCanvas ? 0 : 40)) })
+    const recorded = recordRouteGraphDocument(state, canvas, request), backend = writeGraphDocument(recorded), final = writeFinalGraphSvg(recorded)
+    expect(backend.viewport.relation).toBe('fixed-unrepaired')
+    expect(final.viewport.relation).toBe('source-policy-expanded')
+    expect(final.viewport.x).toBeLessThan(0); expect(final.viewport.y).toBeLessThan(0)
+    expect(final.viewport.sourceFrame).toEqual(backend.viewport.sourceFrame)
+    const fixedContext = context(source), fixedNode = fixedContext.positioned.nodes[0]!
+    Object.assign(fixedNode, { x: body.x, y: body.y, width: body.width, height: body.height, labelBlock: block })
+    fixedContext.positioned.width = backend.viewport.sourceFrame.width; fixedContext.positioned.height = backend.viewport.sourceFrame.height
+    const fixed = write(fixedContext, source)
+    expect(fixed.viewport.relation).toBe('fixed-unrepaired')
+    expect(fixed.viewport.sourceFrame).toEqual(final.viewport.sourceFrame)
+    const before = certifyGraphPaint(fixed).receipt, after = certifyGraphPaint(final).receipt
+    expect(labelFaults(before).includes('A')).toBe(!wholeCanvas)
+    expect(labelFaults(after)).toEqual(labelFaults(before))
+    expect(after.viewport).toEqual({ x: final.viewport.x, y: final.viewport.y, width: final.viewport.width, height: final.viewport.height })
+    expect(after.status).not.toBe('passed')
+  }
 })

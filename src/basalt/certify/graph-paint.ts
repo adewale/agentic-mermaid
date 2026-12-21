@@ -206,9 +206,10 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
         if (bands && mapped && work()) {
           const at = frame.primitive.index, boxes = observed.boxes
           const available = rectangleFromEdges(boxes.x[at]!, boxes.y[at]!, boxes.right[at]!, boxes.bottom[at]!)
-          const viewport = rectangleFromSize(output.viewport.x, output.viewport.y, output.viewport.width, output.viewport.height)
+          const viewport = rectangleFromSize(output.viewport.sourceFrame.x, output.viewport.sourceFrame.y, output.viewport.sourceFrame.width, output.viewport.sourceFrame.height)
           // The old whole-canvas special case uses repaired final bounds. This
-          // writer has only a fixed viewport, so it cannot establish that case.
+          // source-frame obligation remains uncertain even when a later raw-source
+          // viewport policy expands the emitted root; that policy is not ink proof.
           const canvasFrame = available.x === viewport.x && available.y === viewport.y && available.width === viewport.width && available.height === viewport.height
           const block = root!.block, placement = obligation.declaredPlacement
           const rawLeft = placement.x - (root!.anchor === 'start' ? 0 : root!.anchor === 'end' ? block.width : block.width / 2)
