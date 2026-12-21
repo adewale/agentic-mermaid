@@ -602,8 +602,8 @@ describe('Basalt complete closed graph document', () => {
           const at = fact.primitive.index, boxes = written.emission.surfaceGeometry.boxes
           expect({ x: boxes.x[at], y: boxes.y[at], right: boxes.right[at], bottom: boxes.bottom[at] }).toEqual({ x: fact.geometry.x, y: fact.geometry.y, right: fact.geometry.right, bottom: fact.geometry.bottom })
         }
-        if (fact.paint.fill !== undefined) expect(fact.paint.fill).toBe(actual.attributes.fill)
-        if (fact.paint.stroke !== undefined) expect(fact.paint.stroke).toBe(actual.attributes.stroke)
+        if (fact.paint.fill !== undefined) expect(actual.attributes.fill).toBe(fact.paint.fill)
+        if (fact.paint.stroke !== undefined) expect(actual.attributes.stroke).toBe(fact.paint.stroke)
         if (fact.publicIdentity) expect(fact.publicIdentity).toEqual({ id: actual.attributes['data-id']!, role: actual.attributes['data-role']! })
         surfaces++
       } else if (event.kind === 'leaf') {
