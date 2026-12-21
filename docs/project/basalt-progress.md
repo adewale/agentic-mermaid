@@ -9,7 +9,9 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/place`; Trident: `basalt/baseline`.
+- Active AM lanes: `basalt/writer`, `basalt/place`, `basalt/certify`.
+  Root monitors the remaining frozen Fidelity job; Trident code/evidence is on
+  `basalt/baseline` with its pushed handoff in `STATUS.md`.
   Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
   `basalt/slab`, `basalt/text`, `basalt/bridge`.
 - Initial source oracle: AM `9dd3e47360a3a96c0c10aabb943b342bb650a5bb`.
@@ -286,3 +288,40 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   Original control: 7,346 passed, 18 skipped, zero failed; AM target still running.
 - Next: schema-2/direct-model observation integration, authored placement target,
   typed final SVG finishing and emitted text facts. No family has cut over.
+
+### 2026-12-21 — complete placement observation and final-format packet construction
+
+- Integrated `0821f8ee7`, naming-only `86f1d5f4c`, and writer `aecb090bb`.
+  The direct-record API uses `directElkSolver`/`directElkLayout` consistently;
+  it does not create a new meaning for the glossary's reserved "native" term.
+- Schema 2 records exact snapped kernel output before extraction, including
+  cache hits/misses and the singleton bypass. Missing/old-schema checkpoints
+  cannot silently qualify. Clean integration `e439431e5` matched all 656
+  diagrams, 439 kernel snapshots and 6,170 downstream passes against the
+  frozen unchanged-producer reference, without refusals or differences.
+- The packet constructor writes palette-resolved colors, resource namespaces,
+  accessibility, existing scope hash/scoped CSS and protected-region compaction
+  from typed owned chunks. Current namespace stylesheet escaping is preserved.
+  Actual emitted text root/line/fragment positions and fitted advances are
+  observed; viewport/glyph containment, paint/security certification and public
+  renderer selection remain unverified/unimplemented.
+- Independent eight-test writer suite and 12 direct/grid/cache/observer tests
+  passed; focused lint/diff checks and the full canonical `bun run typecheck`
+  (core then repo) passed. Additional functional comparison against frozen
+  pre-implementation source `9dd3e4736`: current default public SVG bytes were
+  identical for all 656 real diagrams. Evidence is
+  `/workspace/basalt-evidence/public-svg-legacy-parity.json`; no timings inferred.
+- The place lane's dirty developmental comparison matches 217 real
+  flowchart/state inputs and 224 direct kernel checkpoints. A clean checked
+  checkpoint/replay is still required; no downstream legacy output is counted
+  as a direct pipeline candidate.
+- All timing, Drawing, structure and layout baseline evidence is retained on
+  Trident. The remaining Fidelity job is owned by root from pushed handoff
+  `1a0bbab`; raw control/AM/Zombie/Beautiful executions are complete and Pele
+  is active. Native-runner test dispositions are not semantic Fidelity scores.
+  Final identities/audit and incident annotation remain required before qualification.
+- New certify lane starts at `76bfec610`. It owns a bounded rectangle
+  painted-bounds/ownership slice, with actual emitted context and authenticated
+  written-output binding supplied by the writer. Current-card overlap and a
+  fixed unrepaired viewport retain the old unverified distinctions; no invented
+  failure heuristic or whole paint pass is allowed from partial coverage.

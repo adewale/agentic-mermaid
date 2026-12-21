@@ -24,20 +24,31 @@ export const SVG_STYLE_SCOPE_PREFIX = 'am-'
  * restyle another's diagram; two lanes put that at about 2^32. It is not a
  * cryptographic hash, so it separates distinct outputs but does not resist a
  * collision crafted on purpose. */
-function scopeHash(text: string): string {
+export function createSvgStyleScopeHash(): { append: (text: string) => void; finish: () => string } {
   let h1 = 0xdeadbeef
   let h2 = 0x41c6ce57
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    h1 = Math.imul(h1 ^ code, 2654435761)
-    h2 = Math.imul(h2 ^ code, 1597334677)
+  let result: string | undefined
+  return {
+    append(text) {
+      if (result !== undefined) throw new Error('Style scope hash is already finished')
+      for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i)
+        h1 = Math.imul(h1 ^ code, 2654435761)
+        h2 = Math.imul(h2 ^ code, 1597334677)
+      }
+    },
+    finish() {
+      if (result !== undefined) return result
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507)
+      h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507)
+      h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+      return result = `${(h2 >>> 0).toString(36).padStart(7, '0')}${(h1 >>> 0).toString(36).padStart(7, '0')}`
+    },
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507)
-  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909)
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507)
-  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909)
-  return `${(h2 >>> 0).toString(36).padStart(7, '0')}${(h1 >>> 0).toString(36).padStart(7, '0')}`
 }
+
+function scopeHash(text: string): string { const hash = createSvgStyleScopeHash(); hash.append(text); return hash.finish() }
 
 /** Selector prefix for a scope: a root `svg` compound gains the class, and
  * every other selector becomes a descendant of the scoped root. */
