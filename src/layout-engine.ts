@@ -2577,42 +2577,61 @@ export function translatePositionedGraph(positioned: PositionedGraph, dy: number
  * across the flow, keep ELK's placement: moving them would detach that edge.
  */
 function orderConcurrencyRegions(elkResult: ElkNode, graph: MermaidGraph): void {
-  const elkNodes = new Map<string, ElkNode>()
-  const index = (node: ElkNode): void => { elkNodes.set(node.id, node); for (const child of node.children ?? []) index(child) }
+  orderPlacementConcurrencyRegions<ElkNode, ElkExtendedEdge>(elkResult, graph, {
+    id: node => node.id, children: node => node.children ?? [], ports: node => (node.ports ?? []).map(port => port.id), edges: node => node.edges ?? [],
+    container: edge => edge.container, ends: edge => [...edge.sources, ...edge.targets], value: (node, field) => node[field] ?? 0, setAxis: (node, axis, value) => { node[axis] = value },
+  })
+}
+
+export interface ConcurrencyRegionAccess<Node, Edge> {
+  id(node: Node): string
+  children(node: Node): readonly Node[]
+  ports(node: Node): readonly string[]
+  edges(node: Node): readonly Edge[]
+  container(edge: Edge): string | undefined
+  ends(edge: Edge): readonly string[]
+  value(node: Node, field: 'x' | 'y' | 'width' | 'height'): number
+  setAxis(node: Node, axis: 'x' | 'y', value: number): void
+}
+
+/** The same authored concurrency-region order over either coordinate store. */
+export function orderPlacementConcurrencyRegions<Node, Edge>(elkResult: Node, graph: MermaidGraph, access: ConcurrencyRegionAccess<Node, Edge>): void {
+  const elkNodes = new Map<string, Node>()
+  const index = (node: Node): void => { elkNodes.set(access.id(node), node); for (const child of access.children(node)) index(child) }
   index(elkResult)
   const directions = resolvedSubgraphDirections(graph)
   // Whether an edge held outside the subtree reaches a node or port in it, or
   // one held inside reports its sections relative to a container outside it.
-  const reachedFromOutside = (region: ElkNode): boolean => {
+  const reachedFromOutside = (region: Node): boolean => {
     const inside = new Set<string>()
-    const claim = (node: ElkNode): void => {
-      inside.add(node.id)
-      for (const port of node.ports ?? []) inside.add(port.id)
-      for (const child of node.children ?? []) claim(child)
+    const claim = (node: Node): void => {
+      inside.add(access.id(node))
+      for (const port of access.ports(node)) inside.add(port)
+      for (const child of access.children(node)) claim(child)
     }
     claim(region)
-    const crosses = (node: ElkNode, held: boolean): boolean =>
-      (node.edges ?? []).some(edge => held
-        ? edge.container !== undefined && !inside.has(edge.container)
-        : [...edge.sources, ...edge.targets].some(end => inside.has(end)))
-      || (node.children ?? []).some(child => crosses(child, held || child === region))
+    const crosses = (node: Node, held: boolean): boolean =>
+      (access.edges(node)).some(edge => held
+        ? access.container(edge) !== undefined && !inside.has(access.container(edge)!)
+        : access.ends(edge).some(end => inside.has(end)))
+      || (access.children(node)).some(child => crosses(child, held || child === region))
     return crosses(elkResult, false)
   }
   const visit = (sg: MermaidSubgraph): void => {
     for (const child of sg.children) visit(child)
     const regions = sg.children.filter(child => child.concurrencyRegion).map(child => elkNodes.get(child.id))
     if (regions.length < 2 || regions.some(region => region === undefined)) return
-    const authored = regions as ElkNode[]
+    const authored = regions as Node[]
     const direction = directions.get(sg.id) ?? graph.direction
     const [at, size] = direction === 'LR' || direction === 'RL' ? ['y', 'height'] as const : ['x', 'width'] as const
-    const placed = [...authored].sort((a, b) => (a[at] ?? 0) - (b[at] ?? 0))
+    const placed = [...authored].sort((a, b) => access.value(a, at) - access.value(b, at))
     if (placed.every((region, i) => region === authored[i])) return
-    const gaps = placed.slice(1).map((region, i) => (region[at] ?? 0) - (placed[i]![at] ?? 0) - (placed[i]![size] ?? 0))
+    const gaps = placed.slice(1).map((region, i) => access.value(region, at) - access.value(placed[i]!, at) - access.value(placed[i]!, size))
     if (gaps.some(gap => gap < -1e-6) || authored.some(reachedFromOutside)) return
-    let cursor = placed[0]![at] ?? 0
+    let cursor = access.value(placed[0]!, at)
     authored.forEach((region, i) => {
-      region[at] = cursor
-      cursor += (region[size] ?? 0) + (gaps[i] ?? 0)
+      access.setAxis(region, at, cursor)
+      cursor += access.value(region, size) + (gaps[i] ?? 0)
     })
   }
   for (const sg of graph.subgraphs) visit(sg)
@@ -2624,6 +2643,7 @@ export interface GraphPlacementInputObservation {
   readonly kind: 'kernel' | 'single-node'
   readonly overrides: Readonly<Record<string, string>>
   readonly singleNodePadding?: number
+  readonly routing: Readonly<{ style: ResolvedRenderStyle; mergeEdges: boolean; layoutPadding: number; stateNoteMargin: number; stateOutlines: boolean; linkRankFallback?: LinkRankFallback }>
   /** Private numeric copy, safe for the diagnostic solver to update. */
   readonly reuse?: LayerReuse
   produce<Node, Edge>(target: PlacementTarget<Node, Edge>): { elkGraph: Node; tracks?: ParallelTracks }
@@ -2644,13 +2664,14 @@ export function withGraphPlacementInputObserver<T>(observer: GraphPlacementInput
   } finally { graphPlacementInputObserver = previous }
 }
 
-function observeGraphPlacementInput(graph: MermaidGraph, opts: ElkConversionOptions, style: ResolvedRenderStyle, reuse: LayerReuse | undefined, overrides: Record<string, string>, kind: 'kernel' | 'single-node'): void {
+function observeGraphPlacementInput(graph: MermaidGraph, opts: ElkConversionOptions, style: ResolvedRenderStyle, reuse: LayerReuse | undefined, overrides: Record<string, string>, kind: 'kernel' | 'single-node', mergeEdges: boolean, linkRankFallback: LinkRankFallback | undefined): void {
   const observer = graphPlacementInputObserver
   if (!observer) return
   const copiedReuse: LayerReuse | undefined = reuse ? { ranks: new Map([...reuse.ranks].map(([key, ranks]) => [key, ranks.map(rank => [...rank])])), slots: new Map([...reuse.slots].map(([key, slots]) => [key, [...slots]])) } : undefined
   graphPlacementInputObserver = undefined
   try {
     const result: unknown = observer({ graph, kind, overrides: Object.freeze({ ...overrides }), reuse: copiedReuse, ...(kind === 'single-node' ? { singleNodePadding: opts.padding } : {}),
+      routing: Object.freeze({ style: Object.freeze({ ...style }), mergeEdges, layoutPadding: opts.padding, stateNoteMargin: kind === 'single-node' ? 18 : opts.stateVisual?.noteMargin ?? 18, stateOutlines: kind !== 'single-node' && Boolean(opts.stateVisual), linkRankFallback }),
       produce(target) {
         const result = mermaidToPlacement(graph, opts, style, target)
         reservePlacementStateNoteRoom(result.elkGraph, graph, style, opts.stateVisual?.noteMargin ?? 18, target)
@@ -2685,7 +2706,7 @@ function layoutCandidate(
   // pipeline and certification. Compound/state/connected graphs still use ELK.
   if (graph.nodes.size === 1 && graph.edges.length === 0 && graph.subgraphs.length === 0
     && !graph.stateNotes?.length && !stateVisual && elkGraph.children?.length === 1) {
-    observeGraphPlacementInput(graph, opts, style, reuse, {}, 'single-node')
+    observeGraphPlacementInput(graph, opts, style, reuse, {}, 'single-node', mergeEdges, options.linkRankFallback)
     // The ELK boundary's layout grid applies to this placement as to ELK's.
     const child = fitElkSizesToLayoutGrid(elkGraph).children![0]!
     const result = snapElkLayoutToGrid({
@@ -2724,7 +2745,7 @@ function layoutCandidate(
     if (Object.keys(overrides).length > 0) {
       attempt.layoutOptions = { ...attempt.layoutOptions, ...overrides }
     }
-    observeGraphPlacementInput(graph, opts, style, reuse, overrides, 'kernel')
+    observeGraphPlacementInput(graph, opts, style, reuse, overrides, 'kernel', mergeEdges, options.linkRankFallback)
     layoutOptimization()?.recordLayoutProducer()
     try {
       const candidate = elkLayoutSync(attempt, reuse)

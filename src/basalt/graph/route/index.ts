@@ -1,0 +1,17 @@
+import type { MermaidGraph } from '../../../types.ts'
+import type { DirectPlacement } from '../place/direct.ts'
+import type { DensePlacementTopology } from '../place/topology.ts'
+import { createRouteStorage, type RoutingSetup } from './model.ts'
+import { orderRouteConcurrencyRegions, prepareRouteNodes } from './prepare.ts'
+import { extractSourceRoutes, keepRouteGroupEndsOffCorners } from './extract.ts'
+
+/** First executable stage only. Later stages are deliberately not delegated to
+ * the legacy whole pipeline, nor is legacy final geometry copied into storage. */
+export function extractDirectRoutes(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup) {
+  const state = createRouteStorage(placement, topology, graph, setup)
+  orderRouteConcurrencyRegions(state)
+  prepareRouteNodes(state)
+  extractSourceRoutes(state)
+  const contacts = keepRouteGroupEndsOffCorners(state)
+  return { state, contacts }
+}
