@@ -869,3 +869,20 @@ test.each([
   }))
   expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
 })
+
+
+test.each([
+  'flowchart LR\nA[Single] --> B[Edge]',
+  'flowchart TD\nA[Repeated] --> B[Unlabelled]\nA --> B',
+])('source-disabled symmetric parallel routing leaves the actual slab and metadata untouched', async source => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  routeSource(source, (state, tracks) => {
+    routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+    const before = state.geometry.snapshot(), rows = [...state.edges], contributions = state.preContractMetrics
+    const ownership = state.edges.map((_, at) => [state.isBundled(at), state.hasConstructedBundle(at)])
+    expect(routes.routeParallelLanes(state, tracks)).toEqual({ ran: false, tracksSeated: false })
+    expect(state.geometry.snapshot()).toEqual(before)
+    expect(state.edges).toEqual(rows); expect(state.preContractMetrics).toEqual(contributions)
+    expect(state.edges.map((_, at) => [state.isBundled(at), state.hasConstructedBundle(at)])).toEqual(ownership)
+  })
+})

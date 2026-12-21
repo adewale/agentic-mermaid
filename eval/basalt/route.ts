@@ -105,7 +105,7 @@ if (import.meta.main) {
   const selected = manifest.rows.filter(row => ['flowchart', 'state'].includes(row.family) && (!arg('--family') || row.family === arg('--family')) && (!arg('--id') || row.id.includes(arg('--id')!)))
   if (!selected.length) throw new Error('No flowchart/state reference diagrams selected')
   const stages = ['extractEdgesRecursively', 'alignLayerNodes', 'equalizePeerNodeDimensions', 'alignPortLanes', 'centerPeerBarycenters', 'honorLinkRankDistance', 'bundleEdgePaths', 'clipEdgeToShape', 'applySymmetricFanoutEmissions', 'applySymmetricParallelEdgeLanes']
-  type Attempt = { stages: Record<string, Value>; metrics: Record<string, { before: PassMetrics; after: PassMetrics }>; error?: string; bundleOwnership: Record<string, Value>; tracksSeated?: boolean; contacts?: { proposed: number; blocked: number; committed: number } }
+  type Attempt = { stages: Record<string, Value>; metrics: Record<string, { before: PassMetrics; after: PassMetrics }>; error?: string; bundleOwnership: Record<string, Value>; tracksSeated?: boolean; parallel?: { ran: boolean; revisionBefore: number; revisionAfter: number; geometry: Value }; contacts?: { proposed: number; blocked: number; committed: number } }
   let pending: Attempt | undefined, byAttempt = new Map<number, Attempt>(), observed: PassSnapshot[] = [], source = ''
   let admittedGraph: GraphPlacementInputObservation['graph'] | undefined
   let admittedStyle: GraphPlacementInputObservation['routing']['style'] | undefined
@@ -144,7 +144,9 @@ if (import.meta.main) {
       attempt.metrics.applySymmetricFanoutEmissions = route.emitRouteFanouts(result.state)
       attempt.bundleOwnership.applySymmetricFanoutEmissions = snapshot(result.state.edges.flatMap((edge, index) => result.state.isBundled(index) ? [{ index, edgeIndex: edge.presentation.edgeIndex, constructed: result.state.hasConstructedBundle(index) }] : []))
       attempt.stages.applySymmetricFanoutEmissions = routeGeometry(result.state)
+      const revisionBefore = result.state.geometry.revision
       const parallel = route.routeParallelLanes(result.state, prepared.tracks)
+      attempt.parallel = { ran: parallel.ran, revisionBefore, revisionAfter: result.state.geometry.revision, geometry: routeGeometry(result.state) }
       attempt.tracksSeated = parallel.tracksSeated
       if (parallel.ran) {
         attempt.metrics.applySymmetricParallelEdgeLanes = { before: parallel.before!, after: parallel.after! }
@@ -193,13 +195,20 @@ if (import.meta.main) {
       const hardDifference = hardInputs ? difference(snapshot(hardInputs.source), snapshot(hardInputs.candidate)) : undefined
       return { attempt: checkpoint.attempt, pass: checkpoint.pass, status: !direct || geometry === undefined || mismatch || metricDifference || hardDifference || bundleDifference || tracksDifference ? 'failed' : 'matched', error: geometry === undefined ? direct?.error : undefined, contacts: checkpoint.pass === 'extractEdgesRecursively' ? direct?.contacts : undefined, ...(mismatch ? { mismatch } : {}), ...(sourceMetrics ? { sourceMetrics, metrics } : {}), ...(metricDifference ? { metricDifference } : {}), ...(hardInputs ? { hardInputs } : {}), ...(hardDifference ? { hardDifference } : {}), ...(bundleOwnership ? { bundleOwnership } : {}), ...(bundleDifference ? { bundleDifference } : {}), ...(tracksSeated ? { tracksSeated } : {}), ...(tracksDifference ? { tracksDifference } : {}) }
     })
-    const failed = Boolean(expected.error || actual.error || sourceCapture.error || sourceExecutionMismatch || legacyMismatch || checkpoints.length !== reference.length || checkpoints.some(row => row.status === 'failed'))
-    rows.push({ id: row.id, family: row.family, status: failed ? 'failed' : reference.length ? 'matched' : 'not-run', checkpoints, ...(legacyMismatch ? { legacyMismatch } : {}), ...(sourceExecutionMismatch ? { sourceExecutionMismatch } : {}), ...(actual.error ? { error: actual.error } : {}) })
+    const parallelExecutions = expected.passes.filter(pass => pass.pass === 'applySymmetricFanoutEmissions').map(previous => {
+      const source = expected.passes.find(pass => pass.attempt === previous.attempt && pass.pass === 'applySymmetricParallelEdgeLanes')
+      const candidate = byAttempt.get(previous.attempt)?.parallel, sourceRan = source !== undefined
+      const mismatch = candidate ? difference(source?.geometry ?? previous.geometry, candidate.geometry) : undefined
+      const failed = !candidate || candidate.ran !== sourceRan || mismatch !== undefined || !sourceRan && candidate.revisionAfter !== candidate.revisionBefore
+      return { attempt: previous.attempt, sourceRan, candidateRan: candidate?.ran, status: failed ? 'failed' : 'matched', ...(candidate ? { revisionBefore: candidate.revisionBefore, revisionAfter: candidate.revisionAfter } : {}), ...(mismatch ? { mismatch } : {}) }
+    })
+    const failed = Boolean(expected.error || actual.error || sourceCapture.error || sourceExecutionMismatch || legacyMismatch || checkpoints.length !== reference.length || checkpoints.some(row => row.status === 'failed') || parallelExecutions.some(row => row.status === 'failed'))
+    rows.push({ id: row.id, family: row.family, status: failed ? 'failed' : reference.length ? 'matched' : 'not-run', checkpoints, parallelExecutions, ...(legacyMismatch ? { legacyMismatch } : {}), ...(sourceExecutionMismatch ? { sourceExecutionMismatch } : {}), ...(actual.error ? { error: actual.error } : {}) })
   }
   if (sourceRevision !== revision(root) || JSON.stringify(dirty) !== JSON.stringify(trackedChanges(root))) throw new Error('Producer checkout changed during route comparison')
   if (referenceSourceRevision !== revision(referenceSource) || JSON.stringify(referenceSourceDirty) !== JSON.stringify(trackedChanges(referenceSource))) throw new Error('Frozen metric source changed during comparison')
   const report = { referenceSourceRevision, referenceSourceDirty, scope: 'Direct extraction + layer alignment + peer sizing + port lanes + peer centering + rank distance + bundling + clipping + fanout + symmetric parallel lanes only; remaining9stages not ported; no final direct/G1 claim', referenceRevision: manifest.revision, candidateRevision: sourceRevision, candidateDirty: dirty, qualified: manifest.dirty.length === 0 && manifest.adapterTracked === true && dirty.length === 0,
-    matched: rows.filter(row => row.status === 'matched').length, failed: rows.filter(row => row.status === 'failed').length, notRun: rows.filter(row => row.status === 'not-run').length, checkpointsMatched: rows.flatMap(row => row.checkpoints).filter(row => row.status === 'matched').length, rows,
+    matched: rows.filter(row => row.status === 'matched').length, failed: rows.filter(row => row.status === 'failed').length, notRun: rows.filter(row => row.status === 'not-run').length, parallelExecutionsMatched: rows.flatMap(row => row.parallelExecutions).filter(row => row.status === 'matched').length, checkpointsMatched: rows.flatMap(row => row.checkpoints).filter(row => row.status === 'matched').length, rows,
   }
   writeFileSync(arg('--out')!, JSON.stringify(report, null, 2)); console.log(JSON.stringify({ ...report, rows: undefined, out: resolve(arg('--out')!) }, null, 2))
   if (!report.qualified || report.failed) process.exitCode = 1

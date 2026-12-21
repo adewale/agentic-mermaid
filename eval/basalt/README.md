@@ -137,7 +137,10 @@ faces, or runs the original general-lane search. Reserved seats publish only
 paths/anchors; general lanes also clear certificates and record construction.
 The harness compares that actual `tracksSeated` decision, current construction
 membership and source symmetry/crossing budgets as well as geometry. Later
-passes must consume the decision returned by this execution.
+passes must consume the decision returned by this execution. Each source attempt
+also compares actual stage10 enablement. Disabled executions must preserve the
+post-fanout geometry and slab revision; absent source checkpoints cannot hide
+candidate writes.
 
 ```sh
 bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference \
