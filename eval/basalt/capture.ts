@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { realDiagrams } from '../quality/real-diagrams.ts'
-import { currentAdapter, offGrid, revision, trackedChanges, type OracleAdapter } from './oracle.ts'
+import { adapterIsTracked, currentAdapter, offGrid, revision, trackedChanges, type OracleAdapter } from './oracle.ts'
 
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
 const root = resolve(arg('--root') ?? join(import.meta.dir, '../..'))
@@ -27,7 +27,7 @@ for (const [index, diagram] of selected.entries()) {
   rows.push({ id: diagram.id, family: capture.family, url: diagram.url, sourceSha256: createHash('sha256').update(diagram.source).digest('hex'), file, error: capture.error, passCount: capture.passes.length, offGrid: grid })
 }
 if (sourceRevision !== revision(root) || JSON.stringify(dirty) !== JSON.stringify(trackedChanges(root))) throw new Error('Producer checkout changed during capture; no manifest published')
-const manifest = { schema: 1, revision: sourceRevision, dirty, adapter: adapterFile ? resolve(adapterFile) : 'current-pipeline', options, rows }
+const manifest = { schema: 1, revision: sourceRevision, dirty, adapter: adapterFile ? resolve(adapterFile) : 'current-pipeline', adapterTracked: !adapterFile || adapterIsTracked(root, adapterFile), options, rows }
 writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2))
 const errors = rows.filter(row => row.error).length
 const offGridRows = rows.filter(row => row.offGrid.length)
