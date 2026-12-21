@@ -403,15 +403,29 @@ function settledReadings(routes: readonly PositionedEdge[]): { arrowheads: Map<s
  * whether the run moved; a run that cannot (slanted, or the moved end would
  * leave the outline) is left as it was. */
 export function joinTerminal(edge: PositionedEdge, node: PositionedNode, at: Point, end: TerminalEnd): boolean {
-  const along = faceAxis(edge, end)
+  const along = terminalJoinAxis(edge.points, at, end)
   if (!along) return false
-  const tip = terminalPoint(edge, end), across = along === 'x' ? 'y' : 'x'
-  if (Math.abs(tip[across] - at[across]) > 1e-6) return false
+  const tip = terminalPoint(edge, end)
   const saved = { points: edge.points, labelPosition: edge.labelPosition }
   if (slideTerminalRun(edge, node, along, at[along] - tip[along], end) && near(terminalPoint(edge, end), at)) return true
   edge.points = saved.points
   edge.labelPosition = saved.labelPosition
   return false
+}
+
+function terminalJoinAxis(points: readonly Point[], at: Point, end: TerminalEnd): 'x' | 'y' | undefined {
+  const along = terminalFaceAxis(points, end)
+  if (!along) return undefined
+  const tip = terminalAt(points, end), across = along === 'x' ? 'y' : 'x'
+  return Math.abs(tip[across] - at[across]) > 1e-6 ? undefined : along
+}
+
+/** The same joined-terminal proposal from actual points, caption and shape. */
+export function joinedTerminalGeometry(points: readonly Point[], caption: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, node: ShapeRoutingInput, at: Point, end: TerminalEnd): TerminalGeometry | undefined {
+  const along = terminalJoinAxis(points, at, end)
+  if (!along) return undefined
+  const tip = terminalAt(points, end), moved = slideTerminalGeometry(points, caption, node, along, at[along] - tip[along], end)
+  return moved && near(terminalAt(moved.points, end), at) ? moved : undefined
 }
 
 const marked = (edge: TerminalPresentation, end: TerminalEnd): boolean => end === 'end' ? !!edge.hasArrowEnd : !!edge.hasArrowStart

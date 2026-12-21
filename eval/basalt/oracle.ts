@@ -130,7 +130,7 @@ export function adapterIsTracked(root: string, adapter: string): boolean {
 /** Load every production module from the selected checkout. This permits the
  * same harness to compare a frozen oracle and a candidate without aliasing
  * their module-local caches or observation scopes. */
-export async function currentAdapter(root: string, onPlacement?: (checkpoint: PlacementSnapshot) => void, onPass?: (checkpoint: PassSnapshot) => void): Promise<OracleAdapter> {
+export async function currentAdapter(root: string, onPlacement?: (checkpoint: PlacementSnapshot) => void, onPass?: (checkpoint: PassSnapshot, context: Readonly<LayoutPassContext>) => void): Promise<OracleAdapter> {
   const core = await import(resolve(root, 'src/agent/core.ts')) as typeof import('../../src/agent/core.ts')
   const family = await import(resolve(root, 'src/agent/family-layouts.ts')) as typeof import('../../src/agent/family-layouts.ts')
   const placement = await import(resolve(root, 'src/elk-instance.ts')) as typeof import('../../src/elk-instance.ts')
@@ -149,7 +149,7 @@ export async function currentAdapter(root: string, onPlacement?: (checkpoint: Pl
             nodes: graph.nodes, edges: graph.edges, groups: graph.groups, notes: graph.notes, frozen: graph.frozen,
           }) }
           result.passes.push(checkpoint)
-          onPass?.(checkpoint)
+          onPass?.(checkpoint, graph)
         }, () => placement.withElkPlacementObserver(event => {
           const checkpoint = { kind: event.kind, geometry: placementGeometry(event.graph) }
           result.placements.push(checkpoint)

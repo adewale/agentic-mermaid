@@ -591,7 +591,7 @@ describe('Basalt complete closed graph document', () => {
       const eligible = !ctx.positioned.notes?.length && simpleGroups(ctx.positioned.groups) && ctx.positioned.nodes.every(node => {
         const outline = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0)
         const g = outline.geometry
-        const numeric = node.semanticShape === 'doc' && g.kind === 'path' || g.kind === 'rect' || g.kind === 'line' || g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'polygon' || g.kind === 'compound' && (g.children.length === 2 && g.children.every(child => child.kind === 'circle') || node.shape === 'subroutine' && g.children.length === 3 && g.children[0]!.kind === 'rect' && g.children[1]!.kind === 'line' && g.children[2]!.kind === 'line' || node.shape === 'cylinder' && (node.semanticShape === undefined || node.semanticShape === 'cyl') && g.children.length === 5 && g.children[0]!.kind === 'ellipse' && g.children[1]!.kind === 'rect' && g.children[2]!.kind === 'line' && g.children[3]!.kind === 'line' && g.children[4]!.kind === 'ellipse')
+        const numeric = node.semanticShape === 'doc' && g.kind === 'path' || g.kind === 'rect' || g.kind === 'line' || g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'polygon' || g.kind === 'compound' && (g.children.length === 2 && (g.children.every(child => child.kind === 'circle') || (node.semanticShape === 'div-rect' || node.semanticShape === 'lin-rect') && g.children[0]!.kind === 'rect' && g.children[1]!.kind === 'line') || (node.semanticShape === 'win-pane' || node.shape === 'subroutine') && g.children.length === 3 && g.children[0]!.kind === 'rect' && g.children[1]!.kind === 'line' && g.children[2]!.kind === 'line' || node.shape === 'cylinder' && (node.semanticShape === undefined || node.semanticShape === 'cyl') && g.children.length === 5 && g.children[0]!.kind === 'ellipse' && g.children[1]!.kind === 'rect' && g.children[2]!.kind === 'line' && g.children[3]!.kind === 'line' && g.children[4]!.kind === 'ellipse')
         return numeric && (!outline.solid || node.shape === 'state-start' || node.shape === 'state-end') && node.shape !== 'state-note' && !node.icon && !node.image
       })
       if (!eligible) { expect(() => recordGraphDocument(ctx, fixture.source)).toThrow(); continue }
@@ -888,8 +888,55 @@ describe('Basalt complete closed graph document', () => {
     node.x = 0; node.width = 1
     expect(writeGraphDocument(recorded).svg).toBe(bytes)
   })
+  test('actual decorated rectangles retain only their declared rules, paint and first-child hooks', () => {
+    const cases = [
+      { source: 'flowchart TD\n    A@{ shape: div-rect, label: "Divided process" }', rules: 1 },
+      { source: 'flowchart TD\n    A@{ shape: lin-rect, label: "Lined process" }', rules: 1 },
+      { source: 'flowchart TD\n    A@{ shape: win-pane, label: "Internal storage" }', rules: 2 },
+    ]
+    for (const fixture of cases) for (const styled of [false, true]) {
+      const source = fixture.source + (styled ? '\nstyle A fill:#ddffdd,stroke:#116633,stroke-width:2.125px,stroke-dasharray:5px 2px' : ''), options: RenderOptions = styled ? { compact: true, idPrefix: 'rules-', shadow: true, transparent: true } : {}
+      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
+      const backend = writeGraphDocument(recorded, { pageBackdrop }), written = writeFinalGraphSvg(recorded, { pageBackdrop, compact: options.compact, idPrefix: options.idPrefix })
+      expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
+      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
+      expect(written.svg).toBe(renderMermaidSVG(source, options))
+      const children = written.emission.tape.filter(event => event.compound)
+      expect(children.map(event => event.kind)).toEqual(['leaf', ...Array(fixture.rules).fill('surface')])
+      expect(children.map(event => event.compound!.childIndex)).toEqual(Array.from({ length: fixture.rules + 1 }, (_, i) => i))
+      const first = children[0]!
+      if (first.kind !== 'leaf') throw new Error('Missing decorated rectangle')
+      const rect = written.components.labelLeaves!.observation.operations[first.operationIndex]!
+      expect(rect.publicIdentity).toBeDefined()
+      const actual = scanSvgStartTags(written.svg).filter(tag => tag.name === 'rect' && tag.attributes.some(attr => attr.name === 'data-id' && attr.value === rect.publicIdentity!.id) || tag.name === 'line')
+      expect(actual.length).toBe(fixture.rules + 1)
+      for (const [index, event] of children.entries()) {
+        expect(fixture.rules + 1).toBe(event.compound!.childCount)
+        expect(event.order).toBe(first.order + index); expect(event.ancestors).toBe(first.ancestors)
+        if (index === 0) continue
+        if (event.kind !== 'surface') throw new Error('Missing rule')
+        const fact = written.surfaces[event.operationIndex]!, attributes = Object.fromEntries(actual[index]!.attributes.map(attr => [attr.name, attr.value]))
+        expect(fact.kind).toBe('line'); expect(fact.publicIdentity).toBeUndefined()
+        expect(attributes['data-id']).toBeUndefined(); expect(attributes['data-role']).toBeUndefined()
+        expect(attributes.stroke).toBe(fact.paint.stroke); expect(attributes['stroke-width']).toBe(fact.paint.strokeWidth); expect(attributes['stroke-dasharray']).toBe(fact.paint.strokeDasharray)
+        expect(fact.paint.fill).toBeUndefined(); expect(attributes.fill).toBeUndefined()
+        expect(fact.paint.stroke).toBe(rect.paint.stroke)
+        if (fact.geometry.kind !== 'line') throw new Error('Missing actual rule coordinates')
+        expect([Number(attributes.x1), Number(attributes.y1), Number(attributes.x2), Number(attributes.y2)]).toEqual([fact.geometry.x1, fact.geometry.y1, fact.geometry.x2, fact.geometry.y2])
+      }
+      const node = { ...ctx.positioned.nodes[0]!, x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }, moved = { ...ctx, positioned: { ...ctx.positioned, nodes: [node] } }, captured = recordGraphDocument(moved, source)
+      expect(writeGraphDocument(captured, { pageBackdrop }).svg).toBe(DefaultBackend.render(lowerGraphScene(moved), backendContext))
+      const rules = captured.surfaces.filter(surface => surface.kind === 'line'), points = captured.geometry.points
+      for (const [index, rule] of rules.entries()) {
+        if (rule.kind !== 'line') throw new Error('Missing source rule')
+        const horizontal = node.semanticShape === 'div-rect' || node.semanticShape === 'win-pane' && index === 1
+        const inset = node.semanticShape === 'div-rect' ? 12 : node.semanticShape === 'lin-rect' ? 8 : 10
+        expect([points.x[rule.start], points.y[rule.start], points.x[rule.end], points.y[rule.end]]).toEqual(horizontal ? [node.x, node.y + inset, node.x + node.width, node.y + inset] : [node.x + inset, node.y, node.x + inset, node.y + node.height])
+      }
+    }
+  })
   test('unsupported artwork refuses the whole document while explicit copied-node recording remains available', () => {
-    for (const source of ['flowchart TD\nA@{shape: h-cyl,label: Horizontal} --> B', 'flowchart TD\nA@{shape: lin-cyl,label: Lined} --> B', 'flowchart TD\nA@{shape: lin-doc,label: Lined} --> B', 'flowchart TD\nA[|borders:lt|Partial] --> B', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
+    for (const source of ['flowchart TD\nA@{shape: h-cyl,label: Horizontal} --> B', 'flowchart TD\nA@{shape: lin-cyl,label: Lined} --> B', 'flowchart TD\nA@{shape: lin-doc,label: Lined} --> B', 'flowchart TD\nA[|borders:lt|Partial] --> B', 'flowchart TD\nA[|borders:l|Partial] --> B', 'flowchart TD\nA@{shape: datastore,label: Open} --> B', 'flowchart TD\nA@{shape: cross-circ,label: Cross} --> B', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
       const ctx = graphContext(source)
       expect(() => recordGraphDocument(ctx, source)).toThrow()
     }

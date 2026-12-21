@@ -9,7 +9,9 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
+- Active AM lanes: `basalt/origin`, `basalt/route`, `basalt/certify`.
+  The writer lane is paused after its decorated-rectangle checkpoint; its
+  agent owns the independent origin stage in a separate worktree.
   Certification is resuming on the full graph writer's emitted facts, after the
   baseline archive review in Trident `basalt/view-review`.
   Trident code/evidence is on `basalt/baseline`; the Fidelity collection has
@@ -61,6 +63,39 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — decorated rectangles and seventh route stage verified
+
+- Integrated writer `d4226b43a`: only the actual divided/lined/window-pane
+  rectangle producers admit their existing rules, exact child order, stroke-only
+  paint and first-child public hooks. Partial borders and unrelated compounds
+  remain refused. Root `b88591633` passes 33 writer/certifier tests (23,304
+  assertions), two-file lint/diff checks, and exact backend/public writer output
+  for 185/217 graph inputs; 32 refusals remain explicit, with no repairs/failures.
+- Integrated route `58b43e3f5` and `7eacf7d4a`. Fan/bus construction retains the
+  source paint, marker, contact and false-reading predicates. Trial edits use
+  real journalled slab ranges and restore before publication. Stable tokens,
+  actual bundle membership and construction validity govern pre-certificate
+  bend contributions; interior edits invalidate exemptions, and rollback restores
+  proof/counters. Straight counts stay independent.
+- Root `5e75d3beb` passes canonical core/repository typechecks, 90 affected
+  routing tests (735 assertions), all 1,566 stage 1–7 checkpoints across 216
+  diagrams, and all 656 original public SVG comparisons. One no-kernel diagram
+  remains not-run. The expanded oracle independently re-executes clean frozen
+  `0821f8ee7`, first checks it against retained geometry, then observes actual
+  producer bundle membership/records and live bend/straight readings. Missing
+  ownership evidence fails rather than borrowing a deserialized declaration.
+- Evidence: `decorated-integration-tests.log`, `graph-document-decorated-corpus.json`,
+  `decorated-bundle-{typecheck,tests}.log`, `route-decorated-bundle.json` and
+  `public-svg-decorated-bundle-parity.json` under `/workspace/basalt-evidence/`.
+  The initial construction prerequisite commit body says 718 assertions; its
+  actual lane result was 717, corrected in the lane log. No whole-family gate,
+  public cutover or timing claim is made.
+- Stage eight clipping is next on route. The independent origin lane owns only
+  stage eighteen's current offset/translation behavior and must wait for stages
+  1–17 before claiming sequential parity. Certification is adding a token-bound
+  primary-label/frame obligation after reproducing the old containment failure;
+  unrelated text, fixed canvas escape and unsupported frames remain distinct.
 
 ### 2026-12-21 — hidden arrows and numeric Document output verified
 
