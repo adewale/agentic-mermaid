@@ -190,8 +190,8 @@ export function captureRouteLaneInputs(input: LaneCapture): RouteLaneInputs {
     if (members.value !== undefined) {
       if (!Array.isArray(members.value)) unknownFacts()
       const values = members.value
-      if (data(values, 'includes').value !== Array.prototype.includes) unknownFacts()
-      guards.push(retain(values, [...Reflect.ownKeys(values), 'includes'], true))
+      if (data(values, 'includes').value !== Array.prototype.includes || data(values, 'flatMap').value !== Array.prototype.flatMap || data(values, 'constructor').value !== Array) unknownFacts()
+      guards.push(retain(values, [...Reflect.ownKeys(values), 'includes', 'flatMap', 'constructor'], true))
       for (let index = 0; index < values.length; index++) if (typeof data(values, String(index)).value !== 'string') unknownFacts()
     }
     if (sideHeader.value !== undefined) {
