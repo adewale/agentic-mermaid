@@ -162,8 +162,12 @@ Each retained checkpoint compares exact geometry and the source's before/after
 bend, straight-route, port-attachment, crossing and peer-symmetry measurements. The source
 checkout must be clean at the capture revision; its original rubric measures
 the retained source payload independently of the candidate's lifted helpers.
-The report explicitly covers only the first eleven stages; the remaining eight
-stages still need direct consumers. Centering keeps the original bounded
+The report follows all nineteen graph stages over real flowchart/state inputs.
+It compares original per-pass budgets, source bundle construction and actual
+parallel, duplicate and note-stage execution decisions. Disabled note stages
+must preserve geometry and revision. Final candidate selection, canvas/title,
+writer integration and direct warm-cache equivalence remain separate gates.
+Centering keeps the original bounded
 paint-support packing, source ordering and soft budgets. Its direct candidate
 stages real slab edits in a nested journal and republishes only the accepted
 edit sequence; the default path retains its established private candidate.
@@ -220,8 +224,17 @@ Live cache eligibility uses the same execution, effective-style identity and
 current custom-profile authority as default layout; it does not survive scope
 escape or a nested execution.
 
+Arrival trials execute the genuine route-contract producer inside a fresh,
+unregistered points-only copy lifetime. The constructor journal restores source
+references, claims, construction and geometry on return or failure; the original
+label reference is retained while point arrays and vertices are fresh. Closing
+keeps the original required straight/bends allowance. The sequential runner uses
+the existing numeric consumers and retains the actual parallel and repair results.
+
 Legacy downstream comparison checks source preservation and does not count as
-direct final geometry or G1. A case with no observed graph kernel is not run.
+direct final geometry or G1. An in-order positioned-layout cache hit has no
+direct checkpoints and stays not run; a separate cold execution can supplement
+it without replacing its retained warm capture.
 
 ## Stage and typed-edit diagnostic
 

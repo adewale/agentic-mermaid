@@ -39,3 +39,8 @@ export { routeDuplicateLanes } from './duplicates.ts'
 export { seatRouteSourceLanes, exchangeRouteArrivals } from './arrivals.ts'
 
 export { runRouteContractStage } from './contracts.ts'
+
+export { repairRoutePostFreeze } from './post-freeze.ts'
+export { placeRouteCaptions } from './labels.ts'
+export { translateRouteOrigin } from './origin.ts'
+export { runRouteGraphStages, runRouteFinishingStage, runRouteStateNoteStage } from './pipeline.ts'
