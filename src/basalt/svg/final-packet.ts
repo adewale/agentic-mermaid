@@ -25,6 +25,8 @@ export interface ConstructedPacketSvg {
     readonly writtenGeometry: Readonly<{ identity: symbol; revision: number }>
     /** Source palette is not a computed-paint or visibility observation. */
     readonly sourcePalette: Readonly<DiagramColors>
+    /** Exact common style-builder argument, not installed/computed-face proof. */
+    readonly fontFamily: string
     readonly root: Readonly<{ width: string; height: string; viewBox: string; style: string; className: string }>
     /** CSS character data exactly as written, including XML reference spelling. */
     readonly scopedCss: string
@@ -132,7 +134,7 @@ export function writeFinalPacketSvg(document: PacketDocument, supplied: PacketFi
     const written = Object.freeze({ svg, leaves, viewport: Object.freeze({ status: 'unverified' as const, x: 0 as const, y: 0 as const, width: Number(width), height: Number(height) }), emission: Object.freeze({
       identity: Symbol('packet emission'), sourceGeometry: leaves.source,
       writtenGeometry: Object.freeze({ identity: leaves.observation.geometry.identity, revision: leaves.observation.geometry.revision }),
-      sourcePalette: recipe.colors,
+      sourcePalette: recipe.colors, fontFamily: recipe.font,
       root: Object.freeze({ width, height, viewBox: `0 0 ${width} ${height}`, style: rootStyle, className: scope }),
       scopedCss, styling: Object.freeze({ kind: 'common-packet' as const, shadow: Boolean(shadow), fontImport: css.includes('@import ') }),
       resourceIds: Object.freeze(shadow ? [shadowId] : []), viewportRelation: 'fixed-unrepaired' as const,

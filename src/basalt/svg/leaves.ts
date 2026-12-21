@@ -53,6 +53,8 @@ export interface WrittenLeafOperation {
   readonly complete: boolean
   readonly numbers: Readonly<Record<string, number>>
   readonly paint: LeafPaint
+  /** Actual explicit typography attributes, not computed/installed font proof. */
+  readonly typography?: Readonly<{ fontFamily?: string; fontSize: string; fontWeight: string; letterSpacing?: string }>
   readonly textEmission?: readonly PreparedTextEmission[]
 }
 export interface WrittenLeaves {
@@ -142,6 +144,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
   const resolveColor = palette ? createCommonPaletteCssResolver(palette) : undefined
   for (const op of list.operations) {
     const numbers: Record<string, number> = {}
+    const typography: Record<string, string> = {}
     const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string } = {}
     let publicIdentity: WrittenIdentity | undefined, emittedClass: string | undefined
     const attribute = (name: string, value: string | number): string => {
@@ -153,6 +156,10 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (typeof value === 'number' || name === 'stroke-width') numbers[name] = Number(text)
       if (name === 'fill' || name === 'stroke') writtenPaint[name] = text
       if (name === 'stroke-width') writtenPaint.strokeWidth = text
+      if (name === 'font-family') typography.fontFamily = text
+      if (name === 'font-size') typography.fontSize = text
+      if (name === 'font-weight') typography.fontWeight = text
+      if (name === 'letter-spacing') typography.letterSpacing = text
       return ` ${name}="${escapeAttr(text)}"`
     }
     const hooks = (): string => op.className !== undefined ? attribute('class', emittedClass = op.className) : ''
@@ -190,7 +197,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     }
     leaves.push(svg)
     const declared = list.identities[op.owner]!
-    observed.push(Object.freeze({ kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : {}), declaredOwner: Object.freeze({ index: op.owner, id: declared.id, role: declared.role }), ...(publicIdentity ? { publicIdentity } : {}), ...(emittedClass !== undefined ? { className: emittedClass } : {}), complete: op.kind === 'rect', numbers: Object.freeze(numbers), paint: Object.freeze(writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: Object.freeze(textEmission) } : {}) }))
+    observed.push(Object.freeze({ kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : {}), declaredOwner: Object.freeze({ index: op.owner, id: declared.id, role: declared.role }), ...(publicIdentity ? { publicIdentity } : {}), ...(emittedClass !== undefined ? { className: emittedClass } : {}), complete: op.kind === 'rect', numbers: Object.freeze(numbers), paint: Object.freeze(writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: Object.freeze(textEmission), typography: Object.freeze({ fontSize: typography.fontSize!, fontWeight: typography.fontWeight!, ...(typography.fontFamily !== undefined ? { fontFamily: typography.fontFamily } : {}), ...(typography.letterSpacing !== undefined ? { letterSpacing: typography.letterSpacing } : {}) }) } : {}) }))
   }
   return Object.freeze({ svg: leaves.join('\n'), leaves: Object.freeze(leaves), source: Object.freeze({ identity: list.geometry.identity, revision: list.geometry.revision }), observation: Object.freeze({ geometry: emitted.snapshot(), operations: Object.freeze(observed) }), limitations: Object.freeze(['Leaf output only; document shell, style/font resources, accessibility injection, namespaces and final security policy are not implemented by this leaf emitter.', 'Prepared text observations include actual root/line/fragment attributes; descendant glyph ink and independent paint certification remain unverified.', 'Retained prepared-block ownership does not establish measurement execution/profile provenance.']) })
 }
