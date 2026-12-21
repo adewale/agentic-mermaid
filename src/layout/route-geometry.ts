@@ -504,8 +504,8 @@ export function opposite(side: PortSide): PortSide {
   }
 }
 
-export interface RoutePortEndpointDraft {
-  edge: PositionedEdge
+export interface RoutePortEndpointDraft<Edge = PositionedEdge> {
+  edge: Edge
   endpoint: 'source' | 'target'
   nodeId: string
   side: PortSide
@@ -515,8 +515,8 @@ export interface RoutePortEndpointDraft {
   port?: AnyPort
 }
 
-export interface RoutePortAllocation {
-  byEdge: Map<PositionedEdge, { source?: RoutePortAssignment; target?: RoutePortAssignment }>
+export interface RoutePortAllocation<Edge = PositionedEdge> {
+  byEdge: Map<Edge, { source?: RoutePortAssignment; target?: RoutePortAssignment }>
   /** Counts only endpoints that compete for the flow-side ranking rules. */
   sideUse: Map<string, number>
 }
@@ -535,7 +535,7 @@ export function roleAndSide(routeClass: RouteClass, endpoint: 'source' | 'target
   return { role: `${category}-${endpoint}` as PortSemanticRole, side: facingSide(axis, facing) }
 }
 
-export function sideOrderCoordinate(side: PortSide, node: PositionedNode, point: Point | undefined): number {
+export function sideOrderCoordinate(side: PortSide, node: Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>, point: Point | undefined): number {
   if (point) return side === 'N' || side === 'S' ? point.x : point.y
   return side === 'N' || side === 'S' ? node.x + node.width / 2 : node.y + node.height / 2
 }
@@ -568,15 +568,40 @@ export function buildRouteLaneContext(
   finalLabelClearance = false,
 ): { ctx: LaneContext; axis: Axis } {
   const axis = axisFor(graph.direction)
-  const sideUse = allocateRoutePortsImpl(positioned, graph, classes, false).sideUse
+  const sideUse = routeGeometrySideUse(portGeometryRead(positioned), graph, classes, isBundleOwned, axis)
 
-  for (const edge of positioned.edges) {
-    if (!isBundleOwned(edge) || edge.edgeIndex === undefined) continue
-    const routeClass = classes[edge.edgeIndex]
-    if (routeClass !== 'primary-forward' && !(routeClass === 'feedback' && !edge.label)) continue
+  return {
+    axis,
+    ctx: { nodes: positioned.nodes, edges: positioned.edges, groups: positioned.groups, axis, style, classes, sideUse, finalLabelClearance,
+      nodeLaneIndexes: customTextMeasurementActive() ? undefined : {},
+      routeChannelGeometry: customTextMeasurementActive() ? undefined : new WeakMap() },
+  }
+}
+
+export interface RoutePortGeometryRead<Node, Edge> {
+  readonly nodes: readonly Node[]
+  readonly edges: readonly Edge[]
+  id(node: Node): string
+  shape(node: Node): ShapeRoutingInput
+  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'edgeIndex' | 'label'>
+  points(edge: Edge): readonly Point[]
+}
+
+function portGeometryRead(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[] }): RoutePortGeometryRead<PositionedNode, PositionedEdge> {
+  return { get nodes() { return positioned.nodes }, get edges() { return positioned.edges }, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points }
+}
+
+/** Same semantic-side occupancy, including exact constructed-bundle exclusions. */
+export function routeGeometrySideUse<Node, Edge>(access: RoutePortGeometryRead<Node, Edge>, graph: MermaidGraph, classes: readonly RouteClass[], isBundleOwned: (edge: Edge) => boolean, axis: Axis = axisFor(graph.direction)): Map<string, number> {
+  const sideUse = allocateGeometryRoutePorts(access, graph, classes, false).sideUse
+
+  for (const edge of access.edges) {
+    if (!isBundleOwned(edge) || access.edge(edge).edgeIndex === undefined) continue
+    const routeClass = classes[access.edge(edge).edgeIndex!]
+    if (routeClass !== 'primary-forward' && !(routeClass === 'feedback' && !access.edge(edge).label)) continue
 
     for (const endpoint of ['source', 'target'] as const) {
-      const nodeId = endpoint === 'source' ? edge.source : edge.target
+      const nodeId = endpoint === 'source' ? access.edge(edge).source : access.edge(edge).target
       const { side } = roleAndSide(routeClass, endpoint, axis)
       const key = `${nodeId}:${side}`
       const remaining = (sideUse.get(key) ?? 0) - 1
@@ -585,12 +610,7 @@ export function buildRouteLaneContext(
     }
   }
 
-  return {
-    axis,
-    ctx: { nodes: positioned.nodes, edges: positioned.edges, groups: positioned.groups, axis, style, classes, sideUse, finalLabelClearance,
-      nodeLaneIndexes: customTextMeasurementActive() ? undefined : {},
-      routeChannelGeometry: customTextMeasurementActive() ? undefined : new WeakMap() },
-  }
+  return sideUse
 }
 
 export function axisPoint(axis: Pick<Axis, 'main'>, main: number, cross: number): Point {
@@ -617,36 +637,37 @@ export function indexRouteNodes(nodes: readonly PositionedNode[]): Map<string, P
   return index
 }
 
-function allocateRoutePortsImpl(
-  positioned: { nodes: PositionedNode[]; edges: PositionedEdge[] },
-  graph: MermaidGraph,
-  classes: RouteClass[],
-  fullPlan: boolean,
-): RoutePortAllocation {
+function allocateRoutePortsImpl(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[] }, graph: MermaidGraph, classes: RouteClass[], fullPlan: boolean): RoutePortAllocation {
+  return allocateGeometryRoutePorts(portGeometryRead(positioned), graph, classes, fullPlan)
+}
+
+/** Existing source-ordered endpoint allocation over actual geometry handles. */
+export function allocateGeometryRoutePorts<Node, Edge>(access: RoutePortGeometryRead<Node, Edge>, graph: MermaidGraph, classes: readonly RouteClass[] = classifyRoutes(graph), fullPlan = true): RoutePortAllocation<Edge> {
   const axis = axisFor(graph.direction)
-  const nodeMap = indexRouteNodes(positioned.nodes)
-  const drafts: RoutePortEndpointDraft[] = []
+  const nodeMap = new Map<string, Node>()
+  access.nodes.forEach(node => nodeMap.set(access.id(node), node))
+  const drafts: RoutePortEndpointDraft<Edge>[] = []
   const sideUse = new Map<string, number>()
   const bumpSideUse = (nodeId: string, side: PortSide) => {
     const key = `${nodeId}:${side}`
     sideUse.set(key, (sideUse.get(key) ?? 0) + 1)
   }
 
-  for (const edge of positioned.edges) {
-    if (edge.edgeIndex === undefined) continue
-    const routeClass = classes[edge.edgeIndex] ?? 'primary-forward'
+  for (const edge of access.edges) {
+    if (access.edge(edge).edgeIndex === undefined) continue
+    const routeClass = classes[access.edge(edge).edgeIndex!] ?? 'primary-forward'
     for (const endpoint of ['source', 'target'] as const) {
-      const nodeId = endpoint === 'source' ? edge.source : edge.target
+      const nodeId = endpoint === 'source' ? access.edge(edge).source : access.edge(edge).target
       const node = nodeMap.get(nodeId)
-      if (!node) continue
+      if (node === undefined) continue
       const { role, side: semanticSide } = roleAndSide(routeClass, endpoint, axis)
-      const point = endpoint === 'source' ? edge.points[0] : edge.points[edge.points.length - 1]
-      const port = point ? portAt(node, point) : undefined
+      const point = endpoint === 'source' ? access.points(edge)[0] : access.points(edge)[access.points(edge).length - 1]
+      const port = point ? portAt(access.shape(node), point) : undefined
       const side = sideForPort(port, semanticSide)
-      const competes = routeClass === 'primary-forward' || (routeClass === 'feedback' && !edge.label)
+      const competes = routeClass === 'primary-forward' || (routeClass === 'feedback' && !access.edge(edge).label)
       if (competes) bumpSideUse(nodeId, semanticSide)
       if (!fullPlan) {
-        sideOrderCoordinate(side, node, point)
+        sideOrderCoordinate(side, access.shape(node), point)
         continue
       }
       drafts.push({
@@ -655,8 +676,8 @@ function allocateRoutePortsImpl(
         nodeId,
         side,
         role,
-        coord: sideOrderCoordinate(side, node, point),
-        edgeIndex: edge.edgeIndex,
+        coord: sideOrderCoordinate(side, access.shape(node), point),
+        edgeIndex: access.edge(edge).edgeIndex!,
         port,
       })
     }
@@ -664,14 +685,14 @@ function allocateRoutePortsImpl(
 
   if (!fullPlan) return { byEdge: new Map(), sideUse }
 
-  const groups = new Map<string, RoutePortEndpointDraft[]>()
+  const groups = new Map<string, RoutePortEndpointDraft<Edge>[]>()
   for (const draft of drafts) {
     const key = `${draft.nodeId}:${draft.side}`
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(draft)
   }
 
-  const byEdge = new Map<PositionedEdge, { source?: RoutePortAssignment; target?: RoutePortAssignment }>()
+  const byEdge = new Map<Edge, { source?: RoutePortAssignment; target?: RoutePortAssignment }>()
   const endpointRank = (endpoint: 'source' | 'target') => endpoint === 'source' ? 0 : 1
   for (const group of groups.values()) {
     group.sort((a, b) =>
