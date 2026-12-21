@@ -76,3 +76,31 @@ PositionedGraph shadow or whole legacy pipeline wrapper. Follow plan§3/§8.3.
   from4→2. No label-presence changes observed in stages3–5. Next needs explicit
   current-active variable-length path replacement, not orphanpoint append;
   core change requires root coordination before implementing that consumer.
+- 2026-12-21T14:03:07Z — Pushed code `de909267d`, actual stage3 peer sizing on slab.
+  Merged verified375427e2f (merge7d3a3e787); cherry core335280b03 mirrors
+  rootc3dc8343f atomic owned-path replacement. Code14files, no core edits:
+  route peers/model/index+test/eval runner/README; shared peers, pack/flow/frame
+  and pure off-outline point proposal; compatible graph-connectors/shape/label
+  parameter narrowing. Default recertification and caption seating stay in
+  default endpoint repair; they do not write route points. Source order,
+  arithmetic and marker/label admission unchanged. Direct candidate mutates
+  actual raw boxes/contacts/paths with nested journal rollback, index broadphase
+  and original narrow predicates. Counts update with actual route writes.
+  Commands: `bun run typecheck:core`; supported f080 `TRIDENT_ROOT=... bun run
+  typecheck:repo`; `bun test --timeout 60000 src/__tests__/basalt-route.test.ts
+  src/__tests__/basalt-place.test.ts src/__tests__/layout-pass.test.ts
+  src/__tests__/state-notes.test.ts` —323pass/0fail/1760asserts; lint13files,
+  diffcheck GREEN. Logs `/workspace/basalt-evidence/route-size-typecheck-{core,repo}.log`,
+  `route-size-focused.log`, `route-size-lint.log`. Real beautiful-mermaid-64
+  2→4 regression RED at former count refusal, GREEN with core API: exact frozen
+  route, metrics24/2→26/1, retired points absent index, stable path/port/labelrefs,
+  actual outerrollback. Existing focused tests caught label ownership mistake;
+  setter restored original value replacement. `route-size-owning-{red,green}.log`.
+  `bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference
+  --out /workspace/basalt-evidence/route-size-development.json`:
+ 216matched/0failed/1no-kernel-notrun,672exact stage1–3 checkpoints plus all
+  frozen source before/after counts equal; development dirty so unqualified.
+  Clean freeze `/workspace/basalt-lanes/route-size` atde909267d now prepared;
+  next qualified672proof +full656legacy preservation. Remaining16stages/final
+  direct geometry not implemented, no G1/G7/cutover. Retired capacity retained,
+  index rebuilds by revision; no speed claim. No canonical compiler active.
