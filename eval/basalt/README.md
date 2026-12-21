@@ -107,7 +107,7 @@ revision/provenance is required for a qualified report, as for the full oracle.
 ## Direct graph routing checkpoints
 
 `route.ts` compares the actual slab extraction, layer alignment, peer-sizing
-port-lane, peer-centering, rank-distance, bundle and shape-clipping consumers against the same frozen flowchart/state source. It retains
+port-lane, peer-centering, rank-distance, bundle, shape-clipping and symmetric-fanout consumers against the same frozen flowchart/state source. It retains
 source occurrences, prepared text, hierarchy segments and presentation separately from
 mutable raw-pixel boxes, paths and anchors. Shared controllers use the existing
 iteration order, arithmetic and shape/marker admission predicates. Candidate
@@ -115,6 +115,23 @@ writes and rejected proposals use the slab journal; variable-length replacements
 retire the old point range while preserving the path and unrelated row references.
 Retired capacity is currently retained and the spatial index rebuilds by revision;
 this makes no performance claim.
+
+Fanout retains the default producer's private staged-label factory. The direct
+consumer stages actual paths/anchors in a nested journal and restores them before
+publishing selected seats. Grouped captions use the same simple clearance,
+complete shape/header/shaft/marker paint supports and four-million-unit policy.
+The source plain-data walker and revision authority remain unchanged. Direct
+stability admission walks the shared metadata projection and charges numeric
+scalar slots separately; it never constructs positioned geometry records.
+Route arrays and their vertices stay disjoint through the current source
+constructors. A label may borrow an own-route vertex, including the degenerate
+midpoint fallback. Request-local write provenance retains that relation without
+coordinate comparisons or old geometry records. Path/anchor publication, source
+private-copy publication and rollback preserve the original reference decisions;
+the stability meter saves the four duplicate x/y field/value visits. Owning tests
+compare the actual old and direct whole-paint admission at that work boundary,
+including an invisible short route whose ink guard does not refuse it.
+
 
 ```sh
 bun eval/basalt/route.ts --reference /workspace/basalt-evidence/place-kernel-reference \
@@ -126,7 +143,7 @@ Each retained checkpoint compares exact geometry and the source's before/after
 bend, straight-route, port-attachment, crossing and peer-symmetry measurements. The source
 checkout must be clean at the capture revision; its original rubric measures
 the retained source payload independently of the candidate's lifted helpers.
-The report explicitly covers only the first eight stages; the remaining eleven
+The report explicitly covers only the first nine stages; the remaining ten
 stages still need direct consumers. Centering keeps the original bounded
 paint-support packing, source ordering and soft budgets. Its direct candidate
 stages real slab edits in a nested journal and republishes only the accepted
