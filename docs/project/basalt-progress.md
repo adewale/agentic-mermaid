@@ -50,6 +50,37 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
 
 ## Integration record
 
+### 2026-12-21 — visual edges and variable-length peer routing verified
+
+- Integrated writer `6e6ad26a6`: actual companion-label groups preserve their
+  diagnostic identity without inventing DOM identity. Connector tokens bind
+  labels to the exact local operation. Typed path/marker selection now uses
+  numeric commands and derivative contours before serialization or flattening;
+  the legacy consumer retains its full projection. At `375427e2f`, combined
+  typechecks, 25 writer/certify tests and all 656 public SVG byte comparisons pass.
+- Integrated core `c3dc8343f`: owner-bound, exclusive path replacement preserves
+  path handles and unrelated primitive references. Retired route slots are
+  explicit in `points.active` and excluded from spatial queries. Full input
+  validation precedes mutation; nested journal rollback restores activity,
+  ranges and numbers. Thirteen property/slab tests and core/repository checks
+  pass; the fresh worktree's initial dependency-setup failure was resolved by
+  the supported existing frozen Trident cache. Retired capacity remains
+  allocated and the index still rebuilds; no allocator or G7 claim.
+- Integrated route `de909267d`: shared peer sizing writes actual slab geometry
+  under the journal. The real `beautiful-mermaid-64` route grows 2→4 points,
+  with source bends 24→26 and straight routes 2→1, without stale spatial hits.
+  The former fixed-size guard is red; the real consumer with the API is green.
+- Root's clean `f9e3f2429` passes canonical core/repository checks, 250 focused
+  route/pass/slab tests (14,732 assertions), all 672 snapshots across stages 1–3
+  and source metric boundaries, and exact public SVG bytes for all 656 diagrams.
+  One no-kernel input stays not-run; the remaining 16 route stages and whole
+  family G1–G8 remain unfinished. Evidence: `route-peers-integration.json`,
+  `peer-sizing-integration-*.log` and `public-svg-peer-sizing-parity.json`.
+- Root independently reproduced Trident's bounded native-href repair on the
+  exact archive: safe URL and unwritten value are read, while target/tooltip
+  gaps and refused carriers remain distinct. The archive registry and original
+  blocked Fidelity results have not been changed or promoted.
+
 ### 2026-12-21 — second route stage independently verified
 
 - Integrated route `966be5ecb`: one handle-based alignment controller preserves
