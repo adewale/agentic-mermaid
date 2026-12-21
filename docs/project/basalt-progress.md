@@ -62,6 +62,37 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-21 — hidden arrows and numeric Document output verified
+
+- Integrated certifier `e81170896` and writer `d866658a9`. The graph checker
+  reads genuine final marker definitions, bindings, route operands and paint
+  order. A nonempty supported arrow fully covered by later opaque artwork now
+  fails `MARKER_OCCLUDED`; unknown placements/repaints remain unverified. The
+  existing marker math is reused unchanged. This remains a partial checker.
+- Document's source-owned M/H/V/Q/Q/Z recipe is selected before creating its
+  old string/Scene/sampled ink. Five vertices and two distinct controls retain
+  exact owners and Float64 coordinates; no polyline or ink envelope is invented.
+- Runtime `a862d05a9` passes 209 affected tests (25,578 assertions), all 656
+  frozen-original public SVG comparisons, and 182/217 graph writer backend/
+  public comparisons with 35 explicit refusals and zero repairs/mismatches.
+  An independent actual Start→Stop endpoint seed agrees with the old checker:
+  ordinary output is old-passed/new-unverified; covered output fails both.
+- Initial canonical checking found three strict-type errors (readonly marker
+  points, a narrowed owner captured in a closure, and optional test coordinates).
+  Fixes `2b44e7dd3` and `44612505b` detach only private marker operands, capture
+  the validated owner and explicitly reject missing test coordinates. Root
+  `bb0a9903c` passes canonical core/repository typechecks, four affected targets
+  (179 assertions), and all 1,343 six-stage/source-metric checkpoints across
+  216 diagrams plus one no-kernel not-run. Earlier reports retain their actual
+  `a862d05a9` runtime revision rather than being relabelled.
+- Evidence in `/workspace/basalt-evidence/`: `document-marker-*.log`,
+  `document-shared-integration-tests.log`, `route-document-marker.json`,
+  `public-svg-document-marker-parity.json`, `graph-document-document-corpus.json`
+  and `marker-independent-a862/observations.json`. Eleven changed code/test files
+  pass targeted lint; diff checks pass. No whole-family gate/cutover or timing
+  claim follows. Decorated rectangles are queued; the writer lane next takes
+  the independently implementable origin stage to shorten routing's critical path.
+
 ### 2026-12-21 — cylinder and sixth route stage verified
 
 - Integrated writer `55080a20a` and route `6021131b9b`: the vertical database
