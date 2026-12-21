@@ -276,3 +276,38 @@ PositionedGraph shadow or whole legacy pipeline wrapper. Follow plan§3/§8.3.
   Next APPROVED stage8 numeric clipping helper +minimal pipeline delegation,
   actual route writes/explicit construction renewal and lazy journalled endpoint
   approach contributions enforcing the original portRate/approach budget.
+- 2026-12-21T16:03:35.319929+00:00 — Pushed consolidated stage7 proof log; source7eacf7d4a remains frozen/qualified. No lane check/compiler active. Continue approved stage8; root owns canonical checks, origin shared file untouched.
+- 2026-12-21T16:10:52.242685+00:00 — Pushed stage8 source checkpoint (HEAD):327 tests/2143 assertions, lint7/diff green; development216 diagrams/1789 exact checkpoints plus source metrics/ownership. One row is positioned-cache-hit not-run (#105), not unsupported geometry; fullG1 needs separate cold/warm direct-cache proof. Root owns canonical compiler; clean route-clip freeze prepared, qualified/full656 proof next. One owning test initially expected later collinear simplification, corrected to frozen3-point route; production unchanged. Remaining11 stages, no G1/G7/cutover claim.
+- 2026-12-21T16:16:10.535451+00:00 — Stage8 clean proof complete, sourceea1f038f4
+  frozen `/workspace/basalt-lanes/route-clip`. `bun eval/basalt/route.ts --reference
+  /workspace/basalt-evidence/place-kernel-reference --reference-source
+  /workspace/basalt-lanes/place-reference --out /workspace/basalt-evidence/route-clip-clean.json`:
+  qualified=true,both source statuses clean,216 actual executions matched /
+  1789 exact stage1–8 snapshots;0 failed,1 positioned-cache-hit not-run. Actual
+  original source clip portRate/endpointApproaches and post-clip construction
+  records/membership match. Real State0 keeps raw end373.6622351333662 while
+  approaches2→0 /portRate0.5 unchanged. Bus removes duplicate junction only,
+  retains the third collinear point and constructed bend exemption. Lazy
+  approach contributions track actual path/body writes, invisible exclusion,
+  and initialize/restore through nested rollback. Existing required-pass budget
+  failure escapes; no cosmetic rollback or hard guard added. Initial owning bus
+  expectation incorrectly assumed later collinear simplification; corrected to
+  frozen3-point source, production unchanged; failed log retained at
+  `/workspace/basalt-evidence/route-clip-focused-expectation-failed.log`.
+  Final focused327 tests/2143 assertions, lint7/diff green. `bun eval/basalt/capture.ts
+  --out /workspace/basalt-evidence/route-clip-producer-clean` then `bun eval/basalt/compare.ts
+  --oracle /workspace/basalt-evidence/place-kernel-reference --candidate
+  /workspace/basalt-evidence/route-clip-producer-clean --out
+  /workspace/basalt-evidence/route-clip-producer-comparison.json`:qualified=true,
+  both clean,656 matched /0 failed /0 not-run. Root independently integrated5b5,
+  matched1789/source metrics/ownership and runs canonical on combined units;
+  no lane check/compiler active. Important gap: sole #105 omission is a
+  positioned-layout cache hit after equivalent#81, NOT unsupported/no-kernel
+  geometry. Root confirmed unchanged082 fresh#105 executes17 passes+1placement
+  while orderedwarm#105 executes0; final/view unchanged. Before fullG1 require
+  explicit cold/warm direct-cache equivalence, without production cache bypass
+  or hydrating legacy output. Root evidence `route-cache-boundary-{inorder,isolated}.json`.
+  Remaining11 stages; no G1–G8/cutover/performance claim. Next APPROVED stage9
+  fanout controller/genuine grouped predictor/label paint closure. Origin owns
+  route-geometry.ts; no edits there. Any required scalar type seam will be
+  coordinated after origin source freeze, not cast to a fake positioned row.
