@@ -1384,7 +1384,9 @@ describe('Basalt same-slab ordinary rounded rectangle writer', () => {
         if (!op || op.kind !== 'rect') throw new Error('Missing actual source body')
         expect(op.rx).toBe(node.source.shape === 'rounded' ? rounded : plain)
         expect(op.ry).toBe(op.rx)
-        expect(op.primitive.index).toBe(bodies[at])
+        const body = bodies[at]
+        if (body === undefined) throw new Error('Missing captured source body')
+        expect(op.primitive.index).toBe(body)
         expect(op.owner).toBe(node.owner)
       }
       const oracle = currentGraphWriterOracle(value, source, options, recorded)
