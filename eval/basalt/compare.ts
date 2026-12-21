@@ -4,7 +4,7 @@ import { difference, snapshot, type Capture, type Value } from './oracle.ts'
 
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
 if (!arg('--oracle') || !arg('--candidate')) throw new Error('Usage: bun eval/basalt/compare.ts --oracle <capture directory> --candidate <capture directory> [--out report.json]')
-interface Manifest { schema: number; revision: string; dirty: string[]; adapter: string; options: Value; rows: { id: string; sourceSha256: string; file: string }[] }
+interface Manifest { schema: number; revision: string; dirty: string[]; adapter: string; adapterTracked: boolean; options: Value; rows: { id: string; sourceSha256: string; file: string }[] }
 const load = (root: string): Manifest => JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'))
 const oracleRoot = resolve(arg('--oracle')!), candidateRoot = resolve(arg('--candidate')!)
 const oracle = load(oracleRoot), candidate = load(candidateRoot)
@@ -27,7 +27,7 @@ const rows = oracle.rows.map(row => {
 })
 for (const row of candidate.rows) if (!oracle.rows.some(expected => expected.id === row.id)) rows.push({ id: row.id, status: 'failed', reason: 'Unexpected candidate diagram' })
 const report = { oracleRevision: oracle.revision, candidateRevision: candidate.revision, oracleDirty: oracle.dirty, candidateDirty: candidate.dirty, oracleAdapter: oracle.adapter, candidateAdapter: candidate.adapter,
-  qualified: oracle.dirty.length === 0 && candidate.dirty.length === 0,
+  qualified: oracle.dirty.length === 0 && candidate.dirty.length === 0 && oracle.adapterTracked === true && candidate.adapterTracked === true,
   matched: rows.filter(row => row.status === 'matched').length, failed: rows.filter(row => row.status === 'failed').length, notRun: rows.filter(row => row.status === 'not-run').length, rows }
 if (arg('--out')) writeFileSync(arg('--out')!, JSON.stringify(report, null, 2))
 console.log(JSON.stringify(report, null, 2))

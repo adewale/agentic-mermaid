@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { resolve } from 'node:path'
+import { isAbsolute, relative, resolve } from 'node:path'
 import type { RealDiagram } from '../quality/real-diagrams.ts'
 import type { LayoutPassContext } from '../../src/layout-engine.ts'
 import type { RenderOptions } from '../../src/types.ts'
@@ -48,7 +48,18 @@ export function revision(root: string): string {
 }
 
 export function trackedChanges(root: string): string[] {
-  return execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+  return execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+}
+
+/** An external or untracked adapter can be explored, but cannot claim that
+ * the candidate commit identifies the implementation that was executed. */
+export function adapterIsTracked(root: string, adapter: string): boolean {
+  const path = relative(root, resolve(adapter))
+  if (path === '..' || path.startsWith('../') || isAbsolute(path)) return false
+  try {
+    execFileSync('git', ['ls-files', '--error-unmatch', '--', path], { cwd: root, stdio: 'ignore' })
+    return true
+  } catch { return false }
 }
 
 /** Load every production module from the selected checkout. This permits the
