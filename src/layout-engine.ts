@@ -46,7 +46,7 @@ import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countPara
 import { measureRenderStage } from './render-stages.ts'
 import { resolvedSubgraphDirections, subgraphsLiningUpChildren } from './flowchart/subgraph-direction.ts'
 import type { LabelMetricsStyle } from './route-contracts.ts'
-import { applyRouteContracts, classifyRoutes, closeRouteContracts, diamondFacetPorts, labelRectangle, PORT_EXACT, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, settleGraphEdgeLabels, shapePorts, simplifyPolyline } from './route-contracts.ts'
+import { applyRouteContracts, ROUTE_CONTRACT_METRIC_BUDGETS, classifyRoutes, closeRouteContracts, diamondFacetPorts, labelRectangle, PORT_EXACT, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, settleGraphEdgeLabels, shapePorts, simplifyPolyline } from './route-contracts.ts'
 import type { InternalStyleFace } from './scene/style-registry.ts'
 import { clippedRoutePoints } from './layout/passes/clipping.ts'
 import { anticipateCrossingCounts } from './shared/edge-crossings.ts'
@@ -1655,11 +1655,7 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     // An uncertified two-point route can still be diagonal or cross a node.
     // Hard/terminal repairs and fewer crossings may cost up to four bends
     // per removed defect. Mere preferred-port or symmetry changes may not.
-    mayChangeMetrics: {
-      straight: { worsenBy: 1, whenImproves: ['hard', 'crossings', 'endpointApproaches'], perImprovement: true },
-      bends: { worsenBy: 4, whenImproves: ['hard', 'crossings', 'endpointApproaches'], perImprovement: true },
-      portRate: { worsenBy: 1, whenImproves: ['hard', 'crossings', 'bends', 'endpointApproaches', 'opposingOverlaps'] },
-    },
+    mayChangeMetrics: ROUTE_CONTRACT_METRIC_BUDGETS,
     run: c => {
       // A preferred centre port can halve the reserved pitch and merge
       // neighbouring shafts. Re-prove the seated lanes on their own axes.
