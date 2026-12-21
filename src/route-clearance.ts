@@ -42,30 +42,48 @@ export interface RouteClearanceFinding {
  * corner hides which face it enters. Boxes are measured by their bounds.
  */
 export function routeClearanceFindings(edges: readonly InkEdge[], boxes: readonly ClearanceBox[]): RouteClearanceFinding[] {
+  return routeClearanceGeometryFindings(edges, { boxes, id: box => box.id, group: box => box.group,
+    x: box => box.x, y: box => box.y, width: box => box.width, height: box => box.height,
+  })
+}
+
+/** Ordered obstacle handles only. Numeric consumers read live columns per
+ * obstacle; the legacy box-projection API retains its snapshot contract. */
+export interface ClearanceBoxRead<Box> {
+  readonly boxes: readonly Box[]
+  id(box: Box): string
+  group(box: Box): boolean | undefined
+  x(box: Box): number
+  y(box: Box): number
+  width(box: Box): number
+  height(box: Box): number
+}
+
+export function routeClearanceGeometryFindings<Box>(edges: readonly InkEdge[], read: ClearanceBoxRead<Box>): RouteClearanceFinding[] {
   const findings: RouteClearanceFinding[] = []
   const limit = ROUTE_BORDER_CLEARANCE - CLEARANCE_SLACK
-  const byId = new Map<string, ClearanceBox>()
-  for (const box of boxes) if (!byId.has(box.id) || !box.group) byId.set(box.id, box)
+  const byId = new Map<string, Box>()
+  for (const box of read.boxes) if (!byId.has(read.id(box)) || !read.group(box)) byId.set(read.id(box), box)
   edges.forEach((edge, index) => {
     if (edge.style === 'invisible' || edge.points.length < 2) return
     const name = `${edge.source}->${edge.target}`
     const bounds = routeBounds(edge.points)
-    for (const box of boxes) {
-      if (box.id === edge.source || box.id === edge.target) continue
-      if (bounds.right < box.x - limit || bounds.x > box.x + box.width + limit || bounds.bottom < box.y - limit || bounds.y > box.y + box.height + limit) continue
+    for (const box of read.boxes) {
+      if (read.id(box) === edge.source || read.id(box) === edge.target) continue
+      if (bounds.right < read.x(box) - limit || bounds.x > read.x(box) + read.width(box) + limit || bounds.bottom < read.y(box) - limit || bounds.y > read.y(box) + read.height(box) + limit) continue
       for (let i = 1; i < edge.points.length; i++) {
         const a = edge.points[i - 1]!, b = edge.points[i]!
         const horizontal = Math.abs(a.y - b.y) <= 0.01, vertical = Math.abs(a.x - b.x) <= 0.01
         if (horizontal === vertical) continue
-        const at = horizontal ? a.y : a.x, lo = horizontal ? box.y : box.x, hi = lo + (horizontal ? box.height : box.width)
-        const from = horizontal ? box.x : box.y, to = from + (horizontal ? box.width : box.height)
+        const at = horizontal ? a.y : a.x, lo = horizontal ? read.y(box) : read.x(box), hi = lo + (horizontal ? read.height(box) : read.width(box))
+        const from = horizontal ? read.x(box) : read.y(box), to = from + (horizontal ? read.width(box) : read.height(box))
         const run = Math.min(Math.max(horizontal ? a.x : a.y, horizontal ? b.x : b.y), to) - Math.max(Math.min(horizontal ? a.x : a.y, horizontal ? b.x : b.y), from)
         if (run <= BORDER_RUN) continue
         // Inside a node is a route through it (edgeThroughNode owns that);
         // inside a group a run along its frame still reads as the frame.
-        const gap = at <= lo ? lo - at : at >= hi ? at - hi : box.group ? Math.min(at - lo, hi - at) : Infinity
+        const gap = at <= lo ? lo - at : at >= hi ? at - hi : read.group(box) ? Math.min(at - lo, hi - at) : Infinity
         if (gap >= limit) continue
-        findings.push({ kind: 'borderRun', edge: index, box: box.id, detail: `${name} runs ${gap.toFixed(1)}px from ${box.id}'s border for ${run.toFixed(0)}px` })
+        findings.push({ kind: 'borderRun', edge: index, box: read.id(box), detail: `${name} runs ${gap.toFixed(1)}px from ${read.id(box)}'s border for ${run.toFixed(0)}px` })
         break
       }
     }
@@ -74,7 +92,7 @@ export function routeClearanceFindings(edges: readonly InkEdge[], boxes: readonl
     if (edge.source === edge.target) return
     for (const [id, points] of [[edge.source, edge.points], [edge.target, [...edge.points].reverse()]] as const) {
       const box = byId.get(id)
-      if (!box) continue
+      if (box === undefined) continue
       const end = points[0]!
       let k = 1
       while (k < points.length && Math.hypot(points[k]!.x - end.x, points[k]!.y - end.y) <= 0.01) k++
@@ -82,10 +100,10 @@ export function routeClearanceFindings(edges: readonly InkEdge[], boxes: readonl
       const first = points[k]!, length = Math.hypot(first.x - end.x, first.y - end.y)
       if (Math.abs(first.x - end.x) > 0.01 && Math.abs(first.y - end.y) > 0.01) continue
       const sides = [
-        { gap: Math.abs(end.x - box.x), normal: { x: -1, y: 0 }, along: end.y, from: box.y, to: box.y + box.height },
-        { gap: Math.abs(end.x - box.x - box.width), normal: { x: 1, y: 0 }, along: end.y, from: box.y, to: box.y + box.height },
-        { gap: Math.abs(end.y - box.y), normal: { x: 0, y: -1 }, along: end.x, from: box.x, to: box.x + box.width },
-        { gap: Math.abs(end.y - box.y - box.height), normal: { x: 0, y: 1 }, along: end.x, from: box.x, to: box.x + box.width },
+        { gap: Math.abs(end.x - read.x(box)), normal: { x: -1, y: 0 }, along: end.y, from: read.y(box), to: read.y(box) + read.height(box) },
+        { gap: Math.abs(end.x - read.x(box) - read.width(box)), normal: { x: 1, y: 0 }, along: end.y, from: read.y(box), to: read.y(box) + read.height(box) },
+        { gap: Math.abs(end.y - read.y(box)), normal: { x: 0, y: -1 }, along: end.x, from: read.x(box), to: read.x(box) + read.width(box) },
+        { gap: Math.abs(end.y - read.y(box) - read.height(box)), normal: { x: 0, y: 1 }, along: end.x, from: read.x(box), to: read.x(box) + read.width(box) },
       ].filter(side => side.gap <= ON_SIDE && side.along >= side.from - ON_SIDE && side.along <= side.to + ON_SIDE)
       // An end off its box's bounds (a curved outline, a lifeline) has no face to measure.
       const face = sides[0]
