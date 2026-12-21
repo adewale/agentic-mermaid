@@ -112,23 +112,23 @@ export function expandGroupsForMainShift(
   direction: Direction,
   delta: number,
 ): void {
+  expandGroupGeometryForMainShift(groups, group => group, group => group.children, (group, field, value) => { group[field] = value }, rects, direction, delta)
+}
+
+/** Same preorder, per-instance expansion and original scalar addition order. */
+export function expandGroupGeometryForMainShift<Group>(groups: readonly Group[], read: (group: Group) => FlowBox, children: (group: Group) => readonly Group[], write: (group: Group, field: keyof FlowBox, value: number) => void, rects: readonly FlowBox[], direction: Direction, delta: number): void {
+  const flatten = function* (items: readonly Group[]): Generator<Group> { for (const group of items) { yield group; yield* flatten(children(group)) } }
   if (delta <= 0) return
   const f = layoutFlow(direction)
-  const expanded = new Set<PositionedGroup>()
-  for (const group of flattenPositionedGroups(groups)) {
-    if (expanded.has(group) || !rects.some(rect => rectInsideGroup(rect, group))) continue
+  const expanded = new Set<Group>()
+  for (const group of flatten(groups)) {
+    if (expanded.has(group) || !rects.some(rect => rectInsideGroup(rect, read(group)))) continue
     expanded.add(group)
     if (f.isHorizontal) {
-      if (f.sign > 0) group.width += delta
-      else {
-        group.x -= delta
-        group.width += delta
-      }
-    } else if (f.sign > 0) group.height += delta
-    else {
-      group.y -= delta
-      group.height += delta
-    }
+      if (f.sign > 0) write(group, 'width', read(group).width + delta)
+      else { write(group, 'x', read(group).x - delta); write(group, 'width', read(group).width + delta) }
+    } else if (f.sign > 0) write(group, 'height', read(group).height + delta)
+    else { write(group, 'y', read(group).y - delta); write(group, 'height', read(group).height + delta) }
   }
 }
 
@@ -143,12 +143,12 @@ export function isCardinalDiamond(node: ShapeRoutingInput): boolean {
   return corners.every(corner => boundary.points.some(point => Math.hypot(point.x - corner.x, point.y - corner.y) <= 1e-6))
 }
 
-export function connectionPort(node: PositionedNode, side: 'N' | 'E' | 'S' | 'W' | DiamondFacet): Point {
+export function connectionPort(node: ShapeRoutingInput, side: 'N' | 'E' | 'S' | 'W' | DiamondFacet): Point {
   if (isCardinalDiamond(node) && (side === 'NE' || side === 'SE' || side === 'SW' || side === 'NW')) return diamondFacetPorts(node)[side]
   return shapePorts(node)[side as 'N' | 'E' | 'S' | 'W']
 }
 
-export function sourceEmissionPort(source: PositionedNode, direction: Direction, index: number, count: number): Point {
+export function sourceEmissionPort(source: ShapeRoutingInput, direction: Direction, index: number, count: number): Point {
   if (isCardinalDiamond(source)) {
     const portSets: Partial<Record<Direction, Array<'N' | 'E' | 'S' | 'W' | DiamondFacet>>> = count === 2
       ? { LR: ['NE', 'SE'], RL: ['NW', 'SW'], BT: ['NW', 'NE'], TD: ['SW', 'SE'], TB: ['SW', 'SE'] }
@@ -167,7 +167,7 @@ export function sourceEmissionPort(source: PositionedNode, direction: Direction,
   return pointOnRoutingBoundary(profile.boundary, f.sourceSide, cross) ?? { ...profile.sides[f.sourceSide].preferred }
 }
 
-export function targetFlowPort(target: PositionedNode, direction: Direction): Point {
+export function targetFlowPort(target: ShapeRoutingInput, direction: Direction): Point {
   return shapePorts(target)[layoutFlow(direction).targetSide]
 }
 
