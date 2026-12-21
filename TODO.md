@@ -51,9 +51,11 @@ route-contract extraction preserves the existing pipeline manifest and order.
   Zombie Mermaid, the gates and the sub-agent lanes. Implementation started:
   exact geometry/identity storage, transactional rollback, a provisional spatial
   index, the measured-text table and the real-input oracle are in place. The
-  rectangle/prepared-text leaves and complete packet backend documents are in
-  place; final public SVG finishing, remaining primitives, family ports and all
-  cutovers remain unfinished.
+  rectangle/prepared-text leaves, complete packet backend documents and a bounded
+  graph document writer are in place. Direct graph placement and the first eight
+  route stages match the observed reference corpus; remaining route stages,
+  branches/primitives, final output qualification, family ports and all cutovers
+  remain unfinished.
   [Progress and resume instructions](docs/project/basalt-progress.md)
   record landed evidence; lane `STATUS.md` files record work in progress.
   Owner decisions: no tracking issue on this one occasion, so this entry is
@@ -62,8 +64,11 @@ route-contract extraction preserves the existing pipeline manifest and order.
   accumulated smaller improvements are acceptable, so each cutover must be
   faster than what it replaces; Phase A must reproduce today's geometry
   exactly. Trident §5.1 prerequisites are implemented on `basalt/baseline`;
-  the isolated Basalt collector is pinned and reviewed. Partial Node evidence is
-  retained; browser, terminal and correctness baseline qualification remain open.
+  the isolated Basalt collector is pinned and reviewed. Node, browser and terminal
+  observations are retained with A/A noise; full baseline/correctness qualification
+  remains open. The exact original archive's partial Fidelity view review is
+  admitted, and a fresh functional collection is retained with its failures,
+  unsupported operations and adapter gaps.
   Work lands on `basalt-backend`;
   each family still on the old path is listed under "Open transitions" from
   its first cutover until the old path is deleted.

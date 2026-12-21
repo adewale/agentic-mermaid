@@ -1,0 +1,133 @@
+import { nodeBodiesOverlap, onShapeOutline } from '../../layout-rubric.ts'
+import { invalidEndpointApproaches } from '../../layout/route-geometry.ts'
+import type { LayoutCertificationViolation } from '../../layout/uncertified-layout.ts'
+import { positionedEdgeWarningIds } from '../../shared/edge-selectors.ts'
+import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
+import { rectangleFromSize } from '../../shared/rectangle.ts'
+import { readRouteLayoutInputs } from '../graph/route/model.ts'
+
+export interface GraphLayoutCheck {
+  readonly status: 'failed' | 'unverified'
+  readonly geometry: Readonly<{ identity: symbol; revision: number }>
+  readonly violations: readonly LayoutCertificationViolation[]
+  /** Only these actual hard predicates were inspected, never a whole rubric. */
+  readonly metrics: Readonly<{ nodeOverlaps: number; offOutlineEndpoints: number; endpointApproaches: number; edgeThroughNode: number }>
+  readonly checks: Readonly<{ operations: number; maxOperations: number; nodePairs: number; endpoints: number; routeNodeCandidates: number; segments: number; exhausted: boolean }>
+  readonly limitations: readonly string[]
+}
+
+/** Numeric final-geometry slice. Source shape/occurrence custody comes only
+ * from the actual RouteStorage constructor; geometry is read from live slabs.
+ * It cannot certify the complete layout, paint, SVG or terminal output.
+ */
+export function certifyGraphLayout(storage: unknown, options: { readonly maxOperations?: number } = {}): GraphLayoutCheck {
+  const input = readRouteLayoutInputs(storage), geometry = input.geometry, revision = geometry.revision
+  const maxOperations = options.maxOperations ?? 100_000
+  if (!Number.isSafeInteger(maxOperations) || maxOperations < 0) throw new RangeError('Layout check allowance must be a nonnegative safe integer')
+  let operations = 0, exhausted = false, nodePairs = 0, endpoints = 0, nodeOverlaps = 0, offOutlineEndpoints = 0, endpointApproaches = 0, edgeThroughNode = 0, routeNodeCandidates = 0, segments = 0
+  const violations: LayoutCertificationViolation[] = []
+  const work = (): boolean => { if (operations >= maxOperations) { exhausted = true; return false }; operations++; return true }
+  const issue = (kind: string, targets: readonly string[], detail: string): void => { violations.push(Object.freeze({ kind, targets: Object.freeze([...targets]), detail })) }
+  // Recompute x+width exactly as the old rubric does; authoritative slab right
+  // edges are useful for queries but must not change its narrow arithmetic.
+  const box = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]! })
+  const point = (at: number) => ({ x: geometry.points.x[at]!, y: geometry.points.y[at]! })
+  const nodeByBox = new Map(input.nodes.map((node, at) => [node.box, at])), nodeByOwner = new Map(input.nodes.map(node => [node.owner, node]))
+  // The rubric recomputes opposite edges; the index preserves supplied six-
+  // field rectangles. Either sum may round differently, on different nodes
+  // and axes. In that case no direction of indexed queries is a safe filter.
+  let pairFallback = false
+  for (const node of input.nodes) {
+    if (!work()) break
+    const a = box(node.box)
+    if (a.x + a.width !== geometry.boxes.right[node.box] || a.y + a.height !== geometry.boxes.bottom[node.box]) pairFallback = true
+  }
+  const inspectPair = (at: number, other: number): void => {
+    const a = input.nodes[at]!, b = input.nodes[other]!
+    nodePairs++
+    if (nodeBodiesOverlap(box(a.box), box(b.box))) {
+      nodeOverlaps++
+      issue('nodeOverlaps', [a.source.id, b.source.id], `${a.source.id} overlaps ${b.source.id}`)
+    }
+  }
+  if (!exhausted) for (const [at, node] of input.nodes.entries()) {
+    if (!work()) break
+    if (pairFallback) {
+      for (let other = at + 1; other < input.nodes.length; other++) {
+        if (!work()) break
+        inspectPair(at, other)
+      }
+    } else {
+      const a = box(node.box)
+      for (const ref of input.index.query(rectangleFromSize(a.x, a.y, a.width, a.height), 'interior')) {
+        if (!work()) break
+        const other = ref.kind === 'box' ? nodeByBox.get(ref.index) : undefined
+        if (other !== undefined && other > at) inspectPair(at, other)
+      }
+    }
+    if (exhausted) break
+  }
+  const warnings = positionedEdgeWarningIds(input.edges.map(edge => edge.presentation))
+  for (const edge of input.edges) {
+    if (!work()) break
+    const start = geometry.paths.pointStart[edge.path]!, count = geometry.paths.pointCount[edge.path]!, points: { x: number; y: number }[] = []
+    for (let at = start; at < start + count; at++) { if (!work()) break; points.push(point(at)) }
+    if (exhausted) break
+    const source = nodeByOwner.get(edge.from), target = nodeByOwner.get(edge.to), id = `${edge.presentation.source}->${edge.presentation.target}`, warning = warnings.get(edge.presentation)!
+    const shape = (node: NonNullable<typeof source>) => ({ ...box(node.box), shape: node.source.shape, semanticShape: node.source.semanticShape, borders: node.source.borders, inlineStyle: node.inlineStyle })
+    // Old off-outline checks include invisible edges. Only the approach audit
+    // excludes them. A group owner is not silently promoted to a node outline.
+    for (const [node, end, name] of [[source, points[0], 'source'], [target, points.at(-1), 'target']] as const) {
+      if (!node) continue
+      if (!work()) break
+      endpoints++
+      if (!end || !onShapeOutline(shape(node), end)) {
+        offOutlineEndpoints++
+        issue('offOutlineEndpoints', [warning, node.source.id], end ? `${id} ${name} on ${node.source.id}(${node.source.shape}) at (${end.x.toFixed(1)},${end.y.toFixed(1)})` : `${id} missing ${name} endpoint on ${node.source.id}`)
+      }
+    }
+    if (exhausted) break
+    if (edge.presentation.style !== 'invisible' && work()) {
+      const invalid = invalidEndpointApproaches({ points }, source && shape(source), target && shape(target))
+      if (invalid) { endpointApproaches += invalid; issue('endpointApproaches', [warning], `${id}: ${invalid} inward or tangent exact endpoint shaft(s)`) }
+    }
+    if (exhausted) break
+    if (points.length < 2) continue
+    const bounds = routeBounds(points), candidates = new Set<number>()
+    if (pairFallback) {
+      for (let at = 0; at < input.nodes.length; at++) candidates.add(at)
+    } else {
+      for (const ref of input.index.query(bounds, 'interior')) {
+        if (!work()) break
+        const at = ref.kind === 'box' ? nodeByBox.get(ref.index) : undefined
+        if (at !== undefined) candidates.add(at)
+      }
+    }
+    if (exhausted) break
+    // Preserve the old node roster and first-hit segment order, including
+    // invisible edges. An ancestor or shared paint owner is not an exemption.
+    for (const at of [...candidates].sort((a, b) => a - b)) {
+      if (!work()) break
+      routeNodeCandidates++
+      const node = input.nodes[at]!, body = shape(node)
+      if (node.source.id === edge.presentation.source || node.source.id === edge.presentation.target || routeMissesShapeBox(bounds, body)) continue
+      for (let segment = 1; segment < points.length; segment++) {
+        if (!work()) break
+        segments++
+        if (segmentThroughShape(points[segment - 1]!, points[segment]!, body)) {
+          edgeThroughNode++
+          issue('edgeThroughNode', [warning, node.source.id], `${id} segment ${segment} through ${node.source.id}`)
+          break
+        }
+      }
+      if (exhausted) break
+    }
+    if (exhausted) break
+  }
+  readRouteLayoutInputs(storage)
+  if (geometry.revision !== revision) throw new TypeError('Layout geometry changed during certification')
+  return Object.freeze({ status: violations.length ? 'failed' : 'unverified', geometry: Object.freeze({ identity: geometry.identity, revision }), violations: Object.freeze(violations),
+    metrics: Object.freeze({ nodeOverlaps, offOutlineEndpoints, endpointApproaches, edgeThroughNode }), checks: Object.freeze({ operations, maxOperations, nodePairs, endpoints, routeNodeCandidates, segments, exhausted }),
+    limitations: Object.freeze(['Only node body overlap, node outline endpoints, exact endpoint approaches and foreign-node polyline crossings are inspected; no passed whole-layout receipt is available.', 'The spatial index is broad phase only. Groups, complete correspondence, route/route crossings, full route obligations, labels, viewport, paint and terminal certification remain unverified.', ...(exhausted ? ['The check allowance was exhausted; unvisited obligations remain unverified.'] : [])]),
+  })
+}

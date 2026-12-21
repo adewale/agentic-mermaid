@@ -1,4 +1,4 @@
-import type { BoxColumns, BoxInput, BoxRole, GeometryCheckpoint, GeometrySlab, GeometryUnit, GeometryView, NumericColumn, PathInput, PointColumns, PointInput, PointRole } from './geometry.ts'
+import type { BoxColumns, BoxInput, BoxRole, EllipseInput, GeometryCheckpoint, GeometrySlab, GeometryUnit, GeometryView, NumericColumn, PathInput, PointColumns, PointInput, PointRole } from './geometry.ts'
 import type { IdentityTable } from './tables.ts'
 
 const identityTables = new WeakMap<object, IdentityTable>()
@@ -71,6 +71,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
   const boxes = new Columns(['owner', 'x', 'y', 'width', 'height', 'right', 'bottom'] as const)
   const points = new Columns(['owner', 'x', 'y', 'active'] as const)
   const paths = new Columns(['owner', 'pointStart', 'pointCount'] as const)
+  const ellipses = new Columns(['owner', 'cx', 'cy', 'rx', 'ry'] as const)
   const boxRoles: BoxRole[] = [], pointRoles: PointRole[] = []
   const boxView: BoxColumns = Object.freeze({ ...boxes.view, role: readonlyRoles(boxRoles) })
   const pointView: PointColumns = Object.freeze({ ...points.view, role: readonlyRoles(pointRoles) })
@@ -92,10 +93,17 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
     if (!['node', 'group', 'label', 'marker', 'region'].includes(row.role) || row.width < 0 || row.height < 0 || row.right < row.x || row.bottom < row.y) throw new RangeError('Invalid box dimensions, edges or role')
     return row
   }
+  const ellipse = (input: EllipseInput): EllipseInput => {
+    const row = { owner: input.owner, cx: input.cx, cy: input.cy, rx: input.rx, ry: input.ry }
+    owner(row.owner)
+    for (const value of [row.cx, row.cy, row.rx, row.ry]) coordinate(value)
+    if (row.rx < 0 || row.ry < 0 || ![row.cx - row.rx, row.cx + row.rx, row.cy - row.ry, row.cy + row.ry].every(Number.isFinite)) throw new RangeError('Invalid ellipse radii or bounds')
+    return row
+  }
   const point = (input: PointInput) => {
     const row = { owner: input.owner, role: input.role, x: input.x, y: input.y, active: 1 }
     owner(row.owner); coordinate(row.x); coordinate(row.y)
-    if (row.role !== 'route' && row.role !== 'curve-control' && row.role !== 'port' && row.role !== 'text-anchor') throw new RangeError('Invalid point role')
+    if (row.role !== 'route' && row.role !== 'curve-control' && row.role !== 'shape-vertex' && row.role !== 'port' && row.role !== 'text-anchor') throw new RangeError('Invalid point role')
     return row
   }
   const path = (input: PathInput): PathInput => {
@@ -114,7 +122,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
   const slab: GeometrySlab<Unit> = {
     identity, unit,
     get revision() { return revision },
-    boxes: boxView, points: pointView, paths: paths.view,
+    boxes: boxView, points: pointView, paths: paths.view, ellipses: ellipses.view,
     appendBox(input) {
       const row = box(input), prior = boxes.length
       boxes.append(row); boxRoles.push(row.role)
@@ -128,6 +136,18 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
       const old = boxes.read(at), role = boxRoles[at]!
       boxes.write(at, row); boxRoles[at] = row.role
       changed(() => { boxes.write(at, old); boxRoles[at] = role })
+    },
+    appendEllipse(input) {
+      const row = ellipse(input), prior = ellipses.length
+      ellipses.append(row); changed(() => ellipses.truncate(prior))
+      return prior
+    },
+    setEllipse(at, input) {
+      index(at, ellipses.length)
+      const row = ellipse(input)
+      if (ellipses.same(at, row)) return
+      const old = ellipses.read(at)
+      ellipses.write(at, row); changed(() => ellipses.write(at, old))
     },
     appendPoint(input) {
       const row = point(input), prior = points.length
@@ -198,6 +218,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
         boxes: Object.freeze({ ...boxes.snapshot(), role: Object.freeze([...boxRoles]) }),
         points: Object.freeze({ ...points.snapshot(), role: Object.freeze([...pointRoles]) }),
         paths: paths.snapshot(),
+        ellipses: ellipses.snapshot(),
       })
     },
     checkpoint() {

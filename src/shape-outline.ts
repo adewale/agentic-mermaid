@@ -94,6 +94,36 @@ const path = (
   },
 })
 
+/** Only the official Document shape's existing M/H/V/Q/Q/Z operands. */
+export interface DocumentNodePathOperands {
+  readonly kind: 'document-path'
+  readonly start: Readonly<Point>
+  readonly topRight: Readonly<Point>
+  readonly rightShoulder: Readonly<Point>
+  readonly firstControl: Readonly<Point>
+  readonly middle: Readonly<Point>
+  readonly secondControl: Readonly<Point>
+  readonly leftShoulder: Readonly<Point>
+}
+interface NumericDocumentNodeOutline { geometry: DocumentNodePathOperands; paint: MarkPaint }
+function applyStrokeDash(mark: MarkPaint, dash: string): void {
+  if (mark.stroke && mark.stroke !== 'none') mark.strokeDasharray = dash
+}
+export function documentNodeOutline(node: ShapeRoutingInput, paint: Paint, numeric: true): NumericDocumentNodeOutline
+export function documentNodeOutline(node: ShapeRoutingInput, paint: Paint, numeric?: false): RenderedShapeOutline
+/** One operand authority. The selected numeric branch builds no d/Scene/ink. */
+export function documentNodeOutline(node: ShapeRoutingInput, paint: Paint, numeric = false): NumericDocumentNodeOutline | RenderedShapeOutline {
+  const { x, y, width: w, height: h } = node
+  const right = x + w, bottom = y + h, cx = x + w / 2
+  const shoulderY = bottom - 8, firstX = x + w * .75, firstY = bottom + 2, secondX = x + w * .25, secondY = bottom - 18
+  if (numeric) {
+    const selectedPaint = surface(paint)
+    if (paint.strokeDasharray !== undefined) applyStrokeDash(selectedPaint, paint.strokeDasharray)
+    return { geometry: { kind: 'document-path', start: { x, y }, topRight: { x: right, y }, rightShoulder: { x: right, y: shoulderY }, firstControl: { x: firstX, y: firstY }, middle: { x: cx, y: shoulderY }, secondControl: { x: secondX, y: secondY }, leftShoulder: { x, y: shoulderY } }, paint: selectedPaint }
+  }
+  return path(node, `M${x} ${y}H${right}V${shoulderY}Q${firstX} ${firstY} ${cx} ${shoulderY}Q${secondX} ${secondY} ${x} ${shoulderY}Z`, paint)
+}
+
 /**
  * The single renderer/routing authority for flowchart and state node shapes.
  * Every output couples its Scene geometry, the paint of each piece, and route
@@ -114,7 +144,7 @@ export function shapeOutline(
   const dash = paint.strokeDasharray
   if (dash !== undefined) {
     for (const mark of [shape.paint, ...shape.childPaints ?? []]) {
-      if (mark.stroke && mark.stroke !== 'none') mark.strokeDasharray = dash
+      applyStrokeDash(mark, dash)
     }
   }
   return shape
@@ -724,7 +754,7 @@ function semanticOutline(node: ShapeRoutingInput, paint: Paint): RenderedShapeOu
       }
     }
     case 'div-rect': return decoratedRect(node, [{ kind: 'line', x1: x, y1: y + DIVIDED_BAND, x2: right, y2: y + DIVIDED_BAND }], paint)
-    case 'doc': return path(node, `M${x} ${y}H${right}V${bottom - 8}Q${x + w * .75} ${bottom + 2} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 18} ${x} ${bottom - 8}Z`, paint)
+    case 'doc': return documentNodeOutline(node, paint)
     case 'tri': return polygon([{ x: cx, y }, { x: right, y: bottom }, { x, y: bottom }], paint)
     case 'fork': {
       const m = symbolBox(node, LABEL_ROOM.fork as { width: number; height: number })

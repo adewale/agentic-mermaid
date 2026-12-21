@@ -694,6 +694,15 @@ function allocateRoutePortsImpl(
   return { byEdge, sideUse }
 }
 
+/** The origin pass's existing paint-margin arithmetic, shared by scalar and
+ * slab consumers. Undefined retains the original no-write early returns. */
+export function nonNegativeOriginOffset(minX: number, minY: number, padding: number): Readonly<{ dx: number; dy: number }> | undefined {
+  if (minX >= PAINT_MARGIN && minY >= PAINT_MARGIN) return undefined
+  const dx = minX < 0 ? -minX + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minX)
+  const dy = minY < 0 ? -minY + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minY)
+  return dx === 0 && dy === 0 ? undefined : { dx, dy }
+}
+
 /** Translate all positioned geometry together so the public canvas origin is non-negative.
  * Optional label paint padding retains opaque halos beyond the measured pill. */
 export function translateGeometryToNonNegativeOrigin(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], padding: number, style?: LabelMetricsStyle, labelPaintPadding = 0): void {
@@ -725,10 +734,9 @@ export function translateGeometryToNonNegativeOrigin(nodes: PositionedNode[], ed
   }
   // A pass may move geometry toward the origin after the padding was laid
   // out; it still keeps the paint backends' margin from the canvas edge.
-  if (minX >= PAINT_MARGIN && minY >= PAINT_MARGIN) return
-  const dx = minX < 0 ? -minX + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minX)
-  const dy = minY < 0 ? -minY + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minY)
-  if (dx === 0 && dy === 0) return
+  const offset = nonNegativeOriginOffset(minX, minY, padding)
+  if (!offset) return
+  const { dx, dy } = offset
   const moveGroup = (group: PositionedGroup): void => {
     group.x += dx
     group.y += dy

@@ -3,6 +3,8 @@ import type { ConnectorDirection, MarkerDescriptor, SceneDoc, SceneNode, ScenePo
 import * as marks from './marks.ts'
 import type { ConnectorPathCommands } from './connector-geometry.ts'
 import type { DiagramColors } from '../theme.ts'
+import type { DocumentNodePathOperands } from '../shape-outline.ts'
+import type { MarkPaint } from './ir.ts'
 
 /** One lowering program, with a consumer selected before any marks are built. */
 export interface DrawingDocument<T> extends Omit<SceneDoc, 'parts'> { parts: T[] }
@@ -22,6 +24,11 @@ export interface GraphNodeGroupRecipe<T> {
   readonly href?: string
   readonly floatingNoteId?: string
   readonly channels?: SemanticChannels
+  /** Exact primary label and frame children, not an owner/text-name heuristic. */
+  readonly labelChild?: T
+  readonly frameChild?: T
+  /** Existing projection's semantic whole-node frame; never paint/ink evidence. */
+  readonly labelObligation?: Readonly<{ id: string; frame: 'node'; available: Readonly<{ x: number; y: number; width: number; height: number }> }>
   readonly children: readonly { node: T; indent: number }[]
 }
 /** Current companion-label wrapper around halo, pill and prepared text. */
@@ -33,6 +40,34 @@ export interface GraphEdgeLabelGroupRecipe<T> {
   readonly to: string
   readonly label: string
   readonly children: readonly { node: T; indent: number }[]
+}
+/** Existing ordinary/concurrency subgraph wrapper; no opaque markup. */
+export interface GraphSubgraphGroupRecipe<T> {
+  readonly kind: 'subgraph' | 'concurrency-region'
+  readonly id: string
+  readonly publicId: string
+  readonly label?: string
+  readonly parentId?: string
+  readonly poolLane: boolean
+  readonly sideHeader: boolean
+  readonly children: readonly { node: T; indent: number }[]
+}
+export interface GraphHeaderBandRecipe {
+  readonly id: string
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly radius: number
+  readonly side?: 'left' | 'right'
+  readonly paint: Readonly<{ fill: string; stroke: string; strokeWidth?: string; strokeDasharray?: string }>
+}
+/** Official Document node geometry selected before its old d serialization. */
+export interface GraphDocumentNodePathRecipe {
+  readonly id: string
+  readonly role: 'node'
+  readonly geometry: DocumentNodePathOperands
+  readonly paint: Readonly<MarkPaint>
 }
 /** Actual graph resources and final-order edge metadata; no raw SVG/attrs. */
 export interface GraphMarkerDefinitionsRecipe {
@@ -64,6 +99,10 @@ export type DrawingFactory<T> = {
   [K in 'shape' | 'text' | 'connector' | 'documentOpen' | 'documentContent' | 'documentText' | 'definitions' | 'documentClose']: (...args: Parameters<typeof marks[K]>) => T
 } & {
   commonDocumentOpen?(recipe: CommonDocumentRecipe): T
+  graphDocumentOpen?(recipe: CommonDocumentRecipe): T
+  graphSubgraphGroup?(recipe: GraphSubgraphGroupRecipe<T>): T
+  graphHeaderBand?(recipe: GraphHeaderBandRecipe): T
+  graphDocumentNodePath?(recipe: GraphDocumentNodePathRecipe): T
   graphNodeGroup?(recipe: GraphNodeGroupRecipe<T>): T
   graphEdgeLabelGroup?(recipe: GraphEdgeLabelGroupRecipe<T>): T
   graphMarkerDefinitions?(recipe: GraphMarkerDefinitionsRecipe): T

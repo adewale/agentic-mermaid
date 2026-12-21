@@ -66,10 +66,20 @@ export function drawnStateNoteConnector(graph: Pick<PositionedGraph, 'nodes' | '
   flatten(graph.groups)
   const anchor = graph.nodes.find(n => n.id === note.target) ?? frames.find(g => g.id === note.target)
   if (!anchor) return undefined
+  return drawnStateNoteLeader(note, anchor, visit => {
+    for (const box of [...graph.nodes, ...frames, ...graph.notes ?? []]) if (box !== note && box.id !== note.target) visit(box)
+  })
+}
+
+/** The existing conditional-leader predicate over actual ordered box reads.
+ * The caller excludes the current note and target IDs; enclosing frames and
+ * exact segment tests stay here. No positioned graph or copied notes enter. */
+export function drawnStateNoteLeader(note: Pick<PositionedStateNote, 'x' | 'y' | 'width' | 'height' | 'side' | 'across'>, anchor: Box, visitOther: (visit: (box: Box) => void) => void): Point[] | undefined {
   const points = stateNoteConnector(note, anchor)
-  const inside = (box: { x: number; y: number; width: number; height: number }): boolean =>
+  const inside = (box: Box): boolean =>
     box.x <= anchor.x && box.y <= anchor.y && box.x + box.width >= anchor.x + anchor.width && box.y + box.height >= anchor.y + anchor.height
-  const others = [...graph.nodes, ...frames, ...graph.notes ?? []].filter(box => box !== note && box.id !== note.target && !inside(box))
+  const others: Box[] = []
+  visitOther(box => { if (!inside(box)) others.push(box) })
   const crosses = points.slice(1).some((b, i) => {
     const a = points[i]!
     return others.some(o => Math.min(a.x, b.x) < o.x + o.width && Math.max(a.x, b.x) > o.x && Math.min(a.y, b.y) < o.y + o.height && Math.max(a.y, b.y) > o.y)
