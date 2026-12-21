@@ -52,7 +52,7 @@ route-contract extraction preserves the existing pipeline manifest and order.
   exact geometry/identity storage, transactional rollback, a provisional spatial
   index, the measured-text table and the real-input oracle are in place. The
   rectangle/prepared-text leaves, complete packet backend documents and a bounded
-  graph document writer are in place. Direct graph placement and the first ten
+  graph document writer are in place. Direct graph placement and the first eleven
   route stages match the observed reference corpus; remaining route stages,
   branches/primitives, final output qualification, family ports and all cutovers
   remain unfinished.
