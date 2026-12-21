@@ -1,9 +1,9 @@
 import { connectorMarkerPaintRegions, emittedDefaultTextBands, paintedStrokeExtent } from '../../scene/bounds.ts'
-import { MAX_OCCLUSION_OPERATIONS, MAX_OCCLUSION_PAIRS, markerInkWitnesses, markerHasInk, type PaintCertificationIssue, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
+import { MAX_OCCLUSION_OPERATIONS, MAX_OCCLUSION_PAIRS, contains, TOLERANCE, markerInkWitnesses, markerHasInk, type PaintCertificationIssue, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import type { MarkerDescriptor } from '../../scene/ir.ts'
 import { MIN_DEVICE_SCALE } from '../../scene/stroke-joins.ts'
 import { tryParseCssColor } from '../../shared/color-math.ts'
-import { inflateRectangle, rectangleFromEdges, rectanglesOverlap, type Rectangle } from '../../shared/rectangle.ts'
+import { inflateRectangle, rectangleFromEdges, rectangleFromSize, rectanglesOverlap, type Rectangle } from '../../shared/rectangle.ts'
 import type { GeometryView } from '../core/geometry.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import { createSpatialIndex } from '../core/index.ts'
@@ -40,7 +40,7 @@ export interface GraphPaintCheck {
   readonly observation: WrittenGraphDocument['emission']
   /** Broad-phase painted envelopes, including actual stroke extent. */
   readonly rectangles: Readonly<{ geometry: GeometryView<'raw-pixel'>; occurrences: readonly Occurrence[] }>
-  readonly texts: Readonly<{ geometry: GeometryView<'raw-pixel'>; occurrences: readonly Occurrence[] }>
+  readonly texts: Readonly<{ geometry: GeometryView<'raw-pixel'>; allocation: GeometryView<'raw-pixel'>; occurrences: readonly Occurrence[] }>
   /** Conservative marker footprints; inkEstablished also requires the existing
    * visible-ink witness. Boxes alone never prove a marker was drawn. */
   readonly markers: Readonly<{ geometry: GeometryView<'raw-pixel'>; occurrences: readonly MarkerOccurrence[] }>
@@ -67,15 +67,15 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
   const emission = output.emission, leaves = output.components.labelLeaves, observed = leaves?.observation.geometry
   if (!leaves || !observed || observed.unit !== 'raw-pixel' || !sameGeometry(emission.source, output.source) || !sameGeometry(leaves.source, output.source)
     || !sameGeometry(emission.leafGeometry, observed) || !sameGeometry(emission.connectorGeometry, output.components.observation.geometry)) throw new TypeError('Graph emission has mismatched geometry identity or revision')
-  const identities = createIdentityTable(''), painted = createGeometrySlab('raw-pixel', identities), occupied = createGeometrySlab('raw-pixel', identities), markerGeometry = createGeometrySlab('raw-pixel', identities)
+  const identities = createIdentityTable(''), painted = createGeometrySlab('raw-pixel', identities), occupied = createGeometrySlab('raw-pixel', identities), allocated = createGeometrySlab('raw-pixel', identities), markerGeometry = createGeometrySlab('raw-pixel', identities)
   const rectangles: RectangleRow[] = [], texts: TextRow[] = [], markers: MarkerRow[] = [], issues: PaintCertificationIssue[] = []
-  let failed = false, exhausted = false, operations = 0, pairs = 0, measured = 0, nonPainting = 0
+  let failed = false, exhausted = false, operations = 0, pairs = 0, measured = 0, nonPainting = 0, labels = 0
   const issue = (value: PaintCertificationIssue, failure = false): void => {
     if (issues.length < 64) issues.push(Object.freeze(value))
     else if (failure && !failed) issues[issues.length - 1] = Object.freeze(value)
     if (failure) failed = true
   }
-  issue({ code: 'OUTPUT_SCOPE', message: 'Graph rectangle/default ASCII text and straight polygon-marker cover only; complete glyph, shape, connector, marker and final viewport certification remain incomplete' })
+  issue({ code: 'OUTPUT_SCOPE', message: 'Graph rectangle/default ASCII text cover, bound rectangular node-label allocation and straight polygon-marker cover only; complete glyph, shape, connector, marker and final viewport certification remain incomplete' })
   const work = (): boolean => {
     if (operations >= maxOperations) { exhausted = true; return false }
     operations++
@@ -193,7 +193,38 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
       const bands = known && root?.strategy === 'continuous-fit' && root.y !== undefined && root.dy !== undefined && root.textLength !== undefined && typography
         && fill && fill[3]! > 0 && (op.paint.stroke === undefined || absentPaint(op.paint.stroke))
         ? emittedDefaultTextBands({ block: root.block, x: root.x, y: root.y, dy: root.dy, textLength: root.textLength, anchor: root.anchor, ...typography, fontFamily: typography.fontFamily ?? document!.fontFamilyTemplate }) : undefined
+      if (event.labelObligation) {
+        labels++
+        const obligation = event.labelObligation, frame = obligation.availableOperation === undefined ? undefined : leaves.observation.operations[obligation.availableOperation]
+        const numbers = frame?.numbers, declared = obligation.declaredAvailable
+        // Semantic custody is not paint. The exact direct rectangle is useful
+        // even when transparent; stroke and rounded corners do not enlarge it.
+        const mapped = frame?.kind === 'rect' && frame.complete && frame.primitive.kind === 'box'
+          && frame.declaredOwner.index === op.declaredOwner.index && numbers
+          && numbers.x === declared.x && numbers.y === declared.y && numbers.width === declared.width && numbers.height === declared.height
+          && root && Number(root.x) === obligation.declaredPlacement.x && Number(root.y) === obligation.declaredPlacement.y
+        if (bands && mapped && work()) {
+          const at = frame.primitive.index, boxes = observed.boxes
+          const available = rectangleFromEdges(boxes.x[at]!, boxes.y[at]!, boxes.right[at]!, boxes.bottom[at]!)
+          const viewport = rectangleFromSize(output.viewport.x, output.viewport.y, output.viewport.width, output.viewport.height)
+          // The old whole-canvas special case uses repaired final bounds. This
+          // writer has only a fixed viewport, so it cannot establish that case.
+          const canvasFrame = available.x === viewport.x && available.y === viewport.y && available.width === viewport.width && available.height === viewport.height
+          const block = root!.block, placement = obligation.declaredPlacement
+          const rawLeft = placement.x - (root!.anchor === 'start' ? 0 : root!.anchor === 'end' ? block.width : block.width / 2)
+          const rawAllocation = rectangleFromSize(rawLeft, placement.y - block.height / 2, block.width, block.height)
+          const rawContains = contains(rectangleFromSize(declared.x, declared.y, declared.width, declared.height), rawAllocation, TOLERANCE)
+          const writtenContains = contains(available, bands.allocation, TOLERANCE)
+          // Floating association/formatting must not turn a former boundary
+          // pass into a new definite defect. Both exact predicates must agree.
+          if (rawContains !== writtenContains) issue({ code: 'UNMEASURED_PAINT', id: obligation.id, message: 'Raw and emitted allocation predicates disagree at the formatting boundary' })
+          if (!canvasFrame && finite(bands.allocation) && !writtenContains && !rawContains) {
+            issue({ code: 'LABEL_CONTAINMENT', id: obligation.id, message: 'Primary label allocation exceeds its genuinely emitted declared node frame' }, true)
+          }
+        } else issue({ code: 'UNMEASURED_PAINT', id: obligation.id, message: 'Primary label frame, default allocation or raw-to-written boundary remains unproved' })
+      }
       if (bands && finite(bands.occupied)) {
+        allocated.appendBox({ owner: owner(op.declaredOwner.id, op.declaredOwner.role), role: 'label', ...bands.allocation })
         occupied.appendBox({ owner: owner(op.declaredOwner.id, op.declaredOwner.role), role: 'label', ...bands.occupied })
         texts.push(Object.freeze({ ...occurrence, bounds: bands.occupied })); measured++
       } else issue({ code: 'UNMEASURED_PAINT', id, message: 'Text lacks supported default-execution, emitted placement, bundled face or continuous-fit facts' })
@@ -260,16 +291,16 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
     }
   }
   if (exhausted) {
-    if (issues.length === 64) issues.splice(issues.findLastIndex(item => item.code !== 'TEXT_OCCLUDED' && item.code !== 'MARKER_OCCLUDED'), 1)
+    if (issues.length === 64) issues.splice(issues.findLastIndex(item => item.code !== 'TEXT_OCCLUDED' && item.code !== 'MARKER_OCCLUDED' && item.code !== 'LABEL_CONTAINMENT'), 1)
     issue({ code: 'CHECK_BUDGET', message: 'Graph text-cover checking exhausted its operation or candidate-pair allowance' })
   }
   const primitives = leaves.observation.operations.length + output.components.observation.operations.length + output.surfaces.length
   const viewport = Object.freeze({ x: output.viewport.x, y: output.viewport.y, width: output.viewport.width, height: output.viewport.height })
   const receipt: PaintLayoutCertification = Object.freeze({ version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : 'unverified', viewport, attempts: 1, repairs: Object.freeze([]),
     coverage: Object.freeze({ measured, unmeasured: Math.max(0, primitives - measured - nonPainting), preparedText: texts.length, fallbackText: 0, conditional: 0 }),
-    checks: Object.freeze({ primitives, labels: 0, occlusionPairs: pairs, maxOcclusionPairs: maxPairs, operations, maxOperations, markers: markers.length }),
+    checks: Object.freeze({ primitives, labels, occlusionPairs: pairs, maxOcclusionPairs: maxPairs, operations, maxOperations, markers: markers.length }),
     issues: Object.freeze(issues), minimumDeviceScale: MIN_DEVICE_SCALE,
-    limitations: Object.freeze(['Supported default-measured Inter ASCII text and nonempty straight polygon-arrow ink fully inside later emitted opaque rectangle interiors can fail this check.', 'Actual output order and ancestor presentation are retained; declared identities and index envelopes do not prove ink. Custom profiles, fragments, other faces, resources, nonrectangular surfaces and unsupported marker placements remain unknown.', 'Complete connector/marker ink, label allocation containment and final viewport repair remain unverified. This check never passes a whole graph or selects a public rendering route.']),
+    limitations: Object.freeze(['Supported default-measured Inter ASCII text and nonempty straight polygon-arrow ink fully inside later emitted opaque rectangle interiors can fail this check.', 'Actual output order and ancestor presentation are retained; declared identities and index envelopes do not prove ink. Custom profiles, fragments, other faces, resources, nonrectangular surfaces and unsupported marker placements remain unknown.', 'Only bound, unchanged-format direct rectangular node frames support allocation containment; other label frames, complete connector/marker ink and final viewport repair remain unverified. This check never passes a whole graph or selects a public rendering route.']),
   })
-  return Object.freeze({ output, source: output.source, observation: emission, rectangles: Object.freeze({ geometry, occurrences: Object.freeze(rectangles) }), texts: Object.freeze({ geometry: occupied.snapshot(), occurrences: Object.freeze(texts) }), markers: Object.freeze({ geometry: markerGeometry.snapshot(), occurrences: Object.freeze(markers) }), receipt })
+  return Object.freeze({ output, source: output.source, observation: emission, rectangles: Object.freeze({ geometry, occurrences: Object.freeze(rectangles) }), texts: Object.freeze({ geometry: occupied.snapshot(), allocation: allocated.snapshot(), occurrences: Object.freeze(texts) }), markers: Object.freeze({ geometry: markerGeometry.snapshot(), occurrences: Object.freeze(markers) }), receipt })
 }

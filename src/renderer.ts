@@ -801,6 +801,7 @@ export function renderNode<T>(marks: DrawingFactory<T>, node: PositionedNode, fo
       className: classAttr, label: node.label, shape: node.shape,
       ...(semantic ? { semanticShape: semantic } : {}), ...(href ? { href } : {}),
       ...(floatingNoteId !== undefined ? { floatingNoteId } : {}), children, channels,
+      ...(label && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: node.x, y: node.y, width: node.width, height: node.height } } } : {}),
     }
     return marks.graphNodeGroup(recipe)
   }

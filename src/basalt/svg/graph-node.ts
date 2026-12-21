@@ -16,7 +16,7 @@ type ShapeFields = Parameters<DrawingFactory<Token>['shape']>[0]
 type TextFields = Parameters<DrawingFactory<Token>['text']>[0]
 type Token = { kind: 'shape'; fields: ShapeFields } | { kind: 'text'; fields: TextFields } | { kind: 'group'; recipe: GraphNodeGroupRecipe<Token> }
 export interface RecordedGraphNode {
-  readonly recipe: Omit<GraphNodeGroupRecipe<never>, 'children'>
+  readonly recipe: Omit<GraphNodeGroupRecipe<never>, 'children' | 'labelChild' | 'frameChild' | 'labelObligation'>
   readonly list: LeafPaintList<'raw-pixel'>
 }
 export interface WrittenGraphNode {
@@ -51,7 +51,7 @@ export function recordGraphNode(context: RenderContext<PositionedGraph>, node: P
   const token = renderNode(factory, node, font, style, context.colors, context.resolved.renderOptions.security !== 'strict')
   if (token.kind !== 'group') unsupported()
   const input = token.recipe
-  only(input, ['id', 'publicId', 'role', 'className', 'label', 'shape', 'semanticShape', 'href', 'floatingNoteId', 'channels', 'children'])
+  only(input, ['id', 'publicId', 'role', 'className', 'label', 'shape', 'semanticShape', 'href', 'floatingNoteId', 'channels', 'children', 'labelChild', 'frameChild', 'labelObligation'])
   if (input.role !== 'node' && input.role !== 'note') unsupported()
   if (input.channels !== undefined || !/^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/.test(input.className)) unsupported()
   for (const value of [input.id, input.publicId, input.label, input.shape, input.semanticShape, input.href, input.floatingNoteId]) if (value !== undefined && (typeof value !== 'string' || xmlCarriableText(value) !== value)) unsupported()
