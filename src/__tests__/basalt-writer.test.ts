@@ -856,7 +856,12 @@ describe('Basalt complete closed graph document', () => {
       const attributes = Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])), points = written.emission.surfaceGeometry.points, geometry = fact.geometry
       expect(attributes.d!.match(/[MHVQZ]/g)).toEqual(['M', 'H', 'V', 'Q', 'Q', 'Z'])
       const actual = attributes.d!.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)!.map(Number)
-      expect(actual).toEqual([points.x[geometry.start], points.y[geometry.start], points.x[geometry.topRight], points.y[geometry.rightShoulder], points.x[geometry.firstControl], points.y[geometry.firstControl], points.x[geometry.middle], points.y[geometry.middle], points.x[geometry.secondControl], points.y[geometry.secondControl], points.x[geometry.leftShoulder], points.y[geometry.leftShoulder]])
+      const coordinate = (values: ArrayLike<number>, at: number): number => {
+        const value = values[at]
+        if (value === undefined) throw new Error('Missing emitted Document point coordinate')
+        return value
+      }
+      expect(actual).toEqual([coordinate(points.x, geometry.start), coordinate(points.y, geometry.start), coordinate(points.x, geometry.topRight), coordinate(points.y, geometry.rightShoulder), coordinate(points.x, geometry.firstControl), coordinate(points.y, geometry.firstControl), coordinate(points.x, geometry.middle), coordinate(points.y, geometry.middle), coordinate(points.x, geometry.secondControl), coordinate(points.y, geometry.secondControl), coordinate(points.x, geometry.leftShoulder), coordinate(points.y, geometry.leftShoulder)])
       for (const key of ['start', 'topRight', 'rightShoulder', 'firstControl', 'middle', 'secondControl', 'leftShoulder'] as const) {
         const at = geometry[key]
         expect(points.owner[at]).toBe(fact.declaredOwner); expect(points.active[at]).toBe(1)
