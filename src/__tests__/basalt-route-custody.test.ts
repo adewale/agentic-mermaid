@@ -1,3 +1,4 @@
+import { placeRouteStateNotes } from '../basalt/graph/route/notes.ts'
 import { expect, test } from 'bun:test'
 import { layoutGraphSync, withGraphPlacementInputObserver } from '../layout-engine.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
@@ -8,7 +9,7 @@ import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { extractDirectRoutes } from '../basalt/graph/route/index.ts'
 import { preparePixelText, transferRetainedPixelText, isImmutablePixelTextPart } from '../shared/prepared-text.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
-import { createRouteStorage, readRouteLayoutInputs, type RouteStorage } from '../basalt/graph/route/model.ts'
+import { createRouteStorage, readRouteLayoutInputs, readRouteNoteInputs, type RouteStorage } from '../basalt/graph/route/model.ts'
 
 function actual(source = 'flowchart LR\nA[Alpha] --> B[Beta]\nstyle A rx:2,ry:3'): RouteStorage {
   let selected: RouteStorage | undefined
@@ -302,4 +303,77 @@ test('hidden/inherited stroke and line-width data retain exact values without en
   Object.defineProperty(accessor, 'lineWidth', { get() { calls++; return 3 } })
   expect(() => createRouteStorage(base.placement, base.topology, base.graph, { ...base.setup, style: Object.create(accessor, descriptors) })).toThrow('references changed')
   expect(calls).toBe(0)
+})
+
+
+test('constructor-owned note inputs retain private live rows, primitive owners and journal updates', () => {
+  const source = 'stateDiagram-v2\nA --> B\nnote right of A : Original note', state = actual(source), inputs = readRouteNoteInputs(state), before = state.checkpoint()
+  expect(inputs.authored).toHaveLength(1)
+  expect(inputs.notes).toHaveLength(0)
+  expect(inputs.geometry.boxes.x).toBe(state.geometry.boxes.x)
+  expect(inputs.identities).toBe(state.placement.identities.entries)
+  placeRouteStateNotes(state, 8, 18)
+  expect(readRouteNoteInputs(state)).toBe(inputs)
+  const row = inputs.notes[0]
+  if (!row || row.textAnchor === undefined) throw new Error('Missing genuine note drawing facts')
+  expect(row.source).toBe(inputs.authored[0]!.source)
+  expect(inputs.geometry.boxes.owner[row.box]).toBe(row.owner)
+  expect(inputs.geometry.points.owner[row.textAnchor]).toBe(row.owner)
+  expect(inputs.identities[row.targetOwner]?.id).toBe('A')
+  const inner = state.checkpoint()
+  state.setNoteAnchor(0, { x: 21.125, y: 32.75 }); state.setNoteLeader(0, [{ x: 1, y: 2 }, { x: 3, y: 4 }])
+  expect(readRouteNoteInputs(state).notes[0]?.textAnchor).toBe(row.textAnchor)
+  expect(inputs.geometry.points.x[row.textAnchor]).toBe(21.125)
+  state.rollback(inner)
+  expect(readRouteNoteInputs(state).notes[0]).toBe(row)
+  state.rollback(before)
+  expect(inputs.notes).toHaveLength(0)
+  expect(inputs.authored).toHaveLength(1)
+  expect(readRouteLayoutInputs(state).edges).toHaveLength(1)
+})
+
+test('note readers reject foreign public rosters, changed authored facts and source accessors without executing them', () => {
+  const source = 'stateDiagram-v2\nA --> B\nnote right of A : Original note', state = actual(source), foreign = actual(source), inputs = readRouteNoteInputs(state), original = state.notes
+  state.notes = foreign.notes
+  expect(() => readRouteNoteInputs(state)).toThrow('references changed')
+  expect(readRouteLayoutInputs(state).nodes).toHaveLength(2)
+  state.notes = original
+  expect(readRouteNoteInputs(state)).toBe(inputs)
+  expect(() => readRouteNoteInputs({ ...state })).toThrow('authentic RouteStorage')
+  const spec = state.graph.stateNotes![0]!, text = spec.text
+  spec.text = 'Changed without preparation'
+  expect(() => readRouteNoteInputs(state)).toThrow('references changed')
+  expect(readRouteLayoutInputs(state).nodes).toHaveLength(2)
+  spec.text = text
+  expect(readRouteNoteInputs(state)).toBe(inputs)
+  let calls = 0
+  const graph = { ...state.graph }
+  Object.defineProperty(graph, 'stateNotes', { configurable: true, get: () => { calls++; return state.graph.stateNotes } })
+  const unknown = createRouteStorage(state.placement, state.topology, graph, state.setup)
+  expect(calls).toBe(0)
+  expect(() => readRouteNoteInputs(unknown)).toThrow('references changed')
+  expect(calls).toBe(0)
+  expect(readRouteLayoutInputs(unknown).nodes).toHaveLength(0)
+  const hidden = { ...spec }, inherited = Object.create(null)
+  Object.defineProperty(inherited, 'text', { get: () => { calls++; return text } })
+  Reflect.deleteProperty(hidden, 'text'); Object.setPrototypeOf(hidden, inherited)
+  const unknownSpec = createRouteStorage(state.placement, state.topology, { ...state.graph, stateNotes: [hidden] }, state.setup)
+  expect(calls).toBe(0)
+  expect(() => readRouteNoteInputs(unknownSpec)).toThrow('references changed')
+  expect(calls).toBe(0)
+  expect(readRouteLayoutInputs(unknownSpec).edges).toHaveLength(0)
+})
+
+test('genuine missing note targets keep authored identity without inventing geometry or completeness', () => {
+  const source = 'stateDiagram-v2\nA --> B\nnote right of A : Original note', original = actual(source), spec = original.graph.stateNotes![0]!
+  const state = createRouteStorage(original.placement, original.topology, { ...original.graph, stateNotes: [{ ...spec, target: 'Missing' }] }, original.setup)
+  const inputs = readRouteNoteInputs(state), declared = inputs.authored[0]
+  if (!declared) throw new Error('Missing authored note declaration')
+  expect(declared.source.target).toBe('Missing')
+  expect(inputs.identities[declared.owner]?.role).toBe('note')
+  expect(inputs.notes).toHaveLength(0)
+  const revision = state.geometry.revision
+  expect(placeRouteStateNotes(state, 8, 18)).toEqual([])
+  expect(state.geometry.revision).toBe(revision)
+  expect(readRouteNoteInputs(state)).toBe(inputs)
 })

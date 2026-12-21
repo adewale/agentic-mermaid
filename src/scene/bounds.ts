@@ -56,6 +56,25 @@ export interface TypedPathSegment {
   readonly cubic?: readonly [ScenePoint, ScenePoint, ScenePoint, ScenePoint]
 }
 
+/** The existing full corrected SVG arc ellipse envelope. Call only for a
+ * nondegenerate arc; this is policy geometry, not an exact painted arc. */
+export function arcEllipseBounds(x: number, y: number, nextX: number, nextY: number, radiusX: number, radiusY: number, rotation: number, largeArc: number, sweep: number): Rectangle | undefined {
+  let rx = Math.abs(radiusX), ry = Math.abs(radiusY)
+  const angle = rotation % 360 * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle)
+  const dx = (x - nextX) / 2, dy = (y - nextY) / 2
+  const xp = cos * dx + sin * dy, yp = -sin * dx + cos * dy
+  const correction = Math.hypot(xp / rx, yp / ry)
+  if (correction > 1) { rx *= correction; ry *= correction }
+  const ratio = (xp / rx) ** 2 + (yp / ry) ** 2
+  const factor = (largeArc === sweep ? -1 : 1) * Math.sqrt(Math.max(0, (1 - ratio) / ratio))
+  const cxp = factor * rx * yp / ry, cyp = -factor * ry * xp / rx
+  const cx = cos * cxp - sin * cyp + (x + nextX) / 2
+  const cy = sin * cxp + cos * cyp + (y + nextY) / 2
+  const extentX = Math.hypot(rx * cos, ry * sin), extentY = Math.hypot(rx * sin, ry * cos)
+  const x0 = cx - extentX, y0 = cy - extentY, x1 = cx + extentX, y1 = cy + extentY
+  return [x0, y0, x1, y1].every(Number.isFinite) ? rectangleFromEdges(x0, y0, x1, y1) : undefined
+}
+
 function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, work?: () => boolean): Rectangle | undefined {
   const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y
   let index = 0, x = 0, y = 0, startX = 0, startY = 0
@@ -141,20 +160,9 @@ function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, w
       }
     } else if (upper === 'A') {
       nextX = px(5); nextY = py(6)
-      let rx = Math.abs(args[0]!), ry = Math.abs(args[1]!)
-      if (rx > 0 && ry > 0 && (nextX !== x || nextY !== y)) {
-        const angle = args[2]! % 360 * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle)
-        const dx = (x - nextX) / 2, dy = (y - nextY) / 2
-        const xp = cos * dx + sin * dy, yp = -sin * dx + cos * dy
-        const correction = Math.hypot(xp / rx, yp / ry)
-        if (correction > 1) { rx *= correction; ry *= correction }
-        const ratio = (xp / rx) ** 2 + (yp / ry) ** 2
-        const factor = (args[3] === args[4] ? -1 : 1) * Math.sqrt(Math.max(0, (1 - ratio) / ratio))
-        const cxp = factor * rx * yp / ry, cyp = -factor * ry * xp / rx
-        const cx = cos * cxp - sin * cyp + (x + nextX) / 2
-        const cy = sin * cxp + cos * cyp + (y + nextY) / 2
-        const extentX = Math.hypot(rx * cos, ry * sin), extentY = Math.hypot(rx * sin, ry * cos)
-        if (!include(cx - extentX, cy - extentY) || !include(cx + extentX, cy + extentY)) return undefined
+      if (Math.abs(args[0]!) > 0 && Math.abs(args[1]!) > 0 && (nextX !== x || nextY !== y)) {
+        const bounds = arcEllipseBounds(x, y, nextX, nextY, args[0]!, args[1]!, args[2]!, args[3]!, args[4]!)
+        if (!bounds || !include(bounds.x, bounds.y) || !include(bounds.right, bounds.bottom)) return undefined
       }
     } else {
       nextX = px(0); nextY = py(1)
@@ -770,6 +778,13 @@ function ribbonCubicStrokeBounds(d: string, halfWidth: number): Rectangle | unde
   const values = tokens.filter(token => token !== 'M' && token !== 'C').map(Number)
   if (!values.every(Number.isFinite)) return undefined
   const [x0, y0, x1, y1, x2, y2, x3, y3] = values as [number, number, number, number, number, number, number, number]
+  return ribbonCubicPointBounds({ x: x0, y: y0 }, { x: x1, y: y1 }, { x: x2, y: y2 }, { x: x3, y: y3 }, halfWidth)
+}
+
+/** Same existing ribbon scalar authority, before any path serialization. */
+export function ribbonCubicPointBounds(start: ScenePoint, first: ScenePoint, second: ScenePoint, end: ScenePoint, halfWidth: number): Rectangle | undefined {
+  const { x: x0, y: y0 } = start, { x: x1, y: y1 } = first, { x: x2, y: y2 } = second, { x: x3, y: y3 } = end
+  if (![x0, y0, x1, y1, x2, y2, x3, y3].every(Number.isFinite)) return undefined
   if (x1 !== x2 || y1 !== y0 || y2 !== y3 || !((x1 - x0) * (x3 - x1) > 0)) return undefined
   const near = Math.abs(x1 - x0), far = Math.abs(x3 - x1), rise = Math.abs(y3 - y0), toward = Math.sign(x3 - x0)
   const ends = [x0 - toward * ribbonEndOvershoot(far, near, rise, halfWidth), x3 + toward * ribbonEndOvershoot(near, far, rise, halfWidth)]
@@ -799,6 +814,20 @@ export function ribbonEndOvershoot(near: number, far: number, rise: number, half
   return Math.min(half, reach)
 }
 
+/** Existing connector stroke/marker envelope, over genuine numeric local
+ * bounds and endpoint placements. No connector mark or path string is needed. */
+export function connectorPaintEnvelope(local: Rectangle, extent: number, nonScaling: boolean, strokeWidth: number, markers: readonly Readonly<{ marker: MarkerDescriptor; anchor: ScenePoint | undefined }>[], singleCubic?: Rectangle, transform?: SceneTransform): Rectangle | undefined {
+  let result = singleCubic ? transformedBounds(singleCubic, transform) : paintedBox(local, extent, nonScaling, transform)
+  if (!result) return undefined
+  for (const { marker, anchor } of markers) {
+    const bounds = markerBoundsAt(marker, anchor, strokeWidth, true)
+    const world = bounds && transformedBounds(bounds, transform)
+    if (!world) return undefined
+    result = unionSceneBounds(result, world)!
+  }
+  return result
+}
+
 function connectorPaintBounds(node: ConnectorMark, transform?: SceneTransform): Rectangle | undefined {
   const geometry = node.route.geometry
   const local = geometryBounds(geometry)
@@ -806,9 +835,6 @@ function connectorPaintBounds(node: ConnectorMark, transform?: SceneTransform): 
   if (!local || extent === undefined) return undefined
   const singleCubic = geometry.kind === 'path' && node.stroke.lineCap === 'butt' && !node.stroke.nonScaling
     ? ribbonCubicStrokeBounds(geometry.d, numericStrokeWidth(node.stroke.width) / 2) : undefined
-  let result = singleCubic ? transformedBounds(singleCubic, transform) : paintedBox(local, extent, node.stroke.nonScaling, transform)
-  if (!result) return undefined
-  const width = numericStrokeWidth(node.stroke.width)
   const anchors = connectorEndpointAnchors(geometry, node.route.closed)
   const mids = connectorMidpoints(geometry, node.route.closed)
   const markers: Array<{ marker: MarkerDescriptor; anchor: ScenePoint | undefined }> = [
@@ -818,12 +844,8 @@ function connectorPaintBounds(node: ConnectorMark, transform?: SceneTransform): 
       ? mids.map(anchor => ({ marker: node.markers.mid[0]!, anchor }))
       : node.markers.mid.map((marker, index) => ({ marker, anchor: mids[index] }))),
   ]
-  for (const { marker, anchor } of markers) {
-    const bounds = markerBoundsAt(marker, anchor, width, true)
-    const world = bounds && transformedBounds(bounds, transform)
-    if (!world) return undefined
-    result = unionSceneBounds(result, world)!
-  }
+  let result = connectorPaintEnvelope(local, extent, node.stroke.nonScaling, numericStrokeWidth(node.stroke.width), markers, singleCubic, transform)
+  if (!result) return undefined
   for (const label of node.labels) {
     // Companion TextMarks own their own artwork and transform. Inline labels
     // belong to this connector; legacy declared bounds remain conservative.

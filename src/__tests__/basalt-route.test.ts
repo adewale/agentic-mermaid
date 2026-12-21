@@ -576,12 +576,16 @@ test('grouped lane prediction reads genuine slab handles, invisible channels and
 })
 
 test('official flowchart106 fanout writes raw fractional slab routes and journals construction plus certificate presence', async () => {
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const { normalizeMermaidSource } = await import('../mermaid-source.ts')
   const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } = await import('../basalt/graph/route/index.ts')
   const { emitSymmetricFanoutGeometry } = await import('../layout/passes/fanout.ts')
   const { assignBundledGeometryLabels } = await import('../layout/passes/bundled-labels.ts')
   const { routeFanoutAccess } = await import('../basalt/graph/route/fanout.ts')
   const { seatCaptionGeometry } = await import('../layout/label-seat.ts')
   const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#106')!.source
+  renderMermaidSVG(source, { embedFontImport: false })
   routeSource(source, state => {
     alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state); bundleRoutePaths(state); clipRouteShapes(state)
     const access = routeFanoutAccess(state, proposed => {
@@ -611,7 +615,7 @@ test('official flowchart106 fanout writes raw fractional slab routes and journal
     expect(state.edges).toEqual(rows)
     expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual(original)
     expect(state.preContractMetrics).toEqual(metrics)
-  })
+  }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText)))
 })
 
 test('grouped caption fanout preserves the source paint charge and retained seats through actual slab trials', async () => {
@@ -1683,7 +1687,7 @@ test('the whole direct contract producer matches actual authored repairs, fixed-
       state.rollback(frame)
       const { revision: _beforeRevision, ...columns } = before, { revision: _afterRevision, ...restored } = state.geometry.snapshot()
       expect(restored).toEqual(columns); expect([...state.edges]).toEqual(rows)
-      for (const [at, original] of references.entries()) { const current = state.sourceReferences(at); expect(current.points).toBe(original.points); expect(current.label).toBe(original.label); current.vertices.forEach((point, index) => expect(point).toBe(original.vertices[index])) }
+      for (const [at, original] of references.entries()) { const current = state.sourceReferences(at); expect(current.points).toBe(original.points); expect(current.label).toBe(original.label); current.vertices.forEach((point, index) => expect(point).toBe(original.vertices[index]!)) }
     }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText))))
     expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
   }
@@ -1771,7 +1775,7 @@ test('the actual source hard allowance counts records rather than bend magnitude
       applyDirectRouteContracts(state)
       const edge = state.edges[0]!, claim = edge.presentation.routeCertificate
       if (!claim || claim.invariant !== 'straight') throw new Error('Actual producer must supply the genuine source straight claim')
-      const sourceHard = () => measureRubricMetrics(state.graph, { ...routeGeometry(state) as object, width: 0, height: 0 } as import('../types.ts').PositionedGraph, ['hard'], state.setup.style).hard
+      const sourceHard = () => measureRubricMetrics(state.graph, { ...routeGeometry(state) as object, width: 0, height: 0 } as import('../types.ts').PositionedGraph, ['hard'], state.setup.style).hard!
       expect(routeHardRecordCount(state)).toBe(sourceHard())
       const points = state.pathPoints(edge.path), first = points[0]!, last = points.at(-1)!, a = first.x + (last.x - first.x) / 3, b = first.x + 2 * (last.x - first.x) / 3
       state.setRoute(0, invisible ? [first, { x: (first.x + last.x) / 2, y: first.y }, last] : [first, { x: a, y: first.y }, { x: a, y: first.y + 3 }, { x: b, y: first.y + 3 }, { x: b, y: last.y }, last])
@@ -1829,7 +1833,13 @@ test('required contract-stage admission matches the original ordered allowance a
         paths: edges.map(edge => edge.points), labels: edges.map(edge => edge.labelPosition), claims: edges.map(edge => edge.routeCertificate) })
     }, () => routeSource(source, (state, tracks) => {
       routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
-      if (offPort) { for (const node of state.nodes) state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(...(node.source.id === 'A' ? [0, 0, 100, 100] as const : [300, 70, 100, 100] as const)) }); state.setRoute(0, [{ x: 60, y: 90 }, { x: 300, y: 90 }]); state.clearRouteCertificate(0) }
+      if (offPort) {
+        for (const node of state.nodes) {
+          const frame: readonly [number, number, number, number] = node.source.id === 'A' ? [0, 0, 100, 100] : [300, 70, 100, 100]
+          state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(...frame) })
+        }
+        state.setRoute(0, [{ x: 60, y: 90 }, { x: 300, y: 90 }]); state.clearRouteCertificate(0)
+      }
       const parallel = routes.routeParallelLanes(state, tracks); routes.routeDuplicateLanes(state, parallel)
       const before = measureRouteContractMetrics(state), frame = state.checkpoint(), columns = state.geometry.snapshot(), rows = [...state.edges]
       let error: ReturnType<typeof failure> | undefined

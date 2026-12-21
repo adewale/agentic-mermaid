@@ -458,7 +458,7 @@ export function rubricSegmentIsDiagonal(a: Point, b: Point): boolean {
  * Without a work callback the legacy assessor preserves its original reads.
  * An incomplete nearest-route/beside scan cannot establish a failure.
  */
-export function labelRouteRelation(e: Pick<PositionedEdge, 'source' | 'target' | 'points' | 'labelPosition' | 'style' | 'inlineStyle'>, m: Readonly<{ width: number; height: number }>, style: Pick<ResolvedRenderStyle, 'lineWidth'>, work?: () => boolean): { best: number; allow: number; beside: boolean } | undefined {
+export function labelRouteRelation(e: Pick<PositionedEdge, 'source' | 'target' | 'points' | 'labelPosition' | 'style' | 'inlineStyle'>, m: Readonly<{ width: number; height: number }>, style: Partial<Pick<ResolvedRenderStyle, 'lineWidth'>>, work?: () => boolean): { best: number; allow: number; beside: boolean } | undefined {
   const allow = (m.height + 16) / 2 + 4
   const selfLoop = e.source === e.target
   let best = Infinity

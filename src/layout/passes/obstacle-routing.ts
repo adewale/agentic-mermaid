@@ -108,13 +108,62 @@ export function offOutlineRoute(
  * caller ranks such placements against alternatives that needed no repair.
  */
 export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: PositionedEdge[], graph: Pick<MermaidGraph, 'direction'>, chargeWork?: (operations: number) => void, groups: readonly PositionedGroup[] = [], terminals: TerminalAssignment = terminalAssignment(edges), style: LabelMetricsStyle = DEFAULT_STYLE): { titleBandRepairs: number; repaired: number } {
-  const f = layoutFlow(graph.direction)
+  return rerouteObstacleGeometry<PositionedNode, PositionedEdge, PositionedGroup>({ nodes, edges, groups, direction: graph.direction, style, chargeWork,
+    id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, pointsReference: points => points,
+    group: group => group, children: group => group.children, shares: (edge, other, end) => terminals.shares(edge, other, end),
+    crossings: involved => countEdgeCrossings(edges, involved), setPoints(edge, points) { edge.points = points },
+    clearNodes: (points, except) => routeClearOfNodes(points, nodes, except, chargeWork),
+    clearSegment: (a, b, except, clearance) => segmentClearOfNodes(a, b, nodes, except, clearance, chargeWork),
+    publish(edge, points, source, target) {
+      const savedCert = edge.routeCertificate
+      edge.points = points
+      recertifyReroutedEdge(edge, savedCert, source(), target())
+      seatCaption(edge, { nodes, edges, groups }, style)
+    },
+    publishCurrent(edge, source, target) {
+      const savedCert = edge.routeCertificate
+      recertifyReroutedEdge(edge, savedCert, source(), target())
+      seatCaption(edge, { nodes, edges, groups }, style)
+    },
+  })
+}
+
+export interface ObstacleRouteRead<Node, Edge, Group> {
+  readonly nodes: readonly Node[]
+  readonly edges: readonly Edge[]
+  readonly groups: readonly Group[]
+  readonly direction: MermaidGraph['direction']
+  readonly style: LabelMetricsStyle
+  readonly chargeWork?: (operations: number) => void
+  id(node: Node): string
+  shape(node: Node): ShapeRoutingInput & { readonly id: string }
+  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'hasArrowEnd'>
+  points(edge: Edge): Point[]
+  pointsReference(points: readonly Point[]): object
+  group(group: Group): Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock' | 'concurrencyRegion' | 'sideHeader'>
+  children(group: Group): readonly Group[]
+  shares(edge: Edge, other: Edge, end: 'start' | 'end'): boolean
+  crossings(involved: ReadonlySet<number>): number
+  clearNodes(points: Point[], except: ReadonlySet<string>): boolean
+  clearSegment(a: Point, b: Point, except: ReadonlySet<string>, clearance: number): boolean
+  setPoints(edge: Edge, points: Point[]): void
+  publish(edge: Edge, points: Point[], source: () => Node | undefined, target: () => Node | undefined): void
+  publishCurrent(edge: Edge, source: () => Node | undefined, target: () => Node | undefined): void
+}
+
+/** Whole existing post-freeze obstacle/header controller. Required callbacks
+ * preserve the source publication/recertification/caption authority. */
+export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRead<Node, Edge, Group>): { titleBandRepairs: number; repaired: number } {
+  const { nodes, edges, groups, direction, style, chargeWork } = read
+  const f = layoutFlow(direction)
   chargeWork?.(nodes.length)
-  const nodeMap = new Map(nodes.map(n => [n.id, n]))
+  const nodeMap = new Map(nodes.map(node => [read.id(node), node]))
+  const nodeShape = (name: string): ShapeRoutingInput | undefined => { const node = nodeMap.get(name); return node === undefined ? undefined : read.shape(node) }
   const THROUGH_LANE_GAP = 10
   const throughNode = (pts: Point[], skip: ReadonlySet<string>): boolean => {
     const bounds = routeBounds(pts)
-    for (const n of nodes) {
+    for (const node of nodes) {
+      const n = read.shape(node)
       chargeWork?.(1)
       if (skip.has(n.id)) continue
       // A node the whole route misses cannot be crossed; charge its skipped
@@ -130,14 +179,15 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
   // it or end in it. A node detour may not trade an opaque card crossing for a
   // header breach.
   const clearHeaders = (pts: readonly Point[]): boolean => {
-    const visit = (group: PositionedGroup): boolean => {
+    const visit = (handle: Group): boolean => {
+      const group = read.group(handle)
       chargeWork?.(1)
       const height = group.concurrencyRegion ? 0 : group.headerHeight
       // Final pipeline retains the writer's measured height. Missing metadata
       // cannot prove a clear candidate; a measured band may exceed its frame.
       if (group.width !== 0 && (height === undefined || !Number.isFinite(height) || height < 0)) return false
       if (height !== undefined && routeBreaksHeader(pts, group, height, style)) return false
-      for (const child of group.children) if (!visit(child)) return false
+      for (const child of read.children(handle)) if (!visit(child)) return false
       return true
     }
     for (const group of groups) if (!visit(group)) return false
@@ -145,11 +195,12 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
   }
   // Reserved title bands, as rectangles, supply lanes just outside them.
   const headerBands: Array<{ x: number; y: number; width: number; height: number }> = []
-  const collectBands = (items: readonly PositionedGroup[]): void => {
-    for (const group of items) {
+  const collectBands = (items: readonly Group[]): void => {
+    for (const handle of items) {
+      const group = read.group(handle)
       const height = group.concurrencyRegion ? 0 : group.headerHeight ?? 0
       if (height > 0 && group.width > 0) headerBands.push({ x: group.x, y: group.y, width: group.width, height })
-      collectBands(group.children)
+      collectBands(read.children(handle))
     }
   }
   collectBands(groups)
@@ -168,7 +219,8 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
       if (Math.abs(before[perp] - a[perp]) > 0.5 || Math.abs(after[perp] - b[perp]) > 0.5) continue
       const c = a[ax]
       const cands: number[] = []
-      for (const n of nodes) {
+      for (const node of nodes) {
+      const n = read.shape(node)
         chargeWork?.(1)
         if (skip.has(n.id)) continue
         cands.push(n[ax] - THROUGH_LANE_GAP, n[ax] + (ax === 'x' ? n.width : n.height) + THROUGH_LANE_GAP)
@@ -183,7 +235,7 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
         trial[k]![ax] = cp; trial[k + 1]![ax] = cp
         // Box clearance applies to the three segments the slide moved; the
         // untouched prefix and suffix keep their exact-shape proof.
-        if (!throughNode(trial, skip) && routeClearOfNodes(trial.slice(k - 1, k + 3), nodes, skip, chargeWork) && clearHeaders(trial) && admit(simplifyPolyline(trial))) return simplifyPolyline(trial)
+        if (!throughNode(trial, skip) && read.clearNodes(trial.slice(k - 1, k + 3), skip) && clearHeaders(trial) && admit(simplifyPolyline(trial))) return simplifyPolyline(trial)
       }
     }
     return null
@@ -201,12 +253,13 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
     const mLo = Math.min(start[f.main], end[f.main]), mHi = Math.max(start[f.main], end[f.main])
     let bandLo = Infinity, bandHi = -Infinity
     const laneSet: number[] = []
-    for (const n of nodes) {
+    for (const node of nodes) {
+      const n = read.shape(node)
       chargeWork?.(1)
       if (skip.has(n.id)) continue
       const ns = n[f.main], ne = n[f.main] + (f.main === 'x' ? n.width : n.height)
       if (ne <= mLo || ns >= mHi) continue // outside the corridor
-      const cs = nodeCrossStart(n, graph.direction), ce = cs + nodeCrossSize(n, graph.direction)
+      const cs = nodeCrossStart(n, direction), ce = cs + nodeCrossSize(n, direction)
       bandLo = Math.min(bandLo, cs); bandHi = Math.max(bandHi, ce)
       laneSet.push(cs - THROUGH_LANE_GAP, ce + THROUGH_LANE_GAP) // just past this obstacle's edges
     }
@@ -220,7 +273,7 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
     const lanes = [...new Set(laneSet)].sort((p, q) => Math.abs(p - mean) - Math.abs(q - mean))
     for (const lane of lanes) {
       const route = simplifyPolyline([start, pt(m1, start[f.cross]), pt(m1, lane), pt(m2, lane), pt(m2, end[f.cross]), end])
-      if (!throughNode(route, skip) && routeClearOfNodes(route, nodes, skip, chargeWork) && clearHeaders(route) && admit(route)) return route
+      if (!throughNode(route, skip) && read.clearNodes(route, skip) && clearHeaders(route) && admit(route)) return route
     }
     return null
   }
@@ -236,7 +289,8 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
     const cross = axis === 'x' ? 'y' : 'x'
     if (before[axis] !== a[axis] || before[cross] === a[cross] || !throughNode([a, end], skip)) return null
     const lanes: number[] = []
-    for (const node of nodes) {
+    for (const handle of nodes) {
+      const node = read.shape(handle)
       chargeWork?.(1)
       if (skip.has(node.id) || !segmentThroughShape(a, end, node)) continue
       chargeWork?.(2) // two actual boundary candidates
@@ -253,7 +307,7 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
         oldNext.x === port.x && next.x === port.x && Math.sign(oldNext.y - port.y) === Math.sign(next.y - port.y)
         || oldNext.y === port.y && next.y === port.y && Math.sign(oldNext.x - port.x) === Math.sign(next.x - port.x)
       if (!sameRay(pts[0]!, pts[1]!, trial[1]!) || !sameRay(end, a, trial.at(-2)!)) continue
-      if (!throughNode(trial, noSkip) && routeClearOfNodes(trial, nodes, skip, chargeWork) && clearHeaders(trial) && simpleOrthogonal(trial, chargeWork) && admit(trial)) return trial
+      if (!throughNode(trial, noSkip) && read.clearNodes(trial, skip) && clearHeaders(trial) && simpleOrthogonal(trial, chargeWork) && admit(trial)) return trial
     }
     return null
   }
@@ -267,7 +321,7 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
   // rebuild the tail onto one of the endpoint's cardinal ports (an elbow, or a
   // halfway jog that keeps the point's own run). For a subgraph frame this is
   // the way in when its band and a neighbouring card close the authored side.
-  const rebuildEndTail = (pts: Point[], skip: ReadonlySet<string>, endpoint: PositionedNode, admit: (trial: Point[]) => boolean): Point[] | null => {
+  const rebuildEndTail = (pts: Point[], skip: ReadonlySet<string>, endpoint: ShapeRoutingInput, admit: (trial: Point[]) => boolean): Point[] | null => {
     const ports = shapeRoutingProfile(endpoint).sides
     const normals = { N: { x: 0, y: -1 }, S: { x: 0, y: 1 }, E: { x: 1, y: 0 }, W: { x: -1, y: 0 } } as const
     for (let j = 1; j < pts.length; j++) {
@@ -283,14 +337,14 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
         for (const tail of [[port, at(beyond[along], port[cross]), beyond], [port, at(port[along] + normal[along] * gap / 2, port[cross]), at(port[along] + normal[along] * gap / 2, beyond[cross]), beyond]]) {
           chargeWork?.(2 * pts.length + 8)
           const trial = simplifyPolyline([...tail, ...pts.slice(j + 1)])
-          if (!throughNode(trial, skip) && routeClearOfNodes(tail, nodes, skip, chargeWork) && clearHeaders(trial) && simpleOrthogonal(trial, chargeWork) && admit(trial)) return trial
+          if (!throughNode(trial, skip) && read.clearNodes(tail, skip) && clearHeaders(trial) && simpleOrthogonal(trial, chargeWork) && admit(trial)) return trial
         }
       }
     }
     return null
   }
   const detourAroundObstacle = (pts: Point[], skip: ReadonlySet<string>, admit: (trial: Point[]) => boolean): Point[] | null => {
-    const obstacles: Array<{ x: number; y: number; width: number; height: number }> = [...headerBands, ...nodes.filter(node => !skip.has(node.id))]
+    const obstacles: Array<{ x: number; y: number; width: number; height: number }> = [...headerBands, ...nodes.filter(node => !skip.has(read.id(node))).map(read.shape)]
     for (let k = 0; k + 1 < pts.length; k++) {
       const a = pts[k]!, b = pts[k + 1]!
       const axis: 'x' | 'y' | undefined = a.y === b.y && a.x !== b.x ? 'x' : a.x === b.x && a.y !== b.y ? 'y' : undefined
@@ -310,7 +364,7 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
           chargeWork?.(2 * pts.length + 8)
           const at = (main: number, side: number): Point => (axis === 'x' ? { x: main, y: side } : { x: side, y: main })
           const trial = simplifyPolyline([...pts.slice(0, k + 1), at(enter, a[cross]), at(enter, lane), at(leave, lane), at(leave, a[cross]), ...pts.slice(k + 1)])
-          if (!throughNode(trial, skip) && routeClearOfNodes(trial, nodes, skip, chargeWork) && clearHeaders(trial) && simpleOrthogonal(trial, chargeWork) && admit(trial)) return trial
+          if (!throughNode(trial, skip) && read.clearNodes(trial, skip) && clearHeaders(trial) && simpleOrthogonal(trial, chargeWork) && admit(trial)) return trial
         }
       }
     }
@@ -319,11 +373,12 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
   // An edge to or from a subgraph ends on its frame. The frame stands in as a
   // rectangle endpoint, so a group edge through a card is repaired like any
   // other; the frame's own members sit behind that endpoint.
-  const frames = new Map<string, PositionedNode>()
-  const collectFrames = (items: readonly PositionedGroup[]): void => {
-    for (const group of items) {
-      frames.set(group.id, { id: group.id, label: '', shape: 'rectangle', x: group.x, y: group.y, width: group.width, height: group.height })
-      collectFrames(group.children)
+  const frames = new Map<string, ShapeRoutingInput & { readonly id: string }>()
+  const collectFrames = (items: readonly Group[]): void => {
+    for (const handle of items) {
+      const group = read.group(handle)
+      frames.set(group.id, { id: group.id, shape: 'rectangle', x: group.x, y: group.y, width: group.width, height: group.height })
+      collectFrames(read.children(handle))
     }
   }
   collectFrames(groups)
@@ -337,25 +392,27 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
   // the strip under it makes that jog above the frame instead. The run
   // before each drop slides with it. All of a face's arrivals move together
   // or none does (mermaid#6131, pele#3).
-  const seatBesideTitle = (group: PositionedGroup): void => {
-    group.children.forEach(seatBesideTitle)
+  const seatBesideTitle = (handle: Group): void => {
+    const group = read.group(handle)
+    read.children(handle).forEach(seatBesideTitle)
     // Route passes carry the label-metric style; the title padding is read when present.
     const block = group.labelBlock, height = group.concurrencyRegion ? 0 : group.headerHeight ?? 0, padding = (style as { readonly groupLabelPaddingX?: number }).groupLabelPaddingX
     if (!block || !(height > 0) || padding === undefined || group.sideHeader || f.main !== 'y') return
     const titleLo = group.x + padding, titleHi = titleLo + block.width
     const inside = (p: Point): boolean => p.x > group.x && p.x < group.x + group.width && p.y > group.y && p.y < group.y + group.height
-    for (const node of nodes) {
+    for (const handle of nodes) {
+      const node = read.shape(handle)
       chargeWork?.(1)
       if (node.x <= group.x || node.x + node.width >= group.x + group.width || node.y <= group.y + height || node.y >= group.y + group.height) continue
       // The top face is the outline above the node's middle (a cylinder's rim curves).
       const onTopFace = (pts: readonly Point[]): boolean => { const end = pts.at(-1)!, prior = pts.at(-2)!; return prior.x === end.x && prior.y < end.y && end.y < node.y + node.height / 2 && onShapeOutline(node, end) }
-      const face = edges.filter(edge => edge.target === node.id && edge.source !== edge.target && edge.style !== 'invisible' && edge.points.length >= 2 && onTopFace(edge.points))
+      const face = edges.filter(edge => read.edge(edge).target === node.id && read.edge(edge).source !== read.edge(edge).target && read.edge(edge).style !== 'invisible' && read.points(edge).length >= 2 && onTopFace(read.points(edge)))
       // Every arrival on the face enters the group and drops through the
       // band from above its frame, straight from its source or after a run
       // level there; `basis` is that route with any strip jog taken out,
       // ending in one drop from above the frame.
       const drops = face.flatMap(edge => {
-        const pts = edge.points, end = pts.at(-1)!
+        const pts = read.points(edge), end = pts.at(-1)!
         if (inside(pts[0]!)) return []
         const strip = pts.length >= 4 && pts.at(-2)!.x === end.x && pts.at(-3)!.y === pts.at(-2)!.y && pts.at(-4)!.x === pts.at(-3)!.x
           && pts.at(-4)!.y < group.y && pts.at(-3)!.y > group.y + height && pts.at(-3)!.y < node.y
@@ -401,26 +458,23 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
         return simplifyPolyline([...basis.slice(0, -1), { x: prior.x, y: level }, { x, y: level }, { x, y: ends[index]! }])
       }) : undefined
       const involved = new Set(ordered.map(drop => edges.indexOf(drop.edge)))
-      const tangles = (): number => countEdgeCrossings(edges, involved) + sharedRuns(edges, involved)
-      const before = tangles(), original = ordered.map(drop => drop.edge.points)
+      const tangles = (): number => read.crossings(involved) + sharedGeometryRuns(read, involved)
+      const before = tangles(), original = ordered.map(drop => read.points(drop.edge))
       const admits = (routes: readonly Point[][]): boolean => {
-        if (!routes.every((route, index) => { const skip = new Set([ordered[index]!.edge.source, ordered[index]!.edge.target]); return !throughNode(route, skip) && routeClearOfNodes(route.slice(Math.max(0, ordered[index]!.basis.length - 3)), nodes, skip, chargeWork) && clearHeaders(route) && simpleOrthogonal(route, chargeWork) })) return false
-        ordered.forEach((drop, index) => { drop.edge.points = routes[index]! })
+        if (!routes.every((route, index) => { const skip = new Set([read.edge(ordered[index]!.edge).source, read.edge(ordered[index]!.edge).target]); return !throughNode(route, skip) && read.clearNodes(route.slice(Math.max(0, ordered[index]!.basis.length - 3)), skip) && clearHeaders(route) && simpleOrthogonal(route, chargeWork) })) return false
+        ordered.forEach((drop, index) => { read.setPoints(drop.edge, routes[index]!) })
         const clear = tangles() <= before
-        ordered.forEach((drop, index) => { drop.edge.points = original[index]! })
+        ordered.forEach((drop, index) => { read.setPoints(drop.edge, original[index]!) })
         return clear
       }
       // A straight drop from a source whose face also spans the seat moves
       // whole and stays straight.
-      const straight = ordered.every(({ edge, basis }, index) => basis.length === 2 && onShapeOutline(nodeMap.get(edge.source) ?? frames.get(edge.source)!, { x: seats[index]!, y: basis[0]!.y }))
+      const straight = ordered.every(({ edge, basis }, index) => basis.length === 2 && onShapeOutline(nodeShape(read.edge(edge).source) ?? frames.get(read.edge(edge).source)!, { x: seats[index]!, y: basis[0]!.y }))
         ? ordered.map(({ basis }, index) => [{ x: seats[index]!, y: basis[0]!.y }, { x: seats[index]!, y: ends[index]! }]) : undefined
       const routes = straight && admits(straight) ? straight : slid && admits(slid) ? slid : jogged && admits(jogged) ? jogged : undefined
       if (!routes) continue
       ordered.forEach(({ edge }, index) => {
-        const savedCert = edge.routeCertificate
-        edge.points = routes[index]!
-        recertifyReroutedEdge(edge, savedCert, nodeMap.get(edge.source), nodeMap.get(edge.target))
-        seatCaption(edge, { nodes, edges, groups }, style)
+        read.publish(edge, routes[index]!, () => nodeMap.get(read.edge(edge).source), () => nodeMap.get(read.edge(edge).target))
         repaired++
       })
     }
@@ -441,23 +495,24 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
     const overlap = Math.min(Math.max(a[along], b[along]), frame[along] + frame[span]) - Math.max(Math.min(a[along], b[along]), frame[along])
     return overlap > 1 && [frame[across], frame[across] + frame[extent]].some(side => Math.abs(a[across] - side) < JOG_LEVEL_GAP)
   })
-  const turnBeforeSideEntry = (group: PositionedGroup): boolean => {
-    let moved = group.children.some(turnBeforeSideEntry)
+  const turnBeforeSideEntry = (handle: Group): boolean => {
+    const group = read.group(handle)
+    let moved = read.children(handle).some(turnBeforeSideEntry)
     const block = group.labelBlock, height = group.concurrencyRegion ? 0 : group.headerHeight ?? 0, padding = (style as { readonly groupLabelPaddingX?: number }).groupLabelPaddingX
     if (!block || !(height > 0) || padding === undefined || group.sideHeader || f.main !== 'x') return moved
     const titleLo = group.x + padding, titleHi = titleLo + block.width, band = group.y + height, right = group.x + group.width
     const within = (box: { x: number; y: number; width: number; height: number }): boolean => box.x >= group.x && box.x + box.width <= right && box.y >= band && box.y + box.height <= group.y + group.height
-    const content = [...nodes.filter(within), ...group.children]
+    const content = [...nodes.filter(node => within(read.shape(node))).map(read.shape), ...read.children(handle).map(read.group)]
     if (content.length === 0) return moved
     const first = content.reduce((top, box) => box.y < top.y ? box : top)
     const below = first.y + first.height / 2
     const insideX = (x: number): boolean => x > group.x && x < right
     for (const edge of edges) {
       chargeWork?.(1)
-      if (edge.source === edge.target || edge.style === 'invisible' || edge.points.length < 4) continue
+      if (read.edge(edge).source === read.edge(edge).target || read.edge(edge).style === 'invisible' || read.points(edge).length < 4) continue
       for (const reversed of [false, true]) {
-        const pts = reversed ? edge.points.toReversed() : edge.points
-        const end = nodeMap.get(reversed ? edge.source : edge.target) ?? frames.get(reversed ? edge.source : edge.target)
+        const pts = reversed ? read.points(edge).toReversed() : read.points(edge)
+        const end = nodeShape(reversed ? read.edge(edge).source : read.edge(edge).target) ?? frames.get(reversed ? read.edge(edge).source : read.edge(edge).target)
         if (!end || !within(end) || insideX(pts[0]!.x)) continue
         // The entry: a level run from outside the side face to a turn inside.
         const k = pts.findIndex((p, index) => index > 0 && insideX(p.x))
@@ -472,30 +527,28 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
         const step = Math.sign(face - outside.x) * JOG_LEVEL_GAP
         const lanes: number[] = k >= 2 && pts[k - 2]!.x === outside.x ? [outside.x] : []
         for (let lane = outside.x + step; Math.abs(face - lane) >= JOG_LEVEL_GAP - 1e-9 && Math.sign(face - lane) === Math.sign(step); lane += step) lanes.push(lane)
-        const skip = new Set([edge.source, edge.target]), involved = new Set([edges.indexOf(edge)])
-        const tangles = (): number => countEdgeCrossings(edges, involved) + sharedRuns(edges, involved) + crowdedRuns(edges, involved, JOG_LEVEL_GAP)
-        const before = tangles(), original = edge.points
+        const skip = new Set([read.edge(edge).source, read.edge(edge).target]), involved = new Set([edges.indexOf(edge)])
+        const tangles = (): number => read.crossings(involved) + sharedGeometryRuns(read, involved) + crowdedGeometryRuns(read, involved, JOG_LEVEL_GAP)
+        const before = tangles(), original = read.points(edge)
         const known = new Set(pts.slice(1).map((p, index) => `${pts[index]!.x},${pts[index]!.y},${p.x},${p.y}`))
         for (const lane of lanes) {
           const trial = simplifyPolyline([...pts.slice(0, k - 1), outside, { x: lane, y }, { x: lane, y: after.y }, ...pts.slice(k + 2)])
           // Each new run keeps a lane's gap from other nodes and frames, and
           // none is a jog shorter than that gap.
           const fresh = trial.slice(1).map((p, index) => [trial[index]!, p] as const).filter(([a, b]) => !known.has(`${a.x},${a.y},${b.x},${b.y}`))
-          if (fresh.some(([a, b]) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < JOG_LEVEL_GAP || !segmentClearOfNodes(a, b, nodes, skip, JOG_LEVEL_GAP, chargeWork) || crowdsFrame(a, b))) continue
+          if (fresh.some(([a, b]) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < JOG_LEVEL_GAP || !read.clearSegment(a, b, skip, JOG_LEVEL_GAP) || crowdsFrame(a, b))) continue
           const route = reversed ? trial.toReversed() : trial
-          if (throughNode(route, skip) || !routeClearOfNodes(route, nodes, skip, chargeWork) || !clearHeaders(route) || !simpleOrthogonal(route, chargeWork)) continue
-          edge.points = route
+          if (throughNode(route, skip) || !read.clearNodes(route, skip) || !clearHeaders(route) || !simpleOrthogonal(route, chargeWork)) continue
+          read.setPoints(edge, route)
           if (tangles() <= before) {
-            const savedCert = edge.routeCertificate
-            recertifyReroutedEdge(edge, savedCert, nodeMap.get(edge.source), nodeMap.get(edge.target))
-            seatCaption(edge, { nodes, edges, groups }, style)
+            read.publishCurrent(edge, () => nodeMap.get(read.edge(edge).source), () => nodeMap.get(read.edge(edge).target))
             repaired++
             moved = true
             break
           }
-          edge.points = original
+          read.setPoints(edge, original)
         }
-        if (edge.points !== original) break
+        if (read.pointsReference(read.points(edge)) !== read.pointsReference(original)) break
       }
     }
     return moved
@@ -503,15 +556,15 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
   for (let round = 0; round < edges.length && groups.map(turnBeforeSideEntry).some(Boolean); round++) chargeWork?.(1)
   for (const edge of edges) {
     chargeWork?.(1)
-    if (edge.source === edge.target || edge.points.length < 2) continue
-    const source = nodeMap.get(edge.source) ?? frames.get(edge.source), target = nodeMap.get(edge.target) ?? frames.get(edge.target)
+    if (read.edge(edge).source === read.edge(edge).target || read.points(edge).length < 2) continue
+    const source = nodeShape(read.edge(edge).source) ?? frames.get(read.edge(edge).source), target = nodeShape(read.edge(edge).target) ?? frames.get(read.edge(edge).target)
     if (!source || !target) continue
-    const skip = new Set([edge.source, edge.target])
-    const entersBand = !clearHeaders(edge.points)
-    if (!entersBand && !throughNode(edge.points, skip)) continue // no-op gate: only fires on edgeThroughNode or a header-band entry
+    const skip = new Set([read.edge(edge).source, read.edge(edge).target])
+    const entersBand = !clearHeaders(read.points(edge))
+    if (!entersBand && !throughNode(read.points(edge), skip)) continue // no-op gate: only fires on edgeThroughNode or a header-band entry
     // Off-outline endpoints are reanchorOffOutlineEndpoints' job; this pass only
     // relocates the interior of an otherwise port-exact route.
-    if (!onShapeOutline(source, edge.points[0]!) || !onShapeOutline(target, edge.points[edge.points.length - 1]!)) continue
+    if (!onShapeOutline(source, read.points(edge)[0]!) || !onShapeOutline(target, read.points(edge)[read.points(edge).length - 1]!)) continue
     // A detour keeps each endpoint's outward approach: sliding a lane past
     // the port would turn the terminal shaft back into its own card.
     const firstMove = (pts: readonly Point[], start: boolean): Point | undefined => {
@@ -525,32 +578,29 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
       const adjacent = firstMove(pts, start)
       return adjacent && isOutwardShapeApproach(start ? source : target, pts[start ? 0 : pts.length - 1]!, adjacent)
     }
-    const wasOutward = [outward(edge.points, true), outward(edge.points, false)]
+    const wasOutward = [outward(read.points(edge), true), outward(read.points(edge), false)]
     // A detour that moves the arrival may not land it on a terminal the
     // assignment does not let it share, nor redraw a repeated occurrence.
-    const oldEnd = edge.points.at(-1)!
+    const oldEnd = read.points(edge).at(-1)!
     const sharesLanding = (trial: Point[]): boolean => {
       const end = trial.at(-1)!
       if (Math.abs(end.x - oldEnd.x) < 0.5 && Math.abs(end.y - oldEnd.y) < 0.5) return true
-      return !edges.some(other => other !== edge && other.target === edge.target && other.style !== 'invisible' && other.points.length >= 2
-        && Math.abs(other.points.at(-1)!.x - end.x) < 0.5 && Math.abs(other.points.at(-1)!.y - end.y) < 0.5
-        && (edge.hasArrowEnd && other.hasArrowEnd ? !terminals.shares(edge, other, 'end') : other.source === edge.source))
+      return !edges.some(other => other !== edge && read.edge(other).target === read.edge(edge).target && read.edge(other).style !== 'invisible' && read.points(other).length >= 2
+        && Math.abs(read.points(other).at(-1)!.x - end.x) < 0.5 && Math.abs(read.points(other).at(-1)!.y - end.y) < 0.5
+        && (read.edge(edge).hasArrowEnd && read.edge(other).hasArrowEnd ? !read.shares(edge, other, 'end') : read.edge(other).source === read.edge(edge).source))
     }
     const keepsApproach = (trial: Point[]): boolean => [true, false].every((start, end) => wasOutward[end] !== true || outward(trial, start) === true) && sharesLanding(trial)
-    let route = shiftInteriorSegment(edge.points, skip, keepsApproach) ?? bracketOverBand(edge.points, skip, keepsApproach)
-      ?? detourTerminalSegment(edge.points, skip, keepsApproach)
+    let route = shiftInteriorSegment(read.points(edge), skip, keepsApproach) ?? bracketOverBand(read.points(edge), skip, keepsApproach)
+      ?? detourTerminalSegment(read.points(edge), skip, keepsApproach)
     if (!route) {
-      chargeWork?.(edge.points.length) // reverse-domain reference initialization
-      route = detourTerminalSegment(edge.points.toReversed(), skip, trial => keepsApproach(trial.toReversed()))?.reverse() ?? null
+      chargeWork?.(read.points(edge).length) // reverse-domain reference initialization
+      route = detourTerminalSegment(read.points(edge).toReversed(), skip, trial => keepsApproach(trial.toReversed()))?.reverse() ?? null
     }
-    route ??= detourAroundObstacle(edge.points, skip, keepsApproach)
-    route ??= rebuildEndTail(edge.points.toReversed(), skip, target, trial => keepsApproach(trial.toReversed()))?.reverse() ?? null
-    route ??= rebuildEndTail(edge.points, skip, source, keepsApproach)
+    route ??= detourAroundObstacle(read.points(edge), skip, keepsApproach)
+    route ??= rebuildEndTail(read.points(edge).toReversed(), skip, target, trial => keepsApproach(trial.toReversed()))?.reverse() ?? null
+    route ??= rebuildEndTail(read.points(edge), skip, source, keepsApproach)
     if (!route) continue // never-worse: no clean detour found, leave as-is
-    const savedCert = edge.routeCertificate
-    edge.points = route
-    recertifyReroutedEdge(edge, savedCert, nodeMap.get(edge.source), nodeMap.get(edge.target))
-    seatCaption(edge, { nodes, edges, groups }, style)
+    read.publish(edge, route, () => nodeMap.get(read.edge(edge).source), () => nodeMap.get(read.edge(edge).target))
     if (entersBand) titleBandRepairs++
     repaired++
   }
@@ -609,7 +659,7 @@ export const endpointRepairMoves = { broken: 0, tooSteep: 0, wrapped: 0 }
  */
 export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE, terminals: TerminalAssignment = terminalAssignment(edges), mergeEdges = true, chargeWork?: (operations: number) => void): number {
   return repairInwardApproachGeometry<PositionedNode, PositionedEdge, PositionedGroup>({ nodes, edges, groups, style, chargeWork, mergeEdges,
-    id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
+    id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition, pointsReference: points => points, anchorReference: point => point,
     group: group => group, children: group => group.children, key: edge => edge,
     skip: skipEdge, shares: (edge, other, end) => terminals.shares(edge, other, end),
     invalid: (edge, points, source, target) => invalidEndpointApproaches(points === undefined ? edge : { ...edge, points }, source, target),
@@ -658,7 +708,9 @@ export interface InwardApproachRead<Node, Edge, Group> {
   edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'hasArrowStart' | 'hasArrowEnd' | 'label'>
   points(edge: Edge): Point[]
   label(edge: Edge): Point | undefined
-  group(group: Group): Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'concurrencyRegion' | 'nodeIds'>
+  pointsReference(points: readonly Point[]): object
+  anchorReference(point: Point | undefined): object | undefined
+  group(group: Group): Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'concurrencyRegion'> & { readonly nodeIds?: readonly string[] }
   children(group: Group): readonly Group[]
   key(edge: Edge): object
   skip(edge: Edge): boolean
@@ -863,7 +915,7 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       invalid = read.invalid(edge, points, source, target)
       faults = seatFaults(edge, points, source, target)
     }
-    if (points === read.points(edge)) continue
+    if (read.pointsReference(points) === read.pointsReference(read.points(edge))) continue
     read.publish(edge, points, source, target)
     repairs++
   }
@@ -965,13 +1017,13 @@ function localTrialScope<Node, Edge, Group>(read: InwardApproachRead<Node, Edge,
   for (const group of flat) if (group.parentId !== undefined) children.set(group.parentId, [...children.get(group.parentId) ?? [], group])
   const compactNodes = new Map(nodes.map(node => [read.id(node), { id: read.id(node), x: read.shape(node).x, y: read.shape(node).y, w: read.shape(node).width, h: read.shape(node).height }]))
   // A caption's pill, for its box test, as measureLabelConflicts places it.
-  const pills = new WeakMap<object, { points: readonly Point[]; at: Point | undefined; box: Bounds | undefined }>()
+  const pills = new WeakMap<object, { points: object; at: object | undefined; box: Bounds | undefined }>()
   const pillBox = (edge: Edge): Bounds | undefined => {
     const known = pills.get(read.key(edge))
-    if (known && known.points === read.points(edge) && known.at === read.label(edge)) return known.box
+    if (known && known.points === read.pointsReference(read.points(edge)) && known.at === read.anchorReference(read.label(edge))) return known.box
     const pill = read.pill(edge)
     const box = pill ? { minX: pill.x, minY: pill.y, maxX: pill.right, maxY: pill.bottom } : undefined
-    pills.set(read.key(edge), { points: read.points(edge), at: read.label(edge), box })
+    pills.set(read.key(edge), { points: read.pointsReference(read.points(edge)), at: read.anchorReference(read.label(edge)), box })
     return box
   }
   /** The visible routes other than `edge` with a run within reach of a run of `runs`. */
@@ -1044,15 +1096,16 @@ const JOG_LEVEL_GAP = 6
 
 /** Pairs of visible routes, one of them `involved`, running parallel closer
  * than `gap` (but not collinear) for more than a pixel. */
-function crowdedRuns(edges: readonly PositionedEdge[], involved: ReadonlySet<number>, gap: number): number {
+function crowdedGeometryRuns<Edge>(read: Pick<ObstacleRouteRead<never, Edge, never>, 'edges' | 'edge' | 'points'>, involved: ReadonlySet<number>, gap: number): number {
+  const { edges } = read
   let count = 0
   for (const i of involved) {
     const a = edges[i]!
-    if (a.style === 'invisible') continue
+    if (read.edge(a).style === 'invisible') continue
     edges.forEach((b, j) => {
-      if (j === i || b.style === 'invisible' || involved.has(j) && j < i) return
-      for (let p = 1; p < a.points.length; p++) for (let q = 1; q < b.points.length; q++) {
-        const s = a.points[p - 1]!, t = a.points[p]!, u = b.points[q - 1]!, v = b.points[q]!
+      if (j === i || read.edge(b).style === 'invisible' || involved.has(j) && j < i) return
+      for (let p = 1; p < read.points(a).length; p++) for (let q = 1; q < read.points(b).length; q++) {
+        const s = read.points(a)[p - 1]!, t = read.points(a)[p]!, u = read.points(b)[q - 1]!, v = read.points(b)[q]!
         const vertical = Math.abs(s.x - t.x) <= 0.01 && Math.abs(u.x - v.x) <= 0.01, level = Math.abs(s.y - t.y) <= 0.01 && Math.abs(u.y - v.y) <= 0.01
         if (!vertical && !level) continue
         const across = vertical ? 'x' : 'y', along = vertical ? 'y' : 'x', apart = Math.abs(s[across] - u[across])
@@ -1065,15 +1118,16 @@ function crowdedRuns(edges: readonly PositionedEdge[], involved: ReadonlySet<num
 
 /** Pairs of visible routes, one of them `involved`, laying collinear ink over
  * one another for more than a pixel. */
-function sharedRuns(edges: readonly PositionedEdge[], involved: ReadonlySet<number>): number {
+function sharedGeometryRuns<Edge>(read: Pick<ObstacleRouteRead<never, Edge, never>, 'edges' | 'edge' | 'points'>, involved: ReadonlySet<number>): number {
+  const { edges } = read
   let count = 0
   for (const i of involved) {
     const a = edges[i]!
-    if (a.style === 'invisible') continue
+    if (read.edge(a).style === 'invisible') continue
     edges.forEach((b, j) => {
-      if (j === i || b.style === 'invisible' || involved.has(j) && j < i) return
-      for (let p = 1; p < a.points.length; p++) for (let q = 1; q < b.points.length; q++) {
-        const s = a.points[p - 1]!, t = a.points[p]!, u = b.points[q - 1]!, v = b.points[q]!
+      if (j === i || read.edge(b).style === 'invisible' || involved.has(j) && j < i) return
+      for (let p = 1; p < read.points(a).length; p++) for (let q = 1; q < read.points(b).length; q++) {
+        const s = read.points(a)[p - 1]!, t = read.points(a)[p]!, u = read.points(b)[q - 1]!, v = read.points(b)[q]!
         const vertical = Math.abs(s.x - t.x) <= 0.01 && Math.abs(u.x - v.x) <= 0.01 && Math.abs(s.x - u.x) <= 0.5
         const level = Math.abs(s.y - t.y) <= 0.01 && Math.abs(u.y - v.y) <= 0.01 && Math.abs(s.y - u.y) <= 0.5
         const along = vertical ? 'y' : 'x'
