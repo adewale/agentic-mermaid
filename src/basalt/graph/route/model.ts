@@ -2,7 +2,7 @@ import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, construct
 import { bindLayoutRouteEligibility } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout-rubric.ts'
 import type { GraphPlacementInputObservation } from '../../../layout-engine.ts'
-import type { MermaidGraph, MermaidNode, MermaidSubgraph } from '../../../types.ts'
+import type { MermaidGraph, MermaidNode, MermaidSubgraph, PositionedEdge } from '../../../types.ts'
 import type { resolveNodeInlineStyle } from '../../../color-resolver.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
@@ -22,7 +22,7 @@ export interface RouteEdge {
   readonly to: number
   readonly path: number
   readonly label?: number
-  readonly presentation: ReturnType<typeof graphEdgePresentation>
+  readonly presentation: ReturnType<typeof graphEdgePresentation> & Pick<PositionedEdge, 'routeCertificate'>
   readonly labelBlock?: PixelTextBlock
   readonly segments: readonly number[]
 }
@@ -74,6 +74,12 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       remember(() => { edges.length = at; bundleTokens.length = at; bundleMembers.delete(at); addContributions(visible, pointCount, -1) })
       bundleTokens.push(Object.freeze({}))
       edges.push(Object.freeze({ ...value, path, ...(anchor !== undefined ? { label: anchor } : {}) })); return at
+    },
+    clearRouteCertificate(at: number): void {
+      const edge = edges[at]!
+      if (Object.hasOwn(edge.presentation, 'routeCertificate') && edge.presentation.routeCertificate === undefined) return
+      remember(() => { edges[at] = edge })
+      edges[at] = Object.freeze({ ...edge, presentation: Object.freeze({ ...edge.presentation, routeCertificate: undefined }) })
     },
     isBundled: (at: number): boolean => bundleMembers.has(at),
     hasConstructedBundle: (at: number): boolean => hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path)),
