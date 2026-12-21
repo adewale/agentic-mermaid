@@ -1,5 +1,5 @@
 import type { EdgeMarker, Point, PositionedEdge, PositionedNode } from './types.ts'
-import { shapeRoutingProfile, type ShapeRoutingBoundary } from './shape-outline.ts'
+import { shapeRoutingProfile, type ShapeRoutingBoundary, type ShapeRoutingInput } from './shape-outline.ts'
 import { ARROW_HEAD } from './styles.ts'
 import type { MarkerDescriptor } from './scene/ir.ts'
 import { prepareMarkerTerminals } from './scene/marker-terminals.ts'
@@ -210,13 +210,18 @@ function insideBoundary(boundary: ShapeRoutingBoundary, p: Point): boolean {
  * but on a slant (a diamond's facet) or a curve one side of it would sink
  * under the fill. Arrowheads read with their tip hidden and keep their seat. */
 export function graphEdgeSymbolBackoff(edge: PositionedEdge, style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, nodeAt: (id: string) => PositionedNode | undefined, endpointOnly = false): { start: number; end: number } {
+  return graphEdgeSymbolBackoffFromRoute(edge, edge.points, style, nodeAt, endpointOnly)
+}
+/** Same source algorithm over separate declarations and numeric route scratch.
+ * An endpoint contributes only its existing routing shape, not a hydrated node. */
+export function graphEdgeSymbolBackoffFromRoute(edge: Omit<GraphRouteInput, 'points'> & { source: string; target: string }, points: Point[], style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, nodeAt: (id: string) => ShapeRoutingInput | undefined, endpointOnly = false): { start: number; end: number } {
   const backoff = { start: 0, end: 0 }
   const symbol = (marker: EdgeMarker | undefined) => marker === 'circle' || marker === 'cross'
   if (!(edge.hasArrowStart && symbol(edge.startMarker)) && !(edge.hasArrowEnd && symbol(edge.endMarker))) return backoff
-  for (const region of graphEdgeMarkerPaintRegions(edge, style, true, endpointOnly)) {
+  for (const region of graphEdgeMarkerPaintRegions({ points, style: edge.style, inlineStyle: edge.inlineStyle, curve: edge.curve, hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style, true, endpointOnly)) {
     if (region.position === 'mid' || !region.hull || !symbol(region.position === 'start' ? edge.startMarker : edge.endMarker)) continue
     const node = nodeAt(region.position === 'start' ? edge.source : edge.target)
-    const [end, adjacent] = region.position === 'start' ? [edge.points[0], edge.points[1]] : [edge.points.at(-1), edge.points.at(-2)]
+    const [end, adjacent] = region.position === 'start' ? [points[0], points[1]] : [points.at(-1), points.at(-2)]
     if (!node || !end || !adjacent) continue
     const length = Math.hypot(end.x - adjacent.x, end.y - adjacent.y)
     if (!(length > 0)) continue
