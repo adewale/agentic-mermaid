@@ -66,7 +66,7 @@ export function flattenPositionedGroups(groups: PositionedGroup[], out: Position
   return out
 }
 
-export function rectInsideGroup(rect: { x: number; y: number; width: number; height: number }, group: PositionedGroup): boolean {
+export function rectInsideGroup(rect: { x: number; y: number; width: number; height: number }, group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>): boolean {
   return rect.x >= group.x - 0.5 &&
     rect.y >= group.y - 0.5 &&
     rect.x + rect.width <= group.x + group.width + 0.5 &&
@@ -80,11 +80,17 @@ export function rectInsideGroup(rect: { x: number; y: number; width: number; hei
 export function moveKeepsGroupContainment(before: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, after: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, groups: PositionedGroup[]): boolean {
   // The frame tolerance identifies which frames held the node; the move
   // itself may not push it any further past their edges than ELK placed it.
-  return flattenPositionedGroups(groups).every(group => !rectInsideGroup(before, group) || frameExcess(after, group) <= Math.max(frameExcess(before, group), 1e-6))
+  return moveKeepsFrameContainment(before, after, flattenPositionedGroups(groups))
+}
+
+/** Same frame test for a lazy stream of slab boxes or the existing groups. */
+export function moveKeepsFrameContainment(before: { x: number; y: number; width: number; height: number }, after: { x: number; y: number; width: number; height: number }, groups: Iterable<{ x: number; y: number; width: number; height: number }>): boolean {
+  for (const group of groups) if (rectInsideGroup(before, group) && !(frameExcess(after, group) <= Math.max(frameExcess(before, group), 1e-6))) return false
+  return true
 }
 
 /** How far a rectangle reaches past a group frame's nearest edge. */
-export function frameExcess(rect: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, group: PositionedGroup): number {
+export function frameExcess(rect: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>): number {
   return Math.max(0, group.x - rect.x, group.y - rect.y, rect.x + rect.width - group.x - group.width, rect.y + rect.height - group.y - group.height)
 }
 

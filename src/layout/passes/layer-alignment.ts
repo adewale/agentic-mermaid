@@ -1,6 +1,8 @@
 import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
 import { DEFAULTS } from '../geometry.ts'
-import { moveKeepsGroupContainment } from './shared.ts'
+import { moveKeepsFrameContainment, flattenPositionedGroups } from './shared.ts'
+import type { ShapeRoutingInput } from '../../shape-outline.ts'
+import { ROUTE_CONTACT_RADIUS } from '../../shared/edge-crossings.ts'
 import { clipEdgeToShape, isOutwardShapeApproach } from '../../shape-clipping.ts'
 import { HITCH_JOG, trimBoundaryEndpointRuns } from '../../route-contracts.ts'
 import { captionRidesRun } from '../route-values.ts'
@@ -9,7 +11,7 @@ import { ownsLayoutRouteInputs } from '../route-marker-clearance.ts'
 import { routeNeighborhood } from '../route-neighborhood.ts'
 import type { LabelMetricsStyle } from '../route-geometry.ts'
 
-function outwardEndpoint(points: Point[], node: PositionedNode | undefined, start: boolean): boolean | undefined {
+function outwardEndpoint(points: Point[], node: ShapeRoutingInput | undefined, start: boolean): boolean | undefined {
   if (!node) return undefined
   const index = start ? 0 : points.length - 1, step = start ? 1 : -1
   const endpoint = points[index]
@@ -23,14 +25,12 @@ function outwardEndpoint(points: Point[], node: PositionedNode | undefined, star
 
 /** ELK box contacts are trimmed and clipped later. Project that same order on
  * copies so a cosmetic snap cannot consume a repairable outward approach. */
-function clippedEdge(edge: PositionedEdge, source?: PositionedNode, target?: PositionedNode): PositionedEdge {
-  const projected = { ...edge, points: edge.points
-    .filter((point, index) => index === 0 || point.x !== edge.points[index - 1]!.x || point.y !== edge.points[index - 1]!.y)
-    .map(point => ({ ...point })) }
+function clippedRoute(points: Point[], source?: ShapeRoutingInput, target?: ShapeRoutingInput): Point[] {
+  const projected = { points: points.filter((point, index) => index === 0 || point.x !== points[index - 1]!.x || point.y !== points[index - 1]!.y).map(point => ({ ...point })) }
   trimBoundaryEndpointRuns(projected, source, target)
   if (source) projected.points = clipEdgeToShape(projected.points, source, true)
   if (target) projected.points = clipEdgeToShape(projected.points, target, false)
-  return projected
+  return projected.points
 }
 
 /** The route clearance a cosmetic snap may not take from foreign routes or
@@ -54,7 +54,7 @@ function terminalShaft(points: readonly Point[], start: boolean): number {
   return next ? Math.hypot(next.x - end.x, next.y - end.y) : 0
 }
 
-const routeEntersBox = (points: readonly Point[], box: PositionedNode): boolean => points.slice(1).some((b, i) => {
+const routeEntersBox = (points: readonly Point[], box: AlignmentBox): boolean => points.slice(1).some((b, i) => {
   const a = points[i]!
   return Math.max(a.x, b.x) > box.x + 0.5 && Math.min(a.x, b.x) < box.x + box.width - 0.5
     && Math.max(a.y, b.y) > box.y + 0.5 && Math.min(a.y, b.y) < box.y + box.height - 0.5
@@ -62,12 +62,13 @@ const routeEntersBox = (points: readonly Point[], box: PositionedNode): boolean 
 
 /** Pairs of an axis-parallel segment of `points` and one of another visible
  * route that run alongside within the clearance. */
-function runsAlongside(points: readonly Point[], self: PositionedEdge, edges: readonly PositionedEdge[]): number {
+function runsAlongside<Node, Edge>(points: readonly Point[], self: Edge, edges: readonly Edge[], access: LayerAlignmentAccess<Node, Edge>, read: (edge: Edge) => Point[]): number {
   let count = 0
   for (const other of edges) {
-    if (other === self || other.style === 'invisible') continue
-    for (let i = 1; i < points.length; i++) for (let j = 1; j < other.points.length; j++) {
-      const p = points[i - 1]!, q = points[i]!, r = other.points[j - 1]!, s = other.points[j]!
+    if (other === self || access.edge(other).style === 'invisible') continue
+    const otherPoints = read(other)
+    for (let i = 1; i < points.length; i++) for (let j = 1; j < otherPoints.length; j++) {
+      const p = points[i - 1]!, q = points[i]!, r = otherPoints[j - 1]!, s = otherPoints[j]!
       const axis = p.x === q.x && r.x === s.x ? 'y' : p.y === q.y && r.y === s.y ? 'x' : undefined
       if (!axis) continue
       const across = axis === 'y' ? 'x' : 'y'
@@ -90,23 +91,23 @@ function hitchJogs(points: readonly Point[]): number {
   return count
 }
 
-const boxesOverlap = (a: PositionedNode, b: PositionedNode): boolean =>
+const boxesOverlap = (a: AlignmentBox, b: AlignmentBox): boolean =>
   Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) && Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y)
 
 /** A moved node newly overlaps another node at that node's settled or
  * projected position. */
-function moveOverlapsNode(after: PositionedNode, before: PositionedNode, nodes: readonly PositionedNode[], projected: ReadonlyMap<string, PositionedNode>): boolean {
+function moveOverlapsNode<Node, Edge>(after: AlignmentBox, before: AlignmentBox, id: string, nodes: readonly Node[], projected: ReadonlyMap<string, AlignmentBox>, access: LayerAlignmentAccess<Node, Edge>): boolean {
   return nodes.some(other => {
-    if (other.id === after.id) return false
-    const placed = projected.get(other.id) ?? other
-    return boxesOverlap(after, placed) && !boxesOverlap(before, other)
+    const otherId = access.id(other)
+    if (otherId === id) return false
+    const placed = projected.get(otherId) ?? access.box(other)
+    return boxesOverlap(after, placed) && !boxesOverlap(before, access.box(other))
   })
 }
 
 /** Project the same endpoint adjustment for admission and commit. Retaining
  * zero-length points here matters: the next nonzero shaft may be a tangent. */
-function shiftedEndpointPoints(edge: PositionedEdge, horizontal: boolean, sourceDelta?: number, targetDelta?: number): Point[] {
-  const points = edge.points
+function shiftedEndpointPoints(edge: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, points: Point[], horizontal: boolean, sourceDelta?: number, targetDelta?: number): Point[] {
   if (points.length < 2 || sourceDelta === undefined && targetDelta === undefined) return points
   const projected = points.map(point => ({ ...point }))
   const main = horizontal ? 'x' : 'y'
@@ -175,6 +176,53 @@ export function alignLayerNodes(
   style?: LabelMetricsStyle,
 ): void {
   if (nodes.length === 0) return
+  let routes: ReturnType<typeof routeNeighborhood> | undefined
+  const indexed = edges.length >= 16 && style && ownsLayoutRouteInputs(edges, style)
+  alignLayerGeometry({
+    nodes, edges, id: node => node.id, box: node => node,
+    shape: (node, box) => box ? { ...node, ...box } : node,
+    edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
+    setAxis: (node, axis, value) => { node[axis] = value }, setPoints: (edge, points) => { edge.points = points },
+    frames: () => flattenPositionedGroups(groups),
+    ...(indexed ? { queries: {
+      activate: () => { routes ??= routeNeighborhood(edges) },
+      nearBox: (x: number, y: number, right: number, bottom: number) => routes!.nearBox(x, y, right, bottom),
+      nearRoute: (before: Point[], after: Point[]) => routes!.nearRoute(before, after),
+      incident: (id: string) => routes!.incident(id),
+    } } : {}),
+  }, direction)
+}
+
+export type AlignmentBox = Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>
+export interface LayerAlignmentAccess<Node, Edge> {
+  readonly nodes: readonly Node[]
+  readonly edges: readonly Edge[]
+  id(node: Node): string
+  box(node: Node): AlignmentBox
+  shape(node: Node, box?: AlignmentBox): ShapeRoutingInput
+  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'labelBlock'>
+  points(edge: Edge): Point[]
+  label(edge: Edge): Point | undefined
+  setAxis(node: Node, axis: 'x' | 'y', value: number): void
+  setPoints(edge: Edge, points: Point[]): void
+  frames(): Iterable<AlignmentBox>
+  nearNodes?(box: AlignmentBox): readonly Node[]
+  readonly queries?: {
+    activate(): void
+    nearBox(x: number, y: number, right: number, bottom: number, clearance: number): readonly Edge[]
+    nearRoute(before: Point[], after: Point[], clearance: number): readonly Edge[]
+    incident(id: string): readonly Edge[]
+  }
+}
+
+/** One maintained layer controller: local handles and explicit geometry writes,
+ * with the existing exact tests supplied scalar frames/point runs only. */
+export function alignLayerGeometry<Node, Edge>(access: LayerAlignmentAccess<Node, Edge>, direction: Direction): void {
+  const { nodes, edges } = access
+  const original = new Map<Edge, Point[]>()
+  const read = (edge: Edge): Point[] => { let points = original.get(edge); if (!points) { points = access.points(edge); original.set(edge, points) }; return points }
+  const caption = (edge: Edge) => ({ labelPosition: access.label(edge), labelBlock: access.edge(edge).labelBlock })
+  if (nodes.length === 0) return
 
   const isHorizontal = direction === 'LR' || direction === 'RL'
 
@@ -183,19 +231,19 @@ export function alignLayerNodes(
   const connectedPairs = new Set<string>()
   // Peer routes stay in pre-pass geometry until the final endpoint write.
   // Each moving edge alone projects deltas from previously accepted layers.
-  const owned = edges.length >= 16 && style && ownsLayoutRouteInputs(edges, style)
-  let routes: ReturnType<typeof routeNeighborhood> | undefined
-  const incident = owned ? undefined : new Map<string, PositionedEdge[]>()
+  const indexed = Boolean(access.queries)
+  const incident = indexed ? undefined : new Map<string, Edge[]>()
   for (const edge of edges) {
-    connectedPairs.add(`${edge.source}:${edge.target}`)
-    connectedPairs.add(`${edge.target}:${edge.source}`)
-    if (incident) for (const id of new Set([edge.source, edge.target])) {
+    const metadata = access.edge(edge)
+    connectedPairs.add(`${metadata.source}:${metadata.target}`)
+    connectedPairs.add(`${metadata.target}:${metadata.source}`)
+    if (incident) for (const id of new Set([metadata.source, metadata.target])) {
       const entries = incident.get(id) ?? []
       entries.push(edge)
       incident.set(id, entries)
     }
   }
-  const nodeMap = new Map(nodes.map(node => [node.id, node]))
+  const nodeMap = new Map(nodes.map(node => [access.id(node), node]))
 
   // ELK's stagger creates small gaps between adjacent nodes in the same layer
   // (typically edgeEdge spacing = 12px per routing channel). Adjacent layers
@@ -207,20 +255,20 @@ export function alignLayerNodes(
 
   // Sort nodes by flow-axis position
   const sorted = [...nodes].sort((a, b) =>
-    isHorizontal ? a.x - b.x : a.y - b.y
+    isHorizontal ? access.box(a).x - access.box(b).x : access.box(a).y - access.box(b).y
   )
 
-  const layers: PositionedNode[][] = []
-  let currentLayer: PositionedNode[] = [sorted[0]!]
+  const layers: Node[][] = []
+  let currentLayer: Node[] = [sorted[0]!]
 
   for (let i = 1; i < sorted.length; i++) {
-    const pos = isHorizontal ? sorted[i]!.x : sorted[i]!.y
-    const prevPos = isHorizontal ? sorted[i - 1]!.x : sorted[i - 1]!.y
+    const pos = access.box(sorted[i]!)[isHorizontal ? 'x' : 'y']
+    const prevPos = access.box(sorted[i - 1]!)[isHorizontal ? 'x' : 'y']
     // Single-linkage: compare with previous node, not layer start
     const gap = pos - prevPos
     // Check if this node is connected to any node already in the current layer
     const hasEdgeToLayer = currentLayer.some(n =>
-      connectedPairs.has(`${n.id}:${sorted[i]!.id}`)
+      connectedPairs.has(`${access.id(n)}:${access.id(sorted[i]!)}`)
     )
     if (gap <= THRESHOLD && !hasEdgeToLayer) {
       currentLayer.push(sorted[i]!)
@@ -242,13 +290,16 @@ export function alignLayerNodes(
   // Nor may it crowd one: a foreign route brought closer than the route
   // clearance to the moved box, and closer than before, reads as running
   // along its border or as attached to it.
-  const snapOccludes = (node: PositionedNode, newPos: number): boolean => {
+  const snapOccludes = (handle: Node, newPos: number): boolean => {
+    const node = access.box(handle), id = access.id(handle)
     const nx = isHorizontal ? newPos : node.x
     const ny = isHorizontal ? node.y : newPos
-    for (const edge of routes?.nearBox(nx, ny, nx + node.width, ny + node.height) ?? edges) {
-      if (edge.source === node.id || edge.target === node.id || edge.style === 'invisible') continue
-      for (let i = 1; i < edge.points.length; i++) {
-        const a = edge.points[i - 1]!, b = edge.points[i]!
+    for (const edge of access.queries?.nearBox(nx, ny, nx + node.width, ny + node.height, SNAP_CLEARANCE) ?? edges) {
+      const metadata = access.edge(edge)
+      if (metadata.source === id || metadata.target === id || metadata.style === 'invisible') continue
+      const points = read(edge)
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1]!, b = points[i]!
         const xLo = Math.min(a.x, b.x), xHi = Math.max(a.x, b.x)
         const yLo = Math.min(a.y, b.y), yHi = Math.max(a.y, b.y)
         if (xHi > nx + 0.5 && xLo < nx + node.width - 0.5 &&
@@ -265,69 +316,68 @@ export function alignLayerNodes(
   for (const layer of layers) {
     if (layer.length <= 1) continue
 
-    const positions = layer.map(n => isHorizontal ? n.x : n.y)
+    const positions = layer.map(n => access.box(n)[isHorizontal ? 'x' : 'y'])
     const min = Math.min(...positions)
     const max = Math.max(...positions)
     if (max - min <= 1) continue // Already aligned
 
     // Use the center of the range as the snap target
     const target = (min + max) / 2
-    if (owned) routes ??= routeNeighborhood(edges)
+    if (indexed) access.queries!.activate()
 
     if (layer.some(node => {
-      const oldPos = isHorizontal ? node.x : node.y
+      const oldPos = access.box(node)[isHorizontal ? 'x' : 'y']
       return Math.abs(target - oldPos) > 0.5 && snapOccludes(node, target)
     })) continue
 
     const moves = new Map(layer.flatMap(node => {
-      const delta = target - (isHorizontal ? node.x : node.y)
-      return Math.abs(delta) > 0.5 ? [[node.id, delta] as const] : []
+      const delta = target - (access.box(node)[isHorizontal ? 'x' : 'y'])
+      return Math.abs(delta) > 0.5 ? [[access.id(node), delta] as const] : []
     }))
-    const projectedNodes = new Map(layer.map(node => [node.id, {
-      ...node, ...(isHorizontal ? { x: node.x + (moves.get(node.id) ?? 0) } : { y: node.y + (moves.get(node.id) ?? 0) }),
-    }]))
-    if (layer.some(node => !moveKeepsGroupContainment(node, projectedNodes.get(node.id)!, groups))) continue
+    const projectedNodes = new Map(layer.map(node => { const box = access.box(node), id = access.id(node); return [id, { ...box, ...(isHorizontal ? { x: box.x + (moves.get(id) ?? 0) } : { y: box.y + (moves.get(id) ?? 0) }) }] as const }))
+    if (layer.some(node => !moveKeepsFrameContainment(access.box(node), projectedNodes.get(access.id(node))!, access.frames()))) continue
     // Layers are clustered by flow-axis proximity alone, so a snap can carry
     // a node onto a node of a neighbouring layer. Overlap is a hard defect.
-    if ([...moves.keys()].some(id => moveOverlapsNode(projectedNodes.get(id)!, nodeMap.get(id)!, nodes, projectedNodes))) continue
-    const checked = new Set<PositionedEdge>()
+    if ([...moves.keys()].some(id => { const box = projectedNodes.get(id)!, hits = access.nearNodes?.(box); const candidates = hits ? nodes.filter(node => hits.includes(node) || projectedNodes.has(access.id(node))) : nodes; return moveOverlapsNode(box, access.box(nodeMap.get(id)!), id, candidates, projectedNodes, access) })) continue
+    const checked = new Set<Edge>()
     let breaksApproach = false
     for (const id of moves.keys()) {
-      for (const edge of routes?.incident(id) ?? incident?.get(id) ?? []) {
-        if (checked.has(edge) || edge.style === 'invisible') continue
+      for (const edge of access.queries?.incident(id) ?? incident?.get(id) ?? []) {
+        const metadata = access.edge(edge)
+        if (checked.has(edge) || metadata.style === 'invisible') continue
         checked.add(edge)
-        const before = { ...edge, points: shiftedEndpointPoints(edge, isHorizontal, deltas.get(edge.source), deltas.get(edge.target)) }
-        const after = { ...edge, points: shiftedEndpointPoints(edge, isHorizontal,
-          moves.get(edge.source) ?? deltas.get(edge.source), moves.get(edge.target) ?? deltas.get(edge.target)) }
+        const before = shiftedEndpointPoints(caption(edge), read(edge), isHorizontal, deltas.get(metadata.source), deltas.get(metadata.target))
+        const after = shiftedEndpointPoints(caption(edge), read(edge), isHorizontal,
+          moves.get(metadata.source) ?? deltas.get(metadata.source), moves.get(metadata.target) ?? deltas.get(metadata.target))
         // A carried elbow must not land in another box, nor run alongside
         // another route where it did not.
-        if (nodes.some(other => other.id !== edge.source && other.id !== edge.target
-          && routeEntersBox(after.points, projectedNodes.get(other.id) ?? other) && !routeEntersBox(before.points, other))) breaksApproach = true
-        const peers = routes?.nearRoute(before.points, after.points) ?? edges
-        if (runsAlongside(after.points, edge, peers) > runsAlongside(before.points, edge, peers)) breaksApproach = true
+        if (nodes.some(other => access.id(other) !== metadata.source && access.id(other) !== metadata.target
+          && routeEntersBox(after, projectedNodes.get(access.id(other)) ?? access.box(other)) && !routeEntersBox(before, access.box(other)))) breaksApproach = true
+        const peers = access.queries?.nearRoute(before, after, Math.max(SNAP_CLEARANCE, ROUTE_CONTACT_RADIUS)) ?? edges
+        if (runsAlongside(after, edge, peers, access, read) > runsAlongside(before, edge, peers, access, read)) breaksApproach = true
         // Nor may a carried elbow shorten a jog into a hitch.
-        if (hitchJogs(after.points) > hitchJogs(before.points)) breaksApproach = true
+        if (hitchJogs(after) > hitchJogs(before)) breaksApproach = true
         // Nor may it meet an unrelated route end to end or at a corner.
-        if (peers.some(other => other !== edge && other.style !== 'invisible'
-          && routePairContact(after.points, edge, other) > routePairContact(before.points, edge, other))) breaksApproach = true
-        let clippedBefore: PositionedEdge | undefined, clippedAfter: PositionedEdge | undefined
+        if (peers.some(other => other !== edge && access.edge(other).style !== 'invisible'
+          && routePairContact(after, metadata, { ...access.edge(other), points: read(other) }) > routePairContact(before, metadata, { ...access.edge(other), points: read(other) }))) breaksApproach = true
+        let clippedBefore: Point[] | undefined, clippedAfter: Point[] | undefined
         for (const start of [true, false]) {
-          const endpoint = start ? edge.source : edge.target
-          const node = nodeMap.get(endpoint), projected = projectedNodes.get(endpoint) ?? node
-          let wasOutward = outwardEndpoint(before.points, node, start), remainsOutward: boolean | undefined
-          if (wasOutward === true) remainsOutward = outwardEndpoint(after.points, projected, start)
+          const endpoint = start ? metadata.source : metadata.target, handle = nodeMap.get(endpoint)
+          const node = handle === undefined ? undefined : access.shape(handle), projected = handle === undefined ? undefined : access.shape(handle, projectedNodes.get(endpoint))
+          let wasOutward = outwardEndpoint(before, node, start), remainsOutward: boolean | undefined
+          if (wasOutward === true) remainsOutward = outwardEndpoint(after, projected, start)
           else {
-            clippedBefore ??= clippedEdge(before, nodeMap.get(edge.source), nodeMap.get(edge.target))
-            clippedAfter ??= clippedEdge(after, projectedNodes.get(edge.source) ?? nodeMap.get(edge.source), projectedNodes.get(edge.target) ?? nodeMap.get(edge.target))
-            wasOutward = outwardEndpoint(clippedBefore.points, node, start)
-            remainsOutward = outwardEndpoint(clippedAfter.points, projected, start)
+            clippedBefore ??= clippedRoute(before, nodeMap.has(metadata.source) ? access.shape(nodeMap.get(metadata.source)!) : undefined, nodeMap.has(metadata.target) ? access.shape(nodeMap.get(metadata.target)!) : undefined)
+            clippedAfter ??= clippedRoute(after, nodeMap.has(metadata.source) ? access.shape(nodeMap.get(metadata.source)!, projectedNodes.get(metadata.source)) : undefined, nodeMap.has(metadata.target) ? access.shape(nodeMap.get(metadata.target)!, projectedNodes.get(metadata.target)) : undefined)
+            wasOutward = outwardEndpoint(clippedBefore, node, start)
+            remainsOutward = outwardEndpoint(clippedAfter, projected, start)
           }
           if (wasOutward === true && remainsOutward !== true) breaksApproach = true
           // A shaft whose elbow could not move with it (no run across the
           // flow to carry) is left shorter by the snap: below the clearance
           // it carries no arrowhead run.
-          const shaftAfter = terminalShaft(after.points, start)
-          if (shaftAfter < SNAP_CLEARANCE && shaftAfter < terminalShaft(before.points, start) - 1e-6) breaksApproach = true
+          const shaftAfter = terminalShaft(after, start)
+          if (shaftAfter < SNAP_CLEARANCE && shaftAfter < terminalShaft(before, start) - 1e-6) breaksApproach = true
         }
       }
     }
@@ -336,15 +386,11 @@ export function alignLayerNodes(
     if (breaksApproach) continue
 
     for (const node of layer) {
-      const oldPos = isHorizontal ? node.x : node.y
+      const oldPos = access.box(node)[isHorizontal ? 'x' : 'y']
       const delta = target - oldPos
       if (Math.abs(delta) > 0.5) {
-        if (isHorizontal) {
-          node.x = target
-        } else {
-          node.y = target
-        }
-        deltas.set(node.id, delta)
+        access.setAxis(node, isHorizontal ? 'x' : 'y', target)
+        deltas.set(access.id(node), delta)
       }
     }
   }
@@ -353,6 +399,7 @@ export function alignLayerNodes(
 
   // Adjust edge endpoints to match shifted node positions
   for (const edge of edges) {
-    edge.points = shiftedEndpointPoints(edge, isHorizontal, deltas.get(edge.source), deltas.get(edge.target))
+    const metadata = access.edge(edge)
+    access.setPoints(edge, shiftedEndpointPoints(caption(edge), access.points(edge), isHorizontal, deltas.get(metadata.source), deltas.get(metadata.target)))
   }
 }

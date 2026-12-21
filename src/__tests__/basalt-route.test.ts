@@ -87,3 +87,20 @@ test('actual blocked and committed corner proposals journal existing points with
   expect(state.geometry.points.owner.length).toBe(count)
   expect(state.geometry.paths.pointStart[edge.path]).toBe(start)
 })
+
+test('official service diagram aligns real slab bodies/endpoints with maintained source metric counts', async () => {
+  const { alignRouteLayers } = await import('../basalt/graph/route/align.ts')
+  const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#6')!.source
+  const state = routeSource(source), auth = state.nodes.find(node => state.placement.nodes[node.placed]!.id === 'Auth')!, orders = state.nodes.find(node => state.placement.nodes[node.placed]!.id === 'Orders')!
+  // Values from the independent pre-extraction frozen source checkpoint.
+  expect(state.box(auth.box).x).toBe(599.4609375)
+  expect(state.box(orders.box).x).toBe(596.25)
+  const points = state.geometry.points.owner.length, ranges = state.edges.map(edge => [state.geometry.paths.pointStart[edge.path], state.geometry.paths.pointCount[edge.path]])
+  expect(state.preContractMetrics).toEqual({ bends: 12, straight: 1 })
+  const metrics = alignRouteLayers(state)
+  expect(state.box(auth.box).x).toBe(597.85546875)
+  expect(state.box(orders.box).x).toBe(597.85546875)
+  expect(metrics).toEqual({ before: { bends: 12, straight: 1 }, after: { bends: 12, straight: 1 } })
+  expect(state.geometry.points.owner.length).toBe(points)
+  expect(state.edges.map(edge => [state.geometry.paths.pointStart[edge.path], state.geometry.paths.pointCount[edge.path]])).toEqual(ranges)
+})

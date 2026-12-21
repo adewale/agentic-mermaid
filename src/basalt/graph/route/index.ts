@@ -1,3 +1,4 @@
+export { alignRouteLayers } from './align.ts'
 import type { MermaidGraph } from '../../../types.ts'
 import type { DirectPlacement } from '../place/direct.ts'
 import type { DensePlacementTopology } from '../place/topology.ts'

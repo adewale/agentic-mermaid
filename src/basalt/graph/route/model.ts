@@ -1,3 +1,4 @@
+import { routePointBends, routePointStraight } from '../../../layout-rubric.ts'
 import type { GraphPlacementInputObservation } from '../../../layout-engine.ts'
 import type { MermaidGraph, MermaidNode, MermaidSubgraph } from '../../../types.ts'
 import type { resolveNodeInlineStyle } from '../../../color-resolver.ts'
@@ -36,6 +37,8 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const reject = (): never => { throw new TypeError('Route metadata roster is read-only') }
   const roster = <T>(values: T[]): readonly T[] => new Proxy(values, { set: reject, defineProperty: reject, deleteProperty: reject, setPrototypeOf: reject, preventExtensions: reject })
   const journal: Array<() => void> = [], frames: RouteCheckpoint[] = []
+  let bends = 0, straight = 0
+  const addContributions = (visible: boolean, count: number, sign: 1 | -1): void => { if (visible) { bends += sign * routePointBends(count); straight += sign * routePointStraight(count) } }
   const remember = (undo: () => void): void => { if (frames.length) journal.push(undo) }
   const box = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]!, right: geometry.boxes.right[at]!, bottom: geometry.boxes.bottom[at]! })
   const point = (at: number) => ({ x: geometry.points.x[at]!, y: geometry.points.y[at]! })
@@ -53,18 +56,23 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     placement, topology, graph, setup, geometry, index, portPoints,
     nodes: roster(nodes), groups: roster(groups), groupRoots: roster(groupRoots), edges: roster(edges),
     box, point, pathPoints,
+    get preContractMetrics() { return Object.freeze({ bends, straight }) },
     addNode(value: RouteNode): void { nodes.push(Object.freeze(value)) },
     addGroup(value: RouteGroup, parent?: number): number { const at = groups.length; groups.push(Object.freeze(value)); if (parent === undefined) groupRoots.push(at); return at },
     addEdge(value: Omit<RouteEdge, 'path' | 'label'>, points: readonly { x: number; y: number }[], label?: { x: number; y: number }): number {
-      const at = edges.length, path = writePath(value.owner, points)
+      const at = edges.length, pointCount = points.length, path = writePath(value.owner, points)
       const anchor = label ? geometry.appendPoint({ owner: value.owner, role: 'text-anchor', ...label }) : undefined
-      remember(() => { edges.length = at })
+      const visible = value.presentation.style !== 'invisible'
+      addContributions(visible, pointCount, 1)
+      remember(() => { edges.length = at; addContributions(visible, pointCount, -1) })
       edges.push(Object.freeze({ ...value, path, ...(anchor !== undefined ? { label: anchor } : {}) })); return at
     },
     setRoute(at: number, values: readonly { x: number; y: number }[]): void {
       const edge = edges[at]!, start = geometry.paths.pointStart[edge.path]!, count = geometry.paths.pointCount[edge.path]!
       if (values.length !== count) throw new Error('Variable-count route replacement requires active-range storage')
       for (let i = 0; i < count; i++) geometry.setPoint(start + i, { owner: edge.owner, role: 'route', ...values[i]! })
+      // Point count, visibility and bundle/certificate state are unchanged at
+      // stages1–2, so their maintained metric contributions stay identical.
     },
     setLabel(at: number, value: { x: number; y: number } | undefined): void {
       const edge = edges[at]!

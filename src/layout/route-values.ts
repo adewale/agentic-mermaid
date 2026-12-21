@@ -31,7 +31,7 @@ const ON_RUN = 0.5
  * as one seated on it, so every pass that moves a run across moves such a
  * caption with it; one seated on the segment the move stretches stays on
  * that segment. The run is `route[first..last]`, collinear on `cross`. */
-export function captionRidesRun(edge: PositionedEdge, route: readonly Point[], first: number, last: number, cross: Axis): boolean {
+export function captionRidesRun(edge: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, route: readonly Point[], first: number, last: number, cross: Axis): boolean {
   const label = edge.labelPosition
   if (!label) return false
   const main: Axis = cross === 'x' ? 'y' : 'x'
