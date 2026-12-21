@@ -217,3 +217,32 @@ PositionedGraph shadow or whole legacy pipeline wrapper. Follow plan§3/§8.3.
   G1–G8/family cutover/performance claim. Next APPROVED stage6 rank-distance
   handle/numeric controller, existing collision ordering, group regrowth,
   contact-preserving reconnect/seating and true prepared-text fallback.
+- 2026-12-21T15:31:39Z — Pushed consolidated stage5 proof log; source30a1d586d remains frozen/qualified. No lane check/compiler active. Next approved stage6 extraction; canonical checks owned by root.
+- 2026-12-21T15:34:12Z — Pushed stage5 evaluation type correction (HEAD): optional straight reflects actual per-stage metrics; explicit centering predecessor guard. Root core found two evaluation-only typing failures; runtime unchanged, lint passed, root owns canonical rerun. Stage6 source remains uncommitted/in progress.
+- 2026-12-21T15:39:02Z — Pushed stage6 source checkpoint (HEAD); development216/1343 exact, focused290 tests/1774 assertions, lint6/diff pass. Clean route-rank freeze prepared; qualified source/full656 proof next. Root owns canonical compiler, no lane compiler. Remaining13 stages and G1/G7/cutover unclaimed.
+- 2026-12-21T15:40:51Z — Clean stage6 source6021131b9 proof complete; frozen
+  `/workspace/basalt-lanes/route-rank`. `bun eval/basalt/route.ts --reference
+  /workspace/basalt-evidence/place-kernel-reference --reference-source
+  /workspace/basalt-lanes/place-reference --out /workspace/basalt-evidence/route-rank-clean.json`:
+  qualified=true, both source statuses clean,216 matched /0 failed /1 explicit
+  no-kernel not-run;1343 exact stage1–6 snapshots, all declared source metrics
+  and stage5 original hard readings equal. `bun eval/basalt/capture.ts --out
+  /workspace/basalt-evidence/route-rank-producer-clean` then `bun eval/basalt/compare.ts
+  --oracle /workspace/basalt-evidence/place-kernel-reference --candidate
+  /workspace/basalt-evidence/route-rank-producer-clean --out
+  /workspace/basalt-evidence/route-rank-producer-comparison.json`:qualified=true,
+  both clean,656 matched /0 failed /0 not-run. Focused290 tests/1774 assertions
+  and lint6/diff green. Real official#100 preserves group translation, raw
+  fractional hierarchy contacts and actual4→2 point retirement; outer rollback
+  restores all geometry columns and metadata. Existing unproven diamond
+  reconnect uses the actual unmoved fallback, restores metrics/storage and
+  supports a second attempt without journal leakage. Default private scalar
+  snapshots and routes-only retry preserve old publication/refusal semantics;
+  direct journals actual group/body/contact/path/anchor writes. Overlap index
+  candidates retain active old pairs and original narrow comparisons/order.
+  No lane check/compiler active; root owns combined canonical checks. Stage5
+  original source30a had two evaluation-only typing errors found by root;
+  corrected4957f8353 is included in this clean source. Remaining13 stages;
+  no G1–G8/cutover/performance claim. Next stage7 shared ownership proposal
+  sent to root: bundle controller, true scalar terminal join, marker predicate
+  access and existing construction-evidence record, no fake positioned graph.
