@@ -2044,3 +2044,41 @@ test('private points-only metadata spread preserves enumerable symbols and drops
     expect(input.sourceReferences(0).points).toBe(refs.points)
   })
 })
+
+test('arrival settlement invokes the real raw contract producer inside the actual source points-copy lifetime', async () => {
+  const { settleRouteContractTrial } = await import('../basalt/graph/route/contracts.ts')
+  const { applyRouteContracts } = await import('../route-contracts.ts')
+  const { settledArrivalReadings } = await import('../layout/passes/arrival-slots.ts')
+  const { terminalAssignment } = await import('../layout/terminal-assignment.ts')
+  const { countEdgeCrossings } = await import('../layout-rubric.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  for (const source of ['flowchart LR\nA[Settled source] -->|settled caption| B[Settled target]\nC[Settled peer] --> B', 'flowchart TD\nS[Settled loop] -->|again| S\nS --> T[Settled other]']) {
+    routeSource(source, state => {
+      const input = readRouteLaneInputs(state), nodes = state.nodes.map(node => ({ ...node.source, ...state.box(node.box), labelBlock: node.labelBlock, inlineStyle: node.inlineStyle, classNames: node.classNames ? [...node.classNames] : undefined }))
+      const before = state.geometry.snapshot(), rows = [...state.edges], refs = state.edges.map((_, at) => input.sourceReferences(at))
+      for (const staged of [false, true]) {
+        const edge = state.edges[0]!, original = state.pathPoints(edge.path), anchor = edge.label === undefined ? undefined : state.point(edge.label)
+        const proposal = staged ? new Map([[0, { points: original.map((point, at) => ({ x: point.x, y: point.y + (at === 0 ? 0.25 : 0) })), labelPosition: anchor }]]) : undefined
+        // Expected-only copies execute the genuine positioned source API.
+        // These records never enter the direct producer or its storage.
+        const copies = state.edges.map((row, at) => ({ ...row.presentation, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}),
+          points: (proposal?.get(at)?.points ?? state.pathPoints(row.path)).map(point => ({ ...point })),
+          labelPosition: proposal?.has(at) ? proposal.get(at)!.labelPosition : row.label === undefined ? undefined : state.point(row.label) }))
+        applyRouteContracts({ nodes: nodes.map(node => ({ ...node })), edges: copies, groups: [], terminals: terminalAssignment(copies) }, state.graph, new Set(), state.setup.style)
+        const expected = { readings: settledArrivalReadings(copies, edge => edge, edge => edge.points), crossings: countEdgeCrossings(copies), paths: copies.map(edge => edge.points), labels: copies.map(edge => edge.labelPosition), claims: copies.map(edge => edge.routeCertificate) }
+        const actual = settleRouteContractTrial(state, proposal, () => {
+          expect(input.ownsInputs()).toBe(false)
+          const handles = input.edges.map((_, at) => at), points = (at: number) => input.pathPoints(input.edges[at]!.path)
+          return { readings: settledArrivalReadings(handles, at => input.edges[at]!.presentation, points),
+            crossings: countEdgeCrossings(handles.map(at => ({ style: input.edges[at]!.presentation.style, points: points(at) }))), paths: handles.map(points), labels: input.edges.map(row => row.label === undefined ? undefined : input.point(row.label)), claims: input.edges.map(row => row.routeCertificate) }
+        })
+        expect(actual).toEqual(expected)
+        const { revision: _revision, ...columns } = state.geometry.snapshot(), { revision: _oldRevision, ...oldColumns } = before
+        expect(columns).toEqual(oldColumns); expect(state.edges).toEqual(rows)
+        for (const [at, ref] of refs.entries()) { expect(input.sourceReferences(at).points).toBe(ref.points); expect(input.sourceReferences(at).label).toBe(ref.label) }
+        expect(input.ownsInputs()).toBe(true)
+      }
+    }, () => layoutGraphSync(parseMermaid(source)))
+  }
+})

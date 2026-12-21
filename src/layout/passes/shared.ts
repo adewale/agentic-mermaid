@@ -192,11 +192,23 @@ export function doglegBetween(source: Point, target: Point, direction: Direction
 }
 
 export function segmentClearOfNodes(a: Point, b: Point, nodes: Iterable<FlowBox & { readonly id: string }>, exclude: ReadonlySet<string>, clearance = 1, chargeWork?: (operations: number) => void): boolean {
+  return segmentClearOfGeometryNodes(a, b, { nodes, id: node => node.id, box: node => node }, exclude, clearance, chargeWork)
+}
+
+export interface NodeClearanceRead<Node> {
+  readonly nodes: Iterable<Node>
+  id(node: Node): string
+  box(node: Node): FlowBox
+}
+
+/** The same source-ordered obstacle loop over live node handles. */
+export function segmentClearOfGeometryNodes<Node>(a: Point, b: Point, read: NodeClearanceRead<Node>, exclude: ReadonlySet<string>, clearance = 1, chargeWork?: (operations: number) => void): boolean {
   const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x)
   const y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y)
-  for (const node of nodes) {
+  for (const member of read.nodes) {
     chargeWork?.(1)
-    if (exclude.has(node.id)) continue
+    if (exclude.has(read.id(member))) continue
+    const node = read.box(member)
     const nx1 = node.x - clearance, nx2 = node.x + node.width + clearance
     const ny1 = node.y - clearance, ny2 = node.y + node.height + clearance
     if (Math.abs(a.x - b.x) < 0.01) {
@@ -209,8 +221,12 @@ export function segmentClearOfNodes(a: Point, b: Point, nodes: Iterable<FlowBox 
 }
 
 export function routeClearOfNodes(points: Point[], nodes: readonly (FlowBox & { readonly id: string })[], exclude: ReadonlySet<string>, chargeWork?: (operations: number) => void): boolean {
+  return routeClearOfGeometryNodes(points, { nodes, id: node => node.id, box: node => node }, exclude, chargeWork)
+}
+
+export function routeClearOfGeometryNodes<Node>(points: Point[], read: NodeClearanceRead<Node>, exclude: ReadonlySet<string>, chargeWork?: (operations: number) => void): boolean {
   for (let i = 1; i < points.length; i++) {
-    if (!segmentClearOfNodes(points[i - 1]!, points[i]!, nodes, exclude, 1, chargeWork)) return false
+    if (!segmentClearOfGeometryNodes(points[i - 1]!, points[i]!, read, exclude, 1, chargeWork)) return false
   }
   return true
 }
