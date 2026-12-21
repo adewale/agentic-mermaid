@@ -68,12 +68,20 @@ export function renderSvg(
 }
 
 /** Shared producer appearance selection for the full graph and node subproducer. */
-export function graphDrawingAppearance(ctx: RenderContext<PositionedGraph>) {
+export function graphDrawingAppearance(ctx: Pick<RenderContext<PositionedGraph>, 'colors' | 'resolved'>) {
   const { colors, resolved } = ctx, options = resolved.renderOptions
   const stateVisual = (resolved.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
     ?? (options as RenderOptions & { stateVisual?: ResolvedStateVisualConfig }).stateVisual
   return { font: colors.font ?? 'Inter', transparent: options.transparent ?? false, stateVisual,
     style: resolveRenderStyle(options, stateVisual?.styleDefaults, resolved.styleFace) }
+}
+
+/** The actual common header, independent of any positioned graph carrier. */
+export function drawGraphDocumentHeader<T>(marks: DrawingFactory<T>, width: number, height: number, colors: DiagramColors, font: string, transparent: boolean): T {
+  const header = { id: 'prelude', width, height, colors, transparent, font, hasMonoFont: false }
+  return marks.graphDocumentOpen ? marks.graphDocumentOpen(header) : marks.documentOpen(header,
+    svgOpenTag(width, height, colors, transparent) + '\n' + buildStyleBlock(font, false, colors.shadow, colors.embedFontImport),
+  )
 }
 
 /**
@@ -90,10 +98,7 @@ export function lowerGraphDrawing<T>(
   const parts: T[] = []
 
   // SVG root with CSS variables + style block + defs
-  const header = { id: 'prelude', width: graph.width, height: graph.height, colors, transparent, font, hasMonoFont: false }
-  parts.push(marks.graphDocumentOpen ? marks.graphDocumentOpen(header) : marks.documentOpen(header,
-    svgOpenTag(graph.width, graph.height, colors, transparent) + '\n' + buildStyleBlock(font, false, colors.shadow, colors.embedFontImport),
-  ))
+  parts.push(drawGraphDocumentHeader(marks, graph.width, graph.height, colors, font, transparent))
   const resources = graphConnectorResources(graph, style, Boolean(marks.graphConnector))
   parts.push(drawGraphMarkerDefinitions(marks, resources.markerResources, colors))
 
@@ -141,11 +146,20 @@ export function lowerGraphDrawing<T>(
 }
 
 /** Source-owned resource selection shared by full graph and connector slice. */
-function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderStyle, endpointOnly = false) {
-  // Per-color arrow markers for edges with custom stroke via linkStyle
+function graphMarkerRequests(style: ResolvedRenderStyle) {
   const customStrokeColors = new Set<string>()
   const fixedMarkerColors = new Set<string | undefined>()
   if (style.edgeStrokeColor) customStrokeColors.add(style.edgeStrokeColor)
+  return { customStrokeColors, fixedMarkerColors }
+}
+/** Real zero-edge resource branch; no fabricated empty graph is required. */
+export function graphMarkersWithoutEdges(style: ResolvedRenderStyle): readonly MarkerDescriptor[] {
+  const { customStrokeColors, fixedMarkerColors } = graphMarkerRequests(style)
+  return flowchartMarkerResources(customStrokeColors, fixedMarkerColors, false, false)
+}
+function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderStyle, endpointOnly = false) {
+  // Per-color arrow markers for edges with custom stroke via linkStyle
+  const { customStrokeColors, fixedMarkerColors } = graphMarkerRequests(style)
   let needsCircle = false
   let needsCross = false
   for (const edge of graph.edges) {
@@ -175,7 +189,7 @@ function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderSt
   const markerResources = [...baseMarkerResources, ...backedOff.values()]
   return { markerResources, symbolBackoffs }
 }
-function drawGraphMarkerDefinitions<T>(marks: DrawingFactory<T>, markerResources: readonly MarkerDescriptor[], colors: DiagramColors): T {
+export function drawGraphMarkerDefinitions<T>(marks: DrawingFactory<T>, markerResources: readonly MarkerDescriptor[], colors: DiagramColors): T {
   if (marks.graphMarkerDefinitions) return marks.graphMarkerDefinitions({ id: 'defs', markerResources, colors })
   const shadow = buildShadowDefs(colors)
   return marks.definitions({ id: 'defs', markerResources }, ['<defs>', serializeMarkerResources(markerResources), ...(shadow ? [shadow] : []), '</defs>'].join('\n'))
@@ -780,6 +794,10 @@ const positionedRectangleFactory = {
     return marks.shape({ id: fields.id, role: fields.role, geometry: { kind: 'rect', x: node.x, y: node.y, width: node.width, height: node.height, rx: fields.rx, ry: fields.ry }, paint: fields.paint })
   },
 }
+/** The actual child diagnostic spellings used by this source producer. */
+export function plainRectangleChildIds(id: string): { shape: string; label: string } {
+  return { shape: `node-shape:${id}`, label: `node-label:${id}` }
+}
 
 /** Same source paint/text/wrapper program for original frames or slab handles.
  * Metadata never acquires coordinates and the direct factory need not build a
@@ -788,11 +806,12 @@ export function renderPlainRectangleNode<T, Frame>(marks: DrawingFactory<T>, fac
   if (!isPlainRectangleNode(node)) throw new TypeError('Plain rectangle producer requires its closed source subset')
   const frame = factory.frame(reference), paint = nodeShapePaint(node.inlineStyle, style), selectedPaint = shapeSurfacePaint(paint)
   if (paint.strokeDasharray !== undefined) applyShapeStrokeDash(selectedPaint, paint.strokeDasharray)
-  const radii = rectangleDrawingRadii(node.inlineStyle, frame.width, frame.height, style.cornerRadius)
-  const shape = factory.rectangle(marks, reference, { id: `node-shape:${node.id}`, role: 'node', rx: radii.rx, ry: radii.ry, paint: selectedPaint })
+  const radii = rectangleDrawingRadii(node.inlineStyle, frame.width, frame.height, style.cornerRadius ?? 0)
+  const ids = plainRectangleChildIds(node.id)
+  const shape = factory.rectangle(marks, reference, { id: ids.shape, role: 'node', rx: radii.rx, ry: radii.ry, paint: selectedPaint })
   const ink = nodeTextInk(node, style, colors), block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
   const centre = rectangleLabelCenter(frame.x, frame.y, frame.width, frame.height)
-  const label = marks.text({ id: `node-label:${node.id}`, role: 'label', text: block.text, block, x: centre.x, y: centre.y, fontSize: style.nodeLabelFontSize, anchor: 'middle', paint: { fill: ink } })
+  const label = marks.text({ id: ids.label, role: 'label', text: block.text, block, x: centre.x, y: centre.y, fontSize: style.nodeLabelFontSize, anchor: 'middle', paint: { fill: ink } })
   return renderNodeGroup(marks, node, frame, shape, label, ink, style, includeInteraction)
 }
 
@@ -983,3 +1002,4 @@ function renderNodeLabel<T>(marks: DrawingFactory<T>, node: PositionedNode, font
  */
 
 export const lowerGraphScene = sceneLowering<PositionedGraph>(lowerGraphDrawing)
+export { nodeShapePaint as graphNodeShapePaint, nodeTextInk as graphNodeTextInk }
