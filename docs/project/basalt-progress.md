@@ -12,7 +12,7 @@ integration decisions and evidence; it is not a second backlog.
 - Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
   Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
   Its agent has resumed the writer lane for complete documents using the actual
-  route slab. Seven partial numeric layout predicates and a bounded caption-placement unit
+  route slab. Eight partial numeric layout predicates and a bounded caption-placement unit
   are integrated. Route owns the genuine route-contract producer dependency;
   certification owns arrival controllers and the shared bend/hitch predicates.
   The complete authenticated lane view and genuine certificate setter/getter
@@ -70,6 +70,41 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-21 — numeric outer feedback, diamond backend and occurrence checks
+
+- Integrated `e44df00db`: the genuine producer-class/side-use recipe binds the
+  actual outer-feedback controller to live routes and journalled path/anchor
+  writes. Twelve four-rotation clear/node/crossing controls match source and
+  preserve actual ranges/references/claim presence through rollback. The complete
+  node reader now retains inherited stroke-width, with red→green/accessor-zero
+  controls; partial readers remain unchanged. No final14 claim is issued here.
+- Integrated classic diamond `9cc79aec4`: original six-field bodies, owners
+  and prepared blocks remain; only four source-ordered shape vertices and a
+  closed polygon paint span are appended, with separate source-box association.
+  Actual centre/half-size arithmetic is shared without reassociation. State
+  choices and paired-constructor diamonds remain refused; bbox ink is not claimed.
+- Diamond frozen proof has 84 exact backend/raw-vertex/role/ref/block results.
+  Final output is 66 exact and **18 different** because original finishing
+  expands the viewport; all are retained, not counted as passes. Report SHA256
+  `0e00df65752bc3333b48ab9ce21fcab29898409aaa9d206e79d204cebdd665dd`,
+  runner `66f67b71c4e629183b96f366816bc38e36253ded618e03afb3e88f999c105637`.
+  Existing viewport policy is being ported separately; this is not full G1.
+- Integrated `9dc3f28ab`/strict-identity tests `f27b1005b`: the unchanged pair
+  predicate and real terminal sharing can now bill actual visits and retain
+  only completed faults through private cancellation. Fresh planners are
+  discarded on abort. Real2131 strict-half-pixel twins, real6337 forbidden
+  sharing and real82 allowed fan-in agree with actual frozen source: 149/149
+  eight-metric/pair-record cases. Source14 hard-only allowance still omits this
+  separate G3 obligation; hitches and whole passed receipts remain unavailable.
+- Root `018fcd474` passes both canonical typechecks, 877 affected tests (29,989
+  assertions), affected-file lint/diff, all 656 public SVG bytes and 2,033
+  stage1–11 checkpoints plus 223 stage10/11 outcomes. The original cache-hit
+  row remains not run. Evidence: `/workspace/basalt-evidence/feedback-diamond-occurrence-*`, `public-svg-feedback-diamond-occurrence-parity.*`,
+  `route-feedback-diamond-occurrence.*`, `indistinct-frozen-comparison.*` and
+  `/workspace/basalt-artifacts/writer/diamond-writer-frozen-*`.
+  Source14 controller/self-loops/shortener and full12–17 sequencing, viewport
+  repair, broader primitives, whole certification and G1–G8 remain open.
 
 ### 2026-12-21 — actual outer-feedback source controller
 
