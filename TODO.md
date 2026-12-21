@@ -49,15 +49,19 @@ route-contract extraction preserves the existing pipeline manifest and order.
   [plan](docs/project/basalt-backend-plan.md) states the contract, the Trident
   baseline procedure against Mermaid 12 and 13, Pele, Beautiful Mermaid and
   Zombie Mermaid, the gates and the sub-agent lanes. Implementation started:
-  internal core interfaces are in place; runtime stores, ports and all family
-  cutovers remain unfinished. [Progress and resume instructions](docs/project/basalt-progress.md)
+  exact geometry/identity storage, transactional rollback, a provisional spatial
+  index, the measured-text table and the real-input oracle are in place. The
+  writer, family ports and all cutovers remain unfinished.
+  [Progress and resume instructions](docs/project/basalt-progress.md)
   record landed evidence; lane `STATUS.md` files record work in progress.
   Owner decisions: no tracking issue on this one occasion, so this entry is
   the record; the parallel-agent limit is raised to six writers for the
   family waves of this work only; parity with Mermaid 13 is the ideal and
   accumulated smaller improvements are acceptable, so each cutover must be
   faster than what it replaces; Phase A must reproduce today's geometry
-  exactly. Open: the Trident changes in the plan's §5.1. Work lands on `basalt-backend`;
+  exactly. Trident §5.1 prerequisites are implemented on `basalt/baseline`;
+  collector review, the quiet baseline campaign and pin advancement remain open.
+  Work lands on `basalt-backend`;
   each family still on the old path is listed under "Open transitions" from
   its first cutover until the old path is deleted.
 

@@ -109,3 +109,36 @@ on their own branches. Do not merge a lane's root `STATUS.md` over another's.
   table. Trident pushed `440364b` (equal-work input timings) and `0abbfda`
   (separate persistent Node SVG collector); A/A and quiet qualification remain.
 - No family has cut over. G1–G8 against Basalt remain not run.
+
+### 2026-12-21 — storage, spatial queries and measured text integrated
+
+- Integrated lane code `7a0236e9b`, `1865dd053`, `b4b9825c4`; lane status
+  commits remain on their own branches. Private Float64 storage preserves
+  exact rectangle edges, read-only live views, detached snapshots, atomic
+  validation and nested write-log rollback. Identity interning rejects
+  conflicting ownership instead of overwriting it.
+- Uniform-grid queries match an independent brute-force model through edits
+  and rollback, with bounded bucket traversal regardless of coordinate size.
+  **Remaining limit:** it rebuilds on revision; it is not an incremental
+  index and has no G7 evidence. Numeric view proxies also require measurement
+  at a real consumer before any speed claim.
+- Measured text retains the existing pixel/cell preparations in a request
+  execution. Review removed a per-intern identity roster copy and a stale
+  text roster trap; corrected nonfinite typography keys to prevent cache
+  reuse bypassing the preparer's validation.
+- Independent combined verification: `bun test` on `basalt-slab.test.ts`,
+  `basalt-text.test.ts` and existing `prepared-text.test.ts` passed (106 tests);
+  `bun run typecheck:core`, focused Biome lint and diff checks passed.
+  Read-only producer/consumer review of text found no remaining declared-input
+  defect. Bundled Node store/index smoke passed in the lane.
+- Differential text evidence: 6,551 actual preparations from 656 real diagrams
+  across all 33 families matched existing preparers in 13,102 pixel/cell
+  comparisons. Undeclared live nested display extensions are refused at this
+  new ownership boundary; ordinary corpus labels all qualify. Existing
+  preparers and public rendering remain unchanged.
+- Trident pushed all four prerequisites at `8572409`. Review found its A/A
+  comparison needed actual worker runtime equality as well as controller
+  runtime; repair precedes freezing the campaign. Original AM `9dd3e4736`
+  has a detached reference checkout for build/pack. No quiet timings collected.
+- Next: finish baseline review/preparation, pause all writers for collection,
+  then implement the writer at its concrete paint producer boundary.
