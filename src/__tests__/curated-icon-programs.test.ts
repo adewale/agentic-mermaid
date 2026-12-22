@@ -27,3 +27,45 @@ test('existing registry literals and their owned numeric commands retain source 
   expect(resolveArchitectureIcon('logos:aws')?.canonicalName).toBe('mdi:cloud')
   expect(resolveMindmapIcon('fa:user')).toBeNull()
 })
+
+import { resolveMindmapIconArtwork } from '../mindmap/icons.ts'
+import { isKnownIconNode, isUnknownIconNode, renderKnownIconNode, renderNode } from '../renderer.ts'
+import { layoutGraphSync } from '../layout-engine.ts'
+import { parseMermaid } from '../parser.ts'
+import { resolveRenderStyle } from '../styles.ts'
+import { writtenMarks } from '../scene/marks.ts'
+import type { GraphKnownIconArtworkRecipe, GraphKnownIconNodeFactory } from '../scene/drawing.ts'
+import type { PositionedNode } from '../types.ts'
+import type { SceneNode } from '../scene/ir.ts'
+import { semanticChildId } from '../scene/identity.ts'
+import { escapeAttr } from '../multiline-utils.ts'
+
+test('actual known-icon source producer preserves body, artwork pose, child identities and label order', () => {
+  const style = resolveRenderStyle({}), colors = { bg: '#fff', fg: '#111' }
+  for (const [icon, form] of [['fa fa-book', 'circle'], ['book-open', 'rounded'], ['skull-outline', 'square'], ['mdi:cloud', 'square'], ['logos:aws-lambda', 'circle']]) {
+    const graph = layoutGraphSync(parseMermaid(`flowchart LR\nA[Start] --> B@{ icon: "${icon}", form: "${form}", label: "Read the docs" }`)), node = graph.nodes.find(node => node.id === 'B')!
+    let actual: GraphKnownIconArtworkRecipe | undefined
+    const factory: GraphKnownIconNodeFactory<SceneNode, PositionedNode> = {
+      frame: node => node,
+      body: (marks, _reference, fields) => marks.shape(fields),
+      artwork(marks, _reference, recipe) {
+        actual = recipe
+        return marks.pathArtwork({ id: recipe.id, paths: recipe.programs.map(iconPathLiteral), owner: { id: node.id, role: 'node' },
+          open: `<g class="flowchart-icon" data-icon="${escapeAttr(recipe.icon)}" transform="translate(${recipe.x} ${recipe.y}) scale(${recipe.scale})">`,
+          transform: { kind: 'matrix', a: recipe.scale, b: 0, c: 0, d: recipe.scale, e: recipe.x, f: recipe.y }, paint: { fill: recipe.ink, stroke: recipe.ink, strokeWidth: '0.8' } })
+      },
+    }
+    expect(isKnownIconNode(node)).toBe(true)
+    expect(isUnknownIconNode(node)).toBe(false)
+    const numeric = renderKnownIconNode(writtenMarks, factory, node, node, style, colors, true)
+    expect(numeric).toEqual(renderNode(writtenMarks, node, 'Inter', style, colors, true))
+    if (!actual) throw new Error('Artwork producer was not called')
+    const source = resolveMindmapIconArtwork(icon)!
+    expect(actual.programs).toEqual(source.programs)
+    expect(actual.children).toEqual(source.programs.map((_path, index) => ({ id: semanticChildId(`node:${node.id}:icon`, 'path', index), role: 'icon' })))
+  }
+  const unknown = layoutGraphSync(parseMermaid('flowchart TD\nA@{ icon: "fa:user", form: "square", label: "Unregistered" }')).nodes[0]!
+  expect(isKnownIconNode(unknown)).toBe(false)
+  expect(isUnknownIconNode(unknown)).toBe(true)
+  expect(() => renderKnownIconNode(writtenMarks, { frame: () => unknown, body: () => { throw new Error('unreachable') }, artwork: () => { throw new Error('unreachable') } }, unknown, unknown, style, colors, true)).toThrow('Known icon source requires')
+})

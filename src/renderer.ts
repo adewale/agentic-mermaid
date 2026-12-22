@@ -1,10 +1,10 @@
 import { visitGroupMarkFields } from './scene/marks.ts'
-import type { SvgSemanticIdentity } from './scene/identity.ts'
+import { semanticChildId, type SvgSemanticIdentity } from './scene/identity.ts'
 import type { SceneOwner, SceneRole } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphImagePlaceholderRecipe, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphImagePlaceholderRecipe, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -24,7 +24,7 @@ import { sanitizeDisplayLines } from './shared/text-controls.ts'
 import { iconFallbackToken } from './shared/icon-fallback.ts'
 import { DefaultBackend } from './scene/backend.ts'
 import type { ResolvedStateVisualConfig } from './state/config.ts'
-import { resolveMindmapIcon } from './mindmap/icons.ts'
+import { resolveMindmapIcon, resolveMindmapIconArtwork, type MindmapIconGlyph } from './mindmap/icons.ts'
 import { serializeMarkerResources } from './scene/marker-resources.ts'
 import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoffFromRoute, markerIdPrefix, markerSuffix, graphEdgePathCommands, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
@@ -869,6 +869,10 @@ export function isOrdinaryImageNode(node: Pick<GraphNodeDrawingMetadata, 'shape'
 export function isUnknownIconNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
   return node.semanticShape === 'icon' && typeof node.icon === 'string' && node.icon.length > 0 && !resolveMindmapIcon(node.icon) && node.image === undefined && node.imageFrame !== undefined && ['rectangle', 'rounded', 'circle'].includes(node.shape) && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
 }
+/** Same bounded icon source form as the unresolved text branch. */
+export function isKnownIconNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
+  return node.semanticShape === 'icon' && typeof node.icon === 'string' && node.icon.length > 0 && !!resolveMindmapIconArtwork(node.icon) && node.image === undefined && node.imageFrame !== undefined && ['rectangle', 'rounded', 'circle'].includes(node.shape) && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
+}
 /** Source provenance, never a coordinate-equality rule. Semantic symbol and
  * cylinder/stack bodies remain derived even when Float64 makes them coincide. */
 export function numericNodeUsesSourceFrame(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape'>): boolean {
@@ -1001,6 +1005,16 @@ export function renderUnknownIconNode<T, Frame>(marks: DrawingFactory<T>, factor
   const cx = area.image.x + area.image.width / 2, y = area.image.y + (area.image.height - size) / 2
   return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, { x: frame.x + frame.width / 2, y: area.labelCenterY }, ink => factory.fallback(marks, reference, iconFallbackFields(node, cx, y, size, true, ink)))
 }
+/** Original body/media/main-label program with source-owned glyph events. */
+export function renderKnownIconNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphKnownIconNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+  if (!isKnownIconNode(node) || !node.icon || !node.imageFrame || !node.labelBlock) throw new TypeError('Known icon source requires its original frame and prepared block')
+  const selected = resolveMindmapIconArtwork(node.icon)
+  if (!selected) throw new TypeError('Missing curated icon source program')
+  const frame = factory.frame(reference), shape = factory.body(marks, reference, nodeOutlineFields({ ...frame, shape: node.shape, semanticShape: node.semanticShape, inlineStyle: node.inlineStyle, borders: node.borders }, node.id, style), node.shape === 'circle' ? 'derived' : 'full-frame')
+  const area = flowchartImagePlacement(frame, node.imageFrame, node.labelBlock), size = Math.min(area.image.width, area.image.height)
+  const cx = area.image.x + area.image.width / 2, y = area.image.y + (area.image.height - size) / 2
+  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, { x: frame.x + frame.width / 2, y: area.labelCenterY }, ink => drawFlowchartIcon(marks, node, cx, y, size, ink, selected.glyph, recipe => factory.artwork(marks, reference, recipe), selected.programs))
+}
 function iconFallbackFields(node: Pick<GraphNodeDrawingMetadata, 'id' | 'icon' | 'iconFallbackBlock'>, cx: number, y: number, size: number, hasArea: boolean, ink: string): Parameters<DrawingFactory<never>['text']>[0] {
   const token = iconFallbackToken(node.icon!)
   return { id: `node:${node.id}:icon`, role: 'icon', owner: { id: node.id, role: 'node' }, text: token,
@@ -1092,13 +1106,7 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
   if (node.icon) {
     const glyph = resolveMindmapIcon(node.icon)
     if (glyph) {
-      const scale = size / 24
-      return marks.pathArtwork({ id: `node:${node.id}:icon`, paths: glyph.paths,
-        owner: { id: node.id, role: 'node' },
-        open: `<g class="flowchart-icon" data-icon="${escapeAttr(node.icon)}" transform="translate(${cx - size / 2} ${y}) scale(${scale})">`,
-        transform: { kind: 'matrix', a: scale, b: 0, c: 0, d: scale, e: cx - size / 2, f: y },
-        paint: { fill: ink, stroke: ink, strokeWidth: '0.8' },
-      })
+      return drawFlowchartIcon(marks, node, cx, y, size, ink, glyph)
     }
     return marks.text(iconFallbackFields(node, cx, y, size, Boolean(area), ink))
   }
@@ -1107,6 +1115,19 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
     return drawImagePlaceholder(marks, node.id, node.image, node.imageFrame, block, node, ink)
   }
   return null
+}
+
+/** Shared exact icon scalars before selecting literal or numeric artwork. */
+function drawFlowchartIcon<T>(marks: DrawingFactory<T>, node: Pick<GraphNodeDrawingMetadata, 'id' | 'icon'>, cx: number, y: number, size: number, ink: string, glyph: MindmapIconGlyph, typed?: (recipe: GraphKnownIconArtworkRecipe) => T, programs?: GraphKnownIconArtworkRecipe['programs']): T {
+  const scale = size / 24
+  const id = `node:${node.id}:icon`
+  if (typed && programs) return typed({ id, icon: node.icon!, programs, children: programs.map((_program, index) => ({ id: semanticChildId(id, 'path', index), role: 'icon' })), x: cx - size / 2, y, scale, ink })
+  return marks.pathArtwork({ id, paths: glyph.paths,
+    owner: { id: node.id, role: 'node' },
+    open: `<g class="flowchart-icon" data-icon="${escapeAttr(node.icon!)}" transform="translate(${cx - size / 2} ${y}) scale(${scale})">`,
+    transform: { kind: 'matrix', a: scale, b: 0, c: 0, d: scale, e: cx - size / 2, f: y },
+    paint: { fill: ink, stroke: ink, strokeWidth: '0.8' },
+  })
 }
 
 /** One producer for the existing placeholder's scalars, child order and

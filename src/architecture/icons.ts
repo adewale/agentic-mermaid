@@ -1,4 +1,4 @@
-import { MDI_ICON_PROGRAMS, iconPathLiterals } from '../shared/curated-icon-programs.ts'
+import { MDI_ICON_PROGRAMS, iconPathLiterals, type CuratedIconPath } from '../shared/curated-icon-programs.ts'
 // Curated, offline Architecture icon registry.
 //
 // Paths are a size-bounded subset of Material Design Icons distributed by
@@ -76,4 +76,10 @@ export function resolveArchitectureIcon(icon: string): ResolvedArchitectureIcon 
 /** Read-only test/docs manifest; callers cannot mutate the registry. */
 export function architectureIconManifest(): readonly ResolvedArchitectureIcon[] {
   return Object.keys(MDI_PATHS).sort().map(name => resolveArchitectureIcon(`mdi:${name}`)!)
+}
+
+/** The same bounded registry selection, before any literal path consumer. */
+export function resolveArchitectureIconProgram(icon: string): CuratedIconPath | null {
+  const name = registryName(icon)
+  return name ? MDI_ICON_PROGRAMS[name] : null
 }
