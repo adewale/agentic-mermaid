@@ -425,9 +425,11 @@ G1/G4 requalification at the latest joined source remains pending.
 Response: Investigation active after actual staged public quickc6b5 remains
 slower cold (1.186 [1.112,1.263]) and complete-public realpele100 profile shows
 index.ts11.093% sampled self, the top source. Contracts owns the bounded scan
-change; not landed or measured yet. Preserve kind/index order, scope, undo,
-path bounds and rounding sets. Actual public paired cold corpus is required;
-query-only timings do not establish G7.
+change landed a600 (lane5955), net60 lines removed. Slab14/44605 and48 public
+comparisons preserve7,232 queries/760 snapshots; independent review passes.
+Scope, undo, path bounds and rounding sets remain. Quick cold1.232
+[1.162,1.305] is still slower; separate runs do not isolate scan speed.
+Actual public paired cold corpus remains required for G7.
 
 Not kept: label-measurement caches guarded by revision walks (`labels.ts:30-35`,
 `finish.ts`, `fanout-labels.ts`, `self-loops.ts`). The proposed counter,
