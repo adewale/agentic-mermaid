@@ -30,7 +30,7 @@ export function captureFinalGraphProgram(source: FinalSourceValue, weight: numbe
     if (type === undefined) { supported = false; return { reference: false, value: undefined } }
     ids.set(item, at); compatibility[at] = new WeakRef(item); kind.push(type); length.push(Array.isArray(item) ? item.length : 0); nullPrototype.push(prototype === null)
     immutable.push(opaquePart ? item : undefined)
-    const witness = Object.freeze({}); witnesses.push(witness); transferConstructedBundleRoute(item, witness)
+    const witness = {}; witnesses.push(witness); transferConstructedBundleRoute(item, witness)
     const fields: Array<Readonly<{ name: string; reference: boolean; value: unknown }>> = []
     const field = (key: string, item: unknown): void => { fields.push({ name: key, ...capture(item) }) }
     if (type === 'map') {
@@ -54,7 +54,7 @@ export function captureFinalGraphProgram(source: FinalSourceValue, weight: numbe
   }
   const root = capture(source)
   if (!supported || !root.reference || typeof root.value !== 'number') return undefined
-  return Object.freeze({ ...(owner.kind === 'swimlane' ? { mutable: true as const } : {}), root: root.value, kind, length, nullPrototype, start, count, name, reference, value, immutable, witnesses, weight })
+  return { ...(owner.kind === 'swimlane' ? { mutable: true as const } : {}), root: root.value, kind, length, nullPrototype, start, count, name, reference, value, immutable, witnesses, weight }
 }
 
 /** OLD positioning compatibility adapter only. A cache hit's legacy object
