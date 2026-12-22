@@ -8,10 +8,10 @@ integration decisions and evidence; it is not a second backlog.
 
 Decision12/13: finish A1 first; only A1 blockers and CI repairs proceed.
 
-- Public staging: actual public default/tufte656 exact each at a600,217 native
-  Flow/State writes. Lazy provider and remaining byte phases stay in lanes.
-- G8: emitted a600 fails59 ceilings:58 over23 families plus startup8>7.
-  Extra259-byte slot-only chunk proven; native candidate graph unqualified.
+- Public staging: lazy acquisition, phase budgets, palette/cache fixes joined.
+  Actual public cc9 default/tufte656 exact each; new cross-runtime G4 active.
+- G8: emitted35c fails60 fields/23 families; startup7 passes. Prior d2 private
+  native Flow/State graphs fit; final private graph needs measurement.
 - G7: actual staged public quicka600 warm0.402 [0.298,0.542], cold
   1.232 [1.162,1.305],27 exact SVGs each;5 cold cases beyondA/A1.437.
   Still blocked, NOT full G7; new-render interval must be below1, no case beyondA/A.
@@ -19,16 +19,16 @@ Decision12/13: finish A1 first; only A1 blockers and CI repairs proceed.
   retained heap94.48→82.88MB, RSS317.15→328.56MB. One pair, no overall win claim.
 - G5/G6: full peer/quality gates not run; original Fidelity remains partial.
 - G3: conservative receipts allowed; never more favourable than original9dd.
-- G1 options: named/live palette byte differences and XML-control palette
-  refusal are pre-existing native gaps found by phase proof; not fixed yet.
+- G1 options: palette fixes joined;12 SVGs/44 original phase counts exact.
 - G4:1302 public calls exact across runtimes; vs9dd22 conservative receipts
-  per runtime remain. Eleven old warm cache hits becoming misses under diagnosis.
+  per runtime remain. Eleven warm misses fixed; cc9 Bun434 fields exact vs a600,
+  with only those11 intended event changes (now matching9dd).
 
 Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Current source
-`a0972c4b6` includes upstream decision13, producer-owned snapshot operations,
+`ad4dbf142` includes upstream decision13, producer-owned snapshot operations,
 async capture, cache-off assessment, memory/shape fixes and literal-only icons.
-Both typechecks and FULL build pass at a600; a097 adds only audited dependency
-lock repair. Actual staged public SVG656/656 matches9dd in default and look:tufte,
+Both typechecks and FULL build pass at35c (runtimecc9). ad4 changes only timing
+selection217/26; historical216/27 scope retained. Public656/656 matches9dd in default and look:tufte,
 no errors/skips. Earlier077 replay was
 invalidated by root changing HEAD during capture; rejected logs retained, clean
 077 replays passed. Evidence entries below record revision-specific limits.
@@ -4249,3 +4249,12 @@ candidate graph and final byte proof/review pending. Neither lane joined yet.
 ## 2026-12-22 21:52 UTC — phase/cache/lazy integration
 
 Local63e16 joins phase4861/44fac, cachebd9 (laneab515), and loadercedfd/10f00/7029/63e16. Phase6/44, public4/36 and joined lazy/async/byte16/48 pass; core passes precedingbd9, combined types/build pending. All11 conservative cases now miss/hit/hit;33 full records unchanged,22 genuine finished hits. Lazy canonical d2 ESM/DTS pass with startup7/no slot-only chunk; private Chromium13 controls pass with clean stamps. Family payload gate remains open. Final metadata analysis continues; no control reruns. Restart interrupted worker turns; files/results survived and turns resumed. Palette046 final review/push and approved no-owner raw-capture removal remain in lanes. No cutover.
+
+
+## 2026-12-22 22:11 UTC — combined production build passes
+
+Runtimecc9 plus test-only35c passes both typechecks and FULL build; initial palette test TS2769 retained, exact assertion repaired and4/50 passes. Joined palette/byte/lazy14/86 also pass. Core/repo/build logs final-staging-replay-*; clean source guard passes. Canonical lazy FAIL60 fields/23 families, startup7 passes; informational final-staging-lazy-report.json is no waiver. Earlier d2 private graph measured Flow/State within ceilings,13 Chromium cases/25 public calls pass; final combined private graph remains pending.
+
+Ownerless52bd joins ascc9:63 public parity rows exact,49 creation/emission facts exact,42 backend captures/retention calls become0,112 unregistered queries unchanged; cache-on7 raw byte records/retention calls unchanged. Original raw byte refusal remains active. Independent review passes. Palette046/024 join asaba272/c216:12 SVGs/44 original phase counts exact, no numeric-observation regression. Frozencc9 default+tufte656 each pass; Bun434 full fields match a600 except11 intended warm hits now matching9dd. Node/Chromium final captures active.
+
+Benchmark913 joins asad4:canonical metadata/wrapper detection restores missing6138; full217 and quick26 now. Timing arms/rounds/statistics unchanged; historical216/27 evidence keeps its old scope. Full new G7 not yet run. Existing cost-case warm-emission assertion is under adjacent review after fresh weighted admission; no receipt/cost checks weakened. Approved bounds native-only leaf move is in a separate lane; not joined. No cutover.
