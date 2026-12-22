@@ -165,8 +165,9 @@ export function createSpatialIndex<Unit extends GeometryUnit>(geometry: Geometry
         for (const grid of target.levels.values()) {
           const x0 = Math.floor(band.x / grid.size), x1 = Math.floor(band.right / grid.size), y0 = Math.floor(band.y / grid.size), y1 = Math.floor(band.bottom / grid.size)
           const visitCells = (outer: Map<number, Map<number, Cell>>, lo: number, hi: number, innerLo: number, innerHi: number): void => {
+            const innerLength = innerHi - innerLo + 1, safeInner = Number.isSafeInteger(innerLo) && Number.isSafeInteger(innerHi)
             const visitLine = (line: Map<number, Cell>): void => {
-              if (innerHi - innerLo + 1 <= line.size && Number.isSafeInteger(innerLo) && Number.isSafeInteger(innerHi)) {
+              if (innerLength <= line.size && safeInner) {
                 for (let at = innerLo; at <= innerHi; at++) { const cell = line.get(at); if (cell) for (const row of cell.rows) accept(row) }
               } else for (const [at, cell] of line) if (innerLo <= at && at <= innerHi) for (const row of cell.rows) accept(row)
             }
