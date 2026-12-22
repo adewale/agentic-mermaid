@@ -1,14 +1,19 @@
+import { spawnSync } from 'node:child_process'
+import { resolve } from 'node:path'
+import { rectangleFromSize } from '../shared/rectangle.ts'
+import { withPerformanceExperiments, PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled } from '../experimental-performance.ts'
+import { withRouteStageObserver } from '../basalt/graph/route/index.ts'
 import { parseMermaid } from '../parser.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { withGraphLayoutDecisionObserver } from '../layout/backend.ts'
-import { finalFieldWriter, finalProgramResidency, encodeRouteProjection } from '../basalt/graph/final-cache.ts'
-import { withCertifiedColdRouteGraph } from '../basalt/graph/candidate.ts'
+import { finalFieldWriter, finalProgramResidency, encodeRouteProjection, encodeRouteFinalFields } from '../basalt/graph/final-cache.ts'
+import { withCertifiedColdRouteGraph, withCertifiedRouteCandidates, writeCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
 import { estimatedResidency } from '../experimental/cache-residency.ts'
 import { writeCachedRouteGraphSvg } from '../basalt/svg/graph-connectors.ts'
 import { readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
-import { withCachedFinalGraphProgram, readCachedFinalGraphProgram, retainOwnedDirectSvgPositioned } from '../experimental/position-cache.ts'
+import { withCachedFinalGraphProgram, readCachedFinalGraphProgram, retainOwnedDirectSvgPositioned, retainProducedFinalGraphProgram } from '../experimental/position-cache.ts'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import '../index.ts'
@@ -341,4 +346,94 @@ test('final edge field presence follows genuine ordinary writes and joined sourc
     produced.state.rollback(checkpoint)
     expect(read.edges[at]!.labelPositionPresent).toBe(false)
   })
+})
+
+
+test('the closed original-key entry serves source-filled hits and numeric-filled reverse legacy hits without parsing or routing', () => {
+  const note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15')
+  if (!note) throw new Error('Expected actual source note')
+  const flags = PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'position-cache' && performanceExperimentEnabled(flag))
+  for (const body of ['flowchart LR\nOriginalCacheAlpha -->|caption| OriginalCacheBeta', `---\ntitle: Original-key checked title\n---\n${note.source}`]) for (const numericFirst of [false, true]) {
+    const source = `${body}\n%% original-key mixed ${numericFirst}`, options = { embedFontImport: false }
+    // Expected-only genuine public production with retention disabled, so
+    // it cannot accidentally consume the candidate's later stored fields.
+    const expected = withPerformanceExperiments(flags, () => renderMermaidSVG(source, options))
+    if (!numericFirst) expect(renderMermaidSVG(source, options)).toBe(expected)
+    const first = writeCertifiedRouteGraphSvg(source, options, {})
+    expect(first.output.svg).toBe(expected)
+    expect(renderMermaidSVG(source, options)).toBe(expected)
+    let parsed = 0, stages = 0
+    const second = withParserObservation(source.includes('stateDiagram') ? 'state' : 'flowchart', () => parsed++, () => withRouteStageObserver(() => stages++, () => writeCertifiedRouteGraphSvg(source, options, {})))
+    expect(second.output.svg).toBe(expected)
+    expect(parsed).toBe(0); expect(stages).toBe(0)
+    expect(second.layout.certification).toEqual(first.layout.certification)
+    expect(second.layout.uncertifiedLayout).toEqual(first.layout.uncertifiedLayout)
+    expect(second.layout.source.identity).not.toBe(first.layout.source.identity)
+  }
+})
+
+
+test('numeric cold fills preserve actual complete legacy fields, property order, construction and logical source residency', () => {
+  const note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15'), fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
+  if (!note || !fan) throw new Error('Expected actual source fixtures')
+  const flags = PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'position-cache' && performanceExperimentEnabled(flag))
+  const opaque = (item: object) => isImmutablePixelTextPart(item) ? estimatedResidency(item, 16 * 1024 * 1024) : undefined
+  const cases: Array<[string, RenderOptions]> = [[nested, {}], [bundled, { graphLayout: { quality: 'balanced' } }], [fan.source, {}], [`---\ntitle: Full final State fields\n---\n${note.source}`, { padding: 13.125, shadow: true }]]
+  for (const [body, options] of cases) {
+    const source = body + '\n%% numeric full final fields', request = resolveRenderRequestForExecution(source, options, 'svg')
+    const expected = withPerformanceExperiments(flags, () => positionFamilyForDirectRender(request)), projection = retainedFamilyProjection(expected)
+    if (!projection) throw new Error('Expected actual source final projection')
+    const expectedWeight = estimatedResidency({ result: expected, projection }, 16 * 1024 * 1024, opaque)
+    writeCertifiedRouteGraphSvg(source, options, {})
+    const actual = positionFamilyForDirectRender(request), view = retainedFamilyProjection(actual)
+    expect(actual).toEqual(expected); expect(view).toEqual(projection)
+    const graph = actual.positioned as PositionedGraph, prior = expected.positioned as PositionedGraph
+    expect(Object.keys(graph)).toEqual(Object.keys(prior))
+    for (const [at, node] of graph.nodes.entries()) expect(Object.keys(node)).toEqual(Object.keys(prior.nodes[at]!))
+    for (const [at, edge] of graph.edges.entries()) {
+      expect(Object.keys(edge)).toEqual(Object.keys(prior.edges[at]!))
+      expect(hasConstructedBundleRoute(edge)).toBe(hasConstructedBundleRoute(prior.edges[at]!))
+    }
+    const groups = (values: PositionedGraph['groups']): string[][] => values.flatMap(group => [Object.keys(group), ...groups(group.children)])
+    expect(groups(graph.groups)).toEqual(groups(prior.groups))
+    expect(graph.notes?.map(Object.keys)).toEqual(prior.notes?.map(Object.keys))
+    const policy = positionedCachePolicy(source.includes('stateDiagram') ? 'state' : 'flowchart', request, request.source, {}, true)
+    if (!policy.boundedKey) throw new Error('Expected canonical source key')
+    expect(withCachedFinalGraphProgram(policy.descriptor, policy.boundedKey, request, operation => readCachedFinalGraphProgram(operation, request).weight)).toBe(expectedWeight)
+  }
+})
+
+
+test('the actual final-family report and strict veto consume genuinely failed selected slab geometry', () => {
+  const source = 'flowchart LR\nActualVetoAlpha --> ActualVetoBeta'
+  withCertifiedRouteCandidates(source, {}, {}, producer => ({ candidates: [{ strategy: 'actual-overlap-report', produce() {
+    const handle = producer.produce(), { state } = producer.read(handle), input = readRouteFinalInputs(state), a = input.nodes[0]!, b = input.nodes[1]!
+    state.geometry.setBox(b.box, { owner: b.owner, role: 'node', ...rectangleFromSize(input.geometry.boxes.x[a.box]!, input.geometry.boxes.y[a.box]!, input.geometry.boxes.width[a.box]!, input.geometry.boxes.height[a.box]!) })
+    return handle
+  } }] }), selected => {
+    const read = selected.read()
+    expect(read.certification).toBeUndefined()
+    expect(read.uncertifiedLayout?.violations.some(row => row.kind === 'nodeOverlaps')).toBe(true)
+    const metadata = [['uncertifiedLayout', read.uncertifiedLayout]] as const, report = resolveRenderRequestForExecution(source, {}, 'svg'), strict = resolveRenderRequestForExecution(source, { layoutSafety: 'strict' }, 'svg')
+    const captured = encodeRouteFinalFields(read, metadata, report, positionedCachePolicy('flowchart', report).strategy)
+    expect(captured.uncertifiedLayout?.violations.some(row => row.kind === 'nodeOverlaps')).toBe(true)
+    expect(() => encodeRouteFinalFields(read, metadata, strict, positionedCachePolicy('flowchart', strict).strategy)).toThrow('nodeOverlaps:')
+  })
+})
+
+
+test('plain and Proxy publication records cannot promote forged final cache fields or execute getters', () => {
+  let reads = 0
+  const forged = Object.defineProperty({}, 'program', { get() { reads++; throw new Error('Structural program getter must not run') } })
+  const proxy = new Proxy({}, { get() { reads++; throw new Error('Proxy read must not run') }, getOwnPropertyDescriptor() { reads++; throw new Error('Proxy descriptor must not run') }, has() { reads++; throw new Error('Proxy has must not run') }, getPrototypeOf() { reads++; throw new Error('Proxy prototype must not run') } })
+  const request = resolveRenderRequestForExecution('flowchart TD\nForgedPublicationAlpha --> ForgedPublicationBeta', {}, 'svg')
+  for (const value of [forged, proxy, Object.create(null), { program: { root: 0, kind: ['record'], value: [] } }]) expect(() => retainProducedFinalGraphProgram(value, request)).toThrow('genuine closed source')
+  expect(reads).toBe(0)
+})
+
+
+test('actual private publication rejects copied, Proxy, wrong-request, expired and stale capabilities before promotion', () => {
+  const result = spawnSync(process.execPath, [resolve(import.meta.dir, 'children/final-cache/publication.ts')], { encoding: 'utf8', env: { ...process.env, AGENTIC_MERMAID_EXPERIMENTS: 'text-spans,position-cache' }, timeout: 30000 })
+  if (result.status !== 0) throw new Error(`Publication guard child failed: ${result.stderr}\n${result.stdout}`)
+  expect(JSON.parse(result.stdout)).toEqual({ guarded: 8, reads: 0, stalePromoted: false })
 })

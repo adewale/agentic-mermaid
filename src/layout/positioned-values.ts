@@ -1,3 +1,4 @@
+import { estimatedResidency } from '../experimental/cache-residency.ts'
 // A finished graph is immutable. The old positioning adapter may share its
 // compatibility value while callers hold it; its cache retains flat source
 // fields and only weak compatibility references. Neither a second legacy
@@ -5,7 +6,7 @@
 // Source projections own every authored object they carry: immutable text
 // may be shared, while mutable label wrappers remain the author's.
 
-import type { PositionedGraph, PositionedNode, PositionedGroup, MermaidNode, MermaidSubgraph } from '../types.ts'
+import type { PositionedGraph, PositionedNode, PositionedGroup, MermaidNode, MermaidSubgraph, StateNoteSpec } from '../types.ts'
 import { sceneAssertionsEnabled } from '../scene/assertions.ts'
 import { transferConstructedBundleRoute } from './bundle-routes.ts'
 import { isImmutablePixelTextPart } from '../shared/prepared-text.ts'
@@ -53,7 +54,7 @@ export function ownedLabelContent(content: LabelContent): LabelContent {
 
 /** Authored node metadata around the legacy producer's four numeric fields.
  * The two parts preserve field insertion order without carrying geometry. */
-export function graphNodeMetadata<Classes extends readonly string[] | undefined>(id: string, node: MermaidNode, inlineStyle: PositionedNode['inlineStyle'], classNames: Classes) {
+export function graphNodeMetadata<Classes extends readonly string[] | undefined>(id: string, node: Pick<MermaidNode, 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'borders' | 'floatingNoteId' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'iconForm' | 'href'>, inlineStyle: PositionedNode['inlineStyle'], classNames: Classes) {
   return {
     beforeGeometry: {
       id, label: node.label,
@@ -76,7 +77,7 @@ export function graphNodeMetadata<Classes extends readonly string[] | undefined>
 }
 
 /** Container metadata around its numeric frame and authored child roster. */
-export function graphGroupMetadata(id: string, group: MermaidSubgraph | undefined, labelBlock: PixelTextBlock | undefined, paint: PositionedGroup['inlineStyle']) {
+export function graphGroupMetadata(id: string, group: Pick<MermaidSubgraph, 'label' | 'labelContent' | 'headerMinHeight' | 'concurrencyRegion'> | undefined, labelBlock: PixelTextBlock | undefined, paint: PositionedGroup['inlineStyle']) {
   return {
     beforeGeometry: {
       id, label: group?.label ?? '',
@@ -258,4 +259,28 @@ export function assembledPositionedGraph(read: {
   noteCount(): number; notes(): NonNullable<PositionedGraph['notes']>
 }): PositionedGraph {
   return assembledGraphFields<unknown, PositionedGraph>(read, fields => finalRecordFromEntries(fields) as unknown as PositionedGraph)
+}
+
+/** Existing note metadata prefix; geometry follows it in source order. */
+export function stateNoteMetadata(spec: Pick<StateNoteSpec, 'id' | 'target' | 'side' | 'text' | 'textContent'>, textBlock: PixelTextBlock, across: boolean) {
+  return { id: spec.id, target: spec.target, side: spec.side, ...(across ? { across: true as const } : {}), text: spec.text, ...(spec.textContent ? { textContent: spec.textContent } : {}), textBlock }
+}
+
+/** Reuse the ORIGINAL residency walker. Field tokens carry only identity;
+ * coordinates remain primitive values in the final program columns. */
+export function finalProgramResidency(program: FlatFinalGraphProgram, limit: number, opaque?: (item: object) => number | undefined): number {
+  const rows = new Map<object, number>(), handles: object[] = []
+  for (const [at, kind] of program.kind.entries()) {
+    if (kind !== 'record' && kind !== 'array' && kind !== 'immutable') throw new TypeError('Final field residency requires its admitted record program')
+    const handle = kind === 'immutable' ? program.immutable[at] : program.witnesses[at]
+    if (!handle || typeof handle !== 'object') throw new TypeError('Final residency record is unavailable')
+    handles.push(handle); if (kind !== 'immutable') rows.set(handle, at)
+  }
+  const fields = function* (item: object): Iterable<readonly [string, unknown]> {
+    const at = rows.get(item)
+    if (at === undefined) throw new TypeError('Final residency received an unrelated record')
+    const start = program.start[at]!, end = start + program.count[at]!
+    for (let index = start; index < end; index++) yield [program.name[index]!, program.reference[index] ? handles[program.value[index] as number] : program.value[index]]
+  }
+  return estimatedResidency(handles[program.root], limit, opaque, fields)
 }
