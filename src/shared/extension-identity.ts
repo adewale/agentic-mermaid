@@ -255,16 +255,20 @@ export function createExtensionIdentity<Kind extends string>(input: {
 }
 
 export class ExtensionCollisionError extends Error {
+  readonly incoming: ExtensionIdentity
+  readonly existing: ExtensionIdentity
   readonly code = 'EXTENSION_ID_COLLISION'
 
   constructor(
-    readonly incoming: ExtensionIdentity,
-    readonly existing: ExtensionIdentity,
+    incoming: ExtensionIdentity,
+    existing: ExtensionIdentity,
   ) {
     super(
       `Cannot register ${incoming.kind} "${incoming.id}" for owner "${incoming.provenance.owner}": ` +
       `already registered by "${existing.provenance.owner}" at version ${existing.version}`,
     )
+    this.incoming = incoming
+    this.existing = existing
     this.name = 'ExtensionCollisionError'
   }
 }

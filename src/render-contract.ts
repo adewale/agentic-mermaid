@@ -650,14 +650,18 @@ export interface RenderExecutionResolutionOptions {
 
 /** A ParsedDiagram serializer must reproduce source for that same family. */
 export class ParsedDiagramFamilyMismatchError extends Error {
+  readonly expectedFamilyId: FamilyId
+  readonly detectedFamilyId: FamilyId
   readonly name = 'ParsedDiagramFamilyMismatchError'
   readonly code = 'PARSED_DIAGRAM_FAMILY_MISMATCH'
 
   constructor(
-    readonly expectedFamilyId: FamilyId,
-    readonly detectedFamilyId: FamilyId,
+    expectedFamilyId: FamilyId,
+    detectedFamilyId: FamilyId,
   ) {
     super(`Parsed Mermaid family "${expectedFamilyId}" serialized as family "${detectedFamilyId}"`)
+    this.expectedFamilyId = expectedFamilyId
+    this.detectedFamilyId = detectedFamilyId
   }
 }
 
