@@ -84,6 +84,33 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Shared graph projection and authenticated closed path reads
+
+- Integrated `03b1ccc18`/`11e43e7df` (root runtimefb5b5d33e; erased typing
+  fixd996448b4). Original graph projection now drives both old materialization
+  and a scalar/handle field sink. Selector precedence, media label placement,
+  toFinite order, groups/header/member fallback and debug behavior stay shared.
+  The original emptyRenderedLayout helper was restored after a caught rewrite
+  omission; initial failed and repaired logs retained by the lane.
+- Genuine WrittenGraphDocument paths bind original emitted operands to the full
+  checker path interface/controller. The actual d string is signature/cost only;
+  no candidate d parse, retained command/point model or Geometry facade.
+  Source authenticity is checked before/after traversal, including stale rollback.
+- Final independent proof invokes ACTUAL old and current ring controllers:
+  10,752 segment/ring/refinement/work comparisons exact. Fresh176 rows preserve
+  176 raw joins/168 admitted full matches and8 original huge refusals;29 complete
+  original source receipts/work exact. Earlier mirrored ring diagnostic retained
+  separately and not used as final proof. Reports under basalt-artifacts/writer:
+  full-paint-owned-path-reads-report.json and associated frozen/full reports.
+- Root716 tests/25,063 assertions across8 suites, lint6, canonical core/pinned
+  repo checks and public SVG656/656 exact pass. Core initially found readonly
+  polyline mismatch; d996 changes only3 non-mutating helper parameter annotations,
+  no arithmetic or copy. Logs projection-owned-path-integration-* and
+  public-svg-projection-owned-path-integration-* under basalt-evidence.
+- Complete native paint accounting remains false. Actual warm drawing consumer/
+  entry, normalized path/image fields, connector/resource charges and known glyph
+  binding remain in active lanes; no public selection/cutover/performance claim.
+
 ### 2026-12-22 — Request-only admission, drawing custody and source final policy
 
 - Integrated `f04940393`/`5274c31d4`/`6c065a6f0`/`472b691eb` and
