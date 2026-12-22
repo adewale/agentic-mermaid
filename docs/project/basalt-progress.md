@@ -29,7 +29,7 @@ integration decisions and evidence; it is not a second backlog.
   existing source viewport finishing for the whole admitted program including
   connectors/markers/companion labels/title and attached State notes. Writer is
   preserving the inert image-placeholder program; closed numeric semantic paths
-  and the numeric semantic/partial-border cohort are integrated. Icons and mixed
+  and the numeric semantic/partial-border cohort are integrated. Resolver-null icon fallbacks are integrated; known icon artwork and mixed
   media remain unsupported. The paired
   constructor remains unconnected plain/rounded only.
   Unsupported complete programs stay fixed/unknown; paint stays unverified.
@@ -82,6 +82,40 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Complete corpus cold SVG and genuine icon fallback
+
+- Integrated `531de1b24`/`0d42dd794`, repaired `057feee51`: the actual
+  resolver-null icon program preserves body→genuine fallback text→media-aware
+  main label, baseline0/data-icon, original frame/circle-derived provenance,
+  owner/order and primary-label-only containment obligation. Known artwork and
+  mixed media still refuse; no remeasurement or invented contour proof.
+- Independent review found genuine astral/bidi token inputs accepted by9dd but
+  refused by new raw/display equality checks. Original UTF16 token and prepared
+  display differ after existing sanitization. Both admission checks now bind
+  the actual raw prepared.source; output uses its genuine sanitized display.
+  Same3-input replay passes exact SVG, source metadata and frame provenance;
+  original failing artifacts retained as icon-fallback-review.* and repaired pair.
+- Final immutable057f corpus:656 classified,217 actual Flow/State accepted and
+  EXACT frozen9dd public SVG,439 other families skipped; zero refusals,
+  differences or classification/original errors. Eight frozen whole-program
+  cases also match output/layout/cost/ledger/full logical source occurrences;
+  includes title/style/custom profile/circle/rounded/empty label/Unicode/bidi.
+  Evidence closed-svg-corpus-icon-057f/results.json and icon-fallback-frozen-repaired.*.
+- Also integrated `5e6de4da8` (root33c48b69a): authentic scalar root and old
+  lexer share the original root/style controller, reservations and uncertainty
+  order. Frozen26 complete receipts and29 actual header budget/style/font/cap
+  cases exact (one same unsafe-font refusal included). Full paint stays partial.
+- Root initial combined694 tests:690 passed,4 old negative fixtures still assumed
+  fa:user unsupported. They now use known book artwork, retaining all refusal/
+  rollback assertions; repaired7/130 pass and complete icon6/92 pass. No source
+  algorithm was changed for these fixtures. Initial core unknown/contextual
+  types fixed by erased annotations a357a67a0. Final lint/core/pinned repo pass;
+  default public SVG656/656 exact at9728 runtime (later changes candidate-only).
+  Logs icon-root-controller-integration-* and icon-fallback-raw-display-repair-*.
+- Cold corpus SVG equality does not close whole paint/security, warm caches,
+  determinism/peers/quality/speed/payload or public cutover. Next lower-cache
+  qualification, complete paint source accounting, upper final snapshot cache.
 
 ### 2026-12-22 — Original logical paint occurrence authority
 
