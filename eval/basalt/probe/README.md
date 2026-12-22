@@ -33,11 +33,26 @@ from its third argument.
 | `bun eval/basalt/probe/cold.mjs check [quick\|corpus]` | One command for a lane or the integrator: the public render and the Basalt cold path in separate processes, then the comparison below. `quick` (default, about 80 s on 4 vCPUs) is the five slowest real diagrams of 22 December plus every tenth real Flow/State diagram; `corpus` is all of them. |
 | `bun eval/basalt/probe/cold.mjs <public\|basalt> <fixtures\|quick\|corpus> > out.json` | Per-input time and output hash for one path, with the ELK and position caches off, plus the process's peak RSS and heap after a full collection. |
 | `bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>` | Inputs compared, failures, identical outputs, geometric-mean time ratio (`timeRatio`), peak RSS and heap after GC for both paths, and the five slowest ratios. |
+| `bun eval/basalt/probe/cold.mjs paired <cold\|warm> [quick\|corpus]` | Time only, both paths in one process, interleaved per input with a second public run as an A/A control. Prints the geometric-mean Basalt / public ratio (`timeRatio`) with a 95% bootstrap interval, the same for the A/A control, the per-input A/A band (`aaBand`), and the inputs slower than that band, which is G7's second clause. `cold` times new renders with the ELK and position caches off; `warm` times repeated renders with the caches on (see the caveat below). Quick takes about 20 s cold and 6 s warm on 4 vCPUs; corpus takes a few minutes. |
 | `bun eval/basalt/probe/profile.mjs summary <file.cpuprofile> [rows]` | Self time by function and by file. |
 
 To tell whether a change makes the Basalt path faster or slower, run
-`cold.mjs check quick` before and after it on the same machine and compare
-`timeRatio`. Treat a change smaller than about 10% as noise: on unchanged source
+`cold.mjs paired cold quick` before and after it and compare `timeRatio` and
+its `interval95`. Interleaving cancels most machine drift. In one container,
+on unchanged source, the A/A control read 1.00 (0.97–1.03), so a change of a
+few percent is visible when the two intervals do not overlap. `aaBand` (1.13
+in that run) is the per-input noise; a diagram above it is slower, not noisy.
+
+Warm caveat: until Basalt is staged behind the public API, a repeated public
+render returns from the finished-drawing cache, while `writeCertifiedRouteGraphSvg`
+rebuilds its SVG from the cached final program. `paired warm` therefore measures
+Basalt's cached tier against the finished-drawing tier (about 10× in December),
+not G7. Once the public API shares the finished-drawing cache, warm renders of
+both paths are cache hits; then run `paired warm` through the public API.
+
+`cold.mjs check` runs each path in its own process and is the tool for memory.
+Its time ratio drifts between the two processes: treat a change smaller than
+about 10% as noise. On unchanged source
 it read 4.73, 4.60 and 4.22 in one container and 4.07, 3.87 and 3.57 on the
 integrator's quiet machine. Run before and after back to back, and repeat when
 the result is close. Every two hours the
