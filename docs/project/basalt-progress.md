@@ -83,6 +83,38 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Source final cache representation and group accounting
+
+- Integrated `cb28ff73d` (rootbd5b3c4bf): original Flow/State cache entries
+  keep one flat final field/alias program under the same key, residency,
+  probation and drawing-dependency owner. Only the old adapter materializes
+  compatibility graphs. Entry-local weak references preserve live frozen graph/
+  projection identity; they provide no custody and retain no graph/request.
+  Existing source estimate is captured once. Unmodelled old source data keeps
+  the original source cache path; no invented representation miss.
+- Source identity controls initially failed2 cases, repaired with the narrow
+  weak memo. Clean cb28/frozen9dd30/30 exact across6 actual inputs×cold/warm/
+  layout/projection/warm-again: public bytes/full receipts/keys/cache/fallback/
+  stages/roles. Evidence upper-cache-source-frozen-qualified.*. Independent
+  source eligibility probe confirms finished arrays unregistered cold+warm;
+  officialFlow83 keeps4 real construction witnesses and passed0hard receipts.
+  It does not itself qualify fresh flat reconstruction.
+- Integrated `823a2accd` (root78738522f): original group shell and roster
+  reservations/reads shared with actual owned operation references. No discarded
+  group strings or parallel Scene. Frozen29 full source receipts exact, including
+  opacity and2047/2048 roster controls stopping at400000/unverified; native96
+  rows preserve88 raw/80 full matches and prior8 huge/8 negative dispositions.
+  Existing out-of-cohort opacity/occlusion limitation retained without PhaseB fix.
+- Root729 tests/24,246 assertions across8 affected suites, lint8, default public
+  SVG656/656 exact and canonical core/pinned repository checks pass. Initial
+  core found missing GraphGroupFieldProgram import; erasedfix03e7e8fd5 only.
+  Logs source-final-cache-group-integration-* and public-svg-source-final-cache-group-*.
+- Still source prerequisites: no numeric upper hit or final-only constructor,
+  no full native paint accounting/cutover/speed claim. Lower-cache portability
+  is being bounded to the actual internal source field program, with arbitrary
+  extra JS metadata rejected rather than publishing malformed cache values;
+  published Mermaid admission remains unchanged.
+
 ### 2026-12-22 — Compiled source header and normalized capture fields
 
 - Integrated `1858f2abc`/`01cc994f6` (runtime `8654da028`): actual first
