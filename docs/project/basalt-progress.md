@@ -12,9 +12,11 @@ integration decisions and evidence; it is not a second backlog.
 - Current priority: owner decision §10.7, cold-path performance. Feature work
   is paused at pushed `basalt/writer` (`713092c2e`) and `basalt/certify-next`
   (`d91c15ba9`, unfinished constructor/model join). Baseline and oracle are
-  implementing the initial private presentation constructor and investigating
-  public-path cost respectively; no feature edits. The first three performance
-  cuts are qualified together at `6eddcdcbf`; G7 remains unmet.
+  integrating the slab-owned point reader and implementing its core storage
+  operation respectively; no feature edits. Initial presentation construction
+  and stateless callbacks are qualified together at `e9998c5e2` on ordinary
+  Bun/public comparisons; the full G4 record remains `6eddcdcbf`.
+  Latest speed improvement is unconfirmed; G7 remains unmet.
   Completed `basalt/viewport`, `basalt/svg-leaf` and earlier
   `basalt/payload-fix`, completed source Node
   compatibility `basalt/upper-interop`, and isolated `basalt/upper-interop-probe`
@@ -96,6 +98,69 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Initial constructor qualified; profile attribution corrected
+
+- Integrated `bc2ef93c3` as `1889f400f`: actual initial presentation creation,
+  freeze, segment join, reroute count, endpoint refusal, prepared text and append
+  now live in the model constructor in their original order. Unknown input
+  checks remain live after private copy/certificate edits. Integrated
+  `42ca3799c` as `e9998c5e2`: nine stateless callbacks are shared; context
+  closures, getters, write adapters and geometry algorithms are unchanged.
+  Callback audit found no exposure to authored array methods.
+- Constructor owning suites: 143 tests / 4977 assertions, enrollment/inert
+  backend guards 2/14, normal Node import, lint/diff/core passed. Callback
+  owning suites: 651/48019, lint/diff passed. Root independently ran the new
+  mutation guards 2/27 and candidate/viewport 25/129, reviewed the changes,
+  then ran canonical core and pinned repo typechecks serially on combined
+  `e999`; both passed. No full suite was run locally.
+- Clean `e999` public SVG matched all 656 frozen-original inputs. Affected
+  ordinary direct replay ran once per 217 inputs in Bun: SVG, route,
+  optimization, consumed paint, security and natural cache events match the
+  first `6edd` calls exactly. Ten local identity checks pass for every input.
+  Original SVG/route/ledger match `9dd`; only the known `OUTPUT_SCOPE` paint
+  downgrade differs, with all other fields exact. Evidence:
+  `g1-e999/{summary.json,comparison.log}` and
+  `payload/public-dispatchcombined656.json`. This does not promote the earlier
+  full G4 result to the new revision.
+- Quiet back-to-back and reverse-order repetitions, 11:28–11:35 UTC, preserve
+  raw children from maintained `cold.mjs` modes and use its comparator. The
+  workload is the same as `check quick`; raw data is retained without duplicate
+  captures. Basalt after/before: 0.838 then 1.012. Public after/before: 0.933
+  then 1.178. The first apparent gain is **not confirmed**. Candidate/public:
+  3.080 and 3.133; candidate/frozen: 3.696 and 5.399. Every 27-input capture
+  has identical output and zero failures.
+- A/A: before Basalt 0.942, after Basalt 1.138, before public 0.886, after
+  public 1.119, frozen public 0.779. Sampled peak RSS: before Basalt
+  437.1/685.5 MB, after 675.1/766.0 MB. Heap after GC stays 56.5–57.0 MB.
+  High RSS repeats but also affects unchanged source, so neither a precise
+  code regression nor memory improvement is established. G6/G7 remain open.
+- All six profiles repeated three times on candidate/public/frozen, with 54
+  matching digests. Root corrected an analysis error: the initial script called
+  every anonymous `model.ts` callback a "stability closure". Most of that time
+  is actually the `pathPoints` point/reference projection callback. Corrected
+  reports use its actual ancestor; other anonymous callbacks stay unclassified.
+  Initial analysis is retained in `*.initial.*`, raw profiles unchanged, and
+  corrections marked in all three profile folders. Earlier commentary
+  attributing roughly half of CPU to custody checks was too broad.
+
+| Input | Route CPU % | Descriptor % | Resolver % | Point functions % | Slab/proxy % | ELK wall % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| generated flowchart-50 | 90.78 | 10.96 | 13.61 | 14.25 | 23.25 | 1.66 |
+| mermaid-3856 | 93.40 | 12.13 | 17.84 | 12.89 | 23.10 | 1.06 |
+| xmiksay-mermaid-397 | 92.54 | 9.34 | 15.36 | 21.48 | 21.20 | 1.81 |
+| pele-100 | 86.76 | 3.52 | 4.69 | 52.41 | 7.71 | 2.95 |
+| mermaid-4813 | 80.39 | 9.94 | 10.52 | 10.79 | 18.62 | 2.94 |
+| frankenmermaid-14 | 82.00 | 11.49 | 14.00 | 8.32 | 19.29 | 4.36 |
+
+Point functions sums `point` self and its actual projection callback; slab/proxy
+sums disjoint trap self samples. Route is an ancestor attribution, ELK observed
+inclusive wall time. Evidence/provenance: `profile-e999/` under Basalt artifacts.
+Rejected the source-path lookup hoist: altered `Array.from` or inherited
+iterators can mutate route versions between callbacks. No fallback, intrinsic
+registry or alias-policy change was added. Next is a constructor-owned fresh
+point read from live Float64 columns, preserving public columns, raw values,
+journals and reference tagging; no coordinate cache or backing buffer escapes.
+
 ### 2026-12-22 — Combined performance cuts measured; G7 remains open
 
 - Integrated private presentation compilation `4d89047e1` as `6eddcdcbf`.
@@ -135,14 +200,17 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   Git. Table attribution uses the same actual observer call tree and separate
   CPU/wall denominators as before.
 
-| Input | Route-pipeline CPU % | Descriptor CPU % | Resolver CPU % | Model closure CPU % | ELK wall % |
+| Input | Route-pipeline CPU % | Descriptor CPU % | Resolver CPU % | Point callback CPU % | ELK wall % |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| generated flowchart-50 | 93.41 | 23.67 | 16.17 | 9.92 | 0.87 |
-| mermaid-3856 | 95.14 | 22.19 | 21.83 | 9.52 | 0.64 |
-| xmiksay-mermaid-397 | 92.49 | 12.67 | 13.64 | 18.69 | 1.73 |
-| pele-100 | 89.02 | 5.19 | 5.95 | 21.30 | 2.32 |
-| mermaid-4813 | 81.66 | 16.95 | 12.79 | 8.91 | 3.08 |
-| frankenmermaid-14 | 88.66 | 24.07 | 17.02 | 6.05 | 3.34 |
+| generated flowchart-50 | 93.41 | 23.67 | 16.17 | 9.44 | 0.87 |
+| mermaid-3856 | 95.14 | 22.19 | 21.83 | 8.40 | 0.64 |
+| xmiksay-mermaid-397 | 92.49 | 12.67 | 13.64 | 17.56 | 1.73 |
+| pele-100 | 89.02 | 5.19 | 5.95 | 20.07 | 2.32 |
+| mermaid-4813 | 81.66 | 16.95 | 12.79 | 8.31 | 3.08 |
+| frankenmermaid-14 | 88.66 | 24.07 | 17.02 | 5.29 | 3.34 |
+
+The point callback column corrects the original broad "model closure" category;
+remaining anonymous callbacks are 0.47–1.23%, not classified as stability checks.
 
 The initial presentation factory still publishes through the unknown-input path,
 and model verification repeats its original baseline checks. Next: move that

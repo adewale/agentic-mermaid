@@ -54,10 +54,11 @@ route-contract extraction preserves the existing pipeline manifest and order.
   rectangle/prepared-text leaves, complete packet backend documents and a bounded
   graph document writer with classic diamonds, source-compatible unconnected
   viewport finishing, and an observer-free constructor for empty/flat unconnected
-  plain/rounded requests are in place. Direct graph placement and the first eleven
-  route stages match the observed reference corpus; remaining route stages,
-  branches/primitives, final output qualification, family ports and all cutovers
-  remain unfinished.
+  plain/rounded requests are in place. Direct graph placement and the complete
+  nineteen-stage ordinary route pipeline match the observed reference corpus.
+  Ordinary final output and warm Swimlane have qualified slices; cold Swimlane,
+  complete paint/budget qualification, family gates, performance, remaining ports
+  and all cutovers remain unfinished.
   [Progress and resume instructions](docs/project/basalt-progress.md)
   record landed evidence; lane `STATUS.md` files record work in progress.
   Owner decisions: no tracking issue on this one occasion, so this entry is
