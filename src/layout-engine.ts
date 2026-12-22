@@ -1,4 +1,4 @@
-import { assembledPositionedGraph } from './layout/positioned-values.ts'
+import { assembledPositionedGraph, stateNoteMetadata } from './layout/positioned-values.ts'
 import { elkPlacementTarget, singleLeafOuterSize, type PlacementNodeInput, type PlacementTarget } from './basalt/graph/place/target.ts'
 import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth, graphWithNodeFontText, retainGraphText } from './layout/graph-measurement.ts'
 export { estimateNodeSize, retainGraphText } from './layout/graph-measurement.ts'
@@ -1827,7 +1827,7 @@ function placeStateNotes(nodes: PositionedNode[], edges: PositionedEdge[], group
       const existing = bySource.get(sourceIndex)
       if (existing !== undefined) { setNoteBox(existing, frame); return existing }
       const spec = graph.stateNotes![sourceIndex]!, at = notes.length
-      notes.push({ id: spec.id, target: spec.target, side: spec.side, ...(across ? { across: true as const } : {}), text: spec.text, ...(spec.textContent ? { textContent: spec.textContent } : {}), textBlock, x: frame.x, y: frame.y, width: frame.width, height: frame.height })
+      notes.push({ ...stateNoteMetadata(spec, textBlock, across), x: frame.x, y: frame.y, width: frame.width, height: frame.height })
       bySource.set(sourceIndex, at); remember(() => { notes.length = at; bySource.delete(sourceIndex) }); return at
     },
     noteId: at => notes[at]!.id, noteBox: at => notes[at]!, setNoteBox,
@@ -2464,7 +2464,7 @@ export function improveGraphCandidateOrder<Value>(graph: MermaidGraph, options: 
   return selected
 }
 
-function withLayoutCost(positioned: PositionedGraph, receipt: LayoutCostReceipt | undefined): PositionedGraph {
+export function withLayoutCost<Value extends { layoutCost?: LayoutCostReceipt }>(positioned: Value, receipt: LayoutCostReceipt | undefined): Value {
   if (receipt) positioned.layoutCost = receipt
   return positioned
 }

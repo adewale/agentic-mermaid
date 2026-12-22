@@ -1,3 +1,4 @@
+import { readProducedFinalGraphPublication } from '../basalt/graph/candidate.ts'
 import type { FamilyLayoutResult, FamilyPositionedView } from '../agent/families.ts'
 import { transferConstructedBundleRoute } from '../layout/bundle-routes.ts'
 import { graphLayoutDecisionsOf, transferGraphLayoutDecisions } from '../layout/decision-evidence.ts'
@@ -8,7 +9,7 @@ import { isImmutablePixelTextPart, isRetainedPixelText, transferRetainedPixelTex
 import { estimatedResidency } from './cache-residency.ts'
 import { WeightedLru } from './weighted-lru.ts'
 import { isOwnedFamily } from './owned-family.ts'
-import { captureFinalGraphProgram, materializeFinalGraphProgram, type FlatFinalGraphProgram, freezePositionedGraph, isFinishedPositionedGraph } from '../layout/positioned-values.ts'
+import { captureFinalGraphProgram, materializeFinalGraphProgram, type FlatFinalGraphProgram, finalProgramResidency, freezePositionedGraph, isFinishedPositionedGraph } from '../layout/positioned-values.ts'
 
 const familyIds = new WeakMap<object, number>()
 let nextFamilyId = 0
@@ -407,6 +408,12 @@ export function readCachedFinalGraphProgram(operation: object, request: object):
   if (!owner || owner.request !== request || !('program' in owner.snapshot)) throw new TypeError('Final drawing requires its live retained request operation')
   return owner.snapshot.program
 }
+/** Actual raw producer decisions; the caller replays its CURRENT request
+ * role exactly as the original positioning seam does. */
+export function cachedFinalGraphDecisions(operation: object, request: object) {
+  readCachedFinalGraphProgram(operation, request)
+  return graphLayoutDecisionsOf(directOwners.get(operation)!.snapshot)
+}
 /** A finished graph layout result needs no private copy: nothing edits it, so
  * every consumer may share it (layout/positioned-values.ts). */
 export function sharesPositioned(result: FamilyLayoutResult): boolean {
@@ -488,11 +495,7 @@ function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, 
   transferGraphLayoutDecisions(value, retained)
   if (copy && !('program' in retained)) transferGraphLayoutDecisions(value, retained.result)
   if (!copy) directResidency.set(retained, { locallyRepeated: false })
-  const isolated = isolatedKey(family, key)
-  stores++
-  if (weight > PROBATION_WEIGHT || admitPositioned(isolated, weight)) results.set(isolated, retained, weight)
-  else probation.set(isolated, { snapshot: retained, weight, stored: stores }, weight)
-  lastUse.set(retained, stores)
+  const isolated = publishPositionedSnapshot(family, key, retained, weight)
   if (!('program' in retained)) {
     retainedResults.add(retained.result)
     if (copy) copiedResults.add(retained.result)
@@ -617,6 +620,36 @@ function finishEntry(request: object, layout: FamilyLayoutResult, drawing: Retai
 export function finishedDirectDrawing(request: object, layout: FamilyLayoutResult, drawing: RetainedDirectDrawing, identity: string): FinishedDirectDrawing | undefined {
   const finished = finishEntry(request, layout, drawing)?.finished
   return finished?.identity === identity ? finished : undefined
+}
+
+/** The enrolled direct producer publishes only its completed source field
+ * program. This is an internal cache write, never a public restore/receipt API. */
+export function retainProducedFinalGraphProgram(publication: unknown, request: object): void {
+  const { descriptor: family, key, program, decisionOwner } = readProducedFinalGraphPublication(publication, request)
+  const id = (family as { readonly id?: unknown }).id
+  if (!isOwnedFamily(family) || id !== 'flowchart' && id !== 'state') throw new TypeError('Final program requires its original graph family')
+  const fixedWeight = key.length * 2 + estimatedResidency(graphLayoutDecisionsOf(decisionOwner), MAX_WEIGHT) + 1024
+  const fieldWeight = finalProgramResidency(program, MAX_WEIGHT, immutableTextWeight)
+  const weight = fixedWeight + fieldWeight
+  readProducedFinalGraphPublication(publication, request)
+  if (weight > MAX_WEIGHT) { observeCache('positioned-layout', 'store-skipped', 'weight-limit'); readProducedFinalGraphPublication(publication, request); return }
+  const retained: PositionedSnapshot = Object.freeze({ kind: 'graph-final', program: Object.freeze({ ...program, weight: fieldWeight }), copied: false, compatibility: [] })
+  transferGraphLayoutDecisions(decisionOwner, retained)
+  directResidency.set(retained, { locallyRepeated: false })
+  const isolated = publishPositionedSnapshot(family, key, retained, weight)
+  try { readProducedFinalGraphPublication(publication, request) } catch (error) {
+    if (results.peek(isolated) === retained) results.delete(isolated)
+    if (probation.peek(isolated)?.snapshot === retained) probation.delete(isolated)
+    throw error
+  }
+}
+function publishPositionedSnapshot(family: object, key: string, retained: PositionedSnapshot, weight: number): string {
+  const isolated = isolatedKey(family, key)
+  stores++
+  if (weight > PROBATION_WEIGHT || admitPositioned(isolated, weight)) results.set(isolated, retained, weight)
+  else probation.set(isolated, { snapshot: retained, weight, stored: stores }, weight)
+  lastUse.set(retained, stores)
+  return isolated
 }
 
 /** Charge the secured bytes to this exact drawing. First use can occupy
