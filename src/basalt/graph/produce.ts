@@ -96,8 +96,8 @@ function resolveRouteGraphRequest(input: ParsedDiagram | string, options: Render
   const state = plan.family.id === 'state' && plan.family.layout === STATE_SVG_HOOKS.layout
   if (!flowchart && !state) unsupported()
   const context = effectiveFamilyLayoutContext(request)
-  if (context.renderOptions.graphLayout?.viewport || flowchart && flowchartUsesSwimlaneLayout(context.source.config)) unsupported()
   return Object.freeze({ request, withProducer<T>(use: (producer: RouteGraphProducer) => T): T {
+  if (context.renderOptions.graphLayout?.viewport || flowchart && flowchartUsesSwimlaneLayout(context.source.config)) unsupported()
   return withTextMeasurementExecution(plan.textMeasurement, () => {
     const source = flowchart ? prepareFlowchartLayoutGraph(context) : prepareStateLayoutGraph(context)
     const familyOptions = flowchart ? flowchartGraphLayoutOptions(context, source) : stateGraphLayoutOptions(context)
