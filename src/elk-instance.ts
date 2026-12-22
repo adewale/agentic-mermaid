@@ -175,8 +175,11 @@ export function elkCacheKey(graph: object, fields: ElkKeyFields = sourceKeyField
     if (value !== null && typeof value === 'object') {
       // The JSON builtin unboxes only genuine wrapper internal slots. These
       // prototype calls reject lookalikes without consulting authored getters.
-      try { Number.prototype.valueOf.call(value); return Number(value) } catch {}
-      try { String.prototype.valueOf.call(value); return String(value) } catch {}
+      let numberBox = false, stringBox = false
+      try { Number.prototype.valueOf.call(value); numberBox = true } catch {}
+      if (numberBox) return Number(value)
+      try { String.prototype.valueOf.call(value); stringBox = true } catch {}
+      if (stringBox) return String(value)
       try { return Boolean.prototype.valueOf.call(value) } catch {}
       try { return BigInt.prototype.valueOf.call(value) } catch {}
     }
