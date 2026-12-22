@@ -11,8 +11,7 @@ import type { CommonHeaderSourceRead } from './common-header.ts'
 import type { SemanticNodePathProgram } from '../../shape-outline.ts'
 import { mapSemanticPathProgram, semanticPathData } from './semantic-path.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
-import { decodeXML } from 'entities'
-import { escapeAttr, escapeXml } from '../../multiline-utils.ts'
+import { escapeAttr } from '../../multiline-utils.ts'
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
 import { canonicalizeSceneNodeSerialization, indentLines } from '../../scene/serialization.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
@@ -21,7 +20,7 @@ import type { GeometryView } from '../core/geometry.ts'
 import { rectangleFromEdges } from '../../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
-import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
+import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
 import { createCommonPaletteCssResolver } from '../../theme.ts'
 import { readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
@@ -29,7 +28,7 @@ import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './vie
 
 export interface GraphDocumentOptions { readonly pageBackdrop?: boolean }
 export interface GraphFinalOptions extends GraphDocumentOptions { readonly idPrefix?: string; readonly compact?: boolean; readonly title?: string; readonly description?: string }
-type Chunk = Readonly<{ kind: 'plain' | 'text'; value: string }>
+type Chunk = SvgDocumentChunk
 type GeometryContext = Readonly<{ identity: symbol; revision: number }>
 export interface WrittenGraphWrapper {
   readonly ownAttributes: typeof ABSENT_OWN_SVG_PRESENTATION
@@ -376,37 +375,14 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
   const width = common.attribute('width'), height = common.attribute('height')
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
-  let css = colors.css(common.style.slice(7, -8))
-  const shadowId = 'bm-shadow'.startsWith(prefix) ? 'bm-shadow' : prefix + 'bm-shadow'
-  if (shadowId !== 'bm-shadow' && css.includes('url(#bm-shadow)')) css = escapeAttr(decodeXML(css.replace(/\r\n?/g, '\n')).replaceAll('url(#bm-shadow)', `url(#${shadowId})`))
-  const rootStyle = colors.css(common.attribute('style'))
-  // Fixed templates own element/attribute names and nesting. These are the
-  // actual dynamic XML scalar sinks, including CSS after palette resolution.
-  xml(rootStyle); xml(css)
-  let attrs = ` xmlns="${common.attribute('xmlns')}" width="${width}" height="${height}"`
-  attrs += policy?.expanded ? ` style="${rootStyle}" viewBox="${viewBox}"` : ` viewBox="${viewBox}" style="${rootStyle}"`
-  // Accessibility keeps its original element-text spelling for quotes.
-  const text = (value: string | undefined): string => escapeXml(sanitizeDisplayLines(value!), xml, 'text')
-  let accessibility = ''
-  if (options.title) { attrs += ` role="img" aria-labelledby="${prefix}svg-title"`; accessibility += `<title id="${prefix}svg-title">${text(options.title)}</title>` }
-  if (options.description) { if (!options.title) attrs += ' role="img"'; attrs += ` aria-describedby="${prefix}svg-desc"`; accessibility += `<desc id="${prefix}svg-desc">${text(options.description)}</desc>` }
-  const hash = createSvgStyleScopeHash(); hash.append(`<svg${attrs}>${accessibility}\n<style>${css}</style>`)
-  for (const chunk of output.chunks) hash.append(chunk.value)
-  const scope = SVG_STYLE_SCOPE_PREFIX + hash.finish(), root = `<svg${attrs} class="${scope}">`, scopedCss = scopeCss(css, scope), style = `<style>${scopedCss}</style>`
-  const security = (): SecurityFindings | false => xmlValid ? { active: [], refs: common.references } : false
+  const css = colors.css(common.style.slice(7, -8)), rootStyle = colors.css(common.attribute('style'))
+  const written = writeSvgDocument({ xmlns: common.attribute('xmlns'), width, height, viewBox,
+    style: rootStyle, css, viewport: policy,
+  }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description, observe: xml })
   const document: GraphFinalDocumentContext = ({ fontFamilyTemplate: recipe.font,
-    styling: ({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(shadowId), fontImport: css.includes('@import ') }),
-    root: ({ width, height, viewBox, style: rootStyle, className: scope }), scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
-  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, common.header, document, policy, options, security())
-  const chunks: string[] = [], structural = (value: string): string => value.replace(/>\s*\r?\n\s*</g, '><')
-  let pending = root
-  const protectedChunk = (value: string): void => { chunks.push(structural(pending), value); pending = '' }
-  if (options.title) protectedChunk(`<title id="${prefix}svg-title">${text(options.title)}</title>`)
-  if (options.description) protectedChunk(`<desc id="${prefix}svg-desc">${text(options.description)}</desc>`)
-  pending += '\n'; protectedChunk(style)
-  for (const chunk of output.chunks) { if (chunk.kind === 'text') protectedChunk(chunk.value); else pending += chunk.value }
-  chunks.push(structural(pending))
-  return result(recorded, chunks.join(''), output, common.header, document, policy, options, security())
+    styling: ({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(written.shadowId), fontImport: written.css.includes('@import ') }),
+    root: written.root, scopedCss: written.scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
+  return result(recorded, written.svg, output, common.header, document, policy, options, xmlValid ? { active: [], refs: common.references } : false)
 }
 
 /** Finish the constructed direct output under its admitted request.

@@ -42,7 +42,8 @@ import { sceneHasOnlyPreparedText } from './scene/serialization.ts'
 import { withTextMeasurementExecution } from './text-measurement-profile.ts'
 import { withSvgInspectionCache } from './svg-inspection-cache.ts'
 import { measureRenderStage } from './render-stages.ts'
-import { sanitizeDisplayLines, xmlCarriableText } from './shared/text-controls.ts'
+import { xmlCarriableText } from './shared/text-controls.ts'
+import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
 
 export interface ResolvedGraphicalExecution {
@@ -91,12 +92,6 @@ export function lowerPositionedFamilyScene(
   return retainedPositionedScene(request, layout)
 }
 
-/** Accessible names are display text: controls and code points no output can
- * carry become the inert characters labels draw. */
-function escapeXmlText(value: string): string {
-  return sanitizeDisplayLines(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-}
-
 function injectAccessibility(
   svg: string,
   accessibility: { title?: string; descr?: string },
@@ -109,17 +104,17 @@ function injectAccessibility(
   const children: string[] = []
   if (accessibility.title) {
     rootAttrs.push(`aria-labelledby="${titleId}"`)
-    children.push(`<title id="${titleId}">${escapeXmlText(accessibility.title)}</title>`)
+    children.push(`<title id="${titleId}">${escapeDisplayText(accessibility.title)}</title>`)
   }
   if (accessibility.descr) {
     rootAttrs.push(`aria-describedby="${descId}"`)
-    children.push(`<desc id="${descId}">${escapeXmlText(accessibility.descr)}</desc>`)
+    children.push(`<desc id="${descId}">${escapeDisplayText(accessibility.descr)}</desc>`)
   }
   if (children.length === 0 && !fallbackName) return svg
   const root = svgRootStartTag(svg)
   if (!root) return svg
   if (svgAttribute(root, 'aria-labelledby') || svgAttribute(root, 'aria-describedby')) return svg
-  if (fallbackName && !accessibility.title && !svgAttribute(root, 'aria-label')) rootAttrs.push(`aria-label="${escapeXmlText(fallbackName).replace(/"/g, '&quot;')}"`)
+  if (fallbackName && !accessibility.title && !svgAttribute(root, 'aria-label')) rootAttrs.push(`aria-label="${escapeDisplayText(fallbackName).replace(/"/g, '&quot;')}"`)
   const add = `${svgAttribute(root, 'role') ? '' : ' role="img"'} ${rootAttrs.join(' ')}`
   const open = svg.slice(root.start, root.end)
   return replaceSvgRootStartTag(svg, root, `${open.slice(0, -1)}${add}>${children.join('')}`)

@@ -1,8 +1,6 @@
 import { escapeAttr } from '../../multiline-utils.ts'
-import { decodeXML } from 'entities'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
-import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
-import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
+import { svgShadowId, writeSvgDocument, type SvgDocumentChunk } from './document.ts'
 import { buildShadowDefs, buildStyleBlock, createCommonPaletteCssResolver, svgRootStyle } from '../../theme.ts'
 import { type PacketDocument } from './packet-recorder.ts'
 import { writeLeaves, type WrittenIdentity, type WrittenLeafOperation, type WrittenLeaves } from './leaves.ts'
@@ -55,9 +53,7 @@ export interface PacketWrittenOccurrence {
   readonly ownAttributes: Readonly<{ transform: 'absent'; opacity: 'absent'; display: 'absent'; visibility: 'absent'; paintOrder: 'absent' }>
 }
 const absentOwnAttributes = ({ transform: 'absent', opacity: 'absent', display: 'absent', visibility: 'absent', paintOrder: 'absent' } as const)
-type Chunk = { kind: 'plain' | 'text'; value: string }
-
-const displayText = (value: string) => sanitizeDisplayLines(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+type Chunk = SvgDocumentChunk
 
 /** Construct final-format packet bytes from owned recipes and typed leaves.
  * No completed SVG is reparsed, rewritten, scoped or compacted. The viewport
@@ -72,20 +68,10 @@ export function writeFinalPacketSvg(document: PacketDocument, supplied: PacketFi
   const recipe = document.header, colors = createCommonPaletteCssResolver(recipe.colors)
   const leaves = writeLeaves(document.list, recipe.colors)
   const width = formatSvgNumber(recipe.width), height = formatSvgNumber(recipe.height)
-  const shadowId = 'bm-shadow'.startsWith(options.idPrefix) ? 'bm-shadow' : options.idPrefix + 'bm-shadow'
-  let css = buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport).slice('<style>'.length, -'</style>'.length)
-  css = colors.css(css)
-  // namespaceSvgIds preserves an unchanged stylesheet verbatim, but when a
-  // resource URL changes it writes the entire non-CDATA CSS range with the
-  // attribute escaper (including quotes/newlines). Preserve those actual wire
-  // bytes BEFORE scope hashing/scoping; do not silently normalize that boundary.
-  if (shadowId !== 'bm-shadow' && css.includes('url(#bm-shadow)')) css = escapeAttr(decodeXML(css.replace(/\r\n?/g, '\n')).replaceAll('url(#bm-shadow)', `url(#${shadowId})`))
+  const shadowId = svgShadowId(options.idPrefix)
+  const css = colors.css(buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport).slice('<style>'.length, -'</style>'.length))
   const shadow = buildShadowDefs(recipe.colors).replace('id="bm-shadow"', `id="${shadowId}"`)
   const rootStyle = colors.css(svgRootStyle(recipe.colors, recipe.transparent))
-  let rootAttributes = ` xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="${rootStyle}"`
-  let accessibility = ''
-  if (options.title) { rootAttributes += ` role="img" aria-labelledby="${options.idPrefix}svg-title"`; accessibility += `<title id="${options.idPrefix}svg-title">${displayText(options.title)}</title>` }
-  if (options.description) { if (!options.title) rootAttributes += ' role="img"'; rootAttributes += ` aria-describedby="${options.idPrefix}svg-desc"`; accessibility += `<desc id="${options.idPrefix}svg-desc">${displayText(options.description)}</desc>` }
   const body: Chunk[] = []
   const occurrences: PacketWrittenOccurrence[] = []
   const hasBackdrop = options.pageBackdrop && !recipe.transparent
@@ -111,32 +97,16 @@ export function writeFinalPacketSvg(document: PacketDocument, supplied: PacketFi
     plain('\n</g>')
   }
   plain('\n</svg>')
-  const hash = createSvgStyleScopeHash()
-  hash.append(`<svg${rootAttributes}>${accessibility}\n<style>${css}</style>`)
-  for (const chunk of body) hash.append(chunk.value)
-  const scope = SVG_STYLE_SCOPE_PREFIX + hash.finish()
-  const root = `<svg${rootAttributes} class="${scope}">`
-  const scopedCss = scopeCss(css, scope), scopedStyle = `<style>${scopedCss}</style>`
-  if (!options.compact) return result(root + accessibility + '\n' + scopedStyle + body.map(chunk => chunk.value).join(''))
-  // Match compactSvg's protected-region boundaries: text/style/title/desc are
-  // separate complete chunks. Only pending structural pieces are compacted.
-  const output: string[] = [], compactPlain = (value: string) => value.replace(/>\s*\r?\n\s*</g, '><')
-  let pending = root
-  const protect = (value: string): void => { output.push(compactPlain(pending), value); pending = '' }
-  if (options.title) protect(`<title id="${options.idPrefix}svg-title">${displayText(options.title)}</title>`)
-  if (options.description) protect(`<desc id="${options.idPrefix}svg-desc">${displayText(options.description)}</desc>`)
-  pending += '\n'; protect(scopedStyle)
-  for (const chunk of body) { if (chunk.kind === 'text') protect(chunk.value); else pending += chunk.value }
-  output.push(compactPlain(pending))
-  return result(output.join(''))
+  const documentOutput = writeSvgDocument({ xmlns: 'http://www.w3.org/2000/svg', width, height, viewBox: `0 0 ${width} ${height}`, style: rootStyle, css }, body, options)
+  return result(documentOutput.svg)
 
   function result(svg: string): ConstructedPacketSvg {
     const written = ({ svg, leaves, viewport: ({ status: 'unverified' as const, x: 0 as const, y: 0 as const, width: Number(width), height: Number(height) }), emission: ({
       identity: Symbol('packet emission'), sourceGeometry: leaves.source,
       writtenGeometry: ({ identity: leaves.observation.geometry.identity, revision: leaves.observation.geometry.revision }),
       sourcePalette: recipe.colors, fontFamily: recipe.font,
-      root: ({ width, height, viewBox: `0 0 ${width} ${height}`, style: rootStyle, className: scope }),
-      scopedCss, styling: ({ kind: 'common-packet' as const, shadow: Boolean(shadow), fontImport: css.includes('@import ') }),
+      root: documentOutput.root,
+      scopedCss: documentOutput.scopedCss, styling: ({ kind: 'common-packet' as const, shadow: Boolean(shadow), fontImport: documentOutput.css.includes('@import ') }),
       resourceIds: (shadow ? [shadowId] : []), viewportRelation: 'fixed-unrepaired' as const,
       ...(hasBackdrop ? { backdrop: ({ order: 0 as const, width: Number(width), height: Number(height), fill: backdropFill! }) } : {}),
       occurrences: (occurrences),
