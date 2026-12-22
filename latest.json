@@ -1,31 +1,31 @@
 {
- "when": "2026-12-22T18:17:32Z",
- "head": "9c0a4b533",
+ "when": "2026-12-22T20:18:54Z",
+ "head": "ee747ec19",
  "fixtures": {
   "base": {
-   "flowchart-7": 16.044,
-   "flowchart-50": 188.89,
-   "state": 9.721
+   "flowchart-7": 15.909,
+   "flowchart-50": 163.485,
+   "state": 10.318
   },
   "head": {
-   "flowchart-7": 19.794,
-   "flowchart-50": 195.657,
-   "state": 10.833
+   "flowchart-7": 19.812,
+   "flowchart-50": 174.807,
+   "state": 10.149
   },
   "basalt": {
-   "flowchart-7": 23.173,
-   "flowchart-50": 369.057,
-   "state": 12.017
+   "flowchart-7": 17.951,
+   "flowchart-50": 318.276,
+   "state": 10.698
   },
   "mermaid13": {
-   "flowchart-7": 1.567,
-   "flowchart-50": 4.456,
-   "state": 1.193
+   "flowchart-7": 1.605,
+   "flowchart-50": 2.953,
+   "state": 1.173
   },
   "pele": {
-   "flowchart-7": 0.733,
-   "flowchart-50": 2.575,
-   "state": 0.584
+   "flowchart-7": 0.783,
+   "flowchart-50": 2.506,
+   "state": 0.602
   }
  },
  "corpus": {
@@ -36,40 +36,40 @@
     "renderer": "base",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 2487,
-    "medianMs": 6.29,
+    "totalMs": 2168,
+    "medianMs": 5.35,
     "gmVsBase": 1,
-    "peakRssMB": 349.3,
-    "heapAfterGcMB": 62
+    "peakRssMB": 355.1,
+    "heapAfterGcMB": 62.9
    },
    {
     "renderer": "head",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 2767,
-    "medianMs": 6.41,
-    "gmVsBase": 1.116,
-    "peakRssMB": 377.4,
-    "heapAfterGcMB": 69.8
+    "totalMs": 2634,
+    "medianMs": 6.07,
+    "gmVsBase": 1.208,
+    "peakRssMB": 387.8,
+    "heapAfterGcMB": 69.6
    },
    {
     "renderer": "basalt",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 3216,
-    "medianMs": 5.89,
-    "gmVsBase": 1.052,
-    "peakRssMB": 381.5,
-    "heapAfterGcMB": 68.7
+    "totalMs": 3081,
+    "medianMs": 6.24,
+    "gmVsBase": 1.176,
+    "peakRssMB": 381.7,
+    "heapAfterGcMB": 69.2
    },
    {
     "renderer": "mermaid13",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 151,
-    "medianMs": 0.52,
-    "gmVsBase": 0.08,
-    "peakRssMB": 137.7,
+    "totalMs": 137,
+    "medianMs": 0.48,
+    "gmVsBase": 0.078,
+    "peakRssMB": 139.3,
     "heapAfterGcMB": 17
    },
    {
@@ -77,20 +77,20 @@
     "inputs": 216,
     "failures": 0,
     "totalMs": 81,
-    "medianMs": 0.2,
-    "gmVsBase": 0.031,
-    "peakRssMB": 105.1,
+    "medianMs": 0.18,
+    "gmVsBase": 0.03,
+    "peakRssMB": 113,
     "heapAfterGcMB": 10.6
    },
    {
     "renderer": "base2",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 2496,
-    "medianMs": 5.79,
-    "gmVsBase": 0.974,
-    "peakRssMB": 355.6,
-    "heapAfterGcMB": 63.1
+    "totalMs": 2571,
+    "medianMs": 5.93,
+    "gmVsBase": 1.127,
+    "peakRssMB": 350.8,
+    "heapAfterGcMB": 62.7
    }
   ]
  },
@@ -101,41 +101,121 @@
    "basalt": 0
   },
   "identicalOutput": 27,
-  "timeRatio": 1.054,
+  "timeRatio": 0.965,
   "peakRssMB": {
-   "public": 294,
-   "basalt": 308.2
+   "public": 295.2,
+   "basalt": 303.9
   },
   "heapAfterGcMB": {
-   "public": 58.5,
-   "basalt": 58.1
+   "public": 57.5,
+   "basalt": 57.1
   },
   "worst": [
    {
-    "id": "fixture/mermaid-660.mmd",
+    "id": "fixture/frankenmermaid-14.mmd",
     "ratio": 1.8,
-    "ms": 45.017
-   },
-   {
-    "id": "fixture/mermaid-rs-renderer-162-through-target.mmd",
-    "ratio": 1.7,
-    "ms": 19.55
-   },
-   {
-    "id": "fixture/mermaid-3856.mmd",
-    "ratio": 1.7,
-    "ms": 174.03
-   },
-   {
-    "id": "fixture/nullean-mermaider-49.mmd",
-    "ratio": 1.6,
-    "ms": 22.911
+    "ms": 261.696
    },
    {
     "id": "fixture/pele-100.mmd",
     "ratio": 1.5,
-    "ms": 175.976
+    "ms": 185.371
+   },
+   {
+    "id": "fixture/mermaid-3856.mmd",
+    "ratio": 1.5,
+    "ms": 151.275
+   },
+   {
+    "id": "fixture/xmiksay-mermaid-397.mmd",
+    "ratio": 1.4,
+    "ms": 291.497
+   },
+   {
+    "id": "fixture/beautiful-mermaid-25-overflow.mmd",
+    "ratio": 1.2,
+    "ms": 30.836
    }
   ]
+ },
+ "paired": {
+  "mode": "cold",
+  "set": "corpus",
+  "inputs": 216,
+  "failures": 0,
+  "errors": {},
+  "identicalOutput": 216,
+  "timeRatio": 1.056,
+  "interval95": [
+   1.037,
+   1.077
+  ],
+  "aaRatio": 1.009,
+  "aaInterval95": [
+   0.998,
+   1.021
+  ],
+  "aaBand": 1.192,
+  "slowerThanBand": 33,
+  "fasterThanBand": 2,
+  "worst": [
+   {
+    "id": "fixture/mermaid-3430.mmd",
+    "ratio": 1.87,
+    "publicMs": 32.387,
+    "basaltMs": 60.669
+   },
+   {
+    "id": "fixture/mermaid-v13-674-flowchart-markers.mmd",
+    "ratio": 1.76,
+    "publicMs": 44.238,
+    "basaltMs": 77.803
+   },
+   {
+    "id": "fixture/mermaid-3856.mmd",
+    "ratio": 1.67,
+    "publicMs": 124.232,
+    "basaltMs": 207.352
+   },
+   {
+    "id": "official/flowchart:flowchart.md#6",
+    "ratio": 1.64,
+    "publicMs": 35.2,
+    "basaltMs": 57.846
+   },
+   {
+    "id": "fixture/pele-100.mmd",
+    "ratio": 1.6,
+    "publicMs": 95.158,
+    "basaltMs": 152.352
+   },
+   {
+    "id": "fixture/frankenmermaid-14.mmd",
+    "ratio": 1.6,
+    "publicMs": 158.024,
+    "basaltMs": 252.727
+   },
+   {
+    "id": "fixture/mermaid-4458.mmd",
+    "ratio": 1.49,
+    "publicMs": 35.495,
+    "basaltMs": 52.989
+   },
+   {
+    "id": "fixture/mermaid-5094.mmd",
+    "ratio": 1.45,
+    "publicMs": 47.787,
+    "basaltMs": 69.096
+   }
+  ]
+ },
+ "g8": {
+  "gatePassed": false,
+  "exceeded": 66,
+  "initialGzip": 7543,
+  "medianFamilyGzipDelta": 7278,
+  "flowchartGzipDelta": 35562,
+  "stateGzipDelta": 35547,
+  "flowchartRequests": 33
  }
 }
