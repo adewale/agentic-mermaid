@@ -133,8 +133,13 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   report failed 67 byte ceilings across 24 families. Startup 19381/7543/6685
   and Flow/State pass their raw/gzip/Brotli ceilings; shared core is
   568611/183873/153441 bytes. Artifacts: current-ffb-* in
-  /workspace/basalt-artifacts/payload. Header-only dependency split is being
-  checked; no ceiling changes or timing/performance claim.
+  /workspace/basalt-artifacts/payload. Integrated header-only dependency split
+  `0e9`/`d382` as `e01f5f7f3`/`c262dae14`: shared download shrinks
+  2141/768/394 raw/gzip/Brotli bytes; the unchanged gate still fails 67/24.
+  Flow gains 195/43/232 bytes of chunk overhead and remains within ceilings.
+  Frozen source/cache 30/30 and four weights match; owning 281 plus exact
+  elevated IPC retry pass. Root header 20/20, lint and serial core/repo pass.
+  `header-leaf-*` retains evidence. No ceiling changes or performance claim.
 - Remote watchdog08:05 verified all four active heads within30minutes; next
   due09:05. The payload lane now replaces the completed viewport lane.
 
