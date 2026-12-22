@@ -67,6 +67,8 @@ function compare(state: RouteStorage, owned = true) {
     for (const { at: current } of loops) {
       expect(state.pathPoints(state.edges[current]!.path)).toEqual(oracle.edges[current]!.points)
       expect(state.edges[current]!.label === undefined ? undefined : state.point(state.edges[current]!.label!)).toEqual(oracle.edges[current]!.labelPosition)
+      expect(input.pathPoints(state.edges[current]!.path)).toBe(state.sourceReferences(current).points)
+      expect(state.edges[current]!.label === undefined ? undefined : input.point(state.edges[current]!.label!)).toBe(state.sourceReferences(current).label)
       expect(actualReserved.has(current)).toBe(sourceReserved.has(oracle.edges[current]!))
     }
   }

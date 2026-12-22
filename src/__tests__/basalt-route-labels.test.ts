@@ -15,7 +15,7 @@ import { applyDirectRouteContracts } from '../basalt/graph/route/contracts.ts'
 import { repairRoutePostFreeze } from '../basalt/graph/route/post-freeze.ts'
 import { finishRouteContracts } from '../basalt/graph/route/finish.ts'
 import { createRouteAccess } from '../basalt/graph/route/access.ts'
-import { placeRouteCaptions, routeCaptionPaint, routeCaptionShaftAccess } from '../basalt/graph/route/labels.ts'
+import { createRouteCaptionContext, placeRouteCaptions, routeCaptionPaint, routeCaptionShaftAccess } from '../basalt/graph/route/labels.ts'
 import { labelGeometryPaintClearance } from '../layout/label-seat.ts'
 import { captionBesideOffset } from '../shared/edge-label-geometry.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
@@ -50,6 +50,12 @@ function actual(source: string, visit?: (state: RouteStorage) => void): RouteSto
 test('actual source references distinguish actual array/anchor publication, independent copies and nested rollback', () => {
   const state = actual(labeled.source), at = state.edges.findIndex(row => row.presentation.label), row = state.edges[at]!, path = row.path
   const before = state.sourceReferences(at), points = state.pathPoints(path), anchor = state.point(row.label!)
+  const context = createRouteCaptionContext(state)
+  for (const [index, edge] of state.edges.entries()) {
+    expect(context.points(index)).toBe(state.sourceReferences(index).points)
+    expect(context.pointsReference(context.points(index))).toBe(state.pathPoints(edge.path))
+    expect(context.label(index)).toBe(state.sourceReferences(index).label)
+  }
   state.setRoute(at, points); state.setLabel(at, anchor)
   expect(state.sourceReferences(at).vertices[0]).toBe(before.vertices[0])
   expect(state.sourceReferences(at).points).toBe(before.points)
@@ -63,6 +69,8 @@ test('actual source references distinguish actual array/anchor publication, inde
   state.setLabel(at, { ...anchor })
   const independent = state.sourceReferences(at).label
   expect(independent).not.toBe(before.label)
+  expect(context.label(at)).toBe(independent)
+  expect(context.label(at)).toEqual(anchor)
   state.setLabel(at, state.point(state.edges[at]!.label!))
   expect(state.sourceReferences(at).label).toBe(independent)
   const outer = state.checkpoint(), inner = state.checkpoint()
@@ -109,9 +117,13 @@ test('conditional private copies publish route and anchor references independent
     const before = state.sourceReferences(at), frame = state.checkpoint(), copy = state.beginSourceValueCopy()
     expect(state.sourceReferences(at).points).not.toBe(before.points)
     expect(state.sourceReferences(at).label).not.toBe(before.label)
+    expect(state.lanes.pathPoints(row.path)).toBe(state.sourceReferences(at).points)
+    expect(state.lanes.point(state.edges[at]!.label!)).toBe(state.sourceReferences(at).label)
     copy.publish(() => pointsChanged!, () => labelChanged!)
     expect(state.sourceReferences(at).points === before.points).toBe(!pointsChanged)
     expect(state.sourceReferences(at).label === before.label).toBe(!labelChanged)
+    expect(state.lanes.pathPoints(row.path)).toBe(state.sourceReferences(at).points)
+    expect(state.lanes.point(state.edges[at]!.label!)).toBe(state.sourceReferences(at).label)
     state.rollback(frame)
     expect(state.sourceReferences(at).points).toBe(before.points)
     expect(state.sourceReferences(at).label).toBe(before.label)

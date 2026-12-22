@@ -18,7 +18,7 @@ interface Query { readonly metadata: Metadata; readonly points: readonly Point[]
  * trial rollback discards it; a retry creates a new factory, exactly as the
  * source's private-copy invocation does. No certificate is produced here. */
 export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Set<number>(), markerBlockers: RouteBlocker[] = []): (edge: number) => PortSide | null {
-  const input = (state).lanes, producer = (state), references = new WeakMap<readonly Point[], object>(), anchors = new WeakMap<Point, object>()
+  const input = (state).lanes, producer = (state)
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
   const owner = (member: Member): number => typeof member === 'number' ? member : member.owner
   const metadata = (member: Member): Metadata => {
@@ -33,17 +33,13 @@ export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Se
   }
   const points = (member: Member): readonly Point[] => {
     if (typeof member !== 'number') return member.points
-    const values = input.pathPoints(input.edges[member]!.path)
-    references.set(values, input.sourceReferences(member).points)
-    return values
+    return input.pathPoints(input.edges[member]!.path)
   }
   const label = (member: Member): Point | undefined => {
     if (typeof member !== 'number') return member.label
     const row = input.edges[member]!.label
     if (row === undefined) return undefined
-    const value = input.point(row), reference = input.sourceReferences(member).label
-    if (reference) anchors.set(value, reference)
-    return value
+    return input.point(row)
   }
   const labelReference = (member: Member): object | undefined => typeof member === 'number' ? input.sourceReferences(member).label : member.labelReference
   const claim = (member: Member) => typeof member === 'number' ? input.edges[member]!.presentation.routeCertificate : member.metadata.routeCertificate
@@ -61,7 +57,7 @@ export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Se
     const value = typeof member === 'number' ? { ...input.edges[member]!.presentation, ...(input.edges[member]!.labelBlock ? { labelBlock: input.edges[member]!.labelBlock } : {}) } : { ...member.metadata }
     const sourcePoints = points(member), sourceLabel = label(member)
     const target: Subject = { owner: owner(member), metadata: value, points: changes.points ?? sourcePoints,
-      label: changes.labelPosition ?? sourceLabel, labelReference: changes.labelPosition ? anchors.get(changes.labelPosition) ?? changes.labelPosition : labelReference(member) }
+      label: changes.labelPosition ?? sourceLabel, labelReference: changes.labelPosition ?? labelReference(member) }
     return target
   }
   const revisionRecord = (member: Member) => {
@@ -85,7 +81,7 @@ export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Se
         children: at => input.groups[at]!.children, ownsInputs: () => ownsLayoutRouteInputs(members, input.style) }, input.style, involved).total
     },
     shafts: () => labelGeometryShafts({ read: member => ({ ...route(member), routeCertificate: claim(member) }), owned: input.ownsInputs,
-      pointsReference: (_member, values) => references.get(values) ?? values, anchorReference: labelReference, hasCertificate: hasClaim,
+      pointsReference: (_member, values) => values, anchorReference: labelReference, hasCertificate: hasClaim,
       revision: member => recordRevision(revisionRecord(member)), sameRevision: (revision, member) => sameRevision(revision, revisionRecord(member)),
     }, input.style),
     setPoints(member, candidate) { producer.setRoute(owner(member), candidate) }, setLabel(member, position) { producer.setLabel(owner(member), position) },
