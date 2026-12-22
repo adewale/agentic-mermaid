@@ -2150,7 +2150,10 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   visitLabels?.(label)
   if (emissionWork?.uncertain) outputScope('Emitted document context or marker resource differs from retained paint evidence')
   let pairs = 0
-  const budget = createPaintWork(MAX_OCCLUSION_OPERATIONS, emissionWork), work = budget.step
+  // The original retained-Scene path starts this same predicate controller
+  // without a direct-drawing capture prefix. Context/occurrence uncertainty
+  // above remains binding in either model.
+  const budget = createPaintWork(MAX_OCCLUSION_OPERATIONS, emissionWork?.workModel === 'retained-scene' ? undefined : emissionWork), work = budget.step
   const surfaces = tree(solidInteriors(scene, inspection.primitives), work)
   type TextBatch = { bounds: Rectangle; order: number; count: number; surfaces?: Surface[] | null }
   const textBatches = new Map<readonly SceneOwner[], TextBatch>(), texts: ScenePaintPrimitive[] = [], connectors: ScenePaintPrimitive[] = []

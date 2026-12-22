@@ -38,6 +38,8 @@ import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.t
 import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
 import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
 import { canonicalTextDigest } from '../render-contract.ts'
+import { inspectScenePaintGeometry } from '../scene/inspection.ts'
+import { sceneAssertionsEnabled } from '../scene/assertions.ts'
 import { inspectWrittenGraphPaint, certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
@@ -1255,7 +1257,8 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         expect(output.emission.tape.some(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')).toBe(true)
       }
       const read = inspectWrittenGraphPaint(output), oracle = currentGraphWriterOracle(value, source, options, recorded)
-      const original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
+      const scene = sceneAssertionsEnabled(value.request) ? lowerGraphScene(oracle) : undefined
+      const original = scene ? { header: scene, paint: inspectScenePaintGeometry(scene) } : drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       expect(read.gaps).toEqual([])
       expect(read.complete).toBe(true)
       expect(read.inspection.coverage).toEqual(original.paint.coverage)
@@ -1273,7 +1276,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
           if (actualRead.geometry.kind === 'compound') expect(actualRead.childPaints?.length).toBe(actualRead.geometry.children.length)
         }
       }
-      const actual = certifyWrittenGraphPaint(output), expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
+      const actual = certifyWrittenGraphPaint(output), expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'), { emittedViewport: { expanded: output.viewport.relation === 'source-policy-expanded', viewport: output.viewport } })
       expect(actual.checks).toEqual(expected.checks)
       expect(actual.coverage).toEqual(expected.coverage)
       expect(actual.viewport).toEqual(expected.viewport)
@@ -1314,7 +1317,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       const binding = output.inputs, oracle = currentGraphWriterOracle(value, source, options, recorded)
       if (fixture.sourceRefuses) {
         expect(() => drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)).toThrow('bounded SVG path data')
-        expect(binding.sourceEmission.exhausted).toBe(true)
+        expect(binding.sourceEmission.exhausted).toBe(!sceneAssertionsEnabled(value.request))
         expect(binding.sourceEmission.outsideOriginalLimits[0]?.kind).toBe('path-data-length')
         expect(() => inspectWrittenGraphPaint(output)).toThrow('original bounded SVG path data domain')
         expect(binding.sourceEmission.complete).toBe(false)
@@ -1325,11 +1328,19 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       expect(binding.sourceEmission.header).toEqual(original.header)
       expect(binding.sourceEmission.missingCaptureFacts).toBe(0)
       expect(binding.sourceEmission.outsideOriginalLimits).toEqual([])
-      expect(binding.sourceEmission.operations).toBe(expected.operations)
-      expect(binding.sourceEmission.exhausted).toBe(expected.exhausted)
-      expect(binding.sourceEmission.uncertain).toBe(expected.uncertain)
+      if (sceneAssertionsEnabled(value.request) && expected.exhausted) {
+        // The actual source chose retained Scene inspection, so direct-only
+        // capture exhaustion must not make later emitted paint conditional.
+        expect(binding.program.workModel).toBe('retained-scene')
+        expect(binding.sourceEmission.operations).toBeGreaterThan(MAX_OCCLUSION_OPERATIONS)
+        expect(binding.sourceEmission.exhausted).toBe(false)
+      } else {
+        expect(binding.sourceEmission.operations).toBe(expected.operations)
+        expect(binding.sourceEmission.exhausted).toBe(expected.exhausted)
+      }
+      expect(binding.sourceEmission.uncertain).toBe(expected.exhausted && sceneAssertionsEnabled(value.request) ? false : expected.uncertain)
       expect(binding.sourceEmission.complete).toBe(false)
-      expect(binding.sourceEmission.observations.map(value => ({ key: value.key, observed: value.observed }))).toEqual(original.paint.primitives.map(value => ({ key: value.key, observed: hasDirectEmissionOccurrence(value) })))
+      expect(binding.sourceEmission.observations.map(value => ({ key: value.key, observed: value.observed }))).toEqual(original.paint.primitives.map(primitive => ({ key: primitive.key, observed: sceneAssertionsEnabled(value.request) && expected.exhausted || hasDirectEmissionOccurrence(primitive) })))
     }
 
   })
@@ -2165,7 +2176,8 @@ describe('Basalt authentic final output gate', () => {
         for (let at = 0; at < state.edges.length; at++) state.setLabel(at, { x: body.x + body.width / 2, y: body.y + body.height / 2 })
       })
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
-      const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
+      const oracle = currentGraphWriterOracle(value, source, {}, recorded), scene = sceneAssertionsEnabled(value.request) ? lowerGraphScene(oracle) : undefined
+      const original = scene ? { header: scene, paint: inspectScenePaintGeometry(scene) } : drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
       const read = inspectWrittenGraphPaint(output), actual = certifyWrittenGraphPaint(output)
       expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(caption === '界')
@@ -2188,7 +2200,8 @@ describe('Basalt authentic final output gate', () => {
         }
       })
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
-      const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
+      const oracle = currentGraphWriterOracle(value, source, {}, recorded), scene = sceneAssertionsEnabled(value.request) ? lowerGraphScene(oracle) : undefined
+      const original = scene ? { header: scene, paint: inspectScenePaintGeometry(scene) } : drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
       const read = inspectWrittenGraphPaint(output), actual = certifyWrittenGraphPaint(output)
       expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(caption === '界')

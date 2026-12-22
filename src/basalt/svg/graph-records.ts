@@ -257,6 +257,8 @@ export interface GraphSourcePaintOccurrence {
 }
 
 export interface GraphSourcePaintProgram {
+  /** Original request-selected capture accounting, separate from emitted ink. */
+  readonly workModel: 'direct-emission' | 'retained-scene'
   readonly header: CompiledCommonHeader
   readonly capturedHeader?: ReturnType<typeof readDirectPaintHeader>
   readonly occurrences: readonly GraphSourcePaintOccurrence[]
