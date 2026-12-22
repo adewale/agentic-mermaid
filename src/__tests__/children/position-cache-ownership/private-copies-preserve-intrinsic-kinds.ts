@@ -50,3 +50,46 @@ const plain = { label: 'ordinary' }
 Object.defineProperty(plain, Symbol.toStringTag, { get() { reads++; throw Error('caller tag') } })
 check(plain, copy => assert.deepEqual(copy, { label: 'ordinary' }))
 assert.equal(reads, 0)
+
+// Common initialization precedes a later graph-family load. Changes made by
+// the host in between must not replace the snapshot producer's captured refs.
+const mapIterator = Object.getPrototypeOf(new Map().entries()), setIterator = Object.getPrototypeOf(new Set().values())
+const captures = [[Map.prototype, 'entries'], [Set.prototype, 'values'], [mapIterator, 'next'], [setIterator, 'next']] as const
+const originals = captures.map(([target, key]) => Object.getOwnPropertyDescriptor(target, key)!)
+let lateCollectionCalls = 0
+let graphProgram: typeof import('../../../layout/final-graph-program.ts')
+try {
+  captures.forEach(([target, key], at) => {
+    const original = originals[at]!.value
+    Object.defineProperty(target, key, { value: function(this: unknown, ...args: unknown[]) {
+      lateCollectionCalls++
+      return Reflect.apply(original, this, args)
+    } })
+  })
+  graphProgram = await import('../../../layout/final-graph-program.ts')
+} finally {
+  captures.forEach(([target, key], at) => Object.defineProperty(target, key, originals[at]!))
+}
+lateCollectionCalls = 0
+await import('../../../scene/default-backend.ts')
+await import('../../../agent/families.ts')
+const { resolveRenderRequestForExecution } = await import('../../../render-contract.ts')
+const { positionFamilyForDirectRender, retainedFamilyProjection } = await import('../../../positioning.ts')
+const request = resolveRenderRequestForExecution('flowchart LR\nIntrinsicAlpha --> IntrinsicBeta', { embedFontImport: false }, 'svg')
+const result = positionFamilyForDirectRender(request), projection = retainedFamilyProjection(result)
+assert.ok(projection?.nodes[0], 'expected the genuine source projection')
+const members = new Map<unknown, unknown>(), membership = new Set<unknown>()
+members.set(projection.nodes[0], membership); membership.add(members); membership.add(projection.nodes[0])
+const source = { result, projection, members, membership }
+const programme = graphProgram.captureFinalGraphProgram(source, 0, [])
+assert.ok(programme, 'expected actual source Map/Set capture')
+const rebuilt = graphProgram.materializeFinalGraphProgram(programme, [])
+assert.ok('members' in rebuilt && rebuilt.members instanceof Map)
+assert.ok('membership' in rebuilt && rebuilt.membership instanceof Set)
+const node = rebuilt.projection?.nodes[0]
+assert.ok(node)
+assert.equal(rebuilt.members.get(node), rebuilt.membership)
+assert.ok(rebuilt.membership.has(rebuilt.members))
+assert.ok(rebuilt.membership.has(node))
+assert.deepEqual(Object.keys(rebuilt), Object.keys(source))
+assert.equal(lateCollectionCalls, 0, 'graph snapshots must use the common-initialization intrinsic refs')
