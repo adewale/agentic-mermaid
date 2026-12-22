@@ -10,7 +10,7 @@ import { observeRouteStage } from './observation.ts'
 import { retainGraphProductionSource } from '../source-inputs.ts'
 import { expandJunctionRoutes, type JunctionContraction } from '../../../layout/junction-contraction.ts'
 import { graphEdgePresentation } from '../../../layout/passes/elk-edges.ts'
-import { captureRouteLaneInputs, type RouteLaneInputs, type RouteLaneNode, type RouteLaneGroup, type RouteProducerAccess } from './lane-inputs.ts'
+import { captureRouteLaneInputs, type RouteLaneInputs, type RouteLaneNode, type RouteLaneGroup, type RouteProducerAccess, type RoutePresentationOwnData } from './lane-inputs.ts'
 import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, reindexConstructedGeometryRoute, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
 import { bindLayoutRouteEligibility, ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout/route-values.ts'
@@ -28,6 +28,26 @@ import type { GeometryView, GeometrySlab, SpatialIndex, GeometryCheckpoint } fro
 import type { DirectPlacement } from '../place/direct.ts'
 import type { DensePlacementTopology } from '../place/topology.ts'
 import type { IdentityEntry, IdentityTable } from '../../core/tables.ts'
+
+/** Pure observation of a constructor-created literal, never an admission API.
+ * Callers of addEdge cannot supply this snapshot or enroll an arbitrary value. */
+function createdPresentationOwnData(presentation: RouteEdge['presentation']): RoutePresentationOwnData | undefined {
+  if (Object.isExtensible(presentation)) return undefined
+  const keys = Reflect.ownKeys(presentation), enumerable: PropertyKey[] = [], fields: Array<Readonly<{ key: PropertyKey; value: unknown }>> = []
+  for (const key of keys) {
+    const field = Object.getOwnPropertyDescriptor(presentation, key)
+    if (!field || !('value' in field) || field.configurable || field.writable) return undefined
+    if (field.enumerable) enumerable.push(key)
+    fields.push(Object.freeze({ key, value: field.value }))
+  }
+  return Object.freeze({ presentation, keys: Object.freeze(keys), enumerable: Object.freeze(enumerable), fields: Object.freeze(fields) })
+}
+interface RouteEdgeGuard {
+  (): void
+  presentationOwnData(): RoutePresentationOwnData | undefined
+  replaceCertificate(edge: RouteEdge, certificate: RouteEdge['presentation']['routeCertificate']): void
+  copyPresentation(edge: RouteEdge): void
+}
 
 export type RoutingSetup = GraphPlacementInputObservation['routing']
 export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
@@ -277,7 +297,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   let laneSealed = false, sealedLanes: RouteLaneInputs | undefined, laneError: unknown
   let sealedFinal: RouteFinalInputs | undefined, finalError: unknown
   let layoutNodes: RouteLayoutNode[] = [], layoutEdges: RouteLayoutEdge[] = []
-  let nodeGuards: Array<() => void> = [], edgeGuards: Array<() => void> = []
+  let nodeGuards: Array<() => void> = [], edgeGuards: RouteEdgeGuard[] = []
   let verifyGraph = retainDataFields(graph, ['nodes', 'edges']), graphNodes = graph.nodes, graphEdges = graph.edges
   const verifySetupStyle = retainDataFields(setup, ['style']), setupStyle = setup.style, verifyLineWidth = retainDataFields(setupStyle, ['lineWidth'])
   const sourceLineWidth = setupStyle.lineWidth, lineWidth = typeof sourceLineWidth === 'number' && Number.isFinite(sourceLineWidth) ? sourceLineWidth : undefined
@@ -307,7 +327,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     })
     layoutNodes.push(read)
   }
-  const captureEdge = (row: RouteEdge): void => {
+  const captureEdge = (row: RouteEdge, createdOwnData?: RoutePresentationOwnData): void => {
     const source = graphEdges[row.sourceIndex], presentation = row.presentation
     if (!source) changedLayoutInputs()
     const verifySource = retainDataFields(source, ['id', 'source', 'target', 'style', 'label']), verifyPresentation = retainDataFields(presentation, ['id', 'source', 'target', 'edgeIndex', 'style', 'label', 'inlineStyle'])
@@ -344,7 +364,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         return field.value as RouteEdge['presentation']['routeCertificate']
       },
     })
-    edgeGuards.push(() => {
+    const verify = () => {
       verifySource(); verifyPresentation(); verifyStroke?.()
       const actual = edges[at], identity = placement.identities.entries[row.owner]
       if (!actual || graphEdges[row.sourceIndex] !== source || actual.owner !== row.owner || actual.from !== row.from || actual.to !== row.to || actual.path !== row.path || actual.sourceIndex !== row.sourceIndex
@@ -357,7 +377,31 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         if (Object.getPrototypeOf(actual.presentation) !== Object.getPrototypeOf(presentation) || field.present !== before.present || field.owner !== owner || field.value !== before.value) changedLayoutInputs()
       }
       currentLabel()
-    })
+    }
+    let ownData = createdOwnData
+    const expectedGeneration = generation
+    edgeGuards.push(Object.assign(verify, {
+      presentationOwnData(): RoutePresentationOwnData | undefined {
+        if (!ownData || ownData.presentation !== edges[at]?.presentation) return undefined
+        currentGeneration(expectedGeneration); currentLabel()
+        return ownData
+      },
+      replaceCertificate(edge: RouteEdge, certificate: RouteEdge['presentation']['routeCertificate']): void {
+        const previous = ownData?.presentation === edge.presentation ? ownData : undefined
+        remember(() => { edges[at] = edge; ownData = previous })
+        let literal!: RouteEdge['presentation'], value!: RouteEdge
+        edges[at] = Object.freeze(value = { ...edge, presentation: Object.freeze(literal = { ...edge.presentation, routeCertificate: certificate }) })
+        ownData = edges[at] === value && value.presentation === literal ? createdPresentationOwnData(literal) : undefined
+      },
+      copyPresentation(edge: RouteEdge): void {
+        const previous = ownData?.presentation === edge.presentation ? ownData : undefined
+        let literal!: RouteEdge['presentation'], value!: RouteEdge
+        const presentation = Object.freeze(literal = { ...edge.presentation })
+        remember(() => { edges[at] = edge; ownData = previous })
+        edges[at] = Object.freeze(value = { ...edge, presentation })
+        ownData = edges[at] === value && presentation === literal ? createdPresentationOwnData(literal) : undefined
+      },
+    }))
     layoutEdges.push(read)
   }
   const reject = (): never => { throw new TypeError('Route metadata roster is read-only') }
@@ -469,9 +513,11 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         const expected = generation
         const direction = resolveDataField(graph, 'direction'), keepDirection = retainDataFields(graph, ['direction']), mergeEdges = resolveDataField(setup, 'mergeEdges'), keepMergeEdges = retainDataFields(setup, ['mergeEdges'])
         if (typeof mergeEdges.value !== 'boolean') throw new TypeError('Complete route merge policy is unavailable')
-        sealedLanes = captureRouteLaneInputs({ base: readRouteLayoutInputs(storage), graph, nodes, edges, groups, roots: groupRoots,
+        const base = readRouteLayoutInputs(storage)
+        sealedLanes = captureRouteLaneInputs({ base, graph, nodes, edges, groups, roots: groupRoots,
           style: setupStyle, direction: direction.value as MermaidGraph['direction'], mergeEdges: mergeEdges.value, data: resolveDataField, retain: retainDataFields,
           verifyBase() { currentGeneration(expected); readRouteLayoutInputs(storage); keepDirection(); keepMergeEdges() },
+          presentationOwnData(at) { currentGeneration(expected); return edgeGuards[at]!.presentationOwnData() },
           point(at) { currentGeneration(expected); return point(at) },
           pathPoints(at) { currentGeneration(expected); return pathPoints(at) },
           sourceReferences(at) { currentGeneration(expected); return sourceReferences(at) },
@@ -589,14 +635,12 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const edge = edges[at]
       if (!edge) throw new RangeError('Unknown route occurrence')
       if (Object.hasOwn(edge.presentation, 'routeCertificate') && edge.presentation.routeCertificate === certificate) return
-      remember(() => { edges[at] = edge })
-      edges[at] = Object.freeze({ ...edge, presentation: Object.freeze({ ...edge.presentation, routeCertificate: certificate }) })
+      edgeGuards[at]!.replaceCertificate(edge, certificate)
     },
     clearRouteCertificate(at: number): void {
       const edge = edges[at]!
       if (Object.hasOwn(edge.presentation, 'routeCertificate') && edge.presentation.routeCertificate === undefined) return
-      remember(() => { edges[at] = edge })
-      edges[at] = Object.freeze({ ...edge, presentation: Object.freeze({ ...edge.presentation, routeCertificate: undefined }) })
+      edgeGuards[at]!.replaceCertificate(edge, undefined)
     },
     isBundled: (at: number): boolean => bundleMembers.has(at),
     hasConstructedBundle: hasConstructed,
@@ -850,17 +894,18 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const junctions = new Set(contraction.blocks.map(block => block.junction)), originalGroups = new Map<string, MermaidSubgraph>()
       const visit = (values: readonly MermaidSubgraph[]): void => { for (const group of values) { originalGroups.set(group.id, group); visit(group.children) } }
       visit(authored.subgraphs)
-      const oldTokens = new Map(before.edges.map((edge, at) => [edge, before.bundleTokens[at]!])), tokens = new Map<RouteEdge, object>()
+      const oldTokens = new Map(before.edges.map((edge, at) => [edge, before.bundleTokens[at]!])), tokens = new Map<RouteEdge, { token: object; ownData?: RoutePresentationOwnData; createdRow?: RouteEdge; createdPresentation?: RouteEdge['presentation'] }>()
       const memberRows = new Set(before.edges.filter((_, at) => before.bundleMembers.has(at))), fans: Array<readonly RouteEdge[]> = []
       const expanded = expandJunctionRoutes<RouteEdge>(contraction, {
         edges: before.edges, index: edge => edge.presentation.edgeIndex, points: edge => pathPoints(edge.path), claim: edge => edge.presentation.routeCertificate,
         kept(edge, at) {
           const token = oldTokens.get(edge)!, witness = constructedGeometryBeforeRewrite(token, edge.presentation, pathPoints(edge.path))
-          const presentation = Object.freeze({ ...edge.presentation, ...graphEdgePresentation(authored, at), ...(edge.presentation.routeCertificate ? { routeCertificate: { ...edge.presentation.routeCertificate, edgeIndex: at } } : {}) })
+          let literal!: RouteEdge['presentation'], value!: RouteEdge
+          const presentation = Object.freeze(literal = { ...edge.presentation, ...graphEdgePresentation(authored, at), ...(edge.presentation.routeCertificate ? { routeCertificate: { ...edge.presentation.routeCertificate, edgeIndex: at } } : {}) })
           const owner = owners[at]!, identity = placement.identities.entries[owner]!
           if (owner !== edge.owner || geometry.paths.owner[edge.path] !== owner) throw new TypeError('Kept junction route changed its actual owner')
-          const row = Object.freeze({ ...edge, owner, from: identity.from!, to: identity.to!, sourceIndex: at, presentation })
-          tokens.set(row, token)
+          const row = Object.freeze(value = { ...edge, owner, from: identity.from!, to: identity.to!, sourceIndex: at, presentation })
+          tokens.set(row, { token, ownData: row === value && presentation === literal ? createdPresentationOwnData(literal) : undefined })
           if (memberRows.has(edge)) memberRows.add(row)
           const undo = checkpointConstructedGeometry(token); remember(undo)
           reindexConstructedGeometryRoute(token, presentation, witness)
@@ -874,10 +919,14 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
           const collector = before.edges.find(edge => edge.sourceIndex === route[0]), distributor = before.edges.find(edge => edge.sourceIndex === route[1])
           const row: RouteEdge = { sourceIndex: at, labelPositionPresent: false, owner, from: identity.from!, to: identity.to!, path,
             presentation: graphEdgePresentation(authored, at), segments: Object.freeze([...(collector?.segments ?? []), ...(distributor?.segments ?? [])]) }
-          tokens.set(row, Object.freeze({}))
+          tokens.set(row, { token: Object.freeze({}), createdRow: row, createdPresentation: row.presentation })
           return row
         },
-        setClaim(edge, certificate) { edge.presentation.routeCertificate = certificate; Object.freeze(edge.presentation); Object.freeze(edge) },
+        setClaim(edge, certificate) {
+          edge.presentation.routeCertificate = certificate; Object.freeze(edge.presentation); Object.freeze(edge)
+          const created = tokens.get(edge)!
+          if (created.createdRow === edge && created.createdPresentation === edge.presentation) created.ownData = createdPresentationOwnData(edge.presentation)
+        },
         source: edge => edge.presentation.source,
         retain(values) { for (const fan of values) if (fan.length >= 2) fans.push(fan) },
       })
@@ -888,7 +937,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       groups = before.groups.map(row => { const source = originalGroups.get(row.source.id); if (!source) throw new TypeError('Expanded group has no authored source'); return Object.freeze({ ...row, source }) })
       edges = expanded
       sourceRoster = Object.freeze(edges.map((_, at) => at))
-      bundleTokens = expanded.map(row => tokens.get(row)!); bundleMembers = new Set(expanded.flatMap((row, at) => memberRows.has(row) ? [at] : []))
+      bundleTokens = expanded.map(row => tokens.get(row)!.token); bundleMembers = new Set(expanded.flatMap((row, at) => memberRows.has(row) ? [at] : []))
       bends = 0; straight = 0
       for (const [at, edge] of edges.entries()) { addContributions(edge.presentation.style !== 'invisible', geometry.paths.pointCount[edge.path]!, 1); if (bundleJustifiesBends(at) && edge.presentation.style !== 'invisible') bends -= routePointBends(geometry.paths.pointCount[edge.path]!) }
       const indices = new Map(edges.map((edge, at) => [edge, at]))
@@ -896,7 +945,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       generation = Object.freeze({})
       layoutNodes = []; layoutEdges = []; nodeGuards = []; edgeGuards = []
       for (const row of nodes) captureNode(row)
-      for (const row of edges) captureEdge(row)
+      for (const row of edges) captureEdge(row, tokens.get(row)?.ownData)
       storage.graph = graph; storage.nodes = roster(nodes); storage.groups = roster(groups); storage.edges = roster(edges)
       inputs = layoutView(); noteInputs = noteView()
       verifyStorage = retainDataFields(storage, ['geometry', 'index', 'placement', 'topology', 'graph', 'setup', 'nodes', 'groups', 'groupRoots', 'edges', 'portPoints'])
@@ -932,9 +981,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         // Points are copied below through their genuine reference decisions;
         // label values/absence and prepared blocks keep their original refs.
         for (const [at, edge] of edges.entries()) {
-          const presentation = Object.freeze({ ...edge.presentation })
-          remember(() => { edges[at] = edge })
-          edges[at] = Object.freeze({ ...edge, presentation })
+          edgeGuards[at]!.copyPresentation(edge)
         }
         producer.beginSourceValueCopy().publish(() => true, () => false)
         for (const [at, witness] of witnesses.entries()) producer.retainBundleAfterRewrite(at, witness)

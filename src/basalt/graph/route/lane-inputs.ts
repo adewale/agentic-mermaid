@@ -67,6 +67,14 @@ export interface RouteLaneInputs extends Omit<RouteLayoutInputs, 'edges' | 'node
   metadataStable(): boolean
   verify(): void
 }
+/** Immutable own facts captured only at an actual private presentation birth.
+ * Nested values and inherited/missing properties remain live facts. */
+export interface RoutePresentationOwnData {
+  readonly presentation: RouteEdge['presentation']
+  readonly keys: readonly PropertyKey[]
+  readonly enumerable: readonly PropertyKey[]
+  readonly fields: readonly Readonly<{ key: PropertyKey; value: unknown }>[]
+}
 interface LaneCapture {
   readonly base: RouteLayoutInputs
   readonly graph: MermaidGraph
@@ -80,6 +88,7 @@ interface LaneCapture {
   readonly data: Data
   readonly retain: Retain
   readonly verifyBase: () => void
+  readonly presentationOwnData: (at: number) => RoutePresentationOwnData | undefined
   readonly point: RouteLaneInputs['point']
   readonly pathPoints: RouteLaneInputs['pathPoints']
   readonly sourceReferences: RouteLaneInputs['sourceReferences']
@@ -170,9 +179,40 @@ export function captureRouteLaneInputs(input: LaneCapture): RouteLaneInputs {
       if (!Array.isArray(classes)) unknownFacts()
       guards.push(retain(classes, [...new Set([...Object.getOwnPropertyNames(classes), 'length', ...Array.from({ length: classes.length }, (_, index) => String(index))])], true))
     }
+    let checkedOwn: RoutePresentationOwnData | undefined
+    let inherited: readonly (readonly [PropertyKey, Field])[] = []
+    let ownClaim = false
     const verify = () => {
       const current = input.edges[at]
       if (!current || current.owner !== row.owner || current.path !== row.path || current.sourceIndex !== row.sourceIndex || Object.getPrototypeOf(current.presentation) !== prototype) unknownFacts()
+      const own = input.presentationOwnData(at)
+      if (own && own.presentation === current.presentation) {
+        // Use this lane's captured occurrence getter as well as the current
+        // private tuple, so append/rollback ABA cannot substitute a new row.
+        void source.label
+        if (checkedOwn !== own) {
+          const currentKeys = own.keys.filter(key => key !== 'routeCertificate'), currentEnumerable = own.enumerable.filter(key => key !== 'routeCertificate')
+          if (currentKeys.length !== ownKeys.length || currentKeys.some((key, index) => key !== ownKeys[index]) || currentEnumerable.length !== ownEnumerable.length || currentEnumerable.some((key, index) => key !== ownEnumerable[index])) unknownFacts()
+          const live: Array<readonly [PropertyKey, Field]> = []
+          for (const [key, before] of fields) {
+            const fixed = own.fields.find(field => field.key === key)
+            if (!fixed) { live.push([key, before]); continue }
+            const owner = before.owner === presentation ? current.presentation : before.owner
+            if (!before.present || owner !== current.presentation || fixed.value !== before.value) unknownFacts()
+          }
+          inherited = live
+          ownClaim = own.fields.some(field => field.key === 'routeCertificate')
+          checkedOwn = own
+        }
+        // A frozen literal fixes its OWN data/key programme only. Missing and
+        // inherited facts still resolve their actual mutable prototype chain.
+        for (const [key, before] of inherited) {
+          const actual = data(current.presentation, key), owner = before.owner === presentation ? current.presentation : before.owner
+          if (actual.present !== before.present || actual.owner !== owner || actual.value !== before.value) unknownFacts()
+        }
+        if (!ownClaim) data(current.presentation, 'routeCertificate')
+        return
+      }
       const currentKeys = Reflect.ownKeys(current.presentation).filter(key => key !== 'routeCertificate'), currentEnumerable = Reflect.ownKeys(current.presentation).filter(key => key !== 'routeCertificate' && Object.getOwnPropertyDescriptor(current.presentation, key)!.enumerable)
       if (currentKeys.length !== ownKeys.length || currentKeys.some((key, index) => key !== ownKeys[index]) || currentEnumerable.length !== ownEnumerable.length || currentEnumerable.some((key, index) => key !== ownEnumerable[index])) unknownFacts()
       for (const [key, before] of fields) {

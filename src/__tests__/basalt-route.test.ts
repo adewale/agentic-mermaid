@@ -2175,3 +2175,145 @@ test('the joined numeric runner preserves the actual nineteen-stage source resul
     expect(seen).toBe(actual.length); expect(seen).toBeGreaterThan(0)
   }
 })
+
+test('private presentation births preserve current labels, nested rollback and live source/style guards', async () => {
+  const { readRouteProducerAccess, readRouteLayoutInputs } = await import('../basalt/graph/route/model.ts')
+  const { layoutGraphSync } = await import('../layout-engine.ts')
+  const { parseMermaid } = await import('../parser.ts')
+  const source = 'flowchart LR\nA -->|retained caption| B\nlinkStyle 0 stroke:#123456,stroke-width:2', claim = layoutGraphSync(parseMermaid(source)).edges[0]!.routeCertificate
+  if (!claim) throw new Error('Expected genuine source claim')
+  routeSource(source, state => {
+    const input = readRouteLaneInputs(state), edge = input.edges[0]!, producer = readRouteProducerAccess(state), original = state.edges[0]!, refs = input.sourceReferences(0)
+    const outer = producer.checkpoint()
+    producer.setRouteCertificate(0, claim)
+    const claimed = state.edges[0]!, inner = producer.checkpoint()
+    producer.clearRouteCertificate(0)
+    expect(Object.hasOwn(edge.presentation, 'routeCertificate')).toBe(true)
+    expect(edge.routeCertificate).toBeUndefined()
+    producer.setLabel(0, { x: 7.25, y: 13.5 })
+    expect(input.point(edge.label!)).toEqual({ x: 7.25, y: 13.5 })
+    producer.rollback(inner)
+    expect(state.edges[0]).toBe(claimed)
+    expect(edge.routeCertificate).toBe(claim)
+    expect(input.sourceReferences(0).label).toBe(refs.label)
+    producer.withPointCopy(() => {
+      const copied = state.edges[0]!
+      expect(copied.presentation).not.toBe(claimed.presentation)
+      expect(edge.routeCertificate).toBe(claim)
+      producer.withPointCopy(() => { producer.clearRouteCertificate(0); expect(edge.routeCertificate).toBeUndefined() })
+      expect(state.edges[0]).toBe(copied)
+      expect(edge.routeCertificate).toBe(claim)
+    })
+    expect(state.edges[0]).toBe(claimed)
+    const style = claimed.presentation.inlineStyle!, width = style['stroke-width']!
+    style['stroke-width'] = '12'
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    expect(() => readRouteLayoutInputs(state)).toThrow()
+    style['stroke-width'] = width
+    const target = state.graph.edges[0]!.target
+    state.graph.edges[0]!.target = 'unrelated'
+    producer.clearRouteCertificate(0)
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    state.graph.edges[0]!.target = target
+    expect(readRouteLaneInputs(state)).toBe(input)
+    producer.rollback(outer)
+    expect(state.edges[0]).toBe(original)
+    expect(edge.routeCertificate).toBe(original.presentation.routeCertificate)
+    expect(input.sourceReferences(0).label).toBe(refs.label)
+  })
+})
+
+test('unknown frozen proxies retain descriptor observation while private copies retain symbol and key order checks', async () => {
+  const { createRouteStorage, readRouteProducerAccess } = await import('../basalt/graph/route/model.ts')
+  routeSource('flowchart LR\nA -->|proxy caption| B', original => {
+    const state = createRouteStorage(original.placement, original.topology, original.graph, original.setup), trace: string[] = [], key = Symbol('source data')
+    for (const node of original.nodes) state.addNode(node)
+    for (const edge of original.edges) {
+      const { path, label, ...row } = edge
+      const presentation = new Proxy(Object.freeze({ ...row.presentation, [key]: 'symbol value' }), {
+        ownKeys(target) { trace.push('keys'); return Reflect.ownKeys(target) },
+        getOwnPropertyDescriptor(target, name) { trace.push(`descriptor:${String(name)}`); return Reflect.getOwnPropertyDescriptor(target, name) },
+        getPrototypeOf(target) { trace.push('prototype'); return Reflect.getPrototypeOf(target) },
+      })
+      state.addEdge({ ...row, presentation }, original.pathPoints(path), label === undefined ? undefined : original.point(label))
+    }
+    state.sealLaneInputs()
+    const input = readRouteLaneInputs(state), read = input.edges[0]!, producer = readRouteProducerAccess(state)
+    trace.length = 0; void read.presentation; const first = [...trace]
+    trace.length = 0; void read.presentation
+    expect(trace).toEqual(first)
+    expect(first).toContain('keys')
+    expect(first).toContain(`descriptor:${String(key)}`)
+    const keys = Reflect.ownKeys(read.presentation), row = state.edges[0]!
+    producer.withPointCopy(() => {
+      expect(Reflect.ownKeys(read.presentation)).toEqual(keys)
+      expect(Object.getOwnPropertyDescriptor(read.presentation, key)?.value).toBe('symbol value')
+      producer.clearRouteCertificate(0)
+      expect(Reflect.ownKeys(read.presentation).filter(value => value !== 'routeCertificate')).toEqual(keys.filter(value => value !== 'routeCertificate'))
+    })
+    expect(state.edges[0]).toBe(row)
+    trace.length = 0; void read.presentation
+    expect(trace).toEqual(first)
+  })
+})
+
+test('private frozen presentations still observe absent inherited fields and mutable nested class data', async () => {
+  const { readRouteProducerAccess } = await import('../basalt/graph/route/model.ts')
+  routeSource('flowchart LR\nA e@--> B\nclassDef red stroke:#f00\nclass e red', state => {
+    const input = readRouteLaneInputs(state), read = input.edges[0]!, producer = readRouteProducerAccess(state), saved = Object.getOwnPropertyDescriptor(Object.prototype, 'animate')
+    producer.clearRouteCertificate(0)
+    expect(read.presentation.animate).toBeUndefined()
+    Object.defineProperty(Object.prototype, 'animate', { configurable: true, value: false })
+    try { expect(() => read.presentation).toThrow() }
+    finally { Reflect.deleteProperty(Object.prototype, 'animate') }
+    let gets = 0
+    Object.defineProperty(Object.prototype, 'animate', { configurable: true, get() { gets++; return false } })
+    try { expect(() => read.presentation).toThrow(); expect(gets).toBe(0) }
+    finally { if (saved) Object.defineProperty(Object.prototype, 'animate', saved); else Reflect.deleteProperty(Object.prototype, 'animate') }
+    expect(read.presentation.animate).toBeUndefined()
+    const classes = state.edges[0]!.presentation.classNames!
+    expect(classes).toEqual(['red'])
+    classes[0] = 'replacement'
+    expect(() => readRouteLaneInputs(state)).toThrow()
+    classes[0] = 'red'
+    producer.withPointCopy(() => expect(read.presentation.animate).toBeUndefined())
+    expect(readRouteLaneInputs(state)).toBe(input)
+  })
+})
+
+test('unknown mutable presentation keys and enumerability remain live and stale lane occurrences cannot ABA into private births', async () => {
+  const { createRouteStorage, readRouteProducerAccess } = await import('../basalt/graph/route/model.ts')
+  routeSource('flowchart LR\nA -->|mutable caption| B', original => {
+    const make = () => {
+      const state = createRouteStorage(original.placement, original.topology, original.graph, original.setup)
+      for (const node of original.nodes) state.addNode(node)
+      return state
+    }
+    const state = make(), edge = original.edges[0]!, { path, label, ...metadata } = edge, key = Symbol('live symbol'), presentation = { ...metadata.presentation, [key]: 'retained' }
+    state.addEdge({ ...metadata, presentation }, original.pathPoints(path), label === undefined ? undefined : original.point(label))
+    state.sealLaneInputs()
+    const input = readRouteLaneInputs(state), read = input.edges[0]!, descriptor = Object.getOwnPropertyDescriptor(presentation, key)!
+    Object.defineProperty(presentation, key, { ...descriptor, enumerable: false })
+    expect(() => read.presentation).toThrow()
+    Object.defineProperty(presentation, key, descriptor)
+    expect(read.presentation).toBe(presentation)
+    presentation[key] = 'changed'
+    expect(() => read.presentation).toThrow()
+    presentation[key] = 'retained'
+    Reflect.deleteProperty(presentation, key); Object.defineProperty(presentation, key, descriptor)
+    expect(read.presentation).toBe(presentation)
+    const field = Object.getOwnPropertyDescriptor(presentation, 'source')!
+    Reflect.deleteProperty(presentation, 'source'); Object.defineProperty(presentation, 'source', field)
+    expect(() => read.presentation).toThrow()
+
+    const appended = make(), frame = appended.checkpoint()
+    appended.addEdge(metadata, original.pathPoints(path), { x: 1, y: 2 }); appended.sealLaneInputs()
+    const stale = readRouteLaneInputs(appended).edges[0]!
+    readRouteProducerAccess(appended).clearRouteCertificate(0)
+    expect(stale.presentation.routeCertificate).toBeUndefined()
+    appended.rollback(frame)
+    appended.addEdge(metadata, original.pathPoints(path), { x: 3, y: 4 })
+    appended.clearRouteCertificate(0)
+    expect(() => stale.presentation).toThrow('references changed')
+  })
+})
