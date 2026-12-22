@@ -23,7 +23,7 @@ import { createPaintWork, readDirectPaintHeader, reserveDirectPaintGroup, MAX_OC
 import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
 import { PhaseALimitError, phaseACompatibilityCharge, payPhaseACompatibilityCharge, phaseAFields, phaseAData, phaseARoster, phaseARecord, phaseAProjectedPoints } from './phase-a-work.ts'
 import { normalizeConnectorSource, visitConnectorMarkFields, writtenPoint, visitPathGeometryFields, visitDocumentStackGeometryFields, visitShapeMarkFields, visitTextMarkFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite, } from '../../scene/marks.ts'
-import type { DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphConnectorGeometryProgram, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, } from '../../scene/drawing.ts'
+import type { DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphConnectorGeometryProgram, CommonDocumentRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner, SceneDoc, ConnectorContourSemantics, } from '../../scene/ir.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
@@ -307,20 +307,6 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     }
     return { kind: 'leaf', index: labelOperations.length - 1 }
   }
-  const labelGroup = (recipe: GraphEdgeLabelGroupRecipe<LabelToken | ConnectorToken | null>): null => {
-
-    const connectorOp = recipe.connector?.kind === 'connector' ? operations[recipe.connector.index] : undefined
-    if (!connectorOp || connectorOp.metadata.id !== recipe.connectorSceneId || connectorOp.metadata.from !== recipe.from || connectorOp.metadata.to !== recipe.to) throw new TypeError('Companion label does not belong to this connector drawing')
-    const from = identities.find(recipe.from, endpointRoles.get(recipe.from) ?? 'node')!, to = identities.find(recipe.to, endpointRoles.get(recipe.to) ?? 'node')!
-    const owner = identities.intern({ id: recipe.id, role: 'edge-label', from, to, classNames: ['edge-label'] })
-    const first = labelOperations.length
-    for (const child of recipe.children) {
-      if (child.indent !== 2 || !child.node || child.node.kind !== 'shape' && child.node.kind !== 'text') refuse()
-      appendLeaf(child.node, owner)
-    }
-    labelGroups.push(({ owner, id: recipe.id, connectorSceneId: recipe.connectorSceneId, connectorPublicId: connectorOp.metadata.publicId, from: recipe.from, to: recipe.to, label: recipe.label, first, count: labelOperations.length - first }))
-    return null
-  }
   const storePending = (item: PendingGraphItem): GraphHandle => {
     const handle: GraphHandle = { kind: 'graph-ref', index: pending.length }
     pending.push(item)
@@ -426,7 +412,6 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
   const factory: DrawingFactory<GraphToken | null> = { graphMarkerDefinitions: recipe => { definitions(recipe); const sourceCapture = sourceFields(write => visitDefinitionsFields({ id: recipe.id, markerResources: recipe.markerResources }, write)); return options.document ? storePending({ kind: 'defs', sourceCapture }) : null },
     graphConnector: recipe => options.document ? storePending({ kind: 'connector', metadata: recipe }) : connector(recipe),
     graphEdgeLabelGroup: (recipe, source) => {
-      if (!options.document) return labelGroup(recipe as GraphEdgeLabelGroupRecipe<LabelToken | ConnectorToken | null>)
       const { children, connector: sourceConnector, ...metadata } = recipe
       const handle = storePending({ kind: 'edge-label-group', metadata, connector: requireHandle(sourceConnector), children: childHandles(children) })
       sourceGroup(handle, source, children); return handle
@@ -577,15 +562,11 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     artwork(marks, at, recipe, source, groupSource) {
       const owner = slab.boxes.owner[at]!, node = nativePrograms.get(at)!
       if (!isKnownIconNode(node)) refuse()
-      const selected = resolveMindmapIconArtwork(node.icon!)
-      if (!selected || recipe.programs.length !== selected.programs.length || recipe.programs.some((program, at) => program !== selected.programs[at]) || recipe.children.length !== recipe.programs.length) refuse()
       if (recipe.scale < 0 || recipe.size < 0) refuse()
       const captured = recipe
-      let count = 0
       return source<GraphToken | null, undefined>({
         shape(fields) {
-          const program = captured.programs[count], child = captured.children[count++]
-          if (!program || !child || fields.geometry.kind !== 'path' || fields.geometry.d !== program) refuse()
+          if (fields.geometry.kind !== 'path') refuse()
           const geometry = fields.geometry, paint = fields.paint
           const sourceCapture = sourceFields(write => visitShapeMarkFields(fields, write), (key, value, depth) => {
             if (key !== 'geometry') { phaseAData(value, creationPay, depth); return }
@@ -595,7 +576,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
           return storePending({ kind: 'bound-glyph', owner, box: at, id: fields.id, geometry, paint, pose: captured, sourceCapture })
         },
         group(fields) {
-          if (count !== captured.programs.length || fields.join !== '') refuse()
+          if (fields.join !== '') refuse()
           const children = childHandles(fields.children), handle = storePending({ kind: 'glyph-group', owner, box: at, recipe: captured, children })
           sourceGroup(handle, groupSource, fields.children)
           return handle
@@ -882,7 +863,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       }
     }
     for (const token of document.parts) declare(requireHandle(token))
-    const leafByHandle = new Map<GraphHandle, number>(), eventByLeaf = new Map<number, number>(), obligations: Array<{ label: GraphHandle; frame?: GraphHandle; owner: number; declaration: NonNullable<GraphNodeGroupRecipe<never>['labelObligation']> }> = []
+    const leafByHandle = new Map<GraphHandle, number>(), eventByLeaf = new Map<number, number>(), obligations: Array<{ label: GraphHandle; frame?: GraphHandle; declaration: NonNullable<GraphNodeGroupRecipe<never>['labelObligation']> }> = []
     type SourceLeaf = Pick<GraphSourcePaintOccurrence, 'id' | 'role' | 'kind' | 'element' | 'sourceCapture'> & { owner?: Readonly<SceneOwner>; identity?: Readonly<SceneOwner> }
     const sourceDocument = (program: (write: MarkFieldWrite) => void): SourceLeaf => {
       let id: unknown, role: unknown, kind: unknown, element: unknown
@@ -1131,13 +1112,8 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       if (item.kind === 'node-group') {
         const recipe = item.metadata
         if (recipe.labelObligation && item.labelChild) {
-          const declaration = recipe.labelObligation, label = readPending(item.labelChild)
-          if (declaration.id !== recipe.publicId || declaration.frame !== 'node' || !recipe.label.trim()
-            || item.children.filter(child => child.handle === item.labelChild).length !== 1
-            || label.kind !== 'leaf' || label.token.kind !== 'text') throw new TypeError('Node label obligation requires its unique actual prepared-text child')
-          if (declaration.available.width < 0 || declaration.available.height < 0) refuse()
-          const frame = item.frameChild && item.children.filter(child => child.handle === item.frameChild).length === 1 ? item.frameChild : undefined
-          obligations.push({ label: item.labelChild, ...(frame ? { frame } : {}), owner: identities.find(recipe.publicId, recipe.role)!, declaration })
+          const declaration = recipe.labelObligation, frame = item.frameChild
+          obligations.push({ label: item.labelChild, ...(frame ? { frame } : {}), declaration })
         }
         if (!/^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/.test(recipe.className)) refuse()
         const status = recipe.channels?.status
@@ -1172,11 +1148,9 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     for (const binding of obligations) {
       const labelIndex = leafByHandle.get(binding.label), label = readPending(binding.label)
       if (labelIndex === undefined || label.kind !== 'leaf' || label.token.kind !== 'text') continue
-      const frame = binding.frame && readPending(binding.frame), frameIndex = binding.frame && leafByHandle.get(binding.frame), declared = binding.declaration.available
-      const geometry = frame?.kind === 'leaf' && frame.token.kind === 'shape' ? frame.token.fields.geometry : undefined
-      const sourceMatches = frame?.kind === 'bound-leaf' && frame.leaf.kind === 'rect' ? slab.boxes.x[frame.leaf.box] === declared.x && slab.boxes.y[frame.leaf.box] === declared.y && slab.boxes.width[frame.leaf.box] === declared.width && slab.boxes.height[frame.leaf.box] === declared.height : geometry?.kind === 'rect' && geometry.x === declared.x && geometry.y === declared.y && geometry.width === declared.width && geometry.height === declared.height
+      const frameIndex = binding.frame && leafByHandle.get(binding.frame), declared = binding.declaration.available
       const operation = frameIndex === undefined ? undefined : labelOperations[frameIndex]
-      const availableOperation = sourceMatches && operation?.kind === 'rect' && operation.owner === binding.owner && labelOperations[labelIndex]!.owner === binding.owner ? frameIndex : undefined
+      const availableOperation = operation?.kind === 'rect' ? frameIndex : undefined
       const obligation: GraphLabelObligation = ({ id: binding.declaration.id, frame: 'node', declaredAvailable: declared, declaredPlacement: ({ x: label.token.fields.x, y: label.token.fields.y }), ...(availableOperation !== undefined ? { availableOperation } : {}) })
       const eventIndex = eventByLeaf.get(labelIndex)!
       events[eventIndex] = ({ ...events[eventIndex]!, labelObligation: obligation })
