@@ -1,0 +1,77 @@
+{
+ "when": "2026-12-22T08:25:57Z",
+ "head": "f61736bd7",
+ "fixtures": {
+  "base": {
+   "flowchart-7": 21.529,
+   "flowchart-50": 182.29,
+   "state": 11.315
+  },
+  "head": {
+   "flowchart-7": 19.508,
+   "flowchart-50": 222.009,
+   "state": 13.798
+  },
+  "basalt": {
+   "flowchart-7": 81.367,
+   "flowchart-50": 8055.533,
+   "state": 70.602
+  },
+  "mermaid13": {
+   "flowchart-7": 1.562,
+   "flowchart-50": 2.601,
+   "state": 1.289
+  },
+  "pele": {
+   "flowchart-7": 0.64,
+   "flowchart-50": 1.733,
+   "state": 0.372
+  }
+ },
+ "corpus": {
+  "commonInputs": 216,
+  "basaltBytesEqualHead": 216,
+  "rows": [
+   {
+    "renderer": "base",
+    "inputs": 216,
+    "failures": 0,
+    "totalMs": 2480,
+    "medianMs": 5.99,
+    "gmVsBase": 1
+   },
+   {
+    "renderer": "head",
+    "inputs": 216,
+    "failures": 0,
+    "totalMs": 2690,
+    "medianMs": 7.08,
+    "gmVsBase": 1.175
+   },
+   {
+    "renderer": "basalt",
+    "inputs": 216,
+    "failures": 0,
+    "totalMs": 35000,
+    "medianMs": 22.15,
+    "gmVsBase": 4.729
+   },
+   {
+    "renderer": "mermaid13",
+    "inputs": 216,
+    "failures": 0,
+    "totalMs": 129,
+    "medianMs": 0.45,
+    "gmVsBase": 0.069
+   },
+   {
+    "renderer": "pele",
+    "inputs": 216,
+    "failures": 0,
+    "totalMs": 109,
+    "medianMs": 0.27,
+    "gmVsBase": 0.038
+   }
+  ]
+ }
+}

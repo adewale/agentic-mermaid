@@ -1,0 +1,45 @@
+# Basalt performance watch
+
+Results-only branch: no source code. Published every two hours by the owner's
+monitoring session. Not a Trident measurement: one 4-vCPU cloud container,
+Bun 1.4.4, AM's ELK and position caches off (`AGENTIC_MERMAID_ELK_CACHE=0`,
+`AGENTIC_MERMAID_EXPERIMENTS=text-spans`), each renderer in its own process.
+Absolute times drift with the machine, so read the ratios: every renderer is
+timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
+
+## How to read it
+
+- **Basalt ÷ base** is the headline: the Basalt cold path
+  (`writeCertifiedColdRouteGraphSvg(source, {}, {})`) over pre-Basalt AM, geometric
+  mean over the real Flow/State diagrams. Lower is better; below 1.00 is faster
+  than today. G7 needs it below 1.00.
+- **A/A** is a second pre-Basalt run in the same check. Its distance from 1.00
+  (at least 5%) is the noise band: treat a change smaller than that as no change.
+- **Head ÷ base** is the public render on `basalt-backend`. Above 1.00 means the
+  shared refactoring has slowed what users get today.
+- **Quick** is `bun eval/basalt/probe/cold.mjs check quick` run at that head
+  (27 inputs, about 80 s). Run the same command on a candidate before
+  integrating and compare its `timeRatio` with the latest Quick value; it also
+  reports identical outputs and peak RSS / heap after GC for both paths.
+- **Peak RSS** is the renderer process's maximum resident memory while rendering
+  the corpus (includes module load). **Heap after GC** is the JS heap after a full
+  collection at the end: growth there across checks suggests retention.
+
+Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
+(or `FETCH_HEAD:latest.json`, `FETCH_HEAD:history.jsonl`).
+
+## Latest: 2026-12-22T08:25:57Z at `f61736bd7`
+
+Basalt ÷ base **4.73** (noise band ±5%), head ÷ base 1.18, Mermaid 13 ÷ base 0.069, Pele ÷ base 0.038. Basalt output byte-identical to head on 216/216 diagrams.
+
+## History (newest first)
+
+| When (UTC) | Head | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-22 08:25 | `f61736bd7` | 4.73 | — | 1.18 | 0.069 | 0.038 | 216/216 | — | 8056 | — / — / — | — / — |
+| 2026-12-22 06:26 | `20c2d1c1f` | 4.07 | — | 1.07 | 0.066 | 0.024 | 216/216 | — | 8909 | — / — / — | — / — |
+| 2026-12-22 04:27 | `a04dbb636` | 3.83 | — | 1.15 | 0.084 | 0.025 | 216/216 | — | 9144 | — / — / — | — / — |
+| 2026-12-22 03:40 | `304b7c308` | 3.81 | — | 1.05 | 0.070 | 0.030 | 216/216 | — | 6542 | — / — / — | — / — |
+
+Entries before 10:15 UTC on 22 December have no memory, A/A or Quick columns.
+The 03:15 entry compared output by byte length only; later entries compare hashes.
