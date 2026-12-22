@@ -10,7 +10,8 @@ integration decisions and evidence; it is not a second backlog.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
 - Active AM lanes: `basalt/writer`, `basalt/certify-next`, and oracle
-  `basalt/svg-leaf`. The earlier `basalt/payload-fix`, completed source Node
+  `basalt/viewport`. The completed `basalt/svg-leaf` and earlier
+  `basalt/payload-fix`, completed source Node
   compatibility `basalt/upper-interop`, and isolated `basalt/upper-interop-probe`
   remain archived with their original evidence. Original
   `basalt/route` and `basalt/certify` histories remain intact.
@@ -88,6 +89,34 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Original viewport search shared; full paint evidence held
+
+- Integratedddf18649a as115544704: the original viewport search loop now reads
+  actual placed values through a small adapter. Source dimensions, label/block
+  reads, graph cloning, wrapping/hyphen guards, optional work, non-regression,
+  decisions and selected optimization sequence keep their original owners.
+  Root9 tests/36 assertions, lint1 and serial core then pinned repo pass.
+  Clean ddf/9dd source SVG and full receipts match14/14 on seven cold/warm
+  scenarios. Cold direct viewport remains refused until its actual candidate
+  and winning-write continuation are connected; rejected trials must not draw.
+- Exact combined browser source3b98129af (reader bridge plus mutable/leaf
+  prerequisites) standard ESM+DTS and emitted runtime contracts pass. Forbidden
+  inputs remain0; initial gzip7,544, Flowchart480,335 and State477,307 fit their
+  existing ceilings. Overall canonical check still fails66 byte ceilings over
+ 23 other families. Shared core grows2,305 gzip bytes from earlier7ca; no
+  improvement is inferred from removing import cycles. Evidence stays under
+  /workspace/basalt-artifacts/payload/svg-leaf-combined-*; svg-leaf is retained.
+- Full paint consumer e732 stays on writer. Clean235 native cases compare227
+  admitted rows plus8 old huge refusals. Checks, coverage, viewport, attempts,
+  repairs, non-scope issues and failed statuses match, but full evidence FAILS:
+ 48 compound JSON signatures and2 exhausted-shell diagnostic owners differ.
+  Expected passed status is deliberately not promoted while final security/
+  digest OUTPUT_SCOPE remains. Failed report is preserved; d4ec28a73 repairs
+  original field order/child-paint presence and actual failed-capture ownership.
+  Owning full writer81/22,543 passes with separate actual runtime reversions
+  red for each failure class. Fresh full-evidence comparison is pending, so
+  neither e732 nor its repair is adopted yet. No full paint or cutover claim.
 
 ### 2026-12-22 — Mutable Swimlane cache fields and lazy SVG reader
 
