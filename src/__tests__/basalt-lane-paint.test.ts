@@ -77,8 +77,9 @@ for (const { direction, padding, shadow } of cases) {
     expect(actual.coverage).toEqual(expected.coverage)
     const root = scanSvgStartTags(output.svg).find(tag => tag.name === 'svg')!
     const viewBox = root.attributes.find(attribute => attribute.name === 'viewBox')!.value
-    const [x, y, width, height] = viewBox.split(' ').map(Number)
-    expect(actual.viewport).toEqual({ x, y, width, height })
+    const scalars = viewBox.split(' ').map(Number)
+    expect(scalars).toHaveLength(4)
+    expect(actual.viewport).toEqual({ x: scalars[0]!, y: scalars[1]!, width: scalars[2]!, height: scalars[3]! })
     expect(output.emission.document?.root.viewBox).toBe([expected.viewport.x, expected.viewport.y, expected.viewport.width, expected.viewport.height].map(formatSvgNumber).join(' '))
     if (direction === 'TD' && padding !== 13.125) {
       expect(output.emission.document?.root.viewBox).toBe('-243 -243 1868.06371639 638')
