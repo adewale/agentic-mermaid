@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { boundedUtf8ByteLength, createBoundedUtf8ByteCounter } from '../shared/utf8.ts'
+import { boundedUtf8ByteLength } from '../shared/utf8.ts'
+import { createBoundedUtf8ByteCounter } from '../shared/utf8-counter.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 
 test('bounded serialization byte counts agree with UTF-8 encoding at the ceiling', () => {
