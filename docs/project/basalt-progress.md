@@ -83,6 +83,31 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Compiled source header and normalized capture fields
+
+- Integrated `1858f2abc`/`01cc994f6` (runtime `8654da028`): actual first
+  common-header call compiles required root/style operands once for both output
+  modes and the original early capture charges. Existing numeric bodies/
+  compounds, prepared node/group/note/edge/title/icon text, definitions and
+  close now visit the original normalized mark schemas and retained-fragment
+  charges. Actual geometry operands are read in place; no spare Scene/Geometry.
+- Clean1858/frozen9dd26 complete source receipts/keys/aliases/backend/work exact;
+  96 native writer rows preserve88 raw joins and80 backend/final/extrema/
+  policy/logical occurrences, with8 huge raw-only and8 negatives unchanged.
+  Fresh01cc96-row proof also exact. These protect unchanged output; they do
+  NOT establish complete native accounting. Complete remains false; group
+  shell/parts, path scalar strings, connector/resource and lexer charges remain.
+- Root83 tests/21,301 assertions across writer/icon suites, lint5, canonical
+  core/pinned repository checks pass. The requested nonexistent theme.test.ts
+  path matched no suite; no theme-test pass is claimed. Source-only exported
+  theme traversal is covered by header/native frozen comparisons. Evidence
+  normalized-source-capture-integration-*; full-paint-header-creation-{full-,}frozen-report.json
+  under basalt-artifacts/writer. No repeated public corpus run for fee metadata.
+- Lower-cache code remains on its lane until final source/profile/error
+  qualification; introduced boxed-key/coercion/BigInt protocol failures were
+  retained and repaired there. Upper final-cache bridge is in source support
+  work; no new cache/public/paint/cutover or speed claim from this batch.
+
 ### 2026-12-22 — Complete corpus cold SVG and genuine icon fallback
 
 - Integrated `531de1b24`/`0d42dd794`, repaired `057feee51`: the actual
