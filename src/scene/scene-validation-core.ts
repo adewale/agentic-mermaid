@@ -164,6 +164,11 @@ function finalSvgByteBudgetError(stage: string): RangeError {
   return new RangeError(`${stage} exceeds the ${MAX_FINAL_SVG_BYTES}-byte final SVG limit`)
 }
 
+/** The same limit/error for source-owned construction-time byte accounting. */
+export function assertFinalSvgByteLength(bytes: number, stage = 'final SVG'): void {
+  if (bytes > MAX_FINAL_SVG_BYTES) throw finalSvgByteBudgetError(stage)
+}
+
 /** Count an actual emission programme now; preserve its later admission point. */
 export function createFinalSvgByteBudget(stage = 'final SVG'): { start(characters: number): ((value: string) => void) | undefined; assert(): void } {
   let counter: ReturnType<typeof createBoundedUtf8ByteCounter> | undefined
@@ -175,7 +180,7 @@ export function createFinalSvgByteBudget(stage = 'final SVG'): { start(character
       counter = createBoundedUtf8ByteCounter(MAX_FINAL_SVG_BYTES)
       return counter.append
     },
-    assert() { if (counter && counter.finish() > MAX_FINAL_SVG_BYTES) throw finalSvgByteBudgetError(stage) },
+    assert() { if (counter) assertFinalSvgByteLength(counter.finish(), stage) },
   }
 }
 
