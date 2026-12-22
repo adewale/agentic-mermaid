@@ -7,7 +7,7 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `975b7e8db` (production), with test-only followup `e7de05b05`; normal pushes include the matching log.
+  source checkpoint: `cdddc1ac8`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
 - Current priority: measured routing overhead at qualified `06cc981cc`.
   Point/path reads are borrowed values; flowchart50 sampled self is 0.47%.
@@ -16,12 +16,12 @@ integration decisions and evidence; it is not a second backlog.
   written-marker-inputs binds actual marker direction/resources. Index marker-peer
   invalidation is under a read-only dependency diagnosis. Root integrates.
   Three writers maximum; preserve worktrees and cherry-pick code only.
-- Exact `975b7e8db` passes public SVG 656/656 in default and `look:tufte`
+- Exact `cdddc1ac8` passes public SVG 656/656 in default and `look:tufte`
   styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
   are unchanged. The sole event change is one deleted final-security inspection;
   new event sequences agree across runtimes. `OUTPUT_SCOPE` remains: unfitted text shaping,
-  marker-contour/resource binding needs completion. The emitted viewport is now bound.
+  unfitted shaping remains conservative; actual marker/stroke/viewport operands are bound.
 - Quiet source `06cc981cc`: maintained cold probe 0.67–0.73×501,
   but 0.95–1.12× current public. Including final paint/security/digest gives
   0.99–1.31× public. Public A/A shifted 29%; no aggregate speed win is claimed.
@@ -78,6 +78,32 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Emitted marker/stroke and narrow lane shapes qualified
+
+At clean `cdddc1ac8`, both public 656 style comparisons and all ordinary 217×2×3
+runtime calls preserve complete receipts, events and private revisions against
+qualified `975`. All 1,302 receipt viewports match serialized roots. Canonical core
+then pinned repository checks pass; joined focused checks pass 91/9,156. Evidence:
+`/workspace/basalt-artifacts/g4-cdddc1ac8/` and
+`/workspace/basalt-evidence/markers-lane-shape-{core,repo}.log`.
+
+Full paint reads now use emitted marker definitions, endpoints/controls and
+stroke color/width/dash. Existing contour math remains; exact coincident emitted
+programmes use SVG's positive-x direction. The isolated covered-collapse defect
+stays specifically MARKER_OCCLUDED/failed. All 39 complete old/new source receipt
+comparisons match, including creation/work ledgers, prefixes, variants, partial
+budgets and 63/64 caps. Raw evidence/red failures remain under
+`/workspace/basalt-artifacts/written-marker-inputs/`. No whole-paint promotion.
+Lane shape reads copy only eight consumed fields, with fresh live-frame snapshots,
+resolved styles, signed zero and rollback preserved. No later timing claim.
+
+Coordinator correction: root's post-profile send_message did not restart the
+completed recorder agent. It stayed safely paused at its pushed WIP; root used
+followup_task to restart it at 16:30 and merge the current qualified source. The
+remaining positioned-input/test migration is active; it was not falsely marked
+complete during the pause. A shared plain initial Swimlane edge record is saved
+on its lane, awaiting joined qualification.
+
 ### 2026-12-22 — Marker semantics and a rejected performance hypothesis
 
 The first actual-tangent prototype correctly detected a serialized collapsed
@@ -106,7 +132,7 @@ narrows copied shape metadata while keeping fresh snapshots of live coordinates.
 ### 2026-12-22 — Query/reference cleanup and emitted viewport qualified
 
 At clean `97f85bf71`, the metadata and index followups preserve all public SVGs
-in two styles and ordinary217×2×3-runtime fields/events/revisions. Actual arrays
+in two styles and ordinary 217×2×3-runtime fields/events/revisions. Actual arrays
 now replace post-freeze projection-reference maps. Ordinary metadata readers
 borrow presentation; caption readers retain their prepared-block programme.
 Lane query maps are gone after auditing their writes; actual copy/proposal
