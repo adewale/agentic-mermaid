@@ -4,7 +4,7 @@ import { flattenElkResult, materializeElkResult, placementCacheKey } from '../ba
 import { type DirectPlacement, placeGraph } from '../basalt/graph/place/direct.ts'
 import { elkPlacementTarget } from '../basalt/graph/place/target.ts'
 import { compilePlacementTopology, createPlacementTopology } from '../basalt/graph/place/topology.ts'
-import { clearElkLayoutCache, elkGraphKey, elkLayoutSync, fitElkSizesToLayoutGrid } from '../elk-instance.ts'
+import { clearElkLayoutCache, elkGraphKey, elkLayoutSync, fitElkSizesToLayoutGrid, elkCacheKey, equalElkCacheKeys } from '../elk-instance.ts'
 import type { LayerReuse } from '../elk-layered/kernel/graph.ts'
 import * as solvers from '../elk-solver.ts'
 import { estimatedResidency } from '../experimental/cache-residency.ts'
@@ -52,7 +52,7 @@ test('one lower cache shares exact keys, fresh owners, source geometry and reuse
   clearElkLayoutCache()
   const first = input(),
     next = input(source, 7)
-  expect(placementCacheKey(first.dense)).toBe(elkGraphKey(fitElkSizesToLayoutGrid(first.legacy())))
+  expect(placementCacheKey(first.dense).tokens.join('')).toBe(elkGraphKey(fitElkSizesToLayoutGrid(first.legacy())))
   const expected = cacheEvents(() => elkLayoutSync(first.legacy()))
   expect(expected.events).toEqual(['miss'])
   const ranks = new Map(),
@@ -100,12 +100,12 @@ test('the exact source key keeps present undefined, nonfinite values and real ma
     Object.assign(actual.dense.nodes[actual.dense.root]!.input.layoutOptions!, { unused: value })
     const expected = actual.legacy()
     Object.assign(expected.layoutOptions!, { unused: value })
-    expect(placementCacheKey(actual.dense)).toBe(elkGraphKey(fitElkSizesToLayoutGrid(expected)))
+    expect(placementCacheKey(actual.dense).tokens.join('')).toBe(elkGraphKey(fitElkSizesToLayoutGrid(expected)))
   }
   const absent = input('flowchart LR\nA --> B'),
     present = input('flowchart LR\nA --> B')
   present.dense.nodes[present.dense.root]!.input.width = undefined
-  expect(placementCacheKey(absent.dense)).not.toBe(placementCacheKey(present.dense))
+  expect(placementCacheKey(absent.dense).tokens.join('')).not.toBe(placementCacheKey(present.dense).tokens.join(''))
 })
 
 test('flat compatibility data preserves aliases, cycles, field presence, native containers and mutation isolation', () => {
@@ -191,4 +191,30 @@ test('actual direct→source hits retain aliases crossing result nodes and nativ
   expect(returned.map.get(warm.result.children![0]!)).toBe(warm.result.children![0]!)
   expect(returned.set.has(warm.result.children![0]!)).toBe(true)
   expect(returned.date.valueOf()).toBe(42)
+})
+
+
+test('token keys preserve builtin JSON unboxing, toJSON order and exact collisions without a joined lookup key', () => {
+  const literal = (value: unknown): string => JSON.stringify(value, (_key, value: unknown) => value === undefined ? '\0undefined' : typeof value === 'number' && !Number.isFinite(value) ? `\0${value}` : typeof value === 'string' && value.startsWith('\0') ? `\0${value}` : value)
+  for (const value of [new Number(7), new Number(NaN), new String('\0undefined'), new Boolean(false), { x: undefined }, new Date(42), [, undefined, null]]) {
+    const current = input('flowchart LR\nBoxedA --> BoxedB'), legacy = current.legacy()
+    Object.assign(current.dense.nodes[current.dense.root]!.input, { metadata: { unused: value } })
+    Object.assign(legacy, { metadata: { unused: value } })
+    expect(placementCacheKey(current.dense).tokens.join('')).toBe(literal(fitElkSizesToLayoutGrid(legacy)))
+  }
+  const calls: string[] = [], record = { get toJSON() { calls.push('method'); return function(this: unknown, key: string) { calls.push('invoke:' + key); return { get value() { calls.push('value'); return 7 } } } } }
+  const original = literal({ record }), sourceCalls = [...calls]; calls.length = 0
+  const streamed = elkCacheKey({ record })
+  expect(streamed.tokens.join('')).toBe(original); expect(calls).toEqual(sourceCalls)
+  const plain = elkCacheKey({ metadata: { unused: {} } }), boxed = elkCacheKey({ metadata: { unused: new Number(7) } })
+  expect(equalElkCacheKeys(plain, boxed)).toBe(false)
+  expect(equalElkCacheKeys(streamed, { ...streamed, tokens: [original.slice(0, 2), original.slice(2)] })).toBe(true)
+  clearElkLayoutCache()
+  const current = input('flowchart LR\nBoxedA --> BoxedB')
+  Object.assign(current.dense.nodes[current.dense.root]!.input, { metadata: { unused: new Number(7) } })
+  placeGraph(current.dense, current.owners)
+  const legacy = current.legacy(); Object.assign(legacy, { metadata: { unused: {} } })
+  const next = cacheEvents(() => elkLayoutSync(legacy))
+  expect(next.events).toEqual(['miss'])
+  expect(Object.getPrototypeOf(Reflect.get(next.result, 'metadata').unused)).toBe(Object.prototype)
 })

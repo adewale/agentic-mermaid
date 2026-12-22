@@ -1,5 +1,5 @@
 import type { ElkNode } from 'elkjs'
-import { ELK_CACHE_ENABLED, ELK_CACHE_MAX_RESIDENCY, elkCacheKeyValue, readElkCache, storeElkCache } from '../../../elk-instance.ts'
+import { ELK_CACHE_ENABLED, ELK_CACHE_MAX_RESIDENCY, elkCacheKey, readElkCache, storeElkCache, type ElkCacheKey } from '../../../elk-instance.ts'
 import { estimatedResidency } from '../../../experimental/cache-residency.ts'
 import { observeCache } from '../../../performance-observations.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../../shared/layout-grid.ts'
@@ -138,40 +138,18 @@ class SourceFields {
     const overlay = this.#overlays.get(item)
     return overlay?.has(key) ? overlay.get(key) : (item as Record<string, unknown>)[key]
   }
-  *fields(item: object): Iterable<readonly [string, unknown]> {
-    const current = Object.keys(item),
-      overlay = this.#overlays.get(item),
-      initial = this.#orders.get(item)
+  keys(item: object): readonly string[] {
+    const current = Object.keys(item), overlay = this.#overlays.get(item), initial = this.#orders.get(item)
     const keys = initial ? [...initial.filter(key => current.includes(key) || overlay?.has(key)), ...current.filter(key => !initial.includes(key))] : current
     for (const key of overlay?.keys() ?? []) if (!keys.includes(key)) keys.push(key)
-    // Added integer property names obey the ordinary own-key ordering too.
     const indices = keys.filter(key => String(Number(key) >>> 0) === key && key !== '4294967295').sort((a, b) => Number(a) - Number(b))
-    for (const key of [...indices, ...keys.filter(key => !indices.includes(key))]) yield [key, this.get(item, key)]
+    return [...indices, ...keys.filter(key => !indices.includes(key))]
   }
-  key(root: object): string {
-    const views = new WeakMap<object, object>()
-    const view = (value: unknown): unknown => {
-      if (value === null || typeof value !== 'object') return value
-      let proxy = views.get(value)
-      if (!proxy) {
-        const target = Array.isArray(value) ? new Array(value.length) : {}
-        proxy = new Proxy(target, {
-          ownKeys: () => [...this.fields(value)].map(([key]) => key).concat(Array.isArray(value) ? ['length'] : []),
-          getOwnPropertyDescriptor: (_target, key) => (key === 'length' && Array.isArray(value) ? Object.getOwnPropertyDescriptor(target, key) : { enumerable: true, configurable: true }),
-          get: (_target, key) => {
-            if (key === 'toJSON') {
-              const method = this.get(value, key)
-              return typeof method === 'function' ? (name: string) => view(Reflect.apply(method, value, [name])) : view(method)
-            }
-            return key === 'length' && Array.isArray(value) ? value.length : view(typeof key === 'string' ? this.get(value, key) : Reflect.get(value, key))
-          },
-        })
-        views.set(value, proxy)
-      }
-      return proxy
-    }
-    return JSON.stringify(view(root), (_key, value: unknown) => elkCacheKeyValue(value))
+  *fields(item: object): Iterable<readonly [string, unknown]> {
+    for (const key of this.keys(item)) yield [key, this.get(item, key)]
   }
+  key(root: object): ElkCacheKey { return elkCacheKey(root, { keys: item => this.keys(item), get: (item, key) => this.get(item, key) }) }
+
 }
 
 function sourceFields(topology: DensePlacementTopology): SourceFields {
@@ -209,7 +187,7 @@ function sourceFields(topology: DensePlacementTopology): SourceFields {
 }
 
 /** Exposed internally for differential admission/quota checks, not a public key. */
-export function placementCacheKey(topology: DensePlacementTopology): string {
+export function placementCacheKey(topology: DensePlacementTopology): ElkCacheKey {
   return sourceFields(topology).key(topology.nodes[topology.root]!.input)
 }
 
