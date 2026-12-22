@@ -258,6 +258,30 @@ describe('Basalt uniform-grid query bounds', () => {
     }
   })
 
+  test('role-scoped cells exclude large containers and retain exact rounding fallback through nested undo', () => {
+    const slab = createGeometrySlab('raw-pixel', identities()), index = createSpatialIndex(slab)
+    slab.appendBox({ owner: 0, role: 'region', ...rectangleFromSize(-1e9, -1e9, 2e9, 2e9) })
+    slab.appendBox({ owner: 1, role: 'group', ...rectangleFromSize(-1000, -1000, 2000, 2000) })
+    const node = slab.appendBox({ owner: 2, role: 'node', ...rectangleFromSize(60, 60, 20, 20) })
+    const band = rectangleFromEdges(64, 64, 64, 64)
+    expect(index.query(band, 'touching', { kind: 'box', role: 'node' })).toEqual([{ kind: 'box', index: node }])
+    expect(index.boxesRoundTrip('node')).toBe(true)
+    const outer = slab.checkpoint(), raw = rectangleFromEdges(-48.79, 140.78, 20.13, 149.23)
+    expect(raw.x + raw.width).not.toBe(raw.right)
+    slab.setBox(node, { owner: 2, role: 'node', ...raw })
+    expect(index.boxesRoundTrip('node')).toBe(false)
+    const inner = slab.checkpoint()
+    slab.setBox(node, { owner: 2, role: 'group', ...raw })
+    expect(index.boxesRoundTrip('node')).toBe(true)
+    expect(index.query(band, 'touching', { kind: 'box', role: 'node' })).toEqual([])
+    slab.rollback(inner)
+    expect(index.boxesRoundTrip('node')).toBe(false)
+    slab.rollback(outer)
+    expect(index.boxesRoundTrip('node')).toBe(true)
+    expect(index.query(band, 'touching', { kind: 'box', role: 'node' })).toEqual([{ kind: 'box', index: node }])
+    expect(createSpatialIndex(slab)).toBe(index)
+  })
+
   test('queries equal an independent brute-force model through geometry changes and rollback', () => {
     const item = fc.record({ x: fc.integer({ min: -1000, max: 1000 }), y: fc.integer({ min: -1000, max: 1000 }), width: fc.integer({ min: 0, max: 400 }), height: fc.integer({ min: 0, max: 400 }) })
     fc.assert(fc.property(fc.array(item, { maxLength: 80 }), fc.array(item, { minLength: 1, maxLength: 15 }), (items, queries) => {
@@ -265,7 +289,7 @@ describe('Basalt uniform-grid query bounds', () => {
       const model: ReturnType<typeof rows> = { boxes: [], points: [], paths: [], ellipses: [] }
       const index = createSpatialIndex(slab)
       items.forEach((item, i) => {
-        const box: BoxInput = { owner: i % 4, role: i % 2 ? 'group' : 'label', ...rectangleFromSize(item.x / 100, item.y / 100, item.width / 100, item.height / 100) }
+        const box: BoxInput = { owner: i % 4, role: (['node', 'group', 'label'] as const)[i % 3]!, ...rectangleFromSize(item.x / 100, item.y / 100, item.width / 100, item.height / 100) }
         const point: PointInput = { owner: i % 4, role: 'route', x: item.x / 100, y: item.y / 100 }
         const path: PathInput = { owner: 3, pointStart: 0, pointCount: i + 1 }
         slab.appendBox(box); model.boxes.push(box)
@@ -277,7 +301,11 @@ describe('Basalt uniform-grid query bounds', () => {
       const check = () => {
         for (const query of queries) for (const contact of ['interior', 'touching'] as const) {
           const band = rectangleFromSize(query.x / 100, query.y / 100, query.width / 100, query.height / 100)
-          expect(index.query(band, contact)).toEqual(bruteForce(model, band, contact))
+          const expected = bruteForce(model, band, contact)
+          expect(index.query(band, contact)).toEqual(expected)
+          for (const scope of [{ kind: 'box', role: 'node' }, { kind: 'path' }, { kind: 'point', role: 'route' }, { kind: 'ellipse' }] as const) {
+            expect(index.query(band, contact, scope)).toEqual(expected.filter(ref => ref.kind === scope.kind && (!('role' in scope) || (ref.kind === 'box' ? model.boxes[ref.index]!.role : model.points[ref.index]!.role) === scope.role)))
+          }
         }
       }
       check()

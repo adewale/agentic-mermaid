@@ -86,6 +86,8 @@ export interface GeometryView<Unit extends GeometryUnit> {
    * Consumers must not reuse a spatial query or evidence for another revision.
    */
   revision: number
+  /** One derived index, updated by actual slab mutation operations. */
+  spatialIndex?: SpatialIndex<Unit>
   boxes: BoxColumns
   points: PointColumns
   paths: PathColumns
@@ -147,6 +149,8 @@ export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Un
 
 export type QueryBand = Rectangle
 
+export type SpatialQueryScope = { readonly kind: PrimitiveRef['kind']; readonly role?: BoxRole | PointRole }
+
 /** Uniform-grid candidate lookup, not a shape-intersection or certification
  * verdict. Results match brute-force primitive bounds, in box/point/path/ellipse then
  * row order. Path bounds enclose all its points; empty paths have no bounds.
@@ -159,5 +163,11 @@ export interface SpatialIndex<Unit extends GeometryUnit> {
   revision: number
   /** Synchronize from this index's slab before querying. Never return stale hits. */
   synchronize(): void
-  query(band: QueryBand, contact: 'interior' | 'touching'): PrimitiveRef[]
+  /** Refresh actual mutated rows; no kind acknowledges completed undo. */
+  update(kind?: PrimitiveRef['kind'], index?: number): void
+  /** Exact producer round-trip predicate used by lane broadphase fallback. */
+  boxesRoundTrip(role: BoxRole): boolean
+  /** Empty current paths have no query bounds, but remain lane peers. */
+  emptyPaths(): Iterable<number>
+  query(band: QueryBand, contact: 'interior' | 'touching', scope?: SpatialQueryScope): PrimitiveRef[]
 }

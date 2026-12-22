@@ -17,6 +17,7 @@ type Subject = Scratch & { owner: number }
 type Member = number | Subject
 type QueryMetadata = RouteLaneInputs['edges'][number]['presentation'] & { readonly labelBlock?: RouteLaneInputs['edges'][number]['labelBlock'] }
 type Scratch = { points: Point[]; label: Point | undefined; metadata: QueryMetadata }
+const PATHS = { kind: 'path' } as const, NODE_BOXES = { kind: 'box', role: 'node' } as const
 const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
 
 
@@ -32,15 +33,20 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     if (value === undefined) return undefined
     return value
   }
+  const metadata: Array<{ row: RouteLaneInputs['edges'][number]; value: QueryMetadata } | undefined> = []
   const data = (at: Member) => {
     const row = input.edges[owner(at)]!, edge = row.presentation
-    // The live roster reads declared data through Get; an audit subject is
-    // the source's actual {...edge, points} copy and keeps spread semantics.
+    // Reuse the admitted row's metadata projection until a real replacement.
+    // Scratch subjects retain the source's actual spread-copy snapshot.
     if (typeof at !== 'number') return at.metadata
-    return { id: edge.id, source: edge.source, target: edge.target, edgeIndex: edge.edgeIndex,
+    const prior = metadata[at]
+    if (prior?.row === row) return prior.value
+    const value = { id: edge.id, source: edge.source, target: edge.target, edgeIndex: edge.edgeIndex,
       style: edge.style, label: edge.label, labelContent: edge.labelContent, labelBlock: row.labelBlock,
       hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker,
       curve: edge.curve, animate: edge.animate, animation: edge.animation, inlineStyle: edge.inlineStyle, classNames: edge.classNames }
+    metadata[at] = { row, value }
+    return value
   }
   const copyMetadata = (at: number, withoutLabel = false): QueryMetadata => {
     const row = input.edges[at]!
@@ -63,24 +69,14 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   const bundleExempt = (at: number): boolean => mode === 'producer' ? input.isBundled(at) && input.hasConstructed(at) : claim(at)?.invariant === 'bundle' && input.hasConstructed(at)
   const sideUse = classes ? routeGeometrySideUse({ nodes, edges, id, shape, edge: data, points }, input.direction, classes, bundleExempt, axis) : undefined
   const terminals = assignTerminalRoster<Member>(edges, data), nodeByBox = new Map(nodes.map(at => [input.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [input.edges[at]!.path, at]))
-  let safeRevision = -1, safeWorld = false
-  const indexed = () => {
-    if (safeRevision === input.geometry.revision) return safeWorld
-    safeRevision = input.geometry.revision; safeWorld = true
-    const safe = (value: number) => Number.isFinite(value) && Math.abs(value) <= 2 ** 32
-    const geometry = input.geometry
-    for (const column of [geometry.boxes.x, geometry.boxes.y, geometry.boxes.right, geometry.boxes.bottom]) for (let at = 0; at < geometry.boxes.length; at++) if (!safe(column[at]!)) return safeWorld = false
-    for (const column of [geometry.ellipses.cx, geometry.ellipses.cy, geometry.ellipses.rx, geometry.ellipses.ry]) for (let at = 0; at < geometry.ellipses.length; at++) if (!safe(column[at]!)) return safeWorld = false
-    for (let at = 0; at < geometry.points.length; at++) if (geometry.points.active[at] === 1 && (!safe(geometry.points.x[at]!) || !safe(geometry.points.y[at]!))) return safeWorld = false
-    return safeWorld
-  }
   const nearEdges = (x: number, y: number, right: number, bottom: number): readonly number[] => {
-    if (!indexed() || ![x, y, right, bottom].every(value => Number.isFinite(value) && Math.abs(value) <= 2 ** 32)) return edges
+    if (![x, y, right, bottom].every(Number.isFinite)) return edges
     const hits = new Set<number>()
-    for (const ref of input.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching')) if (ref.kind === 'path') { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.add(at) }
-    for (const at of edges) if (input.geometry.paths.pointCount[input.edges[at]!.path] === 0) hits.add(at)
-    return edges.filter(at => hits.has(at))
+    for (const ref of input.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching', PATHS)) if (ref.kind === 'path') { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.add(at) }
+    for (const path of input.index.emptyPaths()) { const at = edgeByPath.get(path); if (at !== undefined) hits.add(at) }
+    return [...hits].sort((a, b) => a - b)
   }
+  const labelled = edges.filter(at => Boolean(data(at).label))
   const read: LaneProofRead<number, Member, number> = {
     nodes, edges, groups: input.groupRoots, id, shape, edge: data, points, label, style: input.style, classes, sideUse,
     finalLabelClearance: mode === 'base' ? undefined : final,
@@ -89,21 +85,17 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     children: at => input.groups[at]!.children, terminals: () => terminals,
     nodeCandidates(axis, cross) {
       if (!nodes.length) return nodes
-      if (!indexed() || !Number.isFinite(cross)) return nodes
-      for (const at of nodes) { const row = input.nodes[at]!.box, value = box(row); if (value.x + value.width !== input.geometry.boxes.right[row] || value.y + value.height !== input.geometry.boxes.bottom[row]) return nodes }
-      let lo = Infinity, hi = -Infinity
-      for (const at of nodes) { const node = shape(at); lo = Math.min(lo, node[axis.main]); hi = Math.max(hi, node[axis.main] + (axis.main === 'x' ? node.width : node.height)) }
-      const band = axis.main === 'x' ? rectangleFromEdges(lo, cross - CLEARANCE - 1, hi, cross + CLEARANCE + 1) : rectangleFromEdges(cross - CLEARANCE - 1, lo, cross + CLEARANCE + 1, hi)
+      if (!Number.isFinite(cross) || !input.index.boxesRoundTrip('node')) return nodes
+      const band = axis.main === 'x' ? rectangleFromEdges(-Infinity, cross - CLEARANCE - 1, Infinity, cross + CLEARANCE + 1) : rectangleFromEdges(cross - CLEARANCE - 1, -Infinity, cross + CLEARANCE + 1, Infinity)
       const hits = new Set<number>()
-      for (const ref of input.index.query(band, 'touching')) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
-      return nodes.filter(at => hits.has(at))
+      for (const ref of input.index.query(band, 'touching', NODE_BOXES)) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
+      return [...hits].sort((a, b) => a - b)
     },
     lanePeers(axis, cross, lo, hi) {
-      const labelled = edges.filter(at => Boolean(data(at).label))
       if (labelled.length * 2 >= edges.length) return edges
       const hits = new Set(axis.main === 'x' ? nearEdges(lo - PAD, cross - PAD, hi + PAD, cross + PAD) : nearEdges(cross - PAD, lo - PAD, cross + PAD, hi + PAD))
       for (const at of labelled) hits.add(at)
-      return edges.filter(at => hits.has(at))
+      return [...hits].sort((a, b) => a - b)
     },
     routePeers(route) {
       if (!route.length) return edges
