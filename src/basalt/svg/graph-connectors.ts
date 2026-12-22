@@ -1760,6 +1760,14 @@ export function readRecordedGraphRequest(recorded: RecordedGraphDocument): Resol
   return native.request
 }
 
+/** Actual RAW whole-producer return, distinct from its formatted paint header. */
+export function readRecordedGraphDrawingHeader(recorded: RecordedGraphDocument): Omit<SceneDoc, 'parts'> {
+  assertRecordedGraphSource(recorded)
+  const record = owned.get(recorded)
+  if (!nativeRecords.has(recorded) || record?.kind !== 'record' || !record.finalHeader) throw new TypeError('Final graph output requires its genuine raw drawing header')
+  return record.finalHeader
+}
+
 /** Scope of the original joined producer, never inferred from emitted kinds. */
 export function hasOriginalViewportRouteSource(recorded: RecordedGraphDocument): boolean {
   assertRecordedGraphSource(recorded)

@@ -2482,7 +2482,7 @@ describe('Basalt authentic final output gate', () => {
     expect(expected.issues.length).toBe(64)
     expect(actual.checks).toEqual(expected.checks)
     expect(actual.status).toBe(expected.status)
-    expect(actual.issues.filter(issue => issue.id !== 'written-graph')).toEqual(expected.issues)
+    expect(actual.issues.filter(issue => issue.id !== 'written-graph') as typeof expected.issues).toEqual(expected.issues)
     expect(actual.issues.length).toBe(expected.issues.length)
     expect(paintFailureIsDrawable(actual)).toBe(paintFailureIsDrawable(expected))
   })
@@ -2505,6 +2505,25 @@ describe('Basalt authentic final output gate', () => {
     expect(paintFailureIsDrawable(expected)).toBe(true)
     expect(paintFailureIsDrawable(actual)).toBe(true)
     expect(finishWrittenGraphSvg(output).paint.status).toBe('failed')
+  })
+
+  test('preserves original raw header admission before formatted output', () => {
+    const source = 'flowchart LR\nA[Original raw header]'
+    for (const width of [1_000_000, 1_000_000.000000001]) {
+      const value = nativeRouteRequest(source)
+      const frame = value.state.box(value.canvas)
+      value.state.geometry.setBox(value.canvas, { owner: value.state.geometry.boxes.owner[value.canvas]!, role: 'region', ...rectangleFromSize(frame.x, frame.y, width, frame.height) })
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+      const oracle = currentGraphWriterOracle(value, source, {}, recorded)
+      expect(Number(formatSvgNumber(width))).toBe(width)
+      if (width > 1_000_000) {
+        expect(() => drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)).toThrow('scene.width')
+        expect(() => finishWrittenGraphSvg(output)).toThrow('scene.width')
+      } else {
+        expect(drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true).svg).toBe(writeGraphDocument(recorded).svg)
+        expect(finishWrittenGraphSvg(output).svg).toBe(output.svg)
+      }
+    }
   })
 
   test('keeps a genuine known paint failure failed after security and hashing', () => {

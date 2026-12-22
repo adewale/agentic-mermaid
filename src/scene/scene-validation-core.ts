@@ -1534,14 +1534,21 @@ export interface DirectSceneValidator {
   finish(): SceneValidationResult
 }
 
-export function createDirectSceneValidator(
-  header: Omit<SceneDoc, 'parts'>,
-  options: { readonly crossChecks?: boolean } = {},
-): DirectSceneValidator {
+/** Original direct document admission, shared with owned scalar producers.
+ * Return the same diagnostic array used by incremental mark validation. */
+export function validateDirectSceneHeader(header: Omit<SceneDoc, 'parts'>): SceneValidationDiagnostic[] {
   const diagnostics: MutableDiagnostic[] = []
   validateSceneHeader(header, false, diagnostics)
   if (sceneValidationMode(header) === 'external') add(diagnostics, 'SCENE_DOCUMENT', 'scene.family', 'direct admission requires a built-in family')
   if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
+  return diagnostics
+}
+
+export function createDirectSceneValidator(
+  header: Omit<SceneDoc, 'parts'>,
+  options: { readonly crossChecks?: boolean } = {},
+): DirectSceneValidator {
+  const diagnostics = validateDirectSceneHeader(header)
   const direct = { artwork: [] as Array<{ id: string; owner: SceneOwner; path: string }>, enclosures: new Map<string, SceneOwner>() }
   const state = { ...createValidationState(diagnostics, false, options.crossChecks ?? false, true), direct }
   let result: SceneValidationResult | undefined
