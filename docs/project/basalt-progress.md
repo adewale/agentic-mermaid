@@ -91,6 +91,26 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Genuine per-lane placement and translation prerequisites
+
+- Integrated `663`/`f37`/`3c07`/`95ff` as `06cd25fe9`/`35c07f232`/
+  `6023db431`/`551fed8c7`. Ordinary construction and assessment now have
+  shared leaves; the original single production map retains canonical request
+  association. Lane placement inherits source execution scopes, runs the real
+  19 stages and original placement selector, then discards temporary routes.
+- Review found missing post-selection text retention; the original kernel and
+  style call now run, including known-icon/custom-profile query order and group
+  header recomputation. Frozen `f37` matches 15 source-created lane comparisons.
+  Original origin/title translation loops are shared without new arithmetic.
+  Route publication carries actual selected subjects: `3c07`'s two extra
+  endpoint Gets reproduce red, repaired `95ff` observes zero at publication.
+- Clean `95ff` matches frozen `9dd` in 34 source comparisons and all four
+  cache weights. Owning 153 plus exact elevated stdin retry pass. Root 31/194,
+  lint 11 and serial core/repo pass; `swimlane-placement-integration-*`,
+  `swimlane-placement-frozen.*` and `swimlane-primitives-source-frozen.*`
+  retain evidence. These are prerequisites: whole cold Swimlane construction,
+  drawing-only enrollment and its guard remain unfinished. No cutover claim.
+
 ### 2026-12-22 — Direct candidate repeated across three runtimes
 
 - Clean `8d444061d`: 217 real ordinary Flow/State inputs, twice each in
