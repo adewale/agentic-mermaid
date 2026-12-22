@@ -10,6 +10,52 @@ import { deferredTerminalProjectionInput, copyDeferredTerminalProjection } from 
 import { transferSceneNodeSerialization } from './serialization.ts'
 import { retainedGroupEmission } from './marks.ts'
 
+// Immutable operands make this a finite field walk, without allocating a
+// second descriptor array or JSON representation before its work is paid.
+export function sameDirectPaintData(a: unknown, b: unknown, pay: (count?: number) => boolean, owned: boolean): boolean {
+  if (!pay()) return false
+  if (typeof a === 'string' && typeof b === 'string') return pay(a.length + b.length) && a === b
+  // Preserve the same conservative logical work ledger when owned records
+  // share identities that the defensive path would have copied separately.
+  if (a === b && (!owned || a === null || typeof a !== 'object' || isImmutablePixelTextPart(a))) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  let na = 0, nb = 0
+  if (!pay(2)) return false
+  const ak = Object.getOwnPropertyNames(a), bk = Object.getOwnPropertyNames(b)
+  if (!pay(ak.length + bk.length)) return false
+  for (const key of ak) {
+    if (!pay(3)) return false
+    const da = Object.getOwnPropertyDescriptor(a, key), db = Object.getOwnPropertyDescriptor(b, key)
+    if (!da) continue
+    na++
+    if (!db || !('value' in da) || !('value' in db) || da.enumerable !== db.enumerable || !sameDirectPaintData(da.value, db.value, pay, owned)) return false
+  }
+  for (const key of bk) { if (!pay()) return false; if (Object.hasOwn(b, key)) nb++ }
+  return na === nb
+}
+// Upper bound for one resource serialization. Fields are already inert and
+// immutable; pay the walk and resulting markup BEFORE calling the writer.
+export function directPaintMarkupCost(value: unknown, pay: (count?: number) => boolean, maxOperations: number): number | undefined {
+  if (!pay()) return undefined
+  if (typeof value === 'string') return value.length * 6 + 2
+  if (typeof value === 'number') return 32
+  if (!value || typeof value !== 'object') return 8
+  let cost = 64
+  if (!pay()) return undefined
+  const keys = Object.getOwnPropertyNames(value)
+  if (!pay(keys.length)) return undefined
+  for (const key of keys) {
+    if (!pay(3)) return undefined
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (!descriptor || !('value' in descriptor)) return undefined
+    const child = directPaintMarkupCost(descriptor.value, pay, maxOperations)
+    if (child === undefined) return undefined
+    cost += key.length + 16 + child
+    if (!Number.isSafeInteger(cost) || cost > maxOperations) return undefined
+  }
+  return cost
+}
+
 export const MAX_OCCLUSION_OPERATIONS = 400_000
 
 /** One logical allowance spans source capture and the final predicates. The
@@ -214,51 +260,8 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
   const snapshot = <T>(value: T): T | undefined => {
     try { return owned ? freezeOwnedDrawingData(value, pay) : copy(value) as T } catch { return undefined }
   }
-  // Immutable operands make this a finite field walk, without allocating a
-  // second descriptor array or JSON representation before its work is paid.
-  const same = (a: unknown, b: unknown): boolean => {
-    if (!pay()) return false
-    if (typeof a === 'string' && typeof b === 'string') return pay(a.length + b.length) && a === b
-    // Preserve the same conservative logical work ledger when owned records
-    // share identities that the defensive path would have copied separately.
-    if (a === b && (!owned || a === null || typeof a !== 'object' || isImmutablePixelTextPart(a))) return true
-    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
-    let na = 0, nb = 0
-    if (!pay(2)) return false
-    const ak = Object.getOwnPropertyNames(a), bk = Object.getOwnPropertyNames(b)
-    if (!pay(ak.length + bk.length)) return false
-    for (const key of ak) {
-      if (!pay(3)) return false
-      const da = Object.getOwnPropertyDescriptor(a, key), db = Object.getOwnPropertyDescriptor(b, key)
-      if (!da) continue
-      na++
-      if (!db || !('value' in da) || !('value' in db) || da.enumerable !== db.enumerable || !same(da.value, db.value)) return false
-    }
-    for (const key of bk) { if (!pay()) return false; if (Object.hasOwn(b, key)) nb++ }
-    return na === nb
-  }
-  // Upper bound for one resource serialization. Fields are already inert and
-  // immutable; pay the walk and resulting markup BEFORE calling the writer.
-  const markupCost = (value: unknown): number | undefined => {
-    if (!pay()) return undefined
-    if (typeof value === 'string') return value.length * 6 + 2
-    if (typeof value === 'number') return 32
-    if (!value || typeof value !== 'object') return 8
-    let cost = 64
-    if (!pay()) return undefined
-    const keys = Object.getOwnPropertyNames(value)
-    if (!pay(keys.length)) return undefined
-    for (const key of keys) {
-      if (!pay(3)) return undefined
-      const descriptor = Object.getOwnPropertyDescriptor(value, key)
-      if (!descriptor || !('value' in descriptor)) return undefined
-      const child = markupCost(descriptor.value)
-      if (child === undefined) return undefined
-      cost += key.length + 16 + child
-      if (!Number.isSafeInteger(cost) || cost > maxOperations) return undefined
-    }
-    return cost
-  }
+  const same = (a: unknown, b: unknown): boolean => sameDirectPaintData(a, b, pay, owned)
+  const markupCost = (value: unknown): number | undefined => directPaintMarkupCost(value, pay, maxOperations)
   return {
     snapshot,
     same,
