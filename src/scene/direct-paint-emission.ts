@@ -237,7 +237,7 @@ export function readDirectPaintPart<T>(items: readonly T[], index: number, uncer
 export function reserveDirectPaintGroup(pay: PaintWork['pay']): boolean { return pay(3) }
 
 type Leaf = Exclude<SceneNode, { kind: 'group' }>
-export interface DirectEmissionWork { readonly operations: number; readonly exhausted: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'> }
+export interface DirectEmissionWork { readonly operations: number; readonly exhausted: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'>; readonly workModel?: 'direct-emission' | 'retained-scene' }
 const emittedOccurrences = new WeakSet<ScenePaintGeometry>()
 export function hasDirectEmissionOccurrence(primitive: ScenePaintGeometry): boolean { return emittedOccurrences.has(primitive) }
 const emissionWork = new WeakMap<ScenePaintGeometryInspection, DirectEmissionWork>()
@@ -252,7 +252,7 @@ export function directEmissionWorkOf(inspection: ScenePaintGeometryInspection): 
  * existing context/occurrence authority; it does not run or reset a budget. */
 export function retainDirectPaintReadEmission(inspection: ScenePaintGeometryInspection, work: DirectEmissionWork, observed: (primitive: ScenePaintGeometry) => boolean): void {
   for (const primitive of inspection.primitives) if (primitive.visibility !== 'conditional' && observed(primitive)) emittedOccurrences.add(primitive)
-  emissionWork.set(inspection, Object.freeze({ operations: work.operations, exhausted: work.exhausted, uncertain: work.uncertain, header: work.header }))
+  emissionWork.set(inspection, Object.freeze({ operations: work.operations, exhausted: work.exhausted, uncertain: work.uncertain, header: work.header, ...(work.workModel ? { workModel: work.workModel } : {}) }))
 }
 
 export function createDirectPaintEmission(maxOperations: number, owned = false) {

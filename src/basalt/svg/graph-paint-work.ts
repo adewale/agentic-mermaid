@@ -24,7 +24,9 @@ export function readRecordedGraphEmissionWork(recorded: RecordedGraphDocument, c
       header: (drawingHeaderFields(source.finalHeader?.family ?? 'flowchart', Number(formatSvgNumber(recorded.header.width)), Number(formatSvgNumber(recorded.header.height)), recorded.header.colors, recorded.header.transparent)),
       observations: (input.program.occurrences.map(occurrence => ({ key: occurrence.key, captured: undefined, observed: undefined }))) }))
   }
-  const work = createPaintWork(MAX_OCCLUSION_OPERATIONS, input.work)
+  // Retained-Scene inspection has the same context/resource evidence, but
+  // its capture does not consume the subsequent predicate allowance.
+  const work = createPaintWork(input.program.workModel === 'retained-scene' ? Infinity : MAX_OCCLUSION_OPERATIONS, input.work)
   let uncertain = input.work.uncertain || !input.work.initialHeaderCaptured, missingCaptureFacts = 0
   const unknown = () => { uncertain = true }
   const finalHeader = source.finalHeader

@@ -288,7 +288,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
   }
   for (const entry of input.program.occurrences) occurrence(entry)
   const inspection = recorder.finish()
-  retainDirectPaintReadEmission(inspection, { operations: source.operations, exhausted: source.exhausted, uncertain: source.uncertain, header }, primitive => source.observations[primitive.order]?.observed === true)
+  retainDirectPaintReadEmission(inspection, { operations: source.operations, exhausted: source.exhausted, uncertain: source.uncertain, header, workModel: input.program.workModel }, primitive => source.observations[primitive.order]?.observed === true)
   output.inputs
   return ({ inspection, complete: finalContext && !unboundAdvance && !unboundTextInk && gaps.length === 0, gaps: (gaps), limitations })
 }

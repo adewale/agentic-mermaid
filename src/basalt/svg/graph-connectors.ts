@@ -1,4 +1,5 @@
 import { refuse } from './graph-presentation.ts'
+import { sceneAssertionsEnabled } from '../../scene/assertions.ts'
 export { readRecordedGraphConnectorPaint, readRecordedGraphEmissionWork } from './graph-paint-work.ts'
 import type { GraphCompoundChildCount, Command, Route, Operation, Marker, ConnectorToken, LabelToken, GraphHandle, GraphToken, BandPath, BandToken, ChildHandle, NoteLeader, PendingSemanticPath, PendingSemanticGeometry, PendingSemanticFields, PendingImagePath, PendingImageChildren, PendingGraphItem, GraphWrapper, GraphSurface, GraphGeometrySignatureField, GraphLabelObligation, GraphEvent, RecordedGraphDocument, LabelGroup, RecordedGraphConnectors, SourceConnectorReference, GraphCreationPaintWork, GraphSourcePaintOccurrence, GraphSourcePaintProgram, } from './graph-records.ts'
 export type { GraphCompoundChildCount, GraphWrapper, DocumentNodePathRefs, GraphSurface, GraphGeometrySignatureField, GraphCompoundOccurrence, GraphLabelObligation, GraphEvent, RecordedGraphDocument, RecordedGraphConnectors, WrittenMarkerElement, WrittenMarkerDefinition, WrittenMarkerBinding, WrittenGraphConnectors, GraphSourceConnectorRead, GraphCreationPaintWork, GraphSourcePaintOccurrence, GraphSourcePaintProgram, GraphSourceEmissionWork } from './graph-records.ts'
@@ -144,7 +145,11 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
   // The original direct drawer snapshots this header before invoking the
   // producer. Reuse its actual field program at that same point, preserving
   // the original colors object/presence rather than a normalized palette copy.
-  const sourceWork = createPaintWork(MAX_OCCLUSION_OPERATIONS)
+  // The original strict/asserted request lowers a retained Scene, whose
+  // capture is outside the paint predicate allowance (positioned.ts). Keep
+  // these emitted-field checks, but only direct drawing spends their prefix.
+  const workModel = sceneAssertionsEnabled(native.request) ? 'retained-scene' : 'direct-emission'
+  const sourceWork = createPaintWork(workModel === 'retained-scene' ? Infinity : MAX_OCCLUSION_OPERATIONS)
   let creationPay = sourceWork.pay
   const captureCharge = (program: () => void): boolean => {
     const charge = phaseACompatibilityCharge(pay => {
@@ -1173,7 +1178,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       }
     } : undefined
     result.paint = ({ work: ({ scope: 'partial-source-creation', operations: sourceWork.operations, exhausted: sourceWork.exhausted, complete: false, initialHeaderCaptured, uncertain: sourceUncertain }),
-      program: ({ header: compiledHeader, ...(capturedHeader ? { capturedHeader } : {}), occurrences: (sourceOccurrences), ...(visitLabels ? { visitLabels } : {}) }) })
+      program: ({ workModel, header: compiledHeader, ...(capturedHeader ? { capturedHeader } : {}), occurrences: (sourceOccurrences), ...(visitLabels ? { visitLabels } : {}) }) })
   }
   return result
   }
