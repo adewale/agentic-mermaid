@@ -9,7 +9,7 @@ import { withRequestLayoutOptimization, positionedCachePolicy, retainRequestGrap
 import type { LayoutOptimizationEvidence } from '../../layout/optimization-budget.ts'
 import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.ts'
 import { writeRouteGraphSvgWithTitleCheck, writeProjectedRouteGraphSvg, writeCachedRouteGraphSvg, writeFinalRouteGraphSvg } from '../svg/graph-connectors.ts'
-import type { WrittenGraphDocument } from '../svg/graph-document.ts'
+import { finishWrittenGraphSvgWithLayout, type FinishedWrittenGraphSvg, type WrittenGraphDocument } from '../svg/graph-document.ts'
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import type { ParsedDiagram } from '../../agent/types.ts'
 import type { RenderOptions } from '../../types.ts'
@@ -53,6 +53,11 @@ export interface CertifiedRouteSvgResult {
   /** Written output; paint and viewport retain their own statuses. */
   readonly output: WrittenGraphDocument
   readonly layout: CertifiedRouteLayoutEvidence
+}
+
+/** Finish the genuine selected layout and its written output as one receipt. */
+export function finishCertifiedRouteGraphSvg(value: CertifiedRouteSvgResult): FinishedWrittenGraphSvg {
+  return finishWrittenGraphSvgWithLayout(value.output, value.layout)
 }
 
 export interface FinalGraphPublicationData {

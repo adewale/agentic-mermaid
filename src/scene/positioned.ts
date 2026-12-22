@@ -18,6 +18,7 @@ import { sketchEvidenceRendererOf, type SketchRender } from './sketch-evidence.t
 import type { StyleBackendContext } from './backend.ts'
 import { observeCache, observeFallback } from '../performance-observations.ts'
 import { cachedDirectDrawing, retainDirectDrawing, type RetainedDirectDrawing } from '../experimental/position-cache.ts'
+import { composeGeometryCertification } from './geometry-certification.ts'
 
 interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification; sketch?: SketchRender }
 type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText'>
@@ -125,8 +126,7 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
  * and a graph laid out under the bounded cost profile. */
 function withGeometryCertification(certification: PaintLayoutCertification, layout: FamilyLayoutResult): PaintLayoutCertification {
   const layoutCost = (layout.positioned as { layoutCost?: PaintLayoutCertification['layoutCost'] }).layoutCost
-  if (!layout.uncertifiedLayout && !layoutCost) return certification
-  return Object.freeze({ ...certification, ...(layout.uncertifiedLayout ? { geometry: layout.uncertifiedLayout } : {}), ...(layoutCost ? { layoutCost } : {}) })
+  return composeGeometryCertification(certification, layout.uncertifiedLayout, layoutCost)
 }
 
 export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification {
