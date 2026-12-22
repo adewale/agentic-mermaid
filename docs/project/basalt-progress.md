@@ -83,6 +83,44 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Closed cold SVG finishing and partial paint source accounting
+
+- Integrated `a8f77d8e8`/`632845088` (root `fa83ee1ac`/`e159f454e`): the
+  genuine closed cold request selects untitled geometry, prepares the existing
+  writer journal, applies the actual title once, rechecks after-title custody and
+  writes the original branded document from the same slab. Layout evidence is
+  captured after the title check and before append; final output evidence stays
+  separate. Existing standalone/layout-only behavior and stale-read refusal remain.
+- A nested custom measurer exposed shared optional budgets in the first join:
+  two child balanced renders spent the parent's budget and changed selection.
+  Reused the original positioning request-isolation scope for the actual closed
+  request, preserving shared internal/layout-only semantics. The repaired clean
+  source matches frozen9dd on10 complete public-output/layout/ledger cases,
+  including nested children, title/style/State notes and balanced search.
+- Actual closed candidate corpus at `e159f454e`: all656 inputs classified;
+  217 Flow/State executed,439 other families skipped.216 accepted with exact
+  original public SVG bytes, genuine document/slab/revision association; zero
+  admitted differences or original failures. One candidate-only refusal remains:
+  official flowchart.md#68, unknown `fa:user` icon fallback. It is not a pass.
+  Evidence: `closed-svg-corpus-e159/results.json` and per-case retained files.
+- Integrated `10f822afe` (root `cc27e1084`): shared initial header and
+  plain/rounded/diamond source field programs, actual owned-data charge/read
+  primitives, and immutable PARTIAL source-work attachment to existing output
+  authority. No spare Scene/Geometry or guessed accounting. Frozen26 receipts/
+  constructor budget cases exact; existing64-row image/writer matrix unchanged.
+  Full occurrence partitions, other source charges and full paint adapter remain
+  incomplete; complete=false and candidate paint remains unverified.
+- Combined root705 tests/23,716 assertions, lint10, core/pinned repository
+  typechecks pass; default public SVG656/656 exact, zero failed/not-run.
+  Initial core test-table inference failure was repaired by explicit option types
+  only (`7588ac1db`). Initial repository preparation refused a mistyped local
+  Trident path; the corrected check read the pin from config and passed without
+  changing the product pin. Logs: finishing-source-fields-integration-*,
+  finishing-source-fields-repo-recheck.log and public-svg-finishing-source-fields-*.
+- No public family selection, warm cache, complete paint qualification, cutover
+  or speed claim. Next: actual unknown-icon fallback, complete paint accounting
+  and the complete lower ELK-cache boundary.
+
 ### 2026-12-22 — Same-slab authored publication and raw root authority
 
 - Integrated `01cf30ddc`/`3836e6da8`/`5f1446ef2`/`b0f3888d1` and owning
@@ -113,7 +151,7 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 - Cleanb0 final authority9/9 exact vs actual082: full cert/preference/attempt/
   score/cost/membership/canvas/geometry and eligibility. Separate per-pass proof
  9/9,145 executed checkpoints+26 disabled/no-write+9 actual expansion boundaries
-  exact. Seven enrolled stress families plus kept caption/collision/construction
+  exact. Seven enrolled stress cases plus kept caption/collision/construction
   controls; zero affected cases in217 real Flow/State corpus inputs remains a
   coverage limit. Authored5041 edges refuse before contraction/callback work.
 - Also integrated root/output accounting `778e85604` (root `488669c5e`): shared
