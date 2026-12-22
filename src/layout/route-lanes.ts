@@ -59,11 +59,20 @@ export interface LaneProofRead<Node, Edge, Group> extends Pick<PortLaneRead<Node
   cacheCrossings?(): boolean
 }
 
+// Share stateless call targets; context-dependent callbacks stay local.
+const positionedNodeId = (node: PositionedNode) => node.id
+const positionedNodeShape = (node: PositionedNode) => node
+const positionedEdge = (edge: PositionedEdge) => edge
+const positionedPoints = (edge: PositionedEdge) => edge.points
+const positionedLabel = (edge: PositionedEdge) => edge.labelPosition
+const positionedGroup = (group: PositionedGroup) => group
+const positionedChildren = (group: PositionedGroup) => group.children
+
 function positionedLaneProofRead(ctx: LaneContext): LaneProofRead<PositionedNode, PositionedEdge, PositionedGroup> {
   return {
     get nodes() { return ctx.nodes }, get edges() { return ctx.edges }, get groups() { return ctx.groups ?? [] },
-    id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    group: group => group, children: group => group.children,
+    id: positionedNodeId, shape: positionedNodeShape, edge: positionedEdge, points: positionedPoints, label: positionedLabel,
+    group: positionedGroup, children: positionedChildren,
     get style() { return ctx.style }, get classes() { return ctx.classes }, get sideUse() { return ctx.sideUse },
     get fixedLabels() { return ctx.fixedLabels }, get finalLabelClearance() { return ctx.finalLabelClearance },
     terminals: () => ctx.terminals ?? terminalAssignment(ctx.edges),
@@ -948,6 +957,9 @@ export function laneContextFor(
   return { ctx: { nodes, edges, groups, axis, style }, axis }
 }
 
+const positionedTrunkEdge = (value: PositionedEdge) => value
+const positionedTrunkPoints = (value: PositionedEdge) => value.points
+
 /**
  * The other edge whose collinear segment shares this labeled edge's pill trunk
  * (spec §11.4) — the exact condition ROUTE_LABEL_ON_SHARED_TRUNK audits, lifted
@@ -956,7 +968,7 @@ export function laneContextFor(
  * or null when the label is unambiguous.
  */
 export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[], style: LabelMetricsStyle, labelPosition = edge.labelPosition): PositionedEdge | null {
-  return sharedTrunkGeometryConflict(edge, edges, value => value, value => value.points, style, labelPosition)
+  return sharedTrunkGeometryConflict(edge, edges, positionedTrunkEdge, positionedTrunkPoints, style, labelPosition)
 }
 
 /** Same trunk/caption predicate over explicit roster handles and the exact
