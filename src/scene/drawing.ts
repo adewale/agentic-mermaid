@@ -213,6 +213,7 @@ export interface GraphKnownIconArtworkRecipe {
   readonly x: number
   readonly y: number
   readonly scale: number
+  readonly size: number
   readonly ink: string
 }
 export type GraphKnownIconArtworkProgram = <T, Slot>(factory: marks.PathArtworkProgramFactory<CuratedIconPath, Slot, T, T>, open: Slot, close: Slot) => T

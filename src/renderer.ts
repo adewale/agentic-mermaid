@@ -1125,7 +1125,7 @@ function drawFlowchartIcon<T>(marks: DrawingFactory<T>, node: Pick<GraphNodeDraw
   if (typed && programs) {
     const transform = Object.freeze({ kind: 'matrix' as const, a: scale, b: 0, c: 0, d: scale, e: cx - size / 2, f: y }), owner = Object.freeze({ id: node.id, role: 'node' as const }), paint = Object.freeze({ fill: ink, stroke: ink, strokeWidth: '0.8' })
     const source: GraphKnownIconArtworkProgram = (factory, open, close) => drawPathArtworkProgram(factory, { id, paths: programs, open, transform, owner, paint }, close)
-    return typed({ id, icon: node.icon!, programs, children: programs.map((_program, index) => ({ id: semanticChildId(id, 'path', index), role: 'icon' })), x: cx - size / 2, y, scale, ink }, source, graphGroupFieldProgram(id, 'icon', { id, role: 'icon', classNames: ['flowchart-icon'] }, undefined, owner, '', transform))
+    return typed({ id, icon: node.icon!, programs, children: programs.map((_program, index) => ({ id: semanticChildId(id, 'path', index), role: 'icon' })), x: cx - size / 2, y, scale, size, ink }, source, graphGroupFieldProgram(id, 'icon', { id, role: 'icon', classNames: ['flowchart-icon'] }, undefined, owner, '', transform))
   }
   return marks.pathArtwork({ id, paths: glyph.paths,
     owner: { id: node.id, role: 'node' },
