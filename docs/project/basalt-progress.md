@@ -12,9 +12,10 @@ integration decisions and evidence; it is not a second backlog.
 - Current priority: measured routing overhead at qualified `06cc981cc`.
   Point/path reads are borrowed values; flowchart50 sampled self is 0.47%.
   Index and route metadata work remain significant.
-- Active lanes: recorder-owned retires the positioned-only writer input;
-  written-marker-inputs binds actual marker direction/resources. Index marker-peer
-  invalidation is under a read-only dependency diagnosis. Root integrates.
+- Active lanes: declaration-build memory diagnosis, isolated jsdom audit repair,
+  and conditional finished-paint qualification. Recorder input retirement is
+  joined at `b8bd11fbb`; joined typechecks await the single compiler slot.
+  Marker-peer rebuild diagnosis rejected the proposed cache change. Root integrates.
   Three writers maximum; preserve worktrees and cherry-pick code only.
 - Exact `cdddc1ac8` passes public SVG 656/656 in default and `look:tufte`
   styles, plus ordinary 217-input replay
@@ -39,7 +40,8 @@ integration decisions and evidence; it is not a second backlog.
 Read lane `STATUS.md`, inspect `git status`, and check remote heads before
 resuming. Evidence stays outside Git; the entries below record commands,
 revisions, outcomes and limits. Normal remote advances with qualified production source and this log.
-Final recipe-input retirement stays on its lane until joined qualification.
+Final recipe-input retirement has passed joined focused/replay checks; canonical
+joined typechecks remain pending. CI is red; see the newest integration entry.
 
 ## Delivery rules
 
@@ -77,6 +79,36 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Recorder retired; full CI blockers retained
+
+Joined code `b84a1648d` / `b8bd11fbb` retires positioned-only recording and the
+unused node-subtree module. Genuine route producers now supply writer tests;
+the original drawing is used only on the expected side. The existing inert-href
+predicate runs at wrapper emission. Joined checks: 86 tests / 28,585 assertions,
+four-file lint and diff check pass. Eleven genuine route cases exactly preserve
+SVG, creation/emission work, complete paint receipts and refusals against clean
+`cdd`; source guards remain stable. Evidence:
+`/workspace/basalt-evidence/joined-recorder-{tests,retirement-comparison}.log` and
+the complete comparison JSON. Lane core/repository checks passed; joined checks
+are pending behind the declaration diagnosis. Plain initial Swimlane edge
+`631827564` independently preserves all fields in 24 cold/fill/warm comparisons.
+
+[Full CI at `7d739f34d`](https://github.com/adewale/agentic-mermaid/actions/runs/51111259435)
+failed: the seven-entry declaration worker exhausted its default heap after
+ESM success; dependency audit found GHSA-wp8c-jm64-5g84 in jsdom's parse5 7.3;
+browser payloads still exceed 66 ceilings across 23 families. No budgets or
+heap limits were raised. Local unchanged DTS-only reproduction also fails with
+the same worker error before a TypeScript diagnostic. Lanes own the declaration
+boundary diagnosis and an isolated parent-dependency upgrade. No full-suite pass
+is claimed: unit/E2E/installed quickstarts were skipped after artifact failure.
+
+CI core/repository checks, lint, native CLI, MCP, cross-platform renderer isolation
+and independent semantic conformance pass. The corpus audit reports 4,448 diagrams,
+zero hard defects/render errors, 72 soft findings, and paint 4,106 passed / 342
+unverified / zero failed. These are public-pipeline results, not Basalt cutover
+qualification. The current browser metafile emits no Basalt modules; the existing
+non-Flow/State size blockers remain open. G7 remains unmet; A1–A3 remain unfinished.
 
 ### 2026-12-22 — Emitted marker/stroke and narrow lane shapes qualified
 
