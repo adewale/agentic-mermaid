@@ -1,15 +1,20 @@
+import { writeCachedRouteGraphSvg } from '../basalt/svg/graph-connectors.ts'
+import { readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
+import { renderMermaidSVG } from '../index.ts'
+import { withPerformanceObserver } from '../performance-observations.ts'
+import { withCachedFinalGraphProgram, readCachedFinalGraphProgram, retainOwnedDirectSvgPositioned } from '../experimental/position-cache.ts'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import '../index.ts'
 import { withRouteGraphRequest, withRouteGraphProducer, type RouteGraphRequest } from '../basalt/graph/produce.ts'
-import { readRouteDrawingInputs } from '../basalt/graph/route/model.ts'
+import { readRouteDrawingInputs, readRouteLayoutInputs, readRouteFinalInputs, readRouteLaneInputs, restoreCachedRouteDrawing } from '../basalt/graph/route/model.ts'
 import { ownsLayoutRouteInputs, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { assessFamilyLayoutRead, isBox, type FamilyHardRead } from '../family-rubric.ts'
 import { toFinite } from '../agent/types.ts'
-import { positionFamilyForDirectRender, retainedFamilyProjection, withFinalFamilyCheck, finalFamilyReceipt } from '../positioning.ts'
+import { positionFamilyForDirectRender, positionedCachePolicy, retainedFamilyProjection, withFinalFamilyCheck, finalFamilyReceipt } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { captureFinalGraphProgram, materializeFinalGraphProgram, isFinishedPositionedGraph } from '../layout/positioned-values.ts'
 import { hasConstructedBundleRoute } from '../layout/bundle-routes.ts'
@@ -161,4 +166,88 @@ test('the complete final-family fold keeps an actual normalized overlap report d
   expect(() => withFinalFamilyCheck('flowchart:final', () => finalFamilyReceipt(report, 'flowchart:final', fatal, () => { events.push('retain') }, () => undefined))).toThrow('offCanvas:')
   expect(events).toEqual([])
   expect(() => withFinalFamilyCheck('flowchart:final', () => { throw new RangeError('source normalization failure') })).toThrow('flowchart:final: source normalization failure')
+})
+
+
+test('a live original cache entry builds fresh drawing-only columns and preserves actual fan construction', () => {
+  const fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83'), note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15')
+  if (!fan || !note) throw new Error('Expected actual source fan and note fixtures')
+  for (const source of [nested, fan.source, `---\ntitle: Actual cached note title\n---\n${note.source}`]) {
+    const request = resolveRenderRequestForExecution(source, { embedFontImport: false }, 'svg'), original = positionFamilyForDirectRender(request).positioned as PositionedGraph
+    const policy = positionedCachePolicy(source.includes('stateDiagram') ? 'state' : 'flowchart', request, request.source, {}, true)
+    if (!policy.boundedKey) throw new Error('Expected original source cache key')
+    let held: object | undefined
+    const visited = withCachedFinalGraphProgram(policy.descriptor, policy.boundedKey, request, operation => {
+      held = operation
+      const first = restoreCachedRouteDrawing(operation, request), second = restoreCachedRouteDrawing(operation, request), drawing = readRouteDrawingInputs(first.owner), fresh = readRouteDrawingInputs(second.owner)
+      expect(drawing.geometry.identity).not.toBe(fresh.geometry.identity)
+      expect(drawing.nodes.map(row => row.source.id)).toEqual(original.nodes.map(row => row.id))
+      expect(drawing.nodes.map(row => [drawing.geometry.boxes.x[row.box], drawing.geometry.boxes.y[row.box], drawing.geometry.boxes.width[row.box], drawing.geometry.boxes.height[row.box]])).toEqual(original.nodes.map(row => [row.x, row.y, row.width, row.height]))
+      expect<unknown>(drawing.nodes.map(row => row.labelBlock)).toEqual(original.nodes.map(row => row.labelBlock))
+      for (const [at, row] of drawing.edges.entries()) {
+        const start = drawing.geometry.paths.pointStart[row.path]!, count = drawing.geometry.paths.pointCount[row.path]!
+        expect(Array.from({ length: count }, (_, index) => drawing.point(start + index))).toEqual(original.edges[at]!.points)
+        expect(first.hasConstructed(at)).toBe(hasConstructedBundleRoute(original.edges[at]!))
+      }
+      if (source === fan.source) expect(drawing.edges.filter((_, at) => first.hasConstructed(at))).toHaveLength(4)
+      expect(ownsLayoutRouteInputs(drawing.edges, resolveRenderStyle({}))).toBe(false)
+      expect(withRouteMarkerCache(() => ownsLayoutRouteInputs(drawing.edges, resolveRenderStyle({})))).toBe(false)
+      expect(drawing.notes.map(row => row.source.id)).toEqual(original.notes?.map(row => row.id) ?? [])
+      expect(first.title?.text).toBe(original.title?.text)
+      expect(() => readRouteLayoutInputs(first.owner)).toThrow('authentic RouteStorage')
+      expect(() => readRouteFinalInputs(first.owner)).toThrow('authentic RouteStorage')
+      expect(() => readRouteLaneInputs(first.owner)).toThrow('authentic RouteStorage')
+      expect(() => restoreCachedRouteDrawing({}, request)).toThrow('live retained request operation')
+      expect(() => readCachedFinalGraphProgram(operation, {})).toThrow('live retained request operation')
+      const count = drawing.geometry.points.owner.length
+      expect(() => drawing.withJournal(() => { drawing.geometry.appendPoint({ owner: drawing.nodes[0]!.owner, role: 'curve-control', x: 1, y: 2 }); throw new Error('Fresh drawing rollback') })).toThrow('Fresh drawing rollback')
+      expect(drawing.geometry.points.owner.length).toBe(count)
+      return true
+    })
+    expect(visited).toBe(true)
+    if (!held) throw new Error('Expected actual cache operation')
+    expect(() => readCachedFinalGraphProgram(held!, request)).toThrow('live retained request operation')
+  }
+})
+
+
+test('a cache observer replacing the resident entry does not invalidate the value already captured by lookup', () => {
+  const request = resolveRenderRequestForExecution('flowchart TD\nObserverAlpha --> ObserverBeta', {}, 'svg')
+  const result = positionFamilyForDirectRender(request), projection = retainedFamilyProjection(result), policy = positionedCachePolicy('flowchart', request, request.source, {}, true)
+  if (!policy.boundedKey) throw new Error('Expected original source key')
+  const key = policy.boundedKey
+  let replaced = false, held: ReturnType<typeof restoreCachedRouteDrawing> | undefined
+  const value = withPerformanceObserver(event => {
+    if (!replaced && event.kind === 'cache' && event.owner === 'positioned-layout' && event.outcome === 'hit') {
+      replaced = true
+      retainOwnedDirectSvgPositioned(policy.descriptor, key, result, projection, request)
+    }
+  }, () => withCachedFinalGraphProgram(policy.descriptor, key, request, operation => {
+    held = restoreCachedRouteDrawing(operation, request)
+    return readRouteDrawingInputs(held.owner).nodes.map(row => row.source.id)
+  }))
+  expect(replaced).toBe(true)
+  expect(value).toEqual(['ObserverAlpha', 'ObserverBeta'])
+  if (!held) throw new Error('Expected authentic fresh final consumer')
+  // The new consumer owns its rows after the lookup callback has ended.
+  expect(() => readRouteDrawingInputs(held!.owner).verify()).not.toThrow()
+})
+
+
+test('the retained final drawing continuation writes the already-checked title once on fresh columns', () => {
+  const note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15'), fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
+  if (!note || !fan) throw new Error('Expected actual source fixtures')
+  for (const source of [nested, fan.source, 'flowchart LR\nsubgraph S[Group]\n A[Alpha]\nend\nB[Beta]\nS S@o--o B\nS x--x B', `---\ntitle: Checked cached title\n---\n${note.source}`]) {
+    const options = { embedFontImport: false }, expected = renderMermaidSVG(source, options)
+    const request = resolveRenderRequestForExecution(source, options, 'svg'), policy = positionedCachePolicy(source.includes('stateDiagram') ? 'state' : 'flowchart', request, request.source, {}, true)
+    if (!policy.boundedKey) throw new Error('Expected original source key')
+    let parses = 0
+    const result = withParserObservation(source.includes('stateDiagram') ? 'state' : 'flowchart', () => parses++, () => withCachedFinalGraphProgram(policy.descriptor, policy.boundedKey!, request, operation => writeCachedRouteGraphSvg(operation, request)))
+    if (!result) throw new Error('Expected actual retained final hit')
+    expect(parses).toBe(0)
+    expect(result.output.svg).toBe(expected)
+    expect(() => readConstructedGraphPaintInputs(result.output)).not.toThrow()
+    expect(result.source.identity).toBe(result.output.emission.source.identity)
+    expect(result.source.revision).toBeLessThan(result.output.emission.source.revision)
+  }
 })

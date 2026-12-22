@@ -1,3 +1,4 @@
+import type { CuratedIconPath } from '../shared/curated-icon-programs.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import type { EdgeMarker, EdgeStyle, NodeShape, PositionedDiagram, PositionedEdge, PositionedGroup, PositionedStateNote, Point, FlowchartImageFrame, RenderContext } from '../types.ts'
 import type { ConnectorDirection, MarkerDescriptor, SceneDoc, SceneNode, ScenePoint, SemanticChannels } from './ir.ts'
@@ -201,6 +202,22 @@ export interface GraphImageNodeFactory<T, Frame> {
 /** One actual source text call for an unresolved icon, never artwork. */
 export interface GraphIconFallbackNodeFactory<T, Frame> extends Pick<GraphImageNodeFactory<T, Frame>, 'frame' | 'body'> {
   fallback(marks: DrawingFactory<T>, reference: Frame, fields: marks.TextMarkFields): T
+}
+/** Existing curated artwork selected by the source resolver, with its raw
+ * source transform operands. Commands are compiled offline, never parsed here. */
+export interface GraphKnownIconArtworkRecipe {
+  readonly id: string
+  readonly icon: string
+  readonly programs: readonly CuratedIconPath[]
+  readonly children: readonly Readonly<{ id: string; role: 'icon' }>[]
+  readonly x: number
+  readonly y: number
+  readonly scale: number
+  readonly ink: string
+}
+export type GraphKnownIconArtworkProgram = <T, Slot>(factory: marks.PathArtworkProgramFactory<CuratedIconPath, Slot, T, T>, open: Slot, close: Slot) => T
+export interface GraphKnownIconNodeFactory<T, Frame> extends Pick<GraphImageNodeFactory<T, Frame>, 'frame' | 'body'> {
+  artwork(marks: DrawingFactory<T>, reference: Frame, recipe: GraphKnownIconArtworkRecipe, source: GraphKnownIconArtworkProgram, groupSource: GraphGroupFieldProgram): T
 }
 /** Actual graph resources and final-order edge metadata; no raw SVG/attrs. */
 export interface GraphMarkerDefinitionsRecipe {

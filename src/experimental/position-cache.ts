@@ -31,7 +31,7 @@ export interface RetainedDirectDrawing {
 }
 const directResidency = new WeakMap<PositionedSnapshot, DirectResidency>()
 let directUse = 0
-const directOwners = new WeakMap<FamilyLayoutResult, { key: string; snapshot: PositionedSnapshot; request: object; fresh: boolean; use: number | undefined }>()
+const directOwners = new WeakMap<object, { key: string; snapshot: PositionedSnapshot; request: object; fresh: boolean; use: number | undefined }>()
 const MAX_WEIGHT = 16 * 1024 * 1024
 const DRAWING_WEIGHT = 8 * 1024 * 1024
 const DRAWING_REPLACEMENT_AGE = 128
@@ -387,6 +387,25 @@ export function cachedPositioned(family: object, key: string, alreadyObserved = 
   const copy = sharesPositioned(actual.result) ? { ...actual.result } : clonePositioned(actual.result, immutableText, true)
   transferGraphLayoutDecisions(actual.result, copy)
   return copy
+}
+/** One synchronous read of the SAME source cache entry. The opaque operation
+ * lives only for this request callback; it never authorizes arbitrary fields. */
+export function withCachedFinalGraphProgram<T>(family: object, key: string, request: object, use: (operation: object) => T): T | undefined {
+  const isolated = isolatedKey(family, key), snapshot = lookupPositioned(isolated)
+  observeCache('positioned-layout', snapshot ? 'hit' : 'miss')
+  if (!snapshot) return undefined
+  if (!('program' in snapshot)) throw new TypeError('Retained graph has no complete flat final program')
+  const operation = Object.freeze({})
+  directOwners.set(operation, { key: isolated, snapshot, request, fresh: false, use: undefined })
+  try { return use(operation) } finally { directOwners.delete(operation) }
+}
+/** Enrolled internal constructor read. A shape, expired operation or evicted
+ * entry cannot issue a fresh drawing source. A diagnostic callback may evict
+ * the captured entry after lookup; that does not invalidate this operation. No compatibility memo is read. */
+export function readCachedFinalGraphProgram(operation: object, request: object): FlatFinalGraphProgram {
+  const owner = directOwners.get(operation)
+  if (!owner || owner.request !== request || !('program' in owner.snapshot)) throw new TypeError('Final drawing requires its live retained request operation')
+  return owner.snapshot.program
 }
 /** A finished graph layout result needs no private copy: nothing edits it, so
  * every consumer may share it (layout/positioned-values.ts). */

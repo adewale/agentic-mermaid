@@ -14,7 +14,7 @@ import { iconFallbackToken } from '../../shared/icon-fallback.ts'
 import { safeCssFontFamily } from '../../shared/css-font.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { xmlCarriableText } from '../../shared/text-controls.ts'
-import { readRouteLayoutInputs, readRouteLaneInputs, readRouteNoteInputs, readRouteDrawingInputs, type RouteDrawingInputs, type RouteNoteInputs, type RouteStorage } from '../graph/route/model.ts'
+import { readRouteLayoutInputs, readRouteLaneInputs, readRouteNoteInputs, readRouteDrawingInputs, restoreCachedRouteDrawing, type RouteDrawingInputs, type RouteNoteInputs, type RouteStorage } from '../graph/route/model.ts'
 import type { RouteTitle } from '../graph/route/title.ts'
 import { slabUsesIdentityTable } from '../core/slab.ts'
 import { captureLeafPaint } from './leaves.ts'
@@ -27,7 +27,7 @@ export interface RouteRectangleDrawing {
   readonly nodes: readonly Readonly<{ owner: number; box: number; metadata: GraphNodeDrawingMetadata }>[]
   readonly groups: readonly Readonly<{ reference: number; owner: number; box: number; metadata: GraphGroupDrawingMetadata; children: readonly number[] }>[]
   readonly groupRoots: readonly number[]
-  readonly noteInputs: RouteNoteInputs
+  readonly noteInputs: Readonly<{ notes: RouteDrawingInputs['notes']; verify(): void }>
   readonly notes: readonly Readonly<{ reference: number; owner: number; box: number; targetOwner: number; targetKind: 'node' | 'group'; metadata: GraphStateNoteDrawingMetadata }>[]
   readonly edges: readonly Readonly<{ reference: number; owner: number; metadata: GraphEdgeDrawingMetadata }>[]
   readonly occurrences: readonly ReturnType<typeof graphEdgeOccurrences<number>>[number][]
@@ -55,6 +55,102 @@ function string(value: unknown): string {
 }
 function optionalString(value: unknown): string | undefined { return value === undefined ? undefined : string(value) }
 
+
+/** Common closed node admission over genuine constructor columns. Cold
+ * placement/authored correspondence remains in its original preflight. */
+function prepareDrawingNodes(source: RouteDrawingInputs, family: string, security: ResolvedRenderRequest['renderOptions']['security'], appearance: ReturnType<typeof graphDrawingAppearance>, colors: ResolvedRenderRequest['appearance']['colors'], capture: (value: object, key: string) => unknown) {
+  const ids = new Set<string>(), frames = new Set<number>()
+  const boxes = source.geometry.boxes, identities = source.identities
+  const nodes = source.nodes.map(row => {
+    const source = capture(row, 'source')
+    if (!source || typeof source !== 'object') refused()
+    const id = string(capture(source, 'id')), label = string(capture(source, 'label')), shape = capture(source, 'shape')
+    const semanticShape = optionalString(capture(source, 'semanticShape')), borders = optionalString(capture(source, 'borders'))
+    const icon = optionalString(capture(source, 'icon')), image = optionalString(capture(source, 'image')), rawImageFrame = capture(source, 'imageFrame')
+    let imageFrame: GraphNodeDrawingMetadata['imageFrame']
+    if (rawImageFrame !== undefined) {
+      if (!rawImageFrame || typeof rawImageFrame !== 'object') refused()
+      const width = capture(rawImageFrame, 'width'), height = capture(rawImageFrame, 'height'), pos = capture(rawImageFrame, 'pos'), constraint = capture(rawImageFrame, 'constraint')
+      if (typeof width !== 'number' || !Number.isFinite(width) || width < 0 || typeof height !== 'number' || !Number.isFinite(height) || height < 0 || pos !== 't' && pos !== 'b' || constraint !== 'on' && constraint !== 'off') refused()
+      imageFrame = Object.freeze({ width, height, pos, constraint })
+    }
+    if (!isClassicNumericNodeShape(shape) || family === 'flowchart' && shape.startsWith('state-') || family === 'state' && shape !== 'rectangle' && shape !== 'rounded' && !shape.startsWith('state-') || family === 'state' && semanticShape !== undefined) refused()
+    if (ids.has(id) || frames.has(row.box) || boxes.owner[row.box] !== row.owner || boxes.role[row.box] !== 'node' || identities.entries[row.owner]?.id !== id || identities.entries[row.owner]?.role !== 'node') refused()
+    ids.add(id); frames.add(row.box)
+    const rawStyle = capture(row, 'inlineStyle')
+    if (rawStyle !== undefined && (!rawStyle || typeof rawStyle !== 'object')) refused()
+    const inlineStyle = rawStyle ? Object.freeze(Object.fromEntries(['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'color', 'rx', 'ry'].flatMap(key => { const value = optionalString(capture(rawStyle, key)); return value === undefined ? [] : [[key, value]] }))) : undefined
+    const rawClasses = capture(row, 'classNames')
+    if (rawClasses !== undefined && !Array.isArray(rawClasses)) refused()
+    const classNames = rawClasses ? Object.freeze(Array.from({ length: Number(capture(rawClasses, 'length')) }, (_, at) => string(capture(rawClasses, String(at))))) : undefined
+    const href = optionalString(capture(source, 'href')), floatingNoteId = optionalString(capture(source, 'floatingNoteId'))
+    if (href && security !== 'strict' && !isSafeActionHref(href)) refused()
+    const block = row.labelBlock
+    if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block) || block.fontSize !== appearance.style.nodeLabelFontSize || block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined) refused()
+    if (!Number.isFinite(boxes.x[row.box]! + boxes.width[row.box]! / 2) || !Number.isFinite(boxes.y[row.box]! + boxes.height[row.box]! / 2)) refused()
+    const iconFallbackBlock = (icon !== undefined ? capture(row, 'iconFallbackBlock') : undefined) as PixelTextBlock
+    if (icon !== undefined && (!isRetainedPixelText(iconFallbackBlock) || !isImmutablePixelTextPart(iconFallbackBlock) || iconFallbackBlock.fontSize !== 10 || iconFallbackBlock.fontWeight !== 400 || iconFallbackBlock.prepared.source !== iconFallbackToken(icon) || iconFallbackBlock.fontFamily && safeCssFontFamily(iconFallbackBlock.fontFamily) === undefined)) refused()
+    const metadata: GraphNodeDrawingMetadata = Object.freeze({ id, label, shape, ...(semanticShape !== undefined ? { semanticShape } : {}), ...(borders !== undefined ? { borders } : {}), labelBlock: block, ...(icon !== undefined ? { icon, iconFallbackBlock: isRetainedPixelText(iconFallbackBlock) ? iconFallbackBlock : undefined } : {}), ...(image !== undefined ? { image } : {}), ...(imageFrame !== undefined ? { imageFrame } : {}), ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(href ? { href } : {}), ...(floatingNoteId !== undefined ? { floatingNoteId } : {}) })
+    if (!isClassicNumericNode(metadata) && !isNumericSemanticNode(metadata) && !isSemanticPathNode(metadata) && !isOrdinaryImageNode(metadata) && !isUnknownIconNode(metadata)) refused()
+    captureLeafPaint(graphNodeShapePaint(inlineStyle, appearance.style))
+    if (safeCssPaint(graphNodeTextInk(metadata, appearance.style, colors)) === undefined) refused()
+    return Object.freeze({ owner: row.owner, box: row.box, metadata })
+  })
+  return { nodes, frames }
+}
+
+
+function prepareDrawingGroupMetadata(row: RouteDrawingInputs['groups'][number], id: string, label: string, concurrencyRegion: unknown, appearance: ReturnType<typeof graphDrawingAppearance>, capture: (value: object, key: string) => unknown): GraphGroupDrawingMetadata {
+    const rawStyle = capture(row, 'inlineStyle')
+    if (rawStyle !== undefined && (!rawStyle || typeof rawStyle !== 'object')) refused()
+    const inlineStyle = rawStyle ? Object.freeze(Object.fromEntries(['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'color'].flatMap(key => { const value = optionalString(capture(rawStyle, key)); return value === undefined ? [] : [[key, value]] }))) : undefined
+    const block = row.labelBlock
+    if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block) || block.fontSize !== appearance.style.groupHeaderFontSize || block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined || !Number.isFinite(row.headerHeight) || row.headerHeight < 0) refused()
+    for (const value of [inlineStyle?.color, inlineStyle?.fill, inlineStyle?.stroke, appearance.style.groupFillColor, appearance.style.groupHeaderFillColor, appearance.style.groupBorderColor, appearance.style.groupTextColor]) if (value !== undefined && safeCssPaint(value) === undefined) refused()
+    captureLeafPaint({ fill: inlineStyle?.fill ?? appearance.style.groupFillColor ?? 'var(--_group-fill)', stroke: inlineStyle?.stroke ?? appearance.style.groupBorderColor ?? 'var(--_node-stroke)', strokeWidth: inlineStyle?.['stroke-width'] ?? String(appearance.style.groupLineWidth) })
+    return Object.freeze({ id, label, labelBlock: block, headerHeight: row.headerHeight, ...(concurrencyRegion ? { concurrencyRegion: true as const } : {}), ...(inlineStyle ? { inlineStyle } : {}) })
+}
+
+
+function prepareDrawingEdgeMetadata(row: RouteDrawingInputs['edges'][number], identities: RouteDrawingInputs['identities'], endpointOwners: ReadonlySet<number>, appearance: ReturnType<typeof graphDrawingAppearance>, capture: (value: object, key: string) => unknown): GraphEdgeDrawingMetadata {
+    const presentation = row.presentation
+    const id = optionalString(capture(presentation, 'id')), source = string(capture(presentation, 'source')), target = string(capture(presentation, 'target'))
+    const label = optionalString(capture(presentation, 'label')), curve = optionalString(capture(presentation, 'curve')), animation = optionalString(capture(presentation, 'animation'))
+    if (animation !== undefined && animation !== 'fast' && animation !== 'slow') refused()
+    const style = capture(presentation, 'style'), hasArrowStart = capture(presentation, 'hasArrowStart'), hasArrowEnd = capture(presentation, 'hasArrowEnd'), animate = capture(presentation, 'animate')
+    if (style !== 'solid' && style !== 'dotted' && style !== 'thick' && style !== 'invisible') refused()
+    if (typeof hasArrowStart !== 'boolean' || typeof hasArrowEnd !== 'boolean' || animate !== undefined && typeof animate !== 'boolean') refused()
+    const startMarker = capture(presentation, 'startMarker'), endMarker = capture(presentation, 'endMarker')
+    if (startMarker !== undefined && startMarker !== 'arrow' && startMarker !== 'circle' && startMarker !== 'cross') refused()
+    if (endMarker !== undefined && endMarker !== 'arrow' && endMarker !== 'circle' && endMarker !== 'cross') refused()
+    if (identities.entries[row.from]?.id !== source || identities.entries[row.to]?.id !== target || !endpointOwners.has(row.from) || !endpointOwners.has(row.to)) refused()
+    const rawStyle = capture(presentation, 'inlineStyle')
+    if (rawStyle !== undefined && (!rawStyle || typeof rawStyle !== 'object')) refused()
+    const inlineStyle = rawStyle ? Object.freeze(Object.fromEntries(['stroke', 'stroke-width'].flatMap(key => { const value = optionalString(capture(rawStyle, key)); return value === undefined ? [] : [[key, value]] }))) : undefined
+    const classes = capture(presentation, 'classNames')
+    if (classes !== undefined && !Array.isArray(classes)) refused()
+    const classNames = classes ? Object.freeze(Array.from({ length: Number(capture(classes, 'length')) }, (_, at) => string(capture(classes, String(at))))) : undefined
+    capture(presentation, 'labelContent')
+    const content = presentation.labelContent
+    let labelContent: LabelContent | undefined
+    if (content !== undefined) {
+      if (!content || typeof content !== 'object') refused()
+      string(capture(content, 'value')); optionalString(capture(content, 'authored')); capture(content, 'prepared')
+      const prepared = content.prepared
+      if (!prepared || typeof prepared !== 'object' || !isImmutableDisplayTextPart(prepared) || typeof prepared.source !== 'string' || !['literal', 'formatted'].includes(prepared.display) || !Array.isArray(prepared.lines) || !Array.isArray(prepared.lineStarts)) refused()
+      labelContent = content
+    }
+    const metadata: GraphEdgeDrawingMetadata = Object.freeze({ id, source, target, label, style, hasArrowStart, hasArrowEnd, startMarker, endMarker, curve, animate, animation, ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(labelContent ? { labelContent } : {}) })
+    if (metadata.inlineStyle?.stroke && safeCssPaint(metadata.inlineStyle.stroke) === undefined) refused()
+    if (metadata.style !== 'invisible') {
+      const width = metadata.inlineStyle?.['stroke-width'] ?? String(metadata.style === 'thick' ? appearance.style.lineWidth * 2 : appearance.style.lineWidth)
+      if (safeCssPaint(metadata.inlineStyle?.stroke ?? appearance.style.edgeStrokeColor ?? 'var(--_line)') === undefined || cssPixelLength(width) === undefined || cssPixelLength(width)! < 0) refused()
+    }
+    if (metadata.label && safeCssPaint(appearance.style.edgeTextColor ?? 'var(--_text-sec)') === undefined) refused()
+    if (metadata.label && (!row.labelBlock || !isRetainedPixelText(row.labelBlock) || !isImmutablePixelTextPart(row.labelBlock) || row.labelBlock.fontSize !== appearance.style.edgeLabelFontSize)) refused()
+    return metadata
+}
+
 /** Validate the entire admitted roster before any drawing identities or paint
  * rows are written. The original authentic state alone supplies slab/table.
  * Supplied request authenticity does not attest prior measurement pairing. */
@@ -79,42 +175,7 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
   const guards: Array<() => void> = []
   const capture = (value: object, key: string): unknown => { const expected = dataField(value, key); guards.push(() => { const actual = dataField(value, key); if (actual.owner !== expected.owner || actual.present !== expected.present || !Object.is(actual.value, expected.value)) refused() }); return expected.value }
   const graphNodeCount = state.graph.nodes.size, sourceCount = state.nodes.length, edgeCount = state.edges.length, sourceEdgeCount = state.graph.edges.length
-  const ids = new Set<string>(), frames = new Set<number>()
-  const nodes = state.nodes.map(row => {
-    const source = capture(row, 'source')
-    if (!source || typeof source !== 'object') refused()
-    const id = string(capture(source, 'id')), label = string(capture(source, 'label')), shape = capture(source, 'shape')
-    const semanticShape = optionalString(capture(source, 'semanticShape')), borders = optionalString(capture(source, 'borders'))
-    const icon = optionalString(capture(source, 'icon')), image = optionalString(capture(source, 'image')), rawImageFrame = capture(source, 'imageFrame')
-    let imageFrame: GraphNodeDrawingMetadata['imageFrame']
-    if (rawImageFrame !== undefined) {
-      if (!rawImageFrame || typeof rawImageFrame !== 'object') refused()
-      const width = capture(rawImageFrame, 'width'), height = capture(rawImageFrame, 'height'), pos = capture(rawImageFrame, 'pos'), constraint = capture(rawImageFrame, 'constraint')
-      if (typeof width !== 'number' || !Number.isFinite(width) || width < 0 || typeof height !== 'number' || !Number.isFinite(height) || height < 0 || pos !== 't' && pos !== 'b' || constraint !== 'on' && constraint !== 'off') refused()
-      imageFrame = Object.freeze({ width, height, pos, constraint })
-    }
-    if (!isClassicNumericNodeShape(shape) || plan.family.id === 'flowchart' && shape.startsWith('state-') || plan.family.id === 'state' && shape !== 'rectangle' && shape !== 'rounded' && !shape.startsWith('state-') || plan.family.id === 'state' && semanticShape !== undefined) refused()
-    if (ids.has(id) || frames.has(row.box) || boxes.owner[row.box] !== row.owner || boxes.role[row.box] !== 'node' || state.placement.identities.entries[row.owner]?.id !== id || state.placement.identities.entries[row.owner]?.role !== 'node') refused()
-    ids.add(id); frames.add(row.box)
-    const rawStyle = capture(row, 'inlineStyle')
-    if (rawStyle !== undefined && (!rawStyle || typeof rawStyle !== 'object')) refused()
-    const inlineStyle = rawStyle ? Object.freeze(Object.fromEntries(['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'color', 'rx', 'ry'].flatMap(key => { const value = optionalString(capture(rawStyle, key)); return value === undefined ? [] : [[key, value]] }))) : undefined
-    const rawClasses = capture(row, 'classNames')
-    if (rawClasses !== undefined && !Array.isArray(rawClasses)) refused()
-    const classNames = rawClasses ? Object.freeze(Array.from({ length: Number(capture(rawClasses, 'length')) }, (_, at) => string(capture(rawClasses, String(at))))) : undefined
-    const href = optionalString(capture(source, 'href')), floatingNoteId = optionalString(capture(source, 'floatingNoteId'))
-    if (href && context.renderOptions.security !== 'strict' && !isSafeActionHref(href)) refused()
-    const block = row.labelBlock
-    if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block) || block.fontSize !== appearance.style.nodeLabelFontSize || block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined) refused()
-    if (!Number.isFinite(boxes.x[row.box]! + boxes.width[row.box]! / 2) || !Number.isFinite(boxes.y[row.box]! + boxes.height[row.box]! / 2)) refused()
-    const iconFallbackBlock = (icon !== undefined ? capture(row, 'iconFallbackBlock') : undefined) as PixelTextBlock
-    if (icon !== undefined && (!isRetainedPixelText(iconFallbackBlock) || !isImmutablePixelTextPart(iconFallbackBlock) || iconFallbackBlock.fontSize !== 10 || iconFallbackBlock.fontWeight !== 400 || iconFallbackBlock.prepared.source !== iconFallbackToken(icon) || iconFallbackBlock.fontFamily && safeCssFontFamily(iconFallbackBlock.fontFamily) === undefined)) refused()
-    const metadata: GraphNodeDrawingMetadata = Object.freeze({ id, label, shape, ...(semanticShape !== undefined ? { semanticShape } : {}), ...(borders !== undefined ? { borders } : {}), labelBlock: block, ...(icon !== undefined ? { icon, iconFallbackBlock: isRetainedPixelText(iconFallbackBlock) ? iconFallbackBlock : undefined } : {}), ...(image !== undefined ? { image } : {}), ...(imageFrame !== undefined ? { imageFrame } : {}), ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(href ? { href } : {}), ...(floatingNoteId !== undefined ? { floatingNoteId } : {}) })
-    if (!isClassicNumericNode(metadata) && !isNumericSemanticNode(metadata) && !isSemanticPathNode(metadata) && !isOrdinaryImageNode(metadata) && !isUnknownIconNode(metadata)) refused()
-    captureLeafPaint(graphNodeShapePaint(inlineStyle, appearance.style))
-    if (safeCssPaint(graphNodeTextInk(metadata, appearance.style, colors)) === undefined) refused()
-    return Object.freeze({ owner: row.owner, box: row.box, metadata })
-  })
+  const { nodes, frames } = prepareDrawingNodes(readRouteDrawingInputs(state), plan.family.id, context.renderOptions.security, appearance, colors, capture)
   const groupsBySourceId = new Map<string, object>()
   if (lane) {
     const sourceGroups = (values: typeof state.graph.subgraphs): void => { for (const group of values) { if (!groupsBySourceId.has(group.id)) groupsBySourceId.set(group.id, group); sourceGroups(group.children) } }
@@ -133,14 +194,8 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
     const declared = state.placement.identities.entries[row.owner], placed = state.placement.nodes[row.placed]
     if (declared?.id !== id || declared.role !== 'group' || boxes.owner[row.box] !== row.owner || boxes.role[row.box] !== 'group' || placed?.owner !== row.owner || placed.box !== row.box) refused()
     groupIds.add(id); groupFrames.add(row.box); placedGroups.add(row.placed)
-    const rawStyle = capture(row, 'inlineStyle')
-    if (rawStyle !== undefined && (!rawStyle || typeof rawStyle !== 'object')) refused()
-    const inlineStyle = rawStyle ? Object.freeze(Object.fromEntries(['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'color'].flatMap(key => { const value = optionalString(capture(rawStyle, key)); return value === undefined ? [] : [[key, value]] }))) : undefined
-    const block = sealed.labelBlock
-    if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block) || block.fontSize !== appearance.style.groupHeaderFontSize || block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined || !Number.isFinite(sealed.headerHeight) || sealed.headerHeight < 0) refused()
-    for (const value of [inlineStyle?.color, inlineStyle?.fill, inlineStyle?.stroke, appearance.style.groupFillColor, appearance.style.groupHeaderFillColor, appearance.style.groupBorderColor, appearance.style.groupTextColor]) if (value !== undefined && safeCssPaint(value) === undefined) refused()
-    captureLeafPaint({ fill: inlineStyle?.fill ?? appearance.style.groupFillColor ?? 'var(--_group-fill)', stroke: inlineStyle?.stroke ?? appearance.style.groupBorderColor ?? 'var(--_node-stroke)', strokeWidth: inlineStyle?.['stroke-width'] ?? String(appearance.style.groupLineWidth) })
-    return Object.freeze({ reference, owner: row.owner, box: row.box, metadata: Object.freeze({ id, label, labelBlock: block, headerHeight: sealed.headerHeight, ...(concurrencyRegion ? { concurrencyRegion: true as const } : {}), ...(inlineStyle ? { inlineStyle } : {}) }), children: sealed.children })
+    const metadata = prepareDrawingGroupMetadata(row, id, label, concurrencyRegion, appearance, capture)
+    return Object.freeze({ reference, owner: row.owner, box: row.box, metadata, children: sealed.children })
   })
   const groupRoots = lane?.groupRoots ?? Object.freeze([]), visitedGroups = new Set<number>()
   const groupParents = (at: number, parent?: number): void => {
@@ -199,45 +254,12 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
     }
   }
   verifyNoteDrawing()
-  const groupOwners = new Set(groups.map(group => group.owner))
+  const endpointOwners = new Set([...nodes.map(node => node.owner), ...groups.map(group => group.owner)])
   const edges = state.edges.map((row, reference) => {
     const declared = state.placement.identities.entries[row.owner]
     if (!declared || declared.role !== 'edge' || declared.from !== row.from || declared.to !== row.to) refused()
     const presentation = row.presentation
-    const id = optionalString(capture(presentation, 'id')), source = string(capture(presentation, 'source')), target = string(capture(presentation, 'target'))
-    const label = optionalString(capture(presentation, 'label')), curve = optionalString(capture(presentation, 'curve')), animation = optionalString(capture(presentation, 'animation'))
-    if (animation !== undefined && animation !== 'fast' && animation !== 'slow') refused()
-    const style = capture(presentation, 'style'), hasArrowStart = capture(presentation, 'hasArrowStart'), hasArrowEnd = capture(presentation, 'hasArrowEnd'), animate = capture(presentation, 'animate')
-    if (style !== 'solid' && style !== 'dotted' && style !== 'thick' && style !== 'invisible') refused()
-    if (typeof hasArrowStart !== 'boolean' || typeof hasArrowEnd !== 'boolean' || animate !== undefined && typeof animate !== 'boolean') refused()
-    const startMarker = capture(presentation, 'startMarker'), endMarker = capture(presentation, 'endMarker')
-    if (startMarker !== undefined && startMarker !== 'arrow' && startMarker !== 'circle' && startMarker !== 'cross') refused()
-    if (endMarker !== undefined && endMarker !== 'arrow' && endMarker !== 'circle' && endMarker !== 'cross') refused()
-    if (state.placement.identities.entries[row.from]?.id !== source || state.placement.identities.entries[row.to]?.id !== target || !(nodes.some(node => node.owner === row.from) || groupOwners.has(row.from)) || !(nodes.some(node => node.owner === row.to) || groupOwners.has(row.to))) refused()
-    const rawStyle = capture(presentation, 'inlineStyle')
-    if (rawStyle !== undefined && (!rawStyle || typeof rawStyle !== 'object')) refused()
-    const inlineStyle = rawStyle ? Object.freeze(Object.fromEntries(['stroke', 'stroke-width'].flatMap(key => { const value = optionalString(capture(rawStyle, key)); return value === undefined ? [] : [[key, value]] }))) : undefined
-    const classes = capture(presentation, 'classNames')
-    if (classes !== undefined && !Array.isArray(classes)) refused()
-    const classNames = classes ? Object.freeze(Array.from({ length: Number(capture(classes, 'length')) }, (_, at) => string(capture(classes, String(at))))) : undefined
-    capture(presentation, 'labelContent')
-    const content = presentation.labelContent
-    let labelContent: LabelContent | undefined
-    if (content !== undefined) {
-      if (!content || typeof content !== 'object') refused()
-      string(capture(content, 'value')); optionalString(capture(content, 'authored')); capture(content, 'prepared')
-      const prepared = content.prepared
-      if (!prepared || typeof prepared !== 'object' || !isImmutableDisplayTextPart(prepared) || typeof prepared.source !== 'string' || !['literal', 'formatted'].includes(prepared.display) || !Array.isArray(prepared.lines) || !Array.isArray(prepared.lineStarts)) refused()
-      labelContent = content
-    }
-    const metadata: GraphEdgeDrawingMetadata = Object.freeze({ id, source, target, label, style, hasArrowStart, hasArrowEnd, startMarker, endMarker, curve, animate, animation, ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(labelContent ? { labelContent } : {}) })
-    if (metadata.inlineStyle?.stroke && safeCssPaint(metadata.inlineStyle.stroke) === undefined) refused()
-    if (metadata.style !== 'invisible') {
-      const width = metadata.inlineStyle?.['stroke-width'] ?? String(metadata.style === 'thick' ? appearance.style.lineWidth * 2 : appearance.style.lineWidth)
-      if (safeCssPaint(metadata.inlineStyle?.stroke ?? appearance.style.edgeStrokeColor ?? 'var(--_line)') === undefined || cssPixelLength(width) === undefined || cssPixelLength(width)! < 0) refused()
-    }
-    if (metadata.label && safeCssPaint(appearance.style.edgeTextColor ?? 'var(--_text-sec)') === undefined) refused()
-    if (metadata.label && (!row.labelBlock || !isRetainedPixelText(row.labelBlock) || !isImmutablePixelTextPart(row.labelBlock) || row.labelBlock.fontSize !== appearance.style.edgeLabelFontSize)) refused()
+    const metadata = prepareDrawingEdgeMetadata(row, state.placement.identities, endpointOwners, appearance, capture)
     const block = row.labelBlock
     guards.push(() => {
       const current = state.edges[reference]
@@ -262,6 +284,48 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
   }
   verify()
   return Object.freeze({ source: readRouteDrawingInputs(state), canvas, request, nodes: Object.freeze(nodes), groups: Object.freeze(groups), groupRoots, noteInputs, notes: Object.freeze(notes), edges: Object.freeze(edges), occurrences: Object.freeze(occurrences), appearance, colors, verify })
+}
+
+/** The checked-final path is enrolled only through a live original cache
+ * operation. The model supplies fresh semantic rows and the already-projected
+ * title; no placement, title recipe or skip flag can enter this continuation. */
+export function prepareCachedRouteRectangleDrawing(operation: object, request: ResolvedRenderRequest): RouteRectangleDrawing {
+  const plan = resolvedRenderExecutionPlanOf(request)
+  if ((plan.family.id !== 'flowchart' && plan.family.id !== 'state') || request.output !== 'svg' || !isOriginalEnrolledDefaultBackend(plan.backend?.backend)) refused()
+  const restored = restoreCachedRouteDrawing(operation, request), source = readRouteDrawingInputs(restored.owner), boxes = source.geometry.boxes
+  const context = effectiveFamilyLayoutContext(request), colors = request.appearance.colors, appearance = graphDrawingAppearance({ colors, resolved: context })
+  const guards: Array<() => void> = []
+  const capture = (value: object, key: string): unknown => { const expected = dataField(value, key); guards.push(() => { const actual = dataField(value, key); if (actual.owner !== expected.owner || actual.present !== expected.present || !Object.is(actual.value, expected.value)) refused() }); return expected.value }
+  const { nodes, frames } = prepareDrawingNodes(source, plan.family.id, context.renderOptions.security, appearance, colors, capture)
+  const groups = source.groups.map((row, reference) => {
+    const id = string(capture(row.source, 'id')), label = string(capture(row.source, 'label')), concurrency = capture(row.source, 'concurrencyRegion')
+    if (concurrency !== undefined && concurrency !== true || frames.has(row.box) || boxes.owner[row.box] !== row.owner || boxes.role[row.box] !== 'group' || source.identities.entries[row.owner]?.id !== id || source.identities.entries[row.owner]?.role !== 'group') refused()
+    for (const key of ['poolLane', 'sideHeader', 'headerMinHeight', 'titleOffset']) if (capture(row.source, key) !== undefined) refused()
+    return Object.freeze({ reference, owner: row.owner, box: row.box, metadata: prepareDrawingGroupMetadata(row, id, label, concurrency, appearance, capture), children: row.children })
+  })
+  const endpointOwners = new Set([...nodes.map(node => node.owner), ...groups.map(group => group.owner)])
+  const edges = source.edges.map((row, reference) => {
+    const identity = source.identities.entries[row.owner]
+    if (!identity || identity.role !== 'edge' || identity.from !== row.from || identity.to !== row.to) refused()
+    return Object.freeze({ reference, owner: row.owner, metadata: prepareDrawingEdgeMetadata(row, source.identities, endpointOwners, appearance, capture) })
+  })
+  if (source.notes.length && plan.family.id !== 'state') refused()
+  const notes = source.notes.map((row, reference) => {
+    const id = string(capture(row.source, 'id')), target = string(capture(row.source, 'target')), text = string(capture(row.source, 'text')), side = capture(row.source, 'side'), block = row.textBlock
+    if (side !== 'left' && side !== 'right' || !isRetainedPixelText(block) || !isImmutablePixelTextPart(block) || block.fontSize !== appearance.style.edgeLabelFontSize || block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined) refused()
+    if (!endpointOwners.has(row.targetOwner) || source.identities.entries[row.targetOwner]?.id !== target || source.identities.entries[row.owner]?.id !== id || source.identities.entries[row.owner]?.role !== 'note') refused()
+    return Object.freeze({ reference, owner: row.owner, box: row.box, targetOwner: row.targetOwner, targetKind: row.targetKind, metadata: Object.freeze({ id, target, side, text, textBlock: block }) })
+  })
+  if (notes.length) {
+    captureLeafPaint({ fill: appearance.style.groupHeaderFillColor ?? 'var(--_group-hdr)', stroke: appearance.style.groupBorderColor ?? 'var(--_node-stroke)', strokeWidth: '0.75' })
+    if (safeCssPaint(appearance.style.edgeTextColor ?? 'var(--_text-sec)') === undefined) refused()
+  }
+  const title = restored.title
+  if (title && (appearance.style.groupFont && safeCssFontFamily(appearance.style.groupFont) === undefined || appearance.style.groupTextColor !== undefined && safeCssPaint(appearance.style.groupTextColor) === undefined)) refused()
+  const occurrences = graphEdgeOccurrences(edges.map(edge => edge.reference), reference => edges[reference]!.metadata, reference => source.geometry.paths.pointCount[source.edges[reference]!.path]!, new Set([...nodes.map(node => node.metadata.id), ...groups.map(group => group.metadata.id)]))
+  const verify = () => { source.verify(); for (const guard of guards) guard() }
+  verify()
+  return Object.freeze({ source, canvas: restored.canvas, request, ...(title ? { title } : {}), nodes: Object.freeze(nodes), groups: Object.freeze(groups), groupRoots: restored.groupRoots, noteInputs: Object.freeze({ notes: source.notes, verify }), notes: Object.freeze(notes), edges: Object.freeze(edges), occurrences: Object.freeze(occurrences), appearance, colors, verify })
 }
 
 /** One genuine source program over numeric frame references. No legacy graph
