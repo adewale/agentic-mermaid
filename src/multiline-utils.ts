@@ -258,7 +258,9 @@ export function renderMultilineText(
   literalText = false,
   observer?: PreparedTextEmissionObserver,
   xml?: XmlScalarObserver,
+  captureParts?: (beforeAttributes: string, automaticAttributes: string, afterAttributes: string) => void,
 ): string {
+  const originalAttrsLength = captureParts ? attrs.length : 0
   const block = typeof text === 'string' ? undefined : text
   const value = block ? block.text : text as string
   const lines = block ? block.lines : value.split('\n')
@@ -285,14 +287,23 @@ export function renderMultilineText(
   const advanceAttrs = (length: string | undefined) => length === undefined ? '' : ` textLength="${length}" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"`
   const x = formatSvgNumber(cx), y = formatSvgNumber(cy)
   const strategy = viewerShaping ? 'viewer-shaping' : block?.lineBlocks.some(line => line.fragments) ? 'positioned-fragments' : 'continuous-fit'
+  // Both byte streams share this actual payload/fragment walk. Only the
+  // caller's root attributes differ; automatic text attributes stay identical.
+  const beforeAttributes = `<text x="${x}" y="${y}" `
 
   // Single line — simple text element
   if (lines.length === 1) {
     const dy = fontSize * baselineShift
     const writtenDy = viewerShaping ? undefined : formatSvgNumber(dy), textLength = advanceLength(0)
     if (block) observer?.(Object.freeze({ kind: 'root', strategy, block, x, y, ...(writtenDy !== undefined ? { dy: writtenDy } : {}), ...(textLength !== undefined ? { textLength } : {}), anchor, text: block.text }))
-    if (viewerShaping) return `<text x="${x}" y="${y}" ${attrs}>${renderPreparedLine(block, 0, cx, anchor, cy + dy, observer, xml)}</text>`
-    return `<text x="${x}" y="${y}" ${attrs} dy="${writtenDy}"${advanceAttrs(textLength)}>${renderLine(value, 0)}</text>`
+    if (viewerShaping) {
+      const afterAttributes = `>${renderPreparedLine(block, 0, cx, anchor, cy + dy, observer, xml)}</text>`
+      captureParts?.(beforeAttributes, attrs.slice(originalAttrsLength), afterAttributes)
+      return beforeAttributes + attrs + afterAttributes
+    }
+    const afterAttributes = ` dy="${writtenDy}"${advanceAttrs(textLength)}>${renderLine(value, 0)}</text>`
+    captureParts?.(beforeAttributes, attrs.slice(originalAttrsLength), afterAttributes)
+    return beforeAttributes + attrs + afterAttributes
   }
 
   // Multi-line — use tspan elements with vertical centering
@@ -312,7 +323,9 @@ export function renderMultilineText(
     return `<tspan x="${x}" ${position}${advanceAttrs(textLength)}>${renderLine(line, i)}</tspan>`
   }).join('')
 
-  return `<text x="${x}" y="${y}" ${attrs}>${tspans}</text>`
+  const afterAttributes = `>${tspans}</text>`
+  captureParts?.(beforeAttributes, attrs.slice(originalAttrsLength), afterAttributes)
+  return beforeAttributes + attrs + afterAttributes
 }
 
 /**
