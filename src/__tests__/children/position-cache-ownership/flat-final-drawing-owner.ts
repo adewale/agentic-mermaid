@@ -1,3 +1,4 @@
+import { graphFinalSnapshotOperations } from '../../../layout/final-graph-program.ts'
 import assert from 'node:assert/strict'
 import { renderMermaidSVG } from '../../../index.ts'
 import { resolveRenderRequestForExecution } from '../../../render-contract.ts'
@@ -40,7 +41,7 @@ withCachedFinalGraphOwner(policy.descriptor, key, request, (_, nested) => {
 })
 // Actual final publication replaces the previous dependent drawing. Its
 // returned fresh operation follows the original pending/first-use policy.
-const fresh = retainProducedFinalGraphProgram({ descriptor: policy.descriptor, key, request, program: read.program.program, decisionOwner: layout })
+const fresh = retainProducedFinalGraphProgram({ descriptor: policy.descriptor, key, request, program: read.program.program, decisionOwner: layout, snapshots: graphFinalSnapshotOperations })
 assert.ok(fresh, 'expected retained actual final program')
 assert.equal(fresh.fresh, true)
 assert.equal(cachedDirectDrawingForOwner(request, fresh), undefined)

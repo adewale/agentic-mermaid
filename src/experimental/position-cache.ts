@@ -11,17 +11,17 @@ import { isImmutablePixelTextPart, isRetainedPixelText, transferRetainedPixelTex
 import { estimatedResidency } from './cache-residency.ts'
 import { WeightedLru } from './weighted-lru.ts'
 import { isOwnedFamily } from './owned-family.ts'
-import { captureFinalGraphProgram, materializeFinalGraphProgram, type FlatFinalGraphProgram, finalProgramResidency, freezePositionedGraph, isFinishedPositionedGraph, hasMutableFinalGraphProgramme } from '../layout/positioned-values.ts'
+import { type FlatFinalGraphProgram, type FinalGraphSnapshotOperations, finalPositionedOwner, freezePositionedGraph, isFinishedPositionedGraph, hasMutableFinalGraphProgramme } from '../layout/positioned-values.ts'
 
 const familyIds = new WeakMap<object, number>()
 let nextFamilyId = 0
 interface PositionedValue { result: FamilyLayoutResult; projection?: FamilyPositionedView }
-type PositionedSnapshot = PositionedValue | Readonly<{ kind: 'graph-final'; program: FlatFinalGraphProgram; copied: boolean; compatibility: WeakRef<object>[] }>
+type PositionedSnapshot = PositionedValue | Readonly<{ kind: 'graph-final'; program: FlatFinalGraphProgram; copied: boolean; compatibility: WeakRef<object>[]; materialize: FinalGraphSnapshotOperations['materialize'] }>
 export type CachedFinalGraphProgram = Extract<PositionedSnapshot, { kind: 'graph-final' }>
 
 function snapshotValue(value: PositionedSnapshot): PositionedValue {
   if (!('program' in value)) return value
-  const restored = materializeFinalGraphProgram(value.program, value.compatibility)
+  const restored = value.materialize(value.program, value.compatibility)
   transferGraphLayoutDecisions(value, restored.result)
   retainedResults.add(restored.result)
   if (value.copied) copiedResults.add(restored.result)
@@ -414,8 +414,10 @@ function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, 
   const familyId = (family as { readonly id?: unknown }).id
   if ((finishedGraph || hasMutableFinalGraphProgramme(value.positioned)) && isOwnedFamily(family) && (familyId === 'flowchart' || familyId === 'state')) {
     const compatibility: WeakRef<object>[] = []
-    const program = captureFinalGraphProgram(retained, weight - fixedWeight, compatibility, snapshot)
-    if (program) retained = Object.freeze({ kind: 'graph-final', program, copied: copy, compatibility })
+    const owner = finalPositionedOwner(snapshot.result.positioned)
+    if (!owner) throw new TypeError('Final field program requires the actual finished graph')
+    const program = owner.snapshots.capture(retained, weight - fixedWeight, compatibility, snapshot)
+    if (program) retained = Object.freeze({ kind: 'graph-final', program, copied: copy, compatibility, materialize: owner.snapshots.materialize })
   }
   transferGraphLayoutDecisions(value, retained)
   if (copy && !('program' in retained)) transferGraphLayoutDecisions(value, retained.result)
@@ -560,12 +562,12 @@ export function finishedDirectDrawingForOwner(request: object, owner: DirectDraw
 /** The enrolled direct producer publishes only its completed source field
  * program. This is an internal cache write, never a public restore/receipt API. */
 export function retainProducedFinalGraphProgram(publication: FinalGraphPublicationData): DirectDrawingOwner | undefined {
-  const { descriptor: family, key, program, decisionOwner } = publication
+  const { descriptor: family, key, program, decisionOwner, snapshots } = publication
   const fixedWeight = key.length * 2 + estimatedResidency(graphLayoutDecisionsOf(decisionOwner), MAX_WEIGHT) + 1024
-  const fieldWeight = finalProgramResidency(program, MAX_WEIGHT, immutableTextWeight)
+  const fieldWeight = snapshots.residency(program, MAX_WEIGHT, immutableTextWeight)
   const weight = fixedWeight + fieldWeight
   if (weight > MAX_WEIGHT) { observeCache('positioned-layout', 'store-skipped', 'weight-limit'); return }
-  const retained: PositionedSnapshot = Object.freeze({ kind: 'graph-final', program: Object.freeze({ ...program, weight: fieldWeight }), copied: false, compatibility: [] })
+  const retained: PositionedSnapshot = Object.freeze({ kind: 'graph-final', program: Object.freeze({ ...program, weight: fieldWeight }), copied: false, compatibility: [], materialize: snapshots.materialize })
   transferGraphLayoutDecisions(decisionOwner, retained)
   directResidency.set(retained, { locallyRepeated: false })
   const isolated = publishPositionedSnapshot(family, key, retained, weight)

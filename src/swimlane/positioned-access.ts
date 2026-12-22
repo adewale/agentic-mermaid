@@ -1,3 +1,4 @@
+import { graphFinalSnapshotOperations } from '../layout/final-graph-program.ts'
 import { layoutElkGraphPlacementSync, retainGraphText, translatePositionedGraph } from '../layout-engine.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { type ShapeRoutingInput } from '../shape-outline.ts'
@@ -25,7 +26,7 @@ export function constructSwimlaneFinalGraph(read: {
   const result = uncertified ? { ...positioned, uncertifiedLayout: uncertified } : positioned
   const programme = fields.map(([key]) => key)
   if (uncertified) programme.push('uncertifiedLayout')
-  retainSwimlaneFinalFieldOrder(result, programme)
+  retainSwimlaneFinalFieldOrder(result, programme, graphFinalSnapshotOperations)
   return result
 }
 

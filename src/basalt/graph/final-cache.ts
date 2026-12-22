@@ -2,7 +2,8 @@ import { finalFamilyReceipt, withFinalFamilyCheck } from '../../positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { assessFamilyLayoutRead, isBox } from '../../family-rubric.ts'
 import type { CertifiedRouteRead } from './candidate.ts'
-import { assembledGraphFields, graphNodeMetadata, graphGroupMetadata, stateNoteMetadata, finalGraphProgramFields } from '../../layout/positioned-values.ts'
+import { assembledGraphFields, graphNodeMetadata, graphGroupMetadata, stateNoteMetadata } from '../../layout/positioned-values.ts'
+import { finalGraphProgramFields } from '../../layout/final-graph-program.ts'
 import { type RouteStorage } from './route/model.ts'
 import { projectGraphFields } from '../../agent/layout-to-rendered.ts'
 import type { FlatFinalGraphProgram } from '../../layout/positioned-values.ts'
@@ -75,7 +76,7 @@ export function finalFieldWriter() {
   })
 }
 
-export { finalProgramResidency } from '../../layout/positioned-values.ts'
+export { finalProgramResidency } from '../../layout/final-graph-program.ts'
 
 /** Run the ORIGINAL final family projection over current constructor rows.
  * Its result is encoded directly, never a RenderedLayout/PositionedGraph. */

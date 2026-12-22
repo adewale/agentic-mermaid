@@ -1,6 +1,6 @@
 import { drawnStateNoteLeader } from '../../../state-note-connector.ts'
 import type { CachedFinalGraphProgram } from '../../../experimental/position-cache.ts'
-import { finalGraphProgramFields } from '../../../layout/positioned-values.ts'
+import { finalGraphProgramFields } from '../../../layout/final-graph-program.ts'
 import { createIdentityTable } from '../../core/ids.ts'
 import { rectangleFromSize } from '../../../shared/rectangle.ts'
 import { transferConstructedBundleRoute } from '../../../layout/bundle-routes.ts'
