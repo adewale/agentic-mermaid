@@ -13,7 +13,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
 import { buildStyleBlock, createCommonPaletteCssResolver, visitSvgOpenTagParts } from '../../theme.ts'
-import { isRecordedGraphDocument, assertRecordedGraphSource, readRecordedGraphPaintWork, writeGraphConnectors, type GraphCreationPaintWork, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
+import { isRecordedGraphDocument, assertRecordedGraphSource, readRecordedGraphPaintWork, readRecordedGraphPaintProgram, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
 import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './viewport.ts'
 
@@ -95,6 +95,7 @@ export interface ConstructedGraphPaintInputs {
   readonly recorded: RecordedGraphDocument
   readonly header: GraphSourceHeaderRead
   readonly creation: GraphCreationPaintWork
+  readonly program: GraphSourcePaintProgram
 }
 const outputs = new WeakMap<object, ConstructedGraphPaintInputs>()
 export function isConstructedGraphSvg(value: unknown): value is WrittenGraphDocument { return value !== null && typeof value === 'object' && outputs.has(value) }
@@ -303,7 +304,7 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
       ...(policy ? { sourcePolicy: policy } : {}),
     }),
     limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The existing viewport policy mixes written header/shapes with raw paint/text; it is not final glyph/shape/shadow ink or computed CSS proof. Unsupported drawing contexts keep a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
-  outputs.set(written, Object.freeze({ recorded, header, creation: readRecordedGraphPaintWork(recorded) }))
+  outputs.set(written, Object.freeze({ recorded, header, creation: readRecordedGraphPaintWork(recorded), program: readRecordedGraphPaintProgram(recorded) }))
   return written
 }
 /** Exact default backend document boundary for the admitted graph subset. */
