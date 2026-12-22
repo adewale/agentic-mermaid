@@ -1973,6 +1973,20 @@ describe('Basalt closed numeric semantic and partial-border programs', () => {
     const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
     expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
     expect(writeFinalGraphSvg(recorded).svg).toContain('data-semantic-shape="h-cyl"')
+    for (const x of [-0, 16.1234567890123]) {
+      const source = 'flowchart TD\nA@{ shape: h-cyl, label: "" }', seeded = nativeRouteRequest(source, {}, {}, state => {
+        const node = state.nodes[0]!
+        state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(x, 1 / 3, 32.000000000002, 20.000000002) })
+      }), row = seeded.state.nodes[0]!, original = seeded.state.box(row.box)
+      const data = recordRouteGraphDocument(seeded.state, seeded.canvas, seeded.request), ordinary = writeFinalGraphSvg(data), captured = writeFinalGraphSvg(data, {}, true)
+      const oracle = currentGraphWriterOracle(seeded, source, {}, data)
+      expect(captured.backendSvg).toBe(writeGraphDocument(data).svg)
+      expect(captured.backendSvg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+      expect(captured.svg).toBe(ordinary.svg)
+      expect(certifyWrittenGraphPaint(captured)).toEqual(certifyWrittenGraphPaint(ordinary))
+      for (const field of ['x', 'y', 'width', 'height', 'right', 'bottom'] as const) expect(Object.is(seeded.state.geometry.boxes[field][row.box], original[field])).toBe(true)
+      expect(Object.is(seeded.state.geometry.boxes.x[row.box], x)).toBe(true)
+    }
   })
 
 })
@@ -2238,15 +2252,19 @@ describe('Basalt authentic final output gate', () => {
       const value = nativeRouteRequest(source)
       const frame = value.state.box(value.canvas)
       value.state.geometry.setBox(value.canvas, { owner: value.state.geometry.boxes.owner[value.canvas]!, role: 'region', ...rectangleFromSize(frame.x, frame.y, width, frame.height) })
-      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded), captured = writeFinalGraphSvg(recorded, {}, true)
       const oracle = currentGraphWriterOracle(value, source, {}, recorded)
       expect(Number(formatSvgNumber(width))).toBe(width)
+      expect(captured.backendSvg).toBe(writeGraphDocument(recorded).svg)
+      expect(captured.svg).toBe(output.svg)
       if (width > 1_000_000) {
         expect(() => drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)).toThrow('scene.width')
         expect(() => finishWrittenGraphSvg(output)).toThrow('scene.width')
+        expect(() => finishWrittenGraphSvg(captured)).toThrow('scene.width')
       } else {
         expect(drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true).svg).toBe(writeGraphDocument(recorded).svg)
         expect(finishWrittenGraphSvg(output).svg).toBe(output.svg)
+        expect(finishWrittenGraphSvg(captured).paint).toEqual(finishWrittenGraphSvg(output).paint)
       }
     }
   })
