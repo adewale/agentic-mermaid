@@ -1096,6 +1096,54 @@ if a family's Basalt path is not faster than its current one.
       timed the direct entry point, which skips paint certification, and
       understated the gap.
 
+14. Basalt becomes a true replacement (owner decision, 22 December 2026,
+    after the cutover preview). It supersedes decision 12's scope.
+    - **Evidence.** The measurement-only cutover preview
+      (`basalt/cutover-preview`, `c80f6696b`) switched flowchart and state
+      to Basalt by default, and output stayed identical on all 656 real
+      diagrams. But the cutover makes only 22 lines of old code deletable:
+      - Basalt's 11,310 lines call 51,491 lines in 306 older modules. Those
+        include all of `renderer.ts`, the route passes, `route-finishing.ts`
+        and `scene/paint-certification.ts`, and other families use almost
+        all of them.
+      - Flowchart's download grows by 103 KB gzip, and heap after GC rises
+        from 66.7 to 71.1 MB.
+      - New renders are 1.05–1.17× slower.
+      - PNG, the sketch looks, `layoutSafety: 'strict'`, `verify`, layout
+        JSON and the Scene API still need the old path.
+
+      Basalt as built is a layer over the old pipeline, so decision 9
+      cannot be met at A1.
+    - **Target.** Basalt owns every stage after admission for the graph
+      families: placement around the ELK kernel, routing, the SVG writer,
+      paint certification, and a Scene adapter for PNG, the sketch looks,
+      strict mode, `verify` and layout JSON. It calls shared algorithm
+      kernels (parser, ELK layered kernel, text measurement) on its own
+      data, not the old pipeline's stages and object shapes.
+    - **The graph kit is the first cutover unit.** The first cutover takes
+      the graph-layout families together: flowchart, state, agentflow,
+      usecase, swimlane, c4, block, er, class and architecture. Only then
+      do the old pipeline's modules lose their last users, and decision 9
+      is measured at that cutover.
+    - **Kept.** Decision 6 (geometry identical, G1 byte-identical public
+      SVG), G3 (certification never more favourable than the original),
+      G4, G7 (decision 13) and G8.
+    - **Cut.**
+      - The Phase A compatibility replays (work-unit charges and
+        per-attribute byte deltas) and work-count equality with the
+        original. Basalt keeps a bound on its own work and output, so
+        hostile input still stops.
+      - Stability re-checks inside staging (R4-1).
+      - The old path's read and visitor programs added only for Basalt,
+        once Basalt owns its reads.
+      - Lane work that does not move a gate.
+    - **Safety net first.** The test preload sets
+      `AGENTIC_MERMAID_SCENE_ASSERTIONS=1`, and Basalt declines such
+      requests, so `bun test` never runs Basalt through the public API.
+      Fixing that comes before porting.
+    - **Execution.** The owner's session runs and integrates the work with
+      its own agents: decision 12's integration note continues.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
