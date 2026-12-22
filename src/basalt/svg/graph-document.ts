@@ -1,6 +1,6 @@
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from '../../shared/graphical-output.ts'
-import { applyOutputSecurityFindings, hasOnlyXmlCharacters, type SecurityFindings, type OutputSecurityDiagnostic } from '../../output-security.ts'
+import { applyOutputSecurityFindings, hasOnlyXmlCharacters, isSafeActionHref, type SecurityFindings, type OutputSecurityDiagnostic } from '../../output-security.ts'
 import { assertFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
@@ -130,6 +130,7 @@ function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean, xml?: 
 }
 
 function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument, final: boolean, escape: (value: string) => string): { svg: string; observation: WrittenGraphWrapper } {
+  if (wrapper.href && !isSafeActionHref(wrapper.href)) throw new TypeError('Graph node interaction must be a safe inert href')
   const kind = wrapper.kind
   const className = kind === 'edge-label' || kind === 'subgraph' || kind === 'concurrency-region' ? kind : wrapper.className!
   const pose = wrapper.icon?.box, boxes = recorded.geometry.boxes

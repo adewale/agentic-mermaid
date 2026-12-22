@@ -309,7 +309,7 @@ describe('Basalt real graph rectangular node writer', () => {
         expect(actualNodes.get(node.source.id)).toBe(publicNodes.get(node.source.id))
         const first = written.components.labelLeaves!.observation.operations.find(op => op.declaredOwner.id === node.source.id)!
         expect(Number.isFinite(first.numbers['stroke-width'])).toBe(true)
-        if (node.source.inlineStyle?.['stroke-width']) expect(first.numbers['stroke-width']).toBe(Number.parseFloat(first.paint.strokeWidth!))
+        if (ctx.positioned.nodes.find(expected => expected.id === node.source.id)!.inlineStyle?.['stroke-width']) expect(first.numbers['stroke-width']).toBe(Number.parseFloat(first.paint.strokeWidth!))
         if (node.source.href) expect(actualNodes.get(node.source.id)!.includes('data-href=')).toBe(options.security !== 'strict')
       }
       expect(written.components.labelLeaves!.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
@@ -318,6 +318,11 @@ describe('Basalt real graph rectangular node writer', () => {
   test('unsafe authored paint is rejected at emission and unsafe interactions stay inert', () => {
     const source = 'flowchart TD\nA[Box]\nclick A "javascript:alert(1)"', value = nativeRouteRequest(source), output = writeFinalGraphSvg(recordRouteGraphDocument(value.state, value.canvas, value.request))
     expect(output.svg).not.toContain('data-href="javascript:')
+    const recorded = recordSourceGraph('flowchart TD\nA[Box]\nclick A "https://example.test/safe"')
+    const wrapper = recorded.events.find(event => event.kind === 'open' && event.wrapper.kind === 'node')
+    if (!wrapper || wrapper.kind !== 'open') throw new Error('Missing actual produced node wrapper')
+    Object.assign(wrapper.wrapper, { href: 'javascript:alert(1)' })
+    expect(() => writeGraphDocument(recorded)).toThrow('safe inert href')
     for (const style of ['fill:url(https://evil.invalid/paint)', 'stroke-width:calc(1px + 2px)']) {
       expect(() => writeGraphDocument(recordSourceGraph(`flowchart TD\nA[Box]\nstyle A ${style}`))).toThrow()
     }
@@ -463,8 +468,8 @@ describe('Basalt actual graph connector and marker writer', () => {
         }
       }
       backedOff += written.observation.resourceIds.filter(id => id.includes('-back')).length
-      expect(written.labels).toEqual(oracle.labels)
-      expect(writeGraphConnectors(recordSourceGraph(source, (ctx).request.renderOptions), { idPrefix: options.idPrefix, compact: options.compact }).labels).toEqual(oracle.labels)
+      const document = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: Boolean(sceneBackendContext(ctx.request).style) })
+      expect(publicConnectorParts(document.svg).labels).toEqual(oracle.labels)
     }
     expect(controls).toBeGreaterThan(0)
     expect(invisible).toBeGreaterThan(0)
@@ -484,27 +489,36 @@ describe('Basalt actual companion edge labels', () => {
     )
     let labels = 0, retained = 0, distinct = 0, invisible = 0
     for (const source of sources) for (const options of [{}, { idPrefix: 'labels-', compact: true, shadow: true, font: 'IBM Plex Sans', style: { roles: { edge: { bendRadius: 12, fontSize: 15 } } } }] satisfies RenderOptions[]) {
-      const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), written = writeGraphConnectors(recorded, { idPrefix: options.idPrefix, compact: options.compact })
-      const oracle = publicConnectorParts(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
-      expect(written.labels).toEqual(oracle.labels)
-      expect(written.connectors.filter(Boolean)).toEqual(oracle.connectors)
-      expect(written.definitions).toBe(oracle.definitions)
-      expect(written.labelLeaves!.source).toEqual(written.source)
-      for (const [index, group] of recorded.labelGroups.entries()) {
-        const sourceOp = recorded.operations.find(op => op.metadata.id === group.connectorSceneId && op.metadata.publicId === group.connectorPublicId)!
-        expect(sourceOp).toBeDefined()
-        expect(recorded.identities[group.owner]!.id).toBe(group.id)
-        const wrapper = scanSvgStartTags(written.labels[index]!)[0]!
-        expect(wrapper.attributes.some(attribute => attribute.name === 'data-id' || attribute.name === 'data-role')).toBe(false)
-        if (group.connectorPublicId !== group.connectorSceneId) distinct++
+      const ctx = graphContext(source, options), recorded = recordSourceGraph(source, ctx.request.renderOptions)
+      const written = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: Boolean(sceneBackendContext(ctx.request).style) })
+      const actual = publicConnectorParts(written.svg), oracle = publicConnectorParts(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
+      expect(actual.labels).toEqual(oracle.labels)
+      expect(actual.connectors).toEqual(oracle.connectors)
+      expect(actual.definitions).toBe(oracle.definitions)
+      expect(written.components.labelLeaves!.source).toEqual(written.source)
+      const groups = written.emission.tape.filter(event => event.kind === 'open' && event.wrapper.presentation.kind === 'edge-label')
+      const labeled = recorded.operations.filter(operation => operation.metadata.label)
+      expect(groups.length).toBe(labeled.length)
+      for (const [index, event] of groups.entries()) {
+        if (event.kind !== 'open') throw new Error('Missing actual label group')
+        const sourceOp = labeled[index]!, group = event.wrapper
+        expect(group.declaredOwner.id).toBe(group.diagnosticIdentity.id)
+        expect(group.presentation.from).toBe(sourceOp.metadata.from); expect(group.presentation.to).toBe(sourceOp.metadata.to)
+        expect(group.publicIdentity).toBeUndefined()
+        const tag = scanSvgStartTags(actual.labels[index]!)[0]!
+        expect(tag.attributes.some(attribute => attribute.name === 'data-id' || attribute.name === 'data-role')).toBe(false)
+        if (sourceOp.metadata.publicId !== sourceOp.metadata.id) distinct++
         if (sourceOp.metadata.style === 'invisible') invisible++
-        const textOp = recorded.labelList!.operations.slice(group.first, group.first + group.count).find(op => op.kind === 'prepared-text')!
+        const textEvent = written.emission.tape.find(child => child.kind === 'leaf' && child.ancestors?.wrapper === group && recorded.labelList.operations[child.operationIndex]!.kind === 'prepared-text')
+        if (!textEvent || textEvent.kind !== 'leaf') throw new Error('Missing actual label leaf')
+        const textOp = recorded.labelList.operations[textEvent.operationIndex]!
         if (textOp.kind !== 'prepared-text') throw new Error('Missing actual label preparation')
-        const block = recorded.labelList!.texts[textOp.text]!
+        const block = recorded.labelList.texts[textOp.text]!
         expect(ctx.positioned.edges.some(edge => edge.labelBlock === block)).toBe(true)
+        expect(textOp.owner).toBe(sourceOp.identity)
         retained++
       }
-      expect(written.labelLeaves!.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
+      expect(written.components.labelLeaves!.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
       labels += oracle.labels.length
     }
     expect(labels).toBeGreaterThan(10)
@@ -644,13 +658,16 @@ describe('Basalt complete closed graph document', () => {
 
     expect(other.source.identity).not.toBe(written.source.identity)
     expect(written.boundary).toBe('final')
-    const fractionalContext = { ...ctx, positioned: { ...ctx.positioned, width: 321.123456789012345, height: 234.987654321098765 } }
-    const fractional = recordSourceGraph(source, (fractionalContext).request.renderOptions)
+    const fractionalInput = nativeRouteRequest(source), frame = fractionalInput.state.box(fractionalInput.canvas)
+    fractionalInput.state.geometry.setBox(fractionalInput.canvas, { owner: fractionalInput.state.geometry.boxes.owner[fractionalInput.canvas]!, role: 'region', ...rectangleFromSize(frame.x, frame.y, 321.123456789012345, 234.987654321098765) })
+    const fractional = recordRouteGraphDocument(fractionalInput.state, fractionalInput.canvas, fractionalInput.request)
+    const fractionalContext = currentGraphWriterOracle(fractionalInput, source, {}, fractional)
     for (const output of [writeGraphDocument(fractional), writeFinalGraphSvg(fractional)]) {
       const root = scanSvgStartTags(output.svg)[0]!, attrs = Object.fromEntries(root.attributes.map(attribute => [attribute.name, attribute.value]))
-      expect(output.viewport.width).toBe(Number(attrs.width))
-      expect(output.viewport.height).toBe(Number(attrs.height))
-      expect(output.viewport.width).not.toBe(fractionalContext.positioned.width)
+      const viewBox = attrs.viewBox!.split(/\s+/).map(Number)
+      expect(output.viewport.sourceFrame.width).toBe(Number(attrs.width)); expect(output.viewport.sourceFrame.height).toBe(Number(attrs.height))
+      expect(output.viewport.width).toBe(viewBox[2]!); expect(output.viewport.height).toBe(viewBox[3]!)
+      expect(output.viewport.sourceFrame.width).not.toBe(fractionalContext.positioned.width)
     }
   })
   test('circle arithmetic and two-circle terminals retain original operands and per-child identity/paint', () => {
