@@ -10,7 +10,8 @@ export function createRouteEdgeData(presentation: RouteEdge['presentation'], lab
 }
 
 /** Shape semantics are shared; each caller supplies its current live frame. */
-export function routeNodeShape<Frame extends Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>>(node: Pick<RouteLayoutNode, 'source' | 'inlineStyle'>, frame: Frame) {
+export function routeNodeShape(node: Pick<RouteLayoutNode, 'source' | 'inlineStyle'>, frame: Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>) {
   const source = node.source
-  return { ...frame, id: source.id, shape: source.shape, semanticShape: source.semanticShape, borders: source.borders, inlineStyle: node.inlineStyle }
+  return { x: frame.x, y: frame.y, width: frame.width, height: frame.height,
+    id: source.id, shape: source.shape, semanticShape: source.semanticShape, borders: source.borders, inlineStyle: node.inlineStyle }
 }
