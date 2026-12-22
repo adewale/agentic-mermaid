@@ -21,6 +21,10 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
   (27 inputs, about 80 s). Run the same command on a candidate before
   integrating and compare its `timeRatio` with the latest Quick value; it also
   reports identical outputs and peak RSS / heap after GC for both paths.
+  Its noise is larger than first stated: on identical source (`2269af4cf` vs
+  `a2cc43207`, which changed only docs and eval scripts) it read 4.73, 4.60 and
+  4.22. Treat a Quick change under about 10% as noise; run before and after
+  back to back on the same machine, and repeat once if the result is close.
 - **Peak RSS** is the renderer process's maximum resident memory while rendering
   the corpus (includes module load). **Heap after GC** is the JS heap after a full
   collection at the end: growth there across checks suggests retention.
