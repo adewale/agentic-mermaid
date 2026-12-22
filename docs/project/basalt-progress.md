@@ -84,6 +84,29 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Actual backend conformance at the closed drawing boundary
+
+- Fixed the previously recorded first-public custom-profile gap with af7445f6d.
+  The final same-slab writer reads the actual selected backend's original
+  conformance report after actual title/check and before drawing. Cached drawing
+  uses the same boundary. The original report owns execution, once-only reuse
+  and failures; no callback replay, synthetic counts or new registry. Record-only
+  low-level capture remains outside the final drawing check.
+- Clean frozen9dd comparison first retained a real RED: the closed path omitted
+  the post-title `depends on` measurement. Fixed cold/repeat/comment requests have
+  exact full query order, title and SVG. A separate throwing-measurement run at
+  e139b4f1c also matches the source's actual retry/fallback behavior; no callback
+  was subtracted. closed-profile-conformance-{red,green,throw-green}.{json,log}
+  retain all evidence outside Git.
+- Root focused closed-SVG/final-cache/conformance22 tests/1,131 assertions pass;
+  final isolated callback/failure3 tests/7 assertions pass, including actual failed
+  report refusal in ordinary/strict modes with one original report execution.
+  Lint3/diff and canonical core then pinned repo typechecks pass. Source default
+  rendering was untouched; no broad suite or timing collection was repeated.
+- Baseline lane adopted the same code for its ongoing cache integration. This
+  qualifies the bounded closed drawing boundary, not whole public warm-cache
+  lifecycle, complete paint receipts, G1–G8 or any cutover.
+
 ### 2026-12-22 — Original final field programs and known/mixed media
 
 - Integrated code-only c137afa88/bf3d5fc39/f6e9f9f9f: actual final projection
