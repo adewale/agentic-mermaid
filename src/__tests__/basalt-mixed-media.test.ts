@@ -90,3 +90,35 @@ test('plain known icons preserve raw source pose and formatted final transform o
   expect(output.emission.surfaceGeometry.boxes.width[glyph.geometry.pose]).toBe(50)
   expect(output.viewport.sourcePolicy).toBeDefined()
 })
+
+test('an actually ignored image retains its raw string while selected icon output stays unchanged', () => {
+  const image = 'ignored\u0001image'
+  for (const icon of ['book', 'fa:user']) {
+    const source = `flowchart LR\nA@{ icon: "${icon}", img: "${image}", label: "Actual ignored data" }`
+    const mixed = writeCertifiedColdRouteGraphSvg(source, {}, {}).output
+    expect(mixed.svg).toBe(renderMermaidSVG(source))
+    const iconOnly = writeCertifiedColdRouteGraphSvg(source.replace(`img: "${image}", `, ''), {}, {}).output
+    expect(mixed.svg).toBe(iconOnly.svg)
+    expect(readConstructedGraphPaintInputs(mixed).creation.operations).toBe(readConstructedGraphPaintInputs(iconOnly).creation.operations)
+    withRouteGraphProducer(source, {}, {}, producer => {
+      const value = producer.read(producer.produce()), node = value.state.nodes[0]!
+      expect(node.source.image).toBe(image)
+      const descriptor = Object.getOwnPropertyDescriptor(node.source, 'image'), revision = value.state.geometry.revision
+      let calls = 0
+      Object.defineProperty(node.source, 'image', { configurable: true, get() { calls++; return image } })
+      expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
+      expect(calls).toBe(0)
+      expect(value.state.geometry.revision).toBe(revision)
+      if (descriptor) Object.defineProperty(node.source, 'image', descriptor)
+      else Reflect.deleteProperty(node.source, 'image')
+      const outer = value.state.checkpoint(), before = value.state.geometry.points.x.length
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+      expect(output.svg).not.toContain('data-image-src=')
+      expect(output.svg).not.toContain(image)
+      expect(readConstructedGraphPaintInputs(output).creation.uncertain).toBe(false)
+      value.state.rollback(outer)
+      expect(value.state.geometry.points.x.length).toBe(before)
+      expect(() => readConstructedGraphPaintInputs(output)).toThrow()
+    })
+  }
+})
