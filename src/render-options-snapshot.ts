@@ -6,6 +6,7 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 import type { RenderOptions } from './types.ts'
 import type { resolveStyleStackWithFace, ResolvedStyleReference } from './scene/style-registry.ts'
 import { snapshotDeclarativeStyleValue } from './shared/declarative-style.ts'
+import { renderStagedGraph } from './basalt/graph/public-staging.ts'
 
 /** Typed configuration refusal shared by early async admission and the
  * canonical contract, so verification preserves configuration attribution. */
@@ -80,7 +81,9 @@ export interface CapturedGraphicalSelection {
   readonly render: StagedGraphicalRenderer | null
   readonly resolveAsync: AsyncStagedGraphicalResolver | undefined
 }
-let selection: CapturedGraphicalSelection = { render: null, resolveAsync: undefined }
+// Measurement-only candidate (G5/G6): Basalt is the default for every eligible
+// graphical SVG request; ineligible requests decline to the original pipeline.
+let selection: CapturedGraphicalSelection = { render: renderStagedGraph, resolveAsync: undefined }
 
 export function stagedGraphicalRenderer(): StagedGraphicalRenderer | undefined { return selection.render ?? undefined }
 
