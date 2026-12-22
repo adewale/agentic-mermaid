@@ -7,29 +7,29 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `cdddc1ac8`; normal pushes include the matching log.
+  source checkpoint: `1d8cd3309`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
-- Current priority: finish route projection reuse, qualify the combined recorder,
-  paint and build changes, then measure remaining routing overhead. Point/path reads
+- Current priority: CI verification and the next measured routing bottleneck.
+  Combined R2 source passes typechecks, full build and broad replay. Point/path reads
   are borrowed values; at quiet `06cc981cc`, flowchart50 sampled self is 0.47%.
   Index and route metadata work remain significant; no later timing is claimed.
-- Active lane: R2 route projection reuse. Recorder/error and cold Swimlane changes
-  are joined; those workers are paused. The declaration fix passes its isolated
-  maintained build proof and is installed in main. Core/repository checks passed
-  before R2; the combined source checks/replay wait for the projection unit.
+- Active lane: read-only analysis of seven new CPU profiles. Implementation
+  workers are paused; no renderer/compiler is running. R2 recorder, error,
+  projection and cold Swimlane units are joined. The maintained declaration
+  patch is installed and the combined full build passes. CI rerun follows push.
   Marker-peer rebuild diagnosis rejected the proposed cache change. Root integrates.
   Three writers maximum; preserve worktrees and cherry-pick code only.
-- Exact `cdddc1ac8` passes public SVG 656/656 in default and `look:tufte`
+- Exact `1d8cd3309` passes public SVG 656/656 in default and `look:tufte`
   styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
-  are unchanged. The sole event change is one deleted final-security inspection;
-  new event sequences agree across runtimes. Later `a5c18694c` conditionally
-  completes actual paint bindings; its broad cross-runtime replay is pending.
+  are unchanged against cdd outside conditional paint qualification. The sole
+  original event change is one deleted final-security inspection. Per runtime,
+  412 receipts exactly match original9dd; 22 retain conservative scope limits.
+  New event sequences agree across runtimes; no verdict exceeds original9dd.
   Unfitted shaping stays conservative; marker/stroke/viewport operands are bound.
-- Quiet source `06cc981cc`: maintained cold probe 0.67–0.73×501,
-  but 0.95–1.12× current public. Including final paint/security/digest gives
-  0.99–1.31× public. Public A/A shifted 29%; no aggregate speed win is claimed.
-  Several real diagrams remain slower. G7 is unmet; no cutover.
+- Quiet `1d8cd3309`: fully finished cold probe is 0.93–0.99× current public,
+  but 1.13–1.22× original9dd public. Public A/A shifts 19%; no aggregate speed
+  win is claimed. Several real diagrams remain slower. G7 is unmet; no cutover.
 - A1 remains unfinished: cold Swimlane qualification, complete paint and public gates
   are open. A2/A3 have not started. The earlier `basalt/writer` (`713092c2e`)
   intermediate-byte feature stays paused. The old cold Swimlane checkpoint
@@ -83,6 +83,49 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Combined R2 source qualified; performance still open
+
+At exact clean `1d8cd3309`, core retry and pinned repository checks pass, followed
+by the complete `bun run build` (Node ESM/DTS, browser IIFE/lazy and ZenUML).
+Initial core failure is a single optional saved-array assertion; `1d8cd3309`
+reverses assertion sides without changing runtime logic. Red/green logs remain:
+`/workspace/basalt-evidence/round-two-joined-{core,core-retry,repo,build}.log`.
+Public default and registered look:tufte each preserve all 656 original SVGs.
+Ordinary 217×2 in Bun 1.4.4, Node 24 and Chromium completes 1,302 calls with zero
+refusals, unexpected field/event/revision differences or local-binding failures.
+Per runtime, 412 paint receipts exactly match original9dd and differ from cdd
+only by proven conditional scope removal; 22 retain conservative scope. No status
+is more favorable than original9dd. Source guards remain stable. Initial Node
+spawn and Chromium socket EPERM failures are retained; exact elevated runs pass.
+Evidence: `/workspace/basalt-artifacts/g4-r2-1d8cd3309/`.
+
+Route projection `2ad2cdee5` builds edge data at actual row writes and shares
+current/proposed node-shape reads. Staged copy programmes remain unchanged.
+Claim absence/undefined, in-place junction mutation, original data pointers and
+LIFO undo are covered. Independent contracts review finds no concrete regression.
+Thirty-five focused tests pass, plus 13-file lint and canonical joined checks.
+The initial missing-node-ID regression is retained and repaired before source
+integration. The R2-2 CPU target still awaits the new profile analysis.
+
+Canonical browser gate still fails 66 byte ceilings in the same 23 other families;
+none is waived. Current public startup gzip is 7,541 bytes; budgeted Flowchart /
+State are 482,867 / 479,830, within their existing ceilings. These are current
+public request graphs, not Basalt cutover payload qualification. Raw failed gate
+and separate measurements: `round-two-joined-browser-gate.log` and
+`round-two-browser-measurement.json` under Basalt evidence.
+
+Quiet 17:39–17:43: ten serial captures (27 inputs, forward/reverse order), with
+all other workers stopped, preserve all 270 hashes and clean source guards.
+The full endpoint consumes final paint/security/digest. Current / before06cc
+ratios are 0.794 / 1.037; current / current-public 0.994 / 0.930; current /
+original9dd-public 1.127 / 1.216. Public A/A is 1.190, current-full 1.114,
+before-full 0.853. This is noisy cold diagnostic evidence, not a speed win or G7.
+Current full peak RSS is 327.5–329 MB versus before 341.4–342.6; post-GC heap
+61.5–61.6 versus 61.6–61.9 MB. Original-public heap is 52.9 MB. Seven maintained
+endpoint CPU profiles (finishing excluded) are collected separately for hotspot
+analysis. Evidence: `/workspace/basalt-artifacts/profile-round-two/`.
+No family cutover; A1–A3 remain unfinished.
 
 ### 2026-12-22 — Maintained declaration repair and final recorder cleanup
 

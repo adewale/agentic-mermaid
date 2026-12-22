@@ -245,7 +245,7 @@ cross-examination; corrections are noted in each.
   - G1 is 656/656 and G3 seeded defects still fail.
   - Writer tests pass.
 
-Response: **Implemented; joined gates pending.** 4889c87fd removes sourcePointRefs and 60 own-slab/recipe refusal sites across 4889c87fd and 68f26d9d7. Original command return sites supply actual source indices; derived endpoints/controls still append in original order. Owning 86 tests / 28,585 assertions and 14 clean raw geometry/revision/index/SVG/full-receipt/work/refusal controls pass, including caps and pressure. Closed programme/resource gates remain. Combined canonical checks and broad replay follow the remaining R2 units.
+Response: **Implemented; joined replay qualified.** 4889c87fd removes sourcePointRefs and 60 own-slab/recipe refusal sites across 4889c87fd and 68f26d9d7. Original command return sites supply actual source indices; derived endpoints/controls still append in original order. Owning 86 tests / 28,585 assertions and 14 clean raw geometry/revision/index/SVG/full-receipt/work/refusal controls pass, including caps and pressure. Closed programme/resource gates remain. At exact1d8cd3309, core/repository/full build pass, public656 is exact in both styles, and ordinary217×2×3-runtime complete fields/events/revisions preserve the documented conditional scope behavior. Cutover gates remain open.
 
 ### R2-2. Route accessors build new projections on every read (important; speed)
 
@@ -273,7 +273,7 @@ Response: **Implemented; joined gates pending.** 4889c87fd removes sourcePointRe
     0.5% in the same profile.
   - G1 and G4 are unchanged.
 
-Response: **In progress.** Oracle will share the consumed node-shape definition and create edge projections at row creation/replacement, preserving routeCertificate presence and fresh live box frames. The in-place junction claim setter also requires synchronization; staged enumeration policies must remain intact. The cloneObject target and G1/G4 remain required; no timing result is claimed.
+Response: **Implemented; CPU target pending.** 2ad2cdee5 creates edge projections on actual row writes, including junction claim mutation, and shares a shape constructor over current/proposal frames with source IDs retained. Staged enumeration/copy programmes are unchanged. Thirty-five focused tests and independent read-only review pass; exact1d8 core/repo/full build and public656×2 plus ordinary217×2×3-runtime replay pass. Seven quiet profiles are collected; cloneObject under0.5% is not yet established. Cold timing remains within noise and slower on several real cases; G7 is unmet.
 
 ### R2-3. Catch-all handlers turn programming errors into "uncertain" receipts (minor)
 
@@ -295,7 +295,7 @@ Response: **In progress.** Oracle will share the consumed node-shape definition 
   fails before the change and passes after. Budget-exhaustion tests still
   pass.
 
-Response: **Fixed in source; joined gates pending.** 7f64ccc00 catches only the explicit PhaseALimitError subtype (same RangeError messages). TypeError and unrelated RangeError propagate by identity after original payments. The retained red regression passes; eight owning controls / 1,149 assertions and 56 payment-boundary comparisons preserve depth, atomic exhaustion, caps and known failed output. Final 14-case complete geometry/receipt/work/refusal proof remains exact against clean360. No hidden programming error is converted into uncertainty.
+Response: **Fixed in source; joined replay qualified.** 7f64ccc00 catches only the explicit PhaseALimitError subtype (same RangeError messages). TypeError and unrelated RangeError propagate by identity after original payments. The retained red regression passes; eight owning controls / 1,149 assertions and 56 payment-boundary comparisons preserve depth, atomic exhaustion, caps and known failed output. Final 14-case complete geometry/receipt/work/refusal proof remains exact against clean360. No hidden programming error is converted into uncertainty.
 
 ### R2-4. The cold Swimlane path builds and discards a whole cache program (minor)
 
@@ -318,4 +318,4 @@ Response: **Fixed in source; joined gates pending.** 7f64ccc00 catches only the 
   - `basalt-swimlane-cold.test.ts` and the cache-hit against cold byte
     comparison pass.
 
-Response: **Fixed in source; joined gates pending.** 151a23db1 calls the shared projection/final-family assessment on the cold path without constructing discarded cache roots. The original encoder keeps its record order/dynamic fields. Thirteen tests / 350 assertions pass. All seven programmes across 21 cold/fill/warm calls are raw-JSON exact for SVG, full receipts/work, events, measurement queries and retained cache programme. Evidence: /workspace/basalt-artifacts/swimlane-cold-assessment/. No speed claim yet.
+Response: **Fixed in source; joined replay qualified.** 151a23db1 calls the shared projection/final-family assessment on the cold path without constructing discarded cache roots. The original encoder keeps its record order/dynamic fields. Thirteen tests / 350 assertions pass. All seven programmes across 21 cold/fill/warm calls are raw-JSON exact for SVG, full receipts/work, events, measurement queries and retained cache programme. Evidence: /workspace/basalt-artifacts/swimlane-cold-assessment/. No speed claim yet.
