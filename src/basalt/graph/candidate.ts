@@ -38,8 +38,7 @@ export interface CertifiedRouteRead {
   /** Selection-time authored membership, separate from pre-route metadata. */
   readonly membership: ReadonlyMap<number, readonly string[]>
 }
-/** A read is valid only inside its originating request and while the selected
- * geometry revision is unchanged. A receipt is layout evidence, never paint. */
+/** Selected layout data. A receipt is layout evidence, never paint. */
 export interface CertifiedRouteSelection { read(): CertifiedRouteRead }
 
 export interface CertifiedRouteLayoutEvidence {
@@ -51,7 +50,7 @@ export interface CertifiedRouteLayoutEvidence {
   readonly layoutOptimization?: LayoutOptimizationEvidence
 }
 export interface CertifiedRouteSvgResult {
-  /** Existing writer brand; paint and viewport retain their own statuses. */
+  /** Written output; paint and viewport retain their own statuses. */
   readonly output: WrittenGraphDocument
   readonly layout: CertifiedRouteLayoutEvidence
 }
@@ -63,9 +62,8 @@ export interface FinalGraphPublicationData {
   readonly program: FlatFinalGraphProgram
   readonly decisionOwner: object
 }
-/** Supplied-candidate entry for the maintained source controller. Production
- * handles are authenticated by the real request closure; neither a structural
- * producer object nor a caller-selected state/canvas can authorize a receipt.
+/** Supplied-candidate entry for the maintained source controller. The producer
+ * supplies the candidates assessed by the existing layout policy.
  * Default strategy recipes and optional search are separate from this supplied
  * plan; warm cache and junction contraction remain separate obligations. */
 export function withCertifiedRouteCandidates<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions,
@@ -98,13 +96,12 @@ function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, prepare
     let handle = certifyLayoutCandidateValues(authority, actual.candidates, actual.preliminary, producer.options.layoutSafety !== 'strict')
     withLayoutCost(facts(handle).retained, facts(handle).produced.options.layoutCost)
     if (prepared.complete) handle = prepared.complete(handle, authority, value => facts(value).retained.certification, (first, other) => {
-      // Cache only authenticated read closures for this synchronous scalar
-      // comparison; every path/dimension read still queries its actual slab.
-      const reads = new Map<RouteProduction, { value: ReturnType<typeof facts>; revision: number }>()
+      // Share scalar reads for the two candidates during comparison.
+      const reads = new Map<RouteProduction, ReturnType<typeof facts>>()
       const read = (handle: RouteProduction) => {
         let entry = reads.get(handle)
-        if (!entry) { const value = facts(handle); entry = { value, revision: value.geometry.revision }; reads.set(handle, entry) }
-        return entry.value
+        if (!entry) { entry = facts(handle); reads.set(handle, entry) }
+        return entry
       }
       const result = nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
         width: value => read(value).read.width(), height: value => read(value).read.height(),
@@ -144,7 +141,6 @@ function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, prepare
   }
   return consume(selected.produced, checkTitle, () => {
     if (!titleChecked) throw new TypeError('Selected layout title has not completed its actual check')
-    const revision = selected.geometry.revision
     return ({ read(): CertifiedRouteRead {
       const value = facts(handle)
       return ({ state: value.produced.state, canvas: value.produced.canvas, title: value.retained.title, layoutCost: value.produced.options.layoutCost,
@@ -177,8 +173,7 @@ interface ViewportTrial {
   readonly nodes: readonly number[]
 }
 
-/** Private search bookkeeping is keyed by the actual production/metric owner.
- * Every read still authenticates its originating root-scoped producer. */
+/** Search results keyed by the actual production. */
 function viewportCandidateBindings<T>(consume: (trial: ViewportTrial) => T) {
   const trials = new Map<RouteProduction, ViewportTrial>()
   const facts = (handle: RouteProduction) => {
@@ -194,10 +189,10 @@ function viewportCandidateBindings<T>(consume: (trial: ViewportTrial) => T) {
     labelWidth: (handle, at) => facts(handle).input.nodes[at]!.labelBlock?.width,
     label: (handle, at) => facts(handle).input.nodes[at]!.source.label,
     nonRegressing(first, other) {
-      const reads = new Map<RouteProduction, { value: ReturnType<typeof facts>; revision: number; paths: Map<number, ReturnType<RouteFinalInputs['pathPoints']>> }>()
+      const reads = new Map<RouteProduction, { value: ReturnType<typeof facts>; paths: Map<number, ReturnType<RouteFinalInputs['pathPoints']>> }>()
       const current = (handle: RouteProduction) => {
         let entry = reads.get(handle)
-        if (!entry) { const value = facts(handle); entry = { value, revision: value.input.geometry.revision, paths: new Map() }; reads.set(handle, entry) }
+        if (!entry) { const value = facts(handle); entry = { value, paths: new Map() }; reads.set(handle, entry) }
         return entry
       }
       const result = nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
@@ -214,10 +209,6 @@ function viewportCandidateBindings<T>(consume: (trial: ViewportTrial) => T) {
         members: handle => { const value = current(handle).value.input; return [...value.nodes.map((_, at) => ({ kind: 'node' as const, at })), ...value.edges.map((_, at) => ({ kind: 'edge' as const, at }))] },
         block: (handle, member) => { const value = current(handle).value.input; return member.kind === 'node' ? value.nodes[member.at]!.labelBlock : value.edges[member.at]!.labelBlock },
       })
-      for (const [handle, entry] of reads) {
-        facts(handle)
-        if (entry.value.input.geometry.revision !== entry.revision) throw new TypeError('Viewport geometry changed during comparison')
-      }
       return result
     },
   }

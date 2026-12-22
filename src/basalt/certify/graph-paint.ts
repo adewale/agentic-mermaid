@@ -49,7 +49,6 @@ export interface GraphPaintCheck {
 const absentPaint = (paint: string | undefined): boolean => paint === 'none' || paint === 'transparent' || paint !== undefined && tryParseCssColor(paint)?.[3] === 0
 const knownPaint = (paint: string | undefined): boolean => paint === undefined || absentPaint(paint) || tryParseCssColor(paint) !== null
 const finite = (box: Rectangle): boolean => [box.x, box.y, box.width, box.height, box.right, box.bottom].every(Number.isFinite) && box.width >= 0 && box.height >= 0
-const sameGeometry = (a: { readonly identity: symbol; readonly revision: number }, b: { readonly identity: symbol; readonly revision: number }): boolean => a.identity === b.identity && a.revision === b.revision
 const defaultPresentation = (own: { readonly transform: string; readonly opacity: string; readonly display: string; readonly visibility: string; readonly paintOrder: string }): boolean => own.transform === 'absent' && own.opacity === 'absent' && own.display === 'absent' && own.visibility === 'absent' && own.paintOrder === 'absent'
 
 /** Only a later opaque rectangle interior can prove supported text or a
@@ -139,8 +138,7 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
       if (![start.x, start.y, end.x, end.y].every(Number.isFinite) || start.x === end.x && start.y === end.y || start.x !== end.x && start.y !== end.y) { unknown(); continue }
       // All operands are the writer's post-format numbers. Nonrectangular
       // resource clipping/curved contours need a separate measured contract.
-      // The legacy math's Geometry type owns mutable arrays. Detach actual
-      // numeric operands, then freeze only these private copies at runtime.
+      // The shared marker math consumes point objects.
       const geometry: Extract<NonNullable<MarkerDescriptor['geometry']>, { kind: 'polygon' }> = { kind: 'polygon', points: element.geometry.points.map(point => ({ x: point.x, y: point.y })) }
 
       const marker: MarkerDescriptor = ({ id: definition.id, shape: definition.declaredShape,
@@ -161,27 +159,21 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
       if (!inkEstablished) issue({ code: 'UNMEASURED_PAINT', id: op.diagnosticId, message: 'No nonempty visible marker ink was established from the emitted definition' })
     }
   }
-  let lastOrder = -1
-  for (const event of emission.tape) {
+  for (let order = 0; order < emission.tape.length; order++) {
+    const event = emission.tape[order]!
     if (!work()) break
-    if (!sameGeometry(event.source, output.source) || event.order <= lastOrder) throw new TypeError('Graph emission order or source binding is inconsistent')
-    lastOrder = event.order
     if (event.kind !== 'leaf' && event.kind !== 'surface' && event.kind !== 'connector') continue
-    const expected = event.kind === 'leaf' ? emission.leafGeometry : event.kind === 'surface' ? emission.surfaceGeometry : emission.connectorGeometry
-    if (!sameGeometry(event.observed, expected)) throw new TypeError('Graph occurrence has a mismatched observation')
     if (!event.written) { nonPainting++; continue }
     if (event.kind !== 'leaf') {
       if (event.kind === 'connector') {
-        const op = output.components.observation.operations[event.operationIndex]
-        if (!op) throw new TypeError('Graph occurrence references a missing written connector')
-        collectMarkers(op, event.operationIndex, event.order, event.ancestors)
+        const op = output.components.observation.operations[event.operationIndex]!
+        collectMarkers(op, event.operationIndex, order, event.ancestors)
       }
       issue({ code: 'UNMEASURED_PAINT', message: 'Connector/marker ink and nonrectangular document surfaces remain unsupported' })
       continue
     }
-    const op = leaves.observation.operations[event.operationIndex]
-    if (!op) throw new TypeError('Graph occurrence references a missing written leaf')
-    const id = op.diagnosticIdentity?.id, occurrence = ({ operationIndex: event.operationIndex, order: event.order, declaredOwner: op.declaredOwner, ...(id ? { id } : {}), ...(event.ancestors ? { ancestors: event.ancestors } : {}) })
+    const op = leaves.observation.operations[event.operationIndex]!
+    const id = op.diagnosticIdentity?.id, occurrence = ({ operationIndex: event.operationIndex, order, declaredOwner: op.declaredOwner, ...(id ? { id } : {}), ...(event.ancestors ? { ancestors: event.ancestors } : {}) })
     const known = knownContext && knownAncestors(event.ancestors) && defaultPresentation(op.ownAttributes)
     if (exhausted) break
     if (op.kind === 'prepared-text') {
