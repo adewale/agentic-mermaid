@@ -9,7 +9,7 @@ import { captureGraphicalSelection, type FamilyStagedGraphicalResolver } from '.
 type FamilyModule = { default: FamilyDescriptor; resolveNativeGraphicalRenderer?: FamilyStagedGraphicalResolver }
 type FamilyLoader = () => Promise<FamilyModule>
 
-const FAMILY_LOADERS = Object.freeze({
+const FAMILY_LOADERS: Readonly<Record<BrowserBuiltinFamilyId, FamilyLoader>> = Object.freeze({
   agentflow: () => import('./browser-lazy/families/agentflow.ts'),
   cynefin: () => import('./browser-lazy/families/cynefin.ts'),
   railroad: () => import('./browser-lazy/families/railroad.ts'),
