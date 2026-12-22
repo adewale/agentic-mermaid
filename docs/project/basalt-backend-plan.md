@@ -940,6 +940,45 @@ if a family's Basalt path is not faster than its current one.
       would change output only because the check spent budget, keep the
       spending as an explicit charge and delete the check.
 
+12. Stage A1 is the next milestone and has priority: flowchart and state
+    pass G1–G8 and cut over (owner decision, 22 December 2026). Work that
+    does not clear an A1 blocker waits, except what keeps CI green. The
+    blockers at `efcf69a79`, measured in the owner's monitoring session:
+    - **Public staging.** Basalt is not yet behind the public API. The
+      active lane (one-pass byte capture, sharing the finished-drawing
+      cache) is the first blocker.
+    - **G8, a regression on this branch.** `bun run check:browser-lazy`
+      passes at `main` (`78dc57487`) and at `9dd3e47`, and fails 66
+      ceilings at the head. Every one of the 33 families grew by about
+      7.1 KB gzip. The shared core chunk grew 22 KB raw, from changes to
+      old-path modules such as `positioned-values.ts`, `scene/inspection.ts`,
+      `scene/node-path-literals.ts` and `experimental/positioned-custody.ts`.
+      The graph families grew about 35 KB gzip (8.5%) and gained two
+      requests, mostly from `src/shared/curated-icon-programs.ts` (new, 22 KB
+      raw), `src/renderer.ts` (+11 KB raw) and the routing passes. Basalt
+      itself adds about 1 KB. Flowchart and state are inside their own
+      ceilings, but the branch cannot merge while the gate fails. Bring the
+      shipped bundle back under the existing ceilings by moving
+      Basalt-only code out of the shipped graph or deleting it. Do not raise
+      a budget.
+    - **G7.** `cold.mjs paired cold corpus` puts Basalt at 1.04× the public
+      render (95% interval 1.02–1.06), against an A/A control of 1.01.
+      43 of 216 diagrams are slower than the A/A band of 1.15. The worst
+      is `mermaid-v13-674-flowchart-markers` at 2.3×, then `pele-100`,
+      `mermaid-5060` and `stateDiagram.md#14` at about 1.6–1.7×. The
+      `paired` mode replaces separate-process comparisons for speed
+      decisions: those read Basalt 6% faster on the same source.
+    - **Memory.** Peak RSS is 382 MB for Basalt and 377 MB for the branch's
+      public render, against 349 MB at `9dd3e47` (+8–9%). Heap after GC is
+      69 MB against 62 MB. The programme target requires cold start and
+      heap no worse than today.
+    - **G5 and G6.** These have not been run. They need Trident against the
+      baseline candidate, and `quality:impact` and `bun run track`.
+    - **G3 is not a blocker.** Receipts kept conservative are allowed; none
+      may be more favourable.
+    - Report progress against this list in the progress log's
+      "Resume here", one line per blocker.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

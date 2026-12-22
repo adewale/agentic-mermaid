@@ -2,6 +2,7 @@
 //   bun eval/basalt/probe/cold.mjs check [quick|corpus]     both paths, then compare (one command)
 //   bun eval/basalt/probe/cold.mjs <public|basalt> <fixtures|quick|corpus> > out.json
 //   bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>
+//   bun eval/basalt/probe/cold.mjs paired <cold|warm> [quick|corpus]   time only, see below
 // `basalt` is writeCertifiedColdRouteGraphSvg(source, {}, {}).output.svg. The ELK
 // and position caches are off so repeated renders time the work. Fixtures get a
 // never-seen label per call; real Flow/State diagrams take the minimum of three
@@ -9,9 +10,34 @@
 // 22 December plus every tenth real Flow/State diagram. Memory is the process's
 // peak RSS while rendering and its heap after a full collection at the end.
 // One machine, one runtime: compare ratios from the same run, not absolute times.
+//
+// `paired` times both paths in one process, interleaved per input as public,
+// Basalt, public again (the order rotates each round), so drift and machine load
+// fall on both. The second public timing is an A/A control measured in the same
+// run: each comparison carries its own noise band. Per input it reports the
+// median Basalt / public ratio; over inputs, the geometric mean with a 95%
+// bootstrap interval, and the inputs slower than the A/A band (G7's second
+// clause). `cold` turns the ELK and position caches off and times new renders
+// (1 untimed then 5 rounds). `warm` leaves every cache on and times repeated
+// renders of the same source, as G7 and Trident do: 15 untimed calls per path,
+// then 20 rounds of three, giving 20 timings per path (40 for public). Warm
+// Basalt is the cached lifecycle writeCertifiedRouteGraphSvg. Until Basalt is
+// staged behind the public API, `warm` compares unlike tiers: a repeated public
+// render returns from the finished-drawing cache, while Basalt rebuilds its SVG
+// from the cached final program. Read it as the cost of Basalt's cached tier, not
+// as G7. Memory is not measured here, because both paths share the process: use
+// `check` for memory.
 import { readFileSync } from 'node:fs'
 
 const [path, mode, third] = process.argv.slice(2)
+// Real Flow/State diagrams; `quick` keeps the five slowest of 22 December and every tenth.
+async function selectDiagrams(set) {
+  const { realDiagrams } = await import('../../quality/real-diagrams.ts')
+  const flowState = /^\s*(?:---[\s\S]*?---\s*)?(?:%%.*\n\s*)*(flowchart|graph|stateDiagram)/
+  const slowest = new Set(['mermaid-3856', 'xmiksay-mermaid-397', 'pele-100', 'mermaid-4813', 'frankenmermaid-14'].map(name => `fixture/${name}.mmd`))
+  return (await realDiagrams()).filter(diagram => flowState.test(diagram.source))
+    .filter((diagram, index) => set !== 'quick' || slowest.has(diagram.id) || index % 10 === 0)
+}
 const read = file => JSON.parse(readFileSync(file, 'utf8'))
 const compare = (a, b) => {
   const ids = Object.keys(a.out).filter(id => typeof a.out[id].ms === 'number' && typeof b.out[id]?.ms === 'number')
@@ -37,6 +63,57 @@ if (path === 'check') {
     return JSON.parse(child.stdout.toString().trim().split('\n').pop())
   }
   console.log(JSON.stringify(compare(run('public'), run('basalt')), null, 1))
+  process.exit(0)
+}
+if (path === 'paired') {
+  if (!['cold', 'warm'].includes(mode) || !['quick', 'corpus', undefined].includes(third)) {
+    console.error('Usage: cold.mjs paired <cold|warm> [quick|corpus]')
+    process.exit(2)
+  }
+  if (mode === 'cold') { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
+  const { renderMermaidSVG } = await import('../../../src/index.ts')
+  const candidate = await import('../../../src/basalt/graph/candidate.ts')
+  const basalt = mode === 'cold'
+    ? source => candidate.writeCertifiedColdRouteGraphSvg(source, {}, {}).output.svg
+    : source => candidate.writeCertifiedRouteGraphSvg(source, {}, {}).output.svg
+  const [untimed, rounds] = mode === 'cold' ? [1, 5] : [15, 20]
+  const diagrams = await selectDiagrams(third ?? 'quick')
+  const median = values => { const v = [...values].sort((x, y) => x - y), h = v.length >> 1; return v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2 }
+  const time = (render, source) => { const start = performance.now(); render(source); return performance.now() - start }
+  const rows = [], errors = {}
+  for (const diagram of diagrams) {
+    try {
+      const a = renderMermaidSVG(diagram.source), b = basalt(diagram.source)
+      for (let i = 1; i < untimed; i++) { renderMermaidSVG(diagram.source); basalt(diagram.source) }
+      const t = { a: [], b: [], aa: [] }
+      const arms = [['a', renderMermaidSVG], ['b', basalt], ['aa', renderMermaidSVG]]
+      for (let round = 0; round < rounds; round++) for (let k = 0; k < 3; k++) { const [arm, render] = arms[(k + round) % 3]; t[arm].push(time(render, diagram.source)) }
+      const pub = median(t.a), aa = median(t.aa)
+      rows.push({ id: diagram.id, publicMs: +pub.toFixed(3), basaltMs: +median(t.b).toFixed(3), ratio: median(t.b) / pub, aa: aa / pub, same: a === b })
+    } catch (error) { errors[diagram.id] = String(error?.message ?? error).slice(0, 120) }
+  }
+  // Seeded bootstrap over inputs, so the interval is reproducible for a given run.
+  let seed = 0x2545f491
+  const random = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296)
+  const geo = values => Math.exp(values.reduce((sum, v) => sum + Math.log(v), 0) / values.length)
+  const interval = values => {
+    const means = []
+    for (let i = 0; i < 2000; i++) means.push(geo(values.map(() => values[Math.floor(random() * values.length)])))
+    means.sort((x, y) => x - y)
+    return [+means[50].toFixed(3), +means[1949].toFixed(3)]
+  }
+  // The A/A band is the 95th percentile of |log(public again / public)| over inputs.
+  const spread = rows.map(r => Math.abs(Math.log(r.aa))).sort((x, y) => x - y)
+  const band = Math.exp(spread[Math.min(spread.length - 1, Math.floor(spread.length * 0.95))] ?? 0)
+  const slower = rows.filter(r => r.ratio > band).sort((x, y) => y.ratio - x.ratio)
+  console.log(JSON.stringify({
+    mode, set: third ?? 'quick', inputs: rows.length, failures: Object.keys(errors).length, errors,
+    identicalOutput: rows.filter(r => r.same).length,
+    timeRatio: +geo(rows.map(r => r.ratio)).toFixed(3), interval95: interval(rows.map(r => r.ratio)),
+    aaRatio: +geo(rows.map(r => r.aa)).toFixed(3), aaInterval95: interval(rows.map(r => r.aa)), aaBand: +band.toFixed(3),
+    slowerThanBand: slower.length, fasterThanBand: rows.filter(r => r.ratio < 1 / band).length,
+    worst: slower.slice(0, 8).map(r => ({ id: r.id, ratio: +r.ratio.toFixed(2), publicMs: r.publicMs, basaltMs: r.basaltMs })),
+  }, null, 1))
   process.exit(0)
 }
 if (!['public', 'basalt'].includes(path) || !['fixtures', 'quick', 'corpus'].includes(mode)) {
@@ -70,12 +147,7 @@ if (mode === 'fixtures') {
     return { ms: +times[20].toFixed(3), hash: Bun.hash(render(fixtures[name].replace('@@', 'h'))).toString(36) }
   })
 } else {
-  const { realDiagrams } = await import('../../quality/real-diagrams.ts')
-  const flowState = /^\s*(?:---[\s\S]*?---\s*)?(?:%%.*\n\s*)*(flowchart|graph|stateDiagram)/
-  const slowest = new Set(['mermaid-3856', 'xmiksay-mermaid-397', 'pele-100', 'mermaid-4813', 'frankenmermaid-14'].map(name => `fixture/${name}.mmd`))
-  const diagrams = (await realDiagrams()).filter(diagram => flowState.test(diagram.source))
-  for (const [index, diagram] of diagrams.entries()) {
-    if (mode === 'quick' && !slowest.has(diagram.id) && index % 10 !== 0) continue
+  for (const diagram of await selectDiagrams(mode)) {
     record(diagram.id, () => {
       const svg = render(diagram.source), times = []
       for (let i = 0; i < 3; i++) { const start = performance.now(); render(diagram.source); times.push(performance.now() - start) }
