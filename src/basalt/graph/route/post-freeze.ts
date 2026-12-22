@@ -1,3 +1,4 @@
+import { routeNodeShape } from './data.ts'
 import { rerouteObstacleGeometry, repairInwardApproachGeometry, endpointRepairMoves } from '../../../layout/passes/obstacle-routing.ts'
 import { repairMarkerTerminalGeometry, captionKeptOffMovedTurnGeometry, recertifyReroutedGeometry } from '../../../route-finishing.ts'
 import { seatCaptionGeometry, labelGeometryPaintClearance, labelHaloPadding } from '../../../layout/label-seat.ts'
@@ -31,14 +32,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
   const owner = (member: Member): number => typeof member === 'number' ? member : member.owner
   const metadata = (member: Member): Metadata => typeof member === 'number' ? input.edges[member]!.presentation : member.metadata
   // Caption readers also consume the separately retained prepared block.
-  const captionMetadata = (member: Member): Metadata => {
-    if (typeof member !== 'number') return member.metadata
-    const row = input.edges[member]!, edge = row.presentation
-    return { id: edge.id, source: edge.source, target: edge.target, edgeIndex: edge.edgeIndex, style: edge.style,
-      label: edge.label, labelContent: edge.labelContent, labelBlock: row.labelBlock, curve: edge.curve,
-      animate: edge.animate, animation: edge.animation, inlineStyle: edge.inlineStyle, classNames: edge.classNames,
-      hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }
-  }
+  const captionMetadata = (member: Member): Metadata => typeof member === 'number' ? input.edges[member]!.data : member.metadata
   const points = (member: Member): readonly Point[] => typeof member === 'number' ? input.pathPoints(input.edges[member]!.path) : member.points
   const label = (member: Member): Point | undefined => {
     if (typeof member !== 'number') return member.label
@@ -54,7 +48,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
     return subject
   }
   const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
-  const shape = (at: number) => { const row = input.nodes[at]!; return { ...box(row.box), ...row.source, inlineStyle: row.inlineStyle } }
+  const shape = (at: number) => { const row = input.nodes[at]!; return routeNodeShape(row, box(row.box)) }
   const id = (at: number) => input.nodes[at]!.source.id
   const group = (at: number) => {
     const row = input.groups[at]!

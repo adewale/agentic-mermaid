@@ -1,3 +1,4 @@
+import { routeNodeShape } from './data.ts'
 import { repairSharedTrunkCaptions, settleCaptionGeometry, repairCaptionChannelGeometry, recertifyReroutedGeometry, scanGeometryRouteHitches, type RouteHitch } from '../../../route-finishing.ts'
 import { labelGeometryPaintClearance } from '../../../layout/label-seat.ts'
 import { labelGeometryShafts, measureLabelGeometryPaint, orthogonalShaftInk } from '../../../layout/graph-paint-support.ts'
@@ -18,14 +19,8 @@ export type CaptionPlacementResult = { status: 'completed' }
 export function createRouteCaptionContext(state: RouteStorage) {
   const input = (state).lanes, producer = (state), nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), groups = input.groupRoots
   const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
-  const shape = (at: number) => { const row = input.nodes[at]!; return { ...box(row.box), ...row.source, inlineStyle: row.inlineStyle } }
-  const edge = (at: number) => {
-    const row = input.edges[at]!, value = row.presentation
-    // Paint and source-copy paths consume the claim value. Admit it before
-    // spread/Get; the reference remains a producer assertion, not proof.
-
-    return { ...value, labelBlock: row.labelBlock }
-  }
+  const shape = (at: number) => { const row = input.nodes[at]!; return routeNodeShape(row, box(row.box)) }
+  const edge = (at: number) => input.edges[at]!.data
   const points = (at: number): readonly Point[] => input.pathPoints(input.edges[at]!.path)
   const label = (at: number) => { const atPoint = input.edges[at]!.label; return atPoint === undefined ? undefined : input.point(atPoint) }
   const group = (at: number) => { const row = input.groups[at]!; return { ...box(row.box), id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle } }

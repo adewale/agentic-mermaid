@@ -1,3 +1,4 @@
+import { routeNodeShape } from './data.ts'
 import { equalizePeerGeometry } from '../../../layout/passes/peers.ts'
 import { routeClearOfNodes } from '../../../layout/passes/shared.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../../../shared/rectangle.ts'
@@ -13,8 +14,8 @@ export function equalizeRoutePeers(state: RouteStorage) {
   equalizePeerGeometry<number, number>({
     nodes, edges, id,
     box: at => state.box(state.nodes[at]!.box),
-    shape(at, frame) { const node = state.nodes[at]!, source = node.source; return { ...(frame ?? state.box(node.box)), shape: source.shape, semanticShape: source.semanticShape, borders: source.borders, inlineStyle: node.inlineStyle } },
-    edge: at => ({ ...state.edges[at]!.presentation, labelBlock: state.edges[at]!.labelBlock }),
+    shape(at, frame) { const node = state.nodes[at]!; return routeNodeShape(node, frame ?? state.box(node.box)) },
+    edge: at => state.edges[at]!.data,
     points: at => state.pathPoints(state.edges[at]!.path),
     label: at => { const row = state.edges[at]!.label; return row === undefined ? undefined : state.point(row) },
     setPoints: (at, points) => state.setRoute(at, points),
