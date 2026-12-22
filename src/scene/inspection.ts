@@ -1,11 +1,12 @@
 import { tryParseCssColor } from '../shared/color-math.ts'
-import type { ConnectorMark, MarkPaint, SceneDoc, SceneNode, SceneOwner, SceneRole, SceneTransform, ShapeMark, TextMark } from './ir.ts'
-import { connectorInlineLabelVisualBounds, nodePaintBounds, transformedBounds } from './bounds.ts'
+import type { ConnectorMark, Geometry, MarkPaint, SceneDoc, SceneNode, SceneOwner, SceneRole, SceneTransform, ShapeMark, TextMark } from './ir.ts'
+import { connectorInlineLabelVisualBounds, nodePaintBounds, shapePaintBounds, transformedBounds, type TypedPathSegment } from './bounds.ts'
 import { composeMatrices, IDENTITY_MATRIX, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { sceneNodeSerialization } from './serialization.ts'
 import { assertInertGroup } from './group-emission.ts'
 import type { Point2D } from '../shared/transformed-bounds.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
+import type { PaintPathRingSegments } from './paint-certification.ts'
 import type { SketchPaintEvidence, SketchPaintLeaf } from './sketch-evidence.ts'
 
 export interface ScenePaintPrimitive {
@@ -57,10 +58,61 @@ export type ScenePaintGeometryInspection = Omit<ScenePaintInspection, 'primitive
 export type DirectConnectorPaintSource = Pick<ConnectorMark, 'kind' | 'lineStyle' | 'endpoints' | 'route' | 'stroke' | 'markers' | 'transform'>
 export type DirectPaintSource = Pick<ShapeMark, 'kind' | 'geometry' | 'paint' | 'childPaints' | 'transform' | 'overlapGroup'>
   | DirectConnectorPaintSource | Pick<TextMark, 'kind' | 'paint'> | { readonly kind: 'document' }
+/** Geometry access for the existing full paint predicates. These handles
+ * retain source operations, not another coordinate model. Scalar methods read
+ * the actual authority; points are borrowed or algorithm-local working data. */
+export type PaintPathRead = Readonly<{ kind: 'legacy'; d: string }> | Readonly<{
+  kind: 'owned'
+  signature: string
+  moveCount: number
+  segments(visit: (segment: TypedPathSegment) => boolean, work: () => boolean): boolean
+  subpaths(visit: (start: Point2D, joined: boolean, segments: PaintPathRingSegments) => boolean, work: () => boolean): boolean
+}>
+interface PaintGeometryCommon {
+  outline(): readonly (number | string | undefined)[]
+  paintedBounds(paint: MarkPaint, transform?: SceneTransform): Rectangle | undefined
+}
+export type PaintGeometryRead = PaintGeometryCommon & (
+  | Readonly<{ kind: 'rect'; x(): number; y(): number; width(): number; height(): number; rx(): number | undefined; ry(): number | undefined }>
+  | Readonly<{ kind: 'circle'; cx(): number; cy(): number; r(): number }>
+  | Readonly<{ kind: 'ellipse'; cx(): number; cy(): number; rx(): number; ry(): number }>
+  | Readonly<{ kind: 'line'; x1(): number; y1(): number; x2(): number; y2(): number }>
+  | Readonly<{ kind: 'polygon' | 'polyline'; points(): readonly Point2D[] }>
+  | Readonly<{ kind: 'path'; path(): PaintPathRead }>
+  | Readonly<{ kind: 'compound'; children: readonly PaintGeometryRead[] }>
+)
+export type ShapePaintRead = Omit<Extract<DirectPaintSource, { kind: 'shape' }>, 'geometry'> & { readonly geometry: PaintGeometryRead }
+export type DirectPaintReadSource = ShapePaintRead | Exclude<DirectPaintSource, { kind: 'shape' }>
+
+function geometryRead(geometry: Geometry): PaintGeometryRead {
+  const common: PaintGeometryCommon = {
+    outline: () => {
+      switch (geometry.kind) {
+        case 'rect': return ['rect', geometry.x, geometry.y, geometry.width, geometry.height, geometry.rx, geometry.ry]
+        case 'circle': return ['circle', geometry.cx, geometry.cy, geometry.r]
+        case 'ellipse': return ['ellipse', geometry.cx, geometry.cy, geometry.rx, geometry.ry]
+        case 'line': return ['line', geometry.x1, geometry.y1, geometry.x2, geometry.y2]
+        case 'path': return ['path', geometry.d]
+        default: return [geometry.kind, JSON.stringify(geometry)]
+      }
+    },
+    paintedBounds: (paint, transform) => shapePaintBounds(geometry, paint, undefined, undefined, transform),
+  }
+  switch (geometry.kind) {
+    case 'rect': return Object.freeze({ ...common, kind: 'rect', x: () => geometry.x, y: () => geometry.y, width: () => geometry.width, height: () => geometry.height, rx: () => geometry.rx, ry: () => geometry.ry })
+    case 'circle': return Object.freeze({ ...common, kind: 'circle', cx: () => geometry.cx, cy: () => geometry.cy, r: () => geometry.r })
+    case 'ellipse': return Object.freeze({ ...common, kind: 'ellipse', cx: () => geometry.cx, cy: () => geometry.cy, rx: () => geometry.rx, ry: () => geometry.ry })
+    case 'line': return Object.freeze({ ...common, kind: 'line', x1: () => geometry.x1, y1: () => geometry.y1, x2: () => geometry.x2, y2: () => geometry.y2 })
+    case 'polygon': case 'polyline': return Object.freeze({ ...common, kind: geometry.kind, points: () => geometry.points })
+    case 'path': return Object.freeze({ ...common, kind: 'path', path: (): PaintPathRead => ({ kind: 'legacy', d: geometry.d }) })
+    case 'compound': return Object.freeze({ ...common, kind: 'compound', children: Object.freeze(geometry.children.map(geometryRead)) })
+  }
+}
 // Source and world transform have exactly the lifetime of this occurrence.
 // Direct inspection retains only the reduced paint fields, never a Scene node.
 interface PrimitiveEvidence {
   readonly direct?: DirectPaintSource
+  reads?: DirectPaintReadSource
   readonly node?: Exclude<SceneNode, { kind: 'group' }>
   readonly matrix: AffineMatrix
   readonly untransformed: boolean
@@ -69,6 +121,18 @@ const evidence = new WeakMap<ScenePaintGeometry, PrimitiveEvidence>()
 export function paintPrimitiveSource(primitive: ScenePaintGeometry): DirectPaintSource | undefined {
   const entry = evidence.get(primitive)
   return entry?.direct ?? entry?.node
+}
+
+/** Compatibility source reader. Direct slab bindings supply their own original
+ * operation handles through the same private occurrence evidence entry. */
+export function paintPrimitiveReadSource(primitive: ScenePaintGeometry): DirectPaintReadSource | undefined {
+  const entry = evidence.get(primitive)
+  if (!entry) return undefined
+  if (entry.reads) return entry.reads
+  const source = entry.direct ?? entry.node
+  if (!source) return undefined
+  entry.reads = source.kind === 'shape' ? Object.freeze({ kind: 'shape', geometry: geometryRead(source.geometry), paint: source.paint, ...(source.childPaints ? { childPaints: source.childPaints } : {}), ...(source.transform ? { transform: source.transform } : {}), ...(source.overlapGroup !== undefined ? { overlapGroup: source.overlapGroup } : {}) }) : source
+  return entry.reads
 }
 
 const IDENTITY_PAINT_MATRIX: AffineMatrix = Object.freeze([1, 0, 0, 1, 0, 0])
