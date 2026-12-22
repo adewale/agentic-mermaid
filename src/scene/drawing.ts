@@ -171,6 +171,16 @@ export interface GraphSemanticPathNodeFactory<T, Frame> {
   frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
   path(marks: DrawingFactory<T>, reference: Frame, fields: GraphSemanticPathNodeRecipe): T
 }
+/** The original image calls: three concrete child field programs, then their
+ * one source wrapper. Opaque d slots are actual closed pending operations. */
+export interface GraphImagePlaceholderSourceProgram {
+  readonly frameGeometry: (write: marks.MarkFieldWrite) => void
+  readonly sunGeometry: (write: marks.MarkFieldWrite) => void
+  readonly landscapeGeometry: <D>(d: D, write: marks.MarkFieldWrite) => void
+  readonly children: readonly [GraphImageChildFields, GraphImageChildFields, GraphImageChildFields]
+  readonly group: GraphGroupFieldProgram
+}
+export type GraphImageChildFields = <G extends marks.ShapeFieldGeometry>(geometry: G) => marks.ShapeMarkFields<G>
 /** The actual inert image-placeholder source program, never an image fetch. */
 export interface GraphImagePlaceholderRecipe {
   readonly id: string
@@ -186,7 +196,7 @@ export interface GraphImagePlaceholderRecipe {
 export interface GraphImageNodeFactory<T, Frame> {
   frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
   body(marks: DrawingFactory<T>, reference: Frame, fields: GraphNumericNodeRecipe, sourceBody: 'full-frame' | 'derived'): T
-  placeholder(marks: DrawingFactory<T>, reference: Frame, recipe: GraphImagePlaceholderRecipe): T
+  placeholder(marks: DrawingFactory<T>, reference: Frame, recipe: GraphImagePlaceholderRecipe, source: GraphImagePlaceholderSourceProgram): T
 }
 /** One actual source text call for an unresolved icon, never artwork. */
 export interface GraphIconFallbackNodeFactory<T, Frame> extends Pick<GraphImageNodeFactory<T, Frame>, 'frame' | 'body'> {

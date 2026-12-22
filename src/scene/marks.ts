@@ -209,7 +209,7 @@ function visitSpreadFields(value: object, write: MarkFieldWrite): void {
   // Get semantics. This is not authored-data admission or a getter bypass.
   for (const key of Reflect.ownKeys(value)) if (Object.getOwnPropertyDescriptor(value, key)?.enumerable) write(key, Reflect.get(value, key))
 }
-type ShapeFieldGeometry = { readonly kind: Exclude<Geometry['kind'], 'compound'> } | { readonly kind: 'compound'; readonly children: readonly unknown[] }
+export type ShapeFieldGeometry = { readonly kind: Exclude<Geometry['kind'], 'compound'> } | { readonly kind: 'compound'; readonly children: readonly unknown[] }
 export interface ShapeMarkFields<G extends ShapeFieldGeometry = Geometry> {
   id: string
   role: SceneRole
