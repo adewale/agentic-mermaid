@@ -20,10 +20,12 @@ import type { DiagramColors } from '../theme.ts'
 
 const body = 'subgraph One[Long actual first lane header]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA handoff@-->|caption| B\nstyle One stroke:#663399,stroke-width:128px\nstyle Two stroke:#336699,stroke-width:96px'
 
-for (const direction of ['LR', 'RL', 'TD', 'BT']) for (const padding of [13.125, 13.141592653589793]) {
-  test(`actual ${direction} lane paint retains original evidence and work at padding ${padding}`, () => {
+const cases = ['LR', 'RL', 'TD', 'BT'].flatMap(direction => [13.125, 13.141592653589793].map(padding => ({ direction, padding, shadow: false })))
+cases.push({ direction: 'LR', padding: 13.125, shadow: true })
+for (const { direction, padding, shadow } of cases) {
+  test(`actual ${direction} lane paint retains original evidence and work at padding ${padding}, shadow ${shadow}`, () => {
     const source = `---\nconfig:\n  layout: swimlane\n---\nflowchart ${direction}\n${body}`
-    const options: RenderOptions = { padding, embedFontImport: false }
+    const options: RenderOptions = { padding, embedFontImport: false, ...(shadow ? { shadow: true } : {}) }
     const expectedSvg = renderMermaidSVG(source, options)
     const request = resolveRenderRequestForExecution(source, options, 'svg'), layout = positionFamilyForDirectRender(request)
     const context: RenderContext<PositionedGraph> = { positioned: layout.positioned as PositionedGraph, colors: request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(request) }
@@ -42,7 +44,7 @@ for (const direction of ['LR', 'RL', 'TD', 'BT']) for (const padding of [13.125,
       const actual = paintPrimitiveReadSource(primitive), expected = paintPrimitiveReadSource(prior)
       if (actual?.kind === 'shape' && expected?.kind === 'shape') expect(actual.geometry.outline()).toEqual(expected.geometry.outline())
     }
-    const actual = certifyWrittenGraphPaint(output), expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(context.positioned, 'flowchart'))
+    const actual = certifyWrittenGraphPaint(output), expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(context.positioned, 'flowchart'), { outputSupported: !request.appearance.colors.shadow })
     expect(actual.checks).toEqual(expected.checks)
     expect(actual.coverage).toEqual(expected.coverage)
     expect(actual.viewport).toEqual(expected.viewport)
