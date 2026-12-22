@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { withCertifiedRouteCandidates, type CertifiedRouteSelection } from '../basalt/graph/candidate.ts'
+import { withCertifiedColdRouteGraph, withCertifiedRouteCandidates, type CertifiedRouteSelection } from '../basalt/graph/candidate.ts'
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { readRouteFinalInputs, type RouteStorage } from '../basalt/graph/route/model.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
@@ -123,4 +123,19 @@ test('a genuine complex retained production uses actual hitch, marker sharing an
     expect(value.certification?.status ?? value.uncertifiedLayout?.status).toBeDefined()
     expect(readRouteFinalInputs(value.state).edges.length).toBeGreaterThan(1)
   })
+})
+
+test('cold default strategy uses the actual shared source recipe, reuse and title-preference policy', () => {
+  const sources = ['flowchart LR\nDefaultA -->|default caption| DefaultB', 'flowchart TD\nsubgraph outer[Actual default title]\nA --> B\nend\nB --> C', readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5094.mmd', import.meta.url), 'utf8'), readFileSync(new URL('../../eval/layout-compare/fixtures/frankenmermaid-14.mmd', import.meta.url), 'utf8')]
+  for (const source of sources) withCertifiedColdRouteGraph(source, {}, {}, selected => {
+    const value = selected.read(), expected = layoutGraphSync(value.state.graph, {})
+    expect(value.certification).toEqual(expected.certification)
+    expect(value.uncertifiedLayout).toEqual(expected.uncertifiedLayout)
+    expect(value.state.geometry.boxes.width[value.canvas]).toBe(expected.width)
+    expect(value.state.geometry.boxes.height[value.canvas]).toBe(expected.height)
+  })
+})
+
+test('cold default does not silently claim the optional balanced-search branch', () => {
+  expect(() => withCertifiedColdRouteGraph('flowchart LR\nBalancedA --> BalancedB', { graphLayout: { quality: 'balanced' } }, {}, () => undefined)).toThrow('optional balanced order search')
 })
