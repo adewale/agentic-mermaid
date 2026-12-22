@@ -6,78 +6,38 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-- Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
-- Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
-  its last pushed commit, verification, limitations and next action.
-- Current priority: owner decisions 8–9 and §4.5, correctness by construction.
-  These replace guard compilation and the earlier "no guard is waived" rule.
-  Admission copies consumed caller fields once; internal data is owned and
-  mutable; certification remains on the finished drawing. Feature work
-  is paused at pushed `basalt/writer` (`713092c2e`) and `basalt/certify-next`
-  (`d91c15ba9`, unfinished constructor/model join). Baseline and oracle are
-  deleting route guards and simplifying the SVG writer respectively. Root owns
-  integration, candidate/cache and certification consumers. Core and canonical
-  Flow/State admission are integrated; the joined change is being checked.
-  No current G1/G3/G4 or speed qualification is claimed. Earlier records remain
-  `e9998c5e2` (ordinary Bun/public) and `6eddcdcbf` (full G4). G7 remains unmet.
-  Completed `basalt/viewport`, `basalt/svg-leaf` and earlier
-  `basalt/payload-fix`, completed source Node
-  compatibility `basalt/upper-interop`, and isolated `basalt/upper-interop-probe`
-  remain archived with their original evidence. Original
-  `basalt/route` and `basalt/certify` histories remain intact.
-  Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
-  Eight partial numeric layout predicates and bounded caption placement are
-  integrated. Genuine BASE/audit/producer lane factories, both feedback
-  components and the complete source self-loop lifecycle are integrated.
-  Numeric loops and the whole central14 producer use constructor-captured
-  authority. The complete numeric obstacle/marker/inward sequence is integrated;
-  numeric label/route finishing16/17 is integrated as component behavior. The
-  actual14 hard-record/metric allowance and arrivals12/13 with genuine
-  private-copy execution are integrated. The complete stage 1–19 routing
-  sequence is integrated and frozen-source comparisons pass; numeric final
-  ordinary cold candidate/canvas/title production and full numeric layout
-  controller, cold balanced search and same-slab junction expansion are integrated.
-  The lower ELK and ordinary positioned/final caches are integrated. Finished
-  drawing/output retention, cold Swimlane, complete paint/budget qualification
-  and end-to-end public qualification remain open. Ordinary cold viewport and
-  warm Swimlane writing are integrated. Authenticated final facts and
-  source layout receipts are separate from the still-unverified paint status.
-  The low-level same-slab writer supports flat connected classic numeric Flow
-  shapes, State pseudostates and ordinary nested group/header programs, with
-  existing source viewport finishing for the whole admitted program including
-  connectors/markers/companion labels/title and attached State notes. Writer supports
-  the inert image-placeholder program; closed numeric semantic paths
-  and the numeric semantic/partial-border cohort are integrated. Resolver-null icon fallbacks, known icon artwork, original mixed-media
-  selection and explicit media/body composition are integrated. The paired
-  constructor remains unconnected plain/rounded only.
-  Unsupported complete programs stay fixed/unknown; paint stays unverified.
-  Trident code/evidence is on `basalt/baseline`; the separate reviewed Fidelity
-  collection is retained below. Full baseline qualification remains incomplete.
-  Integrated foundation branches: `basalt/contracts`, `basalt/oracle`,
-  `basalt/slab`, `basalt/text`, `basalt/bridge`.
-- Direct placement checkpoint is integrated from `basalt/place`; that lane is
-  paused with its clean evidence and remaining limits in `STATUS.md`.
-- Initial source oracle: AM `9dd3e47360a3a96c0c10aabb943b342bb650a5bb`.
-  Trident baseline work starts at `079b7c8`; no campaign is qualified yet.
-- This computer's Bun 1.4.4:
-  `/workspace/basalt-tools/node_modules/@oven/bun-linux-x64/bin/bun`.
-  Prepend that directory to `PATH` for repository commands.
+- Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
+  source checkpoint: `5019874fb`. The code is saved on
+  `basalt/owned-integration-wip`; this log joins the normal integration push.
+- Current priority: owner decisions 8–9 and §4.5. Admission owns caller input;
+  internal stages use plain mutable data and one undo log. Internal guard
+  deletion is integrated. Remaining work includes the final SVG rescan and
+  producer-input rechecks; neither is claimed complete.
+- Active work: `basalt/writer-security` will replace the final string rescan
+  with checks at actual emission. The route-model lane is replacing the
+  measured point-projection callback with a plain loop. Only root integrates.
+  Preserve lane branches/worktrees and cherry-pick code checkpoints only.
+- Exact `5019874fb` passes public SVG 656/656 and the ordinary 217-input replay
+  twice in Bun, Node and Chromium. SVG, geometry, receipts, cache events and
+  private revisions match the preserved checkpoints. The known `OUTPUT_SCOPE`
+  paint downgrade remains; complete paint certification is unfinished.
+- Quiet cold-probe time is 0.33–0.40× `6eddcdcbf`, but still 1.39–1.44× the
+  current public path. Peak RSS is higher. G7 is unmet; no family has cut over.
+  This probe does not consume final paint/security/digest work.
+- A1 is unfinished. Ordinary routing, placement/cache and the admitted writer
+  cohorts are integrated; cold Swimlane, complete paint and whole-public
+  qualification remain open. A2/A3 have not started. Feature checkpoints
+  `basalt/writer` (`713092c2e`) and `basalt/certify-next` (`d91c15ba9`)
+  remain paused and need redesign under decision 8.
+- Original oracle: `9dd3e47360a3a96c0c10aabb943b342bb650a5bb` in
+  `/workspace/basalt-lanes/reference`; never mutate/build/install there.
+  Bun 1.4.4 is `/workspace/basalt-tools/node_modules/@oven/bun-linux-x64/bin/bun`.
+  Prepend its directory to `PATH`. Run core then pinned repository typechecks
+  serially; focused tests use `--timeout 30000`. Full suites run in CI.
 
-Read the lane status, inspect `git status`, and check remote heads before
-resuming. Preserve edits. Only the orchestrator integrates; lane commits remain
-on their own branches. Do not merge a lane's root `STATUS.md` over another's.
-
-**Last collection completed at 15:07 UTC; quiet window released at 15:08.**
-The fresh functional Fidelity panel and all 19 raw/audit archive members are
-[retained in Trident](https://github.com/adewale/trident/blob/f45fba3/results/basalt/fidelity-am06-reviewed.md).
-Scored original AM: 3,024 passed, 137 failed, 597 unsupported, 1,086 blocked;
-control: 4,844 passed. All 352 jsdom environments per target were observed;
-the same 20 import-gap/empty-suite files remain blocked. Original history is
-unchanged. This is partial semantic coverage, not full B0/G5 qualification.
-Preserve immutable `view-qualified` at `dbf2015` and collection directory
-`/workspace/basalt-tools/collections/fidelity-am06-reviewed-dbf2015`.
-No collector is active; development checks may run. Basalt's launcher now pins
-that reviewed collector in a separate cache; product diagnostics retain `f080278e`.
+Read lane `STATUS.md`, inspect `git status`, and check remote heads before
+resuming. Evidence stays outside Git; the entries below record commands,
+revisions, outcomes and limits. Remote checkpoints were confirmed at 13:12 UTC.
 
 ## Delivery rules
 
@@ -99,7 +59,68 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 - No family cutover before G1–G8 on its exact revision. Stop and report an
   unmet correctness gate or a family that does not improve speed (§9).
 
+## Initial baseline collection
+
+**Last collection completed at 15:07 UTC; quiet window released at 15:08.**
+The fresh functional Fidelity panel and all 19 raw/audit archive members are
+[retained in Trident](https://github.com/adewale/trident/blob/f45fba3/results/basalt/fidelity-am06-reviewed.md).
+Scored original AM: 3,024 passed, 137 failed, 597 unsupported, 1,086 blocked;
+control: 4,844 passed. All 352 jsdom environments per target were observed;
+the same 20 import-gap/empty-suite files remain blocked. Original history is
+unchanged. This is partial semantic coverage, not full B0/G5 qualification.
+Preserve immutable `view-qualified` at `dbf2015` and collection directory
+`/workspace/basalt-tools/collections/fidelity-am06-reviewed-dbf2015`.
+No collector is active; development checks may run. Basalt's launcher now pins
+that reviewed collector in a separate cache; product diagnostics retain `f080278e`.
+
+
 ## Integration record
+
+### 2026-12-22 — Owned stages qualified
+
+At `5019874fb`, admission, slab, route, cache, writer and certification consumers
+use owned data. The shared final-cache reader also trusts its typed programme.
+Caller checks live at admission; row/reference shape lives in producer types;
+algorithm rollback uses one slab log; escaping and finite numbers live at the
+writer; each cache owns its insertion copy. Nominal registries, freezes,
+descriptor walks, stability closures and duplicate journals no longer defend
+those internal properties. Remaining producer rechecks and final rescanning
+are open.
+
+Basalt literal counts, report only: 12,450 → 10,503 non-test lines;
+freeze/descriptor/prototype/Reflect/Proxy/structuredClone
+795/34/19/21/6/6 → 0/0/1/0/0/0. The one prototype check is at admission.
+Property-home detail is in `owned-data-current-counts.json`,
+`plain-route-property-homes.md` and `plain-final-reader-property-homes.md` under
+`/workspace/basalt-evidence/`.
+
+Canonical `bun run typecheck:core`, then pinned `typecheck:repo`, pass.
+Owning focused tests and targeted lint pass. The public 656-input SVG replay
+is exact. Ordinary 217×2 on Bun 1.4.4, Node 24.19 and Chromium 154 is exact
+for SVG, route, optimization, consumed paint, diagnostics, cache events and
+private revisions against `6edd`/`e999`. Original `9dd` retains only the known
+explicit paint-scope downgrade. Evidence: `g4-owned-501/summary.json` and
+`public-owned-501.json` under `/workspace/basalt-artifacts/`.
+
+Two real regressions were repaired, without exceptions: removing C4's original
+rescue walk changed its work budget and a frame by 6px; the legacy walk now
+retains its original payment order. Sharing undo logs made metadata-only
+rollback increment geometry revision; the slab now bumps it only after actual
+geometry writes. Red evidence and repairs remain in `owned-c4-*` and
+`owned-metadata-revision-*`; all corpus bytes and revisions recover exactly.
+
+### 2026-12-22 — Guard deletion reduces time; RSS and G7 remain open
+
+Quiet measurements, 13:14:49–13:19:52 UTC on Xeon 8573C/Bun 1.4.4, used
+maintained `cold.mjs` raw `public quick` / `basalt quick` children and its
+`compare` command, then reversed their order. `501`/`6edd` time is 0.330/0.404;
+`501`/current-public is 1.442/1.386; `501`/original-public is 1.542/1.669.
+A/A ratios span 0.893–1.136. The Basalt gain is clear; the public change is
+within noise. Peak RSS increased from 416–421 to 679–705 MB; heap after GC is
+55.8–56.1 MB. All 27 inputs in all ten captures have identical output digests
+and no errors. Raw data, commands, source stamps and noise are in
+`profile-owned/summary.json`. This internal probe excludes final paint,
+security and digest consumption. It does not qualify G7. No family cutover.
 
 ### 2026-12-22 — Owner-directed deletion, joined checks pending
 
