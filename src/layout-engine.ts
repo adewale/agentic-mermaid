@@ -29,7 +29,7 @@ import { observeElkPlacement, elkLayoutSync, fitElkSizesToLayoutGrid, snapElkLay
 import { graphEdgeMarkerPaintRegions } from './graph-connectors.ts'
 import { DeferredDependencyError, directionToElk, runElkGraphBackend } from './layout/backend.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
-import { certifyCandidate, certifyLayoutPlacementCandidates, certifyLayoutCandidates, type LayoutCertificationCandidate, LayoutCertificationError, positionedGeometryFindings, retainSelection, withinLayoutPreferenceBudget } from './layout/certification.ts'
+import { certifyCandidate, certifyLayoutPlacementCandidates, certifyLayoutCandidates, type LayoutCertificationCandidate, type LayoutCertificationReceipt, type LayoutCandidateResult, type CertifiedSelection, LayoutCertificationError, positionedGeometryFindings, retainSelection, withinLayoutPreferenceBudget } from './layout/certification.ts'
 import type { MarginInfo } from './layout/geometry.ts'
 import { calculatePathMidpoint, DEFAULTS, findSubgraph, flattenGroupBounds, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossSize, nodeCrossStart, nodeMainCenter, nodeMainSize, nodeMainStart, pointAtPathDistance, polylineLength, positionedNodeCenter, boxesWithinGap } from './layout/geometry.ts'
 import type { LayoutPass, PassContextBase, PassMetrics, RubricMetric } from './layout/pass.ts'
@@ -2423,25 +2423,45 @@ function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions
   // route after the rank move is proven (mermaid#5094 under a styled face).
   if (purpose === 'placement') return certifyLayoutPlacementCandidates(graph, style, candidates, undefined, allowUncertified)
   const selected = withLayoutCost(certifyLayoutCandidates(graph, style, candidates, undefined, allowUncertified), layoutCost)
+  return improveGraphCandidateOrder(graph, options, selected, {
+    receipt: value => value.certification, produce: produceCandidate, preferNext: preferReadableTitles,
+    certify: candidate => certifyCandidate(graph, style, candidate),
+    nonRegressing: (first, other, optimization) => optimization.nonRegressingAlternative(first, other),
+    retain: selection => withLayoutCost(retainSelection(graph, selection), layoutCost),
+  })
+}
+
+export interface OptionalGraphOrderRead<Value> {
+  receipt(value: Value): LayoutCertificationReceipt | undefined
+  produce(options: LayoutEngineOptions): Value
+  preferNext(value: Value): boolean
+  certify(candidate: LayoutCertificationCandidate<Value>): LayoutCandidateResult<Value>
+  nonRegressing(first: Value, other: Value, optimization: NonNullable<ReturnType<typeof layoutOptimization>>): boolean
+  retain(selection: CertifiedSelection<Value>): Value
+}
+
+/** The maintained optional order continuation. Mandatory selection and the
+ * caller's live optimization scope remain its actual source prerequisites. */
+export function improveGraphCandidateOrder<Value>(graph: MermaidGraph, options: LayoutEngineOptions, selected: Value, read: OptionalGraphOrderRead<Value>): Value {
   // Report safety may return a drawable graph no candidate certified; it has no
   // preference score for the optional balanced search to improve on.
-  const certification = selected.certification
+  const certification = read.receipt(selected)
   if (!certification) return selected
   const before = certification.preference.selectedScore
   const optimization = layoutOptimization()
   if (options.graphLayout?.quality === 'balanced' && optimization?.layoutOptimizationEnabled('elk-order') && optimization.canExploreLayout()
     && (before.edgeCrossings > 0 || before.labelConflicts > 0) && withinLayoutPreferenceBudget(graph)
     && !options.preserveSubgraphChildOrder && !options.layoutHints?.adjacent?.length && !hasParallelPair(graph.edges)) {
-    const result = certifyCandidate(graph, style, { strategy: 'prefer-model-order',
-      produce: () => optimization.optionalLayout(() => produceCandidate({ ...options, preferModelOrder: true })) ?? selected,
-      preferNext: preferReadableTitles,
+    const result = read.certify({ strategy: 'prefer-model-order',
+      produce: () => optimization.optionalLayout(() => read.produce({ ...options, preferModelOrder: true })) ?? selected,
+      preferNext: read.preferNext,
     })
-    if (result.certified && optimization.nonRegressingAlternative(selected, result.certified.positioned)) {
+    if (result.certified && read.nonRegressing(selected, result.certified.positioned, optimization)) {
       optimization.selectedLayoutOptimization('prefer-model-order')
-      return withLayoutCost(retainSelection(graph, { selected: result.certified, reason: 'non-regressing',
+      return read.retain({ selected: result.certified, reason: 'non-regressing',
         attempts: certification.attempts + 1,
         compared: [...certification.preference.compared, { strategy: result.certified.strategy, score: result.certified.score }],
-      }), layoutCost)
+      })
     }
   }
   return selected
