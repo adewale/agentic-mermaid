@@ -31,7 +31,7 @@ import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import { directDrawingOf, drawingHeaderFields, type DrawingProducer } from '../scene/drawing.ts'
 import { createOwnedDirectPaintRecorder } from '../scene/inspection.ts'
-import { createDirectPaintEmission, directEmissionWorkOf, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
+import { createDirectPaintEmission, directEmissionWorkOf, createPaintWork, readDirectPaintHeader, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
 import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
@@ -1294,11 +1294,29 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     const prelude = sceneNodeSerialization(expected), binding = readConstructedGraphPaintInputs(final)
     expect(binding.recorded).toBe(recorded)
     expect(binding.header.characters).toBe(prelude.length)
-    expect(readConstructedGraphPaintInputs(backend).header).toEqual(binding.header)
+    const backendHeader = readConstructedGraphPaintInputs(backend).header
+    expect(backendHeader.attributes).toEqual(binding.header.attributes)
+    expect(backendHeader.characters).toBe(binding.header.characters)
     expect(backend.svg.startsWith(prelude)).toBe(true)
     expect(binding.header.attributes.find(attribute => attribute.name === 'viewBox')?.value).toBe(`0 0 ${final.viewport.sourceFrame.width} ${final.viewport.sourceFrame.height}`)
     expect(Object.isFrozen(binding)).toBe(true)
     expect(Object.isFrozen(binding.header.attributes)).toBe(true)
+    expect(Object.isFrozen(binding.header.root)).toBe(true)
+    const sourceHeader = { family: 'flowchart', width: recorded.header.width, height: recorded.header.height, colors: recorded.header.colors, transparent: recorded.header.transparent }
+    for (const limit of [1, MAX_OCCLUSION_OPERATIONS]) {
+      const work = createPaintWork(limit), originalEmission = createDirectPaintEmission(limit, true)
+      let uncertain = false
+      const read = readDirectPaintHeader(sourceHeader, binding.header.characters, () => binding.header.root, undefined, work, () => { uncertain = true })
+      const originalHeader = originalEmission.header(sourceHeader, prelude)
+      const inspection = createOwnedDirectPaintRecorder(originalHeader).finish()
+      originalEmission.finish(inspection, originalHeader)
+      const original = directEmissionWorkOf(inspection)
+      if (!original) throw new Error('Expected original header work')
+      expect(read).toEqual(originalHeader)
+      expect(work.operations).toBe(original.operations)
+      expect(work.exhausted).toBe(original.exhausted)
+      expect(uncertain).toBe(original.uncertain)
+    }
     expect(() => readConstructedGraphPaintInputs({ ...final })).toThrow('authentic')
     const foreign = nativeRouteRequest('flowchart TD\nX[Omega]', options), other = recordRouteGraphDocument(foreign.state, foreign.canvas, foreign.request)
     expect(foreign.state.nodes[0]!.box).toBe(value.state.nodes[0]!.box)
