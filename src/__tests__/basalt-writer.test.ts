@@ -1081,7 +1081,7 @@ describe('Basalt authentic same-slab rectangle documents', () => {
     expect(value.request.renderOptions.padding).toBe(3.141592653589793)
   })
   test('late unsupported content and source accessors refuse before paint or identity publication', () => {
-    for (const source of ['flowchart TD\nA\nB@{ icon: "book", label: "Unjoined media" }', 'flowchart TD\nsubgraph S\nA@{ icon: "book", label: "Unjoined media" }\nend', 'stateDiagram-v2\nA\nnote right of A : Note']) {
+    for (const source of ['flowchart TD\nA\nB@{ icon: "book", shape: "cloud", label: "Unjoined media" }', 'flowchart TD\nsubgraph S\nA@{ icon: "book", shape: "cloud", label: "Unjoined media" }\nend', 'stateDiagram-v2\nA\nnote right of A : Note']) {
       const value = nativeRouteRequest(source), revision = value.state.geometry.revision, ids = value.state.placement.identities.entries.length, boxes = value.state.geometry.boxes.owner.length, points = value.state.geometry.points.owner.length
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow('empty or flat')
       expect(value.state.geometry.revision).toBe(revision)
@@ -1617,7 +1617,7 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
     }
   })
   test('late media and unfinalized State-note facts refuse the whole request before paint publication', () => {
-    for (const source of ['flowchart TD\nA{Decision}\nB@{ icon: "book", label: "Unjoined media" }', 'flowchart TD\nA@{ icon: "book", label: "Unjoined media" }', 'stateDiagram-v2\nA\nnote right of A : Note']) {
+    for (const source of ['flowchart TD\nA{Decision}\nB@{ icon: "book", shape: "cloud", label: "Unjoined media" }', 'flowchart TD\nA@{ icon: "book", shape: "cloud", label: "Unjoined media" }', 'stateDiagram-v2\nA\nnote right of A : Note']) {
       const value = nativeRouteRequest(source), revision = value.state.geometry.revision, points = value.state.geometry.points.x.length, paths = value.state.geometry.paths.owner.length, owners = value.state.placement.identities.entries.length
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
       expect(value.state.geometry.revision).toBe(revision)
@@ -2090,7 +2090,7 @@ describe('Basalt closed numeric semantic and partial-border programs', () => {
     expect(writeFinalGraphSvg(recorded).svg).toContain('data-semantic-shape="h-cyl"')
   })
   test('late media and metadata replacement refuse atomically without widening paired requests', () => {
-    const source = 'flowchart LR\nA@{ shape: lin-cyl, label: "Disk" } --> B@{ icon: "book", label: "Unjoined media" }', value = nativeRouteRequest(source), revision = value.state.geometry.revision, owners = value.state.placement.identities.entries.length
+    const source = 'flowchart LR\nA@{ shape: lin-cyl, label: "Disk" } --> B@{ icon: "book", shape: "cloud", label: "Unjoined media" }', value = nativeRouteRequest(source), revision = value.state.geometry.revision, owners = value.state.placement.identities.entries.length
     expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
     expect(value.state.geometry.revision).toBe(revision); expect(value.state.placement.identities.entries.length).toBe(owners)
     const actual = nativeRouteRequest('flowchart LR\nA@{ shape: lin-cyl, label: "Disk" }'), row = actual.state.nodes[0]!, old = row.source.semanticShape
@@ -2275,7 +2275,7 @@ describe('Basalt whole ordinary image placeholder program', () => {
     value.state.rollback(outer)
     expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
     expect(written.svg).toContain('data-image-src="https://example.com/a.png"')
-    for (const unsupported of ['flowchart TD\nA@{ icon: "book", label: "Icon" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", icon: "fa:user", label: "Mixed" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", shape: cloud, label: "Different program" }']) {
+    for (const unsupported of ['flowchart TD\nA@{ icon: "book", shape: "cloud", label: "Icon" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", icon: "fa:user", label: "Mixed" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", shape: cloud, label: "Different program" }']) {
       const value = nativeRouteRequest(unsupported), revision = value.state.geometry.revision
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow(); expect(value.state.geometry.revision).toBe(revision)
     }
