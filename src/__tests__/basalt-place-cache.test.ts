@@ -123,7 +123,7 @@ test('flat compatibility data preserves aliases, cycles, field presence, native 
   expect(returned).toEqual(original)
   expect(returned.shared).toBe(returned.again)
   expect((returned.map as Map<unknown, unknown>).get(returned.shared)).toBe(returned.shared)
-  expect((returned.array as Uint8Array).buffer).toBe(returned.buffer)
+  expect((returned.array as Uint8Array).buffer).toBe(returned.buffer as ArrayBufferLike)
   expect(returned.cycle).toBe(returned)
   const sourceKeepsCause = Object.hasOwn(original.error!, 'cause')
   expect(Object.hasOwn(returned.error!, 'cause')).toBe(sourceKeepsCause)

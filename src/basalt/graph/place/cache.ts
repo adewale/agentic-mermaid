@@ -106,7 +106,7 @@ export function materializeElkResult(snapshot: FlatElkResult): ElkNode {
     if (objects[value.ref] === undefined) {
       const row = snapshot.records[value.ref]!
       const constructors = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array, DataView }
-      const construct = constructors[row.viewKind as keyof typeof constructors]
+      const construct = constructors[row.viewKind as keyof typeof constructors] as (new (buffer: ArrayBufferLike, byteOffset?: number, length?: number) => ArrayBufferView) | undefined
       if (!construct) throw new TypeError('Unknown cached ELK binary view')
       objects[value.ref] = new construct(resolve(row.buffer!) as ArrayBuffer, row.offset, row.length)
     }
