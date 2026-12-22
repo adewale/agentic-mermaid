@@ -183,7 +183,20 @@ export function encodeSwimlaneFinalFields(read: ReturnType<typeof createSwimlane
     else value = writer.value(read.uncertifiedLayout)
     return [key, value]
   }))
-  const projection = projectGraphFields<Node, Edge, Group, FinalFieldValue>({
+  const projection = encodeSwimlaneProjection(read, writer, geometry)
+  const captured = finishFinalFields(writer, root, projection, request, strategy, () => read.uncertifiedLayout)
+  return { ...captured, program: { ...captured.program, mutable: true as const } }
+}
+
+/** Cold rendering needs the same final-family assessment, without a retained
+ * graph/cache root. The normalized projection and policy are unchanged. */
+export function assessSwimlaneFinalLayout(read: ReturnType<typeof createSwimlaneStorage>, request: ResolvedRenderRequest, strategy: string): UncertifiedLayoutReceipt | undefined {
+  const writer = finalFieldWriter(), projection = encodeSwimlaneProjection(read, writer, read.geometry)
+  return finalProjectionReceipt(writer, projection, request, strategy, () => read.uncertifiedLayout).uncertifiedLayout
+}
+
+function encodeSwimlaneProjection(read: ReturnType<typeof createSwimlaneStorage>, writer: ReturnType<typeof finalFieldWriter>, geometry: typeof read.geometry): FinalFieldValue {
+  return projectGraphFields<typeof read.nodes[number], typeof read.edges[number], typeof read.groups[number], FinalFieldValue>({
     nodes: () => read.nodes, edges: () => read.edges, groups: () => read.groups,
     width: () => geometry.boxes.width[read.canvas]!, height: () => geometry.boxes.height[read.canvas]!,
     nodeId: node => node.id, nodeShape: node => node.shape, nodeLabel: node => node.label, nodeBlock: node => node.labelBlock,
@@ -192,16 +205,19 @@ export function encodeSwimlaneFinalFields(read: ReturnType<typeof createSwimlane
     groupId: group => group.id, groupLabel: group => group.label, groupFrame: read.frame, children: group => group.children,
     members: group => group.nodeIds, concurrency: group => group.concurrencyRegion, headerHeight: group => group.headerHeight,
   }, writer)
-  const captured = finishFinalFields(writer, root, projection, request, strategy, () => read.uncertifiedLayout)
-  return { ...captured, program: { ...captured.program, mutable: true as const } }
 }
 
-function finishFinalFields(writer: ReturnType<typeof finalFieldWriter>, graph: FinalFieldValue, projection: FinalFieldValue, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined) {
+function finalProjectionReceipt(writer: ReturnType<typeof finalFieldWriter>, projection: FinalFieldValue, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined) {
   const family = resolvedRenderExecutionPlanOf(request).family.id
   if (family !== 'flowchart' && family !== 'state') throw new TypeError('Final family fields require the actual graph family')
   let retainedProjection: FinalFieldValue | undefined
   const uncertifiedLayout = withFinalFamilyCheck(strategy, () => finalFamilyReceipt(request, strategy, assessFinalProjection(writer.inspect(projection), family).violations, () => { retainedProjection = projection }, previous))
   if (!retainedProjection) throw new TypeError('Final family projection was not retained')
+  return { retainedProjection, uncertifiedLayout }
+}
+
+function finishFinalFields(writer: ReturnType<typeof finalFieldWriter>, graph: FinalFieldValue, projection: FinalFieldValue, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined) {
+  const { retainedProjection, uncertifiedLayout } = finalProjectionReceipt(writer, projection, request, strategy, previous)
   const resultFields: Array<readonly [string, FinalFieldValue]> = [['positioned', graph]]
   if (uncertifiedLayout) resultFields.push(['uncertifiedLayout', writer.value(uncertifiedLayout)])
   const root = writer.record([['result', writer.record(resultFields)], ['projection', retainedProjection]])

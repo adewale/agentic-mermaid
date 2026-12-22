@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt, createMermaidRenderer } from '../index.ts'
 import { writeCertifiedColdRouteGraphSvg, writeCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
-import { encodeSwimlaneFinalFields, finalProgramResidency } from '../basalt/graph/final-cache.ts'
+import { encodeSwimlaneFinalFields, assessSwimlaneFinalLayout, finalProgramResidency } from '../basalt/graph/final-cache.ts'
+import { finishWrittenGraphSvg } from '../basalt/svg/graph-document.ts'
 import { withRouteGraphRequest } from '../basalt/graph/produce.ts'
 import { withRouteStageObserver } from '../basalt/graph/route/index.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
@@ -45,6 +46,11 @@ test('cold configured Flow Swimlane precedes viewport and fills the original mut
   expect(next).not.toBe(first); expect(next.nodes[0]!.x).toBe(x)
   const uncached = writeCertifiedColdRouteGraphSvg(source, selected, {})
   expect(uncached.output.svg).toBe(expected)
+  expect(uncached.layout.uncertifiedLayout).toEqual(cold.layout.uncertifiedLayout)
+  expect(finishWrittenGraphSvg(uncached.output).paint).toEqual(finishWrittenGraphSvg(cold.output).paint)
+  expect(finishWrittenGraphSvg(warm.output).paint).toEqual(finishWrittenGraphSvg(cold.output).paint)
+  expect(uncached.output.inputs.creation).toEqual(cold.output.inputs.creation)
+  expect(uncached.output.inputs.sourceEmission).toEqual(cold.output.inputs.sourceEmission)
   expect(uncached.layout.layoutOptimization).toEqual(withoutCache(() => renderMermaidSVGWithReceipt(source, selected)).receipt.layoutOptimization)
 })
 
@@ -79,11 +85,15 @@ test('the Swimlane final-family fold retains report failures and refuses strict 
   withRouteGraphRequest(input, options, {}, scope => scope.withSwimlane(drawing => {
     const first = drawing.drawing.nodes[0]!, next = drawing.drawing.nodes[1]!, boxes = drawing.geometry.boxes
     drawing.geometry.setBox(next.box, { owner: next.owner, role: 'node', ...rectangleFromSize(boxes.x[first.box]!, boxes.y[first.box]!, boxes.width[first.box]!, boxes.height[first.box]!) })
-    expect(encodeSwimlaneFinalFields(drawing, scope.request, 'flowchart:final').uncertifiedLayout?.violations.some(value => value.kind === 'nodeOverlaps')).toBe(true)
+    const encoded = encodeSwimlaneFinalFields(drawing, scope.request, 'flowchart:final').uncertifiedLayout
+    expect(encoded?.violations.some(value => value.kind === 'nodeOverlaps')).toBe(true)
+    expect(assessSwimlaneFinalLayout(drawing, scope.request, 'flowchart:final')).toEqual(encoded)
     const strict = resolveRenderRequestForExecution(input, { ...options, layoutSafety: 'strict' }, 'svg')
     expect(() => encodeSwimlaneFinalFields(drawing, strict, 'flowchart:final')).toThrow('nodeOverlaps:')
+    expect(() => assessSwimlaneFinalLayout(drawing, strict, 'flowchart:final')).toThrow('nodeOverlaps:')
     boxes.x[next.box] = Number.NaN
     expect(() => encodeSwimlaneFinalFields(drawing, scope.request, 'flowchart:final')).toThrow()
+    expect(() => assessSwimlaneFinalLayout(drawing, scope.request, 'flowchart:final')).toThrow()
   }))
 })
 

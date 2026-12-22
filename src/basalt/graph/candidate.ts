@@ -2,7 +2,7 @@ import type { FlatFinalGraphProgram } from '../../layout/positioned-values.ts'
 import { retainGraphLayoutDecision, graphLayoutDecisionsOf } from '../../layout/decision-evidence.ts'
 import { withCachedFinalGraphProgram, retainProducedFinalGraphProgram } from '../../experimental/position-cache.ts'
 import { finalGraphProgramFields } from '../../layout/positioned-values.ts'
-import { encodeRouteFinalFields, encodeSwimlaneFinalFields } from './final-cache.ts'
+import { encodeRouteFinalFields, encodeSwimlaneFinalFields, assessSwimlaneFinalLayout } from './final-cache.ts'
 import { runElkGraphBackend, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../../layout/backend.ts'
 import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidateOrder, withLayoutCost } from '../../layout-engine.ts'
 import { withRequestLayoutOptimization, positionedCachePolicy, retainRequestGraphLayoutDecision } from '../../positioning.ts'
@@ -241,9 +241,9 @@ export function writeCertifiedColdRouteGraphSvg(input: ParsedDiagram | string, o
   return withRouteGraphRequest(input, options, resolution, scope => {
     if (scope.layoutKind === 'swimlane') {
       const value = withRequestLayoutOptimization(scope.request, () => scope.withSwimlane(drawing => {
-        const captured = encodeSwimlaneFinalFields(drawing, scope.request, positionedCachePolicy('flowchart', scope.request, scope.request.source, {}, true).strategy)
+        const uncertifiedLayout = assessSwimlaneFinalLayout(drawing, scope.request, positionedCachePolicy('flowchart', scope.request, scope.request.source, {}, true).strategy)
         const written = writeFinalRouteGraphSvg(drawing, scope.request)
-        return { output: written.output, layout: { source: written.source, uncertifiedLayout: captured.uncertifiedLayout } }
+        return { output: written.output, layout: { source: written.source, uncertifiedLayout } }
       }))
       return { output: value.output, layout: { ...value.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(scope.request) } }
     }
