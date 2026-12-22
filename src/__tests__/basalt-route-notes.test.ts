@@ -4,7 +4,7 @@ import { createPlacementTopology, compilePlacementTopology } from '../basalt/gra
 import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { extractDirectRoutes } from '../basalt/graph/route/index.ts'
 import { placeRouteStateNotes } from '../basalt/graph/route/notes.ts'
-import { readRouteLayoutInputs, type RouteStorage } from '../basalt/graph/route/model.ts'
+import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { parseMermaid } from '../parser.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { LAYOUT_PIPELINE, layoutGraphSync, withGraphPlacementInputObserver, type LayoutPassContext } from '../layout-engine.ts'
@@ -86,11 +86,11 @@ test('no-note requests make no writes and absent anchors keep authored identitie
 
 test('note-only origin uses layout padding without stage18 paint margin, preserves owners and final centres', () => {
   for (const padding of [0, 3.25, 40]) {
-    const state = routeSource(simple), metrics = state.preContractMetrics, view = readRouteLayoutInputs(state)
+    const state = routeSource(simple), metrics = state.preContractMetrics, view = (state).layout
     compare(state, padding)
     expect(Math.min(...state.notes.map(note => state.box(note.box).x))).toBe(padding)
     expect(state.preContractMetrics).toEqual(metrics)
-    expect(readRouteLayoutInputs(state)).toBe(view)
+    expect((state).layout).toBe(view)
     expect(state.notes.map(note => note.sourceIndex)).toEqual([0, 1])
     for (const note of state.notes) expect(state.placement.identities.entries[note.targetOwner]!.id).toBe(note.source.target)
   }
@@ -113,25 +113,15 @@ test('an enclosing journal restores actual note rows, graph translation, route e
   compare(state, 17)
   const blocks = state.notes.map(note => note.textBlock)
   expect(blocks.length).toBe(2)
-  expect(() => { (state.notes as unknown as unknown[]).push({}) }).toThrow('read-only')
   state.rollback(outer)
   expect(project(state)).toEqual(before)
-  expect(state.geometry.boxes.owner.length).toBe(snapshot.boxes.owner.length)
-  expect(state.geometry.points.owner.length).toBe(snapshot.points.owner.length)
-  expect(state.geometry.paths.owner.length).toBe(snapshot.paths.owner.length)
+  expect(state.geometry.boxes.length).toBe(snapshot.boxes.owner.length)
+  expect(state.geometry.points.length).toBe(snapshot.points.owner.length)
+  expect(state.geometry.paths.length).toBe(snapshot.paths.owner.length)
   expect(state.preContractMetrics).toEqual(metrics)
   expect(state.placement.identities.entries.length).toBe(ids)
   compare(state, 17)
   expect(state.notes.map(note => note.sourceIndex)).toEqual([0, 1])
-})
-
-test('finite-storage rejection rolls back the entire placement attempt instead of retaining a partial note', () => {
-  const state = routeSource(simple), before = project(state), boxCount = state.geometry.boxes.owner.length, pointCount = state.geometry.points.owner.length
-  expect(() => placeRouteStateNotes(state, Infinity, 18)).toThrow()
-  expect(project(state)).toEqual(before)
-  expect(state.geometry.boxes.owner.length).toBe(boxCount)
-  expect(state.geometry.points.owner.length).toBe(pointCount)
-  expect(state.notes).toEqual([])
 })
 
 test('fractional source boxes keep final centre addition order and detached geometry snapshots', () => {

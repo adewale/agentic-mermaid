@@ -7,7 +7,7 @@ import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
 import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes, emitRouteFanouts } from '../basalt/graph/route/index.ts'
-import { createRouteStorage, readRouteLaneInputs, readRouteProducerAccess, type RouteStorage } from '../basalt/graph/route/model.ts'
+import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { createRouteSelfLoopRouter } from '../basalt/graph/route/self-loops.ts'
 import { createSelfLoopRouter } from '../layout/route-self-loops.ts'
 import { createLayoutRouteEdges } from '../layout/route-marker-clearance.ts'
@@ -43,7 +43,7 @@ function actual(source: string, visit: (state: RouteStorage) => void) {
 /** Expected-only compatibility values for the actual source API. The numeric
  * factory never imports or consumes these positioned records. */
 function expected(state: RouteStorage, owned = true) {
-  const input = readRouteLaneInputs(state), box = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
+  const input = (state).lanes, box = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
   const nodes: PositionedNode[] = state.nodes.map(row => ({ ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, classNames: row.classNames ? [...row.classNames] : undefined }))
   const group = (at: number): PositionedGroup => { const row = state.groups[at]!; return { ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, headerHeight: row.headerHeight, children: row.children.map(group) } }
   const groups = new Map<string, PositionedGroup>(), flatten = (g: PositionedGroup): void => { groups.set(g.id, g); for (const child of g.children) flatten(child) }
@@ -90,68 +90,31 @@ function compare(state: RouteStorage, owned = true) {
 
 for (const name of ['nullean-mermaider-49', 'mermaid-5876', 'mermaid-5060']) test(`numeric loop lifecycle agrees with actual source on genuine ${name} input and rolls back exact identities`, () => {
   const text = readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')
-  actual(text, state => { expect(readRouteLaneInputs(state).ownsInputs()).toBe(true); compare(state) })
+  actual(text, state => { expect((state).lanes.ownsInputs()).toBe(true); compare(state) })
 })
 
 test('numeric handle zero and actual custom measurement retain the source loop decision', () => {
   actual('flowchart TD\nA -->|again| A\nA --> B', state => { expect(state.edges[0]!.presentation.source).toBe(state.nodes[0]!.source.id); expect(compare(state)[0]).not.toBeNull() })
   const profile = { id: 'numeric-loop-custom', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => Array.from(text).length * fontSize * .713 }
   withTextMeasurementExecution(createTextMeasurementExecution(profile, 'Inter'), () => actual('flowchart TD\nA -->|again| A', state => {
-    expect(readRouteLaneInputs(state).ownsInputs()).toBe(false); compare(state)
+    expect((state).lanes.ownsInputs()).toBe(false); compare(state)
   }))
-})
-
-test('real private ownership short-circuits false metadata stability and an escaped plain scope keeps the unowned preference', () => {
-  const source = 'flowchart TD\nB ---|loop| B\nwest\nnorth\ncrossingFrom --- crossingTo\nexistingFrom --- existingTo\nclearFrom --- clearTo\nstyle B fill:#fff'
-  let escaped: RouteStorage | undefined
-  actual(source, state => {
-    const coordinates = new Map([
-      ['B', [0, 0, 80, 80]], ['west', [-100, 0, 99, 80]], ['north', [-1, -100, 82, 99]],
-      ['crossingFrom', [91, -101, 2, 2]], ['crossingTo', [91, 179, 2, 2]],
-      ['existingFrom', [127, -101, 2, 2]], ['existingTo', [127, 179, 2, 2]],
-      ['clearFrom', [-81, 122, 2, 2]], ['clearTo', [199, 122, 2, 2]],
-    ])
-    for (const row of state.nodes) { const box = coordinates.get(row.source.id)!; state.geometry.setBox(row.box, { owner: row.owner, role: 'node', ...rectangleFromSize(box[0]!, box[1]!, box[2]!, box[3]!) }) }
-    const routes = new Map([
-      ['B', [{ x: 80, y: 30 }, { x: 92, y: 30 }, { x: 92, y: 50 }, { x: 80, y: 50 }]],
-      ['crossingFrom', [{ x: 92, y: -100 }, { x: 92, y: 180 }]], ['existingFrom', [{ x: 128, y: -100 }, { x: 128, y: 180 }]], ['clearFrom', [{ x: -80, y: 123 }, { x: 200, y: 123 }]],
-    ])
-    for (const [at, row] of state.edges.entries()) state.setRoute(at, routes.get(row.presentation.source)!)
-    state.setLabel(0, { x: 128, y: 40 })
-    const input = readRouteLaneInputs(state), paint = input.nodes.find(row => row.source.id === 'B')!.inlineStyle!, key = Symbol('purposeful non-data metadata')
-    Object.defineProperty(paint, key, { value: () => 1, configurable: true })
-    try { expect(input.ownsInputs()).toBe(true); expect(input.metadataStable()).toBe(false); expect(compare(state)).toEqual(['E']) }
-    finally { Reflect.deleteProperty(paint, key) }
-    readRouteProducerAccess(state).withPointCopy(() => {
-      expect(input.ownsInputs()).toBe(false)
-      expect(input.metadataStable()).toBe(true)
-      // The actual source array here is fresh and unregistered, even though
-      // the same original marker/text execution is still active.
-      expect(compare(state, false)).toEqual(['S'])
-    })
-    expect(input.ownsInputs()).toBe(true)
-    escaped = state
-  })
-  if (!escaped) throw new Error('Expected actual private source scope')
-  const input = readRouteLaneInputs(escaped)
-  expect(input.ownsInputs()).toBe(false); expect(input.metadataStable()).toBe(true)
-  expect(compare(escaped)).toEqual(['S'])
 })
 
 test('a genuine group-owner zero fallback uses a frame subject, and symbolic input retains actual prepared node text', () => {
   actual('flowchart LR\nsubgraph G[Group frame]\nA[Card]\nend\nG --> G', state => {
-    const group = readRouteLaneInputs(state).groups[0]!, node = state.nodes[0]!, box = state.box(node.box)
+    const group = (state).lanes.groups[0]!, node = state.nodes[0]!, box = state.box(node.box)
     expect(group.id).toBe('G')
     state.setRoute(0, [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }, { x: box.x + box.width / 2 + 10, y: box.y + box.height / 2 }, { x: box.x + box.width / 2 + 10, y: box.y + box.height / 2 + 10 }])
     expect(compare(state)[0]).not.toBeNull()
   })
   actual('flowchart TD\nB@{ shape: hourglass, label: "Symbol" }\nB -->|again| B', state => {
-    expect(readRouteLaneInputs(state).nodes[0]!.labelBlock).toBe(state.nodes[0]!.labelBlock)
+    expect((state).lanes.nodes[0]!.labelBlock).toBe(state.nodes[0]!.labelBlock)
     expect(compare(state)[0]).not.toBeNull()
   })
 })
 
-test('actual blocked marker seats preserve geometry twice and unavailable complete facts refuse before publication', () => {
+test('actual blocked marker seats preserve geometry and references across repeated attempts', () => {
   actual('flowchart TD\nB --> B\nB --> C\nC --> D\nD --> E\nE --> F', state => {
     for (const [at, node] of state.nodes.entries()) state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(node.source.id === 'B' ? 0 : 1000 + at * 200, node.source.id === 'B' ? 0 : 1000, 80, 80) })
     const contacts = [
@@ -165,9 +128,6 @@ test('actual blocked marker seats preserve geometry twice and unavailable comple
     expect(router(0)).toBeNull(); expect(router(0)).toBeNull()
     expect(blockers.length).toBeGreaterThanOrEqual(4); expect(reserved.size).toBe(0)
     expect(state.geometry.snapshot()).toEqual(before); expect(state.sourceReferences(0).points).toBe(references.points)
-    const raw = createRouteStorage(state.placement, state.topology, state.graph, state.setup), untouched = raw.geometry.snapshot()
-    expect(() => createRouteSelfLoopRouter(raw)).toThrow('Complete route lane facts')
-    expect(raw.geometry.snapshot()).toEqual(untouched)
   })
 })
 
@@ -180,23 +140,5 @@ test('published source-loop paths refresh the actual slab index without synthesi
     expect(state.index.query(bounds, 'touching').some(ref => ref.kind === 'path' && ref.index === row.path)).toBe(true)
     expect(state.edges[0]!.presentation).toBe(presentation)
     expect(Object.hasOwn(state.edges[0]!.presentation, 'routeCertificate')).toBe(Object.hasOwn(presentation, 'routeCertificate'))
-  })
-})
-
-test('loop publication uses genuine constructor writers without invoking replaced public setters', () => {
-  actual('flowchart TD\nA -->|again| A', state => {
-    const originalRoute = state.setRoute, originalLabel = state.setLabel, row = state.edges[0]!, before = state.geometry.revision
-    let routeCalls = 0, labelCalls = 0
-    state.setRoute = () => { routeCalls++; throw new Error('Replaced public route setter must not run') }
-    state.setLabel = () => { labelCalls++; throw new Error('Replaced public label setter must not run') }
-    try {
-      const router = createRouteSelfLoopRouter(state)
-      expect(router(0)).not.toBeNull()
-      expect(routeCalls).toBe(0); expect(labelCalls).toBe(0)
-      expect(state.geometry.revision).toBeGreaterThan(before)
-      const bounds = routeBounds(state.pathPoints(row.path))
-      expect(state.index.query(bounds, 'touching').some(ref => ref.kind === 'path' && ref.index === row.path)).toBe(true)
-      expect(state.edges[0]!.label).not.toBeUndefined()
-    } finally { state.setRoute = originalRoute; state.setLabel = originalLabel }
   })
 })

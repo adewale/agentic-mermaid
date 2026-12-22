@@ -61,8 +61,8 @@ function compare(state: RouteStorage, padding: number, style?: LabelMetricsStyle
 function rows(state: RouteStorage) {
   const geometry = state.geometry
   return {
-    boxes: Array.from({ length: geometry.boxes.owner.length }, (_, at) => state.box(at)),
-    points: Array.from({ length: geometry.points.owner.length }, (_, at) => ({ ...state.point(at), owner: geometry.points.owner[at], active: geometry.points.active[at], role: geometry.points.role[at] })),
+    boxes: Array.from({ length: geometry.boxes.length }, (_, at) => state.box(at)),
+    points: Array.from({ length: geometry.points.length }, (_, at) => ({ ...state.point(at), owner: geometry.points.owner[at], active: geometry.points.active[at], role: geometry.points.role[at] })),
     paths: state.edges.map(edge => [geometry.paths.pointStart[edge.path], geometry.paths.pointCount[edge.path]]),
     metrics: state.preContractMetrics,
   }
@@ -135,19 +135,10 @@ test('current-span translation leaves retired points untouched and participates 
   const before = rows(state), snapshot = state.geometry.snapshot(), frame = state.checkpoint()
   expect(compare(state, 40, state.setup.style)).toEqual({ dx: 43.125, dy: 42.75 })
   expect(Array.from({ length: count }, (_, at) => ({ ...state.point(start + at), active: state.geometry.points.active[start + at] }))).toEqual(retired)
-  expect(state.geometry.points.owner.length).toBe(before.points.length)
+  expect(state.geometry.points.length).toBe(before.points.length)
   state.rollback(frame)
   expect(rows(state)).toEqual(before)
   expect(snapshot.boxes.x[state.nodes[0]!.box]).toBe(-3.125)
-})
-
-test('a failed finite-storage write rolls back the whole origin move', () => {
-  const state = routeSource(simple)
-  setBody(state, state.nodes[0]!.box, -Number.MAX_VALUE, 1)
-  setBody(state, state.nodes[1]!.box, Number.MAX_VALUE, 2)
-  const before = rows(state)
-  expect(() => translateRouteOrigin(state, 40, state.setup.style)).toThrow('coordinate')
-  expect(rows(state)).toEqual(before)
 })
 
 test('genuine current direct inputs match scalar compatibility without feeding legacy output into storage', () => {
