@@ -1088,15 +1088,16 @@ function drawImagePlaceholder<T>(marks: DrawingFactory<T>, id: string, source: s
   const left = area.x + (area.width - glyph) / 2, top = area.y + (area.height - glyph * 0.72) / 2
   const x0 = left + glyph * .08, y0 = top + glyph * .62, x1 = left + glyph * .36, y1 = top + glyph * .34, x2 = left + glyph * .52, y2 = top + glyph * .48, x3 = left + glyph * .7, y3 = top + glyph * .3, x4 = left + glyph * .92
   const sunX = left + glyph * .72, sunY = top + glyph * .14, sunRadius = glyph * .07
-  if (typed) return typed({ id: `node:${id}:image`, source, imageFrame, frame: area, sun: { cx: sunX, cy: sunY, r: sunRadius }, landscape: [{ x: x0, y: y0 }, { x: x1, y: y1 }, { x: x2, y: y2 }, { x: x3, y: y3 }, { x: x4, y: y0 }], ink })
+  const children = [{ id: `node:${id}:image:frame`, role: 'icon' }, { id: `node:${id}:image:sun`, role: 'icon' }, { id: `node:${id}:image:landscape`, role: 'icon' }] as const
+  if (typed) return typed({ id: `node:${id}:image`, children, source, imageFrame, frame: area, sun: { cx: sunX, cy: sunY, r: sunRadius }, landscape: [{ x: x0, y: y0 }, { x: x1, y: y1 }, { x: x2, y: y2 }, { x: x3, y: y3 }, { x: x4, y: y0 }], ink })
   const d = `M${x0} ${y0}L${x1} ${y1}L${x2} ${y2}L${x3} ${y3}L${x4} ${y0}`
   const paint = { fill: 'none', stroke: ink, strokeWidth: '1.2' }, owner = { id, role: 'node' as const }
   return marks.group({ id: `node:${id}:image`, role: 'icon', owner,
     open: `<g class="flowchart-image-placeholder" data-image-src="${escapeAttr(source)}" data-image-width="${imageFrame.width}" data-image-height="${imageFrame.height}" data-image-pos="${imageFrame.pos}" data-image-constraint="${imageFrame.constraint}">`, close: '</g>', join: '',
     children: [
-      { indent: 0, node: marks.shape({ id: `node:${id}:image:frame`, role: 'icon', owner, geometry: { kind: 'rect', x: area.x, y: area.y, width: area.width, height: area.height, rx: 2 }, paint: { fill: 'none', stroke: ink, strokeWidth: '1', strokeDasharray: '4 3' } }) },
-      { indent: 0, node: marks.shape({ id: `node:${id}:image:sun`, role: 'icon', owner, geometry: { kind: 'circle', cx: sunX, cy: sunY, r: sunRadius }, paint }) },
-      { indent: 0, node: marks.shape({ id: `node:${id}:image:landscape`, role: 'icon', owner, geometry: { kind: 'path', d }, paint }) },
+      { indent: 0, node: marks.shape({ id: children[0].id, role: children[0].role, owner, geometry: { kind: 'rect', x: area.x, y: area.y, width: area.width, height: area.height, rx: 2 }, paint: { fill: 'none', stroke: ink, strokeWidth: '1', strokeDasharray: '4 3' } }) },
+      { indent: 0, node: marks.shape({ id: children[1].id, role: children[1].role, owner, geometry: { kind: 'circle', cx: sunX, cy: sunY, r: sunRadius }, paint }) },
+      { indent: 0, node: marks.shape({ id: children[2].id, role: children[2].role, owner, geometry: { kind: 'path', d }, paint }) },
     ],
   })
 }
