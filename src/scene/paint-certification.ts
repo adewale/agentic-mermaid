@@ -70,7 +70,7 @@ export function retainRenderedPaintCertification(layout: RenderedLayout, certifi
 export function renderedPaintCertification(layout: RenderedLayout): PaintLayoutCertification | undefined { return layout.paintCertification ?? renderedCertificates.get(layout) }
 
 export const MAX_OCCLUSION_PAIRS = 100_000
-const MAX_ISSUES = 64
+export const MAX_ISSUES = 64
 const CLIPPED_RETAINED_PAINT = 'Final viewport does not contain retained paint'
 const CLIPPED_MARKER_PAINT = 'Final viewport does not contain serialized marker paint'
 const FIXED_VIEWPORT_PAINT = 'Paint bounds reach past a canvas the output does not repair; whether ink is clipped is unverified'
