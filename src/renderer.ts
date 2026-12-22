@@ -1,3 +1,4 @@
+import { groupLanePathData, type GroupLanePathProgram, type GroupLaneFrame } from './scene/group-lane-path.ts'
 import { connectorPolylineGeometry, visitConnectorPolylineGeometryFields, visitConnectorPathGeometryFields } from './scene/connector-geometry.ts'
 import { pathGeometry, visitPathGeometryFields, collectNodePathLiteral, imageLandscapePathLiteral } from './scene/node-path-literals.ts'
 import { visitGroupMarkFields, drawPathArtworkProgram, type MarkFieldWrite, type ConnectorSourceFields } from './scene/marks.ts'
@@ -326,7 +327,7 @@ function renderGroupFromSource<T, Ref>(marks: DrawingFactory<T>, access: GraphGr
   const group = access.metadata(reference), frame = access.frame(reference), childRefs = access.children(reference)
   const { style, colors, styleHeader, backdrop } = context
   const ids = graphGroupChildIds(group.id)
-  const shape = (fields: Parameters<DrawingFactory<T>['shape']>[0], sourceBody: 'full-frame' | 'derived' = 'derived'): T => access.shape(marks, reference, fields, sourceBody)
+  const shape = (fields: Parameters<DrawingFactory<T>['shape']>[0], sourceBody: 'full-frame' | 'derived' = 'derived', path?: GroupLanePathProgram<GroupLaneFrame, Rectangle>): T => path && typedGroup ? access.shape(marks, reference, fields, sourceBody, path) : access.shape(marks, reference, fields, sourceBody)
   // Concurrency regions (plan §State 2c) draw no box/header of their own —
   // the parent composite draws dashed separators between them instead. Nested
   // composites inside a region still render normally.
@@ -348,7 +349,8 @@ function renderGroupFromSource<T, Ref>(marks: DrawingFactory<T>, access: GraphGr
   // Opening <g> with semantic attributes for subgraph identification
   // data-id: original Mermaid subgraph ID
   // data-label: display label (may differ from ID)
-  const open = marks.graphSubgraphGroup ? undefined :
+  const typedGroup = marks.graphSubgraphGroup
+  const open = typedGroup ? undefined :
     `<g class="subgraph" data-id="${escapeAttr(group.id)}" data-region="subgraph" data-label="${escapeDisplayAttr(group.label)}"${parentId ? ` data-parent-id="${escapeAttr(parentId)}"` : ''}>`
 
   // Group paint is local to these marks. The State composite header keeps its
@@ -372,23 +374,29 @@ function renderGroupFromSource<T, Ref>(marks: DrawingFactory<T>, access: GraphGr
   const authoredFill = styleHeader && paint?.fill !== undefined
   let surface: string | undefined
   if (pool) {
+    const rounded = poolRadius > 0 && hasCorner(pool.corners)
+    const bodyPath: GroupLanePathProgram<GroupLaneFrame, Rectangle> | undefined = rounded ? { kind: 'corner-rounded-rect', frame, radius: poolRadius, corners: pool.corners } : undefined
     children.push({ indent: 2, node: shape({
       id: ids.frame, role: 'group',
-      geometry: poolRadius > 0 && hasCorner(pool.corners)
-        ? { kind: 'path', d: cornerRoundedRectPath(frame.x, frame.y, frame.width, frame.height, poolRadius, pool.corners) }
+      geometry: bodyPath
+        ? { kind: 'path', d: groupLanePathData(bodyPath) }
         : { kind: 'rect', x: frame.x, y: frame.y, width: frame.width, height: frame.height, rx: 0, ry: 0 },
       paint: { fill: rectFill, stroke: 'none' },
-    }) })
+    }, 'derived', bodyPath) })
+    // Preserve original band argument reads before selecting its corners.
+    const headerFrame = { x: band.x, y: band.y, width: band.width, height: band.height }
+    const headerPath: GroupLanePathProgram<GroupLaneFrame, Rectangle> = { kind: 'corner-rounded-rect', frame: headerFrame, radius: poolRadius, corners: bandCorners(group, pool.corners) }
     children.push({ indent: 2, node: shape({
       id: ids.header, role: 'group-header',
-      geometry: { kind: 'path', d: cornerRoundedRectPath(band.x, band.y, band.width, band.height, poolRadius, bandCorners(group, pool.corners)) },
+      geometry: { kind: 'path', d: groupLanePathData(headerPath) },
       paint: { fill: headerFill, stroke: 'none' },
-    }) })
+    }, 'derived', headerPath) })
+    const outlinePath: GroupLanePathProgram<GroupLaneFrame, Rectangle> = { kind: 'pool-lane-outline', frame, metadata: group, band, radius: poolRadius, corners: pool.corners }
     children.push({ indent: 2, node: shape({
       id: ids.outline, role: 'group',
-      geometry: { kind: 'path', d: poolLaneOutline(frame, group, band, poolRadius, pool.corners) },
+      geometry: { kind: 'path', d: groupLanePathData(outlinePath) },
       paint: { fill: 'none', ...border },
-    }) })
+    }, 'derived', outlinePath) })
     if (childRefs.length) surface = groupSurface(rectFill, colors, backdrop)
   } else {
     const rect = { kind: 'rect' as const, x: frame.x, y: frame.y, width: frame.width, height: frame.height, rx: radius, ry: radius }
@@ -464,7 +472,7 @@ function renderGroupFromSource<T, Ref>(marks: DrawingFactory<T>, access: GraphGr
     children.push({ indent: 0, node: renderGroupFromSource(marks, access, child, { ...context, backdrop: surface }, group.id) })
   }
 
-  if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'subgraph', id: `group:${group.id}`, publicId: group.id, label: group.label, ...(parentId ? { parentId } : {}), poolLane: Boolean(group.poolLane), sideHeader: Boolean(group.sideHeader), children }, !group.poolLane && !group.sideHeader ? graphGroupFieldProgram(`group:${group.id}`, 'group', { id: group.id, role: 'group', classNames: ['subgraph'] }) : undefined)
+  if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'subgraph', id: `group:${group.id}`, publicId: group.id, label: group.label, ...(parentId ? { parentId } : {}), poolLane: Boolean(group.poolLane), sideHeader: Boolean(group.sideHeader), children }, graphGroupFieldProgram(`group:${group.id}`, 'group', { id: group.id, role: 'group', classNames: ['subgraph'] }))
   return marks.group({
     id: `group:${group.id}`,
     role: 'group',
@@ -498,38 +506,6 @@ function bandCorners(group: Pick<PositionedGroup, 'sideHeader'>, c: Corners): Co
 function clampedPoolRadius(group: Pick<PositionedGroup, 'width' | 'height'>, sideHeader: boolean, band: Rectangle, radius: number): number {
   const bandDepth = sideHeader ? band.width : band.height
   return Math.max(0, Math.min(radius, group.width / 2, group.height / 2, bandDepth))
-}
-
-/** A rectangle whose named corners are rounded by `r`, the others square. */
-function cornerRoundedRectPath(x: number, y: number, width: number, height: number, r: number, c: Corners): string {
-  const x1 = x + width, y1 = y + height
-  const tl = c.tl ? r : 0, tr = c.tr ? r : 0, br = c.br ? r : 0, bl = c.bl ? r : 0
-  if (tl + tr + br + bl === 0) return `M${x},${y} H${x1} V${y1} H${x} Z`
-  return [
-    `M${x + tl},${y}`, `H${x1 - tr}`, tr ? `A${tr},${tr} 0 0 1 ${x1},${y + tr}` : '',
-    `V${y1 - br}`, br ? `A${br},${br} 0 0 1 ${x1 - br},${y1}` : '',
-    `H${x + bl}`, bl ? `A${bl},${bl} 0 0 1 ${x},${y1 - bl}` : '',
-    `V${y + tl}`, tl ? `A${tl},${tl} 0 0 1 ${x + tl},${y}` : '', 'Z',
-  ].filter(Boolean).join(' ')
-}
-
-/** A pool lane's outline: its leading edge and sides, its far edge only where
- *  no later lane draws it as their shared divider, and its title band's inner
- *  edge. The pool's outer corners it holds are rounded by `r`. */
-function poolLaneOutline(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>, metadata: Pick<PositionedGroup, 'poolLane' | 'sideHeader'>, band: Rectangle, r: number, c: Corners): string {
-  const { x, y } = group, x1 = x + group.width, y1 = y + group.height
-  const open = metadata.poolLane?.openSide
-  const tl = c.tl ? r : 0, tr = c.tr ? r : 0, bl = c.bl ? r : 0
-  const arc = (radius: number, sweep: 0 | 1, toX: number, toY: number) => radius ? ` A${radius},${radius} 0 0 ${sweep} ${toX},${toY}` : ''
-  // A lane that leaves its far edge open holds no corner on that edge.
-  const frame = open === 'bottom'
-    ? `M${x},${y1} V${y + tl}${arc(tl, 1, x + tl, y)} H${x1 - tr}${arc(tr, 1, x1, y + tr)} V${y1}`
-    : open === 'right'
-    ? `M${x1},${y} H${x + tl}${arc(tl, 0, x, y + tl)} V${y1 - bl}${arc(bl, 0, x + bl, y1)} H${x1}`
-    : cornerRoundedRectPath(x, y, group.width, group.height, r, c)
-  const side = metadata.sideHeader?.side
-  const inner = side === 'left' ? `M${band.right},${y} V${y1}` : side === 'right' ? `M${band.x},${y} V${y1}` : `M${x},${y + band.height} H${x1}`
-  return `${frame} ${inner}`
 }
 
 /** The shared marker resource an edge end draws, before any symbol backoff:

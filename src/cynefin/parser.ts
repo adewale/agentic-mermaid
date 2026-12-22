@@ -21,18 +21,19 @@ import {
   type TokenType,
 } from '../shared/grammar-reader.ts';
 
-const enum T {
-  keywordColon,
-  keyword,
-  arrow,
-  colon,
-  domain,
-  accDescr,
-  accTitle,
-  title,
-  string,
-  newline,
-}
+const T = {
+  keywordColon: 0,
+  keyword: 1,
+  arrow: 2,
+  colon: 3,
+  domain: 4,
+  accDescr: 5,
+  accTitle: 6,
+  title: 7,
+  string: 8,
+  newline: 9,
+} as const
+type T = (typeof T)[Exclude<keyof typeof T, number>]
 
 export const CYNEFIN_TOKENS: readonly TokenType[] = [
   { name: 'cynefin-beta:', pattern: 'cynefin-beta:' },

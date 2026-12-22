@@ -1,3 +1,5 @@
+import { paintMetadataInputsStable } from '../shared/paint-metadata.ts'
+export { paintMetadataInputsStable } from '../shared/paint-metadata.ts'
 import { isImmutablePixelTextPart } from '../shared/prepared-text.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { crossesHeaderBesideTitle } from '../graph-group-header.ts'
@@ -206,28 +208,6 @@ import { STROKE_WIDTHS } from '../styles.ts'
 export function labelPaintInputsStable(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: GraphPaintStyle, pay?: (units: number) => boolean): boolean {
   if (ownsLayoutRouteInputs(edges, style)) return true
   return paintMetadataInputsStable([nodes, edges, groups, style], pay)
-}
-
-/** Plain source metadata validation; callers supplying numeric geometry keep
- * its scalar-slot work separate instead of constructing geometry records. */
-export function paintMetadataInputsStable(roots: readonly unknown[], pay?: Payment): boolean {
-  const pending: unknown[] = [...roots], seen = new Set<object>()
-  while (pending.length) {
-    if (pay && !pay(1)) return false
-    const value = pending.pop()
-    if (typeof value === 'function') return false
-    if (value === null || typeof value !== 'object' || seen.has(value)) continue
-    const prototype = Object.getPrototypeOf(value)
-    if (prototype !== null && prototype !== Object.prototype && prototype !== Array.prototype) return false
-    seen.add(value)
-    for (const key of Reflect.ownKeys(value)) {
-      if (pay && !pay(1)) return false
-      const field = Object.getOwnPropertyDescriptor(value, key)
-      if (!field || !('value' in field)) return false
-      pending.push(field.value)
-    }
-  }
-  return true
 }
 
 /** A settled graph proposal owns this snapshot. Labels stay live; the route

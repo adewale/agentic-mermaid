@@ -1,5 +1,6 @@
+import { groupLanePathData, mapGroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { mapSemanticPathProgram } from './semantic-path.ts'
-import { createPathBoundsRead, shapePaintBounds, pointEnvelopeBounds, pathEnvelopePaintBounds, preparedTextSourceBounds, paintedStrokeExtent, expandSceneBounds, geometryBounds, unionSceneBounds, arcEllipseBounds, ribbonCubicPointBounds, connectorPaintEnvelope } from '../../scene/bounds.ts'
+import { createPathBoundsRead, shapePaintBounds, pointEnvelopeBounds, pathEnvelopePaintBounds, preparedTextSourceBounds, transformedBounds, paintedStrokeExtent, expandSceneBounds, geometryBounds, unionSceneBounds, arcEllipseBounds, ribbonCubicPointBounds, connectorPaintEnvelope } from '../../scene/bounds.ts'
 import { writtenShapeFields } from '../../scene/marks.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
 import type { Geometry, MarkerDescriptor, ScenePoint } from '../../scene/ir.ts'
@@ -62,6 +63,16 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, compo
     }
     const op = recorded.surfaces[index]
     if (!op) return undefined
+    if (op.kind === 'group-lane-path') {
+      const boxes = view.boxes, reader = createPathBoundsRead()
+      const frame = (at: number) => {
+        if (boxes.owner[at] !== op.owner || boxes.role[at] !== 'group') throw new TypeError('Lane viewport requires its current owner-bound frame')
+        return { x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]!, right: boxes.right[at]!, bottom: boxes.bottom[at]! }
+      }
+      let valid = true
+      groupLanePathData(mapGroupLanePathProgram(op.program, frame, frame), (command, args) => { if (!reader.command(command, args)) valid = false })
+      return valid && reader.bounds ? { owner: op.owner, pathEnvelope: reader.bounds, paint: op.paint } : undefined
+    }
     if (op.kind === 'curated-icon') {
       const boxes = view.boxes, pose = op.pose, reader = createPathBoundsRead()
       if (boxes.owner[pose] !== op.owner || boxes.role[pose] !== 'region') return undefined
@@ -240,7 +251,8 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, compo
       if (extent === undefined) return undefined
       const metrics = preparedTextLayout(block, block.fontSize, block.lineHeight, op.baselineShift ?? .35)
       const bounds = preparedTextSourceBounds(block, metrics, points.x[at]!, points.y[at]!, block.fontSize, op.anchor, true, header.colors.font)
-      if (!include(expandSceneBounds(bounds, extent))) return undefined
+      const transform = op.rotation === undefined ? undefined : { kind: 'rotate' as const, angle: op.rotation, cx: points.x[at]!, cy: points.y[at]! }
+      if (!include(transformedBounds(expandSceneBounds(bounds, extent), transform))) return undefined
     }
   }
   if (compound || wrappers.length) return undefined

@@ -4,6 +4,7 @@ import { resolvedRenderExecutionPlanOf } from '../../render-contract.ts'
 import { assertFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
+import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { iconPathLiteral, type CuratedIconPath } from '../../shared/curated-icon-programs.ts'
 import { collectNodePathLiteral, documentPathLiteral, squareHeaderPathLiteral, roundedHeaderPathLiteral, imageLandscapePathLiteral } from '../../scene/node-path-literals.ts'
@@ -50,7 +51,7 @@ export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContex
   | Readonly<{ kind: 'leaf' | 'connector' | 'surface'; operationIndex: number; observed: GeometryContext; written: boolean }>
 )
 export interface WrittenGraphSurface {
-  readonly kind: 'line' | 'top-band' | 'circle' | 'ellipse' | 'polygon' | 'document-path' | 'semantic-path' | 'image-landscape' | 'curated-icon'
+  readonly kind: 'line' | 'top-band' | 'circle' | 'ellipse' | 'polygon' | 'document-path' | 'semantic-path' | 'image-landscape' | 'curated-icon' | 'group-lane-path'
   readonly declaredOwner: number
   readonly sourceIndex: number
   /** Original semantic body in source geometry, distinct from written polygon operands. */
@@ -63,7 +64,7 @@ export interface WrittenGraphSurface {
   /** Post-format operands actually serialized, never recovered by parsing d. */
   readonly geometry: Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }> | Readonly<{ kind: 'top-band'; x: number; y: number; right: number; bottom: number; radius: number; topStart?: number; topEnd?: number; shoulderY?: number }>
     | Readonly<{ kind: 'circle'; cx: number; cy: number; r: number }> | Readonly<{ kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }>
-    | Readonly<{ kind: 'curated-icon'; program: CuratedIconPath; pose: number }> | Readonly<{ kind: 'polygon'; pointStart: number; pointCount: number; closed: true }> | DocumentNodePathRefs | Readonly<{ kind: 'image-landscape'; vertices: readonly [number, number, number, number, number] }> | Readonly<{ kind: 'semantic-path'; program: SemanticNodePathProgram<number> }>
+    | Readonly<{ kind: 'group-lane-path'; program: GroupLanePathProgram<number> }> | Readonly<{ kind: 'curated-icon'; program: CuratedIconPath; pose: number }> | Readonly<{ kind: 'polygon'; pointStart: number; pointCount: number; closed: true }> | DocumentNodePathRefs | Readonly<{ kind: 'image-landscape'; vertices: readonly [number, number, number, number, number] }> | Readonly<{ kind: 'semantic-path'; program: SemanticNodePathProgram<number> }>
   /** Document paths retain explicit command refs, never a fake polyline row. */
   readonly primitive?: Readonly<{ kind: 'box' | 'path' | 'ellipse'; index: number }>
   readonly paint: LeafPaint
@@ -255,6 +256,19 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       const start = surfaceSlab.appendPoint({ owner: op.owner, role, x: facts.x1, y: facts.y1 })
       surfaceSlab.appendPoint({ owner: op.owner, role, x: facts.x2, y: facts.y2 })
       primitive = Object.freeze({ kind: 'path', index: surfaceSlab.appendPath({ owner: op.owner, pointStart: start, pointCount: 2 }) })
+    } else if (op.kind === 'group-lane-path') {
+      tag = 'path'
+      const frame = (at: number) => {
+        const boxes = view.boxes
+        if (boxes.owner[at] !== op.owner || boxes.role[at] !== 'group') throw new TypeError('Lane path requires its current owner-bound group frame')
+        return { x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]!, right: boxes.right[at]!, bottom: boxes.bottom[at]! }
+      }
+      // These existing templates interpolate raw Float64 operands, unlike
+      // ordinary numeric attributes. Keep the actual written boundary.
+      pathData = groupLanePathData(mapGroupLanePathProgram(op.program, frame, frame))
+      geometry = attribute('d', pathData)
+      const observe = (at: number): number => surfaceSlab.appendBox({ owner: op.owner, role: 'group', ...frame(at) })
+      facts = Object.freeze({ kind: 'group-lane-path', program: mapGroupLanePathProgram(op.program, observe, observe) })
     } else if (op.kind === 'curated-icon') {
       tag = 'path'
       const boxes = view.boxes, pose = op.pose

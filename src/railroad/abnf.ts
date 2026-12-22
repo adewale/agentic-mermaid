@@ -23,24 +23,24 @@ import type { RailroadNode, RailroadRule } from './types.ts';
 
 // `railroad-abnf-beta`: ABNF as in RFC 5234, with each rule closed by a semicolon.
 
-const enum T {
-  keyword,
-  equals,
-  semicolon,
-  slash,
-  group,
-  groupEnd,
-  option,
-  optionEnd,
-  title,
-  accTitle,
-  accDescr,
-  name,
-  string,
-  number,
-  repeat,
-  exact,
-}
+const T = {
+  keyword: 0,
+  equals: 1,
+  semicolon: 2,
+  slash: 3,
+  group: 4,
+  groupEnd: 5,
+  option: 6,
+  optionEnd: 7,
+  title: 8,
+  accTitle: 9,
+  accDescr: 10,
+  name: 11,
+  string: 12,
+  number: 13,
+  repeat: 14,
+  exact: 15,
+} as const;
 
 const DIGITS = '0123456789';
 const NAME: TokenType = { name: 'ABNF_RULENAME', pattern: /[A-Za-z][A-Za-z0-9-]*/y, first: LETTERS };

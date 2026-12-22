@@ -132,6 +132,95 @@ function runtimeDeclarations(path: string, names: readonly string[], localTypeIm
   return ts.createPrinter().printFile(ts.factory.updateSourceFile(file, statements))
 }
 
+/** The current lazy SVG entry does not select Basalt's candidate producer.
+ * Keep its manager's nominal reader, not the producer's eager family imports.
+ * Source/Node retain the complete closed constructor and publication path. */
+export function runtimeFinalPublicationReadSource(source: string, path: string): string {
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const name = (statement: ts.Statement): string | undefined => {
+    if (ts.isVariableStatement(statement) && statement.declarationList.declarations.length === 1) {
+      const binding = statement.declarationList.declarations[0]!.name
+      return ts.isIdentifier(binding) ? binding.text : undefined
+    }
+    return ts.isInterfaceDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isFunctionDeclaration(statement) ? statement.name?.text : undefined
+  }
+  const names = ['FinalGraphPublicationData', 'finalPublicationIssuer', 'FinalGraphPublication', 'readProducedFinalGraphPublication']
+  const selected = file.statements.filter(statement => names.includes(name(statement) ?? ''))
+  const [data, issuer, publication, reader] = selected
+  if (selected.length !== 4 || selected.some((statement, index) => name(statement) !== names[index])
+    || !data || !ts.isInterfaceDeclaration(data) || !issuer || !ts.isVariableStatement(issuer)
+    || !publication || !ts.isClassDeclaration(publication) || publication.heritageClauses?.length
+    || !reader || !ts.isFunctionDeclaration(reader) || !reader.body) throw new Error('Unsupported nominal publication declarations')
+
+  const moduleValues = new Set(names.slice(1)), outsideValues = new Set<string>()
+  const binding = (value: ts.BindingName): void => {
+    if (ts.isIdentifier(value)) outsideValues.add(value.text)
+    else for (const element of value.elements) if (!ts.isOmittedExpression(element)) binding(element.name)
+  }
+  for (const statement of file.statements) {
+    if (selected.includes(statement)) continue
+    if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) binding(declaration.name)
+    else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name) outsideValues.add(statement.name.text)
+    else if (ts.isImportDeclaration(statement) && statement.importClause && !statement.importClause.isTypeOnly) {
+      const clause = statement.importClause
+      if (clause.name) outsideValues.add(clause.name.text)
+      if (clause.namedBindings) {
+        if (ts.isNamespaceImport(clause.namedBindings)) outsideValues.add(clause.namedBindings.name.text)
+        else for (const element of clause.namedBindings.elements) if (!element.isTypeOnly) outsideValues.add(element.name.text)
+      }
+    }
+  }
+  const values = (node: ts.Node, locals: ReadonlySet<string>): void => {
+    if (ts.isTypeNode(node)) return
+    // These actual source bodies have no nested binding scopes. A changed
+    // owner must be reviewed rather than accidentally authorizing a capture.
+    if (ts.isVariableDeclaration(node) || ts.isFunctionLike(node) || ts.isClassDeclaration(node)) throw new Error('Unsupported publication local value binding')
+    if (ts.isIdentifier(node)) {
+      const parent = node.parent
+      if (ts.isPropertyAccessExpression(parent) && parent.name === node
+        || ts.isPropertyAssignment(parent) && parent.name === node) return
+      if (!locals.has(node.text) && !moduleValues.has(node.text)
+        && (outsideValues.has(node.text) || node.text !== 'Object' && node.text !== 'TypeError')) {
+        throw new Error(`Unsupported publication value capture: ${node.text}`)
+      }
+    }
+    ts.forEachChild(node, child => values(child, locals))
+  }
+  const body = (declaration: ts.FunctionDeclaration | ts.MethodDeclaration | ts.ConstructorDeclaration): void => {
+    const locals = new Set<string>()
+    for (const parameter of declaration.parameters) {
+      if (ts.getDecorators(parameter)?.length) throw new Error('Unsupported publication parameter decorator')
+      if (!ts.isIdentifier(parameter.name)) throw new Error('Unsupported publication parameter binding')
+      locals.add(parameter.name.text)
+    }
+    for (const parameter of declaration.parameters) if (parameter.initializer) values(parameter.initializer, locals)
+    if (declaration.body) values(declaration.body, locals)
+  }
+  const initializer = issuer.declarationList.declarations[0]!.initializer
+  if (!initializer) throw new Error('Publication issuer has no source initializer')
+  values(initializer, new Set())
+  if (ts.getDecorators(publication)?.length) throw new Error('Unsupported publication class decorator')
+  for (const member of publication.members) {
+    if (ts.canHaveDecorators(member) && ts.getDecorators(member)?.length) throw new Error('Unsupported publication member decorator')
+    if (member.name && ts.isComputedPropertyName(member.name)) values(member.name.expression, new Set())
+    if (ts.isPropertyDeclaration(member)) { if (member.initializer) values(member.initializer, new Set()) }
+    else if (ts.isMethodDeclaration(member) || ts.isConstructorDeclaration(member)) body(member)
+    else throw new Error('Unsupported publication class member')
+  }
+  body(reader)
+  const types = file.statements.flatMap<ts.Statement>(statement => {
+    if (!ts.isImportDeclaration(statement) || !statement.importClause) return []
+    if (statement.importClause.isTypeOnly) return [statement]
+    const bindings = statement.importClause.namedBindings
+    if (!bindings || !ts.isNamedImports(bindings)) return []
+    const elements = bindings.elements.filter(element => element.isTypeOnly)
+      .map(element => ts.factory.updateImportSpecifier(element, false, element.propertyName, element.name))
+    return elements.length ? [ts.factory.updateImportDeclaration(statement, statement.modifiers,
+      ts.factory.createImportClause(true, undefined, ts.factory.createNamedImports(elements)), statement.moduleSpecifier, statement.attributes)] : []
+  })
+  return ts.createPrinter().printFile(ts.factory.updateSourceFile(file, [...types, ...selected]))
+}
+
 function withoutRuntimeImport(source: string, path: string, module: string, names: readonly string[]): string {
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   let removed = 0
@@ -393,6 +482,28 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
       const entries = Object.values(build.initialOptions?.entryPoints ?? {})
       const loadedFamilyOnly = sourceOnlySceneAdmission && lazyLayoutOptimization && build.initialOptions?.stdin === undefined
         && entries.length === 1 && entries[0] === 'src/browser-lazy.ts'
+      if (loadedFamilyOnly && !terminalAdapter) {
+        const candidatePath = fileURLToPath(new URL('../../src/basalt/graph/candidate.ts', import.meta.url))
+        const managerPath = fileURLToPath(new URL('../../src/experimental/position-cache.ts', import.meta.url))
+        build.onResolve({ filter: /[\\/]candidate\.ts$/ }, args => {
+          if (resolve(args.resolveDir, args.path) !== candidatePath) return undefined
+          if (args.importer !== managerPath || args.kind !== 'import-statement') throw new Error('SVG publication reader has an unexpected consumer')
+          const manager = ts.createSourceFile(managerPath, readFileSync(managerPath, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+          const imports = manager.statements.filter(statement => ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)
+            && resolve(dirname(managerPath), statement.moduleSpecifier.text) === candidatePath)
+          const imported = imports[0]
+          if (imports.length !== 1 || !imported || !ts.isImportDeclaration(imported) || !imported.importClause || imported.importClause.name
+            || imported.importClause.isTypeOnly || !imported.importClause.namedBindings || !ts.isNamedImports(imported.importClause.namedBindings)
+            || imported.importClause.namedBindings.elements.length !== 1
+            || (imported.importClause.namedBindings.elements[0]!.propertyName ?? imported.importClause.namedBindings.elements[0]!.name).text !== 'readProducedFinalGraphPublication') {
+            throw new Error('SVG publication reader has an unexpected requested export')
+          }
+          return { path: candidatePath }
+        })
+        build.onLoad({ filter: /[\\/]src[\\/]basalt[\\/]graph[\\/]candidate\.ts$/ }, ({ path }) => path !== candidatePath ? undefined : ({
+          contents: runtimeFinalPublicationReadSource(readFileSync(path, 'utf8'), path), loader: 'ts', resolveDir: dirname(path),
+        }))
+      }
       if (sourceOnlySceneAdmission && !schemaDocumentation) build.onLoad({ filter: /[\\/]src[\\/]agent[\\/]op-schema-definitions\.ts$/ }, ({ path }) => ({
         contents: runtimeMutationSchemaSource(readFileSync(path, 'utf8'), path), loader: 'ts', resolveDir: dirname(path),
       }))

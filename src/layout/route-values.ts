@@ -8,7 +8,7 @@
 // (positioned-values.ts).
 
 import type { Point, PositionedEdge } from '../types.ts'
-import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
+import { LABEL_PILL_PADDING } from '../shared/edge-label-constants.ts'
 
 type Axis = 'x' | 'y'
 type RouteGeometry = Pick<PositionedEdge, 'points' | 'labelPosition'>
@@ -110,3 +110,11 @@ export function freezeRoutes(edges: readonly PositionedEdge[] | undefined): void
     if (edge.labelPosition) Object.freeze(edge.labelPosition)
   }
 }
+
+/** Point-count contributions after the established visibility, bundle and
+ * certificate exclusions. Shape/paint exclusions stay with their owner. */
+export function routePointBends(pointCount: number, nestedSelfLoop = false): number {
+  const bends = Math.max(0, pointCount - 2)
+  return nestedSelfLoop ? Math.min(bends, 2) : bends
+}
+export function routePointStraight(pointCount: number): number { return Number(pointCount === 2) }

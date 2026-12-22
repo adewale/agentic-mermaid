@@ -1,3 +1,6 @@
+import { clonedKind, mapSnapshot, setSnapshot, positionedCustodyProof } from './positioned-custody.ts'
+export { positionedCustodyProof } from './positioned-custody.ts'
+import { readProducedFinalGraphPublication } from '../basalt/graph/candidate.ts'
 import type { FamilyLayoutResult, FamilyPositionedView } from '../agent/families.ts'
 import { transferConstructedBundleRoute } from '../layout/bundle-routes.ts'
 import { graphLayoutDecisionsOf, transferGraphLayoutDecisions } from '../layout/decision-evidence.ts'
@@ -8,7 +11,7 @@ import { isImmutablePixelTextPart, isRetainedPixelText, transferRetainedPixelTex
 import { estimatedResidency } from './cache-residency.ts'
 import { WeightedLru } from './weighted-lru.ts'
 import { isOwnedFamily } from './owned-family.ts'
-import { captureFinalGraphProgram, materializeFinalGraphProgram, type FlatFinalGraphProgram, freezePositionedGraph, isFinishedPositionedGraph } from '../layout/positioned-values.ts'
+import { captureFinalGraphProgram, materializeFinalGraphProgram, type FlatFinalGraphProgram, finalProgramResidency, freezePositionedGraph, isFinishedPositionedGraph, hasMutableFinalGraphProgramme } from '../layout/positioned-values.ts'
 
 const familyIds = new WeakMap<object, number>()
 let nextFamilyId = 0
@@ -102,86 +105,6 @@ function isolatedKey(family: object, key: string): string {
   if (id === undefined) { id = nextFamilyId++; familyIds.set(family, id) }
   return `${id}:${key}`
 }
-// Intrinsic collection iterators ignore caller overrides and mutable prototypes.
-const recordPrototype = Object.prototype, mapPrototype = Map.prototype, setPrototype = Set.prototype
-const mapEntries = Map.prototype.entries, setValues = Set.prototype.values
-const mapNext = Object.getPrototypeOf(new Map().entries()).next as MapIterator<[unknown, unknown]>['next']
-const setNext = Object.getPrototypeOf(new Set().values()).next as SetIterator<unknown>['next']
-function clonedKind(value: object): 'record' | 'array' | 'map' | 'set' | 'builtin' {
-  if (Array.isArray(value)) return 'array'
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === recordPrototype || prototype === null ? 'record'
-    : prototype === mapPrototype ? 'map' : prototype === setPrototype ? 'set' : 'builtin'
-}
-
-function mapSnapshot(value: object): Array<[unknown, unknown]> {
-  const iterator = mapEntries.call(value as Map<unknown, unknown>), entries: Array<[unknown, unknown]> = []
-  for (let next = mapNext.call(iterator); !next.done; next = mapNext.call(iterator)) entries.push(next.value)
-  return entries
-}
-
-function setSnapshot(value: object): unknown[] {
-  const iterator = setValues.call(value as Set<unknown>), entries: unknown[] = []
-  for (let next = setNext.call(iterator); !next.done; next = setNext.call(iterator)) entries.push(next.value)
-  return entries
-}
-
-/** A complete value/alias witness permits original immutable substitutions.
- * A failed witness never changes the structuredClone snapshot. */
-function positionedCustodyProof(source: unknown, copy: unknown, immutableText: boolean) {
-  const originals = new WeakMap<object, object>(), snapshots = new WeakMap<object, object>()
-  const replacements = new WeakMap<object, object>(), metadata: Array<[object, object]> = []
-  let hasReplacements = false
-  const prove = (a: unknown, b: unknown): boolean => {
-    if (a === null || typeof a !== 'object' || b === null || typeof b !== 'object') return Object.is(a, b)
-    if (originals.has(a) || snapshots.has(b)) return originals.get(a) === b && snapshots.get(b) === a
-    originals.set(a, b); snapshots.set(b, a)
-    const kind = clonedKind(b)
-    const immutable = isImmutablePixelTextPart(a)
-    // Other built-in objects keep their authoritative structuredClone snapshot. Optional
-    // custody reuse requires a complete value and bidirectional alias proof.
-    if (kind === 'builtin') return false
-    if (kind === 'map') {
-      const entries = mapSnapshot(a), copied = mapSnapshot(b)
-      if (entries.length !== copied.length) return false
-      for (let index = 0; index < entries.length; index++) {
-        const [key, item] = entries[index]!, [copyKey, copyValue] = copied[index]!
-        if (!prove(key, copyKey) || !prove(item, copyValue)) return false
-      }
-    } else if (kind === 'set') {
-      const values = setSnapshot(a), copied = setSnapshot(b)
-      if (values.length !== copied.length) return false
-      for (let index = 0; index < values.length; index++) if (!prove(values[index], copied[index])) return false
-    } else {
-      if (Array.isArray(a) !== (kind === 'array')) return false
-      // Constructor custody proves frozen, accessor-free data. Mutable source
-      // nodes still need a single descriptor snapshot before any recursion:
-      // a later Proxy trap can mutate siblings during the proof.
-      const descriptors = immutable ? undefined : Object.getOwnPropertyDescriptors(a)
-      const keys = descriptors ? Object.keys(descriptors).filter(key => descriptors[key]!.enumerable) : Object.keys(a)
-      const copied = Object.keys(b)
-      if (kind === 'array' && (descriptors ? descriptors.length?.value : (a as unknown[]).length) !== (b as unknown[]).length) return false
-      if (keys.length !== copied.length) return false
-      for (let index = 0; index < keys.length; index++) {
-        const key = keys[index]!, descriptor = descriptors?.[key]
-        if (key !== copied[index] || (descriptor && !('value' in descriptor))) return false
-        // structuredClone creates records and arrays with own data properties.
-        if (!prove(descriptor ? descriptor.value : (a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false
-      }
-    }
-    if (isRetainedPixelText(a)) metadata.push([a, b])
-    if (immutableText && immutable) { replacements.set(b, a); hasReplacements = true }
-    return true
-  }
-  let proved = false
-  // Post-admission Proxy reflection can still be observed. A trap failure or
-  // inconsistent witness only declines custody; it cannot change admission or
-  // the captured structuredClone values. No original graph nodes are returned except
-  // value/alias-proved constructor-owned immutable parts.
-  try { proved = prove(source, copy) } catch { /* optional custody proof failed */ }
-  return proved ? { metadata, replacements, hasReplacements } : undefined
-}
-
 /** Metadata alone does not substitute values or merge aliases. If an unrelated
  * built-in value or accessor prevents whole-graph reuse, independently prove each
  * retained text subtree before transferring its preparation authority. */
@@ -391,8 +314,13 @@ export function cachedPositioned(family: object, key: string, alreadyObserved = 
 /** One synchronous read of the SAME source cache entry. The opaque operation
  * lives only for this request callback; it never authorizes arbitrary fields. */
 export function withCachedFinalGraphProgram<T>(family: object, key: string, request: object, use: (operation: object) => T): T | undefined {
-  const isolated = isolatedKey(family, key), snapshot = lookupPositioned(isolated)
+  const isolated = isolatedKey(family, key)
+  let snapshot = lookupPositioned(isolated)
   observeCache('positioned-layout', snapshot ? 'hit' : 'miss')
+  // The original private borrow falls through to its public-copy lookup on
+  // a miss. Its observer may have populated this same key synchronously.
+  // Keep that fallback probe without observing a second logical lookup.
+  if (!snapshot) snapshot = lookupPositioned(isolated)
   if (!snapshot) return undefined
   if (!('program' in snapshot)) throw new TypeError('Retained graph has no complete flat final program')
   const operation = Object.freeze({})
@@ -406,6 +334,12 @@ export function readCachedFinalGraphProgram(operation: object, request: object):
   const owner = directOwners.get(operation)
   if (!owner || owner.request !== request || !('program' in owner.snapshot)) throw new TypeError('Final drawing requires its live retained request operation')
   return owner.snapshot.program
+}
+/** Actual raw producer decisions; the caller replays its CURRENT request
+ * role exactly as the original positioning seam does. */
+export function cachedFinalGraphDecisions(operation: object, request: object) {
+  readCachedFinalGraphProgram(operation, request)
+  return graphLayoutDecisionsOf(directOwners.get(operation)!.snapshot)
 }
 /** A finished graph layout result needs no private copy: nothing edits it, so
  * every consumer may share it (layout/positioned-values.ts). */
@@ -480,19 +414,15 @@ function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, 
   // The same original Flow/State key has one final representation, whether
   // its next consumer is private drawing, complete layout or projection.
   const familyId = (family as { readonly id?: unknown }).id
-  if (finishedGraph && isOwnedFamily(family) && (familyId === 'flowchart' || familyId === 'state')) {
+  if ((finishedGraph || hasMutableFinalGraphProgramme(value.positioned)) && isOwnedFamily(family) && (familyId === 'flowchart' || familyId === 'state')) {
     const compatibility: WeakRef<object>[] = []
-    const program = captureFinalGraphProgram(snapshot, weight - fixedWeight, compatibility)
+    const program = captureFinalGraphProgram(retained, weight - fixedWeight, compatibility, snapshot)
     if (program) retained = Object.freeze({ kind: 'graph-final', program, copied: copy, compatibility })
   }
   transferGraphLayoutDecisions(value, retained)
   if (copy && !('program' in retained)) transferGraphLayoutDecisions(value, retained.result)
   if (!copy) directResidency.set(retained, { locallyRepeated: false })
-  const isolated = isolatedKey(family, key)
-  stores++
-  if (weight > PROBATION_WEIGHT || admitPositioned(isolated, weight)) results.set(isolated, retained, weight)
-  else probation.set(isolated, { snapshot: retained, weight, stored: stores }, weight)
-  lastUse.set(retained, stores)
+  const isolated = publishPositionedSnapshot(family, key, retained, weight)
   if (!('program' in retained)) {
     retainedResults.add(retained.result)
     if (copy) copiedResults.add(retained.result)
@@ -617,6 +547,36 @@ function finishEntry(request: object, layout: FamilyLayoutResult, drawing: Retai
 export function finishedDirectDrawing(request: object, layout: FamilyLayoutResult, drawing: RetainedDirectDrawing, identity: string): FinishedDirectDrawing | undefined {
   const finished = finishEntry(request, layout, drawing)?.finished
   return finished?.identity === identity ? finished : undefined
+}
+
+/** The enrolled direct producer publishes only its completed source field
+ * program. This is an internal cache write, never a public restore/receipt API. */
+export function retainProducedFinalGraphProgram(publication: unknown, request: object): void {
+  const { descriptor: family, key, program, decisionOwner } = readProducedFinalGraphPublication(publication, request)
+  const id = (family as { readonly id?: unknown }).id
+  if (!isOwnedFamily(family) || id !== 'flowchart' && id !== 'state') throw new TypeError('Final program requires its original graph family')
+  const fixedWeight = key.length * 2 + estimatedResidency(graphLayoutDecisionsOf(decisionOwner), MAX_WEIGHT) + 1024
+  const fieldWeight = finalProgramResidency(program, MAX_WEIGHT, immutableTextWeight)
+  const weight = fixedWeight + fieldWeight
+  readProducedFinalGraphPublication(publication, request)
+  if (weight > MAX_WEIGHT) { observeCache('positioned-layout', 'store-skipped', 'weight-limit'); readProducedFinalGraphPublication(publication, request); return }
+  const retained: PositionedSnapshot = Object.freeze({ kind: 'graph-final', program: Object.freeze({ ...program, weight: fieldWeight }), copied: false, compatibility: [] })
+  transferGraphLayoutDecisions(decisionOwner, retained)
+  directResidency.set(retained, { locallyRepeated: false })
+  const isolated = publishPositionedSnapshot(family, key, retained, weight)
+  try { readProducedFinalGraphPublication(publication, request) } catch (error) {
+    if (results.peek(isolated) === retained) results.delete(isolated)
+    if (probation.peek(isolated)?.snapshot === retained) probation.delete(isolated)
+    throw error
+  }
+}
+function publishPositionedSnapshot(family: object, key: string, retained: PositionedSnapshot, weight: number): string {
+  const isolated = isolatedKey(family, key)
+  stores++
+  if (weight > PROBATION_WEIGHT || admitPositioned(isolated, weight)) results.set(isolated, retained, weight)
+  else probation.set(isolated, { snapshot: retained, weight, stored: stores }, weight)
+  lastUse.set(retained, stores)
+  return isolated
 }
 
 /** Charge the secured bytes to this exact drawing. First use can occupy

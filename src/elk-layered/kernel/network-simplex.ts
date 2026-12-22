@@ -70,6 +70,10 @@ function remove<T>(items: T[], item: T): void {
  * follow the published elkjs 0.11.1 GWT worker.
  */
 class NetworkSimplex<Node> {
+  private graph: NGraph<Node>
+  private iterationLimit: number
+  private previousLayeringNodeCounts: number[] | null
+  private besideParent?: (node: Node) => boolean
   private edges: NEdge<Node>[] = []
   private treeEdges = new Set<NEdge<Node>>()
   private sources: NNode<Node>[] = []
@@ -80,7 +84,12 @@ class NetworkSimplex<Node> {
   private cutvalue: number[] = []
   private subtreeNodesStack: Array<[NNode<Node>, NEdge<Node>]> = []
 
-  constructor(private graph: NGraph<Node>, private iterationLimit: number, private previousLayeringNodeCounts: number[] | null, private besideParent?: (node: Node) => boolean) {}
+  constructor(graph: NGraph<Node>, iterationLimit: number, previousLayeringNodeCounts: number[] | null, besideParent?: (node: Node) => boolean) {
+    this.graph = graph
+    this.iterationLimit = iterationLimit
+    this.previousLayeringNodeCounts = previousLayeringNodeCounts
+    this.besideParent = besideParent
+  }
 
   private initialize(): void {
     for (const node of this.graph.nodes) node.treeNode = false

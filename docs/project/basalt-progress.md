@@ -9,7 +9,12 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
+- Active AM lanes: `basalt/writer`, `basalt/certify-next`, and oracle
+  `basalt/viewport`. The completed `basalt/svg-leaf` and earlier
+  `basalt/payload-fix`, completed source Node
+  compatibility `basalt/upper-interop`, and isolated `basalt/upper-interop-probe`
+  remain archived with their original evidence. Original
+  `basalt/route` and `basalt/certify` histories remain intact.
   Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
   Eight partial numeric layout predicates and bounded caption placement are
   integrated. Genuine BASE/audit/producer lane factories, both feedback
@@ -22,8 +27,9 @@ integration decisions and evidence; it is not a second backlog.
   sequence is integrated and frozen-source comparisons pass; numeric final
   ordinary cold candidate/canvas/title production and full numeric layout
   controller, cold balanced search and same-slab junction expansion are integrated.
-  The lower ELK cache is integrated; positioned/finished-output caches, viewport
-  and end-to-end public qualification remain open. Authenticated final facts and
+  The lower ELK and ordinary positioned/final caches are integrated. Finished
+  drawing/output retention, cold viewport and Swimlane, and end-to-end public
+  qualification remain open. Authenticated final facts and
   source layout receipts are separate from the still-unverified paint status.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
@@ -83,6 +89,381 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Actual conditional viewport outcomes retained
+
+- Integrated841019fdb ase55f83377. Source viewport consumes authentic emitted
+  components, existing paid work observations and original occurrence context;
+  conditional/nonpainting occurrences follow the original decision. Emission
+  work is retained once inside the existing component authority, reauthenticated
+  before reuse. Numeric envelope arithmetic and lane-path/-90 helpers are unchanged.
+- Original128px stroke/28,005-point exhaustion exposed four admitted final-byte
+  mismatches: source fixed viewport versus direct expansion. Clean c627/9dd
+  now matches all four for bytes/extrema/policy/full receipts/work; four original
+  rounded-path refusals remain separately confirmed at backend AND public gates.
+  The generic runner still exits1 for its old huge-only refusal classifier;
+  an explicit structured domain assertion exits0. No refusal is relabeled a pass.
+- Primary235:227 admitted full receipts/evidence/prefix exact plus8 old refusals;
+  source216 raw joins/208 admitted output and64 known-failure cases remain exact.
+  Full-native SHA0c197dbdb30e781770d125236852a946aa83179a5846eb162fd76c4aa46e4689.
+  Root118 tests/23,880 assertions across writer/Swimlane/viewport/cache pass,
+  lint4 and serial core then pinned repo pass; conditional-viewport-integration-*
+  retains results. No new public selection or performance qualification.
+- Final security/digest checkpoint07ca is HELD despite curated208/64 matches.
+  Independent final-options-proxy-review demonstrates false request association:
+  caller options return actual- for the retained snapshot, foreign- for writing,
+  and completion accepts the foreign IDs. Repair must capture actual consumed
+  values at original Get sites, preserving low-level behavior and rejecting
+  unstable recipes. No new gate/status promotion is adopted from07ca.
+- Soft-hyphen constructor repair is also held for actual allocation provenance.
+  coalesced-proxy-origin-review proves a privately immutable normal-prototype
+  Proxy can return the native filter yet dispatch foreign species to a borrowed
+  mutable array. Array birth alone cannot grant immutable custody. Existing
+  owner-slot provenance repair is active; unknown overrides remain unqualified.
+
+### 2026-12-22 — Warm Swimlane and original cold viewport search integrated
+
+- Integrated843/b3/35 as2c9a4155a/f36d24d63/458868790. Original closed lane
+  paths and raw-pivot -90 headers now write genuine warm Swimlane fields.
+  Root review rejected coordinate-equality frame reuse: all actual declared
+  derived operands now remain separate, including naturally coincident bodies/
+  outlines. Same closed literal driver feeds the existing bounds controller;
+  original wide-stroke envelopes and rotated prepared-text bounds are retained.
+- Clean35b/9dd:130 warm comparisons exact, including12 repaired wide-stroke
+  cases; source constructor/copy30/30 and four logical weights exact. Two direct
+  custom-profile cache-bypass refusals remain separate. Original b3 proof58
+  and12 failed wide-stroke cases are retained. No cold Swimlane or paint claim.
+- Integratedac9/6c/819 as7eaffa95f/3cd30abd4/af0c5f3fa. Original viewport
+  wrapping/search uses actual direct candidates, titles before fit comparison,
+  fresh per-trial marker execution and root-live handles. Only the winner
+  prepares/draws/publishes; ended marker eligibility is never renewed. State
+  keeps ordinary no-search behavior. The non-viewport cache branch is unchanged.
+- Root found raw callback search escaped its budget:787.40625-wide raw result
+  versus473.796875 closed result for the same accepted172px wrap.6c owns the
+  whole search budget while inheriting existing callers; independent main
+  replay now agrees. Old ac9 report stays unchanged. Clean6c/9dd8-input/112-check
+  proof compares raw dimensions/full route receipts, cold/closed/warm SVG,
+  cost/uncertified metadata, selected backend decisions and logical work.
+  Warm hits do no parser/stage/producer work. Source controller14/14 retained.
+- Root runtimeaf0:143 tests/24,323 assertions across7 suites plus cache20/1,054
+  pass; public SVG656/656 exact and lint16 pass. Initial core found duplicate
+  Rectangle type import, lost rotated-field narrowing and optional expected
+  decision-array type. Erased3c48afff4 fixes these; final core then pinned repo
+  pass. Evidence warm-lane-cold-viewport-integration-*, public-svg-warm-lane-*,
+  viewport-raw-budget-{review,repaired-review,integration} retains failures.
+- Cold Swimlane is still guarded and its source controller port is active.
+  Soft-hyphen preparation also reveals an existing ordinary-producer refusal:
+  newly coalesced cluster arrays lack immutable custody. A constructor repair
+  must preserve unknown method/species behavior; the actual Proxy-origin
+  counterexample is retained. No guard waiver or passed-family claim.
+- Conditional viewport repair841 is qualified on its lane, not integrated here:
+  source235/227 admitted plus8 old refusals and64 known-failure controls match;
+  four exhausted-capture pressure outputs now match, four old rounded-path
+  refusals remain separate. Final security/digest binding and new lane paint
+  readers remain incomplete. G8 remains blocked over23 other families;
+  no A1 cutover, A2/A3, performance or public selection claim.
+
+### 2026-12-22 — Genuine deferred title operation and winning-only writer
+
+- Integrated22b31e550 as2b010b73d. The existing title owner performs the real
+  title operation and retains its actual state/request/source/revision in a
+  private class. Callers cannot supply a title, verifier or receipt. Projected
+  preparation reads only that operation; the ordinary three-argument writer
+  retains its untitled guard. No ownership map or eligibility renewal is added.
+- Only consumption prepares/predeclares drawing, runs actual conformance and
+  invokes the shared original record/final writer body. Forged/Proxy operations,
+  wrong requests, changed geometry and enclosing rollback refuse; title failure
+  preserves earlier canvas/routes. Root105 tests/22,705 assertions across four
+  owning suites, lint5 and serial core then pinned repo pass. Evidence is
+  deferred-title-integration-*. No public rendering/cutover or timing claim.
+- Cold direct viewport remains guarded pending the actual search/producer join.
+  Each source trial has its own real marker execution; handle lifetime across
+  search must not renew eligibility after that execution ends. Rejected trials
+  do not prepare, draw or publish SVG/cache. State keeps its ordinary no-search
+  behavior. Whole lane path/rotated-text binding and final paint binding remain
+  active on the other lanes.
+
+### 2026-12-22 — Full painted-read consumer integrated with explicit final gap
+
+- Integratede732/d4 as3a1629291/48efeebee. Authentic written occurrences now
+  feed the original full paint checker through scalar/command reads, original
+  paid emission work and existing inspection authority. Original extrema,
+  stroke, marker, endpoint, coverage, group reduction and label projection
+  controllers stay shared. No Scene/Geometry hydration, d parser, sampled
+  coordinate mirror, new allowance or passed receipt is introduced.
+- Fresh clean f87(code d4)/9dd:235 cases,227/227 admitted exact for primitive
+  inspection, evidence/order/matrices, all six rectangle fields and receipt
+  fields/issues/failed statuses;8 original huge refusals remain separate.
+ 19 genuine setRoute pressure controls reach28,005 points and the original
+ 400,000-operation exhaustion. Only the explicit written-graph security/digest
+  issue and deferred original passed-to-unverified status are excluded. Full
+  report SHA34158ff99864d3546130ded83179a46cac81824c916b9e386805d71e203e7ca7;
+  prefix227/227 and original216 raw joins/208 admitted output results also pass.
+  Failed48 compound signatures+2 exhausted owners and initial frozen-interface
+  harness error remain retained under /workspace/basalt-artifacts/writer/.
+- Supplemental clean f6f/9dd64/64 full reads/evidence/receipt and output cases
+  exact: genuine hidden markers stay FAILED MARKER_OCCLUDED, partial markers
+  stay UNVERIFIED POTENTIAL_OCCLUSION, covered captions stay FAILED
+  TEXT_OCCLUDED and unrelated-card crossings stay FAILED. Compounds, nested
+  media/groups and authored edge-ID collision controls also match. The explicit
+  final gap/status exclusion remains; report SHA
+  a8a63fe95fe4def50ada14508df1934b7c5454e6cb4193eb383fd20dd73ccd47.
+- Root48efe:793 tests/28,133 assertions across9 affected suites and public
+  SVG656/656 exact; lint14 passes. Initial core fails only because the pressure
+  fixture union inferred optional points; erased7df8c9d90 adds as const to the
+  fixture array. Final core then revision-pinned repo pass. Integration logs
+  full-paint-read-integration-* and public-svg-full-paint-read-* preserve both
+  failed and corrected checks. Type-only import conflict retained ConnectorMark
+  alongside the previously repaired original connector-program imports.
+- complete:false, unknown-orientation marker signature and final-security/
+  digest qualification remain explicit. Actual final binding is next; no whole
+  G3, public selection or passed-paint promotion. Viewport winner continuation
+ 22b and source lane driver843 are saved on their lanes, not integrated here.
+- GitHub watchdog07:07 verified all four then-active branch heads; all were
+  newer than16 minutes. Next check is due by08:07. A1 cutover/A2/A3 remain open.
+
+### 2026-12-22 — Original viewport search shared; full paint evidence held
+
+- Integratedddf18649a as115544704: the original viewport search loop now reads
+  actual placed values through a small adapter. Source dimensions, label/block
+  reads, graph cloning, wrapping/hyphen guards, optional work, non-regression,
+  decisions and selected optimization sequence keep their original owners.
+  Root9 tests/36 assertions, lint1 and serial core then pinned repo pass.
+  Clean ddf/9dd source SVG and full receipts match14/14 on seven cold/warm
+  scenarios. Cold direct viewport remains refused until its actual candidate
+  and winning-write continuation are connected; rejected trials must not draw.
+- Exact combined browser source3b98129af (reader bridge plus mutable/leaf
+  prerequisites) standard ESM+DTS and emitted runtime contracts pass. Forbidden
+  inputs remain0; initial gzip7,544, Flowchart480,335 and State477,307 fit their
+  existing ceilings. Overall canonical check still fails66 byte ceilings over
+ 23 other families. Shared core grows2,305 gzip bytes from earlier7ca; no
+  improvement is inferred from removing import cycles. Evidence stays under
+  /workspace/basalt-artifacts/payload/svg-leaf-combined-*; svg-leaf is retained.
+- Full paint consumer e732 stays on writer. Clean235 native cases compare227
+  admitted rows plus8 old huge refusals. Checks, coverage, viewport, attempts,
+  repairs, non-scope issues and failed statuses match, but full evidence FAILS:
+ 48 compound JSON signatures and2 exhausted-shell diagnostic owners differ.
+  Expected passed status is deliberately not promoted while final security/
+  digest OUTPUT_SCOPE remains. Failed report is preserved; d4ec28a73 repairs
+  original field order/child-paint presence and actual failed-capture ownership.
+  Owning full writer81/22,543 passes with separate actual runtime reversions
+  red for each failure class. Fresh full-evidence comparison is pending, so
+  neither e732 nor its repair is adopted yet. No full paint or cutover claim.
+
+### 2026-12-22 — Mutable Swimlane cache fields and lazy SVG reader
+
+- Integrated074/8a as6f7208cbc/6365d2622. The actual Swimlane final constructor
+  retains original header report/strict checks, field order and mutability.
+  Flat retention reads the actual private clone through the original custody
+  proof; public copies gain neither constructor ownership nor shared freezing.
+-074 introduced eager backend enrollment through new cache/certification
+  imports. Exact detached parent20c enrollment passes,074 fails duplicate
+  default enrollment, and8a passes. The repair moves the unchanged custody/
+  intrinsic closure and final header read/controller to shared leaf modules;
+  original cache/certification exports retain their bindings. No registration
+  suppression, injected constructor callback or new authority registry.
+- Clean repaired8a/9dd:30/30 full-field/public behavior comparisons exact,
+  including aliases, raw Float64 fields, nonfinished/unfrozen state and public
+  mutation isolation. All four actual logical cache weights remain exact.
+  Root6365:157 tests/1,668 assertions across ownership, final/mutable cache and
+  certification suites pass; public SVG656/656 exact, lint5 and serial core
+  then revision-pinned repo pass. Earlier integration204pass/2fail is retained:
+  enrollment was repaired; the original sandbox stdin failure passed its exact
+  elevated replay1/5. Logs swimlane-{mutable,leaf}-integration-* retain outcomes.
+- Integrated7ca as02f3ed409: existing lazy SVG build bridge selects the original
+  private publication class/issuer/reader unchanged, rejecting unknown captures
+  and future constructor imports. Source/Node/default production stays closed.
+  Root owning13/281 and lint2 pass; initial esbuild service-stop failures and
+  exact elevated owning replay remain in svg-leaf-integration-*.
+- Exact clean7ca standard ESM+DTS build and emitted runtime contracts pass.
+  Forbidden SVG inputs fall106 to0; Flowchart gzip480,044 and State477,022
+  fit their existing ceilings; initial7,549 fits8,000. Canonical overall check
+  still fails66 byte ceilings over23 other families. Original failed4708 and
+  new svg-leaf-* artifacts remain separate, with no reference rebuild or timing
+  claim. Combined mutable/leaf source build/report follows; no whole G8 pass.
+- Warm Swimlane writing still requires original lane-group/-90 header emission;
+  cold viewport and cold Swimlane remain unsupported. Full paint consumer e732
+  is pushed on its lane with complete:false; its frozen/full-receipt pressure
+  comparison is pending. No public selection, family cutover, A2 or A3.
+
+### 2026-12-22 — Note/source prefix accounting repaired; payload gate remains failed
+
+- Integrated4708b4654/68c6140e6/a636027bb. Original marker validation,
+  literal/attribute/point-map/child-flatMap serialization and original resource/
+  reference/verification work are shared by default and typed emission. Actual
+  header/occurrences continue their authenticated original allowance. Group
+  header bands retain one real path operation/field program consumed by flatten;
+  unattempted capture remains absent, not a fabricated successful fact.
+- The failed68c State-note/title ledger was a real namespace bug, NOT text/
+  immutable block accounting. Its seed DOES have a leader: noteLeader index0
+  incorrectly read graph operations[0], reusing its capture and arrow refs while
+  missing the genuine note connector250+fragment1 charge. Both independent
+  source reads confirmed it. Repair discriminates the actual roster before
+  lookup and captures the real leader through original normalization/terminal
+  programmes; no82 discount or relabeling. Failed216/200-of208/+82 evidence and
+  original/transformed full-module hashes stay preserved.
+- Clean repaired source e62ed(codea636)/9dd:216 raw joins exact,208/208 admitted
+  backend/final/extrema/policy and actual native allowance/header/exhaustion/
+  uncertainty exact,0 missing fields/differences;8 original huge whole-source
+  domain refusals remain separate. Projection3109/pathreads11712 and original
+  full53 plus real-companion24 controls exact. Native report SHA
+  c80446dd2b4abe03dfb3e01119bee11dc9d8b173eb9129ac34ddcdcdc1c29416.
+- Root runtime1286e009e:743 focused tests/28,264 assertions across9 suites,
+  public default SVG656/656 exact and lint12 pass. Initial core6 diagnostics
+  were two missing source-program TYPE imports plus four resulting contextual
+  anys, corrected by erased9e61032e4. Final core then revision-pinned repo pass;
+  logs owned-prefix-note-integration-* and public-svg-owned-prefix-note-* retain
+  both failure and corrected gates. Full native inspection/receipt adapter is
+  still incomplete; source creation complete:false is unchanged.
+-4708 isolates the unchanged paid metadata walker from shared/plain-data,
+  preserving its old export and the existing build bridge's strict two-function
+  leaf contract. Actual20c browser-lazy build failed at that added declaration;
+  fixed4708 standard ESM+DTS build passes. Canonical payload check STILL FAILS:
+  106 forbidden SVG capability inputs. Actual emitted Flowchart gzip1,172,302
+  exceeds783,000 and State1,172,325 exceeds782,000; all33 families exceed their
+  byte ceilings (99 diagnostic failures), initial7,610 remains below8,000.
+  Cause is retained agent/family registration/terminal effects via candidate
+  imports, not the source818-module count alone. No baseline rebuild or timing
+  inference. Evidence /workspace/basalt-artifacts/payload/4708-* is retained.
+- Current-entry SVG leaf bridge repair is authorized only for unchanged actual
+  nominal class/read declarations, with unknown value capture/export failure
+  guards; source/Node/default constructor stays closed. No stubs, assertion or
+  ceiling weakening; future Basalt selection needs its own fresh G8 proof.
+  The later integration record above adopts repaired mutable constructor/copy
+ 074/8a and reader bridge7ca; lane-header writing remains unsupported.
+  No cutover/A2/A3.
+
+### 2026-12-22 — Closed upper-cache lifecycle and source Node interoperability
+
+- Integrated code-only181c5a931/452fed7ab/2d58136a3. The original closed
+  source/options/resolution entry selects and checks the actual production,
+  captures final fields/real family report before drawing and publishes only
+  through its private live constructor capability. Caller programs, receipts,
+  generic writer/prepare callbacks and proof-reader enrollment cannot publish.
+  The rejected runtime-injection factory is absent. Cache retains flat immutable
+  data/decisions, never producing closures/state; genuine witnesses and original
+  field order/presence are preserved.
+- One existing source key/quota/LRU/probation manager serves source-filled and
+  numeric-filled requests, fresh numeric drawing reads and reverse legacy reads.
+  Actual same-key observer reentry uses the original unobserved second lookup,
+  with no extra parser/routes in ordinary mode. Source debug Scene assertions
+  remain a distinct observation. Count/probation140-fill/8-revisit records match
+  source/current/mixed; comment-only keys were DISTINCT (originalText retained).
+- Clean source598/frozen9dd:108 mixed ordinary S cases and separate first-direct
+  profile6 cases match bytes, receipts/cost/optimization, current role decisions,
+  cache events and profile queries including actual conformance/title work.
+  Clean2d adds12 exact viewport-warm cases. The identical cold viewport/Swimlane
+  guard is deferred until actual producer use; cold unsupported still refuses
+  before text/parser. Genuine legacy Swimlane snapshots without flat programs
+  stay unsupported, with no brand/freeze/fallback workaround.
+- Integrated226f6cfb6:36 actual import-closure source files use erasable syntax
+  and explicit module/JSON imports. Error field ordering/descriptors/references/
+  messages and exported token ordinals/reverse keys/prototypes/extensibility
+  match original snapshots. Only two local widening annotations were needed.
+  Normal Node import and unchanged7Node/5Bun controls12/12 pass;695 owning tests/
+  21,792 assertions pass. Earlier pipe EPERM and concurrent20s deadline remain,
+  followed by exact serialized execution/sandbox-only escalated replays.
+  No loader or test semantics were changed. This is source compatibility, not
+  a lightweight import graph: the probe observed818 modules; G8 is not run.
+- Root initial joined41d:99 affected tests pass/7Node fail, public default SVG
+  656/656 exact, lint44 pass. Core found only two Arrow includes inference errors.
+  Actual current lower-cache ElkScalarToken introduced one additional parameter
+  property absent from the probe base. b6a95ee4a makes its single field explicit
+  and adds erased numeric-array assertions. Normal Node import, all7 exact
+  failed controls (14 assertions), lower-cache replay and lint2 now pass.
+  Canonical core then revision-pinned repo typechecks pass. Initial failed logs
+  stay under upper-cache-interop-integration-*; corrected replay/final-core logs
+  are separate. No claim that the initial106-test run was wholly green.
+- Genuine P drawing retention still requires full actual paint certification;
+  copied source receipts are forbidden. Cold viewport, Swimlane and full P/G8/
+  public cutover remain open. Full source cache evidence is upper-next-mixed-s,
+  upper-next-first-profile-s, upper-next-viewport-s and upper-count-lru-*.
+- Writer resource/prefix checkpoint68c6140e6 is NOT integrated: source216 joins/
+  208 backend/final cases and native200/208 are retained, but8 State-note/title
+  contexts actually overpay82 operations. The failed native ledger is being
+  traced; no constant correction or relabeling. Note-leader accounting and full
+  native checker also remain unfinished; creation stays complete:false.
+- No family cutover, speed claim, A2 or A3 promotion.
+
+### 2026-12-22 — Closed cache authority retained; integration lane renewed
+
+- Independent review of the UNQUALIFIED extraction reproduced a genuine bug:
+  its exported runtime callbacks could publish a title-less entry for a titled
+  request, and the next real request reused it. Evidence cache-runtime-injection-
+  wip-review.{ts,json,log} is retained. The callback factory was rejected and
+  removed; the original closed constructor/private publication issuer is kept.
+  No affected cache code has been integrated into basalt-backend.
+- Original certify5f05699bc is archived intact after aborting a ten-conflict
+  historical merge. New active worktree basalt-lanes/certify-next / branch
+  basalt/certify-next starts from verified05383 with code-only254/a685 applied
+  cleanly, retaining current lower/media/paint source programs. This is still an
+  UNQUALIFIED lane until complete source/cache proof and import fixes pass.
+- Actual nested same-key miss reentry now matches source: original second
+  unobserved lookup reuses the observer's fill with no outer parse/route work
+  in ordinary mode. Unit Scene assertions legitimately reparse source drawing;
+  those observations stay separate. Source/current/mixed140-key count/probation
+  probe matches140 fill and8 revisit records. Earlier130 comment keys were
+  DISTINCT, not normalized together; their all-hit result reflected original
+ 128+probation capacity, not eviction proof. Full cache/drawing remains open.
+- Isolated upper-interop-probe preserves the original closed owner and records
+  concrete normal-Node import failures. Its initially bounded10-file syntax unit
+  remains explicitly WIP. AST analysis bounded another26 parameter-property
+  constructors in14 runtime-closure files; the exact mechanical24-file source
+  compatibility unit is authorized, without loader or test changes. Error
+  references, own-key order, descriptors and messages are checked; source JSON
+  import attributes and explicit specifiers preserve original data. It is not a
+  lightweight module graph:818 local modules, startup/payload G8 unqualified.
+- Actual passed paint remains required for the original drawing tier. Source
+  receipts cannot be copied to bypass incomplete numeric paint. Contracts owns
+  original resource/prefix binding; no family or performance gate is promoted.
+
+### 2026-12-22 — Actual connector creation work and lightweight source helpers
+
+- Integrated 76097de00/e8dcd6f47/6fe9ec9f7. Existing connector normalization,
+  original field evaluation, terminal construction and sampling now feed the
+  actual pending connector operation. Default unknown-field validation and
+  repeated geometry reads retain their original order. Required legacy arrays
+  materialize once; typed capture streams original forward/reverse subdivision
+  and the same one-contour controller without a retained sample mirror.
+- Review held the first batch: its local contour loop, geometry slot literals
+  and deferred3 payment duplicated original rules. Follow-up consumes original
+  contour and path/polyline field programs and one shared deferred charge.
+  Actual eager path fields and original deferred line/polyline slot behavior
+  remain distinct. No candidate d parse or Geometry facade was introduced.
+- Clean6fe actual NATIVE connector boundary23/23 matches frozen owned leaf plus
+  fragment under the ACTUAL observed prefix, including normalized/terminal
+  fields and399,999/400,000 exhaustion on real19,995–28,005-point routes. The
+  external observer only inserted entry/exit observations into the whole
+  recorder module; original/transformed hashes are retained. A harness attempt
+  used nonexistent state.points; its failure remains alongside the corrected
+  actual pathPoints run. Native connector report SHA98e1f188238e7018405f574def5ac1c794dad9b3374e65101f4e8ccb78e61060.
+- Separate source/output evidence:192 raw joins,184 backend/final/extrema/policy
+  exact and8 independent original huge refusals;2409 reverse/source sample
+  comparisons;53 original full checker cases plus24 corrected real-companion
+  cases exact. Earlier missing-companion controls correctly refused on both
+  sides and remain recorded. These do not establish a complete native receipt.
+- Integrated pure cuts7225e3866/46769cd3a: original final-family receipt/error
+  policy, bends/straight contributions, route classification and paid metadata
+  walker retain original adapter exports behind light imports. Original error
+  constructor references/descriptors/key order/messages remain; explicit fields
+  replace unsupported parameter-property syntax. Actual Node24 strip-only leaf/
+  consumer imports and24/116 plus22/628 focused behavior assertions pass.
+- Root clean runtimeabafee1d4:1,066 tests/32,896 assertions across19 affected
+  suites, lint25/diff and public default SVG656/656 exact pass. Canonical core
+  and revision-pinned repo passed in order. First f39 core found2 annotation errors, corrected
+  by erased cf5bc85b5;786/28,438 runtime assertions had already passed. Only the
+  two conformance imports/new connector imports conflicted, resolved by exact
+  union; whole source tail/media guards preserved. Logs connector-source-helpers-
+  integration-* supersede connector-terminal-capture-integration-* compiler log.
+- Cache lane25473d6fd is explicitly UNQUALIFIED and is NOT integrated:72 passes/
+  7 actual Node import failures remain recorded. New heavy manager-to-candidate
+  dependency must move with its actual selection/capture authority, rather than
+  add a proof-reader registration mode. Its WIP and focused18/1,031 are pushed;
+  constructor dependency refactoring is active. The pure cuts above are safe
+  prerequisites, not a claim that the cache lifecycle is complete.
+- Resource/prefix/full paint adapter and complete upper-cache lifecycle remain
+  A1 blockers. Numeric creation still complete:false. No cutover, timing claim,
+  A2 or A3 promotion.
 
 ### 2026-12-22 — Explicit source body/media composition
 

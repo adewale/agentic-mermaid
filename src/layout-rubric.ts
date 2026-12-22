@@ -1,3 +1,5 @@
+import { routePointBends, routePointStraight } from './layout/route-values.ts'
+export { routePointBends, routePointStraight } from './layout/route-values.ts'
 import { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
 export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
 /**
@@ -679,14 +681,6 @@ export function assessLayoutRead<Node, Edge>(read: LayoutRubricRead<Node, Edge>,
       .sort((a, b) => RUBRIC_SEVERITY_ORDER[a.severity] - RUBRIC_SEVERITY_ORDER[b.severity]),
   }
 }
-
-/** Point-count contributions after the established visibility, bundle and
- * certificate exclusions. Shape/paint exclusions stay with their owner. */
-export function routePointBends(pointCount: number, nestedSelfLoop = false): number {
-  const bends = Math.max(0, pointCount - 2)
-  return nestedSelfLoop ? Math.min(bends, 2) : bends
-}
-export function routePointStraight(pointCount: number): number { return Number(pointCount === 2) }
 
 /** Requested pass-budget metrics share the final rubric's predicates without
  * running unrelated hard checks, collision pairs or label/hitch searches. */

@@ -1,5 +1,6 @@
 import type { Direction, MermaidGraph, Point, PositionedGroup, RouteCertificate, RouteClass } from '../../../types.ts'
-import { classifyRoutes, type LabelMetricsStyle } from '../../../layout/route-geometry.ts'
+import { classifyRoutes } from '../../../layout/route-classification.ts'
+import type { LabelMetricsStyle } from '../../../layout/route-geometry.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
 import type { RouteCheckpoint, RouteEdge, RouteGroup, RouteLayoutEdge, RouteLayoutInputs, RouteLayoutNode, RouteNode } from './model.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
