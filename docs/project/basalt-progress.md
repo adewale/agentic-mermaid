@@ -83,6 +83,24 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Full connector predicate source reads
+
+- Integrated `ef0ff7ab1` (runtime `55abb5346`): full connector predicates use
+  explicit scalar/point/command reads and original join/marker-placement
+  controllers. The public polygon-marker helper remains a compatibility adapter;
+  raw/written endpoint comparisons and all work calls are unchanged. Point
+  rosters are borrowed once per relevant pass, not allocated repeatedly.
+- Clean ef0/frozen9dd complete receipts, constructor/byte/alias observations26/26
+  exact,0differences. Report SHA256
+  `d234884b24e3c5c27002e135022920e9f319535850092b676ae24c6961072e7c`.
+  Source604 tests/2,265 assertions and lint pass.
+- Root613 tests/2,345 assertions, lint2, canonical core/pinned repository checks
+  and public SVG656/656 pass,0failed/not-run. Logs: connector-read-integration-*
+  and public-svg-connector-read-integration-* under basalt-evidence.
+- Logical source occurrences, normalized raw-header/resource/command accounting
+  and authenticated written-slab binding remain unfinished. No passed candidate
+  paint receipt, public selection, cutover or speed claim.
+
 ### 2026-12-22 — Cold balanced optional continuation
 
 - Integrated `8a613daf6` (runtime `3e95bb2d8`): actual shared optional order
