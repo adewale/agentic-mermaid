@@ -256,7 +256,7 @@ function readPlacementEmission(topology: DensePlacementTopology, snapshot: FlatE
   const items = (value: Value): Value[] => {
     if (!isRef(value)) return []
     const row = snapshot.records[value.ref]!
-    return Array.from({ length: row.length ?? 0 }, (_, at) => field(value, String(at)))
+    return Array.from({ length: row.kind === 'array' ? row.length : 0 }, (_, at) => field(value, String(at)))
   }
   const number = (value: Value, name: string): number => field(value, name) as number
   const point = (value: Value): Point => ({ x: number(value, 'x'), y: number(value, 'y') })
