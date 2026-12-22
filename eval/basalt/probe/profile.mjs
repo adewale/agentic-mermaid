@@ -1,22 +1,30 @@
 // CPU-profile workload and summary for Agentic Mermaid's SVG render.
-//   bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture] [renders] [public|basalt]
-// `basalt` profiles writeCertifiedColdRouteGraphSvg with the ELK and position caches off.
+//   bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture|real:<id>] [renders] [public|basalt|basalt-direct]
+// Every arm runs with the ELK and position caches off, so arms do the same work.
+// `basalt` is the staged public API (what G7 measures, paint certification included).
+// `basalt-direct` is writeCertifiedColdRouteGraphSvg, which skips paint certification.
+// `real:<id>` profiles one real diagram by its realDiagrams() id, e.g. real:fixture/pele-100.mmd.
 //   bun eval/basalt/probe/profile.mjs summary <file.cpuprofile> [rows]
 import { readFileSync } from 'node:fs'
 import { fixtures } from './fixtures.mjs'
 
 const [mode, first, second] = process.argv.slice(2)
 if (mode === 'run') {
-  const template = fixtures[first ?? 'flowchart-50']
-  if (!template) throw Error(`Unknown fixture; choose one of ${Object.keys(fixtures).join(', ')}`)
+  process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
+  process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
+  const name = first ?? 'flowchart-50'
+  const template = name.startsWith('real:')
+    ? (await (await import('../../quality/real-diagrams.ts')).realDiagrams()).find(diagram => diagram.id === name.slice(5))?.source
+    : fixtures[name]
+  if (!template) throw Error(`Unknown input; choose real:<id> or one of ${Object.keys(fixtures).join(', ')}`)
   const path = process.argv[5] ?? 'public'
-  if (path === 'basalt') {
-    process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
-    process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
-  }
+  const { renderMermaidSVG } = await import('../../../src/index.ts')
   const render = path === 'basalt'
-    ? (m => source => m.writeCertifiedColdRouteGraphSvg(source, {}, {}))(await import('../../../src/basalt/graph/candidate.ts'))
-    : (await import('../../../src/index.ts')).renderMermaidSVG
+    ? (m => source => m.withBasaltPublicSvg(() => renderMermaidSVG(source)))(await import('../../../src/basalt/graph/public-staging.ts'))
+    : path === 'basalt-direct'
+      ? (m => source => m.writeCertifiedColdRouteGraphSvg(source, {}, {}))(await import('../../../src/basalt/graph/candidate.ts'))
+      : path === 'public' ? renderMermaidSVG : undefined
+  if (!render) throw Error('Unknown arm; choose public, basalt or basalt-direct')
   for (let i = 0; i < Number(second ?? 60); i++) render(template.replace('@@', `p${i}`))
 } else if (mode === 'summary' && first) {
   const profile = JSON.parse(readFileSync(first, 'utf8'))
