@@ -129,8 +129,12 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   failures stay in source-controller-custody-final-gate-integration-*.
 - No whole paint/P retention or cutover: lane/-90 full read and intermediate
   raw/transformed byte admission remain open. Cold Swimlane constructor is
-  active. Last actual G8 remains blocked; fresh combined build/report is next,
-  with immutable prior artifacts retained. No timing or performance claim.
+  active. Standard ESM+DTS build at `ffb5fad89` passed; unchanged canonical G8
+  report failed 67 byte ceilings across 24 families. Startup 19381/7543/6685
+  and Flow/State pass their raw/gzip/Brotli ceilings; shared core is
+  568611/183873/153441 bytes. Artifacts: current-ffb-* in
+  /workspace/basalt-artifacts/payload. Header-only dependency split is being
+  checked; no ceiling changes or timing/performance claim.
 - Remote watchdog08:05 verified all four active heads within30minutes; next
   due09:05. The payload lane now replaces the completed viewport lane.
 
