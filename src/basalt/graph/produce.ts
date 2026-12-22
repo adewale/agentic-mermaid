@@ -65,7 +65,30 @@ function synchronous<T>(run: () => T): T {
  * the caller's actual selection/title callback. Each real production owns one
  * new route slab and the canvas appended by that same production. No legacy
  * positioned result/cache or observer is consulted or hydrated. */
+export interface RouteGraphRequest {
+  readonly request: ResolvedRenderRequest
+  withProducer<T>(use: (producer: RouteGraphProducer) => T): T
+}
+
+/** Canonical request admission only. The actual graph parser, text, marker and
+ * producer scopes begin only when its genuine continuation is invoked. */
+export function withRouteGraphRequest<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions, use: (request: RouteGraphRequest) => T): T {
+  const actual = resolveRouteGraphRequest(input, options, resolution)
+  let active = true
+  const request: RouteGraphRequest = Object.freeze({ request: actual.request, withProducer<Value>(produce: (producer: RouteGraphProducer) => Value): Value {
+    if (!active) throw new TypeError('Direct graph request scope has ended')
+    return actual.withProducer(produce)
+  } })
+  try { return synchronous(() => use(request)) } finally { active = false }
+}
+
 export function withRouteGraphProducer<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions, use: (producer: RouteGraphProducer) => T): T {
+  // Keep the existing callback guard in the actual producer, without a second
+  // request-callback sampling of a legacy caller's returned value.
+  return resolveRouteGraphRequest(input, options, resolution).withProducer(use)
+}
+
+function resolveRouteGraphRequest(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions): RouteGraphRequest {
   const prepared = prepareRenderInput(input), request = resolveRenderRequestForExecution(prepared.source, options, 'svg', undefined, { ...resolution, ...prepared.resolutionOptions })
   const plan = resolvedRenderExecutionPlanOf(request)
   if (!isOwnedFamily(plan.family) || !isOriginalEnrolledDefaultBackend(plan.backend?.backend)) unsupported()
@@ -74,6 +97,7 @@ export function withRouteGraphProducer<T>(input: ParsedDiagram | string, options
   if (!flowchart && !state) unsupported()
   const context = effectiveFamilyLayoutContext(request)
   if (context.renderOptions.graphLayout?.viewport || flowchart && flowchartUsesSwimlaneLayout(context.source.config)) unsupported()
+  return Object.freeze({ request, withProducer<T>(use: (producer: RouteGraphProducer) => T): T {
   return withTextMeasurementExecution(plan.textMeasurement, () => {
     const source = flowchart ? prepareFlowchartLayoutGraph(context) : prepareStateLayoutGraph(context)
     const familyOptions = flowchart ? flowchartGraphLayoutOptions(context, source) : stateGraphLayoutOptions(context)
@@ -159,4 +183,5 @@ export function withRouteGraphProducer<T>(input: ParsedDiagram | string, options
     }
     return withRouteMarkerCache(() => optimization ? optimization.withLayoutOptimizationBudget(curved, familyOptions.graphLayout, prepare) : prepare())
   })
+  } })
 }

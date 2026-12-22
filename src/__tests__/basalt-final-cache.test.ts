@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import '../index.ts'
+import { withRouteGraphRequest, withRouteGraphProducer, type RouteGraphRequest } from '../basalt/graph/produce.ts'
+import { withParserObservation } from '../shared/parser-observation.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { positionFamilyForDirectRender, retainedFamilyProjection } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
@@ -60,4 +62,34 @@ test('weak compatibility references preserve live source identities without hold
   const copied = { ...first.result, positioned: { ...first.result.positioned, width: -1 } }
   expect(copied.positioned.width).toBe(-1)
   expect(materializeFinalGraphProgram(program, compatibility).result.positioned.width).toBeGreaterThan(0)
+})
+
+
+test('request-only admission does not parse, prepare text or construct a producer before its actual continuation', () => {
+  let parsed = 0, measured = 0, held: RouteGraphRequest | undefined
+  const source = 'flowchart LR\nRequestOnlyAlpha -->|Actual source caption| RequestOnlyBeta'
+  const profile = { id: 'final-cache-request-only', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => { measured++; return text.length * fontSize * .7 } }
+  withParserObservation('flowchart', () => parsed++, () => withRouteGraphRequest(source, {}, { textMeasurement: profile }, request => {
+    held = request
+    expect(request.request.source.originalText).toBe(source)
+    expect(parsed).toBe(0)
+    expect(measured).toBe(0)
+    request.withProducer(producer => {
+      const result = producer.read(producer.produce())
+      expect(result.request).toBe(request.request)
+      expect(result.state.nodes).toHaveLength(2)
+    })
+    expect(parsed).toBeGreaterThan(0)
+    expect(measured).toBeGreaterThan(0)
+  }))
+  if (!held) throw new Error('Expected actual request scope')
+  const ended = held
+  expect(() => ended.withProducer(() => undefined)).toThrow('scope has ended')
+})
+
+test('the existing producer samples a returned then accessor once after the request-only split', () => {
+  let reads = 0
+  const value = Object.defineProperty({}, 'then', { get() { reads++; return undefined } })
+  expect(withRouteGraphProducer('flowchart TD\nUnchangedProducer', {}, {}, () => value)).toBe(value)
+  expect(reads).toBe(1)
 })
