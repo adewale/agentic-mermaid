@@ -360,6 +360,7 @@ export function roundedConnectorCommands(
   points: readonly ScenePoint[],
   radius: number,
   options: RoundedConnectorPathOptions = {},
+  sourcePoint?: (segment: number | undefined, index: number) => void,
 ): ConnectorPathCommands {
   if (points.length === 0) {
     throw new RangeError('Rounded connector paths require at least one point')
@@ -373,9 +374,11 @@ export function roundedConnectorCommands(
     || !Number.isFinite(clearance.end ?? 0) || (clearance.end ?? 0) < 0)) throw new TypeError('Terminal clearance must be finite and non-negative')
   const first = points[0]!
   const segments: ConnectorPathProjectionSegment[] = []
+  sourcePoint?.(undefined, 0)
 
   if (radius <= 0 || points.length < 3) {
     for (let index = 1; index < points.length; index++) {
+      sourcePoint?.(segments.length, index)
       segments.push({ kind: 'line', end: points[index]! })
     }
     return { syntax: 'rounded', start: first, segments }
@@ -394,6 +397,7 @@ export function roundedConnectorCommands(
       index === startTurn ? routeDistance(first, current, metric) - clearance!.start! : Infinity,
       index === endTurn ? routeDistance(points.at(-1)!, current, metric) - clearance!.end! : Infinity))
     if (cornerRadius <= 0) {
+      sourcePoint?.(segments.length, index)
       segments.push({ kind: 'line', end: current })
       continue
     }
@@ -405,6 +409,7 @@ export function roundedConnectorCommands(
   }
 
   const last = points.at(-1)!
+  sourcePoint?.(segments.length, points.length - 1)
   segments.push({ kind: 'line', end: last })
   return { syntax: 'rounded', start: first, segments }
 }

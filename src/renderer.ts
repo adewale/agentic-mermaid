@@ -657,7 +657,7 @@ function renderGraphEdge<T, Ref>(
     return marks.connector(sourceFields(connectorPolylineGeometry(points)))
   }
 
-  const pathCommands = marks.graphConnector ? graphEdgePathCommands({ points, style: edge.style, inlineStyle: edge.inlineStyle, curve: edge.curve, hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style) : undefined
+  const pathCommands = marks.graphConnector ? graphEdgePathCommands({ points, style: edge.style, inlineStyle: edge.inlineStyle, curve: edge.curve, hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style, source.sourcePoint && ((segment, index) => source.sourcePoint!(reference, segment, index))) : undefined
   const pathProjection = marks.graphConnector ? undefined : graphEdgePathProjection({ points, style: edge.style, inlineStyle: edge.inlineStyle, curve: edge.curve, hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style)
   // Section A output is static and active SVG is rejected in every security
   // mode. Preserve authored animation intent as typed metadata plus a stable

@@ -116,13 +116,15 @@ export function graphEdgeTerminalClearance(edge: Pick<PositionedEdge, 'style' | 
   }
 }
 
-function graphCurveCommands(points: readonly Point[]): ConnectorPathCommands {
+function graphCurveCommands(points: readonly Point[], sourcePoint?: (segment: number | undefined, index: number) => void): ConnectorPathCommands {
   const first = points[0]!
   const segments: ConnectorPathProjectionSegment[] = []
+  sourcePoint?.(undefined, 0)
   for (let index = 1; index < points.length; index++) {
     const previous = points[index - 1]!
     const point = points[index]!
     const mx = (previous.x + point.x) / 2
+    sourcePoint?.(segments.length, index)
     segments.push({
       kind: 'cubic',
       control1: { x: mx, y: previous.y },
@@ -136,9 +138,9 @@ function graphCurveCommands(points: readonly Point[]): ConnectorPathCommands {
 export type GraphRouteInput = Pick<PositionedEdge, 'curve' | 'style' | 'inlineStyle' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker'> & { readonly points: readonly Point[] }
 
 /** The same typed path drives marker tangents during placement and lowering. */
-export function graphEdgePathCommands(edge: GraphRouteInput, style: { edgeBendRadius?: number; lineWidth?: number }): ConnectorPathCommands | undefined {
-  return edge.curve ? graphCurveCommands(edge.points)
-    : (style.edgeBendRadius ?? 0) > 0 ? roundedConnectorCommands(edge.points, style.edgeBendRadius!, { terminalClearance: graphEdgeTerminalClearance(edge, style) }) : undefined
+export function graphEdgePathCommands(edge: GraphRouteInput, style: { edgeBendRadius?: number; lineWidth?: number }, sourcePoint: ((segment: number | undefined, index: number) => void) | undefined = undefined): ConnectorPathCommands | undefined {
+  return edge.curve ? graphCurveCommands(edge.points, sourcePoint)
+    : (style.edgeBendRadius ?? 0) > 0 ? roundedConnectorCommands(edge.points, style.edgeBendRadius!, { terminalClearance: graphEdgeTerminalClearance(edge, style) }, sourcePoint) : undefined
 }
 export function graphEdgePathProjection(edge: GraphRouteInput, style: { edgeBendRadius?: number; lineWidth?: number }): ConnectorPathProjection | undefined {
   const commands = graphEdgePathCommands(edge, style)

@@ -1335,11 +1335,22 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         expect(row?.owner).toBe(operation.identity)
         const refs = operation.route.kind === 'polyline' ? operation.route.points : [operation.route.start, ...operation.route.commands.flatMap(command => command.kind === 'line' ? [command.end] : command.kind === 'quadratic' ? [command.control, command.end] : [command.control1, command.control2, command.end])]
         for (const ref of refs) expect(recorded.geometry.points.owner[ref]).toBe(operation.identity)
-        if (operation.route.kind === 'path') for (const command of operation.route.commands) {
-          if (command.kind === 'quadratic') expect(recorded.geometry.points.role[command.control]).toBe('curve-control')
-          if (command.kind === 'cubic') { expect(recorded.geometry.points.role[command.control1]).toBe('curve-control'); expect(recorded.geometry.points.role[command.control2]).toBe('curve-control') }
+        if (operation.route.kind === 'path') {
+          const start = value.state.geometry.paths.pointStart[row!.path]!, count = value.state.geometry.paths.pointCount[row!.path]!
+          expect(operation.route.start).toBe(start)
+          expect(operation.route.commands.at(-1)!.end).toBe(start + count - 1)
+          for (const [at, command] of operation.route.commands.entries()) {
+            if (command.kind === 'quadratic') expect(recorded.geometry.points.role[command.control]).toBe('curve-control')
+            if (command.kind === 'cubic') {
+              expect(command.end).toBe(start + at + 1)
+              expect(recorded.geometry.points.role[command.control1]).toBe('curve-control'); expect(recorded.geometry.points.role[command.control2]).toBe('curve-control')
+            }
+          }
         }
       }
+      const revision = value.state.geometry.revision
+      writeGraphConnectors(recorded)
+      expect(value.state.geometry.revision).toBe(revision)
     }
   })
   test('short and invisible occurrences plus a missing anchor preserve the source conditions', () => {
@@ -1389,6 +1400,16 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       if (label?.kind === 'prepared-text') expect(recorded.labelList.texts[label.text]).toBe(before[at]!.block)
     }
     expect(() => writeDirectRectangleSvg(source)).toThrow()
+    const repeated = nativeRouteRequest(source, { style: { roles: { edge: { bendRadius: 7.125 } } } }), edge = repeated.state.edges[0]!, points = repeated.state.pathPoints(edge.path)
+    // Repeated source objects still occupy distinct original slab slots. The
+    // zero-radius corner must reuse that slot, rather than match coordinates.
+    repeated.state.setRoute(0, [points[0]!, points[0]!, points.at(-1)!])
+    const aliased = recordRouteGraphDocument(repeated.state, repeated.canvas, repeated.request), operation = aliased.operations[0]!, start = repeated.state.geometry.paths.pointStart[edge.path]!
+    expect(operation.route.kind).toBe('path')
+    if (operation.route.kind === 'path') {
+      expect(operation.route.start).toBe(start)
+      expect(operation.route.commands.map(command => command.end)).toEqual([start + 1, start + 2])
+    }
   })
 })
 
