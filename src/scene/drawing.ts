@@ -61,6 +61,13 @@ export interface GraphNumericNodeFactory<T, Frame> {
 /** Source declarations are independent of routed numeric values and paint
  * ownership. The direct consumer supplies concrete current edge handles. */
 export type GraphEdgeDrawingMetadata = Readonly<Pick<PositionedEdge, 'id' | 'source' | 'target' | 'label' | 'labelContent' | 'style' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker' | 'curve' | 'animate' | 'animation' | 'inlineStyle'>> & { readonly classNames?: readonly string[] }
+/** Exact original graph definitions wrapper. The optional shadow is supplied
+ * only by the legitimate shared theme builder, not a caller SVG override. */
+export function visitGraphMarkerDefinitionsParts<R, S>(resources: R, shadow: S | undefined, literal: (part: string, tag?: { readonly name: 'defs'; readonly attributes: readonly [] }) => void, resource: (value: R) => void, shadowPart: (value: S) => void): void {
+  literal('<defs>', { name: 'defs', attributes: [] }); literal('\n'); resource(resources)
+  if (shadow !== undefined) { literal('\n'); shadowPart(shadow) }
+  literal('\n'); literal('</defs>')
+}
 export type GraphConnectorGeometryProgram = <D, P>(d: D, points: P, write: marks.MarkFieldWrite) => void
 export type GraphConnectorSourceProgram = <G>(geometry: G, contours?: readonly import('./ir.ts').ConnectorContourSemantics[]) => marks.ConnectorSourceFields<G>
 export interface GraphEdgeDrawingFactory<T, Ref> {

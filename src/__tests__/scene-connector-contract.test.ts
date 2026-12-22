@@ -7,7 +7,7 @@ import { nodeWorldBounds, nodePaintBounds } from '../scene/bounds.ts'
 import { resolveSceneRoleTraits, sceneRoleTraits } from '../scene/roles.ts'
 import { validatePrimitiveCapabilities } from '../scene/capabilities.ts'
 import { hitTestConnector, hitTestSceneConnectors } from '../scene/hit-test.ts'
-import { serializeMarkerResource } from '../scene/marker-resources.ts'
+import { serializeMarkerResource, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import { validateSceneDoc } from '../scene/scene-validation.ts'
 import { lowerGraphScene } from '../renderer.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
@@ -186,6 +186,13 @@ describe('typed Scene connector contract', () => {
     const invalid = { ...fields, unexpected: true, get geometry(): never { geometryReads++; throw new Error('geometry must not be read') } }
     expect(() => marks.connector(invalid)).toThrow(/unknown connector field "unexpected"/)
     expect(geometryReads).toBe(0)
+  })
+
+  test('resource scalar emission retains the original non-text paint failure', () => {
+    const paint = {}
+    Object.defineProperty(paint, 'fill', { value: 1, enumerable: true })
+    const marker = tipAnchoredArrow('arrow', { width: 8, height: 5 }, 'end', paint)
+    expect(() => serializeMarkerResource(marker)).toThrow(TypeError)
   })
 
   test('a built-in flowchart connector associates its separately emitted visual label', () => {
