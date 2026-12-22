@@ -1197,15 +1197,31 @@ function assertDrawingBackendConformance(request: ResolvedRenderRequest): void {
 function constructRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, boundary: 'record', afterTitle?: (title: RouteTitle | undefined) => void): RecordedGraphDocument
 function constructRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, boundary: 'final', afterTitle?: (title: RouteTitle | undefined) => void): WrittenGraphDocument
 function constructRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, boundary: 'record' | 'final', afterTitle?: (title: RouteTitle | undefined) => void): RecordedGraphDocument | WrittenGraphDocument {
+  return withRouteGraphSvgTitleCheck(state, canvas, request, (title, write) => {
+    afterTitle?.(title)
+    return write(boundary)
+  })
+}
+
+/** The original preparation/title transaction, with final emission deferred
+ * until the selected consumer actually needs bytes. */
+export function withRouteGraphSvgTitleCheck<T>(state: RouteStorage, canvas: number, request: ResolvedRenderRequest,
+  use: (title: RouteTitle | undefined, write: { (boundary: 'record'): RecordedGraphDocument; (boundary?: 'final'): WrittenGraphDocument; (boundary: 'record' | 'final'): RecordedGraphDocument | WrittenGraphDocument }) => T,
+  captureBackend = false): T {
   const prepared = prepareRouteRectangleDrawing(state, canvas, request)
   predeclareRouteDrawing(state.placement.identities, prepared)
   const checkpoint = state.checkpoint()
   try {
     const title = applyRouteTitle(state, canvas, request)
-        afterTitle?.(title)
-    if (boundary === 'final') assertDrawingBackendConformance(request)
-    const result = finishRouteGraphDrawing(prepared, request, boundary, title)
-        state.commit(checkpoint)
+    function write(boundary: 'record'): RecordedGraphDocument
+    function write(boundary?: 'final'): WrittenGraphDocument
+    function write(boundary: 'record' | 'final'): RecordedGraphDocument | WrittenGraphDocument
+    function write(boundary: 'record' | 'final' = 'final'): RecordedGraphDocument | WrittenGraphDocument {
+      if (boundary === 'final') assertDrawingBackendConformance(request)
+      return finishRouteGraphDrawing(prepared, request, boundary, title, captureBackend)
+    }
+    const result = use(title, write)
+    state.commit(checkpoint)
     return result
   } catch (error) {
     state.rollback(checkpoint)
@@ -1213,24 +1229,24 @@ function constructRouteGraphDocument(state: RouteStorage, canvas: number, reques
   }
 }
 /** Shared original final drawing work; projection stays in its source owner. */
-function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'record', title: RouteTitle | undefined): RecordedGraphDocument
-function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'final', title: RouteTitle | undefined): WrittenGraphDocument
-function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'record' | 'final', title: RouteTitle | undefined): RecordedGraphDocument | WrittenGraphDocument
-function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'record' | 'final', title: RouteTitle | undefined): RecordedGraphDocument | WrittenGraphDocument {
+function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'record', title: RouteTitle | undefined, captureBackend?: boolean): RecordedGraphDocument
+function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'final', title: RouteTitle | undefined, captureBackend?: boolean): WrittenGraphDocument
+function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'record' | 'final', title: RouteTitle | undefined, captureBackend?: boolean): RecordedGraphDocument | WrittenGraphDocument
+function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'record' | 'final', title: RouteTitle | undefined, captureBackend?: boolean): RecordedGraphDocument | WrittenGraphDocument {
   const drawing: RouteRectangleDrawing = ({ ...prepared, ...(title ? { title } : {}) })
   const recorded = recordGraph(drawing, request.source.originalText) as RecordedGraphDocument
-  return boundary === 'record' ? recorded : writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
+  return boundary === 'record' ? recorded : writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr }, captureBackend)
 }
 
 /** The winning viewport trial already performed its actual title phase.
  * Only this operation can continue; drawing and conformance are still unpaid. */
-export function writeProjectedRouteGraphSvg(operation: RouteTitleProjection, request: ResolvedRenderRequest): WrittenGraphDocument {
+export function writeProjectedRouteGraphSvg(operation: RouteTitleProjection, request: ResolvedRenderRequest, captureBackend = false): WrittenGraphDocument {
   const projected = operation, prepared = prepareProjectedRouteRectangleDrawing(operation, request)
   predeclareRouteDrawing(projected.state.placement.identities, prepared)
   const producer = (projected.state), checkpoint = producer.checkpoint()
   try {
     assertDrawingBackendConformance(request)
-        const written = finishRouteGraphDrawing(prepared, request, 'final', projected.title)
+        const written = finishRouteGraphDrawing(prepared, request, 'final', projected.title, captureBackend)
         producer.commit(checkpoint)
     return written
   } catch (error) { producer.rollback(checkpoint); throw error }
@@ -1253,20 +1269,20 @@ export function writeRouteGraphSvgWithTitleCheck(state: RouteStorage, canvas: nu
 }
 /** Internal warm continuation. The original cache operation supplies both
  * final geometry and its checked title. Standalone title admission is intact. */
-export function writeCachedRouteGraphSvg(operation: CachedFinalGraphProgram, request: ResolvedRenderRequest) {
-  return writeFinalRouteDrawing(prepareCachedRouteRectangleDrawing(operation, request), request)
+export function writeCachedRouteGraphSvg(operation: CachedFinalGraphProgram, request: ResolvedRenderRequest, captureBackend = false) {
+  return writeFinalRouteDrawing(prepareCachedRouteRectangleDrawing(operation, request), request, captureBackend)
 }
 /** The real final-only producer has already completed its title phase. */
-export function writeFinalRouteGraphSvg(input: FinalRouteDrawingData, request: ResolvedRenderRequest) {
-  return writeFinalRouteDrawing(prepareFinalRouteRectangleDrawing(input, request), request)
+export function writeFinalRouteGraphSvg(input: FinalRouteDrawingData, request: ResolvedRenderRequest, captureBackend = false) {
+  return writeFinalRouteDrawing(prepareFinalRouteRectangleDrawing(input, request), request, captureBackend)
 }
-function writeFinalRouteDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest) {
+function writeFinalRouteDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, captureBackend = false) {
   assertDrawingBackendConformance(request)
     predeclareRouteDrawing(prepared.source.identities, prepared)
   return prepared.source.withJournal(() => {
         const source = ({ identity: prepared.source.geometry.identity, revision: prepared.source.geometry.revision })
     const recorded = recordGraph(prepared, request.source.originalText) as RecordedGraphDocument
-    const output = writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
+    const output = writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr }, captureBackend)
         return ({ output, source })
   })
 }

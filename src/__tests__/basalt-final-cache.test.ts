@@ -5,7 +5,7 @@ import { parseMermaid } from '../parser.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { withGraphLayoutDecisionObserver } from '../layout/backend.ts'
 import { finalFieldWriter, finalProgramResidency, encodeRouteProjection, encodeRouteFinalFields } from '../basalt/graph/final-cache.ts'
-import { withCertifiedColdRouteGraph, withCertifiedRouteCandidates, writeCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
+import { withCertifiedColdRouteGraph, withCertifiedRouteCandidates, writeCertifiedRouteGraphSvg, withResolvedCertifiedRouteGraph, finishCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
 import { estimatedResidency } from '../experimental/cache-residency.ts'
 import { writeCachedRouteGraphSvg } from '../basalt/svg/graph-connectors.ts'
 import { renderMermaidSVG } from '../index.ts'
@@ -107,6 +107,39 @@ test('request-only admission does not parse, prepare text or construct a produce
   if (!held) throw new Error('Expected actual request scope')
   const ended = held
 
+})
+
+test('resolved final owner can return before warm geometry restoration or first emission', () => {
+  const source = '---\ntitle: Lazy retained title\n---\nflowchart LR\nLazyActualAlpha -->|Retained actual caption| LazyActualBeta'
+  const options = { embedFontImport: false, idPrefix: 'lazy-owner-', padding: 13.125 }
+  let coldStages = 0
+  const cold = withRouteStageObserver(() => coldStages++, () => withResolvedCertifiedRouteGraph(resolveRenderRequestForExecution(source, options, 'svg'), value => {
+    expect(value.owner?.fresh).toBe(true)
+    const written = value.write()
+    expect(written.output.backendSvg).toBeDefined()
+    expect(written.output.backendSvg).not.toContain('id="lazy-owner-')
+    return written
+  }))
+  expect(coldStages).toBeGreaterThan(0)
+  const sentinel = {}, request = resolveRenderRequestForExecution(source, options, 'svg')
+  let warmStages = 0, parsed = 0
+  const skipped = withRouteStageObserver(() => warmStages++, () => withParserObservation('flowchart', () => parsed++, () =>
+    withResolvedCertifiedRouteGraph(request, value => {
+      expect(value.owner?.fresh).toBe(false)
+      expect(Object.hasOwn(value.layout, 'source')).toBe(false)
+      expect(value.layout.certification).toEqual(cold.layout.certification)
+      return sentinel
+    })))
+  expect(skipped).toBe(sentinel)
+  expect(warmStages).toBe(0)
+  expect(parsed).toBe(0)
+  const warm = withResolvedCertifiedRouteGraph(resolveRenderRequestForExecution(source, options, 'svg'), value => value.write())
+  const ordinary = writeCertifiedRouteGraphSvg(source, options, {})
+  expect(warm.output.backendSvg).toBe(cold.output.backendSvg)
+  expect(warm.output.svg).toBe(cold.output.svg)
+  expect(warm.output.svg).toBe(ordinary.output.svg)
+  expect(ordinary.output.backendSvg).toBeUndefined()
+  expect(finishCertifiedRouteGraphSvg(warm).paint).toEqual(finishCertifiedRouteGraphSvg(ordinary).paint)
 })
 
 test('the complete final-family fold keeps an actual normalized overlap report distinct from strict and fatal findings', () => {
