@@ -291,7 +291,7 @@ function projFrac(pt: Point, pts: Point[]): number {
  * metric is the missing centring check; dagre places edge labels at the route
  * midpoint, so a well-placed label scores ≈0.
  */
-export function labelMidpointOffset(edge: PositionedEdge): number {
+export function labelMidpointOffset(edge: Pick<PositionedEdge, 'label' | 'labelPosition' | 'points'>): number {
   if (!edge.label || !edge.labelPosition || edge.points.length < 2) return 0
   return Math.abs(projFrac(edge.labelPosition, edge.points) - 0.5)
 }
@@ -325,11 +325,14 @@ function samePeerLayer(nodes: readonly Pick<PositionedNode, 'x' | 'y' | 'width' 
   return Math.max(...starts) - Math.min(...starts) <= tolerance
 }
 
+export function nodeBodyInsideGroup(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>): boolean {
+  return node.x >= group.x - 0.5 && node.y >= group.y - 0.5 &&
+    node.x + node.width <= group.x + group.width + 0.5 &&
+    node.y + node.height <= group.y + group.height + 0.5
+}
+
 function nodeInsideGroups(node: PositionedNode, groups: PositionedGroup[]): boolean {
-  const visit = (items: PositionedGroup[]): boolean => items.some(group =>
-    (node.x >= group.x - 0.5 && node.y >= group.y - 0.5 &&
-      node.x + node.width <= group.x + group.width + 0.5 &&
-      node.y + node.height <= group.y + group.height + 0.5) || visit(group.children))
+  const visit = (items: PositionedGroup[]): boolean => items.some(group => nodeBodyInsideGroup(node, group) || visit(group.children))
   return visit(groups)
 }
 
