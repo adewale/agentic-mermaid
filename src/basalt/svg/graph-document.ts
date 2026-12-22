@@ -23,7 +23,7 @@ import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
 import { createCommonPaletteCssResolver } from '../../theme.ts'
 import { readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
-import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
+import { ABSENT_OWN_SVG_PRESENTATION, captureLeafPaint, type LeafPaint } from './leaves.ts'
 import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './viewport.ts'
 
 export interface GraphDocumentOptions { readonly pageBackdrop?: boolean }
@@ -210,6 +210,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       tape.push(({ kind: 'leaf', order: tape.length, source, ...(event.sourceBox !== undefined ? { sourceBox: event.sourceBox } : {}), ...(event.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(ancestors ? { ancestors } : {}), operationIndex: event.index, observed: leafGeometry, written: true, ...(event.compound ? { compound: event.compound } : {}), ...(event.labelObligation ? { labelObligation: event.labelObligation } : {}) })); continue
     }
     const op = recorded.surfaces[event.index]!, view = recorded.geometry
+    captureLeafPaint(op.paint)
     const n = (value: number): number => Number(formatSvgNumber(value))
     let geometry: string, tag: string, facts: WrittenGraphSurface['geometry'], primitive: WrittenGraphSurface['primitive'], pathData: string | undefined
     if (op.kind === 'circle' || op.kind === 'ellipse') {

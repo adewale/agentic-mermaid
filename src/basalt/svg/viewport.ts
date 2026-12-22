@@ -132,17 +132,9 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, compo
     // not names inferred from a label/diagnostic suffix.
     return entry?.role === 'edge' && entry.from !== undefined && entry.to !== undefined && recorded.identities[entry.from]?.id === wrapper.from && recorded.identities[entry.to]?.id === wrapper.to
   }
-  const marker = (id: string | undefined): MarkerDescriptor | undefined => {
-    if (id === undefined) return undefined
-    const row = recorded.markers.find(resource => resource.id === id)
-    if (!row) return undefined
-    const geometry: Geometry = row.geometry.kind === 'compound'
-      ? { kind: 'compound', children: row.geometry.lines.map(line => ({ kind: 'line', ...line })) }
-      : row.geometry.kind === 'polygon' ? { kind: 'polygon', points: row.geometry.points.map(p => ({ x: p.x, y: p.y })) } : row.geometry
-    // captureMarker admitted exactly these source fields, with no viewBox,
-    // bounds or scale. Keep raw source operands, not serialized resource ink.
-    return { id: row.id, shape: row.declaredShape, size: { width: row.width, height: row.height }, ref: { x: row.refX, y: row.refY }, geometry, paint: row.paint, orient: 'auto', ...(row.units !== undefined ? { units: row.units } : {}) }
-  }
+  // The admitted producer descriptor is the source policy operand; retain
+  // its original raw geometry instead of reconstructing a defensive copy.
+  const marker = (id: string | undefined): MarkerDescriptor | undefined => id === undefined ? undefined : recorded.markers.find(resource => resource.id === id)
   const bandBounds = (index: number): Rectangle | undefined => {
     const op = recorded.surfaces[index]
     if (!op || op.kind !== 'top-band' || view.boxes.owner[op.box] !== op.owner || view.boxes.role[op.box] !== 'group') return undefined
