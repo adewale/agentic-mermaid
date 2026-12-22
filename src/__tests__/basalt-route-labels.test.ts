@@ -19,7 +19,7 @@ import { placeRouteCaptions, routeCaptionPaint, routeCaptionShaftAccess } from '
 import { labelGeometryPaintClearance } from '../layout/label-seat.ts'
 import { captionBesideOffset } from '../shared/edge-label-geometry.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
-import type { PositionedGroup, PositionedNode } from '../types.ts'
+import type { Point, PositionedGroup, PositionedNode } from '../types.ts'
 import { readFileSync } from 'node:fs'
 import { recordRevision, sameRevision } from '../shared/record-revision.ts'
 
@@ -47,7 +47,7 @@ function actual(source: string, visit?: (state: RouteStorage) => void): RouteSto
   return selected
 }
 
-test('source reference tokens distinguish actual array/anchor publication, independent copies and nested rollback', () => {
+test('actual source references distinguish actual array/anchor publication, independent copies and nested rollback', () => {
   const state = actual(labeled.source), at = state.edges.findIndex(row => row.presentation.label), row = state.edges[at]!, path = row.path
   const before = state.sourceReferences(at), points = state.pathPoints(path), anchor = state.point(row.label!)
   state.setRoute(at, points); state.setLabel(at, anchor)
@@ -75,6 +75,31 @@ test('source reference tokens distinguish actual array/anchor publication, indep
   state.setRoute(at, state.pathPoints(path).map(point => ({ ...point }))); state.setLabel(at, { ...first })
   expect(state.sourceReferences(at).points).not.toBe(discarded.points)
   expect(state.sourceReferences(at).label).not.toBe(discarded.label)
+})
+
+test('route replacement preserves point aliases through reorder, drop and nested rollback', () => {
+  const state = actual(labeled.source), at = state.edges.findIndex(row => row.presentation.label), row = state.edges[at]!
+  const first = { x: -0, y: 1 / 3 }, second = { x: 2 / 3, y: -0 }, values = [first, second, first]
+  state.setRoute(at, values); state.setLabel(at, first)
+  expect(state.pathPoints(row.path)).toBe(values)
+  expect(state.sourceAnchorVertex(at)).toBe(0)
+  expect(state.point(state.geometry.paths.pointStart[row.path]!)).toBe(first)
+  expect(Object.is(state.geometry.points.x[state.geometry.paths.pointStart[row.path]!]!, -0)).toBe(true)
+  const outer = state.checkpoint()
+  const reordered = [second, first]
+  state.setRoute(at, reordered)
+  expect(state.pathPoints(row.path)).toBe(reordered)
+  expect(state.sourceAnchorVertex(at)).toBe(1)
+  const inner = state.checkpoint()
+  state.setRoute(at, [second])
+  expect(state.sourceAnchorVertex(at)).toBeUndefined()
+  state.setLabel(at, { ...second })
+  expect(state.point(row.label!)).not.toBe(state.pathPoints(row.path)[0])
+  state.commit(inner); state.rollback(outer)
+  expect(state.pathPoints(row.path)).toBe(values)
+  expect(state.point(row.label!)).toBe(first)
+  expect(state.sourceReferences(at).vertices).toBe(values)
+  expect(state.pathPoints(row.path)[2]).toBe(first)
 })
 
 test('conditional private copies publish route and anchor references independently and restore on rollback', () => {
@@ -106,8 +131,10 @@ test('conditional private copies publish route and anchor references independent
 test('actual source publication decisions give the shared shaft cache the legacy charges and hits', () => {
   actual(labeled.source, state => {
     const at = state.edges.findIndex(row => row.presentation.label), row = state.edges[at]!, style = state.setup.style
-    const legacy = createLayoutRouteEdges(style), edge = { ...row.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, labelPosition: state.point(row.label!) }
+    const legacy = createLayoutRouteEdges(style), edge = { ...row.presentation, points: state.pathPoints(row.path).map(point => ({ ...point })), labelBlock: row.labelBlock, labelPosition: state.point(row.label!) }
     legacy.push(edge)
+    const same = state.pathPoints(row.path).slice()
+    state.setRoute(at, same)
     const read = () => ({ ...state.edges[at]!.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, labelPosition: state.point(state.edges[at]!.label!) })
     let oldWork = 0, numericWork = 0
     const old = labelShafts(legacy, style, n => { oldWork += n; return true }, 'route-finishing')
@@ -128,7 +155,7 @@ test('actual source publication decisions give the shared shaft cache the legacy
     state.setRoute(at, state.pathPoints(row.path)); inspect(false)
     // Source array identity stays the same even if one equal-valued vertex
     // object is replaced. The shaft cache intentionally still hits.
-    const same = state.pathPoints(row.path), vertex = state.sourceReferences(at).vertices[0]
+    const vertex = state.sourceReferences(at).vertices[0]
     edge.points[0] = { ...edge.points[0]! }; same[0] = { ...same[0]! }; state.setRoute(at, same)
     expect(state.sourceReferences(at).vertices[0]).not.toBe(vertex)
     inspect(false)
@@ -146,7 +173,7 @@ function expectedDrawing(state: RouteStorage) {
   const group = (at: number): PositionedGroup => { const row = state.groups[at]!; return { ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, headerHeight: row.headerHeight, children: row.children.map(group) } }
   const edges = createLayoutRouteEdges(state.setup.style)
   for (const [at, row] of state.edges.entries()) {
-    const points = state.pathPoints(row.path), vertex = state.sourceAnchorVertex(at)
+    const points = state.pathPoints(row.path).map(point => ({ ...point })), vertex = state.sourceAnchorVertex(at)
     edges.push({ ...row.presentation, points, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}), labelPosition: row.label === undefined ? undefined : vertex === undefined ? state.point(row.label) : points[vertex] })
   }
   const nodes: PositionedNode[] = state.nodes.map(row => ({ ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, classNames: row.classNames ? [...row.classNames] : undefined }))
@@ -199,6 +226,8 @@ test('a real source private channel completes and the caller journal restores al
 
 test('unowned non-fixed caption paint revisions see equal-coordinate vertex copies but omit anchor identity', () => {
   const state = actual(labeled.source), at = state.edges.findIndex(row => row.presentation.label), expected = expectedDrawing(state), edge = expected.edges[at]!, access = createRouteAccess(state)
+  const same = state.pathPoints(state.edges[at]!.path).slice()
+  state.setRoute(at, same)
   expect(access.ownsInputs()).toBe(false)
   let oldWork = 0, numericWork = 0
   const old = labelSeatPaintContext(expected.nodes, expected.edges, expected.groups, state.setup.style, units => { oldWork += units; return true })
@@ -211,7 +240,6 @@ test('unowned non-fixed caption paint revisions see equal-coordinate vertex copi
     expect(oldWork - before > 4).toBe(miss)
   }
   inspect(true); inspect(false)
-  const same = state.pathPoints(state.edges[at]!.path)
   edge.points[0] = { ...edge.points[0]! }; same[0] = { ...same[0]! }; state.setRoute(at, same)
   inspect(true); inspect(false)
   edge.labelPosition = { ...edge.labelPosition! }; state.setLabel(at, { ...access.label(at)! })
@@ -226,7 +254,7 @@ test('the actual owned shaft binding distinguishes alternative arrays from genui
     let oldWork = 0, numericWork = 0
     const old = labelShafts(expected.edges, state.setup.style, units => { oldWork += units; return true }, 'route-finishing')
     const live = routeCaptionShaftAccess(state), numeric = live.shafts(units => { numericWork += units; return true })
-    const inspect = (oldPoints: typeof edge.points | undefined, points: typeof edge.points | undefined, charge: number): void => {
+    const inspect = (oldPoints: readonly Point[] | undefined, points: readonly Point[] | undefined, charge: number): void => {
       const before = oldWork, current = numericWork
       expect(numeric(at, points)).toEqual(old(edge, oldPoints))
       expect(oldWork - before).toBe(charge)

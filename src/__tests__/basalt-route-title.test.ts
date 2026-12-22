@@ -49,7 +49,7 @@ function project(state: RouteStorage) {
   const group = (at: number): PositionedGroup => { const row = state.groups[at]!; return { id: row.source.id, label: row.source.label, labelBlock: row.labelBlock, headerHeight: row.headerHeight, ...frame(row.box), children: row.children.map(group) } }
   const nodes: PositionedNode[] = state.nodes.map(row => ({ id: row.source.id, label: row.source.label, shape: row.source.shape, labelBlock: row.labelBlock, ...frame(row.box) }))
   const groups = state.groupRoots.map(group)
-  const edges: PositionedEdge[] = state.edges.map(row => ({ ...row.presentation, labelBlock: row.labelBlock, points: state.pathPoints(row.path), ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) }))
+  const edges: PositionedEdge[] = state.edges.map(row => ({ ...row.presentation, labelBlock: row.labelBlock, points: state.pathPoints(row.path).map(point => ({ ...point })), ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) }))
   const notes: PositionedStateNote[] = state.notes.map(row => ({ ...row.source, ...(row.across ? { across: true } : {}), textBlock: row.textBlock, ...frame(row.box) }))
   return { nodes, groups, edges, notes }
 }

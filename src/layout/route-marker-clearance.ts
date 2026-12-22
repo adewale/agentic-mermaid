@@ -324,11 +324,11 @@ function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetric
  * seats. Refresh peer geometry from live routes; never cache acceptance decisions.
  * Unchanged endpoint occurrences keep their existing proof/status, while a
  * changed one must separate from ALL peers and its staged opposite marker. */
-export function laneMarkerBlocker(ctx: LaneContext, edge: PositionedEdge, points: Point[], peerOwner: PositionedEdge = edge): RouteBlocker | undefined {
+export function laneMarkerBlocker(ctx: LaneContext, edge: PositionedEdge, points: readonly Point[], peerOwner: PositionedEdge = edge): RouteBlocker | undefined {
   return checkMarkers(edge, points, ctx.edges, ctx.style, peerOwner, ctx.routeIndex?.changes)
 }
 
-export function routeCandidateMarkerBlocker(edge: PositionedEdge, points: Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge = edge): RouteBlocker | undefined {
+export function routeCandidateMarkerBlocker(edge: PositionedEdge, points: readonly Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge = edge): RouteBlocker | undefined {
   return checkMarkers(edge, points, peers, style, peerOwner)
 }
 
@@ -341,7 +341,7 @@ export interface GeometryMarkerPeers<Edge> {
   query?(bounds: Rectangle): readonly GeometryMarkerPeer<Edge>[] | undefined
 }
 
-function checkMarkers(edge: PositionedEdge, points: Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge, writes?: Set<number>): RouteBlocker | undefined {
+function checkMarkers(edge: PositionedEdge, points: readonly Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge, writes?: Set<number>): RouteBlocker | undefined {
   let indexed: MarkerPeerIndex<RetainedPeer> | undefined
   return geometryCandidateMarkerBlocker(edge, edge, points, {
     edges: peers, geometry: peer => peer,
@@ -352,7 +352,7 @@ function checkMarkers(edge: PositionedEdge, points: Point[], peers: readonly Pos
 
 /** Original endpoint-ray, glyph-sharing and complete marker predicate over
  * true route/presentation input and explicit staged peer handles. */
-export function geometryCandidateMarkerBlocker<Edge>(member: Edge, edge: MarkerGeometry, points: Point[], peers: GeometryMarkerPeers<Edge>, style: LabelMetricsStyle, peerOwner: Edge = member): RouteBlocker | undefined {
+export function geometryCandidateMarkerBlocker<Edge>(member: Edge, edge: MarkerGeometry, points: readonly Point[], peers: GeometryMarkerPeers<Edge>, style: LabelMetricsStyle, peerOwner: Edge = member): RouteBlocker | undefined {
   if (!edge.hasArrowStart && !edge.hasArrowEnd || edge.style === 'invisible') return undefined
   const blocker = (owner: Edge, position: string, relation: string): RouteBlocker => { const value = peers.geometry(owner); return { kind: 'port', id: `${relation}:${value.id ?? `${value.source}->${value.target}[${value.edgeIndex ?? peers.edges.indexOf(owner)}]`}:${position}` } }
   if (!mappingKnown({ ...edge, points }, style)) return blocker(peerOwner, 'mapping', 'marker')
@@ -397,7 +397,7 @@ export function geometryCandidateMarkerBlocker<Edge>(member: Edge, edge: MarkerG
   return undefined
 }
 
-export function routeCandidateMarkersClear(edge: PositionedEdge, points: Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge = edge): boolean {
+export function routeCandidateMarkersClear(edge: PositionedEdge, points: readonly Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge = edge): boolean {
   return routeCandidateMarkerBlocker(edge, points, peers, style, peerOwner) === undefined
 }
 

@@ -20,7 +20,7 @@ import type { RouteLaneInputs } from './lane-inputs.ts'
 type Metadata = RouteLaneInputs['edges'][number]['presentation'] & { labelBlock?: RouteLaneInputs['edges'][number]['labelBlock'] }
 type Subject = Query & { owner: number }
 type Member = number | Subject
-interface Query { readonly metadata: Metadata; readonly points: Point[]; readonly label?: Point }
+interface Query { readonly metadata: Metadata; readonly points: readonly Point[]; readonly label?: Point }
 const TRIAL_ROUTE: ReadonlySet<number> = new Set([0])
 
 /** Whole source15 order. It owns no replacement candidate or global rollback:
@@ -38,7 +38,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
       animate: edge.animate, animation: edge.animation, inlineStyle: edge.inlineStyle, classNames: edge.classNames,
       hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }
   }
-  const points = (member: Member): Point[] => {
+  const points = (member: Member): readonly Point[] => {
     if (typeof member !== 'number') return member.points
     const values = input.pathPoints(input.edges[member]!.path)
     pointReferences.set(values, input.sourceReferences(member).points)
@@ -55,7 +55,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
   const pointsReference = (values: readonly Point[]): object => pointReferences.get(values) ?? values
   const anchorReference = (value: Point | undefined): object | undefined => value && (anchorReferences.get(value) ?? value)
   const route = (member: Member) => ({ ...metadata(member), points: points(member), labelPosition: label(member) })
-  const copy = (member: Member, changes: { points: Point[]; label?: undefined; labelPosition?: Point | undefined }): Member => {
+  const copy = (member: Member, changes: { points: readonly Point[]; label?: undefined; labelPosition?: Point | undefined }): Member => {
     const row = input.edges[owner(member)]!, value = typeof member === 'number' ? { ...row.presentation, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}) } : { ...member.metadata }
     const subject: Subject = { owner: owner(member), metadata: { ...value, ...('label' in changes ? { label: changes.label } : {}) }, points: changes.points, label: 'labelPosition' in changes ? changes.labelPosition : label(member) }
     return subject

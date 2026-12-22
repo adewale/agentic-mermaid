@@ -83,7 +83,7 @@ export function orthogonalShaftInk(edge: GraphPaintEdge, style: GraphPaintStyle)
 // Keep the projection in step with orthogonalShaftInk and shaftPaint.
 // A staged route can differ from edge.points. Even a frozen points array
 // may contain mutable coordinates.
-function shaftRevision(edge: GraphPaintEdge, points: Point[], style: GraphPaintStyle) {
+function shaftRevision(edge: GraphPaintEdge, points: readonly Point[], style: GraphPaintStyle) {
   const xy: number[] = []
   for (const point of points) xy.push(point.x, point.y)
   return { points, xy, paint: edge.style, curve: edge.curve, animate: edge.animate,
@@ -112,7 +112,7 @@ type Shaft<Reference, Anchor, Revision> = ReturnType<typeof shaftRevision> & {
   hasCertificate: boolean
 }
 
-const shaftWork = (edge: GraphPaintEdge, points: Point[]) => 16 + 16 * points.length + 4 * (edge.inlineStyle?.['stroke-width']?.length ?? 0)
+const shaftWork = (edge: GraphPaintEdge, points: readonly Point[]) => 16 + 16 * points.length + 4 * (edge.inlineStyle?.['stroke-width']?.length ?? 0)
 
 /** Caller-owned inputs are measured live. The two layout finishers replace
  * only routes, anchors and certificates. Preserve their original budget misses
@@ -132,7 +132,7 @@ export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintS
 export interface LabelShaftGeometry<Edge, Reference, Anchor, Revision> {
   read(edge: Edge): GraphPaintEdge & Pick<PositionedEdge, 'routeCertificate'>
   owned(): boolean
-  pointsReference(edge: Edge, points: Point[]): Reference
+  pointsReference(edge: Edge, points: readonly Point[]): Reference
   anchorReference(edge: Edge): Anchor
   hasCertificate(edge: Edge): boolean
   revision(edge: Edge): Revision
@@ -344,13 +344,13 @@ export interface LabelPaintGeometry<Node, Edge, Group, Revision> {
 /** Same sufficient paint supports and finite work policy over actual handles.
  * The owner supplies stability/revision authority; a staged unregistered peer
  * roster does not acquire the execution-owned fast path. */
-export function measureLabelGeometryPaint<Node, Edge, Group, Revision>(access: LabelPaintGeometry<Node, Edge, Group, Revision>, style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: Payment, measuredShafts?: (edge: Edge, points: Point[]) => Rectangle[] | undefined, fixedInputs?: boolean | 'graph-rescue') {
+export function measureLabelGeometryPaint<Node, Edge, Group, Revision>(access: LabelPaintGeometry<Node, Edge, Group, Revision>, style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: Payment, measuredShafts?: (edge: Edge, points: readonly Point[]) => Rectangle[] | undefined, fixedInputs?: boolean | 'graph-rescue') {
   const { nodes, edges, groups } = access
   if (!pay(16)) return undefined
   return measureLabelGeometryPaintBody(access, nodes, edges, groups, style, pay, measuredShafts, fixedInputs)
 }
 
-function measureLabelGeometryPaintBody<Node, Edge, Group, Revision>(access: LabelPaintGeometry<Node, Edge, Group, Revision>, nodes: readonly Node[], edges: readonly Edge[], groups: readonly Group[], style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: Payment, measuredShafts?: (edge: Edge, points: Point[]) => Rectangle[] | undefined, fixedInputs?: boolean | 'graph-rescue') {
+function measureLabelGeometryPaintBody<Node, Edge, Group, Revision>(access: LabelPaintGeometry<Node, Edge, Group, Revision>, nodes: readonly Node[], edges: readonly Edge[], groups: readonly Group[], style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: Payment, measuredShafts?: (edge: Edge, points: readonly Point[]) => Rectangle[] | undefined, fixedInputs?: boolean | 'graph-rescue') {
   const bodies: Rectangle[] = [], headers: Rectangle[] = [], headerGroups: Group[] = []
   const routes = new Map<Edge, NonNullable<ReturnType<typeof edgeInk>>>()
   const orthogonal = new Set<Edge>()
@@ -362,7 +362,7 @@ function measureLabelGeometryPaintBody<Node, Edge, Group, Revision>(access: Labe
   type Measured = { x: number; y: number; box: Rectangle }
   const labels = new Map<Edge, Measured | Measured & { revision: Revision
     block?: PositionedEdge['labelBlock']; text?: string; paint: PositionedEdge['style']; width?: number
-    points: Point[]; certificate: PositionedEdge['routeCertificate'] }>()
+    points: readonly Point[]; certificate: PositionedEdge['routeCertificate'] }>()
   const geometryWork = (g: Geometry): boolean => {
     if (!pay(32)) return false
     if (g.kind === 'compound') return pay(g.children.length + 1) && g.children.every(geometryWork)

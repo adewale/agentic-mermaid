@@ -250,7 +250,7 @@ export function joinAtJunction(collector: readonly Point[], distributor: readonl
 export interface JunctionExpansionRead<Edge> {
   readonly edges: readonly Edge[]
   index(edge: Edge): number | undefined
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   claim(edge: Edge): RouteCertificate | undefined
   kept(edge: Edge, authoredIndex: number): Edge
   joined(authoredIndex: number, points: Point[]): Edge

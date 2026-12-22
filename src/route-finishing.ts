@@ -95,7 +95,7 @@ export function recertifyReroutedEdge(edge: PositionedEdge, saved: RouteCertific
 /** Actual route/shape/construction and publication authority. The saved
  * claim is read in place as source metadata, never treated as proof. */
 export interface RouteRecertificationRead<Node, Edge> {
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   port(node: Node, point: Point): RouteCertificate['sourcePort']
   constructed(edge: Edge): boolean
   setClaim(edge: Edge, claim: RouteCertificate | undefined): void
@@ -197,7 +197,7 @@ function sourceRouteHitchScan(positioned: { nodes: PositionedNode[]; edges: Posi
 export interface RouteHitchScanRead<Node, Edge> {
   readonly proof: RouteHitchRead<Node, Edge>
   saved(edge: Edge): RouteCertificate | undefined
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   allocatePorts(): (edge: Edge) => { source?: RouteCertificate['sourcePortAssignment']; target?: RouteCertificate['targetPortAssignment'] } | undefined
   setClaim(edge: Edge, claim: RouteCertificate): void
 }
@@ -243,12 +243,12 @@ export interface RouteHitchRead<Node, Edge> {
   node(id: string): Node | undefined
   shape(node: Node): ShapeRoutingInput
   edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target'>
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   claim(edge: Edge): Pick<RouteCertificate, 'routeClass'> | undefined
   bundleExempt(edge: Edge): boolean
   warning(edge: Edge): string
   spreadSatisfied(edge: Edge, source: Node, target: Node, axis: Axis): boolean
-  probe(edge: Edge, source: Node, target: Node, simplified: Point[], axis: Axis, vertexLane: number | undefined): boolean
+  probe(edge: Edge, source: Node, target: Node, simplified: readonly Point[], axis: Axis, vertexLane: number | undefined): boolean
 }
 
 /** Same authored selection, actual probe and one-decimal deviation reading.
@@ -312,9 +312,9 @@ function flattenGroups(groups: PositionedGroup[], out: Map<string, PositionedGro
 
 /** Label repairs share the same stable longest-segment and center-out order. */
 const LABEL_SEAT_SORT_DENIED = Symbol('label-seat-sort-denied')
-function orderedLabelSegments(edge: Pick<PositionedEdge, 'points'>): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }>
-function orderedLabelSegments(edge: Pick<PositionedEdge, 'points'>, pay: (units: number) => boolean): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }> | undefined
-function orderedLabelSegments(edge: Pick<PositionedEdge, 'points'>, pay?: (units: number) => boolean): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }> | undefined {
+function orderedLabelSegments(edge: { points: readonly Point[] }): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }>
+function orderedLabelSegments(edge: { points: readonly Point[] }, pay: (units: number) => boolean): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }> | undefined
+function orderedLabelSegments(edge: { points: readonly Point[] }, pay?: (units: number) => boolean): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }> | undefined {
   if (pay && !pay(1)) return undefined
   const segs: Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }> = []
   for (let i = 1; i < edge.points.length; i++) {
@@ -442,7 +442,7 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
     id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
     withinBudget: () => withinLayoutPreferenceBudget(graph), ownsInputs: () => ownsLayoutRouteInputs(positioned.edges, style),
     rectangle: edge => labelRectangle(edge, style), markers: edge => routeMarkerPaintRegions(edge, style), ink: edge => orthogonalShaftInk(edge, style),
-    copy: (edge, changes) => ({ ...edge, ...changes }), markersClear: (edge, points) => routeCandidateMarkersClear(edge, points, positioned.edges, style),
+    copy: (edge, changes: { points?: Point[]; label?: string | undefined }) => ({ ...edge, ...changes }), markersClear: (edge, points) => routeCandidateMarkersClear(edge, points, positioned.edges, style),
     invalid: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points }, source, target),
     base() {
       const ctx = laneContextFor(positioned.nodes, positioned.edges, graph.direction, style, positioned.groups).ctx
@@ -467,17 +467,17 @@ export interface CaptionChannelRead<Node, Edge, Group> {
   id(node: Node): string
   shape(node: Node): ShapeRoutingInput
   edge(edge: Edge): PortLanePresentation
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
   withinBudget(): boolean
   ownsInputs(): boolean
   rectangle(edge: Edge): Rectangle | null
   markers(edge: Edge): ReturnType<typeof routeMarkerPaintRegions>
   ink(edge: Edge): ReturnType<typeof orthogonalShaftInk>
-  markersClear(edge: Edge, points: Point[]): boolean
-  invalid(edge: Edge, points: Point[], source: Node, target: Node): number
-  copy(edge: Edge, changes: { points?: Point[]; label?: string | undefined }): Edge
-  base(): { node(id: string): Node | undefined; blocked(edge: Edge, cross: number, lo: number, hi: number, axis: Axis): boolean; crossings(edge: Edge, points: Point[]): number; slot(edge: Edge, start: Point, end: Point): Point | null | undefined }
+  markersClear(edge: Edge, points: readonly Point[]): boolean
+  invalid(edge: Edge, points: readonly Point[], source: Node, target: Node): number
+  copy(edge: Edge, changes: { points?: readonly Point[]; label?: string | undefined }): Edge
+  base(): { node(id: string): Node | undefined; blocked(edge: Edge, cross: number, lo: number, hi: number, axis: Axis): boolean; crossings(edge: Edge, points: readonly Point[]): number; slot(edge: Edge, start: Point, end: Point): Point | null | undefined }
   publish(edge: Edge, points: Point[], label: Point | undefined, source: Node, target: Node): void
 }
 
@@ -781,7 +781,7 @@ export interface CaptionSettlement<Node, Edge, Group> {
   access: CaptionSeatAccess<Node, Edge, Group>
   style: LabelMetricsStyle
   graph?: MermaidGraph
-  route(edge: Edge): ReturnType<CaptionSeatAccess<Node, Edge, Group>['edge']> & { points: Point[]; labelPosition?: Point }
+  route(edge: Edge): ReturnType<CaptionSeatAccess<Node, Edge, Group>['edge']> & { points: readonly Point[]; labelPosition?: Point }
   options?: { preserveRouteClearance?: boolean; clippedOnly?: boolean }
   seats?(labeled: Edge[], clear: CaptionClearance<Node, Edge, Group>['clearPaintRectangle'], rect: (edge: Edge) => Rectangle | null, intersects: (a: Rectangle, b: Rectangle) => boolean): CaptionSearch<Edge> | undefined
   fixedRescue?(pay: (units: number) => boolean): { shafts(edge: Edge): Rectangle[] | undefined; measureClearance(): CaptionPaint<Edge>['clear'] | undefined } | undefined
@@ -1272,7 +1272,7 @@ export function repairMarkerTerminals(positioned: { nodes: PositionedNode[]; edg
       rectangle: edge => labelRectangle(edge, style), padding: edge => labelHaloPadding(edge, style),
       paintClear: (pill, padding, edge) => labelPaintClearance(positioned, style).clearPaintRectangle(pill, padding, edge),
     }, edge, points),
-    publish(edge, points, caption, source, target) {
+    publish(edge, points: Point[], caption, source, target) {
       edge.points = points
       if (caption) edge.labelPosition = caption
       recertifyReroutedEdge(edge, edge.routeCertificate, source, target)
@@ -1285,9 +1285,9 @@ export function repairMarkerTerminals(positioned: { nodes: PositionedNode[]; edg
 export interface MarkerTerminalLane<Node, Edge> {
   source(edge: Edge): Node | undefined
   target(edge: Edge): Node | undefined
-  invalidApproaches(edge: Edge, points: Point[], source: Node | undefined, target: Node | undefined): number
-  addsCrossings(edge: Edge, points: Point[]): boolean
-  markersClear(edge: Edge, points: Point[]): boolean
+  invalidApproaches(edge: Edge, points: readonly Point[], source: Node | undefined, target: Node | undefined): number
+  addsCrossings(edge: Edge, points: readonly Point[]): boolean
+  markersClear(edge: Edge, points: readonly Point[]): boolean
   blocked(edge: Edge, a: Point, b: Point, axis: Axis): boolean
 }
 export interface MarkerTerminalRead<Node, Edge> {
@@ -1295,10 +1295,10 @@ export interface MarkerTerminalRead<Node, Edge> {
   edge(edge: Edge): Pick<PositionedEdge, 'style' | 'hasArrowStart' | 'hasArrowEnd'>
   points(edge: Edge): readonly Point[]
   clearance(edge: Edge): { start: number; end: number }
-  extend(edge: Edge, clearance: { start: number; end: number }): Point[] | undefined
+  extend(edge: Edge, clearance: { start: number; end: number }): readonly Point[] | undefined
   base(): MarkerTerminalLane<Node, Edge>
-  caption(edge: Edge, points: Point[]): Point | undefined
-  publish(edge: Edge, points: Point[], caption: Point | undefined, source: Node | undefined, target: Node | undefined): void
+  caption(edge: Edge, points: readonly Point[]): Point | undefined
+  publish(edge: Edge, points: readonly Point[], caption: Point | undefined, source: Node | undefined, target: Node | undefined): void
 }
 
 /** Unchanged source selection and admission sequence. No default/fallback
@@ -1436,7 +1436,7 @@ export interface RouteExcursionRead<Node, Edge, Group> {
   readonly edges: readonly Edge[]
   readonly groups: readonly Group[]
   edge(edge: Edge): PortLanePresentation
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
   saved(edge: Edge): RouteCertificate | undefined
   shape(node: Node): ShapeRoutingInput
@@ -1448,10 +1448,10 @@ export interface RouteExcursionRead<Node, Edge, Group> {
   rectangle(edge: Edge): Rectangle | null
   constructed(edge: Edge): boolean
   frameSignature(points: readonly Point[]): string
-  clearance(edge: Edge, points?: Point[]): number
-  markersClear(edge: Edge, points: Point[]): boolean
-  invalid(edge: Edge, points: Point[], source: Node, target: Node): number
-  base(): { addsCrossings(edge: Edge, points: Point[]): boolean; blocked(edge: Edge, before: Point, point: Point, axis: Axis): boolean }
+  clearance(edge: Edge, points?: readonly Point[]): number
+  markersClear(edge: Edge, points: readonly Point[]): boolean
+  invalid(edge: Edge, points: readonly Point[], source: Node, target: Node): number
+  base(): { addsCrossings(edge: Edge, points: readonly Point[]): boolean; blocked(edge: Edge, before: Point, point: Point, axis: Axis): boolean }
   paint(pay: (units: number) => boolean, envelope: (edge: Edge) => Edge): CaptionPaint<Edge> | undefined
   setPoints(edge: Edge, points: Point[]): void
   setLabel(edge: Edge, point: Point | undefined): void

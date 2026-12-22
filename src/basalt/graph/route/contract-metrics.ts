@@ -11,7 +11,7 @@ import type { RouteLaneInputs } from './lane-inputs.ts'
 
 export interface RouteContractMetrics { straight: number; hard: number; crossings: number; endpointApproaches: number; bends: number; portRate: number; opposingOverlaps: number }
 
-function bendCount(input: RouteLaneInputs, edges: readonly number[], points: (at: number) => Point[]): number {
+function bendCount(input: RouteLaneInputs, edges: readonly number[], points: (at: number) => readonly Point[]): number {
   const data = (at: number) => input.edges[at]!.presentation
   const claim = (at: number) => input.edges[at]!.presentation.routeCertificate
   const invariant = (at: number) => { const value = claim(at); return value === undefined ? undefined : value['invariant'] }
@@ -27,8 +27,8 @@ function bendCount(input: RouteLaneInputs, edges: readonly number[], points: (at
 /** Only the readings actually requested by source12/13; no hard-audit work
  * or extra allowance predicate enters either arrival pass. */
 export function measureRouteArrivalMetrics(storage: RouteStorage, withBends: boolean): { bends?: number; crossings: number } {
-  const input = (storage).lanes, edges = input.edges.map((_, at) => at), paths = new Map<number, Point[]>()
-  const points = (at: number): Point[] => { let value = paths.get(at); if (!value) { value = input.pathPoints(input.edges[at]!.path); paths.set(at, value) }; return value }
+  const input = (storage).lanes, edges = input.edges.map((_, at) => at), paths = new Map<number, readonly Point[]>()
+  const points = (at: number): readonly Point[] => { let value = paths.get(at); if (!value) { value = input.pathPoints(input.edges[at]!.path); paths.set(at, value) }; return value }
   const bends = withBends ? bendCount(input, edges, points) : undefined
   let crossings = 0
   for (const [at, edge] of edges.entries()) if (input.edges[edge]!.presentation.style !== 'invisible') for (let other = 0; other < at; other++) if (input.edges[edges[other]!]!.presentation.style !== 'invisible') crossings += countPointPairCrossings(points(edge), points(edges[other]!))
@@ -38,8 +38,8 @@ export function measureRouteArrivalMetrics(storage: RouteStorage, withBends: boo
 
 /** Source17 asks only for straight routes and bends, in this order. */
 export function measureRouteFinishingMetrics(storage: RouteStorage): { straight: number; bends: number } {
-  const input = (storage).lanes, edges = input.edges.map((_, at) => at), paths = new Map<number, Point[]>()
-  const points = (at: number): Point[] => { let value = paths.get(at); if (!value) { value = input.pathPoints(input.edges[at]!.path); paths.set(at, value) }; return value }
+  const input = (storage).lanes, edges = input.edges.map((_, at) => at), paths = new Map<number, readonly Point[]>()
+  const points = (at: number): readonly Point[] => { let value = paths.get(at); if (!value) { value = input.pathPoints(input.edges[at]!.path); paths.set(at, value) }; return value }
   const straight = edges.reduce((sum, at) => sum + (input.edges[at]!.presentation.style !== 'invisible' ? routePointStraight(input.geometry.paths.pointCount[input.edges[at]!.path]!) : 0), 0)
   const bends = bendCount(input, edges, points)
 
@@ -50,8 +50,8 @@ export function measureRouteFinishingMetrics(storage: RouteStorage): { straight:
  * scratch is local to this write-free measurement and never survives edits. */
 export function measureRouteContractMetrics(storage: RouteStorage): RouteContractMetrics {
   const input = (storage).lanes, geometry = input.geometry
-  const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), paths = new Map<number, Point[]>()
-  const points = (at: number): Point[] => { let value = paths.get(at); if (!value) { value = input.pathPoints(input.edges[at]!.path); paths.set(at, value) }; return value }
+  const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), paths = new Map<number, readonly Point[]>()
+  const points = (at: number): readonly Point[] => { let value = paths.get(at); if (!value) { value = input.pathPoints(input.edges[at]!.path); paths.set(at, value) }; return value }
   const data = (at: number) => input.edges[at]!.presentation
   const id = (at: number) => input.nodes[at]!.source.id
   const shape = (at: number) => { const node = input.nodes[at]!, row = node.box; return { ...node.source, inlineStyle: node.inlineStyle, x: geometry.boxes.x[row]!, y: geometry.boxes.y[row]!, width: geometry.boxes.width[row]!, height: geometry.boxes.height[row]! } }

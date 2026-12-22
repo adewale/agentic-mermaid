@@ -31,7 +31,7 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
       const record = (value as ProposalGeometry).record
       return lanes.read.edge(record)
     }
-    const points = (at: number): Point[] => geometry(at)?.points ?? lanes.points(at)
+    const points = (at: number): readonly Point[] => geometry(at)?.points ?? lanes.points(at)
     const label = (at: number) => { const value = geometry(at); return value ? value.labelPosition : lanes.label(at) }
     const terminals = assignTerminalRoster<number>(edges, data)
     return { ...lanes.read, nodes, edges, edge: data, points, label,
@@ -50,8 +50,8 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
   const memoizedPaths = (read: ReturnType<typeof makeView>) => {
     // The source narrow phases repeatedly borrow each unchanged point array.
     // Memoize slab reads only for one write-free query, then discard them.
-    const paths = new Map<number, Point[]>()
-    return { ...read, points(at: number): Point[] { let value = paths.get(at); if (!value) { value = read.points(at); paths.set(at, value) }; return value } }
+    const paths = new Map<number, readonly Point[]>()
+    return { ...read, points(at: number): readonly Point[] { let value = paths.get(at); if (!value) { value = read.points(at); paths.set(at, value) }; return value } }
   }
   const copy = (at: number, geometry: TerminalGeometry, subject = lanes.copy(at, { points: geometry.points, labelPosition: geometry.labelPosition })) => ({ ...geometry, record: subject })
   const crossings = (proposal?: ArrivalProposal<number>, involved?: ReadonlySet<number>) => {

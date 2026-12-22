@@ -31,7 +31,7 @@ export type LinkRankFallback = 'refuse' | 'unmoved'
 export interface RankGeometryAccess<Node, Edge, Group> extends Pick<PortLaneAccess<Node, Edge, Group>,
   'nodes' | 'edges' | 'groups' | 'id' | 'shape' | 'edge' | 'points' | 'label' | 'group' | 'children' | 'setAxis' | 'setPoints' | 'setLabel' | 'nearNodes'> {
   setGroupBox(group: Group, frame: FlowBox): void
-  checkpoint(kind: 'placement' | 'routes'): { beforePoints(edge: Edge): Point[]; commit(): void; rollback(): void }
+  checkpoint(kind: 'placement' | 'routes'): { beforePoints(edge: Edge): readonly Point[]; commit(): void; rollback(): void }
   seat(placed: readonly Edge[], terminals: TerminalAssignment<Edge>, end: TerminalEnd): void
   caption(edge: Edge, preferred: Point | undefined): void
   indistinct(): Array<{ a: Edge; b: Edge; reason: 'twin' | 'arrowhead' }>

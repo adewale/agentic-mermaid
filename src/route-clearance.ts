@@ -2,11 +2,11 @@
 // rubric, quality measurement and the routers that must not create a
 // finding while they repair a route.
 
-import type { PositionedEdge, PositionedGraph, PositionedGroup } from './types.ts'
+import type { Point, PositionedEdge, PositionedGraph, PositionedGroup } from './types.ts'
 import { routeBounds } from './shape-footprint-crossing.ts'
 
 /** An edge's visible-ink inputs. */
-export type InkEdge = Pick<PositionedEdge, 'source' | 'target' | 'style' | 'points'>
+export type InkEdge = Pick<PositionedEdge, 'source' | 'target' | 'style'> & { points: readonly Point[] }
 
 /** Distance a route keeps from every border it does not attach to, the
  * length an end's shaft runs straight out of its face, and the distance an

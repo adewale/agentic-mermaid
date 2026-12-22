@@ -111,10 +111,10 @@ export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: Positio
   return rerouteObstacleGeometry<PositionedNode, PositionedEdge, PositionedGroup>({ nodes, edges, groups, direction: graph.direction, style, chargeWork,
     id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, pointsReference: points => points,
     group: group => group, children: group => group.children, shares: (edge, other, end) => terminals.shares(edge, other, end),
-    crossings: involved => countEdgeCrossings(edges, involved), setPoints(edge, points) { edge.points = points },
+    crossings: involved => countEdgeCrossings(edges, involved), setPoints(edge, points: Point[]) { edge.points = points },
     clearNodes: (points, except) => routeClearOfNodes(points, nodes, except, chargeWork),
     clearSegment: (a, b, except, clearance) => segmentClearOfNodes(a, b, nodes, except, clearance, chargeWork),
-    publish(edge, points, source, target) {
+    publish(edge, points: Point[], source, target) {
       const savedCert = edge.routeCertificate
       edge.points = points
       recertifyReroutedEdge(edge, savedCert, source(), target())
@@ -138,7 +138,7 @@ export interface ObstacleRouteRead<Node, Edge, Group> {
   id(node: Node): string
   shape(node: Node): ShapeRoutingInput & { readonly id: string }
   edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'hasArrowEnd'>
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   pointsReference(points: readonly Point[]): object
   group(group: Group): Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock' | 'concurrencyRegion' | 'sideHeader'>
   children(group: Group): readonly Group[]
@@ -146,7 +146,7 @@ export interface ObstacleRouteRead<Node, Edge, Group> {
   crossings(involved: ReadonlySet<number>): number
   clearNodes(points: Point[], except: ReadonlySet<string>): boolean
   clearSegment(a: Point, b: Point, except: ReadonlySet<string>, clearance: number): boolean
-  setPoints(edge: Edge, points: Point[]): void
+  setPoints(edge: Edge, points: readonly Point[]): void
   publish(edge: Edge, points: Point[], source: () => Node | undefined, target: () => Node | undefined): void
   publishCurrent(edge: Edge, source: () => Node | undefined, target: () => Node | undefined): void
 }
@@ -160,7 +160,7 @@ export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRe
   const nodeMap = new Map(nodes.map(node => [read.id(node), node]))
   const nodeShape = (name: string): ShapeRoutingInput | undefined => { const node = nodeMap.get(name); return node === undefined ? undefined : read.shape(node) }
   const THROUGH_LANE_GAP = 10
-  const throughNode = (pts: Point[], skip: ReadonlySet<string>): boolean => {
+  const throughNode = (pts: readonly Point[], skip: ReadonlySet<string>): boolean => {
     const bounds = routeBounds(pts)
     for (const node of nodes) {
       const n = read.shape(node)
@@ -208,7 +208,7 @@ export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRe
   // nearest parallel lane clear of every node, keeping the polyline's endpoints
   // and orthogonal shape. Only shifts when both neighbours are perpendicular to
   // the segment (so the slide cannot bend a neighbour into a diagonal).
-  const shiftInteriorSegment = (pts: Point[], skip: ReadonlySet<string>, admit: (trial: Point[]) => boolean): Point[] | null => {
+  const shiftInteriorSegment = (pts: readonly Point[], skip: ReadonlySet<string>, admit: (trial: Point[]) => boolean): Point[] | null => {
     for (let k = 1; k <= pts.length - 3; k++) {
       const a = pts[k]!, b = pts[k + 1]!, before = pts[k - 1]!, after = pts[k + 2]!
       const vertical = Math.abs(a.x - b.x) < 0.5, horizontal = Math.abs(a.y - b.y) < 0.5
@@ -248,7 +248,7 @@ export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRe
   // target and an unrelated node beside it) plus the whole-band edges as a
   // fallback — nearest the ports first. This handles both the forward skip link
   // and the feedback U-route whose return segment cut a node beside the target.
-  const bracketOverBand = (pts: Point[], skip: ReadonlySet<string>, admit: (trial: Point[]) => boolean): Point[] | null => {
+  const bracketOverBand = (pts: readonly Point[], skip: ReadonlySet<string>, admit: (trial: Point[]) => boolean): Point[] | null => {
     const start = pts[0]!, end = pts[pts.length - 1]!
     const mLo = Math.min(start[f.main], end[f.main]), mHi = Math.max(start[f.main], end[f.main])
     let bandLo = Infinity, bandHi = -Infinity
@@ -281,7 +281,7 @@ export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRe
   // Keep that actual port ray; move the preceding turn around the blocking card.
   chargeWork?.(1)
   const noSkip = new Set<string>()
-  const detourTerminalSegment = (pts: Point[], skip: ReadonlySet<string>, admit: (trial: Point[]) => boolean): Point[] | null => {
+  const detourTerminalSegment = (pts: readonly Point[], skip: ReadonlySet<string>, admit: (trial: Point[]) => boolean): Point[] | null => {
     if (pts.length < 3) return null
     const end = pts.at(-1)!, a = pts.at(-2)!, before = pts.at(-3)!
     const axis = a.y === end.y && a.x !== end.x ? 'x' : a.x === end.x && a.y !== end.y ? 'y' : undefined
@@ -321,7 +321,7 @@ export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRe
   // rebuild the tail onto one of the endpoint's cardinal ports (an elbow, or a
   // halfway jog that keeps the point's own run). For a subgraph frame this is
   // the way in when its band and a neighbouring card close the authored side.
-  const rebuildEndTail = (pts: Point[], skip: ReadonlySet<string>, endpoint: ShapeRoutingInput, admit: (trial: Point[]) => boolean): Point[] | null => {
+  const rebuildEndTail = (pts: readonly Point[], skip: ReadonlySet<string>, endpoint: ShapeRoutingInput, admit: (trial: Point[]) => boolean): Point[] | null => {
     const ports = shapeRoutingProfile(endpoint).sides
     const normals = { N: { x: 0, y: -1 }, S: { x: 0, y: 1 }, E: { x: 1, y: 0 }, W: { x: -1, y: 0 } } as const
     for (let j = 1; j < pts.length; j++) {
@@ -343,7 +343,7 @@ export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRe
     }
     return null
   }
-  const detourAroundObstacle = (pts: Point[], skip: ReadonlySet<string>, admit: (trial: Point[]) => boolean): Point[] | null => {
+  const detourAroundObstacle = (pts: readonly Point[], skip: ReadonlySet<string>, admit: (trial: Point[]) => boolean): Point[] | null => {
     const obstacles: Array<{ x: number; y: number; width: number; height: number }> = [...headerBands, ...nodes.filter(node => !skip.has(read.id(node))).map(read.shape)]
     for (let k = 0; k + 1 < pts.length; k++) {
       const a = pts[k]!, b = pts[k + 1]!
@@ -667,7 +667,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
     clearNodes: (points, near, except) => routeClearOfNodes(points, near, except),
     ownBorder: (points, source, target) => runsAlongOwnBorder(points, source, target),
     hook: (edge, end) => terminalHookLength(style, edge, end),
-    captionTrial(edge, route) {
+    captionTrial(edge, route: Point[]) {
       const trial = { ...edge, points: route, labelPosition: calculatePathMidpoint(route) }
       return rest => measureLabelConflicts({ nodes, edges: [trial, ...rest] }, style, TRIAL_ROUTE).labelLabel
     },
@@ -677,7 +677,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
     },
     pill(edge) { return labelRectangle(edge.labelPosition ? edge : { ...edge, labelPosition: calculatePathMidpoint(edge.points) }, style) },
     pairCrossings: (edge, route, other) => countEdgeCrossings([{ ...edge, points: [...route] }, other]),
-    captionFindingsTrial(edge, route) {
+    captionFindingsTrial(edge, route: Point[]) {
       const moved = { ...edge, points: route, label: undefined, labelPosition: undefined }
       return captioned => measureLabelConflicts({ nodes: [], edges: [moved, ...captioned] }, style, TRIAL_ROUTE).total
     },
@@ -685,7 +685,7 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
       return invalidEndpointApproaches({ ...edge, points: [first, last] }, undefined, far) + steepArrivals({ ...edge, points: [first, last] }, undefined, far)
     },
     moved(kind) { endpointRepairMoves[kind]++ },
-    publish(edge, points, source, target) {
+    publish(edge, points: Point[], source, target) {
       const savedCert = edge.routeCertificate
       edge.points = points
       recertifyReroutedEdge(edge, savedCert, source, target)
@@ -706,7 +706,7 @@ export interface InwardApproachRead<Node, Edge, Group> {
   id(node: Node): string
   shape(node: Node): ShapeRoutingInput
   edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'hasArrowStart' | 'hasArrowEnd' | 'label'>
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
   pointsReference(points: readonly Point[]): object
   anchorReference(point: Point | undefined): object | undefined
@@ -715,19 +715,19 @@ export interface InwardApproachRead<Node, Edge, Group> {
   key(edge: Edge): object
   skip(edge: Edge): boolean
   shares(edge: Edge, other: Edge, end: 'start' | 'end'): boolean
-  invalid(edge: Edge, points: Point[] | undefined, source?: Node, target?: Node): number
+  invalid(edge: Edge, points: readonly Point[] | undefined, source?: Node, target?: Node): number
   steep(edge: Edge, points: readonly Point[], source?: Node, target?: Node): number
   clearNodes(points: Point[], near: Node[], except: ReadonlySet<string>): boolean
   ownBorder(points: Point[], source?: Node, target?: Node): boolean
   hook(edge: Edge, end: 'start' | 'end'): number
-  captionTrial(edge: Edge, route: Point[]): (rest: Edge[]) => number
-  approachTrial(edge: Edge, points: Point[]): (source?: Node, target?: Node) => number
+  captionTrial(edge: Edge, route: readonly Point[]): (rest: Edge[]) => number
+  approachTrial(edge: Edge, points: readonly Point[]): (source?: Node, target?: Node) => number
   pill(edge: Edge): ReturnType<typeof labelRectangle>
   pairCrossings(edge: Edge, route: readonly Point[], other: Edge): number
-  captionFindingsTrial(edge: Edge, route: Point[]): (captioned: Edge[]) => number
+  captionFindingsTrial(edge: Edge, route: readonly Point[]): (captioned: Edge[]) => number
   farFaults(edge: Edge, first: Point, last: Point, far: Node): number
   moved(kind: 'wrapped' | 'tooSteep' | 'broken'): void
-  publish(edge: Edge, points: Point[], source?: Node, target?: Node): void
+  publish(edge: Edge, points: readonly Point[], source?: Node, target?: Node): void
 }
 
 export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardApproachRead<Node, Edge, Group>): number {
@@ -777,7 +777,7 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
   // The other captions `edge`'s caption meets at the middle of `route`,
   // where the caption pass first seats it and from where it parts pills
   // that meet (measureLabelConflicts).
-  const captionClashes = (edge: Edge, route: Point[]): number => {
+  const captionClashes = (edge: Edge, route: readonly Point[]): number => {
     const trial = read.captionTrial(edge, route)
     const rest = edges.filter(other => other !== edge)
     chargeWork?.(edges.length)
@@ -1041,7 +1041,7 @@ function localTrialScope<Node, Edge, Group>(read: InwardApproachRead<Node, Edge,
     return { crossings: read.pairCrossings(edge, route, other), routes: contacts.overlaps + contacts.touches }
   }
   /** Title runs and captions met: measured afresh, on what the route's box meets. */
-  const titlesAndCaptions = (edge: Edge, route: Point[]): { titles: number; captions: number } => {
+  const titlesAndCaptions = (edge: Edge, route: readonly Point[]): { titles: number; captions: number } => {
     const box = pointBounds(route)
     const met = flat.filter(group => boundsMeet({ minX: group.x, minY: group.y, maxX: group.x + group.w, maxY: group.y + group.h }, box, TRIAL_REACH))
     const titles = met.length === 0 ? 0 : compactnessFindings({
@@ -1064,7 +1064,7 @@ function localTrialScope<Node, Edge, Group>(read: InwardApproachRead<Node, Edge,
       const box = pointBounds(route)
       return nodes.filter(node => boundsMeet(nodeBoxes.get(node)!, box, TRIAL_REACH))
     },
-    baseline(edge: Edge, points: Point[]): TrialBaseline<Edge> {
+    baseline(edge: Edge, points: readonly Point[]): TrialBaseline<Edge> {
       const pairs = new Map<Edge, { crossings: number; routes: number }>()
       let crossings = 0, routes = 0
       for (const other of routesBeside(edge, runsNotIn(points, new Set()))) {
@@ -1075,7 +1075,7 @@ function localTrialScope<Node, Edge, Group>(read: InwardApproachRead<Node, Edge,
       chargeWork?.(1 + pairs.size)
       return { edge, points, runs: new Set(runKeys(points)), pairs, crossings, routes, ...titlesAndCaptions(edge, points) }
     },
-    findings(base: TrialBaseline<Edge>, route: Point[]): TrialFindings {
+    findings(base: TrialBaseline<Edge>, route: readonly Point[]): TrialFindings {
       const changed = [...runsNotIn(route, base.runs), ...runsNotIn(base.points, new Set(runKeys(route)))]
       let crossings = base.crossings, routes = base.routes
       const beside = routesBeside(base.edge, changed)

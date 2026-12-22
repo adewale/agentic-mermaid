@@ -34,7 +34,7 @@ export function alignRouteLayers(state: RouteStorage) {
       for (const portAt of state.placement.nodes[node.placed]!.ports) {
         const port = state.placement.ports[portAt]!, index = state.portPoints[portAt]!, point = state.point(index)
         state.translateBox(port.box, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
-        state.setPoint(index, { owner: node.owner, role: 'port', x: axis === 'x' ? point.x + delta : point.x, y: axis === 'y' ? point.y + delta : point.y })
+        state.setAnchorPoint(index, { owner: node.owner, role: 'port', x: axis === 'x' ? point.x + delta : point.x, y: axis === 'y' ? point.y + delta : point.y })
       }
       for (const labelAt of state.placement.nodes[node.placed]!.labels) state.translateBox(state.placement.labels[labelAt]!.box, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
     },

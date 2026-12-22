@@ -381,7 +381,18 @@ test('numeric cold fills preserve actual complete legacy fields, property order,
   if (!note || !fan) throw new Error('Expected actual source fixtures')
   const flags = PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'position-cache' && performanceExperimentEnabled(flag))
   const opaque = (item: object) => isImmutablePixelTextPart(item) ? estimatedResidency(item, 16 * 1024 * 1024) : undefined
-  const cases: Array<[string, RenderOptions]> = [[nested, {}], [bundled, { graphLayout: { quality: 'balanced' } }], [fan.source, {}], [`---\ntitle: Full final State fields\n---\n${note.source}`, { padding: 13.125, shadow: true }]]
+  const repaired = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-3739.mmd', import.meta.url), 'utf8')
+  const aliases = (graph: PositionedGraph): number[] => {
+    const references = new Map<object, number>(), result: number[] = []
+    for (const edge of graph.edges) for (const value of [edge.points, ...edge.points, edge.labelPosition]) {
+      if (value === undefined) { result.push(-1); continue }
+      let first = references.get(value)
+      if (first === undefined) { first = result.length; references.set(value, first) }
+      result.push(first)
+    }
+    return result
+  }
+  const cases: Array<[string, RenderOptions]> = [[nested, {}], [bundled, { graphLayout: { quality: 'balanced' } }], [repaired, {}], [fan.source, {}], [`---\ntitle: Full final State fields\n---\n${note.source}`, { padding: 13.125, shadow: true }]]
   for (const [body, options] of cases) {
     const source = body + '\n%% numeric full final fields', request = resolveRenderRequestForExecution(source, options, 'svg')
     const expected = withPerformanceExperiments(flags, () => positionFamilyForDirectRender(request)), projection = retainedFamilyProjection(expected)
@@ -391,6 +402,7 @@ test('numeric cold fills preserve actual complete legacy fields, property order,
     const actual = positionFamilyForDirectRender(request), view = retainedFamilyProjection(actual)
     expect(actual).toEqual(expected); expect(view).toEqual(projection)
     const graph = actual.positioned as PositionedGraph, prior = expected.positioned as PositionedGraph
+    expect(aliases(graph)).toEqual(aliases(prior))
     expect(Object.keys(graph)).toEqual(Object.keys(prior))
     for (const [at, node] of graph.nodes.entries()) expect(Object.keys(node)).toEqual(Object.keys(prior.nodes[at]!))
     for (const [at, edge] of graph.edges.entries()) {
