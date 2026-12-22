@@ -1,0 +1,46 @@
+import { layoutElkGraphPlacementSync, retainGraphText, translatePositionedGraph } from '../layout-engine.ts'
+import { graphGroupHeader } from '../graph-group-header.ts'
+import { type ShapeRoutingInput } from '../shape-outline.ts'
+import { constructSwimlaneFinalGraph } from '../layout/positioned-values.ts'
+import { bundledLabelCandidates } from '../layout/passes/bundled-labels.ts'
+import { labelTouchesNeighborRoute } from '../layout/passes/parallel-lanes.ts'
+import { translateGeometryToNonNegativeOrigin } from '../layout/route-geometry.ts'
+import type { PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph } from '../types.ts'
+import type { SwimlaneAccess } from './access.ts'
+import { positionedSwimlaneEdge } from './controller.ts'
+
+const defineSourceData = Object.defineProperty
+
+/** Only the source adapter materializes positioned records. The controller
+ * depends on required primitive operations, not on coordinate-shaped views. */
+export const positionedSwimlaneAccess = Object.freeze<SwimlaneAccess<PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph>>({
+  measure(graph, options, style) {
+    const local = layoutElkGraphPlacementSync(graph, options)
+    retainGraphText({ ...local, edges: [] }, style)
+    return local
+  },
+  edge: positionedSwimlaneEdge,
+  group(program) {
+    const result = {}
+    program((key, value) => defineSourceData(result, key, { value, enumerable: true, configurable: true, writable: true }))
+    return result as PositionedGroup
+  },
+  frame: value => value,
+  setFrame(value, key, coordinate) { value[key] = coordinate },
+  shape(value): ShapeRoutingInput { return 'shape' in value ? value : { ...value, shape: 'rectangle' } },
+  header: graphGroupHeader,
+  setGroupContents(group, children, nodeIds) { Object.assign(group, { children, nodeIds }) },
+  setNodeIds(group, nodeIds) { group.nodeIds = nodeIds },
+  copy: (edge, points) => ({ ...edge, points }),
+  points: edge => edge.points,
+  route(edge, points) { edge.points = points },
+  vertex(edge, index, field, value) { edge.points[index]![field] = value },
+  label: edge => edge.labelPosition,
+  setLabel(edge, point) { edge.labelPosition = point },
+  deleteLabel(edge) { delete edge.labelPosition },
+  candidates: bundledLabelCandidates,
+  neighbor: labelTouchesNeighborRoute,
+  origin: translateGeometryToNonNegativeOrigin,
+  translateY(nodes, edges, groups, width, height, dy) { translatePositionedGraph({ width, height, nodes, groups, edges }, dy) },
+  finish: constructSwimlaneFinalGraph,
+})
