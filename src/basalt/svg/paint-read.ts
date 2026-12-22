@@ -1,9 +1,8 @@
 import { readConnectorEndpointAnchors } from '../../scene/connector-geometry.ts'
 import { createReadPaintRecorder, shapePaints, textPaints, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type DirectPaintReadSource, type ConnectorPaintRead } from '../../scene/inspection.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
-import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, preparedTextSourceBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, type PaintBoundsScalar } from '../../scene/bounds.ts'
+import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, writtenPreparedTextBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, type PaintBoundsScalar } from '../../scene/bounds.ts'
 import { certifyPaintReads, MAX_ISSUES, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
-import { preparedTextLayout } from '../../scene/text-layout.ts'
 import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../scene/inspection.ts'
 import type { MarkPaint, SceneTransform } from '../../scene/ir.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
@@ -17,13 +16,15 @@ import { readWrittenGraphPath, readWrittenGraphConnectorPath } from './paint-pat
 export interface WrittenGraphPaintRead {
   readonly inspection: ScenePaintGeometryInspection
   readonly complete: false
+  /** Named uncertainties in this read, already covered by the receipt scope. */
+  readonly limitations: readonly string[]
   readonly gaps: readonly Readonly<{ id: string; message: string }>[]
 }
 
 export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenGraphPaintRead {
   const input = output.inputs, recorded = input.recorded, source = input.sourceEmission
   if (source.outsideOriginalLimits.length) throw new TypeError('Written paint is outside the original bounded SVG path data domain')
-  const header = source.header, recorder = createReadPaintRecorder(header), gaps: Array<Readonly<{ id: string; message: string }>> = []
+  const header = source.header, recorder = createReadPaintRecorder(header), gaps: Array<Readonly<{ id: string; message: string }>> = [], limitations: string[] = []
   const leafObservations = output.components.labelLeaves?.observation
   if (!leafObservations) throw new TypeError('Written graph lost its actual leaf observations')
   const surfaceIndices = new Map(output.surfaces.map((surface, at) => [surface.sourceIndex, at]))
@@ -44,21 +45,21 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
   }
   const shape = (event: GraphEvent): { geometry: PaintGeometryRead; paint: MarkPaint } | undefined => {
     if (event.kind === 'leaf') {
-      const op = recorded.labelList.operations[event.index], fact = leafObservations.operations[event.index]
-      if (!op || op.kind !== 'rect' || !fact || fact.kind !== 'rect') return undefined
+      const fact = leafObservations.operations[event.index]
+      if (!fact || fact.kind !== 'rect') return undefined
       const read = (field: PaintBoundsScalar): number => { const value = fact.numbers[field]; if (value === undefined) throw new TypeError('Written rectangle lost an emitted scalar'); return value }
-      return { geometry: scalarGeometry('rect', read, fact.numbers.rx, fact.numbers.ry), paint: op.paint }
+      return { geometry: scalarGeometry('rect', read, fact.numbers.rx, fact.numbers.ry), paint: fact.paint }
     }
     if (event.kind !== 'surface') return undefined
-    const at = surfaceIndices.get(event.index), original = recorded.surfaces[event.index], fact = at === undefined ? undefined : output.surfaces[at]
-    if (!original || !fact) return undefined
+    const at = surfaceIndices.get(event.index), fact = at === undefined ? undefined : output.surfaces[at]
+    if (!fact) return undefined
     const geometry = fact.geometry
-    if (geometry.kind === 'line') return { geometry: scalarGeometry('line', field => field === 'x1' ? geometry.x1 : field === 'y1' ? geometry.y1 : field === 'x2' ? geometry.x2 : geometry.y2), paint: original.paint }
-    if (geometry.kind === 'circle') return { geometry: scalarGeometry('circle', field => field === 'cx' ? geometry.cx : field === 'cy' ? geometry.cy : geometry.r), paint: original.paint }
-    if (geometry.kind === 'ellipse') return { geometry: scalarGeometry('ellipse', field => field === 'cx' ? geometry.cx : field === 'cy' ? geometry.cy : field === 'rx' ? geometry.rx : geometry.ry), paint: original.paint }
+    if (geometry.kind === 'line') return { geometry: scalarGeometry('line', field => field === 'x1' ? geometry.x1 : field === 'y1' ? geometry.y1 : field === 'x2' ? geometry.x2 : geometry.y2), paint: fact.paint }
+    if (geometry.kind === 'circle') return { geometry: scalarGeometry('circle', field => field === 'cx' ? geometry.cx : field === 'cy' ? geometry.cy : geometry.r), paint: fact.paint }
+    if (geometry.kind === 'ellipse') return { geometry: scalarGeometry('ellipse', field => field === 'cx' ? geometry.cx : field === 'cy' ? geometry.cy : field === 'rx' ? geometry.rx : geometry.ry), paint: fact.paint }
     if (geometry.kind === 'polygon') {
       const points = () => Array.from({ length: geometry.pointCount }, (_, index) => { const row = geometry.pointStart + index; return { x: output.emission.surfaceGeometry.points.x[row]!, y: output.emission.surfaceGeometry.points.y[row]! } })
-      return { paint: original.paint, geometry: ({ kind: 'polygon', points, bounds: () => pointEnvelopeBounds(points()),
+      return { paint: fact.paint, geometry: ({ kind: 'polygon', points, bounds: () => pointEnvelopeBounds(points()),
         outline: () => ['polygon', `{"kind":"polygon","points":${JSON.stringify(points())}}`],
         paintedBounds: (paint: MarkPaint, transform?: SceneTransform) => shapePaintReadBounds({ kind: () => 'polygon', bounds: () => pointEnvelopeBounds(points()), stroke: (local, extent, _cap, nonScaling, matrix) => paintedBox(local, extent, nonScaling, matrix) }, paint, undefined, undefined, transform),
       }) }
@@ -66,7 +67,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     if (geometry.kind === 'semantic-path' || geometry.kind === 'document-path' || geometry.kind === 'top-band' || geometry.kind === 'image-landscape' || geometry.kind === 'curated-icon' || geometry.kind === 'group-lane-path') {
       if (at === undefined) return undefined
       const path = readWrittenGraphPath(output, at)
-      return { paint: original.paint, geometry: ({ kind: 'path', bounds: path.bounds, path: () => path, outline: () => ['path', path.signature],
+      return { paint: fact.paint, geometry: ({ kind: 'path', bounds: path.bounds, path: () => path, outline: () => ['path', path.signature],
         paintedBounds: (paint: MarkPaint, transform?: SceneTransform) => shapePaintReadBounds({ kind: () => 'path', bounds: path.bounds, stroke: (local, extent, _cap, nonScaling, matrix) => paintedBox(local, extent, nonScaling, matrix) }, paint, undefined, undefined, transform),
       }) }
     }
@@ -154,20 +155,29 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     let reads: DirectPaintReadSource, hidden = groupOpacity === 0, bounds: Rectangle | undefined, measurement: 'prepared' | undefined, ownTransform: SceneTransform | undefined, ownBounds: (() => Rectangle | undefined) | undefined
     if (entry.kind === 'document') { reads = ({ kind: 'document' }); hidden = true }
     else if (entry.kind === 'text') {
-      const event = events[0], op = event?.kind === 'leaf' ? recorded.labelList.operations[event.index] : undefined
-      if (!op || op.kind !== 'prepared-text') { gap(entry.id, 'Actual source text has no scalar/block binding'); reads = ({ kind: 'text', paint: {} }) }
+      const event = events[0], fact = event?.kind === 'leaf' ? leafObservations.operations[event.index] : undefined
+      const root = fact?.textEmission?.find(part => part.kind === 'root'), typography = fact?.typography
+      if (!fact || fact.kind !== 'prepared-text' || !root || !typography) { gap(entry.id, 'Actual written text has no scalar/block binding'); reads = ({ kind: 'text', paint: {} }) }
       else {
-        const block = recorded.labelList.texts[op.text]!, at = op.primitive.index, points = recorded.geometry.points
-        if (op.rotation !== undefined) ownTransform = ({ kind: 'rotate', angle: op.rotation, cx: points.x[at]!, cy: points.y[at]! })
-        reads = ({ kind: 'text', paint: op.paint }); measurement = 'prepared'
-        hidden = groupOpacity === 0 || !textPaints(block.lineBlocks.some(line => line.runs.some(run => run.text.trim() !== '')), op.paint)
+        const emissions = fact.textEmission!, block = root.block, at = fact.primitive.index, points = leafObservations.geometry.points
+        // The transform observation still retains its producer pivot; binding
+        // the formatted transform is separate from these local written bands.
+        ownTransform = fact.transform
+        reads = ({ kind: 'text', paint: fact.paint }); measurement = 'prepared'
+        const descendants = emissions.some(part => part.kind !== 'root')
+        hidden = groupOpacity === 0 || !textPaints(emissions.some(part => (!descendants || part.kind !== 'root') && part.text.trim() !== ''), fact.paint)
         if (!hidden) {
-          const extent = paintedStrokeExtent(op.paint, false), metrics = preparedTextLayout(block, block.fontSize, block.lineHeight, op.baselineShift ?? .35)
-          const local = preparedTextSourceBounds(block, metrics, points.x[at]!, points.y[at]!, block.fontSize, op.anchor, true, header.colors.font)
-          if (extent !== undefined) {
-            const transform = composedTransform(directPaintParentTransform(parent, () => ownTransform), ownTransform)
-            bounds = paintedBox(local, extent, false, transform)
-            ownBounds = () => paintedBox(local, extent, false, undefined)
+          const extent = paintedStrokeExtent(fact.paint, false)
+          const local = writtenPreparedTextBounds({ block, x: points.x[at]!, y: points.y[at]!, fontSize: Number(typography.fontSize), fontWeight: Number(typography.fontWeight),
+            fontFamily: typography.fontFamily ?? output.emission.document?.fontFamilyTemplate ?? recorded.header.font, letterSpacing: Number(typography.letterSpacing ?? 0), emissions })
+          if (!local) gap(entry.id, 'Actual written text line/fragment placement is unfinished')
+          else {
+            if (local.unboundAdvance) limitations.push(`${entry.id}: Viewer-shaped text has no emitted fitted advance; its prepared allocation remains only an envelope policy`)
+            if (extent !== undefined) {
+              const transform = composedTransform(directPaintParentTransform(parent, () => ownTransform), ownTransform)
+              bounds = paintedBox(local.occupied, extent, false, transform)
+              ownBounds = () => paintedBox(local.occupied, extent, false, undefined)
+            }
           }
         }
       }
@@ -176,8 +186,10 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
       if (!children.length || children.some(child => !child)) { gap(entry.id, 'Actual source shape has an unfinished scalar/command binding'); reads = ({ kind: 'document' }) }
       else {
         const pieces = children.filter((child): child is NonNullable<typeof child> => child !== undefined), first = pieces[0]!
-        const summary = events[0]?.compound?.sourcePaint ?? first.paint, paints = events[0]?.compound?.sourceChildPaints
-        hidden = groupOpacity === 0 || [summary, ...paints ?? []].every(paint => !shapePaints(paint))
+        // Summary paint is the original whole-envelope policy, never a claim
+        // about child ink. Every actual child supplies its own written paint.
+        const summary = events[0]?.compound?.sourcePaint ?? first.paint, paints = pieces.length > 1 ? pieces.map(piece => piece.paint) : undefined
+        hidden = groupOpacity === 0 || pieces.every(piece => !shapePaints(piece.paint))
         let geometry = first.geometry
         if (pieces.length > 1) {
           const components = (pieces.map(piece => piece.geometry)), local = (): Rectangle | undefined => {
@@ -213,7 +225,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
   const inspection = recorder.finish()
   retainDirectPaintReadEmission(inspection, { operations: source.operations, exhausted: source.exhausted, uncertain: source.uncertain, header }, primitive => source.observations[primitive.order]?.observed === true)
   output.inputs
-  return ({ inspection, complete: false, gaps: (gaps) })
+  return ({ inspection, complete: false, gaps: (gaps), limitations })
 }
 
 /** Development full-controller adapter. Incomplete bindings are explicit output

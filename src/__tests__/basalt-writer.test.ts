@@ -1159,6 +1159,44 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     }
   })
 
+  test('text placement and compound child paint read actual emitted operands while keeping genuine allocations', () => {
+    for (const fixture of [
+      { label: 'A', width: 32, height: 13, children: 0, metric: 32, x: 84.123456789, right: 116.123456789, writtenWidth: 32 },
+      { label: 'A<br/>B', width: 32, height: 26, children: 2, metric: 32, x: 84.123456789, right: 116.123456789, writtenWidth: 32 },
+      { label: '<b>A</b>B', width: 64, height: 13, children: 2, metric: 32, x: 84.123456789, right: 148.123456789, writtenWidth: 63.999999999999986 },
+      { label: 'A', width: 32.1234567890123, height: 13, children: 0, metric: 32.1234567890123, x: 84.12345678950001, right: 116.24691357850001, writtenWidth: 32.123456789 },
+    ]) {
+      const source = `flowchart TD\nA["${fixture.label}"]\nB[(Cylinder)]\nC@{ shape: docs, label: "Sheets" }\nB --> C`
+      const profile = { id: 'test:written-text-band', version: '1.0.0', measure: () => fixture.metric }
+      const value = nativeRouteRequest(source, { style: { roles: { node: { fontSize: 10 } } } }, { textMeasurement: profile }, state => {
+        const node = state.nodes.find(node => node.source.id === 'A')!
+        state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(84.1234567890123, 43.6234567890123, fixture.width, fixture.height) })
+      })
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded), read = inspectWrittenGraphPaint(output)
+      const fact = output.components.labelLeaves!.observation.operations.find(op => op.kind === 'prepared-text' && op.declaredOwner.id === 'A')!
+      const primitive = read.inspection.primitives.find(op => op.kind === 'text' && op.owner?.id === 'A')!, actual = paintPrimitiveReadSource(primitive)
+      expect(fact.textEmission!.find(part => part.kind === 'root')!.block).toBe(value.state.nodes.find(node => node.source.id === 'A')!.labelBlock)
+      expect(actual?.kind).toBe('text')
+      if (actual?.kind !== 'text') throw new Error('Missing actual written text')
+      expect(actual.paint).toBe(fact.paint)
+      expect(fact.textEmission!.filter(part => part.kind !== 'root').length).toBe(fixture.children)
+      expect(primitive.bounds).toEqual({ x: fixture.x, y: 43.623456789, width: fixture.writtenWidth, height: fixture.height, right: fixture.right, bottom: fixture.height === 13 ? 56.623456789 : 69.623456789 })
+      if (fixture.metric !== 32) expect(fact.textEmission![0]!.textLength).toBe('32.123456789')
+      for (const primitive of read.inspection.primitives) {
+        const shape = paintPrimitiveReadSource(primitive)
+        if (shape?.kind !== 'shape' || shape.geometry.kind !== 'compound') continue
+        const pieces = output.emission.tape.filter(event => (event.kind === 'leaf' || event.kind === 'surface') && event.compound?.diagnosticIdentity.id === primitive.id)
+        expect(shape.childPaints?.length).toBe(pieces.length)
+        for (const [at, event] of pieces.entries()) {
+          if (event.kind !== 'leaf' && event.kind !== 'surface') throw new Error('Expected an emitted child')
+          const paint = event.kind === 'leaf' ? output.components.labelLeaves!.observation.operations[event.operationIndex]!.paint : output.surfaces[event.operationIndex]!.paint
+          expect(shape.childPaints?.[at]).toBe(paint)
+        }
+      }
+      expect(read.complete).toBe(false)
+    }
+  })
+
   test('the full paint controller consumes actual scalar, compound and command reads', () => {
     const sources = [
       'flowchart LR',
@@ -1188,15 +1226,19 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       const original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       expect(read.gaps).toEqual([])
       expect(read.complete).toBe(false)
-      expect(read.inspection).toEqual(original.paint)
+      expect(read.inspection.coverage).toEqual(original.paint.coverage)
+      expect(read.inspection.primitives.length).toBe(original.paint.primitives.length)
       for (const [at, primitive] of read.inspection.primitives.entries()) {
+        const { bounds, ...metadata } = primitive, { bounds: sourceBounds, ...sourceMetadata } = original.paint.primitives[at]!
+        expect(metadata).toEqual(sourceMetadata)
+        if (primitive.kind !== 'text') expect(bounds).toEqual(sourceBounds)
         const expected = original.paint.primitives[at]!
         expect(scenePrimitiveMatrix(primitive)).toEqual(scenePrimitiveMatrix(expected))
         expect(scenePrimitiveUntransformed(primitive)).toBe(scenePrimitiveUntransformed(expected))
         const actualRead = paintPrimitiveReadSource(primitive), expectedRead = paintPrimitiveReadSource(expected)
         if (actualRead?.kind === 'shape' && expectedRead?.kind === 'shape') {
           expect(actualRead.geometry.outline()).toEqual(expectedRead.geometry.outline())
-          expect(actualRead.childPaints).toEqual(expectedRead.childPaints)
+          if (actualRead.geometry.kind === 'compound') expect(actualRead.childPaints?.length).toBe(actualRead.geometry.children.length)
         }
       }
       const actual = certifyWrittenGraphPaint(output), expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
@@ -2063,41 +2105,47 @@ describe('Basalt authentic final output gate', () => {
   })
 
   test('retains all original failures at the genuine 64-issue boundary', () => {
-    const source = 'flowchart LR\nA[Wide actual target] -->|C0| B\n' + Array.from({ length: 69 }, (_, at) => `A -->|C${at + 1}| B`).join('\n')
-    const value = nativeRouteRequest(source, {}, {}, state => {
-      const body = state.box(state.nodes[0]!.box)
-      for (let at = 0; at < state.edges.length; at++) state.setLabel(at, { x: body.x + body.width / 2, y: body.y + body.height / 2 })
-    })
-    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
-    const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
-    const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
-    const actual = certifyWrittenGraphPaint(output)
-    expect(expected.issues.length).toBe(64)
-    expect(actual.checks).toEqual(expected.checks)
-    expect(actual.status).toBe(expected.status)
-    expect(actual.issues.filter(issue => issue.id !== 'written-graph') as typeof expected.issues).toEqual(expected.issues)
-    expect(actual.issues.length).toBe(expected.issues.length)
-    expect(paintFailureIsDrawable(actual)).toBe(paintFailureIsDrawable(expected))
+    for (const caption of ['C', '界']) {
+      const source = `flowchart LR\nA[Wide actual target] -->|${caption}0| B\n` + Array.from({ length: 69 }, (_, at) => `A -->|${caption}${at + 1}| B`).join('\n')
+      const value = nativeRouteRequest(source, {}, {}, state => {
+        const body = state.box(state.nodes[0]!.box)
+        for (let at = 0; at < state.edges.length; at++) state.setLabel(at, { x: body.x + body.width / 2, y: body.y + body.height / 2 })
+      })
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+      const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
+      const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
+      const read = inspectWrittenGraphPaint(output), actual = certifyWrittenGraphPaint(output)
+      expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(caption === '界')
+      expect(expected.issues.length).toBe(64)
+      expect(actual.checks).toEqual(expected.checks)
+      expect(actual.status).toBe(expected.status)
+      expect(actual.issues.filter(issue => issue.id !== 'written-graph') as typeof expected.issues).toEqual(expected.issues)
+      expect(actual.issues.length).toBe(expected.issues.length)
+      expect(paintFailureIsDrawable(actual)).toBe(paintFailureIsDrawable(expected))
+    }
   })
 
   test('preserves drawable report failures just below the issue cap', () => {
-    const source = 'flowchart LR\n' + Array.from({ length: 63 }, (_, at) => `A${at}[Wide actual target] -->|C${at}| B${at}`).join('\n')
-    const value = nativeRouteRequest(source, {}, {}, state => {
-      for (let at = 0; at < state.edges.length; at++) {
-        const node = state.nodes.find(node => node.source.id === `A${at}`)!, body = state.box(node.box)
-        state.setLabel(at, { x: body.x + body.width / 2, y: body.y + body.height / 2 })
-      }
-    })
-    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
-    const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
-    const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
-    const actual = certifyWrittenGraphPaint(output)
-    expect(expected.issues.length).toBe(63)
-    expect(actual.issues).toEqual(expected.issues)
-    expect(actual.checks).toEqual(expected.checks)
-    expect(paintFailureIsDrawable(expected)).toBe(true)
-    expect(paintFailureIsDrawable(actual)).toBe(true)
-    expect(finishWrittenGraphSvg(output).paint.status).toBe('failed')
+    for (const caption of ['C', '界']) {
+      const source = 'flowchart LR\n' + Array.from({ length: 63 }, (_, at) => `A${at}[Wide actual target] -->|${caption}${at}| B${at}`).join('\n')
+      const value = nativeRouteRequest(source, {}, {}, state => {
+        for (let at = 0; at < state.edges.length; at++) {
+          const node = state.nodes.find(node => node.source.id === `A${at}`)!, body = state.box(node.box)
+          state.setLabel(at, { x: body.x + body.width / 2, y: body.y + body.height / 2 })
+        }
+      })
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+      const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
+      const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
+      const read = inspectWrittenGraphPaint(output), actual = certifyWrittenGraphPaint(output)
+      expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(caption === '界')
+      expect(expected.issues.length).toBe(63)
+      expect(actual.issues).toEqual(expected.issues)
+      expect(actual.checks).toEqual(expected.checks)
+      expect(paintFailureIsDrawable(expected)).toBe(true)
+      expect(paintFailureIsDrawable(actual)).toBe(true)
+      expect(finishWrittenGraphSvg(output).paint.status).toBe('failed')
+    }
   })
 
   test('preserves original raw header admission before formatted output', () => {

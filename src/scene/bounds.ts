@@ -3,13 +3,14 @@ import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkPaint, MarkerDescriptor, SceneBox, SceneNode, ScenePoint, SceneTransform } from './ir.ts'
 import { connectorEndpointAnchors, connectorMidpoints } from './connector-geometry.ts'
-import { preparePixelText, hasDefaultPixelTextMeasurement, type PixelTextBlock } from '../shared/prepared-text.ts'
+import { preparePixelText, hasDefaultPixelTextMeasurement, type PixelTextBlock, type PixelTextLine, type PixelTextFragment } from '../shared/prepared-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { measureFittedTextWidth, measureMonospaceTextWidth } from '../text-metrics.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { joinMayMiter } from './stroke-joins.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
+import type { PreparedTextEmission } from '../multiline-utils.ts'
 
 export function pointEnvelopeBounds(points: readonly Readonly<{ x: number; y: number }>[]): Rectangle | undefined {
   if (points.length === 0) return undefined
@@ -647,8 +648,8 @@ function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFo
 
 /** The current bundled-face allowance arithmetic, shared with observed text.
  * Omitted emitted metrics preserve the existing Scene caller exactly. */
-function preparedTextInkAllowance(block: PixelTextBlock, em: number, written: boolean, documentFont: string | undefined, emittedAdvance?: number, metricFontSize?: number, metricFontWeight?: number): { left: number; right: number; below: number } {
-  const face = bundledTextFace(block.fontFamily ?? documentFont)
+function preparedTextInkAllowance(block: PixelTextBlock, em: number, written: boolean, documentFont: string | undefined, emittedAdvance?: number, metricFontSize?: number, metricFontWeight?: number, emitted?: Readonly<{ line: PixelTextLine; fragment?: PixelTextFragment; text: string; fontFamily: string }>): { left: number; right: number; below: number } {
+  const face = bundledTextFace(emitted?.fontFamily ?? block.fontFamily ?? documentFont)
   // Monospace class text names families we do not bundle, so it falls back
   // to the default face; text set in a bundled monospace face keeps it.
   const inter = TEXT_INK_OVERHANG.inter!
@@ -658,7 +659,8 @@ function preparedTextInkAllowance(block: PixelTextBlock, em: number, written: bo
   const shaped = block.lineBlocks.some(line => !ascii(lineText(line)))
   let left = 0, right = 0
   for (const line of block.lineBlocks) {
-    const text = lineText(line)
+    if (emitted && line !== emitted.line) continue
+    const text = emitted?.text ?? lineText(line)
     if (text === '') continue
     if (!written || !ascii(text) || (shaped && !line.fragments)) {
       left = Math.max(left, face.natural[0] * em)
@@ -669,7 +671,11 @@ function preparedTextInkAllowance(block: PixelTextBlock, em: number, written: bo
     const reachLeft = edgeReaches(face.edges[0], text[0]) || (block.monospace && edgeReaches(inter.edges[0], text[0]))
     const reachRight = edgeReaches(face.edges[1], text.at(-1)) || (block.monospace && edgeReaches(inter.edges[1], text.at(-1)))
     if (!reachLeft && !reachRight) continue
-    const stretch = line.fragments
+    const fragment = emitted?.fragment
+    const bold = fragment && (line.runs[fragment.runIndex]?.bold ?? false)
+    const stretch = fragment
+      ? fittedStretch(block, text, emittedAdvance ?? fragment.glyphWidth ?? fragment.width, !!bold, metricFontSize, bold ? block.fontWeight : metricFontWeight)
+      : line.fragments
       ? line.fragments.reduce((max, fragment) => Math.max(max, fittedStretch(block, fragment.text, fragment.glyphWidth ?? fragment.width, line.runs[fragment.runIndex]?.bold ?? false, metricFontSize, metricFontWeight)), 1)
       : fittedStretch(block, text, emittedAdvance ?? line.glyphWidth ?? line.width, false, metricFontSize, metricFontWeight)
     if (reachLeft) left = Math.max(left, extent[0] * em * stretch)
@@ -708,12 +714,80 @@ export function emittedDefaultTextBands(input: EmittedDefaultTextPlacement): Rea
   // Scale that band with the actual textLength rather than reusing an advance
   // that the emitter rounded or a placement the SVG did not write.
   const width = block.width * (advance / retainedAdvance), height = block.height * (fontSize / block.fontSize)
-  const left = input.anchor === 'middle' ? x - width / 2 : input.anchor === 'end' ? x - width : x
-  const centre = y + dy - fontSize * 0.35
-  const allocation = rectangleFromEdges(left, centre - height / 2, left + width, centre + height / 2)
   const ink = preparedTextInkAllowance(block, fontSize, true, input.fontFamily, advance, fontSize, fontWeight)
+  return emittedTextBand(width, height, x, y + dy, fontSize, input.anchor, ink)
+}
+
+
+/** Existing fitted-band arithmetic, also used for each actual written line or
+ * positioned fragment. The genuine preparation retains allocation reserves. */
+function emittedTextBand(width: number, height: number, x: number, baseline: number, fontSize: number, anchor: string, ink: Readonly<{ left: number; right: number; below: number }>): Readonly<{ allocation: Rectangle; occupied: Rectangle }> | undefined {
+  const left = anchor === 'middle' ? x - width / 2 : anchor === 'end' ? x - width : x
+  const centre = baseline - fontSize * 0.35
+  const allocation = rectangleFromEdges(left, centre - height / 2, left + width, centre + height / 2)
   const bounds = rectangleFromEdges(left - ink.left, centre - height / 2, left + width + ink.right, centre + height / 2 + ink.below)
   return [bounds.x, bounds.y, bounds.width, bounds.height, bounds.right, bounds.bottom].every(Number.isFinite) ? { allocation, occupied: bounds } : undefined
+}
+
+export interface WrittenPreparedTextPlacement {
+  readonly block: PixelTextBlock
+  readonly x: number
+  readonly y: number
+  readonly fontSize: number
+  readonly fontWeight: number
+  readonly fontFamily: string
+  readonly letterSpacing: number
+  readonly emissions: readonly PreparedTextEmission[]
+}
+/** Read the actual text cursor, fitted advances and fragment positions. No
+ * text is measured again or projected into a replacement prepared block.
+ * Viewer shaping keeps only the existing allocation-envelope policy, named
+ * separately from a written advance that SVG did not constrain. */
+export function writtenPreparedTextBounds(input: WrittenPreparedTextPlacement): Readonly<{ occupied: Rectangle; unboundAdvance: boolean }> | undefined {
+  const { block, fontSize, fontWeight, fontFamily } = input
+  let cursor = input.y, occupied: Rectangle | undefined, unboundAdvance = false
+  let pending: { event: PreparedTextEmission; line: number; baseline: number; children: number; fragments: number } | undefined
+  const band = (event: PreparedTextEmission, lineIndex: number, baseline: number, fragment?: PixelTextFragment): boolean => {
+    const line = block.lineBlocks[lineIndex]
+    if (!line) return false
+    const advance = event.textLength === undefined ? undefined : Number(event.textLength)
+    const retained = fragment ? fragment.glyphWidth ?? fragment.width : line.glyphWidth ?? line.width
+    const reserve = fragment ? fragment.width : line.width
+    const scale = advance === undefined ? fontSize / block.fontSize : retained > 0 ? advance / retained : 1
+    const fitted = advance !== undefined && (fragment !== undefined || input.letterSpacing === 0)
+    const ink = preparedTextInkAllowance(block, fontSize, fitted, fontFamily, advance, fontSize, fontWeight, { line, ...(fragment ? { fragment } : {}), text: event.text, fontFamily })
+    const next = emittedTextBand(reserve * scale, block.lineHeight * (fontSize / block.fontSize), event.kind === 'root' ? input.x : Number(event.x), baseline, fontSize, event.anchor, ink)
+    if (!next) return false
+    occupied = unionSceneBounds(occupied, next.occupied)
+    if (!fitted && event.text.trim()) unboundAdvance = true
+    return true
+  }
+  const flush = (): boolean => {
+    if (!pending) return true
+    const line = block.lineBlocks[pending.line]
+    if (!line || (line.fragments?.length ?? 0) !== pending.fragments) return false
+    return pending.children > 0 || band(pending.event, pending.line, pending.baseline)
+  }
+  for (const event of input.emissions) {
+    if (event.kind === 'root') {
+      cursor = input.y + Number(event.dy ?? 0)
+      if (block.lineBlocks.length === 1) pending = { event, line: 0, baseline: cursor, children: 0, fragments: 0 }
+    } else if (event.kind === 'line') {
+      if (!flush()) return undefined
+      cursor = event.y === undefined ? cursor + Number(event.dy ?? 0) : Number(event.y)
+      pending = { event, line: event.line!, baseline: cursor, children: 0, fragments: 0 }
+    } else {
+      if (!pending || event.line !== pending.line) return undefined
+      const line = block.lineBlocks[pending.line], fragment = event.kind === 'fragment' ? line?.fragments?.[event.fragment!] : undefined
+      if (!line || event.kind === 'fragment' && !fragment) return undefined
+      if (event.y !== undefined) cursor = Number(event.y)
+      if (!band(event, pending.line, cursor, fragment)) return undefined
+      pending.children++
+      if (fragment) pending.fragments++
+    }
+  }
+  if (!flush() || !occupied) return undefined
+  return { occupied, unboundAdvance }
 }
 
 type RawTextMetrics = Readonly<{ width: number; height: number }> | Readonly<{ width: number; height: number; offsetY: number }>
