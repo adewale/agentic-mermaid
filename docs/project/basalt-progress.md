@@ -16,8 +16,8 @@ integration decisions and evidence; it is not a second backlog.
   Index and route metadata work remain significant; no later timing is claimed.
 - Active lane: one-pass raw/backend plus final byte capture, prerequisite for
   sharing the existing finished-drawing cache during internal public-API staging.
-  No cache policy or default family selection changes yet. Other workers are
-  paused; root coordinates the single compiler/build slot.
+  No cache policy or default family selection changes yet. A narrow existing-cache
+  owner refactor is active; root coordinates the single compiler/build slot.
   Marker-peer rebuild diagnosis rejected the proposed cache change. Root integrates.
   Three writers maximum; preserve worktrees and cherry-pick code only.
 - Exact `a751c9bd0` passes public SVG 656/656 in default and `look:tufte`
@@ -47,7 +47,8 @@ revisions, outcomes and limits. Normal remote advances with qualified production
 Final recipe-input retirement has passed joined focused/replay and type checks.
 CI confirms declaration generation and audit repaired. The 9c run remains red on
 existing lazy ceilings, website payload and one legacy unit; the latter two are
-repaired in qualified a751, awaiting a new CI run.
+repaired in qualified a751. CI run 51139995429 at e92 confirms portable artifacts
+and website payload pass; remaining jobs are still pending as of 18:52 UTC.
 
 ## Delivery rules
 
@@ -3920,3 +3921,30 @@ filtered oracle runs must preserve or explicitly qualify their cache context.
   written-output binding supplied by the writer. Current-card overlap and a
   fixed unrepaired viewport retain the old unverified distinctions; no invented
   failure heuristic or whole paint pass is allowed from partial coverage.
+
+
+## 2026-12-22 18:52 UTC — remove repeated index scalar work
+
+Integrated lane `a5e8836eb` as `009bed75b`. `visitCells` now computes the
+inner interval length and safe-integer facts once rather than for each line.
+The numeric operands and comparison, map traversal, acceptance, ordering,
+mutation and undo behavior are unchanged. Root reviewed the one-file diff.
+
+Existing slab/property/brute-force/nested-undo tests: 14 passed, 44,605
+assertions. Four real Flow/State cases exactly match the previous source's
+raw geometry, SVG, full route/paint/optimization receipts, work, events,
+revisions, and ordered index queries, including signed zero, NaN, unbounded,
+extreme and subnormal bands. Lint and diff checks pass. Evidence:
+`/workspace/basalt-evidence/index-line`. No timing or speed claim.
+
+CI at `e92ddf941` (qualified a751 source plus docs):
+https://github.com/adewale/agentic-mermaid/actions/runs/51139995429 .
+Portable artifacts, payload, package quickstarts, CLI, MCP, Windows isolation
+and tarball/dist checks have passed. Quality, unit shards, semantic and browser
+jobs remain pending; no inference is made about their outcomes.
+
+One-pass emitter `5972f7263` plus test-only `c8ca47b65` is saved on its lane,
+not integrated. Its 24 genuine controls match original9dd backend and final
+bytes and unchanged separate-final receipts/work/revisions. Independent
+producer/consumer review and the granted core diagnostic remain pending.
+A1 and G7 remain open; no public selection or cutover changes.
