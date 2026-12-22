@@ -2441,9 +2441,32 @@ describe('Basalt authentic final output gate', () => {
     expect(() => finishWrittenGraphSvg(substituted)).toThrow('retained request projection')
     expect(() => finishWrittenGraphSvg(substituted)).toThrow('retained request projection')
     const accessorProjection = writeFinalGraphSvg(recorded, { get title() { return undefined } })
-    expect(() => finishWrittenGraphSvg(accessorProjection)).toThrow('authentic final document')
+    expect(finishWrittenGraphSvg(accessorProjection).output).toBe(accessorProjection)
     const output = writeFinalGraphSvg(recorded)
     expect(finishWrittenGraphSvg(output).output).toBe(output)
+  })
+
+  test('binds actual proxy values without rereading a descriptor recipe', () => {
+    const value = nativeRouteRequest('flowchart LR\nA --> B', { idPrefix: 'actual-' })
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    let reads = 0
+    const options = new Proxy({ idPrefix: 'actual-' }, { get(target, key, receiver) {
+      if (key === 'idPrefix') return ++reads === 1 ? 'actual-' : 'foreign-'
+      return Reflect.get(target, key, receiver)
+    } })
+    const output = writeFinalGraphSvg(recorded, options)
+    expect(reads).toBe(1)
+    expect(output.svg).toContain('actual-')
+    expect(finishWrittenGraphSvg(output).svg).toBe(output.svg)
+    const foreign = writeFinalGraphSvg(recorded, new Proxy({ idPrefix: 'actual-' }, { get(target, key, receiver) {
+      return key === 'idPrefix' ? 'foreign-' : Reflect.get(target, key, receiver)
+    } }))
+    expect(foreign.svg).toContain('foreign-')
+    expect(() => finishWrittenGraphSvg(foreign)).toThrow('retained request projection')
+    let titles = 0
+    const unstable = writeFinalGraphSvg(recorded, { get title() { return ++titles === 1 ? undefined : 'Changed while writing' } })
+    expect(unstable.svg).toContain('Changed while writing')
+    expect(() => finishWrittenGraphSvg(unstable)).toThrow('authentic final document')
   })
 
   test('keeps a genuine known paint failure failed after security and hashing', () => {
