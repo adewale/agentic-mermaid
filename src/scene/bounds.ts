@@ -152,10 +152,12 @@ export function consumePathCharacters(count: number, work?: () => boolean): bool
   return true
 }
 
-function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, work?: () => boolean): Rectangle | undefined {
+export type PathCommandRead = Pick<ReturnType<typeof createPathBoundsRead>, 'bounds' | 'command'>
+/** The path lexer. `reader` receives each admitted command; it defaults to
+ * the bounds reader. */
+export function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, work?: () => boolean, reader: PathCommandRead = createPathBoundsRead(visit)): Rectangle | undefined {
   const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y
   let index = 0, command = ''
-  const reader = createPathBoundsRead(visit)
   let stopped = false
   const consume = (count: number): boolean => {
     if (!consumePathCharacters(count, work)) { stopped = true; return false }
