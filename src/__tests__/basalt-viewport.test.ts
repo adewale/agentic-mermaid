@@ -121,3 +121,17 @@ test('the closed viewport cache reuses only its actual selected final entry with
   expect(parses).toBe(coldParses)
   expect(stages).toBe(before)
 })
+
+
+test('the raw viewport selection owns the same whole-search budget without requiring a caller wrapper', () => {
+  const selected = { ...options, graphLayout: { viewport: { width: 420, height: 600 } } }
+  const closed = writeCertifiedColdRouteGraphSvg(acceptedViewport, selected, {})
+  const dimensions = withCertifiedColdRouteGraph(acceptedViewport, selected, {}, value => {
+    const read = value.read()
+    return { width: read.state.geometry.boxes.width[read.canvas], height: read.state.geometry.boxes.height[read.canvas] }
+  })
+  const svgWidth = /<svg[^>]*\bwidth="([^"]+)"/.exec(closed.output.svg)?.[1], svgHeight = /<svg[^>]*\bheight="([^"]+)"/.exec(closed.output.svg)?.[1]
+  expect(dimensions).toEqual({ width: Number(svgWidth), height: Number(svgHeight) })
+  expect(dimensions).toEqual({ width: 473.796875, height: 235.203125 })
+  expect(closed.layout.layoutOptimization?.selected).toEqual(['viewport-wrap:172px'])
+})
