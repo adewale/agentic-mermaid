@@ -17,10 +17,12 @@ import { parseMermaid } from '../parser.ts'
 import { graphGroupTitleBlocks, groupTitleWidth } from '../layout/graph-measurement.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 
-function actual(value: ProducedRoute) {
+function actual(value: ProducedRoute): ReturnType<typeof expected> {
   const { state, canvas } = value, frame = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
+  const width = state.geometry.boxes.width[canvas], height = state.geometry.boxes.height[canvas]
+  if (width === undefined || height === undefined) throw new Error('Expected the actual produced canvas')
   const group = (at: number): unknown => { const row = state.groups[at]!; return { id: row.source.id, label: row.source.label ?? '', labelBlock: row.labelBlock, headerHeight: row.headerHeight, ...frame(row.box), children: row.children.map(group) } }
-  return { width: state.geometry.boxes.width[canvas], height: state.geometry.boxes.height[canvas],
+  return { width, height,
     nodes: state.nodes.map(row => ({ id: row.source.id, label: row.source.label, shape: row.source.shape, labelBlock: row.labelBlock, ...frame(row.box) })),
     edges: state.edges.map(row => ({ id: row.presentation.id, source: row.presentation.source, target: row.presentation.target, points: state.pathPoints(row.path), labelPosition: row.label === undefined ? undefined : state.point(row.label), labelBlock: row.labelBlock, routeCertificate: row.presentation.routeCertificate })),
     groups: state.groupRoots.map(group), notes: state.notes.map(row => ({ ...row.source, ...(row.across ? { across: true } : {}), textBlock: row.textBlock, ...frame(row.box) })),
@@ -69,8 +71,9 @@ test('production handles cannot nominate unrelated canvases, cross request scope
     expect(() => producer.read({ state: producer.read(handle).state, canvas: 0 })).toThrow('exact production scope')
   })
   if (!saved || !handle) throw new Error('Expected actual production')
-  expect(() => saved.read(handle)).toThrow('scope has ended')
-  expect(() => saved.produce()).toThrow('scope has ended')
+  const escaped = saved
+  expect(() => escaped.read(handle)).toThrow('scope has ended')
+  expect(() => escaped.produce()).toThrow('scope has ended')
   expect(() => withRouteGraphProducer('flowchart LR\nSyncA --> SyncB', {}, {}, () => Promise.reject(new Error('not a live async production')))).toThrow('must be synchronous')
 })
 
