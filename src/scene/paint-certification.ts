@@ -1,12 +1,12 @@
 import { buildInkTree, createInkIndex, chargeInkSort, type InkTree } from '../shared/ink-index.ts'
 import type { RenderedLayout } from '../agent/types.ts'
-import { connectorMarkerPaintRegions, connectorStrokeHasJoins, expandSceneBounds, nodePaintBounds, paintedStrokeExtent, unionSceneBounds, transformedBounds, visitTypedPathSegments, type ConnectorMarkerPaintRegion, type TypedPathSegment } from './bounds.ts'
+import { connectorMarkerPaintRegions, expandSceneBounds, paintedStrokeExtent, unionSceneBounds, transformedBounds, visitTypedPathSegments, type ConnectorMarkerPaintRegion, type TypedPathSegment } from './bounds.ts'
 import { convexPolygonsOverlap, type Point2D } from '../shared/transformed-bounds.ts'
 import { rectangleFromEdges, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
 import { createInlineColorAttributeResolver, resolveInlineColorAttribute } from '../theme.ts'
 import { tryParseCssColor, type RgbaColor } from '../shared/color-math.ts'
-import { inspectScenePaintGeometry, paintPrimitiveSource, scenePrimitiveMatrix, scenePrimitiveSketchInk, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed, sceneGroupOpacity, type ScenePaintGeometryInspection, type DirectConnectorPaintSource, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
-import type { Geometry, MarkPaint, SceneDoc, SceneOwner, ScenePoint, SceneTransform, MarkerDescriptor } from './ir.ts'
+import { inspectScenePaintGeometry, paintPrimitiveReadSource, connectorPaintRead, scenePrimitiveMatrix, scenePrimitiveSketchInk, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed, sceneGroupOpacity, type ScenePaintGeometryInspection, type DirectConnectorPaintSource, type ConnectorPaintRead, type PaintGeometryRead, type PaintPathRead, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
+import type { MarkPaint, SceneDoc, SceneOwner, ScenePoint, SceneTransform, MarkerDescriptor } from './ir.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { markerPaintPieces, type MarkerPaintPiece } from './marker-paint-pieces.ts'
@@ -237,7 +237,7 @@ function convexHull(points: readonly ScenePoint[]): ScenePoint[] {
  * grown by its stroke's cap/join extent. Undefined when a piece has no such
  * bound or the card is not merely translated. */
 function cardConvexInk(surface: Surface): readonly ConvexInk[] | undefined {
-  const shape = paintPrimitiveSource(surface.primitive)
+  const shape = paintPrimitiveReadSource(surface.primitive)
   const m = scenePrimitiveMatrix(surface.primitive)
   if (shape?.kind !== 'shape' || !m || !m.every(Number.isFinite) || m[0] !== 1 || m[1] !== 0 || m[2] !== 0 || m[3] !== 1) return undefined
   const [tx, ty] = [m[4]!, m[5]!]
@@ -255,14 +255,14 @@ function cardConvexInk(surface: Surface): readonly ConvexInk[] | undefined {
     if (g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'rect') {
       // An ellipse swept over an inner rectangle: SVG's rounded rectangle,
       // or an ellipse over a point.
-      let rx = g.kind === 'circle' ? g.r : g.kind === 'ellipse' ? g.rx : Math.max(0, Math.min(g.width / 2, g.rx ?? g.ry ?? 0))
-      let ry = g.kind === 'circle' ? g.r : g.kind === 'ellipse' ? g.ry : Math.max(0, Math.min(g.height / 2, g.ry ?? g.rx ?? 0))
+      let rx = g.kind === 'circle' ? g.r() : g.kind === 'ellipse' ? g.rx() : Math.max(0, Math.min(g.width() / 2, g.rx() ?? g.ry() ?? 0))
+      let ry = g.kind === 'circle' ? g.r() : g.kind === 'ellipse' ? g.ry() : Math.max(0, Math.min(g.height() / 2, g.ry() ?? g.rx() ?? 0))
       if (g.kind === 'rect' && !(rx > 0 && ry > 0)) rx = ry = 0
-      const cx = g.kind === 'rect' ? g.x + g.width / 2 : g.cx, cy = g.kind === 'rect' ? g.y + g.height / 2 : g.cy
+      const cx = g.kind === 'rect' ? g.x() + g.width() / 2 : g.cx(), cy = g.kind === 'rect' ? g.y() + g.height() / 2 : g.cy()
       // A square corner's join reaches the corner of the rectangle grown by
       // half the width on each side, past a round offset.
       const square = g.kind === 'rect' && rx === 0 && joinMayMiter(paint.strokeLinejoin), extra = square ? half : 0
-      const hw = g.kind === 'rect' ? g.width / 2 - rx + extra : 0, hh = g.kind === 'rect' ? g.height / 2 - ry + extra : 0, reach = half - extra
+      const hw = g.kind === 'rect' ? g.width() / 2 - rx + extra : 0, hh = g.kind === 'rect' ? g.height() / 2 - ry + extra : 0, reach = half - extra
       if (![cx, cy, hw, hh, rx, ry].every(Number.isFinite) || hw < 0 || hh < 0 || rx < 0 || ry < 0) return undefined
       out.push({
         support: n => n.x * (cx + tx) + n.y * (cy + ty) + hw * Math.abs(n.x) + hh * Math.abs(n.y) + Math.hypot(rx * n.x, ry * n.y) + reach,
@@ -273,7 +273,7 @@ function cardConvexInk(surface: Surface): readonly ConvexInk[] | undefined {
     // The exact miter pieces read the ring the renderers stroke (repeats
     // skipped); beside a segment they may or may not skip, the hull grown by
     // the whole extent holds either join.
-    const ring = g.kind === 'polygon' ? strokeRing(g.points, true) : undefined
+    const ring = g.kind === 'polygon' ? strokeRing(g.points(), true) : undefined
     if (ring && miter && half > 0 && !ring.uncertain.some(Boolean)) {
       const regions = polygonInkPieces(ring.points, half, Number(paint.strokeMiterlimit ?? 4))
       if (!regions) return undefined
@@ -281,19 +281,19 @@ function cardConvexInk(surface: Surface): readonly ConvexInk[] | undefined {
       continue
     }
     const points: ScenePoint[] = []
-    if (g.kind === 'polygon' || g.kind === 'polyline') points.push(...g.points)
-    else if (g.kind === 'line') points.push({ x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 })
+    if (g.kind === 'polygon' || g.kind === 'polyline') points.push(...g.points())
+    else if (g.kind === 'line') points.push({ x: g.x1(), y: g.y1() }, { x: g.x2(), y: g.y2() })
     else if (g.kind === 'path') {
       const segments: (readonly ScenePoint[])[] = []
       let known = true
-      visitTypedPathSegments(g.d, part => {
+      paintPathSegments(g.path(), part => {
         const exact = part.cubic ?? part.line
         if (!exact) known = false
         else segments.push(exact)
         return known
       })
       if (!known) return undefined
-      if ((g.d.match(/[Mm]/g) ?? []).length === 1 && segments.length > 0) {
+      if (paintPathMoveCount(g.path()) === 1 && segments.length > 0) {
         // One subpath: each quarter of a curve, or each line, holds its stroke
         // and the sliver between it and its chord, and the chords' fan holds
         // the rest of the fill.
@@ -528,6 +528,26 @@ export function readPaintPathRing(start: ScenePoint, joined: boolean, segments: 
   return { points, slack, closed, pieces, elements, joints, regular, joined: closed && joined }
 }
 
+function paintPathMoveCount(path: PaintPathRead): number {
+  return path.kind === 'legacy' ? (path.d.match(/[Mm]/g) ?? []).length : path.moveCount
+}
+function paintPathSegments(path: PaintPathRead, visit: (segment: TypedPathSegment) => boolean, work: () => boolean = () => true): boolean {
+  return path.kind === 'legacy' ? visitTypedPathSegments(path.d, visit, work) : path.segments(visit, work)
+}
+function paintPathRings(path: PaintPathRead, work: () => boolean, refine: (piece: CurvePiece) => boolean): PathRing[] | undefined {
+  if (path.kind === 'legacy') return pathRings(path.d, work, refine)
+  if (path.moveCount > 16) return undefined
+  const rings: PathRing[] = []
+  const complete = path.subpaths((start, joined, segments) => {
+    if (rings.length >= 16) return false
+    const ring = readPaintPathRing(start, joined, segments, work, refine)
+    if (!ring) return false
+    rings.push(ring)
+    return true
+  }, work)
+  return complete ? rings : undefined
+}
+
 /** The subpaths of a path written with absolute commands, from the typed
  * segments that also bound it; an arc's parameters are read from its own
  * command. A cubic starts as quarters and an arc as quarter turns; `refine`
@@ -655,13 +675,13 @@ function separatedCubicStroke(
   return apart(cubic, 6)
 }
 
-function possibleShapeFill(piece: Geometry, paint: MarkPaint): boolean {
+function possibleShapeFill(piece: PaintGeometryRead, paint: MarkPaint): boolean {
   const opacity = sceneGroupOpacity(paint.opacity), fillOpacity = sceneGroupOpacity(paint.fillOpacity)
   const knownFill = paint.fill ? tryParseCssColor(paint.fill) : null
   return piece.kind !== 'line' && paint.fill !== 'none' && paint.fill !== 'transparent'
     && !(opacity < 1 || fillOpacity < 1 || knownFill && knownFill[3] < 1)
 }
-function possibleShapeStroke(piece: Geometry, paint: MarkPaint): boolean {
+function possibleShapeStroke(piece: PaintGeometryRead, paint: MarkPaint): boolean {
   return sceneGroupOpacity(paint.opacity) !== 0 && sceneGroupOpacity(paint.strokeOpacity) !== 0
     && paintedStrokeExtent(paint, ['polygon', 'polyline', 'path', 'compound'].includes(piece.kind)) !== 0
 }
@@ -671,15 +691,8 @@ function possibleShapeStroke(piece: Geometry, paint: MarkPaint): boolean {
 /** Common outline geometry is scalar. Compare those fields directly rather
  * than serializing the owner, geometry and transform twice for every surface. */
 type OutlineValues = readonly (number | string | undefined)[]
-function outlineGeometrySnapshot(geometry: Geometry): OutlineValues {
-  switch (geometry.kind) {
-    case 'rect': return ['rect', geometry.x, geometry.y, geometry.width, geometry.height, geometry.rx, geometry.ry]
-    case 'circle': return ['circle', geometry.cx, geometry.cy, geometry.r]
-    case 'ellipse': return ['ellipse', geometry.cx, geometry.cy, geometry.rx, geometry.ry]
-    case 'line': return ['line', geometry.x1, geometry.y1, geometry.x2, geometry.y2]
-    case 'path': return ['path', geometry.d]
-    default: return [geometry.kind, JSON.stringify(geometry)]
-  }
+function outlineGeometrySnapshot(geometry: PaintGeometryRead): OutlineValues {
+  return geometry.outline()
 }
 
 function sameOutlineValues(a: readonly unknown[], b: readonly unknown[]): boolean {
@@ -698,7 +711,7 @@ function outlineWidths() {
   type Outline = { role: string; geometry: OutlineValues; matrix: readonly number[]; order: number; index: number; width: number }
   const owners = new Map<string, Outline[]>(), lookups = new Map<string, Map<string, Outline>>()
   const key = (role: string, geometry: OutlineValues, matrix: readonly number[]) => JSON.stringify([role, geometry, matrix])
-  const find = (primitive: ScenePaintPrimitive, geometry: Geometry): { id: string; role: string; matrix: readonly number[]; captured: OutlineValues; outline?: Outline } => {
+  const find = (primitive: ScenePaintPrimitive, geometry: PaintGeometryRead): { id: string; role: string; matrix: readonly number[]; captured: OutlineValues; outline?: Outline } => {
     const { id, role } = primitive.owner, matrix = scenePrimitiveMatrix(primitive)!, captured = outlineGeometrySnapshot(geometry)
     // Hostile compound shapes may share one owner. Keep scans bounded.
     const lookup = lookups.get(id)
@@ -707,7 +720,7 @@ function outlineWidths() {
     return { id, role, matrix, captured, ...(outline ? { outline } : {}) }
   }
   return {
-    set(primitive: ScenePaintPrimitive, geometry: Geometry, width: number, index: number): void {
+    set(primitive: ScenePaintPrimitive, geometry: PaintGeometryRead, width: number, index: number): void {
       const found = find(primitive, geometry)
       if (found.outline) { Object.assign(found.outline, { order: primitive.order, index, width }); return }
       const outline = { role: found.role, geometry: found.captured, matrix: [...found.matrix], order: primitive.order, index, width }
@@ -717,7 +730,7 @@ function outlineWidths() {
       if (lookup) lookup.set(key(outline.role, outline.geometry, outline.matrix), outline)
       else if (list.length > 8) lookups.set(found.id, new Map(list.map(other => [key(other.role, other.geometry, other.matrix), other])))
     },
-    get(primitive: ScenePaintPrimitive, geometry: Geometry, index: number): number | undefined {
+    get(primitive: ScenePaintPrimitive, geometry: PaintGeometryRead, index: number): number | undefined {
       const { outline } = find(primitive, geometry)
       return outline && (outline.order > primitive.order || outline.order === primitive.order && outline.index >= index) ? outline.width : undefined
     },
@@ -742,7 +755,7 @@ function solidInteriors(scene: DirectPaintHeader, primitives: readonly ScenePain
   }
   const outlines = outlineWidths(), contactOutlines = outlineWidths()
   for (const primitive of primitives) {
-    const node = paintPrimitiveSource(primitive)
+    const node = paintPrimitiveReadSource(primitive)
     if (node?.kind !== 'shape' || primitive.coverage !== 'measured' || primitive.visibility === 'conditional' || primitive.groupOpacity !== undefined) continue
     // Each border band needs its own emitted opaque outline. A
     // compound's summary paint need not be used by any of its SVG children.
@@ -756,7 +769,7 @@ function solidInteriors(scene: DirectPaintHeader, primitives: readonly ScenePain
   }
   const surfaces: Surface[] = []
   for (const primitive of primitives) {
-    const node = paintPrimitiveSource(primitive)
+    const node = paintPrimitiveReadSource(primitive)
     if (!node || node.kind !== 'shape' || primitive.visibility === 'conditional' || primitive.coverage !== 'measured') continue
     // A translucent wrapper lets what lies beneath show through. Each SVG
     // child replaces the summary paint completely and has its own fill alpha.
@@ -782,7 +795,7 @@ function solidInteriors(scene: DirectPaintHeader, primitives: readonly ScenePain
       if (!(filled ? filled[index] : singleFilled) && !(stroked ? stroked[index] : singleStroked)) continue
       // Do not keep an invisible sibling's geometry in the possible ink box.
       // Unknown child bounds retain the original conservative primitive box.
-      const painted = nodePaintBounds({ kind: 'shape', id: primitive.id, role: primitive.role, geometry, paint }, transform)
+      const painted = geometry.paintedBounds(paint, transform)
       const part = painted ?? primitive.bounds!
       if (partBounds) partBounds[index] = part
       bounds = unionSceneBounds(bounds, part)
@@ -807,19 +820,19 @@ function solidInteriors(scene: DirectPaintHeader, primitives: readonly ScenePain
         && sceneGroupOpacity(paint.opacity) === 1 && sceneGroupOpacity(paint.strokeOpacity) === 1 && !paint.strokeDasharray
         && paintedStrokeExtent(paint, false) !== undefined) {
         const half = Number.parseFloat(paint.strokeWidth ?? '1') / 2
-        const rx = Math.max(0, Math.min(g.width / 2, g.rx ?? g.ry ?? 0)), ry = Math.max(0, Math.min(g.height / 2, g.ry ?? g.rx ?? 0))
+        const rx = Math.max(0, Math.min(g.width() / 2, g.rx() ?? g.ry() ?? 0)), ry = Math.max(0, Math.min(g.height() / 2, g.ry() ?? g.rx() ?? 0))
         // Straight-edge bands exclude rounded corners and join assumptions.
         if (half > 0) for (const band of [
-          rectangleFromEdges(g.x - half, g.y + ry, g.x + half, g.y + g.height - ry),
-          rectangleFromEdges(g.x + g.width - half, g.y + ry, g.x + g.width + half, g.y + g.height - ry),
-          rectangleFromEdges(g.x + rx, g.y - half, g.x + g.width - rx, g.y + half),
-          rectangleFromEdges(g.x + rx, g.y + g.height - half, g.x + g.width - rx, g.y + g.height + half),
+          rectangleFromEdges(g.x() - half, g.y() + ry, g.x() + half, g.y() + g.height() - ry),
+          rectangleFromEdges(g.x() + g.width() - half, g.y() + ry, g.x() + g.width() + half, g.y() + g.height() - ry),
+          rectangleFromEdges(g.x() + rx, g.y() - half, g.x() + g.width() - rx, g.y() + half),
+          rectangleFromEdges(g.x() + rx, g.y() + g.height() - half, g.x() + g.width() - rx, g.y() + g.height() + half),
         ]) if (band.x < band.right && band.y < band.bottom) strokeInteriors.push(transformedBounds(band, transform)!)
       }
       if (!(filled ? filled[index] : singleFilled) || g.kind !== 'rect' || sceneGroupOpacity(paint.opacity) !== 1 || sceneGroupOpacity(paint.fillOpacity) !== 1 || !paint.fill || !opaque(paint.fill)) continue
-      const rx = Math.min(g.width / 2, g.rx ?? g.ry ?? 0), ry = Math.min(g.height / 2, g.ry ?? g.rx ?? 0)
-      const a = transformPoint({ x: g.x + rx, y: g.y + ry }, m)
-      const b = transformPoint({ x: g.x + g.width - rx, y: g.y + g.height - ry }, m)
+      const rx = Math.min(g.width() / 2, g.rx() ?? g.ry() ?? 0), ry = Math.min(g.height() / 2, g.ry() ?? g.rx() ?? 0)
+      const a = transformPoint({ x: g.x() + rx, y: g.y() + ry }, m)
+      const b = transformPoint({ x: g.x() + g.width() - rx, y: g.y() + g.height() - ry }, m)
       interiors.push(rectangleFromEdges(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)))
     }
     surfaces.push({ ...candidate, interiors, strokeInteriors })
@@ -850,7 +863,7 @@ function ellipseNearestNormal(x: number, y: number, a: number, b: number): Scene
  * A separating side or radius proves absence; other intersections stay unknown.
  */
 function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolean, hull?: readonly ScenePoint[], padding = 0, work: () => boolean = () => true, witnesses?: readonly ScenePoint[], anchor?: ScenePoint, strict = false, symbolBand?: number): boolean {
-  const shape = paintPrimitiveSource(surface.primitive)
+  const shape = paintPrimitiveReadSource(surface.primitive)
   if (shape?.kind !== 'shape') return false
   const inverse = inverseMatrix(scenePrimitiveMatrix(surface.primitive)!)
   if (!inverse) return false
@@ -877,10 +890,10 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
   // A rectangle's far side, unless its written decimals sum exactly to the
   // anchor's coordinate: then it is the anchor's, whatever the binary sum.
   const untransformed = inverse.every((value, index) => value === [1, 0, 0, 1, 0, 0][index])
-  const rectRight = (g: Extract<Geometry, { kind: 'rect' }>): number => untransformed && localAnchor && writtenSum(localAnchor.x, g.x, g.width) ? localAnchor.x : g.x + g.width
-  const rectBottom = (g: Extract<Geometry, { kind: 'rect' }>): number => untransformed && localAnchor && writtenSum(localAnchor.y, g.y, g.height) ? localAnchor.y : g.y + g.height
-  let sideContact: readonly Geometry[] = []
-  const outside = (g: Geometry, borderWidth = surface.borderWidth ?? 0, paint = shapePaint, filled = true, painted = surface.bounds, witness?: ScenePoint, contactWidth = surface.contactWidth ?? 0): boolean => {
+  const rectRight = (g: Extract<PaintGeometryRead, { kind: 'rect' }>): number => untransformed && localAnchor && writtenSum(localAnchor.x, g.x(), g.width()) ? localAnchor.x : g.x() + g.width()
+  const rectBottom = (g: Extract<PaintGeometryRead, { kind: 'rect' }>): number => untransformed && localAnchor && writtenSum(localAnchor.y, g.y(), g.height()) ? localAnchor.y : g.y() + g.height()
+  let sideContact: readonly PaintGeometryRead[] = []
+  const outside = (g: PaintGeometryRead, borderWidth = surface.borderWidth ?? 0, paint = shapePaint, filled = true, painted = surface.bounds, witness?: ScenePoint, contactWidth = surface.contactWidth ?? 0): boolean => {
     if (!work()) return false
     if (!witness && sideContact.includes(g)) return true
     if (witness && (witness.x < painted.x || witness.x > painted.right || witness.y < painted.y || witness.y > painted.bottom)) return true
@@ -902,9 +915,9 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       // its complete hull check even if some filled witnesses survive.
       if (!witness && contactWitness && localAnchor && ['butt', 'round', 'square'].includes(paint.strokeLinecap ?? 'butt')) {
         if (!work()) return false
-        const dx = g.x2 - g.x1, dy = g.y2 - g.y1
-        const direction = localAnchor.x === g.x1 && localAnchor.y === g.y1 ? 1
-          : localAnchor.x === g.x2 && localAnchor.y === g.y2 ? -1 : 0
+        const dx = g.x2() - g.x1(), dy = g.y2() - g.y1()
+        const direction = localAnchor.x === g.x1() && localAnchor.y === g.y1() ? 1
+          : localAnchor.x === g.x2() && localAnchor.y === g.y2() ? -1 : 0
         if (direction && Number.isFinite(dx) && Number.isFinite(dy) && (dx !== 0 || dy !== 0)
           && corners.every(p => {
             if (!work()) return false
@@ -918,13 +931,13 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       if (extent === undefined) return false
       if (extent === 0) return true
       const radius = extent * (paint.vectorEffect === 'non-scaling-stroke' ? inverseNorm : 1)
-      if (samples.every(p => work() && p.x + sampleMargin <= Math.min(g.x1, g.x2) - radius + lineTolerance)
-        || samples.every(p => work() && p.x - sampleMargin >= Math.max(g.x1, g.x2) + radius - lineTolerance)
-        || samples.every(p => work() && p.y + sampleMargin <= Math.min(g.y1, g.y2) - radius + lineTolerance)
-        || samples.every(p => work() && p.y - sampleMargin >= Math.max(g.y1, g.y2) + radius - lineTolerance)) return true
+      if (samples.every(p => work() && p.x + sampleMargin <= Math.min(g.x1(), g.x2()) - radius + lineTolerance)
+        || samples.every(p => work() && p.x - sampleMargin >= Math.max(g.x1(), g.x2()) + radius - lineTolerance)
+        || samples.every(p => work() && p.y + sampleMargin <= Math.min(g.y1(), g.y2()) - radius + lineTolerance)
+        || samples.every(p => work() && p.y - sampleMargin >= Math.max(g.y1(), g.y2()) + radius - lineTolerance)) return true
       // A witness beside a slanted line: the stroke lies within its extent of
       // the segment, so a point farther than that is clear of it.
-      if (witness && samples.every(p => work() && pointToSegmentDistance(p, { x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 }) > radius - lineTolerance)) return true
+      if (witness && samples.every(p => work() && pointToSegmentDistance(p, { x: g.x1(), y: g.y1() }, { x: g.x2(), y: g.y2() }) > radius - lineTolerance)) return true
       // A divider can overlap the arrow's AABB while clearing its sloping
       // sides. Separate the whole padded hull from a conservative line box;
       // include both raw and written coordinates, without a contact allowance.
@@ -933,10 +946,10 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
         const writtenExtent = paintedStrokeExtent({ ...paint, strokeWidth: formatSvgNumericAttribute('stroke-width', paint.strokeWidth ?? '1') }, false)
         if (writtenExtent === undefined) return false
         const extent = Math.max(radius, writtenExtent)
-        const x0 = Math.min(g.x1, g.x2, Number(formatSvgNumber(g.x1)), Number(formatSvgNumber(g.x2))) - extent
-        const x1 = Math.max(g.x1, g.x2, Number(formatSvgNumber(g.x1)), Number(formatSvgNumber(g.x2))) + extent
-        const y0 = Math.min(g.y1, g.y2, Number(formatSvgNumber(g.y1)), Number(formatSvgNumber(g.y2))) - extent
-        const y1 = Math.max(g.y1, g.y2, Number(formatSvgNumber(g.y1)), Number(formatSvgNumber(g.y2))) + extent
+        const x0 = Math.min(g.x1(), g.x2(), Number(formatSvgNumber(g.x1())), Number(formatSvgNumber(g.x2()))) - extent
+        const x1 = Math.max(g.x1(), g.x2(), Number(formatSvgNumber(g.x1())), Number(formatSvgNumber(g.x2()))) + extent
+        const y0 = Math.min(g.y1(), g.y2(), Number(formatSvgNumber(g.y1())), Number(formatSvgNumber(g.y2()))) - extent
+        const y1 = Math.max(g.y1(), g.y2(), Number(formatSvgNumber(g.y1())), Number(formatSvgNumber(g.y2()))) + extent
         for (let index = 0; index < corners.length; index++) {
           if (!work()) return false
           const a = corners[index]!, b = corners[(index + 1) % corners.length]!
@@ -951,8 +964,8 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
         // A slanted side line's box holds a marker beside it: its stroke lies
         // within its extent of the segment, raw or written, so a line apart
         // from both by that much separates it.
-        const ends = [{ x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 }, { x: Number(formatSvgNumber(g.x1)), y: Number(formatSvgNumber(g.y1)) }, { x: Number(formatSvgNumber(g.x2)), y: Number(formatSvgNumber(g.y2)) }]
-        const directions = [{ x: g.y1 - g.y2, y: g.x2 - g.x1 }, { x: g.y2 - g.y1, y: g.x1 - g.x2 },
+        const ends = [{ x: g.x1(), y: g.y1() }, { x: g.x2(), y: g.y2() }, { x: Number(formatSvgNumber(g.x1())), y: Number(formatSvgNumber(g.y1())) }, { x: Number(formatSvgNumber(g.x2())), y: Number(formatSvgNumber(g.y2())) }]
+        const directions = [{ x: g.y1() - g.y2(), y: g.x2() - g.x1() }, { x: g.y2() - g.y1(), y: g.x1() - g.x2() },
           ...corners.map((a, index) => { const b = corners[(index + 1) % corners.length]!; return { x: a.y - b.y, y: b.x - a.x } }),
           ...ends.flatMap(end => corners.map(p => ({ x: p.x - end.x, y: p.y - end.y })))]
         if (directions.some(direction => {
@@ -984,7 +997,7 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       // SVG rounds by an ellipse swept over the remaining central rectangle.
       // Its support function separates the entire marker hull, rather than
       // treating empty rounded corners as filled artwork.
-      const rx = Math.min(g.width / 2, g.rx ?? g.ry ?? 0), ry = Math.min(g.height / 2, g.ry ?? g.rx ?? 0)
+      const rx = Math.min(g.width() / 2, g.rx() ?? g.ry() ?? 0), ry = Math.min(g.height() / 2, g.ry() ?? g.rx() ?? 0)
       if (rx > 0 && ry > 0) {
         // A clipped cardinal endpoint can be separated by the exact axial
         // support although none of the corner-derived normals finds it. This
@@ -994,14 +1007,14 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
           && inverse.every((value, index) => value === [1, 0, 0, 1, 0, 0][index])
           && Number(formatSvgNumber(borderWidth)) === borderWidth
           && Number.parseFloat(formatSvgNumericAttribute('stroke-width', paint.strokeWidth ?? '1')) === Number.parseFloat(paint.strokeWidth ?? '1')
-        const exactX = exactAxes && Number(formatSvgNumber(g.x)) === g.x && Number(formatSvgNumber(g.width)) === g.width
-        const exactY = exactAxes && Number(formatSvgNumber(g.y)) === g.y && Number(formatSvgNumber(g.height)) === g.height
-        if (exactX && (samples.every(p => work() && p.x + sampleMargin <= g.x + inset + tolerance)
+        const exactX = exactAxes && Number(formatSvgNumber(g.x())) === g.x() && Number(formatSvgNumber(g.width())) === g.width()
+        const exactY = exactAxes && Number(formatSvgNumber(g.y())) === g.y() && Number(formatSvgNumber(g.height())) === g.height()
+        if (exactX && (samples.every(p => work() && p.x + sampleMargin <= g.x() + inset + tolerance)
           || samples.every(p => work() && p.x - sampleMargin >= rectRight(g) - inset - tolerance))
-          || exactY && (samples.every(p => work() && p.y + sampleMargin <= g.y + inset + tolerance)
+          || exactY && (samples.every(p => work() && p.y + sampleMargin <= g.y() + inset + tolerance)
           || samples.every(p => work() && p.y - sampleMargin >= rectBottom(g) - inset - tolerance))) return true
-        const cx = g.x + g.width / 2, cy = g.y + g.height / 2
-        const halfWidth = g.width / 2 - rx, halfHeight = g.height / 2 - ry
+        const cx = g.x() + g.width() / 2, cy = g.y() + g.height() / 2
+        const halfWidth = g.width() / 2 - rx, halfHeight = g.height() / 2 - ry
         for (const point of samples) {
           if (!work()) return false
           const dx = point.x - cx, dy = point.y - cy
@@ -1017,12 +1030,12 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       }
     }
     if (g.kind === 'ellipse' || g.kind === 'circle') {
-      const rx = g.kind === 'circle' ? g.r : g.rx, ry = g.kind === 'circle' ? g.r : g.ry
+      const rx = g.kind === 'circle' ? g.r() : g.rx(), ry = g.kind === 'circle' ? g.r() : g.ry()
       if (!(rx > 0 && ry > 0)) return false
       if (g.kind === 'circle') {
-        const x = Math.max(Math.min(...samples.map(p => p.x)), Math.min(g.cx, Math.max(...samples.map(p => p.x))))
-        const y = Math.max(Math.min(...samples.map(p => p.y)), Math.min(g.cy, Math.max(...samples.map(p => p.y))))
-        if (Math.hypot(x - g.cx, y - g.cy) >= rx - inset + sampleMargin - tolerance) return true
+        const x = Math.max(Math.min(...samples.map(p => p.x)), Math.min(g.cx(), Math.max(...samples.map(p => p.x))))
+        const y = Math.max(Math.min(...samples.map(p => p.y)), Math.min(g.cy(), Math.max(...samples.map(p => p.y))))
+        if (Math.hypot(x - g.cx(), y - g.cy()) >= rx - inset + sampleMargin - tolerance) return true
       }
       // A supporting line separates a convex ellipse from the complete marker
       // hull. Test candidate normals: the ellipse's gradient at each hull
@@ -1030,14 +1043,14 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       // disk) and the axes; every accepted line uses the exact ellipse
       // support function, including transformed ink padding. Failure to find
       // a separator preserves uncertainty, never visibility.
-      const normals = samples.flatMap(point => [{ x: (point.x - g.cx) / (rx * rx), y: (point.y - g.cy) / (ry * ry) }, ellipseNearestNormal(point.x - g.cx, point.y - g.cy, rx, ry)])
+      const normals = samples.flatMap(point => [{ x: (point.x - g.cx()) / (rx * rx), y: (point.y - g.cy()) / (ry * ry) }, ellipseNearestNormal(point.x - g.cx(), point.y - g.cy(), rx, ry)])
       for (const { x: nx, y: ny } of [...normals, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]) {
         if (!work()) return false
         const norm = Math.hypot(nx, ny)
         if (!norm || !Number.isFinite(norm)) continue
         const x = nx / norm, y = ny / norm
         const support = Math.hypot(rx * x, ry * y) - inset + sampleMargin
-        if (samples.every(p => work() && (p.x - g.cx) * x + (p.y - g.cy) * y >= support - tolerance)) return true
+        if (samples.every(p => work() && (p.x - g.cx()) * x + (p.y - g.cy()) * y >= support - tolerance)) return true
       }
       return false
     }
@@ -1266,7 +1279,7 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       // strays at most `f` from its chord, so every point within `inset - f`
       // of the chord, and with `2f <= inset` its whole sliver, lies in the
       // stroked band of half width `inset` around the curve.
-      const rings = pathRings(g.d, work, piece => !apart(piece.points, piece.grow) && !(inset > 0 && 16 * pieceFlatness(piece) <= inset))
+      const rings = paintPathRings(g.path(), work, piece => !apart(piece.points, piece.grow) && !(inset > 0 && 16 * pieceFlatness(piece) <= inset))
       if (!rings) return false
       // An owned border contact admits the stroke of a closed outline over
       // the marker, as for a polygon. An open subpath's stroke (a brace, a
@@ -1294,13 +1307,14 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
     // A polyline strokes its runs and fills the polygon it closes implicitly.
     // Only stroke ink grown above, or none, is proved here: an owned border
     // contact along an open run is not admitted.
+    const sourcePoints = g.kind === 'polygon' || g.kind === 'polyline' ? g.points() : undefined
     if (g.kind === 'polyline') {
       if (strokeExtent > 0 && !strokeInk && overlaps(painted, bounds)) return false
-      if (strokeInk && !g.points.every((a, i) => i === 0 || apart([g.points[i - 1]!, a], 0))) return false
+      if (strokeInk && !sourcePoints!.every((a, i) => i === 0 || apart([sourcePoints![i - 1]!, a], 0))) return false
       if (!possibleShapeFill(g, paint)) return true
     }
     // A polygon as the renderers stroke it: repeated vertices skipped.
-    const points = g.kind === 'rect' ? [{ x: g.x, y: g.y }, { x: rectRight(g), y: g.y }, { x: rectRight(g), y: rectBottom(g) }, { x: g.x, y: rectBottom(g) }] : g.kind === 'polygon' || g.kind === 'polyline' ? strokeRing(g.points, true).points : undefined
+    const points = g.kind === 'rect' ? [{ x: g.x(), y: g.y() }, { x: rectRight(g), y: g.y() }, { x: rectRight(g), y: rectBottom(g) }, { x: g.x(), y: rectBottom(g) }] : g.kind === 'polygon' || g.kind === 'polyline' ? strokeRing(sourcePoints!, true).points : undefined
     if (!points || points.length < 3 || points.length > 64) return false
     const direction = Math.sign(ringArea(points))
     if (!direction) return false
@@ -1317,7 +1331,7 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
         if (k <= index || line.kind !== 'line' || !(width > 0) || !work()) return
         points.forEach((a, i) => {
           const b = points[(i + 1) % n]!
-          if (width / 2 > bands[i]! && (line.x1 === a.x && line.y1 === a.y && line.x2 === b.x && line.y2 === b.y || line.x1 === b.x && line.y1 === b.y && line.x2 === a.x && line.y2 === a.y)) {
+          if (width / 2 > bands[i]! && (line.x1() === a.x && line.y1() === a.y && line.x2() === b.x && line.y2() === b.y || line.x1() === b.x && line.y1() === b.y && line.x2() === a.x && line.y2() === a.y)) {
             bands[i] = width / 2
             capped[i] = ['round', 'square'].includes((childPaints?.[k] ?? shapePaint).strokeLinecap ?? 'butt')
           }
@@ -1351,17 +1365,17 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
   if (contactAllowed && localAnchor && geometry.kind === 'compound'
     && inverse.every((value, index) => value === [1, 0, 0, 1, 0, 0][index])) {
     const first = geometry.children[0]?.kind === 'ellipse' ? 1 : 0, body = geometry.children[first]
-    if (work() && body?.kind === 'rect' && !body.rx && !body.ry && surface.partFilled?.[first]
+    if (work() && body?.kind === 'rect' && !body.rx() && !body.ry() && surface.partFilled?.[first]
       && paintedStrokeExtent(childPaints?.[first] ?? shapePaint, false) === 0) {
-      for (const [u, v, extent, span] of [['x', 'y', body.width, body.height], ['y', 'x', body.height, body.width]] as const) {
+      for (const [u, v, extent, span] of [['x', 'y', body.width(), body.height()], ['y', 'x', body.height(), body.width()]] as const) {
         // The far side and end are sums of written numbers: equal as the
         // decimals the SVG holds, though their binary sum can miss by an ulp.
-        const index = localAnchor[u] === body[u] ? first + 1 : sameSum(localAnchor[u], body[u], extent) ? first + 2 : 0
+        const index = localAnchor[u] === body[u]() ? first + 1 : sameSum(localAnchor[u], body[u](), extent) ? first + 2 : 0
         const line = geometry.children[index], depth = lineContactDepth(index)
-        if (index && line?.kind === 'line' && depth !== undefined && line[`${u}1`] === line[`${u}2`] && line[`${u}1`] === localAnchor[u]
-          && Math.min(line[`${v}1`], line[`${v}2`]) === body[v] && sameSum(Math.max(line[`${v}1`], line[`${v}2`]), body[v], span)
-          && localAnchor[v] > body[v] && localAnchor[v] < body[v] + span
-          && corners.every(point => work() && (index === first + 1 ? -1 : 1) * (point[u] - line[`${u}1`]) >= margin - depth)) sideContact = [body, line]
+        if (index && line?.kind === 'line' && depth !== undefined && line[`${u}1`]() === line[`${u}2`]() && line[`${u}1`]() === localAnchor[u]
+          && Math.min(line[`${v}1`](), line[`${v}2`]()) === body[v]() && sameSum(Math.max(line[`${v}1`](), line[`${v}2`]()), body[v](), span)
+          && localAnchor[v] > body[v]() && localAnchor[v] < body[v]() + span
+          && corners.every(point => work() && (index === first + 1 ? -1 : 1) * (point[u] - line[`${u}1`]()) >= margin - depth)) sideContact = [body, line]
       }
     }
     // Any other axis-aligned stroke-only side line (a data store's rails, a
@@ -1375,20 +1389,20 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
       const depth = lineContactDepth(index)
       if (line.kind !== 'line' || index < lastFilled || depth === undefined || sideContact.includes(line) || !work()) return
       for (const [u, v] of [['x', 'y'], ['y', 'x']] as const) {
-        if (line[`${u}1`] !== line[`${u}2`] || line[`${u}1`] !== localAnchor[u]) continue
-        if (!(localAnchor[v] > Math.min(line[`${v}1`], line[`${v}2`]) && localAnchor[v] < Math.max(line[`${v}1`], line[`${v}2`]))) continue
-        const side = Math.sign(corners.reduce((sum, point) => sum + point[u] - line[`${u}1`], 0))
-        if (side && corners.every(point => work() && side * (point[u] - line[`${u}1`]) >= margin - depth)) sideContact = [...sideContact, line]
+        if (line[`${u}1`]() !== line[`${u}2`]() || line[`${u}1`]() !== localAnchor[u]) continue
+        if (!(localAnchor[v] > Math.min(line[`${v}1`](), line[`${v}2`]()) && localAnchor[v] < Math.max(line[`${v}1`](), line[`${v}2`]()))) continue
+        const side = Math.sign(corners.reduce((sum, point) => sum + point[u] - line[`${u}1`](), 0))
+        if (side && corners.every(point => work() && side * (point[u] - line[`${u}1`]()) >= margin - depth)) sideContact = [...sideContact, line]
       }
       // A slanted side line (a display's pointed end) admits it by the same
       // rule, measured along the line's normal: the anchor lies on the line,
       // strictly between its ends, and every corner stays on one side of it,
       // no deeper than its half stroke less the marker's padding, to within
       // the rounding the anchor's own test allows.
-      const dx = line.x2 - line.x1, dy = line.y2 - line.y1, length = Math.hypot(dx, dy)
+      const dx = line.x2() - line.x1(), dy = line.y2() - line.y1(), length = Math.hypot(dx, dy)
       if (sideContact.includes(line) || dx === 0 || dy === 0 || !(length > 0) || !Number.isFinite(length)) return
-      const along = ((localAnchor.x - line.x1) * dx + (localAnchor.y - line.y1) * dy) / (length * length)
-      const offset = (point: ScenePoint) => (dx * (point.y - line.y1) - dy * (point.x - line.x1)) / length
+      const along = ((localAnchor.x - line.x1()) * dx + (localAnchor.y - line.y1()) * dy) / (length * length)
+      const offset = (point: ScenePoint) => (dx * (point.y - line.y1()) - dy * (point.x - line.x1())) / length
       if (!(along > 0 && along < 1) || Math.abs(offset(localAnchor)) > 1e-9 * Math.max(1, length)) return
       const side = Math.sign(corners.reduce((sum, point) => sum + offset(point), 0))
       if (side && corners.every(point => work() && side * offset(point) >= margin - depth - 1e-9 * Math.max(1, length))) sideContact = [...sideContact, line]
@@ -1427,7 +1441,7 @@ function sameSum(total: number, a: number, b: number): boolean {
  * written routes must share the same nonzero cardinal direction and axial
  * anchor. The emitted region supplies witnesses AND broadphase bounds, not
  * just a clipping exemption downstream of a raw-coordinate spatial lookup. */
-function emittedEndpointMarker(node: DirectConnectorPaintSource, marker: MarkerDescriptor | undefined, raw: ConnectorMarkerPaintRegion, work: () => boolean): { region: ConnectorMarkerPaintRegion; clipped: Rectangle; pieces: () => readonly MarkerPaintPiece[] | undefined } | undefined {
+function emittedEndpointMarker(node: ConnectorPaintRead, marker: MarkerDescriptor | undefined, raw: ConnectorMarkerPaintRegion, work: () => boolean): { region: ConnectorMarkerPaintRegion; clipped: Rectangle; pieces: () => readonly MarkerPaintPiece[] | undefined } | undefined {
   const { position, anchor } = raw
   for (let i = 0; i < 18; i++) if (!work()) return undefined
   if (!marker || position === 'mid' || node.transform || node.route.closed || node.stroke.nonScaling
@@ -1447,18 +1461,19 @@ function emittedEndpointMarker(node: DirectConnectorPaintSource, marker: MarkerD
     return true
   }
   if (geometry.kind === 'line') {
-    if (!take(position === 'start' ? geometry.x1 : geometry.x2, position === 'start' ? geometry.y1 : geometry.y2)) return undefined
-    take(position === 'start' ? geometry.x2 : geometry.x1, position === 'start' ? geometry.y2 : geometry.y1)
+    if (!take(position === 'start' ? geometry.x1() : geometry.x2(), position === 'start' ? geometry.y1() : geometry.y2())) return undefined
+    take(position === 'start' ? geometry.x2() : geometry.x1(), position === 'start' ? geometry.y2() : geometry.y1())
   } else if (geometry.kind === 'polyline') {
-    for (let i = 0; i < geometry.points.length; i++) {
-      const point = geometry.points[position === 'start' ? i : geometry.points.length - i - 1]!
+    const points = geometry.points()
+    for (let i = 0; i < points.length; i++) {
+      const point = points[position === 'start' ? i : points.length - i - 1]!
       if (!take(point.x, point.y)) break
     }
   } else if (geometry.kind === 'path') {
     // A path's marker follows its end segment's own direction there: a
     // cubic's nearest distinct control point. Only that segment is read.
     let end: readonly ScenePoint[] | undefined
-    if (!visitTypedPathSegments(geometry.d, part => {
+    if (!paintPathSegments(geometry.path(), part => {
       const points = part.cubic ?? part.line
       if (!points || !work()) return false
       if (position === 'end' || !end) end = points
@@ -1643,6 +1658,9 @@ export interface MarkerPolygonProof {
  * Consumers may share their guarded color resolver; direct calls resolve live.
  */
 export function prepareMarkerPolygonInk(scene: Pick<DirectPaintHeader, 'colors'>, node: DirectConnectorPaintSource, marker: MarkerDescriptor | undefined, position: 'start' | 'mid' | 'end', work: () => boolean, resolveColor: ((value: string) => string | undefined) | undefined = undefined): MarkerPolygonProof | undefined {
+  return prepareReadMarkerPolygonInk(scene, connectorPaintRead(node), marker, position, work, resolveColor)
+}
+function prepareReadMarkerPolygonInk(scene: Pick<DirectPaintHeader, 'colors'>, node: ConnectorPaintRead, marker: MarkerDescriptor | undefined, position: 'start' | 'mid' | 'end', work: () => boolean, resolveColor: ((value: string) => string | undefined) | undefined = undefined): MarkerPolygonProof | undefined {
   const pay = (count: number): boolean => { for (let i = 0; i < count; i++) if (!work()) return false; return true }
   if (!pay(3) || !marker || position === 'mid' || (marker.geometry?.kind !== 'polygon' && marker.geometry?.kind !== 'polyline') || marker.geometry.points.length < 3 || marker.geometry.points.length > 64
     || node.transform
@@ -1669,11 +1687,12 @@ export function prepareMarkerPolygonInk(scene: Pick<DirectPaintHeader, 'colors'>
     return true
   }
   if (geometry.kind === 'line') {
-    take(position === 'start' ? geometry.x1 : geometry.x2, position === 'start' ? geometry.y1 : geometry.y2)
-    take(position === 'start' ? geometry.x2 : geometry.x1, position === 'start' ? geometry.y2 : geometry.y1)
+    take(position === 'start' ? geometry.x1() : geometry.x2(), position === 'start' ? geometry.y1() : geometry.y2())
+    take(position === 'start' ? geometry.x2() : geometry.x1(), position === 'start' ? geometry.y2() : geometry.y1())
   } else if (geometry.kind === 'polyline') {
-    for (let i = 0; i < geometry.points.length; i++) {
-      const p = geometry.points[position === 'start' ? i : geometry.points.length - i - 1]!
+    const points = geometry.points()
+    for (let i = 0; i < points.length; i++) {
+      const p = points[position === 'start' ? i : points.length - i - 1]!
       if (!take(p.x, p.y)) break
     }
   } else return undefined
@@ -2112,7 +2131,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   const { repaired, viewport } = paintViewportFromExtrema(scene.width, scene.height, x0, y0, x1, y1, options.fixedViewport)
   const finalBounds = viewportBox(viewport)
   if (repaired && inspection.primitives.some(primitive => {
-    const node = paintPrimitiveSource(primitive)
+    const node = paintPrimitiveReadSource(primitive)
     return node?.kind === 'connector' ? node.stroke.nonScaling : node?.kind === 'shape' || node?.kind === 'text' ? node.paint.vectorEffect === 'non-scaling-stroke' : false
   })) outputScope('Viewport expansion changes the user-unit extent of non-scaling strokes; final painted containment is unverified')
   let labels = 0
@@ -2159,7 +2178,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     }
     return budget.exhausted || (endpointRoles.get(id)?.size ?? 0) > 1
   }
-  const endpointRelation = (connector: DirectConnectorPaintSource, owner: SceneOwner): 'attached' | 'unrelated' | 'ambiguous' => {
+  const endpointRelation = (connector: ConnectorPaintRead, owner: SceneOwner): 'attached' | 'unrelated' | 'ambiguous' => {
     let ambiguous = false
     for (const [id, anchor] of [[connector.endpoints.from, connector.endpoints.start], [connector.endpoints.to, connector.endpoints.end]] as const) {
       if (id !== owner.id) continue
@@ -2219,10 +2238,10 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   const same = (a: SceneOwner, b: SceneOwner): boolean => a.id === b.id && a.role === b.role
   for (const primitive of inspection.primitives) {
     if (budget.exhausted) break
-    const node = paintPrimitiveSource(primitive), bounds = primitive.bounds
+    const node = paintPrimitiveReadSource(primitive), bounds = primitive.bounds
     if (node?.kind !== 'shape' || !CARD_ROLES.has(primitive.role) || primitive.coverage !== 'measured' || primitive.visibility === 'conditional' || !bounds) continue
     const hides = (surface: Surface): boolean => {
-      const later = surface.primitive, cover = paintPrimitiveSource(later)
+      const later = surface.primitive, cover = paintPrimitiveReadSource(later)
       if (cover?.kind !== 'shape' || !CARD_ROLES.has(later.role) || later.order <= primitive.order || !overlaps(surface.bounds, bounds)
         || same(later.owner, primitive.owner) || later.ancestors.some(owner => same(owner, primitive.owner)) || primitive.ancestors.some(owner => same(owner, later.owner))
         || node.overlapGroup !== undefined && node.overlapGroup === cover.overlapGroup) return false
@@ -2247,7 +2266,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   const strokeAlpha = new Map<string, number | undefined>()
   for (const primitive of connectors) {
     if (!work()) break
-    const node = paintPrimitiveSource(primitive)
+    const node = paintPrimitiveReadSource(primitive)
     // Semantic relationships must not cross unrelated cards even when their
     // shafts paint above those cards. Missing endpoint ownership leaves an
     // intersection unverified; chrome rails retain their separate semantics.
@@ -2271,7 +2290,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     const matrix = scenePrimitiveMatrix(primitive)!
     const [a, b, c, d, e, f] = matrix
     const transform: SceneTransform = { kind: 'matrix', a, b, c, d, e, f }
-    const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
+    const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, node.hasJoins())
     if (extent === undefined) { unmeasuredPaint(primitive.id, 'Final connector stroke has no bounded cap/join extent'); continue }
     const visit = (part: TypedPathSegment, ends: number | readonly [number, number] = extent): boolean => {
       if (!work()) return false
@@ -2305,9 +2324,9 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     }
     const geometry = node.route.geometry
     if (geometry.kind === 'path') {
-      if (!visitTypedPathSegments(geometry.d, visit, work) && !budget.exhausted) unmeasuredPaint(primitive.id, 'Final connector segments could not be measured from typed path geometry')
+      if (!paintPathSegments(geometry.path(), visit, work) && !budget.exhausted) unmeasuredPaint(primitive.id, 'Final connector segments could not be measured from typed path geometry')
     } else {
-      const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.points
+      const points = geometry.kind === 'line' ? [{ x: geometry.x1(), y: geometry.y1() }, { x: geometry.x2(), y: geometry.y2() }] : geometry.points()
       const reach = openPolylineReach(points, node.route.closed === true, width, node.stroke, extent, skippableSegment(leastStretch(matrix)))
       for (let i = 1; i < points.length; i++) {
         const first = points[i - 1]!, last = points[i]!
@@ -2325,7 +2344,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   const haloed = new Map<ScenePaintPrimitive, boolean>()
   const hasOpaqueHalo = (primitive: ScenePaintPrimitive): boolean => {
     if (!haloed.has(primitive)) {
-      const node = paintPrimitiveSource(primitive)
+      const node = paintPrimitiveReadSource(primitive)
       const paint = node?.kind === 'text' ? node.paint : undefined
       const color = paint?.stroke && paint.stroke !== 'none' ? resolveInlineColorAttribute(paint.stroke, scene.colors) : undefined
       const width = Number.parseFloat(paint?.strokeWidth ?? '0')
@@ -2340,18 +2359,18 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   // tab) has none, and a rounded one keeps only its core clear of every
   // corner (text near its bottom edge, mid-width, is still inside it).
   const roundedCover = (surface: Surface, region: readonly Point2D[]): boolean => {
-    const shape = paintPrimitiveSource(surface.primitive)
+    const shape = paintPrimitiveReadSource(surface.primitive)
     if (shape?.kind !== 'shape' || shape.geometry.kind !== 'rect') return false
     const g = shape.geometry, paint = shape.paint
     const fill = paint.fill && paint.fill !== 'none' ? resolveInlineColorAttribute(paint.fill, scene.colors) : undefined
     if (!fill || tryParseCssColor(fill)?.[3] !== 1 || sceneGroupOpacity(paint.opacity) !== 1 || sceneGroupOpacity(paint.fillOpacity) !== 1 || surface.primitive.groupOpacity !== undefined) return false
     const inverse = inverseMatrix(scenePrimitiveMatrix(surface.primitive)!)
     if (!inverse) return false
-    const rx = Math.max(0, Math.min(g.width / 2, g.rx ?? g.ry ?? 0)), ry = Math.max(0, Math.min(g.height / 2, g.ry ?? g.rx ?? 0))
+    const rx = Math.max(0, Math.min(g.width() / 2, g.rx() ?? g.ry() ?? 0)), ry = Math.max(0, Math.min(g.height() / 2, g.ry() ?? g.rx() ?? 0))
     return region.every(point => {
       const p = transformPoint(point, inverse)
-      if (!(p.x >= g.x && p.x <= g.x + g.width && p.y >= g.y && p.y <= g.y + g.height)) return false
-      const dx = Math.max(g.x + rx - p.x, 0, p.x - (g.x + g.width - rx)), dy = Math.max(g.y + ry - p.y, 0, p.y - (g.y + g.height - ry))
+      if (!(p.x >= g.x() && p.x <= g.x() + g.width() && p.y >= g.y() && p.y <= g.y() + g.height())) return false
+      const dx = Math.max(g.x() + rx - p.x, 0, p.x - (g.x() + g.width() - rx)), dy = Math.max(g.y() + ry - p.y, 0, p.y - (g.y() + g.height() - ry))
       return dx === 0 && dy === 0 || rx > 0 && ry > 0 && (dx / rx) ** 2 + (dy / ry) ** 2 <= 1
     })
   }
@@ -2375,7 +2394,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   const lineInk = connectors.concat(inspection.primitives.filter(primitive => primitive.kind === 'shape' && scenePrimitiveSketchInk(primitive) !== undefined))
   for (const primitive of lineInk) {
     if (budget.exhausted) break
-    const node = paintPrimitiveSource(primitive)
+    const node = paintPrimitiveReadSource(primitive)
     const sketched = scenePrimitiveSketchInk(primitive)
     if (primitive.visibility === 'conditional' || primitive.coverage !== 'measured' || !primitive.bounds) continue
     const matrix = scenePrimitiveMatrix(primitive)!
@@ -2386,9 +2405,9 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       const world = transformedBounds(bounds, transform)
       return world && expandSceneBounds(world, extent)
     }
-    const pathSegmentsApart = (d: string, extent: number, nonScaling: boolean, band: Rectangle): boolean => {
+    const pathSegmentsApart = (path: PaintPathRead, extent: number, nonScaling: boolean, band: Rectangle): boolean => {
       let clear = true
-      const ok = visitTypedPathSegments(d, part => {
+      const ok = paintPathSegments(path, part => {
         if (!work()) return false
         const ink = segmentInk(part.bounds, extent, nonScaling)
         if (!ink || overlaps(ink, band)) clear = false
@@ -2403,9 +2422,9 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       if (width === 0 && sketched !== 'filled' || opacity === 0 || node.stroke.color === 'none' || node.stroke.color === 'transparent') continue
       const color = resolveInlineColorAttribute(node.stroke.color, scene.colors)
       if (color && tryParseCssColor(color)?.[3] === 0) continue
-      const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
+      const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, node.hasJoins())
       const geometry = node.route.geometry
-      const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.kind === 'polyline' ? geometry.points : undefined
+      const points = geometry.kind === 'line' ? [{ x: geometry.x1(), y: geometry.y1() }, { x: geometry.x2(), y: geometry.y2() }] : geometry.kind === 'polyline' ? geometry.points() : undefined
       const reach = points && extent !== undefined && Number.isFinite(width) ? openPolylineReach(points, node.route.closed === true, width, node.stroke, extent, skippableSegment(leastStretch(matrix))) : undefined
       apart = (band: Rectangle): boolean => {
         // A ribbon's region is not proved apart from what its outline encloses.
@@ -2417,7 +2436,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
           }
           return true
         }
-        return geometry.kind === 'path' && pathSegmentsApart(geometry.d, extent, node.stroke.nonScaling, band)
+        return geometry.kind === 'path' && pathSegmentsApart(geometry.path(), extent, node.stroke.nonScaling, band)
       }
     } else if (node?.kind === 'shape' && sketched) {
       const paint = node.paint, geometry = node.geometry
@@ -2429,9 +2448,9 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       const nonScaling = paint.vectorEffect === 'non-scaling-stroke'
       apart = (band: Rectangle): boolean => {
         if (sketched === 'filled' || extent === undefined || !matrix.every(Number.isFinite)) return false
-        if (geometry.kind === 'path') return pathSegmentsApart(geometry.d, extent, nonScaling, band)
+        if (geometry.kind === 'path') return pathSegmentsApart(geometry.path(), extent, nonScaling, band)
         if (geometry.kind !== 'line') return false
-        const ink = segmentInk(rectangleFromEdges(Math.min(geometry.x1, geometry.x2), Math.min(geometry.y1, geometry.y2), Math.max(geometry.x1, geometry.x2), Math.max(geometry.y1, geometry.y2)), extent, nonScaling)
+        const ink = segmentInk(rectangleFromEdges(Math.min(geometry.x1(), geometry.x2()), Math.min(geometry.y1(), geometry.y2()), Math.max(geometry.x1(), geometry.x2()), Math.max(geometry.y1(), geometry.y2())), extent, nonScaling)
         return !!ink && !overlaps(ink, band)
       }
     } else continue
@@ -2459,13 +2478,13 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   let markerColor: ReturnType<typeof createInlineColorAttributeResolver> | undefined
   const resolveMarkerColor = (value: string): string | undefined => (markerColor ??= createInlineColorAttributeResolver())(value, scene.colors)
   for (const primitive of connectors) {
-    const node = paintPrimitiveSource(primitive)
+    const node = paintPrimitiveReadSource(primitive)
     if (primitive.kind !== 'connector' || node?.kind !== 'connector' || node.lineStyle === 'invisible' || primitive.coverage === 'non-painting') continue
     const ownInverse = inverseMatrix(transformMatrix(node.transform))
     if (!ownInverse) continue
     const [a, b, c, d, e, f] = composeMatrices(scenePrimitiveMatrix(primitive)!, ownInverse)
     const parent: SceneTransform = { kind: 'matrix', a, b, c, d, e, f }
-    for (const marker of connectorMarkerPaintRegions(node, parent)) {
+    for (const marker of node.markerRegions(parent)) {
       if (!marker.bounds) { unmeasuredPaint(primitive.id, 'Endpoint marker has no painted footprint'); continue }
       const key = JSON.stringify([primitive.owner.id, primitive.owner.role, marker.position, marker.resource, marker.anchor, marker.repaint])
       const knownUnitScale = (typeof node.stroke.width === 'number' ? Number.isFinite(node.stroke.width) && node.stroke.width > 0 : /^\s*(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:px)?\s*$/i.test(node.stroke.width) && Number.parseFloat(node.stroke.width) > 0)
@@ -2483,7 +2502,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       const actualInk = measuredWorld && knownMapping && descriptor?.paint?.vectorEffect !== 'non-scaling-stroke' && markerHasInk(descriptor, witnesses, resolveMarkerColor, work)
       const mayFill = markerMayHaveOpaqueFill(resolveMarkerColor, descriptor, work)
       const paintIdentity = semantic && (primitive.groupOpacity ?? 1) === 1 && primitive.ancestors.length === 0 && (!node.stroke.mixBlendMode || node.stroke.mixBlendMode === 'normal') ? markerPaintIdentity(descriptor, resolveMarkerColor, work) : undefined
-      const strokeProof = semantic && exactWorld ? prepareMarkerPolygonInk(scene, node, descriptor, marker.position, work, resolveMarkerColor) : undefined
+      const strokeProof = semantic && exactWorld ? prepareReadMarkerPolygonInk(scene, node, descriptor, marker.position, work, resolveMarkerColor) : undefined
       lastMarkers.set(key, { primitive, position: marker.position, clipped: emitted?.clipped, pieces: emitted?.pieces, anchor: region.anchor, repaint: region.repaint, bounds: region.bounds!, hull: region.hull, padding: region.padding, symbolBand: region.symbolBand ?? marker.symbolBand, witnesses, actualInk, strokeProof, paintIdentity, semantic, mayFill })
     }
   }
@@ -2501,7 +2520,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
         issue({ code: 'MARKER_OCCLUDED', id: target.primitive.id, by: surface.primitive.id, message: 'Endpoint marker is fully covered by later opaque artwork with no owned repaint' }, true)
         continue
       }
-      const connector = paintPrimitiveSource(target.primitive)
+      const connector = paintPrimitiveReadSource(target.primitive)
       const attached = connector?.kind === 'connector' && endpointRelation(connector, surface.primitive.owner) === 'attached'
       if (outsideFilledBody(surface, target.bounds, attached, target.hull, target.padding, work, target.witnesses, target.anchor, false, target.symbolBand)) continue
       if (target.clipped && outsideFilledBody(surface, target.clipped, attached, undefined, 0, work, target.witnesses, target.anchor, true, target.symbolBand)) continue
@@ -2588,7 +2607,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
           if (primitive.order <= later.primitive.order || primitive.coverage === 'non-painting') continue
           if (!b) { restored = true; break }
           if (b.x > proof.x || proof.x > b.right || b.y > proof.y || proof.y > b.bottom) continue
-          const source = paintPrimitiveSource(primitive)
+          const source = paintPrimitiveReadSource(primitive)
           if (source?.kind === 'connector' && Number(source.stroke.opacity) === 0) {
             let markerMayRestore = false
             for (let markerIndex = 0; markerIndex < markerTargets.length; markerIndex++) {

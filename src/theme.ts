@@ -431,6 +431,53 @@ export function svgRootStyle(colors: DiagramColors, transparent?: boolean): stri
   return `${vars}${bgStyle}`
 }
 
+/** The original root attribute program. Typed consumers can retain actual
+ * operands and character charges without constructing a discarded root tag.
+ * This does not admit caller attributes or alter the legacy override surface. */
+function visitSvgOpenTagAttributes(
+  width: number,
+  height: number,
+  colors: DiagramColors,
+  transparent: boolean | undefined,
+  extra: Record<string, string> | SvgOpenTagOverrides | undefined,
+  write: (name: string, value: string) => void,
+): void {
+  const commonStyle = svgRootStyle(colors, transparent)
+  const overrides = isSvgOpenTagOverrides(extra) ? extra : undefined
+  const attrs = overrides?.attrs ?? (extra as Record<string, string> | undefined) ?? {}
+  const maxWidth = overrides?.maxWidth === undefined ? '' : `;max-width:${formatSvgNumber(overrides.maxWidth)}px`
+  const style = `${commonStyle}${overrides?.style ? `;${overrides.style}` : ''}${maxWidth}`
+  // Preserve the old eager extra-value conversion before the fixed numeric
+  // operands are formatted, including its failure/evaluation order.
+  const extraAttrs = Object.entries(attrs).filter(([, value]) => value !== undefined).map(([key, value]) => [key, `${value}`] as const)
+  write('xmlns', 'http://www.w3.org/2000/svg')
+  write('viewBox', `0 0 ${formatSvgNumber(width)} ${formatSvgNumber(height)}`)
+  write('width', formatSvgNumericAttribute('width', String(overrides?.width ?? width)))
+  write('height', formatSvgNumericAttribute('height', String(overrides?.height ?? height)))
+  write('style', style)
+  for (const [key, value] of extraAttrs) write(key, value)
+}
+/** The same literal pieces write and account for an original root attribute. */
+function visitSvgRootAttributeParts(name: string, value: string, write: (part: string) => void): void {
+  write(' '); write(name); write('="'); write(value); write('"')
+}
+
+/** Visit only this existing common-root template's actual literal/value
+ * pieces. An observer can retain its source attributes while the same pass
+ * writes them or accounts their characters without making a spare SVG tag. */
+export function visitSvgOpenTagParts(
+  width: number, height: number, colors: DiagramColors, transparent: boolean | undefined,
+  extra: Record<string, string> | SvgOpenTagOverrides | undefined,
+  write: (part: string) => void, attribute?: (name: string, value: string) => void,
+): void {
+  write('<svg')
+  visitSvgOpenTagAttributes(width, height, colors, transparent, extra, (name, value) => {
+    attribute?.(name, value)
+    visitSvgRootAttributeParts(name, value, write)
+  })
+  write('>')
+}
+
 export function svgOpenTag(
   width: number,
   height: number,
@@ -438,21 +485,9 @@ export function svgOpenTag(
   transparent?: boolean,
   extra?: Record<string, string> | SvgOpenTagOverrides,
 ): string {
-  const commonStyle = svgRootStyle(colors, transparent)
-  const overrides = isSvgOpenTagOverrides(extra) ? extra : undefined
-  const attrs = overrides?.attrs ?? (extra as Record<string, string> | undefined) ?? {}
-  const maxWidth = overrides?.maxWidth === undefined ? '' : `;max-width:${formatSvgNumber(overrides.maxWidth)}px`
-  const style = `${commonStyle}${overrides?.style ? `;${overrides.style}` : ''}${maxWidth}`
-  const extraAttrs = Object.entries(attrs)
-    .filter(([, value]) => value !== undefined)
-    .map(([key, value]) => `${key}="${value}"`)
-    .join(' ')
-  const attrBlock = extraAttrs ? ` ${extraAttrs}` : ''
-
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${formatSvgNumber(width)} ${formatSvgNumber(height)}" ` +
-    `width="${formatSvgNumericAttribute('width', String(overrides?.width ?? width))}" height="${formatSvgNumericAttribute('height', String(overrides?.height ?? height))}" style="${style}"${attrBlock}>`
-  )
+  let output = ''
+  visitSvgOpenTagParts(width, height, colors, transparent, extra, part => { output += part })
+  return output
 }
 
 // ============================================================================

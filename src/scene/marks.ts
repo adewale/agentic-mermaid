@@ -192,7 +192,24 @@ function typedIdentity(fields: { id: string; role: SceneRole; identity?: Omit<Sv
   return { id: fields.id, role: fields.role, ...(classNames ? { classNames } : {}) }
 }
 
-export function shape(fields: {
+/** The normalized field program is shared with direct paint accounting.
+ * The sink sees original values/handles, not a newly constructed Scene node. */
+export type MarkFieldWrite = (key: PropertyKey, value: unknown) => void
+
+function collectMarkFields<T extends SceneNode>(program: (write: MarkFieldWrite) => void): T {
+  // Only the existing mark constructors call this materializer. Other owned
+  // consumers visit the same source program without making a Scene record.
+  const result = {} as T
+  program((key, value) => Object.defineProperty(result, key, { value, enumerable: true, configurable: true, writable: true }))
+  return result
+}
+function visitSpreadFields(value: object, write: MarkFieldWrite): void {
+  // Match object-spread own-key ordering, enumerability, symbol handling and
+  // Get semantics. This is not authored-data admission or a getter bypass.
+  for (const key of Reflect.ownKeys(value)) if (Object.getOwnPropertyDescriptor(value, key)?.enumerable) write(key, Reflect.get(value, key))
+}
+type ShapeFieldGeometry = { readonly kind: Exclude<Geometry['kind'], 'compound'> } | { readonly kind: 'compound'; readonly children: readonly unknown[] }
+export interface ShapeMarkFields<G extends ShapeFieldGeometry = Geometry> {
   id: string
   role: SceneRole
   /** False only for artwork owned by an enclosing semantic group; the group
@@ -200,7 +217,7 @@ export function shape(fields: {
   identity?: Omit<SvgSemanticIdentity, 'role'> | false
   owner?: SceneOwner
   visibility?: 'conditional'
-  geometry: Geometry
+  geometry: G
   paint: MarkPaint
   conditionalPaint?: MarkPaint
   surfaceFragment?: boolean
@@ -210,7 +227,12 @@ export function shape(fields: {
   transform?: SceneTransform
   attributes?: MarkAttributes
   childPaints?: readonly MarkPaint[]
-}): ShapeMark {
+}
+
+export function shape(fields: ShapeMarkFields): ShapeMark {
+  return admitWritableSceneNode(collectMarkFields<ShapeMark>(write => visitShapeMarkFields(fields, write)))
+}
+export function visitShapeMarkFields<G extends ShapeFieldGeometry>(fields: ShapeMarkFields<G>, write: MarkFieldWrite): void {
   assertMarkAttributes(fields.id, fields.attributes)
   if (fields.childPaints && (fields.geometry.kind !== 'compound' || fields.childPaints.length !== fields.geometry.children.length)) {
     throw new TypeError(`Shape "${fields.id}" child paints must match its compound geometry`)
@@ -219,25 +241,23 @@ export function shape(fields: {
   const identity = fields.identity === false ? undefined : typedIdentity(fields)
   const accessibility = identity ? relationAccessibility(identity, fields.attributes?.data?.label) : undefined
   if (accessibility && fields.attributes?.ariaLabel !== undefined) throw new TypeError(`Shape "${fields.id}" takes its aria-label from typed relation accessibility`)
-  return admitWritableSceneNode({
-    kind: 'shape',
-    id: fields.id,
-    role: fields.role,
-    ...(identity ? { identity } : {}),
-    ...(fields.owner ? { owner: fields.owner } : {}),
-    ...(fields.visibility ? { visibility: fields.visibility } : {}),
-    ...(accessibility ? { accessibility } : {}),
-    geometry: fields.geometry,
-    paint: fields.paint,
-    ...(fields.childPaints ? { childPaints: fields.childPaints } : {}),
-    ...(fields.conditionalPaint ? { conditionalPaint: fields.conditionalPaint } : {}),
-    ...(fields.surfaceFragment !== undefined ? { surfaceFragment: fields.surfaceFragment } : {}),
-    ...(fields.solidFill ? { solidFill: true } : {}),
-    ...(fields.overlapGroup !== undefined ? { overlapGroup: fields.overlapGroup } : {}),
-    ...(fields.channels ? { channels: fields.channels } : {}),
-    ...(fields.transform ? { transform: fields.transform } : {}),
-    ...(fields.attributes ? { attributes: fields.attributes } : {}),
-  })
+  write('kind', 'shape')
+  write('id', fields.id)
+  write('role', fields.role)
+  if (identity) write('identity', identity)
+  if (fields.owner) write('owner', fields.owner)
+  if (fields.visibility) write('visibility', fields.visibility)
+  if (accessibility) write('accessibility', accessibility)
+  write('geometry', fields.geometry)
+  write('paint', fields.paint)
+  if (fields.childPaints) write('childPaints', fields.childPaints)
+  if (fields.conditionalPaint) write('conditionalPaint', fields.conditionalPaint)
+  if (fields.surfaceFragment !== undefined) write('surfaceFragment', fields.surfaceFragment)
+  if (fields.solidFill) write('solidFill', true)
+  if (fields.overlapGroup !== undefined) write('overlapGroup', fields.overlapGroup)
+  if (fields.channels) write('channels', fields.channels)
+  if (fields.transform) write('transform', fields.transform)
+  if (fields.attributes) write('attributes', fields.attributes)
 }
 
 export interface ConnectorFields {
@@ -563,32 +583,43 @@ export function connector(fields: ConnectorFields): ConnectorMark {
     additionalDiagnostics: fields.terminalProjection?.diagnostics,
   }
 
-  const result: ConnectorMark = {
-    kind: 'connector',
-    id: fields.id,
-    role: fields.role,
-    lineStyle: fields.lineStyle,
-    endpoints,
-    relationship,
-    route,
-    stroke,
-    markers: { ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) },
-    labels,
-    hit,
-    terminalProjection: undefined as unknown as ConnectorTerminalProjection,
-    identity,
-    ...(fields.owner ? { owner: fields.owner } : {}),
-    ...(fields.visibility ? { visibility: fields.visibility } : {}),
-    ...(accessibility ? { accessibility } : {}),
-    ...(fields.channels ? { channels: fields.channels } : {}),
-    ...(fields.transform ? { transform: fields.transform } : {}),
-    ...(fields.attributes ? { attributes: fields.attributes } : {}),
-  }
+  const result = collectMarkFields<ConnectorMark>(write => visitConnectorMarkFields(fields, endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit, identity, accessibility, write))
   setConnectorTerminalProjection(result, terminalInput)
   return admitWritableSceneNode(result)
 }
 
-export function text(fields: {
+/** Final normalized connector slots in their original field order. Route/hit
+ * inputs are actual constructor-owned values or direct handles; this program
+ * does not derive geometry, materialize terminal data or serialize a path. */
+export function visitConnectorMarkFields<R, H>(
+  fields: Pick<ConnectorFields, 'id' | 'role' | 'lineStyle' | 'owner' | 'visibility' | 'channels' | 'transform' | 'attributes'>,
+  endpoints: ConnectorEndpoints, relationship: ConnectorRelationship, route: R, stroke: ConnectorStroke,
+  markerStart: MarkerDescriptor | undefined, midMarkers: readonly MarkerDescriptor[], markerEnd: MarkerDescriptor | undefined,
+  labels: readonly ConnectorLabelDescriptor[], hit: H, identity: SvgSemanticIdentity,
+  accessibility: ReturnType<typeof relationAccessibility>, write: MarkFieldWrite,
+): void {
+  write('kind', 'connector')
+  write('id', fields.id)
+  write('role', fields.role)
+  write('lineStyle', fields.lineStyle)
+  write('endpoints', endpoints)
+  write('relationship', relationship)
+  write('route', route)
+  write('stroke', stroke)
+  write('markers', { ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) })
+  write('labels', labels)
+  write('hit', hit)
+  write('terminalProjection', undefined)
+  write('identity', identity)
+  if (fields.owner) write('owner', fields.owner)
+  if (fields.visibility) write('visibility', fields.visibility)
+  if (accessibility) write('accessibility', accessibility)
+  if (fields.channels) write('channels', fields.channels)
+  if (fields.transform) write('transform', fields.transform)
+  if (fields.attributes) write('attributes', fields.attributes)
+}
+
+export interface TextMarkFields {
   id: string
   role: SceneRole
   /** Optional public DOM identity when the bounded Scene key is internal. */
@@ -614,7 +645,11 @@ export function text(fields: {
   fontStyle?: TextMark['fontStyle']
   textDecoration?: TextMark['textDecoration']
   spans?: TextMark['spans']
-}): TextMark {
+}
+export function text(fields: TextMarkFields): TextMark {
+  return admitWritableSceneNode(collectMarkFields<TextMark>(write => visitTextMarkFields(fields, write)))
+}
+export function visitTextMarkFields(fields: TextMarkFields, write: MarkFieldWrite): void {
   const { block, ...semantic } = fields
   if (block) {
     for (const field of ['fontSize', 'fontWeight', 'letterSpacing'] as const) {
@@ -640,12 +675,20 @@ export function text(fields: {
   const identity = typedIdentity(fields)
   const accessibility = relationAccessibility(identity, fields.attributes?.data?.label)
   if (accessibility && fields.attributes?.ariaLabel !== undefined) throw new TypeError(`Text "${fields.id}" takes its aria-label from typed relation accessibility`)
-  return admitWritableSceneNode({
-    kind: 'text', ...semantic, identity, accessibility, block: measured, measurement: block ? 'prepared' : 'fallback',
-    ...(block ? { prepared: true, preparedLines: block.lineBlocks.map(line => line.runs) } : {}),
-    fontWeight: weight, letterSpacing: spacing, display,
-    textLayout,
-  })
+  write('kind', 'text')
+  visitSpreadFields(semantic, write)
+  write('identity', identity)
+  write('accessibility', accessibility)
+  write('block', measured)
+  write('measurement', block ? 'prepared' : 'fallback')
+  if (block) {
+    write('prepared', true)
+    write('preparedLines', block.lineBlocks.map(line => line.runs))
+  }
+  write('fontWeight', weight)
+  write('letterSpacing', spacing)
+  write('display', display)
+  write('textLayout', textLayout)
 }
 
 export function documentContent(fields: {
@@ -654,7 +697,7 @@ export function documentContent(fields: {
   nonPaint?: DocumentMark['nonPaint']
   channels?: SemanticChannels
 }, svg: string): DocumentMark {
-  return attachSceneNodeSerialization({ kind: 'document', element: 'content', ...fields }, svg)
+  return attachSceneNodeSerialization(collectMarkFields<DocumentMark>(write => visitDocumentContentFields(fields, write)), svg)
 }
 
 export function documentText(fields: {
@@ -666,7 +709,7 @@ export function documentText(fields: {
   const tag = fields.element === 'title' ? 'title' : 'desc'
   const idAttr = fields.domId ? ` id="${escapeAttr(fields.domId)}"` : ''
   return attachSceneNodeSerialization(
-    { kind: 'document', role: 'chrome', ...fields },
+    collectMarkFields<DocumentMark>(write => visitDocumentTextFields(fields, write)),
     `<${tag}${idAttr}>${escapeXml(fields.text)}</${tag}>`,
   )
 }
@@ -679,11 +722,27 @@ export function definitions(
   },
   crisp: string,
 ): DocumentMark {
-  return attachSceneNodeSerialization({ kind: 'document', role: 'defs', element: 'definitions', ...fields }, crisp)
+  return attachSceneNodeSerialization(collectMarkFields<DocumentMark>(write => visitDefinitionsFields(fields, write)), crisp)
 }
 
 export function documentClose(): DocumentMark {
-  return attachSceneNodeSerialization({ kind: 'document', id: 'svg-close', role: 'chrome', element: 'close' }, '</svg>')
+  return attachSceneNodeSerialization(collectMarkFields<DocumentMark>(visitDocumentCloseFields), '</svg>')
+}
+
+export function visitDocumentContentFields(fields: Parameters<typeof documentContent>[0], write: MarkFieldWrite): void {
+  write('kind', 'document'); write('element', 'content'); visitSpreadFields(fields, write)
+}
+export function visitDocumentTextFields(fields: Parameters<typeof documentText>[0], write: MarkFieldWrite): void {
+  write('kind', 'document'); write('role', 'chrome'); visitSpreadFields(fields, write)
+}
+export function visitDefinitionsFields(fields: Parameters<typeof definitions>[0], write: MarkFieldWrite): void {
+  write('kind', 'document'); write('role', 'defs'); write('element', 'definitions'); visitSpreadFields(fields, write)
+}
+export function visitDocumentCloseFields(write: MarkFieldWrite): void {
+  write('kind', 'document'); write('id', 'svg-close'); write('role', 'chrome'); write('element', 'close')
+}
+export function visitDocumentOpenFields(fields: Pick<Parameters<typeof documentOpen>[0], 'id'>, write: MarkFieldWrite): void {
+  write('kind', 'document'); write('element', 'open'); write('id', fields.id); write('role', 'prelude')
 }
 
 export { indentLines } from './serialization.ts'
@@ -733,23 +792,29 @@ export function group(fields: {
   // relation beside the connector authority. The writer serializes a group
   // from its open tag, children and close tag.
   const open = canonicalizeSceneNodeSerialization(ensureSvgIdentity(painted, identity))
-  const result = admitWritableSceneNode({
-    kind: 'group',
-    id: fields.id,
-    role: fields.role,
-    open,
-    close,
-    children,
-    join,
-    channels: fields.channels,
-    identity,
-    owner,
-    ...(fields.visibility ? { visibility: fields.visibility } : {}),
-    ...(fields.transform ? { transform: fields.transform } : {}),
-    ...(paint ? { paint } : {}),
-  })
+  const result = admitWritableSceneNode(collectMarkFields<GroupMark>(write => visitGroupMarkFields(fields, open, close, children, join, identity, owner, paint, write)))
   groupEmission.set(result, Object.freeze({ open, opacity, ...emitted, style: emitted.style || fill !== undefined }))
   return result
+}
+
+export function visitGroupMarkFields<C>(
+  fields: Pick<GroupMark, 'id' | 'role' | 'channels' | 'visibility' | 'transform'>,
+  open: string, close: string, children: C, join: string, identity: SvgSemanticIdentity,
+  owner: SceneOwner, paint: GroupMark['paint'], write: MarkFieldWrite,
+): void {
+  write('kind', 'group')
+  write('id', fields.id)
+  write('role', fields.role)
+  write('open', open)
+  write('close', close)
+  write('children', children)
+  write('join', join)
+  write('channels', fields.channels)
+  write('identity', identity)
+  write('owner', owner)
+  if (fields.visibility) write('visibility', fields.visibility)
+  if (fields.transform) write('transform', fields.transform)
+  if (paint) write('paint', paint)
 }
 
 export function documentOpen(fields: {
@@ -764,12 +829,7 @@ export function documentOpen(fields: {
   /** The root's `max-width` cap (`SvgOpenTagOverrides.maxWidth`), if written. */
   maxWidth?: number
 }, svg: string): DocumentMark {
-  return attachSceneNodeSerialization({
-    kind: 'document',
-    element: 'open',
-    id: fields.id,
-    role: 'prelude',
-  }, svg)
+  return attachSceneNodeSerialization(collectMarkFields<DocumentMark>(write => visitDocumentOpenFields(fields, write)), svg)
 }
 
 /** Lower bounded, source-owned icon paths without recovering geometry from SVG.

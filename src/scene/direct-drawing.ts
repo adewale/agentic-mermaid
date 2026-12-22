@@ -1,6 +1,6 @@
 import { pageRectFor } from './backend.ts'
 import type { StyleSpec } from './style-registry.ts'
-import type { DrawingDocument, DrawingFactory, DrawingProducer } from './drawing.ts'
+import { drawingHeaderFields, type DrawingDocument, type DrawingFactory, type DrawingProducer } from './drawing.ts'
 import type { PositionedDiagram, RenderContext } from '../types.ts'
 import type { SceneDoc, SceneNode } from './ir.ts'
 import * as marks from './marks.ts'
@@ -162,7 +162,7 @@ export function drawDirect(
   style?: StyleSpec,
   owned = false,
 ): DirectDrawing {
-  const header = { family, width: context.positioned.width, height: context.positioned.height, colors: context.colors, transparent: context.resolved.renderOptions.transparent ?? false }
+  const header = drawingHeaderFields(family, context.positioned.width, context.positioned.height, context.colors, context.resolved.renderOptions.transparent ?? false)
   const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, owned)
   const external = family.startsWith('family:')
   if (external) emission.uncertain()
