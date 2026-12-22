@@ -1,4 +1,4 @@
-import { collectNodePathLiteral, rawNodePathNumber, documentPathLiteral, documentRulePathLiteral, taggedDocumentPathLiteral, flagPathLiteral, storedDataPathLiteral, cloudPathLiteral, bracePathLiteral, delayPathLiteral, textPathLiteral, type NodePathLiteralWrite } from './scene/node-path-literals.ts'
+import { pathGeometry, documentStackGeometry, collectNodePathLiteral, rawNodePathNumber, documentPathLiteral, documentRulePathLiteral, taggedDocumentPathLiteral, flagPathLiteral, storedDataPathLiteral, cloudPathLiteral, bracePathLiteral, delayPathLiteral, textPathLiteral, type NodePathLiteralWrite } from './scene/node-path-literals.ts'
 import { authoredRectRadii } from './graph-shape-style.ts'
 import type { Geometry, MarkPaint } from './scene/ir.ts'
 import { STROKE_WIDTHS } from './styles.ts'
@@ -87,7 +87,7 @@ const path = (
   paint: Paint,
   options: { fill?: 'normal' | 'none'; reason?: string } = {},
 ): RenderedShapeOutline => ({
-  geometry: { kind: 'path', d },
+  geometry: pathGeometry(d),
   paint: { ...surface(paint), fill: options.fill === 'none' ? 'none' : paint.fill },
   routing: {
     kind: 'envelope', x: node.x, y: node.y, width: node.width, height: node.height,
@@ -200,8 +200,8 @@ export function semanticNodePathOutline(node: ShapeRoutingInput, paint: Paint, n
         const selected = numericSemanticPath(geometry, paint)
         return { ...selected, childPaints: [selected.paint, selected.paint, selected.paint] }
       }
-      const sheet = (left: number, top: number): Geometry => ({ kind: 'path', d: documentSheetPath({ x: left, y: top, width: sheetW, height: sheetH }, false) })
-      return { geometry: { kind: 'compound', children: [sheet(firstX, y), sheet(secondX, secondY), sheet(x, thirdY)] }, paint: surface(paint), childPaints: [surface(paint), surface(paint), surface(paint)], routing: semanticPathBoundary(node)! }
+      const sheet = (left: number, top: number) => pathGeometry(documentSheetPath({ x: left, y: top, width: sheetW, height: sheetH }, false))
+      return { geometry: documentStackGeometry([sheet(firstX, y), sheet(secondX, secondY), sheet(x, thirdY)]), paint: surface(paint), childPaints: [surface(paint), surface(paint), surface(paint)], routing: semanticPathBoundary(node)! }
     }
     case 'tag-doc': {
       const tagX = x + 10, tagY = y + 10, waveY = bottom - 8, c1x = x + w * .7, c2x = x + w * .25, c2y = bottom - 16
@@ -238,7 +238,7 @@ export function semanticNodePathOutline(node: ShapeRoutingInput, paint: Paint, n
       if (numeric) return numericSemanticPath({ kind: 'delay-path', vertices: [{ x, y }, { x: cap, y }, { x: cap, y: bottom }, { x, y: bottom }], radius }, paint)
       return path(node, collectNodePathLiteral(write => delayPathLiteral(write, rawNodePathNumber, radius, x, y, cap, cap, bottom, x)), paint)
     }
-    case 'text': return numeric ? { geometry: { kind: 'text-path', at: { x, y } }, paint: { fill: 'none', stroke: 'none' } } : { geometry: { kind: 'path', d: collectNodePathLiteral(write => textPathLiteral(write, rawNodePathNumber, x, y)) }, paint: { fill: 'none', stroke: 'none' }, routing: semanticPathBoundary(node)! }
+    case 'text': return numeric ? { geometry: { kind: 'text-path', at: { x, y } }, paint: { fill: 'none', stroke: 'none' } } : { geometry: pathGeometry(collectNodePathLiteral(write => textPathLiteral(write, rawNodePathNumber, x, y))), paint: { fill: 'none', stroke: 'none' }, routing: semanticPathBoundary(node)! }
   }
 }
 
