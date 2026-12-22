@@ -107,6 +107,12 @@ test('source-filled lane groups use the original path and turned-title programme
     expect(result.output.viewport.status).toBe('unverified')
     expect(certifyGraphPaint(result.output).receipt.status).toBe('unverified')
     const recorded = readConstructedGraphPaintInputs(result.output).recorded
+    for (const surface of recorded.surfaces) if (surface.kind === 'group-lane-path') {
+      // The genuine programme declares these paint operands derived, even
+      // when an outline's numbers coincide with its semantic source frame.
+      expect(surface.program.frame).not.toBe(surface.sourceBox)
+      if (surface.program.kind === 'pool-lane-outline') expect(surface.program.band).not.toBe(surface.sourceBox)
+    }
     for (const surface of result.output.surfaces.filter(surface => surface.kind === 'group-lane-path')) {
       if (surface.geometry.kind !== 'group-lane-path') throw new Error('Expected actual lane programme operands')
       expect(surface.primitive).toBeUndefined()
@@ -130,4 +136,16 @@ test('source-filled lane groups use the original path and turned-title programme
       }
     } else expect(rotated?.length).toBe(0)
   }
+})
+
+test('wide lane strokes keep the original path envelope and turned-text viewport policy', () => {
+  const input = '---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph One[Long First lane header]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA -->|caption| B\nstyle One stroke:#663399,stroke-width:128px\nstyle Two stroke:#336699,stroke-width:96px'
+  const options = { embedFontImport: false, padding: 0 }
+  const expected = renderMermaidSVG(input, options), result = writeCertifiedRouteGraphSvg(input, options, {}).output
+  // Observed from the unchanged original source, before the direct repair.
+  expect(expected).toContain('viewBox="-248 -248 701 823.12543554"')
+  expect(result.svg).toBe(expected)
+  expect(result.viewport.relation).toBe('source-policy-expanded')
+  expect(result.viewport.status).toBe('unverified')
+  expect(certifyGraphPaint(result).receipt.status).not.toBe('passed')
 })

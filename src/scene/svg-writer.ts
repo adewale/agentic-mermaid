@@ -271,14 +271,27 @@ export function topRoundedRectPath(x: number, y: number, width: number, height: 
   })
 }
 
+export type LanePathCommand = 'M' | 'H' | 'V' | 'A' | 'Z'
+export type LanePathObserver = (command: LanePathCommand, args: readonly number[]) => void
+/** Literal spelling shared by the fixed source lane templates. */
+export function groupLanePathCommand(command: LanePathCommand, args: readonly number[], observe?: LanePathObserver): string {
+  observe?.(command, args)
+  if (command === 'M') return `M${args[0]},${args[1]}`
+  if (command === 'H') return `H${args[0]}`
+  if (command === 'V') return `V${args[0]}`
+  if (command === 'A') return `A${args[0]},${args[1]} ${args[2]} ${args[3]} ${args[4]} ${args[5]},${args[6]}`
+  return 'Z'
+}
+
 /** A band down the left or right side of a rounded frame: its outer corners
  * follow the frame's, its inner ones are square. */
-export function sideRoundedRectPath(x: number, y: number, width: number, height: number, radius: number, side: 'left' | 'right'): string {
+export function sideRoundedRectPath(x: number, y: number, width: number, height: number, radius: number, side: 'left' | 'right', observe: LanePathObserver | undefined = undefined): string {
   const r = clampRadius(radius, width, height / 2)
-  if (r === 0) return `M${x},${y} H${x + width} V${y + height} H${x} Z`
+  const cmd = (command: LanePathCommand, ...args: number[]) => groupLanePathCommand(command, args, observe)
+  if (r === 0) return [cmd('M', x, y), cmd('H', x + width), cmd('V', y + height), cmd('H', x), cmd('Z')].join(' ')
   return side === 'left'
-    ? [`M${x + r},${y}`, `H${x + width}`, `V${y + height}`, `H${x + r}`, `A${r},${r} 0 0 1 ${x},${y + height - r}`, `V${y + r}`, `A${r},${r} 0 0 1 ${x + r},${y}`, 'Z'].join(' ')
-    : [`M${x},${y}`, `H${x + width - r}`, `A${r},${r} 0 0 1 ${x + width},${y + r}`, `V${y + height - r}`, `A${r},${r} 0 0 1 ${x + width - r},${y + height}`, `H${x}`, 'Z'].join(' ')
+    ? [cmd('M', x + r, y), cmd('H', x + width), cmd('V', y + height), cmd('H', x + r), cmd('A', r, r, 0, 0, 1, x, y + height - r), cmd('V', y + r), cmd('A', r, r, 0, 0, 1, x + r, y), cmd('Z')].join(' ')
+    : [cmd('M', x, y), cmd('H', x + width - r), cmd('A', r, r, 0, 0, 1, x + width, y + r), cmd('V', y + height - r), cmd('A', r, r, 0, 0, 1, x + width - r, y + height), cmd('H', x), cmd('Z')].join(' ')
 }
 
 

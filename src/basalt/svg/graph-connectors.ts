@@ -948,12 +948,11 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       const row = groupRow(reference)
       if (marks !== factory || fields.owner && (fields.owner.id !== row.metadata.id || fields.owner.role !== 'group')) refuse()
       if (path) {
-        if (fields.geometry.kind !== 'path' || fields.geometry.d !== groupLanePathData(path) || !row.metadata.poolLane && !row.metadata.sideHeader) refuse()
+        if (sourceBody !== 'derived' || fields.geometry.kind !== 'path' || fields.geometry.d !== groupLanePathData(path) || !row.metadata.poolLane && !row.metadata.sideHeader) refuse()
         const sourceCapture = sourceFields(write => visitShapeMarkFields(fields, write))
         const frame = (value: GroupLaneFrame): number => {
           for (const n of [value.x, value.y, value.width, value.height]) finite(n)
           if (value.width < 0 || value.height < 0) refuse()
-          if (value.x === slab.boxes.x[row.box] && value.y === slab.boxes.y[row.box] && value.width === slab.boxes.width[row.box] && value.height === slab.boxes.height[row.box]) return row.box
           return slab.appendBox({ owner: row.owner, role: 'group', ...rectangleFromSize(value.x, value.y, value.width, value.height) })
         }
         const mapped = mapGroupLanePathProgram(path, frame, value => slab.appendBox({ owner: row.owner, role: 'group', ...value }))
