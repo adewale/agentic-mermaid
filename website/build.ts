@@ -4,7 +4,7 @@ import { documentationPage } from './build/documentation.ts'
 import { renderDocBlocks } from '../scripts/docs/doc-blocks.ts'
 import { escapeHtml, escapeAttr, makePreFocusable } from './build/html.ts'
 import { buildWorkerArtifacts } from './build/worker-artifacts.ts'
-import { minifyBrowserRuntime } from '../scripts/build/runtime-minify.ts'
+import { minifyBrowserRuntime, minifyBrowserScript } from '../scripts/build/runtime-minify.ts'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises'
@@ -249,7 +249,7 @@ async function emitStylesheet() {
 
 async function emitThemeScript() {
   const [copyFeedback, theme] = await Promise.all([Bun.file(join(ROOT, 'shared', 'browser', 'copy-feedback.js')).text(), Bun.file(join(SOURCE_ASSETS, 'theme.js')).text()])
-  await emit('theme.js', copyFeedback + '\n' + theme)
+  await emit('theme.js', await minifyBrowserScript(copyFeedback + '\n' + theme) + '\n')
 }
 
 async function copyDir(srcAbs: string, destRel: string) {
@@ -1894,7 +1894,8 @@ await emitLazyBrowserDemo()
 // Static assets.
 await emitStylesheet()
 await emitThemeScript()
-for (const asset of ['favicon.svg', 'shader-mark.js']) await copySourceAsset(asset)
+await copySourceAsset('favicon.svg')
+await emit('shader-mark.js', await minifyBrowserScript(await Bun.file(join(SOURCE_ASSETS, 'shader-mark.js')).text()) + '\n')
 for (const asset of ['favicon.ico', 'apple-touch-icon.png', 'og-image.png']) await copyFileFrom(join(ROOT, 'public', asset), asset)
 for (const font of HOSTED_FONT_RESOURCES) {
   const verified = VERIFIED_FONT_BY_ID.get(font.identity.id)
