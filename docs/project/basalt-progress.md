@@ -24,7 +24,7 @@ Decision12/13: finish A1 first; only A1 blockers and CI repairs proceed.
 Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Current source
 `ce99443fe` includes upstream decision13, producer-owned snapshot operations,
 async capture, cache-off assessment, memory/shape fixes and literal-only icons.
-Core at e131 passes; joined typechecks/build pending. Exact077 public SVG656/656
+Core at537 passes; joined repository typecheck/build pending. Exact077 public SVG656/656
 matches original9dd in default and look:tufte, no errors/skips. First replay was
 invalidated by root changing HEAD during capture; rejected logs retained, clean
 077 replays passed. Evidence entries below record revision-specific limits.
@@ -4119,3 +4119,27 @@ or package export. Focused9/24, lint8 pass; existing sync7/8 initially passed,
 cost control timed out under concurrent core compilation, exact unchanged30s
 retry passed14.4s. Failure retained. Evidence `async-stage-selection/`.
 Joined review/typechecks/build now pending. No native lazy G8 or cutover claim.
+
+
+## 2026-12-22 20:56 UTC — joined cache/async checks and review repair
+
+Joined537b56e20 passes40 focused tests/1363 assertions across async staging,
+synchronous public staging, final caches and render-stage continuations, plus
+core typecheck and targeted lint3. Exact raw logs:
+`async-cacheoff-joined-{focused,core}.log`, `async-own-plan-lint-final.log`.
+Independent cache-off review found no defect. Async review found that omitting
+an optional plan field could invoke an inherited stagedGraphicalRenderer value.
+537 fixes construction: the owned private plan always has an own field, with
+undefined retaining sync ambient semantics, null retaining explicit off, and
+captured operation retaining retry state. Existing isolated child was extended;
+original optional source fails the actual inherited getter probe, fixed source
+passes. Red log `async-own-plan-red.log`; no consumer guard added. Initial lint
+invocation used missing bunx; a subsequent broader biome check included existing
+format differences. Both logs retained; canonical targeted biome lint passes.
+Repository typecheck/build remain pending; no new public/default cutover.
+
+Quiet window starts after core completion. Other agents have no runtime jobs.
+Contracts is measuring prepared077→b8 heap pair first; root will then measure
+actual staged public paired quick at537 with source fixed. Source edits in
+other lanes do not alter measurement roots. G8 raw/resolved import split is
+being developed; byte-phase work is read-only proposal, not another campaign.
