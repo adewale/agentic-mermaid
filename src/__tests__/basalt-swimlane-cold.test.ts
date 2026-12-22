@@ -13,7 +13,8 @@ cases.push([nested, { padding: 13.141592653589793 }, 'Actual whole source title'
 cases.push([readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-8568.mmd', import.meta.url), 'utf8'), {}, undefined])
 
 test.each(cases)('the whole cold Swimlane producer uses actual source routing and owned raw slab fields: %s', (source, options, title) => {
-  const expected = layoutSwimlane(parseSwimlane(source), options, title), actual = createSwimlaneStorage(parseSwimlane(source), options, title)
+  const expected = layoutSwimlane(parseSwimlane(source), options, title), actual = createSwimlaneStorage(parseSwimlane(source), options, title, source)
+  expect(actual.identities.source).toBe(source)
   const frame = (value: { x: number; y: number; width: number; height: number }) => [value.x, value.y, value.width, value.height]
   expect([actual.geometry.boxes.width[actual.canvas], actual.geometry.boxes.height[actual.canvas]]).toEqual([expected.width, expected.height])
   expect(actual.nodes.map(node => node.id)).toEqual(expected.nodes.map(node => node.id))
