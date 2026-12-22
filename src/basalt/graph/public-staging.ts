@@ -15,8 +15,8 @@ import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { observeCache } from '../../performance-observations.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../render-stages.ts'
 
-/** Private default-off synchronous experiment. No package barrel or render
- * option selects it; work resumed after an await is outside this scope. */
+/** Private default-off selection. The scope is synchronous; async browser
+ * entries capture its operation before awaiting. No public option selects it. */
 export function withBasaltPublicSvg<T>(run: () => T): T {
   return withStagedGraphicalRenderer(renderStagedGraph, run)
 }

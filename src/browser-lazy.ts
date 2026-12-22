@@ -4,6 +4,7 @@ import type { FamilyDescriptor } from './agent/families.ts'
 import type { RenderOptions } from './types.ts'
 import { detectBrowserBuiltinFamilyFromFirstLine, type BrowserBuiltinFamilyId } from './browser-lazy/generated/catalog.ts'
 import { mermaidFirstLine } from './mermaid-source-wrapper.ts'
+import { stagedGraphicalRenderer } from './graphical-staging-slot.ts'
 
 type FamilyModule = { default: FamilyDescriptor }
 type FamilyLoader = () => Promise<FamilyModule>
@@ -72,10 +73,11 @@ export async function renderMermaidSVGAsync(source: string, options: RenderOptio
 /** Receipt-bearing lazy rendering retains the complete canonical contract. */
 export async function renderMermaidSVGWithReceiptAsync(source: string, options: RenderOptions = {}): Promise<import('./svg-api.ts').RenderedSvg> {
   const familyId = detectFamily(source)
+  const stagedRenderer = stagedGraphicalRenderer() ?? null
   options = snapshotAsyncRenderOptions(options)
   try {
     const [{ default: family }, { renderLoadedFamilySvgWithReceipt }] = await Promise.all([FAMILY_LOADERS[familyId](), import('./browser-lazy/render-core.ts')])
-    return renderLoadedFamilySvgWithReceipt(source, options, family)
+    return renderLoadedFamilySvgWithReceipt(source, options, family, stagedRenderer)
   } finally { releaseAsyncRenderOptions(options) }
 }
 

@@ -297,7 +297,11 @@ export function renderResolvedMermaidSVG(
   securityDiagnostics: OutputSecurityDiagnostic[],
   consumeLayout?: GraphicalLayoutConsumer,
 ): ResolvedGraphicalExecution {
-  const staged = request.output === 'svg' && !consumeLayout ? stagedGraphicalRenderer() : undefined
+  let staged: ReturnType<typeof stagedGraphicalRenderer> | null
+  if (request.output === 'svg' && !consumeLayout) {
+    const captured = resolvedRenderExecutionPlanOf(request).stagedGraphicalRenderer
+    staged = captured === undefined ? stagedGraphicalRenderer() : captured
+  }
   const result = staged?.(request, securityDiagnostics)
   if (result) return result
   const layout = measureRenderStage('layout', () => positionFamilyForDirectRender(request))

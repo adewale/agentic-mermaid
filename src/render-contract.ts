@@ -1,3 +1,4 @@
+import { bindCapturedGraphicalRenderer, type StagedGraphicalRenderer } from './graphical-staging-slot.ts'
 import { capturedOptionStyle, RenderConfigError } from './render-options-snapshot.ts'
 export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
@@ -685,6 +686,8 @@ export interface InternalRenderExecutionPlan {
   readonly capabilityDecision: CapabilityDecision
   readonly executionDecision?: RenderExecutionDecision
   readonly textMeasurement?: TextMeasurementExecution
+  /** Internal async selection; undefined keeps the synchronous scope API. */
+  readonly stagedGraphicalRenderer?: StagedGraphicalRenderer | null
 }
 
 /** Structured preflight failure for hosts that need more than an error string. */
@@ -1786,6 +1789,7 @@ function resolveExecutionPlan(
   explicitMermaidConfig?: NonNullable<RenderOptions['mermaidConfig']>,
   onConfigDiagnostic?: NonNullable<RenderOptions['onConfigDiagnostic']>,
   fontMetrics?: RenderOptions['fontMetrics'],
+  stagedRenderer?: StagedGraphicalRenderer | null,
 ): InternalRenderExecutionPlan {
   let mode: InternalRenderExecutionPlan['mode']
   let backend: BackendDescriptor | undefined
@@ -1849,6 +1853,7 @@ function resolveExecutionPlan(
     capabilityDecision,
     ...(executionDecision ? { executionDecision } : {}),
     ...(textMeasurement ? { textMeasurement } : {}),
+    ...(stagedRenderer === undefined ? {} : { stagedGraphicalRenderer: bindCapturedGraphicalRenderer(stagedRenderer) }),
   })
 }
 
@@ -1965,6 +1970,7 @@ export function resolveRenderRequestForExecution(
   output: RenderOutput = 'svg',
   outputOptions?: unknown,
   resolutionOptions: RenderExecutionResolutionOptions = {},
+  stagedRenderer?: StagedGraphicalRenderer | null,
 ): ResolvedRenderRequest {
   const admitted = admitRenderOptionsInput(options)
   const admittedOptions = admitted.serializable as RenderOptions
@@ -2044,6 +2050,7 @@ export function resolveRenderRequestForExecution(
     admittedOptions.mermaidConfig,
     admitted.onConfigDiagnostic,
     admittedOptions.fontMetrics,
+    stagedRenderer,
   )
   const capabilityDecision = executionPlan.capabilityDecision
 
