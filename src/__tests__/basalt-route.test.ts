@@ -1069,7 +1069,8 @@ test('actual producer certificates preserve object identity, own presence and ne
 
 test('lane shape snapshots retain live frames and resolved source geometry through writes and rollback', async () => {
   const { createRouteBaseLanes } = await import('../basalt/graph/route/contract-lanes.ts')
-  const { shapeRoutingProfile } = await import('../shape-outline.ts')
+  const { shapeRoutingProfile, pointOnRoutingBoundary } = await import('../shape-outline.ts')
+  const { routeNodeShape } = await import('../basalt/graph/route/data.ts')
   routeSource('flowchart LR\nsubgraph G[Group]\nS[Source]\nend\nG --> T[Target]', state => {
     const at = state.nodes.findIndex(node => node.source.id === 'S'), row = state.nodes[at]!
     const source = { ...row.source, shape: 'rectangle' as const, semanticShape: 'rect', borders: 'lt', inlineStyle: { rx: '99' } }
@@ -1093,6 +1094,22 @@ test('lane shape snapshots retain live frames and resolved source geometry throu
       const groupShape = lanes.shape(state.nodes.length + group)
       expect(groupShape.shape).toBe('rectangle'); expect(Object.is(groupShape.x, -0)).toBe(true)
       expect(groupShape.width).toBe(240.25)
+      // Independent opposite-edge columns retain the source translation order.
+      setFrame(row.box, 0.1, 0.2, 0.2, 0.4)
+      state.translateBox(row.box, -0.1, -0.2)
+      const translated = state.box(row.box), untouched = state.geometry.snapshot()
+      expect(translated.right).toBe(0.20000000000000004)
+      expect(translated.bottom).toBe(0.4000000000000001)
+      const proposalFrame = { x: -0, y: 17.125, width: 83.25, height: 61.5 }, beforeProposal = { ...proposalFrame }
+      const proposal = routeNodeShape({ ...state.nodes[at]!, source: { ...source, borders: 'lrtb' } }, proposalFrame)
+      const contact = { x: 0, y: 47.875 }
+      expect(proposal.id).toBe(source.id)
+      expect(pointOnRoutingBoundary(shapeRoutingProfile(proposal).boundary, 'W', contact.y)?.y).toBe(contact.y)
+      expect(pointOnRoutingBoundary(shapeRoutingProfile(lanes.shape(at)).boundary, 'W', contact.y)).toBeNull()
+      expect(proposalFrame).toEqual(beforeProposal)
+      proposalFrame.x = 1000
+      expect(Object.is(proposal.x, -0)).toBe(true)
+      expect(state.geometry.snapshot()).toEqual(untouched)
     } finally { state.rollback(frame) }
     const restored = lanes.shape(at), original = state.box(row.box)
     expect({ x: restored.x, y: restored.y, width: restored.width, height: restored.height }).toEqual({ x: original.x, y: original.y, width: original.width, height: original.height })
