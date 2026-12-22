@@ -35,9 +35,8 @@ export function createRouteAccess(state: RouteStorage) {
   const incident = new Map<string, number[]>()
   for (const at of edges) for (const name of new Set([data(at).source, data(at).target])) { const row = incident.get(name) ?? []; row.push(at); incident.set(name, row) }
   const attachments: number[] = [], pairs = new Map<number, Map<number, number>>()
-  let measured = 0, attached = 0, crossings = 0, depth = 0
-  const journal: Array<() => void> = []
-  const remember = (undo: () => void) => { if (depth) journal.push(undo) }
+  let measured = 0, attached = 0, crossings = 0
+  const remember = state.geometry.recordUndo
   const endAttachments = (at: number) => {
     const edge = data(at), route = points(at)
     if (edge.style === 'invisible') return 0
@@ -128,11 +127,10 @@ export function createRouteAccess(state: RouteStorage) {
       return total
     },
     checkpoint() {
-      const frame = state.checkpoint(), start = journal.length
-      depth++
+      const frame = state.checkpoint()
       return {
-        commit() { state.commit(frame); depth--; if (!depth) journal.length = 0 },
-        rollback() { state.rollback(frame); for (let at = journal.length - 1; at >= start; at--) journal[at]!(); journal.length = start; depth-- },
+        commit() { state.commit(frame) },
+        rollback() { state.rollback(frame) },
       }
     },
   }

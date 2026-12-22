@@ -25,7 +25,7 @@ export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement
       const inlineStyle = source.stateComposite ? resolveClassInlineStyle(source.id, graph) : resolveNodeInlineStyle(source.id, graph)
       const at = state.addGroup({ placed: handle, owner: placed.owner, box: placed.box, source, labelBlock, headerHeight: groupHeaderHeight(source, setup.style, labelBlock), children, ...(inlineStyle ? { inlineStyle } : {}) }, parentGroup)
       for (const child of placed.children ?? []) { const group = visit(child, at); if (group !== undefined) children.push(group) }
-      Object.freeze(children)
+      children
       return at
     }
     if (declared.kind === 'node') {

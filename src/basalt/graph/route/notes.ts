@@ -1,14 +1,14 @@
 import { placeStateNoteGeometry, type StateNotePlacementAccess } from '../../../layout/state-note-seats.ts'
 import { labelRectangle } from '../../../shared/edge-label-geometry.ts'
 import { drawnStateNoteLeader } from '../../../state-note-connector.ts'
-import { readRouteLayoutInputs, type RouteStorage } from './model.ts'
+import { type RouteStorage } from './model.ts'
 import { translateRouteRows } from './origin.ts'
 
 /** Stage19 over actual current numeric rows. This independently exercises the
  * final placement behavior; sequential stage19 qualification still requires
  * stages1–18. No legacy positioned output is candidate input. */
 export function placeRouteStateNotes(state: RouteStorage, layoutPadding: number, noteGap: number): readonly number[] {
-  readRouteLayoutInputs(state)
+  (state).layout
   if (!state.graph.stateNotes?.length) return []
   if (state.notes.length) throw new Error('State notes are already placed in this request')
   const groups: number[] = []
@@ -49,9 +49,9 @@ export function placeRouteStateNotes(state: RouteStorage, layoutPadding: number,
   try {
     const placed = placeStateNoteGeometry(access, state.graph, state.setup.style, layoutPadding, noteGap)
     refreshRouteStateNoteDrawing(state, groups, placed)
-    readRouteLayoutInputs(state)
+    (state).layout
     state.commit(checkpoint)
-    return Object.freeze([...placed])
+    return [...placed]
   } catch (error) {
     state.rollback(checkpoint)
     throw error

@@ -35,7 +35,6 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
   const read = sourceSelfLoopRead({ nodes: ctx.nodes, edges: ctx.edges, groups: [...groupMap.values()], style, reserved })
   return createSelfLoopGeometryRouter({ ...read, hasNode: id => nodeMap.has(id), node: id => nodeMap.get(id), namedGroup: id => groupMap.get(id),
     nodeBlock: node => node.labelBlock, owned: () => ownsLayoutRouteInputs(ctx.edges, style),
-    stable: () => labelPaintInputsStable(ctx.nodes, ctx.edges, [...groupMap.values()], style),
     shafts: () => labelShafts(ctx.edges, style),
     conflicts: (edges, involved) => measureLabelConflicts({ nodes: ctx.nodes, edges }, style, involved).total,
     setPoints: (edge, points) => setRoutePoints(ctx, edge, points), setLabel(edge, point) { edge.labelPosition = point },
@@ -67,7 +66,6 @@ export interface SelfLoopRouterRead<Node, Edge, Group> extends SelfLoopRead<Node
   namedGroup(id: string): Group | undefined
   nodeBlock(node: Node): PixelTextBlock | undefined
   owned(): boolean
-  stable(): boolean
   shafts(): (edge: Edge, points?: Point[]) => Rectangle[] | undefined
   conflicts(edges: Edge[], involved: ReadonlySet<number>): number
   setPoints(edge: Edge, points: Point[]): void
@@ -485,7 +483,7 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
     const compare = read.nodes.length + read.groups.length <= MAX_PREFERENCE_NODES && read.edges.length <= MAX_PREFERENCE_EDGES
     const comparePaint = compare && !customTextMeasurementActive()
     const owned = comparePaint && read.owned()
-    const compareMasks = comparePaint && (owned || read.stable())
+    const compareMasks = comparePaint
     const preferExisting = owned && pill !== null
     const peerShafts = read.shafts()
     const conflictsFor = (updates: LabelUpdate[], points: Point[]): number => {

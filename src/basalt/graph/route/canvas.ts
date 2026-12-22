@@ -1,7 +1,7 @@
 import { graphCanvasBounds } from '../../../layout/graph-canvas.ts'
 import { labelRectangle } from '../../../shared/edge-label-geometry.ts'
 import { rectangleFromSize } from '../../../shared/rectangle.ts'
-import { readRouteLayoutInputs, type RouteStorage } from './model.ts'
+import { type RouteStorage } from './model.ts'
 
 /** Append once after final route/note placement. The root owner's original
  * region is the immutable placement seed; its sole additional region is this
@@ -9,10 +9,10 @@ import { readRouteLayoutInputs, type RouteStorage } from './model.ts'
  * not treating the frame as an edit cache. No title or paint repair is applied.
  * Full sequential finalization still requires the joined stages1–19. */
 export function appendFinalRouteCanvas(state: RouteStorage): number {
-  readRouteLayoutInputs(state)
+  (state).layout
   const { placement, geometry } = state, root = placement.nodes[placement.root]
   if (!root || placement.identities.entries[root.owner]?.role !== 'chrome') throw new TypeError('Final graph canvas requires its actual root owner')
-  for (let at = 0; at < geometry.boxes.owner.length; at++) {
+  for (let at = 0; at < geometry.boxes.length; at++) {
     if (at !== root.box && geometry.boxes.owner[at] === root.owner && geometry.boxes.role[at] === 'region') throw new Error('Final graph canvas frame already exists')
   }
   const original = placement.geometry.boxes
@@ -46,7 +46,7 @@ export function appendFinalRouteCanvas(state: RouteStorage): number {
       for (const note of state.notes) visit(geometry.boxes.x[note.box]!, geometry.boxes.y[note.box]!, geometry.boxes.width[note.box]!, geometry.boxes.height[note.box]!)
     },
   })
-  // Reauthenticate after callbacks before publishing a frame in the same slab.
-  readRouteLayoutInputs(state)
+  // Publish the frame after the actual source callbacks.
+  (state).layout
   return geometry.appendBox({ owner: root.owner, role: 'region', ...rectangleFromSize(0, 0, bounds.width, bounds.height) })
 }

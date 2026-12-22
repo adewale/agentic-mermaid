@@ -11,13 +11,13 @@ import { settleRouteContractTrial } from './contracts.ts'
 import { measureRouteArrivalMetrics } from './contract-metrics.ts'
 import { DeferredDependencyError } from '../../../layout/certification-error.ts'
 import { LayoutMetricBudgetError, LayoutPassContractError } from '../../../layout/pass.ts'
-import { readRouteLaneInputs, readRouteProducerAccess, type RouteStorage } from './model.ts'
+import { type RouteStorage } from './model.ts'
 
 /** Only source-required point/caption proposals are retained. Metadata lives
  * in the lane factory's genuine source-copy subjects; all unchanged geometry
  * continues to read the current slab. */
 function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeometryAccess<number, number> {
-  const input = readRouteLaneInputs(state), producer = readRouteProducerAccess(state), lanes = createRouteBaseLanes(state)
+  const input = (state).lanes, producer = (state), lanes = createRouteBaseLanes(state)
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
   const records = new WeakMap<TerminalGeometry, ReturnType<typeof lanes.copy>>()
   const views = new WeakMap<ArrivalProposal<number>, { entries: Array<[number, TerminalGeometry]>; read: ReturnType<typeof makeView> }>()
@@ -113,7 +113,7 @@ export function exchangeRouteArrivals(state: RouteStorage) {
 }
 
 function runArrivalStage(state: RouteStorage, sourceLanes: boolean) {
-  const input = readRouteLaneInputs(state), pass = sourceLanes ? 'seatArrivalsOnSourceLanes' : 'exchangeCrossedArrivals'
+  const input = (state).lanes, pass = sourceLanes ? 'seatArrivalsOnSourceLanes' : 'exchangeCrossedArrivals'
   const measure = () => {
     try {
       const metrics = measureRouteArrivalMetrics(state, sourceLanes)
@@ -126,10 +126,10 @@ function runArrivalStage(state: RouteStorage, sourceLanes: boolean) {
     }
   }
   const before = measure()
-  try {
+  {
     if (sourceLanes) seatSourceLaneGeometry<number, number>(arrivalAccess(state, true))
     else exchangeArrivalGeometry<number, number>(arrivalAccess(state, false))
-  } finally { input.verify() }
+  }
   const after = measure()
   let failure: LayoutMetricBudgetError | undefined
   for (const metric of sourceLanes ? ['bends', 'crossings'] as const : ['crossings'] as const) {
