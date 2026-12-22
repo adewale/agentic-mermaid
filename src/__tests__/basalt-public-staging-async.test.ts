@@ -14,7 +14,7 @@ for (const scenario of ['normal', 'deferred']) test(`async captured staging runs
   expect(deserialize(Buffer.from(native.stdout.trim(), 'base64'))).toEqual(deserialize(Buffer.from(source.stdout.trim(), 'base64')))
 }, 30_000)
 
-for (const scenario of ['off', 'drift', 'policy']) test(`async selection preserves ${scenario} lifecycle`, async () => {
+for (const scenario of ['off', 'drift', 'policy', 'inherited']) test(`async selection preserves ${scenario} lifecycle`, async () => {
   const child = await run(process.execPath, [program, scenario, 'native'], options)
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   expect(JSON.parse(child.stdout)).toEqual({ [scenario]: true })

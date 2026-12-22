@@ -687,7 +687,7 @@ export interface InternalRenderExecutionPlan {
   readonly executionDecision?: RenderExecutionDecision
   readonly textMeasurement?: TextMeasurementExecution
   /** Internal async selection; undefined keeps the synchronous scope API. */
-  readonly stagedGraphicalRenderer?: StagedGraphicalRenderer | null
+  readonly stagedGraphicalRenderer: StagedGraphicalRenderer | null | undefined
 }
 
 /** Structured preflight failure for hosts that need more than an error string. */
@@ -1853,7 +1853,7 @@ function resolveExecutionPlan(
     capabilityDecision,
     ...(executionDecision ? { executionDecision } : {}),
     ...(textMeasurement ? { textMeasurement } : {}),
-    ...(stagedRenderer === undefined ? {} : { stagedGraphicalRenderer: bindCapturedGraphicalRenderer(stagedRenderer) }),
+    stagedGraphicalRenderer: stagedRenderer === undefined ? undefined : bindCapturedGraphicalRenderer(stagedRenderer),
   })
 }
 

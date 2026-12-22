@@ -116,4 +116,16 @@ if (scenario === 'normal' || scenario === 'deferred') {
   assert.ok(stages.mock.calls.length > 0)
   assert.equal(getRenderer(), undefined)
   console.log(JSON.stringify({ policy: true }))
+} else if (scenario === 'inherited') {
+  const request = contract.resolveRenderRequestForExecution(source, options, 'svg')
+  let inheritedReads = 0
+  Object.defineProperty(Object.prototype, 'stagedGraphicalRenderer', { configurable: true, get() { inheritedReads++; throw new Error('Inherited renderer must not run') } })
+  try {
+    const result = withBasaltPublicSvg(() => executeResolvedGraphicalRequest(request))
+    assert.ok(result.svg.length > 0)
+    assert.equal(inheritedReads, 0)
+    assert.equal(writes.mock.calls.length, 1, 'absent captured selection preserves the actual synchronous scope')
+    assert.equal(checks.mock.calls.length, 1)
+  } finally { delete (Object.prototype as { stagedGraphicalRenderer?: unknown }).stagedGraphicalRenderer }
+  console.log(JSON.stringify({ inherited: true }))
 } else throw new Error(`Unknown scenario ${scenario}`)
