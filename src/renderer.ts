@@ -865,13 +865,22 @@ export function isSemanticPathNode(node: Pick<GraphNodeDrawingMetadata, 'shape' 
 export function isOrdinaryImageNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
   return node.semanticShape === 'image' && node.icon === undefined && typeof node.image === 'string' && node.image.length > 0 && node.imageFrame !== undefined && ['rectangle', 'rounded', 'circle'].includes(node.shape) && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
 }
-/** The unresolved icon's existing prepared-text program, not opaque artwork. */
-export function isUnknownIconNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
-  return node.semanticShape === 'icon' && typeof node.icon === 'string' && node.icon.length > 0 && !resolveMindmapIcon(node.icon) && node.image === undefined && node.imageFrame !== undefined && ['rectangle', 'rounded', 'circle'].includes(node.shape) && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
+/** Original icon-before-image choice; pass the actual source reading so the
+ * default adapter keeps its existing Get order and never reads ignored image. */
+function graphIconMediaSelected(icon: GraphNodeDrawingMetadata['icon']): boolean { return Boolean(icon) }
+/** Current media bodies can retain either semantic spelling after successive
+ * metadata declarations. The actual captured frame is never re-derived here. */
+function isCurrentIconMediaNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
+  return (node.semanticShape === 'icon' || node.semanticShape === 'image') && typeof node.icon === 'string' && graphIconMediaSelected(node.icon) && node.imageFrame !== undefined && ['rectangle', 'rounded', 'circle'].includes(node.shape) && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
 }
-/** Same bounded icon source form as the unresolved text branch. */
+/** The unresolved icon's existing prepared-text program, including ignored
+ * image metadata and the genuine frame selected by declaration order. */
+export function isUnknownIconNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
+  return isCurrentIconMediaNode(node) && !resolveMindmapIcon(node.icon!)
+}
+/** Same source media selection, with its actual curated artwork. */
 export function isKnownIconNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
-  return node.semanticShape === 'icon' && typeof node.icon === 'string' && node.icon.length > 0 && !!resolveMindmapIconArtwork(node.icon) && node.image === undefined && node.imageFrame !== undefined && ['rectangle', 'rounded', 'circle'].includes(node.shape) && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
+  return isCurrentIconMediaNode(node) && !!resolveMindmapIconArtwork(node.icon!)
 }
 /** Source provenance, never a coordinate-equality rule. Semantic symbol and
  * cylinder/stack bodies remain derived even when Float64 makes them coincide. */
@@ -1103,8 +1112,8 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
   const size = area ? Math.min(area.width, area.height) : Math.min(28, node.height * 0.4)
   const cx = area ? area.x + area.width / 2 : node.x + node.width / 2
   const y = area ? area.y + (area.height - size) / 2 : node.y + 6
-  if (node.icon) {
-    const glyph = resolveMindmapIcon(node.icon)
+  if (graphIconMediaSelected(node.icon)) {
+    const glyph = resolveMindmapIcon(node.icon!)
     if (glyph) {
       return drawFlowchartIcon(marks, node, cx, y, size, ink, glyph)
     }

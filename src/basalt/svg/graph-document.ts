@@ -123,12 +123,15 @@ function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean) {
   } }
 }
 
-function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument): { svg: string; observation: WrittenGraphWrapper } {
+function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument, final: boolean): { svg: string; observation: WrittenGraphWrapper } {
   const kind = wrapper.kind
   const className = kind === 'edge-label' || kind === 'subgraph' || kind === 'concurrency-region' ? kind : wrapper.className!
   const pose = wrapper.icon?.box, boxes = recorded.geometry.boxes
   if (pose !== undefined && (boxes.owner[pose] !== wrapper.owner || boxes.role[pose] !== 'region')) throw new TypeError('Icon transform requires its current source pose')
-  const icon = wrapper.icon && pose !== undefined ? Object.freeze({ source: wrapper.icon.source, x: boxes.x[pose]!, y: boxes.y[pose]!, scale: boxes.width[pose]! / 24 }) : undefined
+  // The old backend group writes its raw source operands; the original
+  // final finisher formats numeric attributes before hashing scoped CSS.
+  const written = (value: number): number => final ? Number(formatSvgNumber(value)) : value
+  const icon = wrapper.icon && pose !== undefined ? Object.freeze({ source: wrapper.icon.source, x: written(boxes.x[pose]!), y: written(boxes.y[pose]!), scale: written(boxes.width[pose]! / 24) }) : undefined
   const presentation = Object.freeze({ kind, className, ...(icon ? { icon } : {}), ...(wrapper.image ? { image: Object.freeze({ ...wrapper.image, width: String(wrapper.image.width), height: String(wrapper.image.height) }) } : {}),
     ...(wrapper.label !== undefined ? { label: sanitizeDisplayLines(wrapper.label) } : {}), ...(wrapper.shape !== undefined ? { shape: wrapper.shape } : {}), ...(wrapper.semanticShape ? { semanticShape: wrapper.semanticShape } : {}), ...(wrapper.href ? { href: wrapper.href } : {}), ...(wrapper.floatingNoteId !== undefined ? { floatingNoteId: wrapper.floatingNoteId } : {}), ...(wrapper.parentId ? { parentId: wrapper.parentId } : {}), ...(wrapper.from !== undefined ? { from: wrapper.from } : {}), ...(wrapper.to !== undefined ? { to: wrapper.to } : {}), ...(wrapper.target !== undefined ? { target: wrapper.target } : {}), ...(wrapper.side !== undefined ? { side: wrapper.side } : {}) })
   const publicIdentity = kind === 'edge-label' || kind === 'image' || kind === 'icon' ? undefined : Object.freeze({ id: wrapper.publicId!, role: kind === 'subgraph' || kind === 'concurrency-region' ? 'group' : kind })
@@ -177,7 +180,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   for (const event of recorded.events) {
     if (!event.inline) plain('\n' + ' '.repeat(event.indent))
     if (event.kind === 'open') {
-      const written = writeWrapper(event.wrapper, recorded); plain(written.svg)
+      const written = writeWrapper(event.wrapper, recorded, final); plain(written.svg)
       tape.push(Object.freeze({ kind: 'open', order: tape.length, source, ...(ancestors ? { ancestors } : {}), wrapper: written.observation }))
       ancestors = Object.freeze({ wrapper: written.observation, ...(ancestors ? { parent: ancestors } : {}) })
       continue
