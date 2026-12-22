@@ -30,9 +30,15 @@ const [path, mode, third] = process.argv.slice(2)
 // Real Flow/State diagrams; `quick` keeps the five slowest of 22 December and every tenth.
 async function selectDiagrams(set) {
   const { realDiagrams } = await import('../../quality/real-diagrams.ts')
-  const flowState = /^\s*(?:---[\s\S]*?---\s*)?(?:%%.*\n\s*)*(flowchart|graph|stateDiagram)/
+  const { mermaidFirstLine } = await import('../../../src/mermaid-source-wrapper.ts')
+  const { detectCompatibilityGraphFamilyFromFirstLine } = await import('../../../src/shared/family-router.ts')
   const slowest = new Set(['mermaid-3856', 'xmiksay-mermaid-397', 'pele-100', 'mermaid-4813', 'frankenmermaid-14'].map(name => `fixture/${name}.mmd`))
-  return (await realDiagrams()).filter(diagram => flowState.test(diagram.source))
+  // The old regex missed multiline init directives: historical corpus/quick were
+  // 216/27 inputs; canonical header detection selects 217/26 with the same rule.
+  return (await realDiagrams()).filter(diagram => {
+    const family = diagram.family ?? detectCompatibilityGraphFamilyFromFirstLine(mermaidFirstLine(diagram.source))
+    return family === 'flowchart' || family === 'state'
+  })
     .filter((diagram, index) => set !== 'quick' || slowest.has(diagram.id) || index % 10 === 0)
 }
 const read = file => JSON.parse(readFileSync(file, 'utf8'))
