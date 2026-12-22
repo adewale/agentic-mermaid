@@ -7,7 +7,7 @@
 import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup } from '../types.ts'
 import type { FamilyId, RenderedLayout } from './types.ts'
 import { toFinite } from './types.ts'
-import { labelBoundsFields, labelGeometryFields, objectProjection } from '../positioned-views/label-geometry.ts'
+import { labelBoundsFields, labelGeometryFields, projectionFromEntries } from '../positioned-views/label-geometry.ts'
 export { retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/label-geometry.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
@@ -61,6 +61,12 @@ export interface GraphProjectionRead<Node, Edge, Group> {
   concurrency(group: Group): boolean | undefined
   headerHeight(group: Group): number | undefined
 }
+const objectProjection: GraphProjectionSink<unknown> = {
+  value: value => value,
+  record: fields => projectionFromEntries(fields),
+  list: values => values,
+}
+
 export function positionedGraphToRenderedView(p: PositionedGraph, opts: { debug?: boolean } = {}): Omit<RenderedLayout, 'kind' | 'regions' | 'actions'> {
   // Only this old adapter materializes the public compatibility object.
   return projectGraphFields<PositionedNode, PositionedEdge, PositionedGroup, unknown>({

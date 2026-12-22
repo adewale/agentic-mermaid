@@ -3,8 +3,8 @@ import { toFinite } from '../agent/types.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import type { GraphProjectionSink } from '../agent/layout-to-rendered.ts'
 
-const projectionFromEntries = Object.fromEntries
-export const objectProjection: GraphProjectionSink<unknown> = {
+export const projectionFromEntries = Object.fromEntries
+const objectProjection: GraphProjectionSink<unknown> = {
   value: value => value,
   record: fields => projectionFromEntries(fields),
   list: values => values,
