@@ -29,8 +29,8 @@ function resolveMindmapIconSource<T>(raw: string, use: (glyph: MindmapIconGlyph,
   const meaningful = tokens.findLast(token => !['fa', 'fas', 'far', 'fab', 'mdi'].includes(token)) ?? ''
   const name = meaningful.replace(/^(?:fa-|mdi-)/, '')
   const localName = name === 'book-open' ? 'book' : name === 'skull-outline' ? 'skull' : name
-  const local = LOCAL_ICONS[localName]
-  if (local) return use({ viewBox: '0 0 24 24', paths: local, source: 'bundled-symbol' }, Object.hasOwn(LOCAL_ICONS, localName) ? localName : undefined)
+  const local = Object.hasOwn(LOCAL_ICONS, localName) ? LOCAL_ICONS[localName] : undefined
+  if (local) return use({ viewBox: '0 0 24 24', paths: local, source: 'bundled-symbol' }, localName)
 
   const architecture = resolveArchitectureIcon(raw) ?? resolveArchitectureIcon(`mdi:${name}`)
   return architecture
