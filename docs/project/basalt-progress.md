@@ -78,6 +78,31 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Marker semantics and a rejected performance hypothesis
+
+The first actual-tangent prototype correctly detected a serialized collapsed
+curve but lost a sole `MARKER_OCCLUDED` failure under an unrelated opaque cover,
+returning unverified. That version was stopped and remains isolated. Raw complete
+before/after receipts: `/workspace/basalt-artifacts/written-marker-inputs/`.
+
+SVG defines positive-x direction when the entire path has zero length and still
+draws markers on zero-length segments. Official source: [Path directionality](https://github.com/w3c/svgwg/blob/main/master/paths.bs#L945),
+blob `6a9107ccf5f0b7243fa271faa815afd7b76adc18`; exact excerpts are retained in
+`/workspace/basalt-evidence/svg-degenerate-marker-spec.json`. Independent Chromium
+and resvg pixel checks agree: auto equals explicit0, differs from90, and paints
+84 pixels for fully coincident line, quadratic and cubic programmes. Initial
+sandbox EPERM and unchanged elevated replay remain in `degenerate-marker-interop*`.
+The revised WIP uses that rule only when every emitted endpoint/control exactly
+coincides; its isolated covered case again reports the specific failure. Whole
+receipt/cap qualification is pending; no weak failure or raw-tangent fallback lands.
+
+The suspected label-only marker-index rebuild was not observed. Flowchart50 had
+85 wrapper resets but39 actual lazy builds; Mermaid3856 had11/9. Every noninitial
+build followed an effective route write; label/irrelevant-only builds were zero.
+No cache/invalidation change was made. Instrumentation was removed byte-for-byte;
+evidence is in `/workspace/basalt-artifacts/marker-rebuild-diagnosis/`. Next work
+narrows copied shape metadata while keeping fresh snapshots of live coordinates.
+
 ### 2026-12-22 — Query/reference cleanup and emitted viewport qualified
 
 At clean `97f85bf71`, the metadata and index followups preserve all public SVGs
