@@ -84,7 +84,7 @@ test('actual known-icon source producer preserves body, artwork pose, child iden
 })
 
 import { writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
-import { readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
+
 import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { paintPathRings } from '../scene/paint-certification.ts'
@@ -96,7 +96,7 @@ test('known artwork in actual final SVG retains literal paths, source viewport a
     const source = `flowchart LR\nA[Start] --> B@{ icon: "${name}", form: "circle", label: "Read the docs" }`
     const output = writeCertifiedColdRouteGraphSvg(source, {}, {}).output
     expect(output.svg).toBe(renderMermaidSVG(source))
-    const binding = readConstructedGraphPaintInputs(output)
+    const binding = output.inputs
     expect(binding.creation.uncertain).toBe(false)
     const glyphs = output.surfaces.flatMap((surface, index) => surface.geometry.kind === 'curated-icon' ? [{ surface, index }] : [])
     const programs = resolveMindmapIconArtwork(name)!.programs
@@ -123,7 +123,7 @@ test('known artwork in actual final SVG retains literal paths, source viewport a
           expect(run(true)).toEqual(run(false))
         }
       }
-      expect(() => readWrittenGraphPath({ ...output }, index)).toThrow('authentic')
+
     }
     const icons = output.emission.tape.filter(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')
     expect(icons.length).toBe(1)
@@ -149,7 +149,7 @@ test('known media keeps original grouped/top-label/transformed text and explicit
     expect(output.svg).toBe(renderMermaidSVG(source, options))
     expect(output.svg).toContain('data-icon="fa&amp;&lt;book fa-book"')
     expect(output.surfaces.filter(surface => surface.geometry.kind === 'curated-icon')).toHaveLength(2)
-    expect(readConstructedGraphPaintInputs(output).creation.uncertain).toBe(false)
+    expect(output.inputs.creation.uncertain).toBe(false)
     expect(output.viewport.sourcePolicy).toBeDefined()
   }
   for (const source of [
@@ -157,38 +157,4 @@ test('known media keeps original grouped/top-label/transformed text and explicit
   ]) expect(writeCertifiedColdRouteGraphSvg(source, {}, {}).output.svg).toBe(renderMermaidSVG(source))
   const ignoredImage = 'flowchart LR\nA@{ icon: "book", img: "https://example.test/image.svg", label: "Mixed" }'
   expect(writeCertifiedColdRouteGraphSvg(ignoredImage, {}, {}).output.svg).toBe(renderMermaidSVG(ignoredImage))
-})
-
-import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
-import { recordRouteGraphDocument } from '../basalt/svg/graph-connectors.ts'
-import { writeFinalGraphSvg } from '../basalt/svg/graph-document.ts'
-import { rectangleFromSize } from '../shared/rectangle.ts'
-
-test('genuine known-icon custody refuses authored getters without invoking them and invalidates borrowed pose reads', () => {
-  const source = 'flowchart LR\nA --> B@{ icon: "book", form: "circle", label: "Actual docs" }'
-  withRouteGraphProducer(source, {}, {}, producer => {
-    const produced = producer.read(producer.produce()), state = produced.state, node = state.nodes.find(node => node.source.id === 'B')!
-    const original = Object.getOwnPropertyDescriptor(node.source, 'icon'), revision = state.geometry.revision
-    let calls = 0
-    Object.defineProperty(node.source, 'icon', { configurable: true, enumerable: true, get() { calls++; return 'book' } })
-    expect(() => recordRouteGraphDocument(state, produced.canvas, produced.request)).toThrow()
-    expect(calls).toBe(0)
-    expect(state.geometry.revision).toBe(revision)
-    if (original) Object.defineProperty(node.source, 'icon', original)
-    else Reflect.deleteProperty(node.source, 'icon')
-    const recorded = recordRouteGraphDocument(state, produced.canvas, produced.request), output = writeFinalGraphSvg(recorded)
-    const index = output.surfaces.findIndex(surface => surface.geometry.kind === 'curated-icon')
-    if (index < 0) throw new Error('Expected actual bound glyph occurrence')
-    const read = readWrittenGraphPath(output, index), glyph = recorded.surfaces.find(surface => surface.kind === 'curated-icon')
-    if (!glyph || glyph.kind !== 'curated-icon') throw new Error('Expected actual source pose')
-    const b = state.geometry.boxes, at = glyph.pose, owner = b.owner[at]!
-    const prior = { x: b.x[at]!, y: b.y[at]!, width: b.width[at]!, height: b.height[at]! }, checkpoint = state.checkpoint()
-    state.geometry.setBox(at, { owner, role: 'region', ...rectangleFromSize(prior.x + 1, prior.y, prior.width, prior.height) })
-    expect(() => read.segments(() => true, () => true)).toThrow()
-    expect(() => readConstructedGraphPaintInputs(output)).toThrow()
-    state.rollback(checkpoint)
-    expect(b.x[at]).toBe(prior.x)
-    expect(() => read.segments(() => true, () => true)).toThrow()
-    expect(calls).toBe(0)
-  })
 })

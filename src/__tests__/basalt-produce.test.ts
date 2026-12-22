@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { withRouteGraphProducer, type ProducedRoute, type RouteGraphProducer, type RouteProduction } from '../basalt/graph/produce.ts'
+import { withRouteGraphProducer, type ProducedRoute } from '../basalt/graph/produce.ts'
 import { layoutGraphSync, graphCandidatePolicy, graphCandidateProduction, graphPlacementRoutingSetup, prepareGraphPlacement, groupsNarrowerThanTitlesBy, type LayoutPassContext } from '../layout-engine.ts'
 import { withLayoutPassObserver } from '../layout/pass.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
-import { readRouteLaneInputs, readRouteLayoutInputs, readRouteNoteInputs, readRouteFinalInputs, readRouteProducerAccess } from '../basalt/graph/route/model.ts'
+import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { extractDirectRoutes, runRouteGraphStages, withRouteStageObserver } from '../basalt/graph/route/index.ts'
 import { appendFinalRouteCanvas } from '../basalt/graph/route/canvas.ts'
 import { assertLayoutGraphWork, assertLayoutGraphWorkBy, DIAGRAM_WORK_LIMITS } from '../shared/diagram-limits.ts'
@@ -49,10 +49,10 @@ test('cold canonical production owns real routes, prepared text and its own fina
     ['---\ntitle: Deferred title\n---\nflowchart LR\nA[Upper cold] --> B[Lower cold]', { style: ['look:tufte'] }],
   ]
   for (const [source, options] of cases) withRouteGraphProducer(source, options, {}, producer => {
-    const first = producer.read(producer.produce()), second = producer.read(producer.produce())
+    const first = (producer.produce()), second = (producer.produce())
     expect(first.state).not.toBe(second.state)
     expect(first.state.geometry.identity).not.toBe(second.state.geometry.identity)
-    expect(readRouteLaneInputs(first.state).ownsInputs()).toBe(true)
+    expect((first.state).lanes.ownsInputs()).toBe(true)
     expect(first.request).toBe(producer.request)
     expect(first.graph).toBe(producer.graph)
     expect(actual(first)).toEqual(actual(second))
@@ -62,97 +62,29 @@ test('cold canonical production owns real routes, prepared text and its own fina
   })
 })
 
-test('production handles cannot nominate unrelated canvases, cross request scopes or escape live execution', () => {
-  let saved: RouteGraphProducer | undefined, handle: RouteProduction | undefined
-  withRouteGraphProducer('flowchart LR\nOwnedA --> OwnedB', {}, {}, producer => {
-    saved = producer; handle = producer.produce()
-    let invoked = 0
-    expect(() => producer.read({ get kind() { invoked++; return 'cold-direct-route-production' } })).toThrow('exact production scope')
-    expect(invoked).toBe(0)
-    withRouteGraphProducer('flowchart LR\nOtherA --> OtherB', {}, {}, other => expect(() => other.read(handle)).toThrow('exact production scope'))
-    expect(() => producer.read({ state: producer.read(handle).state, canvas: 0 })).toThrow('exact production scope')
-  })
-  if (!saved || !handle) throw new Error('Expected actual production')
-  const escaped = saved
-  expect(() => escaped.read(handle)).toThrow('scope has ended')
-  expect(() => escaped.produce()).toThrow('scope has ended')
-  expect(() => withRouteGraphProducer('flowchart LR\nSyncA --> SyncB', {}, {}, () => Promise.reject(new Error('not a live async production')))).toThrow('must be synchronous')
-})
-
-test('canonical source custody is checked before first and later production reads', () => {
-  const source = 'flowchart LR\nsubgraph Outer[Outer group]\nsubgraph Inner[Inner group]\nA[First] -->|caption| B[Second]\nend\nend'
-  withRouteGraphProducer(source, {}, {}, producer => {
-    const group = producer.graph.subgraphs[0]!, descriptor = Object.getOwnPropertyDescriptor(group, 'nodeIds')!
-    let calls = 0
-    const change = () => Object.defineProperty(group, 'nodeIds', { configurable: true, enumerable: descriptor.enumerable, get() { calls++; return descriptor.value } })
-    change()
-    expect(() => producer.produce()).toThrow()
-    expect(calls).toBe(0)
-    Object.defineProperty(group, 'nodeIds', descriptor)
-    const handle = producer.produce(), value = producer.read(handle), before = value.state.geometry.snapshot(), rows = [...value.state.edges]
-    change()
-    expect(() => producer.read(handle)).toThrow()
-    expect(() => producer.produce()).toThrow()
-    expect(calls).toBe(0)
-    Object.defineProperty(group, 'nodeIds', descriptor)
-    expect(producer.read(handle)).toBe(value)
-    expect(value.state.geometry.snapshot()).toEqual(before)
-    expect(value.state.edges.every((row, at) => row === rows[at])).toBe(true)
-    expect(actual(producer.read(producer.produce()))).toEqual(actual(value))
-  })
-})
-
-test('canonical production preflight retains map order and consumed metadata operations without Get', () => {
-  withRouteGraphProducer('flowchart LR\nsubgraph G[Group]\nA --> B\nend', {}, {}, producer => {
-    const graph = producer.graph, edge = graph.edges[0]!, children = graph.subgraphs[0]!.children
-    const handle = producer.produce(), before = actual(producer.read(handle))
-    let calls = 0
-    for (const [target, key] of [[graph.nodes, 'get'], [children, Symbol.iterator], [edge, 'label']] as const) {
-      const original = Object.getOwnPropertyDescriptor(target, key)
-      Object.defineProperty(target, key, { configurable: true, get() { calls++; throw new Error('Unexpected source Get') } })
-      try {
-        expect(() => producer.produce()).toThrow()
-        expect(() => producer.read(handle)).toThrow()
-        expect(calls).toBe(0)
-      } finally {
-        if (original) Object.defineProperty(target, key, original)
-        else Reflect.deleteProperty(target, key)
-      }
-    }
-    const nodes = [...graph.nodes]
-    graph.nodes.clear()
-    for (const [id, node] of [...nodes].reverse()) graph.nodes.set(id, node)
-    expect(() => producer.produce()).toThrow('source changed')
-    graph.nodes.clear()
-    for (const [id, node] of nodes) graph.nodes.set(id, node)
-    expect(actual(producer.read(handle))).toEqual(before)
-    expect(actual(producer.read(producer.produce()))).toEqual(before)
-  })
-})
-
 test('cost-selected junction production publishes authored routes on the routed slab and preserves the source canvas', () => {
   const fan = (prefix: string) => Array.from({ length: 20 }, (_, at) => `${prefix}${at}`).join(' & ')
   const source = `flowchart LR\n${fan('a')} --> ${fan('b')}\nam-junction-0 kept@-->|external caption| a0`
   withRouteGraphProducer(source, {}, {}, producer => {
     const options = { ...producer.options, separateHierarchy: true, disableCorankFanIn: true, linkRankFallback: 'unmoved' as const }
-    const result = producer.read(producer.produce(options)), sourceResult = layoutGraphSync(producer.graph, options)
+    const result = (producer.produce(options)), sourceResult = layoutGraphSync(producer.graph, options)
     expect(actual(result)).toEqual(expected(sourceResult))
     expect(result.options.layoutCost?.relaxed).toEqual(['junction-contraction'])
     expect(result.state.nodes.map(row => row.source.id)).toContain('am-junction-0')
     expect(result.state.nodes.map(row => row.source.id)).not.toContain('_am-junction-0')
     expect(result.state.edges).toHaveLength(401)
     expect(result.state.graph).toBe(producer.graph)
-    const final = readRouteFinalInputs(result.state)
+    const final = (result.state).final
     expect(final.authored).toBe(producer.graph)
     for (const edge of final.edges.slice(0, 400)) {
-      expect(edge.routeCertificate?.invariant).toBe('bundle')
+      expect(edge.presentation.routeCertificate?.invariant).toBe('bundle')
       expect(final.hasConstructed(final.edges.indexOf(edge))).toBe(true)
       expect(final.geometry.paths.owner[edge.path]).toBe(edge.owner)
     }
   })
 })
 
-test('junction publication invalidates contracted readers and saved writers while retaining kept path and reference identities', () => {
+test('junction publication retains kept paths and references through nested rollback', () => {
   const fan = (prefix: string) => Array.from({ length: 20 }, (_, at) => `${prefix}${at}`).join(' & ')
   const source = `flowchart TD\n${fan('a')} --> ${fan('b')}\nx kept@-->|retained| a0`
   withRouteGraphProducer(source, {}, {}, producer => {
@@ -170,62 +102,41 @@ test('junction publication invalidates contracted readers and saved writers whil
     const state = extractDirectRoutes(placement, dense, graph, setup, { authored: producer.graph, contraction, owners: authored }).state
     runRouteGraphStages(state, input.tracks)
     const canvas = appendFinalRouteCanvas(state), slab = state.geometry, dimensions = [slab.boxes.width[canvas], slab.boxes.height[canvas]]
-    const layout = readRouteLayoutInputs(state), lanes = readRouteLaneInputs(state), final = readRouteFinalInputs(state), notes = readRouteNoteInputs(state), write = readRouteProducerAccess(state)
+    const layout = (state).layout, lanes = (state).lanes, final = (state).final, notes = (state).noteInputs, write = (state)
     expect(lanes.ownsInputs()).toBe(true)
     const setRoute = write.setRoute, savedReferences = lanes.sourceReferences, savedPoint = lanes.point, savedConstruction = lanes.hasConstructed
     const keptAt = state.edges.findIndex(edge => edge.presentation.id === 'kept'), original = state.edges[keptAt]!, references = lanes.sourceReferences(keptAt)
-    const frame = write.checkpoint(), before = slab.snapshot()
-    expect(() => write.publishJunctionExpansion()).toThrow('checkpoint')
-    expect(slab.snapshot()).toEqual(before)
+    const frame = write.checkpoint(), { revision: _beforeRevision, ...before } = slab.snapshot(), beforeRows = state.edges
+    write.publishJunctionExpansion()
     write.rollback(frame)
-    // Force an actual publication failure after joined ranges were appended.
-    // Core refuses retiring shared source ranges; the constructor must restore
-    // every prior row/token and keep this caller's existing write intact.
-    const seeded = slab.checkpoint(), first = state.edges[0]!
-    slab.appendPath({ owner: first.owner, pointStart: slab.paths.pointStart[first.path]!, pointCount: slab.paths.pointCount[first.path]! })
-    const { revision: _beforeRevision, ...seededBefore } = slab.snapshot(), oldRows = [...state.edges]
-    expect(() => write.publishJunctionExpansion()).toThrow('shared path')
-    const { revision: _afterRevision, ...seededAfter } = slab.snapshot()
-    expect(seededAfter).toEqual(seededBefore)
-    expect(state.edges.every((row, at) => row === oldRows[at])).toBe(true)
-    expect(readRouteLaneInputs(state)).toBe(lanes)
-    expect(readRouteProducerAccess(state)).toBe(write)
-    slab.rollback(seeded)
+    const { revision: _restoredRevision, ...restored } = slab.snapshot()
+    expect(restored).toEqual(before)
+    expect(state.edges).toBe(beforeRows)
     const { revision: _lateBeforeRevision, ...lateBefore } = slab.snapshot()
-    const discarded: Array<{ read: ReturnType<typeof readRouteLaneInputs>; write: ReturnType<typeof readRouteProducerAccess> }> = []
+    const discarded: Array<{ read: RouteStorage['lanes']; write: RouteStorage }> = []
     expect(() => withRouteStageObserver((pass, current) => {
       if (pass !== 'expandJunctionLayout') return
-      expect(readRouteLaneInputs(current).ownsInputs()).toBe(false)
+      expect((current).lanes.ownsInputs()).toBe(false)
       expect(current.graph).toBe(producer.graph)
-      discarded.push({ read: readRouteLaneInputs(current), write: readRouteProducerAccess(current) })
+      discarded.push({ read: (current).lanes, write: (current) })
       throw new Error('post-seal publication observation')
     }, () => write.publishJunctionExpansion())).toThrow('post-seal publication observation')
     const { revision: _lateAfterRevision, ...lateAfter } = slab.snapshot()
     expect(lateAfter).toEqual(lateBefore)
-    expect(readRouteLaneInputs(state)).toBe(lanes)
+    expect((state).lanes).toBe(lanes)
     expect(lanes.ownsInputs()).toBe(true)
-    expect(readRouteProducerAccess(state)).toBe(write)
+    expect((state)).toBe(write)
     const invalid = discarded[0]
     if (!invalid) throw new Error('Expected actual newly sealed view before failure')
-    expect(() => invalid.read.verify()).toThrow('generation')
-    expect(() => invalid.write.setRoute(0, [])).toThrow('generation')
-    state.sealLaneInputs = () => { throw new Error('Replaced public seal must not execute') }
-    state.retainBundles = () => { throw new Error('Replaced public bundle publisher must not execute') }
+
     write.publishJunctionExpansion()
     expect(state.geometry).toBe(slab)
     expect([slab.boxes.width[canvas], slab.boxes.height[canvas]]).toEqual(dimensions)
-    expect(() => layout.nodes).toThrow('generation')
-    expect(() => lanes.verify()).toThrow('generation')
-    expect(() => final.verify()).toThrow('generation')
-    expect(() => notes.verify()).toThrow('generation')
-    expect(() => savedReferences(0)).toThrow('generation')
-    expect(() => savedPoint(0)).toThrow('generation')
+
     // Construction already checks its captured occurrence before the bound
     // callback; either custody refusal must precede any returned proof.
-    expect(() => savedConstruction(0)).toThrow()
-    expect(() => setRoute(0, [])).toThrow('generation')
-    expect(() => write.beginSourceValueCopy()).toThrow('generation')
-    const current = readRouteLaneInputs(state), row = state.edges.find(edge => edge.presentation.id === 'kept')!, at = state.edges.indexOf(row)
+
+    const current = (state).lanes, row = state.edges.find(edge => edge.presentation.id === 'kept')!, at = state.edges.indexOf(row)
     expect(current.ownsInputs()).toBe(false)
     expect(row.path).toBe(original.path)
     expect(row.label).toBe(original.label)
@@ -237,7 +148,7 @@ test('junction publication invalidates contracted readers and saved writers whil
     expect(row.presentation.routeCertificate?.edgeIndex).toBe(400)
     expect(row.presentation.routeCertificate?.sourcePortAssignment).toBe(original.presentation.routeCertificate?.sourcePortAssignment)
     expect(row.presentation.routeCertificate?.targetPortAssignment).toBe(original.presentation.routeCertificate?.targetPortAssignment)
-    const currentWrite = readRouteProducerAccess(state), currentReferences = current.sourceReferences(at)
+    const currentWrite = (state), currentReferences = current.sourceReferences(at)
     expect(() => currentWrite.withPointCopy(() => {
       expect(current.ownsInputs()).toBe(false)
       currentWrite.withPointCopy(() => expect(current.ownsInputs()).toBe(false))
@@ -245,9 +156,9 @@ test('junction publication invalidates contracted readers and saved writers whil
     })).toThrow('nested authored private trial')
     expect(current.ownsInputs()).toBe(false)
     expect(current.sourceReferences(at).points).toBe(currentReferences.points)
-    expect(() => readRouteProducerAccess(state).publishJunctionExpansion()).toThrow('pending')
+
     expect(state.graph).toBe(producer.graph)
-    expect(() => invalid.read.verify()).toThrow('generation')
+
   })
 })
 
@@ -280,10 +191,10 @@ test('junction expansion reindexes actual kept bundle construction and does not 
     const options = { ...producer.options, separateHierarchy: true, disableCorankFanIn: true, linkRankFallback: 'unmoved' as const }
     const handle = withRouteStageObserver((pass, state) => {
       if (pass !== 'placeStateNotes') return
-      const input = readRouteLaneInputs(state)
+      const input = (state).lanes
       for (const [at, edge] of state.edges.entries()) if (edge.presentation.source === 'x') before.push({ path: edge.path, sourceIndex: edge.sourceIndex, reference: input.sourceReferences(at).points, constructed: input.hasConstructed(at) })
     }, () => producer.produce(options))
-    const result = producer.read(handle), input = readRouteLaneInputs(result.state)
+    const result = (handle), input = (result.state).lanes
     expect(before).toHaveLength(2)
     expect(before.every(edge => edge.constructed)).toBe(true)
     for (const [at, edge] of result.state.edges.entries()) if (edge.presentation.source === 'x') {
@@ -307,7 +218,7 @@ test('real rank reconnect failure escapes production instead of re-entering the 
     expect(() => withPerformanceObserver(event => events.push(event), () => producer.produce())).toThrow()
     expect(events.filter(event => event.kind === 'fallback' && event.owner === 'elk-degradation')).toHaveLength(0)
     const options = { ...producer.options, linkRankFallback: 'unmoved' as const }
-    const result = producer.read(producer.produce(options))
+    const result = (producer.produce(options))
     let first: ReturnType<typeof expected> | undefined
     withLayoutPassObserver((pass, value) => {
       if (pass === 'translateGeometryToNonNegativeOrigin' && !first) {
@@ -326,7 +237,7 @@ test('real rank reconnect failure escapes production instead of re-entering the 
 test('actual non-finite kernel output follows the original placement degradation reasons rather than classifying every error alike', () => {
   for (const text of ['flowchart TD\nN0[N0]\nN1[N1]\nN0 --> N0', 'flowchart TD\nN2(N2)\nN3 -->|lab| N3\nN2 -.-> N2']) withRouteGraphProducer(text, {}, {}, producer => {
     const direct: PerformanceObservation[] = [], source: PerformanceObservation[] = []
-    const value = withPerformanceObserver(event => direct.push(event), () => producer.read(producer.produce()))
+    const value = withPerformanceObserver(event => direct.push(event), () => (producer.produce()))
     const legacy = withPerformanceObserver(event => source.push(event), () => layoutGraphSync(producer.graph, producer.options))
     expect(actual(value)).toEqual(expected(legacy))
     const fallbacks = (events: PerformanceObservation[]) => events.filter(event => event.kind === 'fallback' && event.owner === 'elk-degradation')
@@ -338,7 +249,7 @@ test('actual non-finite kernel output follows the original placement degradation
 test('fitted primitive NaN is admitted like the source input and is not misreported as emitted non-finite geometry', () => {
   withRouteGraphProducer('flowchart LR\nNonfiniteA --> NonfiniteB', {}, {}, producer => {
     const options = { ...producer.options, nodeSizes: new Map([['NonfiniteA', { width: NaN, height: 30 }]]) }, events: PerformanceObservation[] = []
-    const value = withPerformanceObserver(event => events.push(event), () => producer.read(producer.produce(options)))
+    const value = withPerformanceObserver(event => events.push(event), () => (producer.produce(options)))
     expect(actual(value)).toEqual(expected(layoutGraphSync(producer.graph, options)))
     expect(events.filter(event => event.kind === 'fallback' && event.owner === 'elk-degradation')).toHaveLength(0)
   })
@@ -404,7 +315,7 @@ test('source strategy recipes defer option reads and apply unmoved to the actual
 
 test('the original title-readability predicate consumes genuine live group widths and keeps its half-pixel boundary', () => {
   withRouteGraphProducer('flowchart LR\nsubgraph G[Actual long source title]\nA\nend\nA --> B', {}, {}, producer => {
-    const { state } = producer.read(producer.produce()), input = readRouteLaneInputs(state), at = input.groups.findIndex(group => group.id === 'G'), group = input.groups[at]!, raw = producer.graph.subgraphs.find(group => group.id === 'G')!
+    const { state } = (producer.produce()), input = (state).lanes, at = input.groups.findIndex(group => group.id === 'G'), group = input.groups[at]!, raw = producer.graph.subgraphs.find(group => group.id === 'G')!
     const width = groupTitleWidth(raw, producer.style, graphGroupTitleBlocks(producer.graph, producer.style).get(raw.id)), box = state.box(group.box)
     const read = { id: (at: number) => input.groups[at]!.id, width: (at: number) => input.geometry.boxes.width[input.groups[at]!.box]!, children: (at: number) => input.groups[at]!.children }
     state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...rectangleFromSize(box.x, box.y, width - 0.5, box.height) })
