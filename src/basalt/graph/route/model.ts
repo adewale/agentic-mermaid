@@ -16,7 +16,7 @@ import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, construct
 import { bindLayoutRouteEligibility, ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout/route-values.ts'
 import type { GraphPlacementInputObservation } from '../../../layout-engine.ts'
-import type { MermaidGraph, MermaidNode, MermaidSubgraph, PositionedEdge, StateNoteSpec } from '../../../types.ts'
+import type { MermaidGraph, MermaidNode, MermaidSubgraph, PositionedEdge, PositionedGroup, StateNoteSpec } from '../../../types.ts'
 import type { resolveNodeInlineStyle } from '../../../color-resolver.ts'
 import { type PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { resolveLabelContent, type LabelContent } from '../../../shared/display-text.ts'
@@ -111,7 +111,7 @@ export interface RouteDrawingInputs {
   readonly geometry: GeometrySlab<'raw-pixel'>
   readonly identities: IdentityTable
   readonly nodes: readonly (Pick<RouteNode, 'owner' | 'box' | 'labelBlock' | 'inlineStyle' | 'classNames' | 'iconFallbackBlock'> & { readonly source: Readonly<Pick<MermaidNode, 'id' | 'label' | 'labelContent' | 'shape' | 'semanticShape' | 'borders' | 'floatingNoteId' | 'href' | 'icon' | 'image' | 'imageFrame' | 'iconForm'>> })[]
-  readonly groups: readonly (Pick<RouteGroup, 'owner' | 'box' | 'children' | 'labelBlock' | 'headerHeight' | 'inlineStyle'> & { readonly source: Readonly<Pick<MermaidSubgraph, 'id' | 'label' | 'labelContent' | 'concurrencyRegion' | 'headerMinHeight' | 'titleOffset' | 'poolLane' | 'sideHeader'>> })[]
+  readonly groups: readonly (Pick<RouteGroup, 'owner' | 'box' | 'children' | 'labelBlock' | 'headerHeight' | 'inlineStyle'> & { readonly source: Readonly<Pick<MermaidSubgraph, 'id' | 'label' | 'labelContent' | 'concurrencyRegion' | 'headerMinHeight' | 'titleOffset'> & Pick<PositionedGroup, 'poolLane' | 'sideHeader'>> })[]
   readonly edges: readonly Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'label' | 'labelPositionPresent' | 'presentation' | 'labelBlock'>[]
   readonly notes: readonly Omit<RouteNote, 'sourceIndex'>[]
   point(at: number): { x: number; y: number }
@@ -263,7 +263,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const before = edges.map(edge => ({ path: edge.path, route: sourcePaths.get(edge.path)!, label: edge.label, anchor: edge.label === undefined ? undefined : sourceAnchors.get(edge.label), anchorReference: edge.label === undefined ? undefined : anchorReferences.get(edge.label) }))
       for (const row of before) {
         const version = {}
-        sourcePath(row.path, { version, vertices: row.route.vertices.map((_, vertex) => ({ path: row.path, version, vertex })), reference: {}, pointReferences: row.route.vertices.map(() => {}) })
+        sourcePath(row.path, { version, vertices: row.route.vertices.map((_, vertex) => ({ path: row.path, version, vertex })), reference: {}, pointReferences: row.route.vertices.map(() => ({})) })
         if (row.label !== undefined) { sourceAnchor(row.label, undefined); anchorReference(row.label, {}) }
       }
       return { publish(pointsChanged: (at: number) => boolean, labelChanged: (at: number) => boolean) {
@@ -342,7 +342,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     /** A claim from the actual route storage. Auditors still prove current
      * geometry; retain the exact object and ordinary field insertion order. */
     setRouteCertificate(at: number, certificate: NonNullable<RouteEdge['presentation']['routeCertificate']>): void {
-      const edge = edges[at]
+      const edge = edges[at]!
       if (Object.hasOwn(edge.presentation, 'routeCertificate') && edge.presentation.routeCertificate === certificate) return
       remember(() => { edges[at] = edge }); edges[at] = { ...edge, presentation: { ...edge.presentation, routeCertificate: certificate } }
     },
@@ -538,7 +538,7 @@ export function restoreCachedRouteDrawing(operation: CachedFinalGraphProgram, re
   for (const at of fields.list(rootsField)) roots.push(addGroup(at))
   for (const at of nodeFields) {
     const id = fields.string(at, 'id'), parentId = nodeParents.get(id), parent = typeof parentId === 'string' ? groupIds.get(parentId) : undefined
-    const classNames = fields.value(at, 'classNames') as readonly string[] | undefined
+    const classNames = fields.value(at, 'classNames') as string[] | undefined
     const semanticOwner = identities.intern({ id, role: 'node', ...(parent !== undefined ? { parent } : {}), ...(classNames ? { classNames } : {}) })
     nodeIds.set(id, semanticOwner)
     nodes.push({ owner: semanticOwner, box: frame(at, semanticOwner, 'node'), source: selected(at, ['id', 'label', 'labelContent', 'shape', 'semanticShape', 'borders', 'floatingNoteId', 'href', 'icon', 'image', 'imageFrame', 'iconForm']) as RouteDrawingInputs['nodes'][number]['source'],

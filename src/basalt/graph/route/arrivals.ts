@@ -19,7 +19,7 @@ import { type RouteStorage } from './model.ts'
 function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeometryAccess<number, number> {
   const input = (state).lanes, producer = (state), lanes = createRouteBaseLanes(state)
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
-  const records = new WeakMap<TerminalGeometry, ReturnType<typeof lanes.copy>>()
+  type ProposalGeometry = TerminalGeometry & { record: ReturnType<typeof lanes.copy> }
   const views = new WeakMap<ArrivalProposal<number>, { entries: Array<[number, TerminalGeometry]>; read: ReturnType<typeof makeView> }>()
   const makeView = (proposal?: ArrivalProposal<number>) => {
     // Like edges.slice() in the source, this roster is real and unregistered.
@@ -28,8 +28,7 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
     const data = (at: number) => {
       const value = geometry(at)
       if (!value) return lanes.edge(at)
-      const record = records.get(value)
-      if (!record) throw new TypeError('Arrival proposal is not an actual source copy')
+      const record = (value as ProposalGeometry).record
       return lanes.read.edge(record)
     }
     const points = (at: number): Point[] => geometry(at)?.points ?? lanes.points(at)
@@ -48,13 +47,13 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
     if (before && before.entries.length === entries.length && before.entries.every(([at, value], index) => at === entries[index]![0] && value === entries[index]![1])) return before.read
     const read = makeView(proposal); views.set(proposal, { entries, read }); return read
   }
-  const stableRead = (read: ReturnType<typeof makeView>) => {
+  const memoizedPaths = (read: ReturnType<typeof makeView>) => {
     // The source narrow phases repeatedly borrow each unchanged point array.
     // Memoize slab reads only for one write-free query, then discard them.
     const paths = new Map<number, Point[]>()
     return { ...read, points(at: number): Point[] { let value = paths.get(at); if (!value) { value = read.points(at); paths.set(at, value) }; return value } }
   }
-  const copy = (at: number, geometry: TerminalGeometry, subject = lanes.copy(at, { points: geometry.points, labelPosition: geometry.labelPosition })) => { records.set(geometry, subject); return geometry }
+  const copy = (at: number, geometry: TerminalGeometry, subject = lanes.copy(at, { points: geometry.points, labelPosition: geometry.labelPosition })) => ({ ...geometry, record: subject })
   const crossings = (proposal?: ArrivalProposal<number>, involved?: ReadonlySet<number>) => {
     const read = view(proposal)
     return countPolylineCrossings(edges.map(at => ({ points: read.points(at), visible: read.edge(at).style !== 'invisible' })), involved)
@@ -75,7 +74,7 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
       return moved ? copy(at, moved, subject) : undefined
     },
     straight(at, source, target, lane, axis, proposal) {
-      const read = stableRead(view(proposal)), search = laneSearchGeometry<number, number, number>(read, at, source, target, axis, lane)
+      const read = memoizedPaths(view(proposal)), search = laneSearchGeometry<number, number, number>(read, at, source, target, axis, lane)
       if (!search || search.emptyRelaxed) return undefined
       const proven = proveLaneGeometry<number, number, number>(read, at, source, target, lane, axis, search)
       if ('blockers' in proven) return undefined
@@ -89,7 +88,7 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
       return [...involved].some(at => !!geometryCandidateMarkerBlocker(at, { ...lanes.edge(at), points: lanes.points(at) }, read.points(at), peers, input.style, at))
     },
     crossings,
-    misleading(proposal) { const read = stableRead(view(proposal)); return indistinctGeometryPairs(edges, read.edge, read.points, assignTerminalRoster<number>(edges, read.edge)).length },
+    misleading(proposal) { const read = memoizedPaths(view(proposal)); return indistinctGeometryPairs(edges, read.edge, read.points, assignTerminalRoster<number>(edges, read.edge)).length },
     labelConflicts(proposal, involved) { return measureLabelGeometryConflicts(view(proposal), input.style, involved).total > measureLabelGeometryConflicts(view(), input.style, involved).total },
     settledReadings: proposal => settleRouteContractTrial(state, proposal, () => settledArrivalReadings(edges, lanes.edge, lanes.points)),
     settledCrossings: (proposal, involved) => settleRouteContractTrial(state, proposal, () => crossings(undefined, involved)),

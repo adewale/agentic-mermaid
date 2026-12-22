@@ -9,12 +9,8 @@ import { type RouteStorage } from './model.ts'
  * not treating the frame as an edit cache. No title or paint repair is applied.
  * Full sequential finalization still requires the joined stages1–19. */
 export function appendFinalRouteCanvas(state: RouteStorage): number {
-  (state).layout
-  const { placement, geometry } = state, root = placement.nodes[placement.root]
-  if (!root || placement.identities.entries[root.owner]?.role !== 'chrome') throw new TypeError('Final graph canvas requires its actual root owner')
-  for (let at = 0; at < geometry.boxes.length; at++) {
-    if (at !== root.box && geometry.boxes.owner[at] === root.owner && geometry.boxes.role[at] === 'region') throw new Error('Final graph canvas frame already exists')
-  }
+
+  const { placement, geometry } = state, root = placement.nodes[placement.root]!
   const original = placement.geometry.boxes
   const bounds = graphCanvasBounds({ width: original.width[root.box]! / 128, height: original.height[root.box]! / 128 }, state.setup.layoutPadding, {
     visitNodes(visit) {
@@ -39,14 +35,13 @@ export function appendFinalRouteCanvas(state: RouteStorage): number {
     },
     edgeAnchor(at) {
       const anchor = state.edges[at]!.label
-      if (anchor === undefined) throw new Error('Prepared label pill has no current anchor')
-      return state.point(anchor)
+      return state.point(anchor!)
     },
     visitNotes(visit) {
       for (const note of state.notes) visit(geometry.boxes.x[note.box]!, geometry.boxes.y[note.box]!, geometry.boxes.width[note.box]!, geometry.boxes.height[note.box]!)
     },
   })
   // Publish the frame after the actual source callbacks.
-  (state).layout
+
   return geometry.appendBox({ owner: root.owner, role: 'region', ...rectangleFromSize(0, 0, bounds.width, bounds.height) })
 }

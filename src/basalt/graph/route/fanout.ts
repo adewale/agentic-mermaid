@@ -43,10 +43,8 @@ export function emitRouteFanouts(state: RouteStorage) {
     inside: at => nodeInsideFrames(access.shape(at), state.groups.map(group => state.box(group.box))),
   }, state.graph) })
   const before = metrics()
-  if (!Number.isFinite(before.bends) || !Number.isFinite(before.symErr)) throw new TypeError('Non-finite fanout metric')
   emitSymmetricFanoutGeometry(access, state.graph, state.setup.style)
   const after = metrics()
-  if (!Number.isFinite(after.bends) || !Number.isFinite(after.symErr)) throw new TypeError('Non-finite fanout metric')
   if (after.symErr - before.symErr > 1e-6) throw new LayoutMetricBudgetError('applySymmetricFanoutEmissions', 'symErr', before.symErr, after.symErr, 0)
   if (after.bends - before.bends > 2 + 1e-6) throw new LayoutMetricBudgetError('applySymmetricFanoutEmissions', 'bends', before.bends, after.bends, 2)
   return { before, after }

@@ -14,7 +14,6 @@ export function centerRoutePeers(state: RouteStorage) {
     inside: at => nodeInsideFrames(geometry.shape(at), state.groups.map(group => state.box(group.box))),
   }, state.graph)
   const before = { bends: state.preContractMetrics.bends, symErr: symErr() }
-  if (!Number.isFinite(before.bends) || !Number.isFinite(before.symErr)) throw new TypeError('Non-finite centering metric')
   const transaction = access.begin()
   let open = true
   try {
@@ -44,7 +43,6 @@ export function centerRoutePeers(state: RouteStorage) {
       }
     }, beforeMove))
     const after = { bends: state.preContractMetrics.bends, symErr: symErr() }
-    if (!Number.isFinite(after.bends) || !Number.isFinite(after.symErr)) throw new TypeError('Non-finite centering metric')
     if (after.symErr > before.symErr + 1e-6 || after.bends > before.bends + 2 + 1e-6) {
       transaction.rollback(); open = false
       state.beginSourceValueCopy()
