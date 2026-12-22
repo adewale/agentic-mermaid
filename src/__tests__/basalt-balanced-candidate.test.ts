@@ -83,14 +83,14 @@ function priorActualWork(): void {
   })
 }
 
-function direct(source: string, options: RenderOptions, prior = false) {
+function direct(source: string, options: RenderOptions, prior = false): ReturnType<typeof sourceExpected> {
   const owner = {}
   const value = withLayoutOptimizationBudget(owner, options.graphLayout, () => {
     if (prior) priorActualWork()
     return withCertifiedColdRouteGraph(source, options, {}, selected => {
-      const value = selected.read(), { state, canvas } = value, geometry = state.geometry
-      return { width: geometry.boxes.width[canvas], height: geometry.boxes.height[canvas], certification: value.certification, uncertifiedLayout: value.uncertifiedLayout,
-        nodes: state.nodes.map(node => ({ id: node.source.id, x: geometry.boxes.x[node.box], y: geometry.boxes.y[node.box], width: geometry.boxes.width[node.box], height: geometry.boxes.height[node.box] })),
+      const value = selected.read(), { state, canvas } = value, frame = state.box(canvas)
+      return { width: frame.width, height: frame.height, certification: value.certification, uncertifiedLayout: value.uncertifiedLayout,
+        nodes: state.nodes.map(node => { const box = state.box(node.box); return { id: node.source.id, x: box.x, y: box.y, width: box.width, height: box.height } }),
         edges: state.edges.map(edge => ({ source: edge.presentation.source, target: edge.presentation.target, points: state.pathPoints(edge.path), labelPosition: edge.label === undefined ? undefined : state.point(edge.label), routeCertificate: edge.presentation.routeCertificate })),
         title: value.title && { text: value.title.text, ...state.point(value.title.anchor), block: value.title.block },
       }
