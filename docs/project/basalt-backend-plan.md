@@ -684,6 +684,46 @@ if a family's Basalt path is not faster than its current one.
 6. Phase A must reproduce today's geometry exactly (G1). Geometry-changing
    work stays in Phase B, which this plan does not authorise.
 
+**Owner decision, 22 December 2026: profile the cold path now**
+
+7. The integrator starts profiling the Basalt cold path now, before more
+   checking code lands on it. G7 is at risk and is not to wait for the A1
+   report.
+
+   Evidence. Two-hourly checks on one 4-vCPU container under Bun, with the
+   ELK and position caches off. They compare
+   `writeCertifiedColdRouteGraphSvg(source, {}, {})` against
+   `renderMermaidSVG` at `9dd3e47` across the 216 real Flow/State diagrams.
+   Output was byte-identical on all 216. The geometric-mean time ratio grew
+   from 3.81 (03:15 UTC) to 3.83, 4.07 and 4.73 (08:15 UTC). The worst
+   diagrams were 20–41× slower: `mermaid-3856`, `xmiksay-mermaid-397`,
+   `pele-100`, `mermaid-4813` and `frankenmermaid-14`. The generated
+   `flowchart-50` takes about 8 s against about 0.18 s. The public render on
+   this branch was also 5–18% slower than at `9dd3e47` in every check, with
+   unchanged output.
+
+   First profile (`flowchart-50`, Basalt path, `2269af4cf`). About 55% of
+   self time is descriptor-based field resolution:
+   - `Object.getOwnPropertyDescriptor` takes 27%.
+   - `resolveDataField` takes 18% and its callers in
+     `src/basalt/graph/route/model.ts` another 7%.
+   - Proxy get traps take about 7%.
+
+   The routing and layout kernels themselves take under 5%. The likely cause
+   is that the stability closures returned by `retainDataFields` re-resolve
+   every retained field, up the prototype chain, on each slab read.
+
+   Asked of the integrator:
+   - Profile the Basalt path on `flowchart-50` and the five worst diagrams.
+   - Record the shares by stage and by check in `basalt-progress.md`.
+   - Make custody checks cost per input, not per read, for example by checking
+     once at admission and on revision change.
+   - Find the source of the public-path slowdown.
+   - Any speed change keeps G1, so public SVG stays 656/656 exact.
+   - Publishable timings still need a quiet machine. Commands:
+     `eval/basalt/probe/cold.mjs`, and `profile.mjs run <fixture> <n> basalt`
+     (`eval/basalt/probe/README.md`).
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

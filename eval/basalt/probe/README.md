@@ -29,7 +29,9 @@ from its third argument.
 | --- | --- |
 | `bun eval/basalt/probe/probe.mjs <am\|am-ascii\|pele\|mermaid13\|bm\|zm> [renders]` | Median and minimum warm render time and output size per fixture, as one JSON line. Fifteen warm-up calls, then `renders` timed calls (default 60), each with a never-seen label. |
 | `bun eval/basalt/probe/stages.mjs [renders]` | Agentic Mermaid's inclusive time per render stage, from `withRenderStageObserver`. |
-| `bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture] [renders]` | Nothing; writes a `.cpuprofile` into `<dir>`. |
+| `bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture] [renders] [public\|basalt]` | Nothing; writes a `.cpuprofile` into `<dir>`. `basalt` profiles the Basalt cold path with the ELK and position caches off. |
+| `bun eval/basalt/probe/cold.mjs <public\|basalt> <fixtures\|corpus> > out.json` | Per-input time and output hash for the public render or the Basalt cold path, with the ELK and position caches off. `corpus` is every real Flow/State diagram. |
+| `bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>` | Inputs compared, identical outputs, geometric-mean time ratio and the ten slowest ratios. |
 | `bun eval/basalt/probe/profile.mjs summary <file.cpuprofile> [rows]` | Self time by function and by file. |
 
 `fixtures.mjs` holds the sources. Mermaid 12 needs a DOM and is not covered.
