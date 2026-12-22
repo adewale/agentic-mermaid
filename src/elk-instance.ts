@@ -1,3 +1,4 @@
+import { flattenElkResult, materializeElkResult, type FlatElkResult } from './basalt/graph/place/cache.ts'
 import { estimatedResidency } from './experimental/cache-residency.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 /** Shared synchronous ELK Layered boundary and its existing weighted result cache. */
@@ -125,37 +126,45 @@ export function snapElkLayoutToGrid(graph: ElkNode): ElkNode {
 // in the environment, or as a global where there is no `process`, turns the
 // cache off, which the benchmarks do so that repeated renders time ELK itself.
 const host = globalThis as { process?: { env?: Record<string, string | undefined> }; AGENTIC_MERMAID_ELK_CACHE?: unknown }
-const ELK_CACHE_ENABLED = (host.process?.env?.AGENTIC_MERMAID_ELK_CACHE ?? host.AGENTIC_MERMAID_ELK_CACHE) !== '0'
-const ELK_CACHE_MAX_ENTRIES = 64
-const ELK_CACHE_MAX_KEY_UNITS = 1024 * 1024
-const ELK_CACHE_MAX_RESIDENCY = 8 * 1024 * 1024
-const elkResults = new WeightedLru<string, ElkNode>(ELK_CACHE_MAX_ENTRIES, ELK_CACHE_MAX_RESIDENCY)
+export const ELK_CACHE_ENABLED = (host.process?.env?.AGENTIC_MERMAID_ELK_CACHE ?? host.AGENTIC_MERMAID_ELK_CACHE) !== '0'
+export const ELK_CACHE_MAX_ENTRIES = 64
+export const ELK_CACHE_MAX_KEY_UNITS = 1024 * 1024
+export const ELK_CACHE_MAX_RESIDENCY = 8 * 1024 * 1024
+const elkResults = new WeightedLru<string, FlatElkResult>(ELK_CACHE_MAX_ENTRIES, ELK_CACHE_MAX_RESIDENCY)
 
 function cachedElkLayout(graph: ElkNode, reuse?: LayerReuse): ElkNode {
   assertLayoutGraphWork(graph)
   if (!ELK_CACHE_ENABLED) { observeCache('elk-layout', 'bypass', 'disabled'); const result = layoutElkGraph(graph, reuse); observeElkPlacement(result, 'cache-disabled'); return result }
   const key = elkGraphKey(graph)
   const cached = elkResults.get(key)
-  if (cached) { observeCache('elk-layout', 'hit'); const result = structuredClone(cached); observeElkPlacement(result, 'cache-hit'); return result }
+  if (cached) { observeCache('elk-layout', 'hit'); const result = materializeElkResult(cached); observeElkPlacement(result, 'cache-hit'); return result }
   observeCache('elk-layout', 'miss')
   const result = layoutElkGraph(graph, reuse)
-  if (key.length <= ELK_CACHE_MAX_KEY_UNITS) {
-    const weight = Math.max(key.length * 8, key.length * 2 + estimatedResidency(result, ELK_CACHE_MAX_RESIDENCY))
-    if (weight <= ELK_CACHE_MAX_RESIDENCY) elkResults.set(key, structuredClone(result), weight)
-    else observeCache('elk-layout', 'store-skipped', 'weight-limit')
-  } else observeCache('elk-layout', 'store-skipped', 'key-limit')
+  storeElkCache(key, () => flattenElkResult(structuredClone(result)), () => estimatedResidency(result, ELK_CACHE_MAX_RESIDENCY))
   observeElkPlacement(result, 'cache-miss')
   return result
 }
 
-function elkGraphKey(graph: ElkNode): string {
-  return JSON.stringify(graph, (_key, value: unknown) => {
-    if (value === undefined) return '\u0000undefined'
-    if (typeof value === 'number' && !Number.isFinite(value)) return `\u0000${value}`
-    // Keep a real string from spelling one of the markers above.
-    if (typeof value === 'string' && value.startsWith('\u0000')) return `\u0000${value}`
-    return value
-  })
+/** Shared lower-cache ownership: one quota/recency policy and flat payload. */
+export function readElkCache(key: string): FlatElkResult | undefined { return elkResults.get(key) }
+export function storeElkCache(key: string, snapshot: () => FlatElkResult, residency: () => number): void {
+  if (key.length <= ELK_CACHE_MAX_KEY_UNITS) {
+    const weight = Math.max(key.length * 8, key.length * 2 + residency())
+    if (weight <= ELK_CACHE_MAX_RESIDENCY) elkResults.set(key, snapshot(), weight)
+    else observeCache('elk-layout', 'store-skipped', 'weight-limit')
+  } else observeCache('elk-layout', 'store-skipped', 'key-limit')
+}
+
+export function elkGraphKey(graph: ElkNode): string {
+  return JSON.stringify(graph, (_key, value: unknown) => elkCacheKeyValue(value))
+}
+
+/** Exact source scalar spelling, including the real-NUL string escape. */
+export function elkCacheKeyValue(value: unknown): unknown {
+  if (value === undefined) return '\u0000undefined'
+  if (typeof value === 'number' && !Number.isFinite(value)) return `\u0000${value}`
+  if (typeof value === 'string' && value.startsWith('\u0000')) return `\u0000${value}`
+  return value
 }
 
 /** Forget cached ELK results, so a test or diagnostic can time or compare a cold layout. */

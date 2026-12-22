@@ -16,7 +16,7 @@ import { FLOWCHART_SVG_HOOKS, prepareFlowchartLayoutGraph, flowchartGraphLayoutO
 import { STATE_SVG_HOOKS, prepareStateLayoutGraph, stateGraphLayoutOptions } from '../../svg-family-hooks/state.ts'
 import { flowchartUsesSwimlaneLayout } from '../../swimlane/config.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
-import { observeCache, observeFallback } from '../../performance-observations.ts'
+import { observeFallback } from '../../performance-observations.ts'
 import { measureRenderStage } from '../../render-stages.ts'
 import type { RenderOptions, MermaidGraph } from '../../types.ts'
 import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
@@ -119,9 +119,8 @@ export function withRouteGraphProducer<T>(input: ParsedDiagram | string, options
               const attempt = Object.keys(overrides).length ? build(overrides) : initial
               optimization?.recordLayoutProducer()
               try {
-                // This is a genuine cold model execution, not a claimed JSON
-                // cache hit. Positioned and ELK-cache equivalence stay separate.
-                observeCache('elk-layout', 'bypass', 'cold-direct-model')
+                // Lower-cache hits still pay this logical producer and the
+                // complete route/canvas pipeline.
                 placed = measureRenderStage('elk', () => placeGraph(attempt.dense, owners, reuse))
                 selectedDense = attempt.dense
                 break

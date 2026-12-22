@@ -3,6 +3,8 @@ import type { PlacementEdgeInput, PlacementNodeInput, PlacementOwner, PlacementT
 export interface PlacementNodeRecord {
   readonly input: PlacementNodeInput
   readonly owner: PlacementOwner
+  /** Actual createNode insertion point for the legacy compound rosters. */
+  readonly compoundFieldOrder?: readonly string[]
   readonly children?: number[]
   readonly edges?: number[]
 }
@@ -31,7 +33,7 @@ export function createPlacementTopology(): { target: PlacementTarget<number, num
     return row
   }
   const target: PlacementTarget<number, number> = {
-    createNode(input, owner, compound) { const at = nodes.length; nodes.push({ input, owner, ...(compound ? { children: [], edges: [] } : {}) }); return at },
+    createNode(input, owner, compound) { const at = nodes.length; nodes.push({ input, owner, ...(compound ? { compoundFieldOrder: [...new Set([...Object.keys(input), 'children', 'edges'])], children: [], edges: [] } : {}) }); return at },
     createEdge(input, sourceIndex) { const at = edges.length; edges.push({ input, sourceIndex }); return at },
     node(at) { return node(at).input },
     edge(at) { return edge(at).input },
