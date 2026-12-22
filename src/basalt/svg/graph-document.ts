@@ -2,7 +2,7 @@ import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram }
 import { graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from '../../shared/graphical-output.ts'
 import type { OutputSecurityDiagnostic } from '../../output-security.ts'
 import { resolvedRenderExecutionPlanOf } from '../../render-contract.ts'
-import { assertFinalSvgByteBudget } from '../../scene/scene-validation-core.ts'
+import { assertFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
@@ -24,7 +24,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
 import { createCommonPaletteCssResolver } from '../../theme.ts'
-import { isRecordedGraphDocument, assertRecordedGraphSource, readRecordedGraphRequest, readRecordedGraphPaintWork, readRecordedGraphPaintProgram, readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
+import { isRecordedGraphDocument, assertRecordedGraphSource, readRecordedGraphRequest, readRecordedGraphDrawingHeader, readRecordedGraphPaintWork, readRecordedGraphPaintProgram, readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
 import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './viewport.ts'
 
@@ -443,6 +443,7 @@ export function finishWrittenGraphSvg(output: WrittenGraphDocument): FinishedWri
     throw new TypeError('Graph finishing requires the actual retained request projection')
   }
   if (entry.completion) return entry.completion
+  validateDirectSceneHeader(readRecordedGraphDrawingHeader(input.recorded))
   const paint = certifyWrittenGraphPaint(output)
   if (paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
   assertFinalSvgByteBudget(output.svg, 'constructed final SVG output')
