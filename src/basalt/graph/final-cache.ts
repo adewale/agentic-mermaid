@@ -146,17 +146,35 @@ export function encodeRouteFinalFields(read: CertifiedRouteRead, metadata: reado
     nodes: () => writer.list(nodes), edges: () => writer.list(edges), groups: () => writer.list(input.groupRoots.map(groups)), noteCount: () => notes.length, notes: () => writer.list(notes),
   }, fields => [...fields])
   for (const [key, value] of metadata) {
+    checkRouteFinalMetadataField(read, key, value)
     if (key === 'title') {
-      const title = read.title
-      if (!title || value !== title) throw new TypeError('Final title fields require the actual checked title')
+      const title = read.title!
       const at = title.anchor
       rootFields.push(['title', writer.record([['text', writer.value(title.text)], ['x', writer.value(geometry.points.x[at]!)], ['y', writer.value(geometry.points.y[at]!)], ['block', writer.value(title.block)]])])
-    } else if (key === 'certification' || key === 'uncertifiedLayout' || key === 'layoutCost' || key === 'layoutDecision') rootFields.push([key, writer.value(value)])
-    else throw new TypeError('Unexpected final source metadata field')
+    } else rootFields.push([key, writer.value(value)])
   }
   const graph = writer.record(rootFields), projection = encodeRouteProjection(read.state, read.canvas, read.membership, writer)
-  if (request.source.originalText !== drawing.identities.source) throw new TypeError('Final family fields require this actual graph request')
+  checkRouteFinalRequest(read, request)
   return finishFinalFields(writer, graph, projection, request, strategy, () => read.uncertifiedLayout)
+}
+
+/** Assess the actual selected post-title fields without constructing a cache
+ * graph root. The normalized projection and final-family policy are shared. */
+export function assessRouteFinalLayout(read: CertifiedRouteRead, metadata: readonly (readonly [string, unknown])[], request: ResolvedRenderRequest, strategy: string): UncertifiedLayoutReceipt | undefined {
+  for (const [key, value] of metadata) checkRouteFinalMetadataField(read, key, value)
+  const writer = finalFieldWriter(), projection = encodeRouteProjection(read.state, read.canvas, read.membership, writer)
+  checkRouteFinalRequest(read, request)
+  return finalProjectionReceipt(writer, projection, request, strategy, () => read.uncertifiedLayout).uncertifiedLayout
+}
+
+function checkRouteFinalMetadataField(read: CertifiedRouteRead, key: string, value: unknown): void {
+  if (key === 'title') {
+    if (!read.title || value !== read.title) throw new TypeError('Final title fields require the actual checked title')
+  } else if (key !== 'certification' && key !== 'uncertifiedLayout' && key !== 'layoutCost' && key !== 'layoutDecision') throw new TypeError('Unexpected final source metadata field')
+}
+
+function checkRouteFinalRequest(read: CertifiedRouteRead, request: ResolvedRenderRequest): void {
+  if (request.source.originalText !== read.state.drawing.identities.source) throw new TypeError('Final family fields require this actual graph request')
 }
 
 /** The actual mutable Swimlane final-field programme and the same normalized

@@ -98,8 +98,8 @@ if (scenario === 'bypass' || scenario === 'assertions') {
     try { result = native ? withBasaltPublicSvg(run) : run() } catch (error) { result = { error: error instanceof Error ? { name: error.name, message: error.message, fields: Object.fromEntries(Object.entries(error)) } : String(error) } }
     const emitted = writes.mock.calls.length - before
     if (native) {
-      assert.equal(emitted, repeat === 0 || scenario === 'unregistered' || scenario === 'cost' && repeat === 1 ? 1 : 0, 'actual first emission happens only on cache miss')
-      assert.equal(routeStages > 0, repeat === 0 || scenario === 'unregistered', 'each cold request genuinely runs native stages')
+      assert.equal(emitted, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered' || scenario === 'cost' && repeat === 1 ? 1 : 0, 'actual first emission happens only on cache miss')
+      assert.equal(routeStages > 0, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered', 'each cold request genuinely runs native stages')
       assert.equal(checks.mock.calls.length - beforeChecks, emitted, 'one real checker per first emission; none on backend/finished hits')
       for (const [, , drawing] of publications.mock.calls.slice(beforePublications)) assert.equal(Object.hasOwn(drawing.certification, 'outputDigest'), false, 'publish the actual undigested paint, never a stripped finished certificate')
     } else assert.equal(routeStages, 0)

@@ -4,7 +4,7 @@ import { withRouteStageObserver } from '../basalt/graph/route/index.ts'
 import { parseMermaid } from '../parser.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { withGraphLayoutDecisionObserver } from '../layout/backend.ts'
-import { finalFieldWriter, finalProgramResidency, encodeRouteProjection, encodeRouteFinalFields } from '../basalt/graph/final-cache.ts'
+import { finalFieldWriter, finalProgramResidency, encodeRouteProjection, encodeRouteFinalFields, assessRouteFinalLayout } from '../basalt/graph/final-cache.ts'
 import { withCertifiedColdRouteGraph, withCertifiedRouteCandidates, writeCertifiedRouteGraphSvg, withResolvedCertifiedRouteGraph, finishCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
 import { estimatedResidency } from '../experimental/cache-residency.ts'
 import { writeCachedRouteGraphSvg } from '../basalt/svg/graph-connectors.ts'
@@ -465,6 +465,8 @@ test('the actual final-family report and strict veto consume genuinely failed se
     const metadata = [['uncertifiedLayout', read.uncertifiedLayout]] as const, report = resolveRenderRequestForExecution(source, {}, 'svg'), strict = resolveRenderRequestForExecution(source, { layoutSafety: 'strict' }, 'svg')
     const captured = encodeRouteFinalFields(read, metadata, report, positionedCachePolicy('flowchart', report).strategy)
     expect(captured.uncertifiedLayout?.violations.some(row => row.kind === 'nodeOverlaps')).toBe(true)
+    expect(assessRouteFinalLayout(read, metadata, report, positionedCachePolicy('flowchart', report).strategy)).toEqual(captured.uncertifiedLayout)
+    expect(() => assessRouteFinalLayout(read, metadata, strict, positionedCachePolicy('flowchart', strict).strategy)).toThrow('nodeOverlaps:')
     expect(() => encodeRouteFinalFields(read, metadata, strict, positionedCachePolicy('flowchart', strict).strategy)).toThrow('nodeOverlaps:')
   })
 })
