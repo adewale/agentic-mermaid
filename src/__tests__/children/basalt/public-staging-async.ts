@@ -118,7 +118,7 @@ if (scenario === 'normal' || scenario === 'deferred') {
   assert.equal(getRenderer(), undefined)
   console.log(JSON.stringify({ policy: true }))
 } else if (scenario === 'inherited') {
-  const request = contract.resolveRenderRequestForExecution(source, options, 'svg')
+  const request = contract.resolveRenderRequestForExecution(source, options, 'svg', undefined, { expectedFamilyId: descriptor.id, familyDescriptor: descriptor })
   let inheritedReads = 0
   Object.defineProperty(Object.prototype, 'stagedGraphicalRenderer', { configurable: true, get() { inheritedReads++; throw new Error('Inherited renderer must not run') } })
   try {
