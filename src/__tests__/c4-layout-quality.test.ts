@@ -69,6 +69,15 @@ const PARALLEL = 'C4Deployment\nNode(parent,"Parent","Cloud") {\nContainer(child
 const DENSE = `C4Container\nSystem_Boundary(app,"Application") {\n${Array.from({ length: 7 }, (_, i) => `Container(n${i},"Service ${i}","HTTP")`).join('\n')}\n}\n${Array.from({ length: 7 }, (_, from) => Array.from({ length: 6 - from }, (_, j) => `Rel(n${from},n${from + j + 1},"Interaction ${from} to ${from + j + 1}","HTTPS")`).join('\n')).join('\n')}`
 
 describe('C4 measured pixel layout quality', () => {
+  test('xmiksay-396 retains the original fixed-label rescue budget before compaction', () => {
+    const source = collectSamples().find(sample => sample.id === 'fixture/xmiksay-mermaid-396-c4.mmd')!.source
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('Expected structured C4 source')
+    const layout = layoutMermaid(parsed.value)
+    const zone = layout.groups.find(group => group.id === 'zone2')!
+    expect(zone.w).toBe(946.46142578125)
+  })
+
   // Ten boundaries of four containers with 150 relationships, the most a C4
   // layout admits, between containers of different boundaries: the routes
   // themselves exhaust the shared route work. A thousand repeated
