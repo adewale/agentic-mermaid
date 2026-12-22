@@ -1,3 +1,5 @@
+import { graphCandidatePolicy, groupsNarrowerThanTitlesBy } from '../../layout-engine.ts'
+import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import type { ParsedDiagram } from '../../agent/types.ts'
 import type { RenderOptions } from '../../types.ts'
 import type { RenderExecutionResolutionOptions } from '../../render-contract.ts'
@@ -28,6 +30,7 @@ export interface CertifiedRouteRead {
   readonly state: RouteStorage
   readonly canvas: number
   readonly title?: RouteTitle
+  readonly layoutCost?: LayoutCostReceipt
   readonly certification?: LayoutCertificationReceipt
   readonly uncertifiedLayout?: UncertifiedLayoutReceipt
   /** Selection-time authored membership, separate from pre-route metadata. */
@@ -177,8 +180,31 @@ export function withCertifiedRouteCandidates<T>(input: ParsedDiagram | string, o
     return use(Object.freeze({ read(): CertifiedRouteRead {
       const value = facts(handle)
       value.verify(revision)
-      return Object.freeze({ state: value.produced.state, canvas: value.produced.canvas, title: value.retained.title,
+      return Object.freeze({ state: value.produced.state, canvas: value.produced.canvas, title: value.retained.title, layoutCost: value.produced.options.layoutCost,
         certification: value.retained.certification, uncertifiedLayout: value.retained.uncertifiedLayout, membership: new Map(value.retained.membership) })
     } }))
   })
+}
+
+
+/** The existing default bounded strategy policy on cold, uncontracted actual
+ * productions. Optional balanced order exploration is not enrolled here. */
+export function withCertifiedColdRouteGraph<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions, use: (selected: CertifiedRouteSelection) => T): T {
+  return withCertifiedRouteCandidates(input, options, resolution, producer => {
+    if (producer.options.graphLayout?.quality === 'balanced') throw new TypeError('Cold direct candidate selection does not yet include optional balanced order search')
+    const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost)
+    const preferNext = (handle: RouteProduction): boolean => {
+      const produced = producer.read(handle), input = readRouteFinalInputs(produced.state), revision = input.geometry.revision
+      const result = groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, {
+        id: at => input.groups[at]!.id, width: at => input.geometry.boxes.width[input.groups[at]!.box]!, children: at => input.groups[at]!.children,
+      })
+      input.verify()
+      if (input.geometry.revision !== revision) throw new TypeError('Final candidate geometry changed during title preference')
+      return result
+    }
+    return { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
+      detoured: handle => producer.read(handle).titleBandRepairs > 0,
+      ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
+    })) }
+  }, use)
 }
