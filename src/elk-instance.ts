@@ -264,7 +264,10 @@ export function storeElkCache(key: ElkCacheKey, snapshot: () => FlatElkResult, r
     const weight = Math.max(key.length * 8, key.length * 2 + residency())
     if (weight <= ELK_CACHE_MAX_RESIDENCY) {
       const result = snapshot(), at = cacheEntry(key) ?? nextCacheEntry++
-      elkResults.set(at, { key, result }, weight)
+      // Retain one flat spelling, not a string per token: lookups compare code
+      // units across any token split. JavaScriptCore joins a frozen array into
+      // a rope that keeps every token, so join an unfrozen copy.
+      elkResults.set(at, { key: { tokens: [[...key.tokens].join('')], length: key.length, fingerprint: key.fingerprint }, result }, weight)
       let bucket = elkKeyBuckets.get(key.fingerprint)
       if (!bucket) elkKeyBuckets.set(key.fingerprint, bucket = new Set())
       bucket.add(at)
