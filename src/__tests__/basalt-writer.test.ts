@@ -409,7 +409,7 @@ describe('Basalt actual graph connector and marker writer', () => {
         expect(row.coordinateSpace).toBe('marker-local')
         expect(attrs.markerUnits ?? 'strokeWidth').toBe(row.units.effective)
         if (row.units.attribute === undefined) defaults++; else if (row.units.attribute === 'userSpaceOnUse') fixed++
-        if (row.refX !== recorded.markers[index]!.ref.x) roundedRefs++
+        if (row.refX !== recorded.markers[index]!.ref?.x) roundedRefs++
         absent(attrs, row.ownAttributes)
         expect(row.elements.length).toBe(actual.elements.length)
         for (const [at, element] of row.elements.entries()) {
