@@ -1029,7 +1029,7 @@ function renderNote<T>(marks: DrawingFactory<T>, note: PositionedNote, style: Re
   const { x, y, width: w, height: h } = note
 
   const actorsAttr = note.actors && note.actors.length > 0
-    ? ` data-actors="${note.actors.map(escapeAttr).join(',')}"`
+    ? ` data-actors="${note.actors.map(actor => escapeAttr(actor)).join(',')}"`
     : ''
   const positionAttr = note.position ? ` data-position="${escapeAttr(note.position)}"` : ''
 
