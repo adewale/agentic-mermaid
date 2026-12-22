@@ -69,3 +69,29 @@ test('whole Swimlane keeps the inherited measurement execution and actual failur
   expect(() => measure(() => layoutSwimlane(parseSwimlane(source)))).toThrow(failure)
   expect(() => measure(() => createSwimlaneStorage(parseSwimlane(source)))).toThrow(failure)
 })
+
+test.each([basic.replace('swimlane-beta', 'flowchart'), nested.replace('swimlane-beta', 'flowchart')])('the final-only writer consumes actual configured Flow lanes without replaying the title: %s', async body => {
+  const { renderMermaidSVG } = await import('../index.ts')
+  const { withRouteGraphRequest } = await import('../basalt/graph/produce.ts')
+  const { effectiveFamilyLayoutContext } = await import('../layout/family-layout-context.ts')
+  const { prepareFlowchartLayoutGraph } = await import('../svg-family-hooks/flowchart.ts')
+  const { resolvedRenderExecutionPlanOf } = await import('../render-contract.ts')
+  const { withTextMeasurementExecution } = await import('../text-measurement-profile.ts')
+  const { frontmatterTitle } = await import('../mermaid-source.ts')
+  const { writeFinalRouteGraphSvg } = await import('../basalt/svg/graph-connectors.ts')
+  const source = `---\ntitle: Actual single-pass lane title\nconfig:\n  layout: swimlane\n---\n${body}`, options = { embedFontImport: false, padding: 13.125 }
+  const expected = renderMermaidSVG(source, options)
+  const actual = withRouteGraphRequest(source, options, {}, scope => {
+    const request = scope.request, plan = resolvedRenderExecutionPlanOf(request), context = effectiveFamilyLayoutContext(request)
+    return withTextMeasurementExecution(plan.textMeasurement, () => {
+      const produced = createSwimlaneStorage(prepareFlowchartLayoutGraph(context), { ...context.renderOptions, styleFace: context.styleFace }, frontmatterTitle(context.source.frontmatter), request.source.originalText)
+      const title = produced.title!, before = produced.geometry.revision, point = produced.drawing.point(title.anchor)
+      const written = writeFinalRouteGraphSvg(produced, request)
+      expect(written.source.revision).toBe(before)
+      expect(produced.drawing.point(title.anchor)).toEqual(point)
+      expect(produced.geometry.revision).toBeGreaterThan(before)
+      return written.output.svg
+    })
+  })
+  expect(actual).toBe(expected)
+})

@@ -41,7 +41,7 @@ import { xmlCarriableText } from '../../shared/text-controls.ts'
 import { buildShadowDefs, createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
 import type { PositionedGraph, RenderContext } from '../../types.ts'
 import type { GeometryView, GeometrySlab } from '../core/geometry.ts'
-import { prepareRouteRectangleDrawing, prepareProjectedRouteRectangleDrawing, prepareCachedRouteRectangleDrawing, lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-graph-source.ts'
+import { prepareRouteRectangleDrawing, prepareProjectedRouteRectangleDrawing, prepareCachedRouteRectangleDrawing, prepareFinalRouteRectangleDrawing, lowerRouteRectangleDrawing, type FinalRouteDrawingData, type RouteRectangleDrawing } from './route-graph-source.ts'
 import { type RouteStorage } from '../graph/route/model.ts'
 import type { RouteTitle } from '../graph/route/title.ts'
 import { applyRouteTitle, type RouteTitleProjection } from '../graph/route/title.ts'
@@ -1767,7 +1767,13 @@ export function writeRouteGraphSvgWithTitleCheck(state: RouteStorage, canvas: nu
 /** Internal warm continuation. The original cache operation supplies both
  * final geometry and its checked title. Standalone title admission is intact. */
 export function writeCachedRouteGraphSvg(operation: CachedFinalGraphProgram, request: ResolvedRenderRequest) {
-  const prepared = prepareCachedRouteRectangleDrawing(operation, request)
+  return writeFinalRouteDrawing(prepareCachedRouteRectangleDrawing(operation, request), request)
+}
+/** The real final-only producer has already completed its title phase. */
+export function writeFinalRouteGraphSvg(input: FinalRouteDrawingData, request: ResolvedRenderRequest) {
+  return writeFinalRouteDrawing(prepareFinalRouteRectangleDrawing(input, request), request)
+}
+function writeFinalRouteDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest) {
   assertDrawingBackendConformance(request)
     predeclareRouteDrawing(prepared.source.identities, prepared)
   return prepared.source.withJournal(() => {
