@@ -7,11 +7,22 @@ import type { PaintLayoutCertification } from '../scene/paint-certification.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText, transferRetainedPixelText } from '../shared/prepared-text.ts'
 import { estimatedResidency } from './cache-residency.ts'
 import { WeightedLru } from './weighted-lru.ts'
-import { freezePositionedGraph, isFinishedPositionedGraph } from '../layout/positioned-values.ts'
+import { isOwnedFamily } from './owned-family.ts'
+import { captureFinalGraphProgram, materializeFinalGraphProgram, type FlatFinalGraphProgram, freezePositionedGraph, isFinishedPositionedGraph } from '../layout/positioned-values.ts'
 
 const familyIds = new WeakMap<object, number>()
 let nextFamilyId = 0
-interface PositionedSnapshot { result: FamilyLayoutResult; projection?: FamilyPositionedView }
+interface PositionedValue { result: FamilyLayoutResult; projection?: FamilyPositionedView }
+type PositionedSnapshot = PositionedValue | Readonly<{ kind: 'graph-final'; program: FlatFinalGraphProgram; copied: boolean; compatibility: WeakRef<object>[] }>
+function snapshotValue(value: PositionedSnapshot): PositionedValue {
+  if (!('program' in value)) return value
+  const restored = materializeFinalGraphProgram(value.program, value.compatibility)
+  transferGraphLayoutDecisions(value, restored.result)
+  retainedResults.add(restored.result)
+  if (value.copied) copiedResults.add(restored.result)
+  return restored
+}
+function snapshotNeedsCopy(value: PositionedSnapshot): boolean { return 'program' in value ? value.copied : copiedResults.has(value.result) }
 interface DirectResidency { lastUse?: number; locallyRepeated: boolean; drawingWeight?: number; oversized?: boolean }
 export interface RetainedDirectDrawing {
   readonly svg: string
@@ -372,8 +383,9 @@ export function cachedPositioned(family: object, key: string, alreadyObserved = 
   if (!value) return undefined
   // The cache's own snapshot: copied here, or an original producer's result.
   // A finished graph is immutable and shared; only its wrapper is the caller's.
-  const copy = sharesPositioned(value.result) ? { ...value.result } : clonePositioned(value.result, immutableText, true)
-  transferGraphLayoutDecisions(value.result, copy)
+  const actual = snapshotValue(value)
+  const copy = sharesPositioned(actual.result) ? { ...actual.result } : clonePositioned(actual.result, immutableText, true)
+  transferGraphLayoutDecisions(actual.result, copy)
   return copy
 }
 /** A finished graph layout result needs no private copy: nothing edits it, so
@@ -382,7 +394,7 @@ export function sharesPositioned(result: FamilyLayoutResult): boolean {
   return isFinishedPositionedGraph(result.positioned)
 }
 /** Only the private direct-drawing renderer may borrow this certified snapshot. */
-export function borrowedPositioned(family: object, key: string, directSvgRequest?: object, reuseCapturedDrawing = false): PositionedSnapshot | undefined {
+export function borrowedPositioned(family: object, key: string, directSvgRequest?: object, reuseCapturedDrawing = false): PositionedValue | undefined {
   const isolated = isolatedKey(family, key)
   const value = lookupPositioned(isolated)
   observeCache('positioned-layout', value ? 'hit' : 'miss')
@@ -392,19 +404,20 @@ export function borrowedPositioned(family: object, key: string, directSvgRequest
   if (reuseCapturedDrawing && directSvgRequest && value && !directResidency.has(value)) {
     directResidency.set(value, { locallyRepeated: false })
   }
-  if (directSvgRequest && value && directResidency.has(value) && (reuseCapturedDrawing || !copiedResults.has(value.result))) {
-    return { ...value, result: directWrapper(isolated, value, directSvgRequest, false) }
+  if (directSvgRequest && value && directResidency.has(value) && (reuseCapturedDrawing || !snapshotNeedsCopy(value))) {
+    const actual = snapshotValue(value)
+    return { ...actual, result: directWrapper(isolated, value, directSvgRequest, false, actual.result) }
   }
-  return value
+  return value ? snapshotValue(value) : undefined
 }
 // The operation owns this wrapper. The request and the cache graph must
 // not keep each other alive after an early exit or eviction.
-function directWrapper(key: string, snapshot: PositionedSnapshot, request: object, fresh: boolean): FamilyLayoutResult {
-  const result = Object.freeze({ ...snapshot.result })
-  transferGraphLayoutDecisions(snapshot.result, result)
+function directWrapper(key: string, snapshot: PositionedSnapshot, request: object, fresh: boolean, actual = snapshotValue(snapshot).result): FamilyLayoutResult {
+  const result = Object.freeze({ ...actual })
+  transferGraphLayoutDecisions(actual, result)
   directOwners.set(result, { key, snapshot, request, fresh, use: undefined })
   retainedResults.add(result)
-  if (copiedResults.has(snapshot.result)) copiedResults.add(result)
+  if (snapshotNeedsCopy(snapshot)) copiedResults.add(result)
   return result
 }
 /** `ownedProducer`: the value is an original family producer's fresh result. */
@@ -414,7 +427,7 @@ export function retainPositioned(family: object, key: string, value: FamilyLayou
 /** Fresh original Flowchart/State/Sequence/Pie geometry, private direct-drawing SVG only. */
 export function retainOwnedDirectSvgPositioned(family: object, key: string, value: FamilyLayoutResult, projection?: FamilyPositionedView, request?: object): FamilyLayoutResult | undefined {
   const retained = retainSnapshot(family, key, value, projection, false, true)
-  if (request && retained && projection) return directWrapper(isolatedKey(family, key), retained, request, true)
+  if (request && retained && projection) return directWrapper(isolatedKey(family, key), retained, request, true, value)
 }
 /** The private renderer owns the fresh operation, but the cache needs an
  * independent copy of this producer's geometry. */
@@ -427,7 +440,7 @@ function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, 
   const finishedGraph = sharesPositioned(value)
   if (finishedGraph) freezePositionedGraph(value.positioned)
   const shared = copy && finishedGraph
-  const snapshot: PositionedSnapshot = shared ? { result: { ...value }, ...(projection ? { projection: clonePositioned(projection, true, ownedProducer) } : {}) }
+  const snapshot: PositionedValue = shared ? { result: { ...value }, ...(projection ? { projection: clonePositioned(projection, true, ownedProducer) } : {}) }
     : { result: value, ...(projection ? { projection } : {}) }
   const fixedWeight = key.length * 2 + estimatedResidency(graphLayoutDecisionsOf(value), MAX_WEIGHT) + 1024
   const owned = copy && ownedProducer && !shared ? ownedPositionedSnapshot(snapshot, MAX_WEIGHT - fixedWeight) : undefined
@@ -437,7 +450,7 @@ function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, 
   const weight = owned?.kind === 'copied' ? fixedWeight + owned.weight : owned?.kind === 'oversized' ? Infinity
     : fixedWeight + estimatedResidency(snapshot, MAX_WEIGHT, immutableTextWeight)
   if (weight > MAX_WEIGHT) { observeCache('positioned-layout', 'store-skipped', 'weight-limit'); return }
-  let retained = snapshot
+  let retained: PositionedSnapshot = snapshot
   if (owned?.kind === 'copied') retained = owned.value
   else if (copy && !shared) {
     try { retained = clonePositioned(snapshot, true) } catch (error) {
@@ -445,15 +458,26 @@ function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, 
       throw error
     }
   }
-  if (copy) transferGraphLayoutDecisions(value, retained.result)
+  // The same original Flow/State key has one final representation, whether
+  // its next consumer is private drawing, complete layout or projection.
+  const familyId = (family as { readonly id?: unknown }).id
+  if (finishedGraph && isOwnedFamily(family) && (familyId === 'flowchart' || familyId === 'state')) {
+    const compatibility: WeakRef<object>[] = []
+    const program = captureFinalGraphProgram(snapshot, weight - fixedWeight, compatibility)
+    if (program) retained = Object.freeze({ kind: 'graph-final', program, copied: copy, compatibility })
+  }
+  transferGraphLayoutDecisions(value, retained)
+  if (copy && !('program' in retained)) transferGraphLayoutDecisions(value, retained.result)
   if (!copy) directResidency.set(retained, { locallyRepeated: false })
   const isolated = isolatedKey(family, key)
   stores++
   if (weight > PROBATION_WEIGHT || admitPositioned(isolated, weight)) results.set(isolated, retained, weight)
   else probation.set(isolated, { snapshot: retained, weight, stored: stores }, weight)
   lastUse.set(retained, stores)
-  retainedResults.add(retained.result)
-  if (copy) copiedResults.add(retained.result)
+  if (!('program' in retained)) {
+    retainedResults.add(retained.result)
+    if (copy) copiedResults.add(retained.result)
+  }
   // Require a complete modeled copy, including aliases and text custody.
   // The operation still draws its original, never the cache's copy.
   if (captureRequest && owned?.kind === 'copied') {

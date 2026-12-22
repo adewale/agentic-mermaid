@@ -1,16 +1,15 @@
-// The positioned graph a graph layout returns is a value. From the moment
-// layout finishes, nothing edits it: a consumer that needs other geometry
-// builds new objects, so an object that has not changed keeps its identity
-// and a cache keyed by that identity is correct by construction. A finished
-// graph is therefore shared, never copied: the position cache freezes it and
-// hands the same graph to every hit. Under scene assertions (the unit tests)
-// every finished graph, receipts included, is frozen, so an in-place edit
-// throws where it happens. Freezing reaches everything the graph holds, so
-// the graph holds nothing its authored MermaidGraph or caller still owns: a
-// projection copies each authored object it carries (ownedLabelContent).
+// A finished graph is immutable. The old positioning adapter may share its
+// compatibility value while callers hold it; its cache retains flat source
+// fields and only weak compatibility references. Neither a second legacy
+// geometry nor a producing request is kept alive by that memo.
+// Source projections own every authored object they carry: immutable text
+// may be shared, while mutable label wrappers remain the author's.
 
 import type { PositionedGraph, PositionedNode, PositionedGroup, MermaidNode, MermaidSubgraph } from '../types.ts'
 import { sceneAssertionsEnabled } from '../scene/assertions.ts'
+import { transferConstructedBundleRoute } from './bundle-routes.ts'
+import { isImmutablePixelTextPart } from '../shared/prepared-text.ts'
+import type { FamilyLayoutResult, FamilyPositionedView } from '../agent/families.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { prepareDisplayText, type LabelContent } from '../shared/display-text.ts'
 
@@ -90,4 +89,106 @@ export function graphGroupMetadata(id: string, group: MermaidSubgraph | undefine
       ...(paint ? { inlineStyle: paint } : {}),
     },
   }
+}
+
+/** The original final graph's field program. Coordinates and references are
+ * retained in flat columns; only the old positioning adapter materializes
+ * a compatibility graph. Immutable preparations retain their actual custody.
+ * This is not a request, producer, or final-reader authorization. */
+export interface FlatFinalGraphProgram {
+  readonly root: number
+  readonly kind: readonly ('record' | 'array' | 'map' | 'set' | 'immutable')[]
+  readonly length: readonly number[]
+  readonly nullPrototype: readonly boolean[]
+  readonly start: readonly number[]
+  readonly count: readonly number[]
+  readonly name: readonly string[]
+  readonly reference: readonly boolean[]
+  readonly value: readonly unknown[]
+  readonly immutable: readonly unknown[]
+  /** Private construction records follow exact copies, independently of claims. */
+  readonly witnesses: readonly object[]
+  readonly weight: number
+}
+
+const sourceMapEntries = Map.prototype.entries, sourceSetValues = Set.prototype.values
+const sourceMapNext = Object.getPrototypeOf(new Map().entries()).next as MapIterator<[unknown, unknown]>['next']
+const sourceSetNext = Object.getPrototypeOf(new Set().values()).next as SetIterator<unknown>['next']
+type FinalSourceValue = Readonly<{ result: FamilyLayoutResult; projection?: FamilyPositionedView }>
+/** Called only at the original final-positioning seam, after its projection.
+ * The source graph is genuine finished output, not a supplied ownership flag.
+ * A function, symbol, accessor or unmodelled object declines flat retention.
+ * Weight is the existing source estimate, captured before this walk; encoding
+ * does not resample values or introduce a second residency algorithm. */
+export function captureFinalGraphProgram(source: FinalSourceValue, weight: number, compatibility: WeakRef<object>[]): FlatFinalGraphProgram | undefined {
+  if (!isFinishedPositionedGraph(source.result.positioned)) throw new TypeError('Final field program requires the actual finished graph')
+  const ids = new Map<object, number>()
+  const kind: FlatFinalGraphProgram['kind'][number][] = [], length: number[] = [], nullPrototype: boolean[] = [], start: number[] = [], count: number[] = []
+  const name: string[] = [], reference: boolean[] = [], value: unknown[] = [], immutable: unknown[] = [], witnesses: object[] = []
+  let supported = true
+  const capture = (item: unknown): Readonly<{ reference: boolean; value: unknown }> => {
+    if (item === null || typeof item !== 'object') {
+      if (typeof item === 'function' || typeof item === 'symbol') supported = false
+      return { reference: false, value: item }
+    }
+    const prior = ids.get(item)
+    if (prior !== undefined) return { reference: true, value: prior }
+    const at = kind.length, prototype = Object.getPrototypeOf(item), opaquePart = isImmutablePixelTextPart(item)
+    const type = opaquePart ? 'immutable' : Array.isArray(item) ? 'array' : prototype === Map.prototype ? 'map' : prototype === Set.prototype ? 'set' : prototype === Object.prototype || prototype === null ? 'record' : undefined
+    if (type === undefined) { supported = false; return { reference: false, value: undefined } }
+    ids.set(item, at); compatibility[at] = new WeakRef(item); kind.push(type); length.push(Array.isArray(item) ? item.length : 0); nullPrototype.push(prototype === null)
+    immutable.push(opaquePart ? item : undefined)
+    const witness = Object.freeze({}); witnesses.push(witness); transferConstructedBundleRoute(item, witness)
+    const fields: Array<Readonly<{ name: string; reference: boolean; value: unknown }>> = []
+    const field = (key: string, item: unknown): void => { fields.push({ name: key, ...capture(item) }) }
+    if (type === 'map') {
+      const iterator = sourceMapEntries.call(item as Map<unknown, unknown>)
+      for (let next = sourceMapNext.call(iterator); !next.done; next = sourceMapNext.call(iterator)) { field('', next.value[0]); field('', next.value[1]) }
+    } else if (type === 'set') {
+      const iterator = sourceSetValues.call(item as Set<unknown>)
+      for (let next = sourceSetNext.call(iterator); !next.done; next = sourceSetNext.call(iterator)) field('', next.value)
+    } else if (type !== 'immutable') {
+      for (const key of Object.keys(item)) {
+        const descriptor = Object.getOwnPropertyDescriptor(item, key)
+        if (!descriptor || !('value' in descriptor)) { supported = false; break }
+        field(key, descriptor.value)
+      }
+    }
+    start[at] = name.length; count[at] = fields.length
+    for (const entry of fields) { name.push(entry.name); reference.push(entry.reference); value.push(entry.value) }
+    return { reference: true, value: at }
+  }
+  const root = capture(source)
+  if (!supported || !root.reference || typeof root.value !== 'number') return undefined
+  return Object.freeze({ root: root.value, kind: Object.freeze(kind), length: Object.freeze(length), nullPrototype: Object.freeze(nullPrototype), start: Object.freeze(start), count: Object.freeze(count), name: Object.freeze(name), reference: Object.freeze(reference), value: Object.freeze(value), immutable: Object.freeze(immutable), witnesses: Object.freeze(witnesses), weight })
+}
+
+/** OLD positioning compatibility adapter only. A cache hit's legacy object
+ * belongs to this operation; the cache retains no materialized geometry.
+ * Numeric consumers read the flat program into their own actual slab. */
+export function materializeFinalGraphProgram(program: FlatFinalGraphProgram, compatibility: WeakRef<object>[]): FinalSourceValue {
+  const reused = new Set<number>()
+  const records: unknown[] = program.kind.map((kind, at) => {
+    const live = compatibility[at]?.deref()
+    if (live) { reused.add(at); return live }
+    const record = kind === 'immutable' ? program.immutable[at] : kind === 'array' ? new Array(program.length[at]) : kind === 'map' ? new Map() : kind === 'set' ? new Set() : program.nullPrototype[at] ? Object.create(null) : {}
+    if (record && typeof record === 'object') compatibility[at] = new WeakRef(record)
+    return record
+  })
+  const item = (at: number): unknown => program.reference[at] ? records[program.value[at] as number] : program.value[at]
+  for (let at = 0; at < records.length; at++) {
+    const kind = program.kind[at], target = records[at]
+    if (kind === 'immutable' || reused.has(at)) continue
+    if (!target || typeof target !== 'object') throw new TypeError('Final compatibility record is missing')
+    const first = program.start[at]!, end = first + program.count[at]!
+    if (kind === 'map') for (let field = first; field < end; field += 2) Map.prototype.set.call(target, item(field), item(field + 1))
+    else if (kind === 'set') for (let field = first; field < end; field++) Set.prototype.add.call(target, item(field))
+    else for (let field = first; field < end; field++) Object.defineProperty(target, program.name[field]!, { value: item(field), writable: true, enumerable: true, configurable: true })
+    transferConstructedBundleRoute(program.witnesses[at]!, target as object)
+  }
+  // Only the original finished-graph capture above creates these records.
+  const source = records[program.root] as FinalSourceValue
+  finishPositionedGraph(source.result.positioned as PositionedGraph)
+  freezePositionedGraph(source.result.positioned)
+  return source
 }
