@@ -968,11 +968,26 @@ describe('Basalt authentic same-slab rectangle documents', () => {
       'flowchart LR\nA["Protected var(--_node-fill) url(#bm-shadow) & <b>Read</b> 界 é"]\nB["Second<br/>retained line"]\nclassDef hot fill:#ccffcc,stroke:#116633,stroke-width:3px,stroke-dasharray:5px 2px,color:#003300\nclass A hot\nstyle B rx:12px,ry:6\nclick A "https://example.com/a?x=1&y=2"',
       '---\ntitle: "A wider source title\\nSecond source row"\n---\nflowchart TD\nA[Alpha]\naccTitle: Accessible & protected\naccDescr: Description var(--_node-fill)',
       '---\ntitle: Empty state title\n---\nstateDiagram-v2',
+      'flowchart LR\nI@{icon:"book",form:"square",h:50,label:"<b>Read</b><br/>Known"} -->|Protected var(--_text)| F@{icon:"fa:user",label:"Fallback"}\nF o--o P@{img:"https://example.test/image.svg",label:"Image"}\nF x--x P',
     ]
     const options = [{}, { compact: true, idPrefix: 'native-', shadow: true, font: 'IBM Plex Sans', style: { roles: { node: { cornerRadius: 7.25, paddingX: 20 } } } }, { security: 'strict', transparent: true, font: 'Inter' }, { padding: 13.141592653589793, style: { roles: { node: { paddingX: 13.125, paddingY: 7.75 } } } }] satisfies RenderOptions[]
     for (const source of sources) for (const selected of options) {
       const value = nativeRouteRequest(source, selected), reference = graphContext(source, selected), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
-      expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(reference), sceneBackendContext(reference.request)))
+      const backend = writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg
+      expect(backend).toBe(DefaultBackend.render(lowerGraphScene(reference), sceneBackendContext(reference.request)))
+      const finishing = { idPrefix: selected.idPrefix, compact: selected.compact, pageBackdrop: value.request.appearance.styled,
+        title: value.request.source.accessibility.title, description: value.request.source.accessibility.descr }
+      const revision = recorded.geometry.revision, ordinary = writeFinalGraphSvg(recorded, finishing), captured = writeFinalGraphSvg(recorded, finishing, true)
+      expect(ordinary.backendSvg).toBeUndefined()
+      expect(captured.backendSvg).toBe(backend)
+      expect(captured.svg).toBe(ordinary.svg)
+      expect(captured.source.identity).toBe(recorded.geometry.identity)
+      expect(captured.source.revision).toBe(revision)
+      expect(recorded.geometry.revision).toBe(revision)
+      expect(captured.inputs.sourceEmission).toEqual(ordinary.inputs.sourceEmission)
+      expect(captured.components.observation.operations).toEqual(ordinary.components.observation.operations)
+      expect(captured.components.observation.markerDefinitions).toEqual(ordinary.components.observation.markerDefinitions)
+      expect(certifyWrittenGraphPaint(captured)).toEqual(certifyWrittenGraphPaint(ordinary))
       const fresh = nativeRouteRequest(source, selected), written = writeRouteGraphSvg(fresh.state, fresh.canvas, fresh.request)
       expect(written.svg).toBe(renderMermaidSVG(source, selected))
       expect(written.source.identity).toBe(fresh.state.geometry.identity)
@@ -981,7 +996,10 @@ describe('Basalt authentic same-slab rectangle documents', () => {
       const parser = new SaxesParser({ xmlns: false }), rectangles: Array<Record<string, string>> = []
       parser.on('opentag', tag => { if (tag.name === 'rect' && tag.attributes['data-role'] === 'node') rectangles.push({ ...tag.attributes }) })
       parser.write(written.svg).close()
-      expect(rectangles.length).toBe(fresh.state.nodes.length)
+      const expectedRectangles = new SaxesParser({ xmlns: false }); let expectedCount = 0
+      expectedRectangles.on('opentag', tag => { if (tag.name === 'rect' && tag.attributes['data-role'] === 'node') expectedCount++ })
+      expectedRectangles.write(renderMermaidSVG(source, selected)).close()
+      expect(rectangles.length).toBe(expectedCount)
       for (const node of fresh.state.nodes) expect(fresh.state.placement.identities.entries[node.owner]!.classNames).toBeUndefined()
     }
   })

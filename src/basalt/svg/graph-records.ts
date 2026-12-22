@@ -197,6 +197,7 @@ export interface WrittenMarkerDefinition {
 export interface WrittenMarkerBinding { readonly definition: number; readonly id: string }
 
 export interface WrittenGraphConnectors {
+  readonly backend?: Readonly<{ definitions: string; connectors: readonly string[]; labels: readonly string[] }>
   readonly xmlValid: boolean
   emission: OwnedGraphComponents
   readonly definitions: string

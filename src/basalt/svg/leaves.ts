@@ -73,6 +73,7 @@ export interface WrittenLeafOperation {
 export interface WrittenLeaves {
   readonly svg: string
   readonly leaves: readonly string[]
+  readonly backendLeaves?: readonly string[]
   readonly source: Readonly<{ identity: symbol; revision: number }>
   readonly observation: WrittenPaint<'raw-pixel', WrittenLeafOperation>
   readonly limitations: readonly string[]
@@ -100,11 +101,11 @@ export function createLeafPaintList<Unit extends PixelGeometryUnit>(slab: Geomet
 /** Writes only admitted typed leaves, without Scene reconstruction or SVG
  * finishing scans. Shared prepared typography is reused, not remeasured.
  */
-export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<Unit>, palette?: DiagramColors): WrittenLeaves {
+export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<Unit>, palette?: DiagramColors, captureBackend = false): WrittenLeaves {
   let xmlValid = true
   const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
   const emitted = createGeometrySlab('raw-pixel', list.geometry.identities)
-  const observed: WrittenLeafOperation[] = [], leaves: string[] = []
+  const observed: WrittenLeafOperation[] = [], leaves: string[] = [], backendLeaves: string[] | undefined = captureBackend ? [] : undefined
   const scale = list.geometry.unit === 'layout-grid' ? 1 / 128 : 1
   const resolveColor = palette ? createCommonPaletteCssResolver(palette) : undefined
   for (const op of list.operations) {
@@ -114,7 +115,12 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     const typography: Record<string, string> = {}
     const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string; strokeDasharray?: string } = {}
     let publicIdentity: WrittenIdentity | undefined, emittedClass: string | undefined
+    let backendAttributes = ''
     const attribute = (name: string, value: string | number): string => {
+      if (captureBackend) {
+        const raw = typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
+        backendAttributes += ` ${name}="${escapeAttr(raw)}"`
+      }
       if (typeof value === 'string' && (name === 'fill' || name === 'stroke') && resolveColor) {
         value = resolveColor.attribute(value) ?? value
         if (safeCssPaint(value) === undefined) throw new TypeError('Resolved writer paint must remain non-fetching safe CSS')
@@ -149,6 +155,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (op.rx !== undefined) attrs += attribute('rx', op.rx)
       if (op.ry !== undefined) attrs += attribute('ry', op.ry)
       svg = `<rect${attrs}${paint()}${identity()} />`
+      backendLeaves?.push(`<rect${backendAttributes} />`)
       primitive = ({ kind: 'box', index: emitted.appendBox({ owner: op.owner, role: box.role[at]!, ...rectangleFromSize(numbers.x!, numbers.y!, numbers.width!, numbers.height!) }) })
     } else {
       const at = op.primitive.index, block = list.texts[op.text]!
@@ -165,7 +172,8 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
         attrs += attribute('transform', serialized)
       }
       attrs += identity()
-      svg = renderMultilineText(block, x, y, block.fontSize, attrs.slice(1), op.baselineShift ?? 0.35, block.prepared.display === 'literal', emission => textEmission.push(emission), xml)
+      svg = renderMultilineText(block, x, y, block.fontSize, attrs.slice(1), op.baselineShift ?? 0.35, block.prepared.display === 'literal', emission => textEmission.push(emission), xml,
+        backendLeaves ? (before, automatic, after) => backendLeaves.push(before + backendAttributes.slice(1) + automatic + after) : undefined)
       // Read the actual emitter's root spelling. Descendant records remain
       // attached below; their presence does not constitute a glyph/ink proof.
       const root = textEmission.find(emission => emission.kind === 'root')!
@@ -177,5 +185,5 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     observed.push(({ ownAttributes: transform ? ({ ...ABSENT_OWN_SVG_PRESENTATION, transform: 'present' as const }) : ABSENT_OWN_SVG_PRESENTATION, ...(transform ? { transform } : {}), kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : {}), declaredOwner: ({ index: op.owner, id: declared.id, role: declared.role }), ...(publicIdentity ? { publicIdentity } : {}), ...(emittedClass !== undefined ? { className: emittedClass } : {}), complete: op.kind === 'rect', numbers: (numbers), paint: (writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: (textEmission), typography: ({ fontSize: typography.fontSize!, fontWeight: typography.fontWeight!, ...(typography.fontFamily !== undefined ? { fontFamily: typography.fontFamily } : {}), ...(typography.letterSpacing !== undefined ? { letterSpacing: typography.letterSpacing } : {}) }) } : {}) }))
   }
 
-  return ({ svg: leaves.join('\n'), leaves: (leaves), xmlValid, source: ({ identity: list.geometry.identity, revision: list.geometry.revision }), observation: ({ geometry: emitted, operations: (observed) }), limitations: (['Leaf output only; document shell, style/font resources, accessibility injection, namespaces and final security policy are not implemented by this leaf emitter.', 'Prepared text observations include actual root/line/fragment attributes; descendant glyph ink and independent paint certification remain unverified.', 'Retained prepared-block ownership does not establish measurement execution/profile provenance.']) })
+  return ({ svg: leaves.join('\n'), leaves: (leaves), ...(backendLeaves ? { backendLeaves } : {}), xmlValid, source: ({ identity: list.geometry.identity, revision: list.geometry.revision }), observation: ({ geometry: emitted, operations: (observed) }), limitations: (['Leaf output only; document shell, style/font resources, accessibility injection, namespaces and final security policy are not implemented by this leaf emitter.', 'Prepared text observations include actual root/line/fragment attributes; descendant glyph ink and independent paint certification remain unverified.', 'Retained prepared-block ownership does not establish measurement execution/profile provenance.']) })
 }

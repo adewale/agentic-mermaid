@@ -930,6 +930,21 @@ describe('prepared text anchor', () => {
   // The writer reads the anchor from its own attribute string. An attribute
   // whose name merely ends in text-anchor (data-text-anchor) is not the
   // anchor, so it must not move the prepared fragments.
+  it('shares one prepared payload and observer walk across backend and final root attributes', () => {
+    for (const text of ['Read', '<b>Read</b>\nRetained line', '界 é', ' var(--_text)  url(#bm-shadow) ']) {
+      const block = preparePixelText(text, { fontSize: 14, fontWeight: 400, letterSpacing: 1 })
+      const backendAttrs = 'text-anchor="middle" fill="var(--_text)"', finalAttrs = 'text-anchor="middle" fill="#123456"'
+      const expectedEvents: unknown[] = [], events: unknown[] = []
+      const expected = renderMultilineText(block, -0, 50.1234567890123, 14, finalAttrs, .35, false, value => { expectedEvents.push(value) })
+      let backend = '', calls = 0
+      const actual = renderMultilineText(block, -0, 50.1234567890123, 14, finalAttrs, .35, false, value => { events.push(value) }, undefined,
+        (before, automatic, after) => { calls++; backend = before + backendAttrs + automatic + after })
+      expect(actual).toBe(expected)
+      expect(backend).toBe(renderMultilineText(block, -0, 50.1234567890123, 14, backendAttrs))
+      expect(events).toEqual(expectedEvents)
+      expect(calls).toBe(1)
+    }
+  })
   it('reads text-anchor only from the attribute of that name', () => {
     const block = preparePixelText('Wide label', { fontSize: 14, fontWeight: 400, letterSpacing: 1 })
     const plain = renderMultilineText(block, 100, 50, 14, 'text-anchor="middle"')
