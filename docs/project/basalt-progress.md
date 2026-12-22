@@ -83,6 +83,28 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Full shape predicate reads over source handles
+
+- Integrated source `5d64b0fe0` (runtime `f4d57e4de`): full checker world-shape
+  predicates query original reference-backed scalar/point/path reads. Original
+  outline equality, child paint/order/contact, written decimal checks, bounds
+  kernels and every work charge are retained in the existing occurrence authority.
+  No Geometry coordinate shadow, caller partition or new registry.
+- Clean48dc(source5d64) and frozen9dd remain unchanged across26/26 exact full
+  receipts, constructor facts, backend bytes and aliases. Report SHA256
+  `d61dde386468b4906798b5d5674cfedf39426581817338bcdb615c164992c138`.
+  Initial overbroad ring-array edit failures are retained; original algorithm-local
+  arrays restored before source604/2,265 tests and lint passed.
+- Root613 tests/2,345 assertions, two-file lint, canonical core/pinned repository
+  checks and public SVG656/656 pass with zero failures/not-run. Logs use
+  shape-read-integration-* and public-svg-shape-read-integration-*.
+- Connector reads, actual logical occurrences, complete capture/command accounting
+  and the written-slab full paint adapter remain incomplete; no status promotion.
+- Cloud restart00:40 interrupted all code agents. Root initially sent messages,
+  which did not restart turns; actual agent-state inspection at00:55 identified
+  this and followup_task resumed all three. No code/evidence lost or interrupted
+  result called passed. After any restart inspect agent states explicitly.
+
 ### 2026-12-22 — Existing balanced and contraction source lifecycles
 
 - Integrated source-only `dc4d87c15`/`aaf8ccc29` (runtime `26f5c2b2c`).
