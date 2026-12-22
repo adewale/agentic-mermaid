@@ -224,6 +224,23 @@ function properCrossing(a: Rectangle, b: Rectangle): boolean {
 type LabelDrawing = { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }
 type Payment = (units: number) => boolean
 
+/** Phase A C4 compatibility: the former walk charged each visited value and
+ * own key. Remove this charge at the reviewed C4 cutover. */
+function c4MetadataCompatibilityUnits(roots: readonly unknown[]): number {
+  const pending = [...roots], seen = new Set<object>()
+  let units = 0
+  while (pending.length) {
+    units++
+    const value = pending.pop()
+    if (value === null || typeof value !== 'object' || seen.has(value)) continue
+    seen.add(value)
+    const keys = [...Object.getOwnPropertyNames(value), ...Object.getOwnPropertySymbols(value)]
+    units += keys.length
+    for (const key of keys) pending.push((value as Record<PropertyKey, unknown>)[key])
+  }
+  return units
+}
+
 /** Private C4 input, after terminal repair. The label policy reads detached
  * geometry and can only replace seats. The original records still carry the
  * exact alias graph (including anchors) charged by each stability walk. */
@@ -263,10 +280,9 @@ export function fixedLabelGeometry(original: LabelDrawing, originalStyle: GraphP
   Object.freeze(nodes)
   Object.freeze(edges)
   const positioned = Object.freeze({ nodes, groups, edges })
-  // C4 retains its original optional-search budget, including this source walk.
-  const stable = (pay: Payment) => labelPaintInputsStable(original.nodes, original.edges, original.groups, originalStyle, pay)
+  const compatibilityUnits = c4MetadataCompatibilityUnits([original.nodes, original.edges, original.groups, originalStyle])
   const rescue = (pay: Payment) => {
-    if (!stable(pay)) return undefined
+    if (!pay(compatibilityUnits)) return undefined
     const retained = new Map<PositionedEdge, Rectangle[]>()
     const shafts = (edge: PositionedEdge) => {
       if (!writers.has(edge) || !pay(shaftWork(edge, edge.points))) return undefined
@@ -285,7 +301,7 @@ export function fixedLabelGeometry(original: LabelDrawing, originalStyle: GraphP
     const measureClearance = () => {
       const access = labelSeatGeometry(nodes, edges, groups, style)
       const { nodes: cards, edges: routes, groups: frames } = access
-      if (!pay(16) || !stable(pay)) return undefined
+      if (!pay(16) || !pay(compatibilityUnits)) return undefined
       return measureLabelGeometryPaintBody(access, cards, routes, frames, style, pay, shafts, true)?.clear
     }
     return { shafts, measureClearance }

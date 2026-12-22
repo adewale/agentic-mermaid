@@ -331,6 +331,12 @@ a legacy value that consumers still read, a model only partly migrated. List it
 here when a change leaves one, and remove the entry only when the old form is
 gone from code and current docs. Dated documents may keep old words.
 
+- [ ] **PERF-2 — C4 Phase A metadata charge.** The fixed-label rescue keeps
+  the former metadata walk's budget units, computed once without validation
+  (`c4MetadataCompatibilityUnits` in `layout/graph-paint-support.ts`). Remove
+  this compatibility charge at C4 cutover after the owner reviews the resulting
+  G1 geometry difference (Basalt plan, decision 11).
+
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word
   (see the CHANGELOG). One remains because another repository reads it: the
