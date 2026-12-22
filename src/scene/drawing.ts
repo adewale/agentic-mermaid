@@ -8,6 +8,21 @@ import type { diamondDrawingVertices, DocumentNodePathOperands, NumericSemanticN
 import type { MarkPaint } from './ir.ts'
 import type { graphGroupHeader } from '../graph-group-header.ts'
 
+/** Actual initial direct-drawing header field program, before invoking the
+ * producer. Accounting visits this same program without making a Scene or a
+ * spare header record; the default path materializes its required header. */
+export function visitDrawingHeaderFields(family: string, width: number, height: number, colors: DiagramColors, transparent: boolean, write: marks.MarkFieldWrite): void {
+  write('family', family); write('width', width); write('height', height); write('colors', colors); write('transparent', transparent)
+}
+export function drawingHeaderFields(family: string, width: number, height: number, colors: DiagramColors, transparent: boolean): Omit<SceneDoc, 'parts'> {
+  const header = {} as Omit<SceneDoc, 'parts'>
+  visitDrawingHeaderFields(family, width, height, colors, transparent, (key, value) => Object.defineProperty(header, key, { value, enumerable: true, configurable: true, writable: true }))
+  return header
+}
+
+export type GraphRectangleGeometryProgram = (write: (key: 'kind' | 'x' | 'y' | 'width' | 'height' | 'rx' | 'ry', value: 'rect' | number) => void) => void
+export type GraphDiamondGeometryProgram = (write: (key: 'kind' | 'points', value: 'polygon' | ReturnType<typeof diamondDrawingVertices>) => void) => void
+
 /** One lowering program, with a consumer selected before any marks are built. */
 export interface DrawingDocument<T> extends Omit<SceneDoc, 'parts'> { parts: T[] }
 /** Recipe of the existing common document shell. No custom CSS, overrides or
@@ -19,13 +34,13 @@ export type CommonDocumentRecipe = Readonly<Omit<Parameters<typeof marks.documen
  * box; the default factory constructs the same legacy primitive. */
 export interface GraphRectangleNodeFactory<T, Frame> {
   frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
-  rectangle(marks: DrawingFactory<T>, reference: Frame, fields: Readonly<{ id: string; role: 'node'; rx: number; ry: number; paint: MarkPaint }>): T
+  rectangle(marks: DrawingFactory<T>, reference: Frame, fields: Readonly<{ id: string; role: 'node'; rx: number; ry: number; paint: MarkPaint }>, geometry: GraphRectangleGeometryProgram): T
 }
 /** Closed ordinary diamond producer; vertices are derived paint operands,
  * while the frame reference remains the original semantic body. */
 export interface GraphDiamondNodeFactory<T, Frame> {
   frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
-  diamond(marks: DrawingFactory<T>, reference: Frame, fields: Readonly<{ id: string; role: 'node'; vertices: ReturnType<typeof diamondDrawingVertices>; paint: MarkPaint }>): T
+  diamond(marks: DrawingFactory<T>, reference: Frame, fields: Readonly<{ id: string; role: 'node'; vertices: ReturnType<typeof diamondDrawingVertices>; paint: MarkPaint }>, geometry: GraphDiamondGeometryProgram): T
 }
 /** Existing outline constructor fields for the closed classic numeric cohort.
  * The selected consumer refuses paths/artwork and admits only its actual

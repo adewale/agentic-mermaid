@@ -4,7 +4,11 @@ import { escapeAttr, escapeDisplayAttr } from '../../multiline-utils.ts'
 import { lowerGraphConnectorDrawing, lowerGraphDrawing, plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, isClassicNumericNodeShape, isClassicNumericNode, isNumericSemanticNode, isSemanticPathNode, isOrdinaryImageNode, numericNodeUsesSourceFrame, type GraphNodeDrawingMetadata, graphGroupChildIds } from '../../renderer.ts'
 import { isSafeActionHref } from '../../output-security.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
-import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphNumericNodeRecipe, GraphSemanticPathNodeRecipe, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphImagePlaceholderRecipe, GraphGroupDrawingFactory, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
+import { visitDrawingHeaderFields } from '../../scene/drawing.ts'
+import { createPaintWork, MAX_OCCLUSION_OPERATIONS } from '../../scene/direct-paint-emission.ts'
+import { payOwnedDrawingFields, payOwnedDrawingData } from '../../scene/owned-data.ts'
+import { visitShapeMarkFields } from '../../scene/marks.ts'
+import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphNumericNodeRecipe, GraphSemanticPathNodeRecipe, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphImagePlaceholderRecipe, GraphGroupDrawingFactory, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
 import { indentLines } from '../../scene/serialization.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
@@ -21,7 +25,7 @@ import { prepareRouteRectangleDrawing, lowerRouteRectangleDrawing, type RouteRec
 import { readRouteLayoutInputs, type RouteCheckpoint } from '../graph/route/model.ts'
 import type { RouteTitle } from '../graph/route/title.ts'
 import { applyRouteTitle } from '../graph/route/title.ts'
-import type { ResolvedRenderRequest } from '../../render-contract.ts'
+import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { graphGroupHeader } from '../../graph-group-header.ts'
 import { frontmatterTitle } from '../../mermaid-source.ts'
 import type { IdentityTable } from '../core/tables.ts'
@@ -219,7 +223,23 @@ export interface WrittenGraphConnectors {
   readonly limitations: readonly string[]
 }
 const owned = new WeakSet<object>()
-const ownedDocuments = new WeakSet<object>()
+/** Actual charged source field visits so far. Full prefix/resource/occurrence
+ * accounting is deliberately unfinished; this cannot authorize a paint pass. */
+export interface GraphCreationPaintWork {
+  readonly scope: 'partial-source-fields'
+  readonly operations: number
+  readonly exhausted: boolean
+  readonly complete: false
+  readonly initialHeaderCaptured: boolean
+}
+const ownedDocuments = new WeakMap<object, GraphCreationPaintWork>()
+export function readRecordedGraphPaintWork(value: unknown): GraphCreationPaintWork {
+  if (!isRecordedGraphDocument(value)) throw new TypeError('Source paint work requires its recorded graph document')
+  const work = ownedDocuments.get(value)
+  if (!work) throw new TypeError('Recorded graph has no source paint work')
+  assertRecordedGraphSource(value)
+  return work
+}
 function refuse(): never { throw new TypeError('Unsupported graph connector or marker presentation') }
 function only(value: object, keys: readonly string[]): void { if (Object.keys(value).some(key => !keys.includes(key))) refuse() }
 function text(value: string): string { if (typeof value !== 'string' || xmlCarriableText(value) !== value) refuse(); return value }
@@ -272,6 +292,24 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   const identities = native ? native.state.placement.identities : createIdentityTable(source), slab = native ? native.state.geometry : createGeometrySlab('raw-pixel', identities)
   const width = legacy ? legacy.positioned.width : native ? slab.boxes.width[native.canvas]! : refuse(), height = legacy ? legacy.positioned.height : native ? slab.boxes.height[native.canvas]! : refuse()
   const transparent = legacy ? legacy.resolved.renderOptions.transparent ?? false : native ? native.appearance.transparent : refuse()
+  // The original direct drawer snapshots this header before invoking the
+  // producer. Reuse its actual field program at that same point, preserving
+  // the original colors object/presence rather than a normalized palette copy.
+  const sourceWork = createPaintWork(MAX_OCCLUSION_OPERATIONS)
+  let initialHeaderCaptured = false
+  if (native && options.document) {
+    try {
+      payOwnedDrawingFields(write => visitDrawingHeaderFields(resolvedRenderExecutionPlanOf(native.request).family.id, width, height, native.colors, transparent, write), sourceWork.pay)
+      initialHeaderCaptured = true
+    } catch { /* Original failed capture remains unknown; no receipt is issued. */ }
+  }
+  const sourceShapeFields = (fields: Readonly<{ id: string; role: 'node'; paint: MarkPaint }>, reference: Readonly<{ kind: 'rect' | 'polygon' }>, geometry: GraphRectangleGeometryProgram | GraphDiamondGeometryProgram): void => {
+    if (!native || !options.document) return
+    try {
+      payOwnedDrawingFields(write => visitShapeMarkFields({ id: fields.id, role: fields.role, geometry: reference, paint: fields.paint }, write), sourceWork.pay, 0,
+        (key, value, depth) => { if (key === 'geometry') payOwnedDrawingFields(geometry, sourceWork.pay, depth); else payOwnedDrawingData(value, sourceWork.pay, depth) })
+    } catch { /* Partial source accounting cannot promote a paint status. */ }
+  }
   const endpointRoles = new Map<string, 'node' | 'group'>()
   if (legacy) {
     for (const node of legacy.positioned.nodes) endpointRoles.set(node.id, 'node')
@@ -568,10 +606,12 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   }
   const rectangles = {
     frame: (at: number) => ({ x: slab.boxes.x[at]!, y: slab.boxes.y[at]!, width: slab.boxes.width[at]!, height: slab.boxes.height[at]! }),
-    rectangle(marks: DrawingFactory<GraphToken | null>, at: number, fields: Readonly<{ id: string; role: 'node'; rx: number; ry: number; paint: MarkPaint }>): GraphToken {
+    rectangle(marks: DrawingFactory<GraphToken | null>, at: number, fields: Readonly<{ id: string; role: 'node'; rx: number; ry: number; paint: MarkPaint }>, geometry: GraphRectangleGeometryProgram): GraphToken {
       const owner = nativeBoxes.get(at)
       if (!native || marks !== factory || owner === undefined || slab.boxes.owner[at] !== owner) refuse()
-      return storePending({ kind: 'bound-leaf', leaf: Object.freeze({ kind: 'rect', owner, box: at, id: text(fields.id), role: fields.role, rx: finite(fields.rx, true), ry: finite(fields.ry, true), paint: captureLeafPaint(fields.paint) }) })
+      const leaf = Object.freeze({ kind: 'rect' as const, owner, box: at, id: text(fields.id), role: fields.role, rx: finite(fields.rx, true), ry: finite(fields.ry, true), paint: captureLeafPaint(fields.paint) })
+      sourceShapeFields(fields, leaf, geometry)
+      return storePending({ kind: 'bound-leaf', leaf })
     },
   }
   const semanticPaths: GraphSemanticPathNodeFactory<GraphToken | null, number> = {
@@ -607,11 +647,13 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   }
   const diamonds = {
     frame: rectangles.frame,
-    diamond(marks: DrawingFactory<GraphToken | null>, at: number, fields: Parameters<GraphDiamondNodeFactory<GraphToken | null, number>['diamond']>[2]): GraphToken {
+    diamond(marks: DrawingFactory<GraphToken | null>, at: number, fields: Parameters<GraphDiamondNodeFactory<GraphToken | null, number>['diamond']>[2], geometry: GraphDiamondGeometryProgram): GraphToken {
       const owner = nativeBoxes.get(at)
       if (!native || marks !== factory || owner === undefined || slab.boxes.owner[at] !== owner || !nativeDiamondBoxes.has(at) || fields.vertices.length !== 4) refuse()
       const vertices = Object.freeze(fields.vertices.map(vertex => Object.freeze({ x: finite(vertex.x), y: finite(vertex.y) })))
-      return storePending({ kind: 'bound-diamond', owner, box: at, id: text(fields.id), vertices, paint: captureLeafPaint(fields.paint) })
+      const handle = storePending({ kind: 'bound-diamond', owner, box: at, id: text(fields.id), vertices, paint: captureLeafPaint(fields.paint) })
+      sourceShapeFields(fields, Object.freeze({ kind: 'polygon' as const, reference: handle }), geometry)
+      return handle
     },
   }
   const numerics: GraphNumericNodeFactory<GraphToken | null, number> = {
@@ -1075,7 +1117,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   const result = Object.freeze({ geometry: sourceGeometry, identities: labelList?.identities ?? Object.freeze([...identities.entries]), operations: Object.freeze(operations), noteLeaders: Object.freeze(noteLeaders), markers: Object.freeze(markers), colors, ...(labelList ? { labelList } : {}), labelGroups: Object.freeze(labelGroups), ...(options.document ? { header: header!, events: Object.freeze(events), surfaces: Object.freeze(surfaces) } : {}) })
   owned.add(result)
   if (native) nativeRecords.set(result, native)
-  if (options.document) ownedDocuments.add(result)
+  if (options.document) ownedDocuments.set(result, Object.freeze({ scope: 'partial-source-fields', operations: sourceWork.operations, exhausted: sourceWork.exhausted, complete: false, initialHeaderCaptured }))
   if (nativeCheckpoint && native) native.state.commit(nativeCheckpoint)
   return result
   } catch (error) { if (nativeCheckpoint && native) native.state.rollback(nativeCheckpoint); throw error }

@@ -1,3 +1,4 @@
+import { observeRouteStage } from './observation.ts'
 import { DeferredDependencyError } from '../../../layout/certification-error.ts'
 import { LayoutMetricBudgetError, LayoutPassContractError } from '../../../layout/pass.ts'
 import type { ParallelTracks } from '../../../layout/rank-reservations.ts'
@@ -56,22 +57,40 @@ export function runRouteStateNoteStage(state: RouteStorage) {
 export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
   readRouteLaneInputs(state)
   alignRouteLayers(state)
+  observeRouteStage('alignLayerNodes', state)
   equalizeRoutePeers(state)
+  observeRouteStage('equalizePeerNodeDimensions', state)
   alignRoutePorts(state)
+  observeRouteStage('alignPortLanes', state)
   centerRoutePeers(state)
+  observeRouteStage('centerPeerBarycenters', state)
   honorRouteRanks(state)
+  observeRouteStage('honorLinkRankDistance', state)
   bundleRoutePaths(state)
+  observeRouteStage('bundleEdgePaths', state)
   clipRouteShapes(state)
+  observeRouteStage('clipEdgeToShape', state)
   emitRouteFanouts(state)
+  observeRouteStage('applySymmetricFanoutEmissions', state)
   const parallel = routeParallelLanes(state, tracks)
-  routeDuplicateLanes(state, parallel)
+  observeRouteStage('applySymmetricParallelEdgeLanes', state, parallel.ran)
+  const duplicate = routeDuplicateLanes(state, parallel)
+  observeRouteStage('applyParallelDuplicateLanes', state, duplicate.ran)
   seatRouteSourceLanes(state)
+  observeRouteStage('seatArrivalsOnSourceLanes', state)
   exchangeRouteArrivals(state)
+  observeRouteStage('exchangeCrossedArrivals', state)
   runRouteContractStage(state, parallel)
+  observeRouteStage('applyRouteContracts', state)
   const repaired = repairRoutePostFreeze(state)
+  observeRouteStage('rerouteEdgesThroughNodes', state)
   placeRouteCaptions(state)
+  observeRouteStage('settleEdgeLabels', state)
   runRouteFinishingStage(state)
+  observeRouteStage('closeRouteContracts', state)
   translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
+  observeRouteStage('translateGeometryToNonNegativeOrigin', state)
   const notes = runRouteStateNoteStage(state)
+  observeRouteStage('placeStateNotes', state, notes.ran)
   return { tracksSeated: parallel.tracksSeated, titleBandRepairs: repaired.titleBandRepairs, notes }
 }
