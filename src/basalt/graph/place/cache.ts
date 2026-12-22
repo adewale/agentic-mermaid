@@ -343,11 +343,11 @@ function sourceOutput(topology: DensePlacementTopology, emission: PlacementEmiss
 }
 
 export function cachedPlacementEmission(topology: DensePlacementTopology, produce: () => PlacementEmission): PlacementEmission {
-  assertPlacementSourceFields(topology)
   if (!ELK_CACHE_ENABLED) {
     observeCache('elk-layout', 'bypass', 'disabled')
     return produce()
   }
+  assertPlacementSourceFields(topology)
   const source = sourceFields(topology),
     key = source.key(topology.nodes[topology.root]!.input),
     cached = readElkCache(key)
