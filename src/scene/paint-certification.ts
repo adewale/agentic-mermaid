@@ -479,6 +479,55 @@ function arcPieces(from: ScenePoint, to: ScenePoint, rx: number, ry: number, deg
   return pieces
 }
 
+/** Exact subpath data consumed by the existing ring/refinement controller.
+ * The default adapter still reads its original lexical path. A fixed owned
+ * program can instead visit these same segments and its actual arc operands;
+ * neither caller metadata nor an envelope is a substitute for that program. */
+export type PaintPathRingSegments = (visit: (part: TypedPathSegment, arc?: readonly [number, number, number, number, number, number, number]) => boolean, work: () => boolean) => boolean
+export function readPaintPathRing(start: ScenePoint, joined: boolean, segments: PaintPathRingSegments, work: () => boolean, refine: (piece: CurvePiece) => boolean): PathRing | undefined {
+  const same = (a: ScenePoint, b: ScenePoint) => a.x === b.x && a.y === b.y
+  const points: ScenePoint[] = [start], slack: number[] = [], pieces: CurvePiece[] = [], elements: PathElement[] = []
+  const joints = new Set<number>([0])
+  let regular = true
+  const push = (point: ScenePoint, stray: number, element: PathElement) => {
+    if (same(point, points.at(-1)!)) { regular = false; return }
+    points.push(point); slack.push(stray); elements.push(element)
+  }
+  const emit = (piece: CurvePiece, depth: number): boolean => {
+    if (!work() || points.length > 65 || pieces.length > 256) return false
+    if (depth < 6 && refine(piece)) { const [first, second] = piece.halve(); return emit(first, depth + 1) && emit(second, depth + 1) }
+    pieces.push(piece); push(piece.points.at(-1)!, pieceFlatness(piece), piece)
+    return true
+  }
+  let current = start
+  const visited = segments((part, arc) => {
+    if (part.line || part.cubic) {
+      const from = part.line ? part.line[0] : part.cubic![0], to = part.line ? part.line[1] : part.cubic![3]
+      if (!same(from, current)) return false
+      if (part.line) push(to, 0, { points: [from, to], grow: 0 })
+      else if (!quarterCubic(part.cubic!).every(piece => emit(cubicPiece(piece), 0))) return false
+      current = to
+    } else {
+      if (!arc) return false
+      const [rx, ry, degrees, large, sweep, x, y] = arc
+      const to = { x, y }, split = arcPieces(current, to, rx, ry, degrees, large === 1, sweep === 1)
+      if (!split) return false
+      for (const piece of split) {
+        if (!('halve' in piece)) push(piece[1], 0, { points: piece, grow: 0 })
+        else if (!emit(piece, 0)) return false
+      }
+      current = to
+    }
+    joints.add(points.length - 1)
+    return points.length <= 65
+  }, work)
+  if (!visited) return undefined
+  const closed = points.length > 1 && same(points.at(-1)!, start)
+  if (closed) points.pop()
+  else slack.push(Infinity)
+  return { points, slack, closed, pieces, elements, joints, regular, joined: closed && joined }
+}
+
 /** The subpaths of a path written with absolute commands, from the typed
  * segments that also bound it; an arc's parameters are read from its own
  * command. A cubic starts as quarters and an arc as quarter turns; `refine`
@@ -489,54 +538,24 @@ function pathRings(d: string, work: () => boolean, refine: (piece: CurvePiece) =
   if (/[a-z]/.test(d.replace(/e/g, ''))) return undefined
   const chunks = d.split(/(?=M)/).filter(chunk => chunk.trim())
   if (chunks.length > 16) return undefined
-  const same = (a: ScenePoint, b: ScenePoint) => a.x === b.x && a.y === b.y
   const rings: PathRing[] = []
   for (const chunk of chunks) {
     const move = PATH_MOVE.exec(chunk)
     if (!move) return undefined
     const start = { x: Number(move[1]), y: Number(move[2]) }
     const arcs = [...chunk.matchAll(PATH_ARC)]
-    const points: ScenePoint[] = [start], slack: number[] = [], pieces: CurvePiece[] = [], elements: PathElement[] = []
-    const joints = new Set<number>([0])
-    let regular = true
-    const push = (point: ScenePoint, stray: number, element: PathElement) => {
-      if (same(point, points.at(-1)!)) { regular = false; return }
-      points.push(point); slack.push(stray); elements.push(element)
-    }
-    const emit = (piece: CurvePiece, depth: number): boolean => {
-      if (!work() || points.length > 65 || pieces.length > 256) return false
-      if (depth < 6 && refine(piece)) { const [first, second] = piece.halve(); return emit(first, depth + 1) && emit(second, depth + 1) }
-      pieces.push(piece); push(piece.points.at(-1)!, pieceFlatness(piece), piece)
-      return true
-    }
-    let current = start, arc = 0
-    const visited = visitTypedPathSegments(chunk, part => {
-      if (part.line || part.cubic) {
-        const from = part.line ? part.line[0] : part.cubic![0], to = part.line ? part.line[1] : part.cubic![3]
-        if (!same(from, current)) return false
-        if (part.line) push(to, 0, { points: [from, to], grow: 0 })
-        else if (!quarterCubic(part.cubic!).every(piece => emit(cubicPiece(piece), 0))) return false
-        current = to
-      } else {
+    const ring = readPaintPathRing(start, /Z\s*$/i.test(chunk), (visit, work) => {
+      let arc = 0
+      const visited = visitTypedPathSegments(chunk, part => {
+        if (part.line || part.cubic) return visit(part)
         const command = arcs[arc++]
         if (!command) return false
-        const [rx, ry, degrees, large, sweep, x, y] = command.slice(1).map(Number) as [number, number, number, number, number, number, number]
-        const to = { x, y }, split = arcPieces(current, to, rx, ry, degrees, large === 1, sweep === 1)
-        if (!split) return false
-        for (const piece of split) {
-          if (!('halve' in piece)) push(piece[1], 0, { points: piece, grow: 0 })
-          else if (!emit(piece, 0)) return false
-        }
-        current = to
-      }
-      joints.add(points.length - 1)
-      return points.length <= 65
-    }, work)
-    if (!visited || arc !== arcs.length) return undefined
-    const closed = points.length > 1 && same(points.at(-1)!, start)
-    if (closed) points.pop()
-    else slack.push(Infinity)
-    rings.push({ points, slack, closed, pieces, elements, joints, regular, joined: closed && /Z\s*$/i.test(chunk) })
+        return visit(part, command.slice(1).map(Number) as [number, number, number, number, number, number, number])
+      }, work)
+      return visited && arc === arcs.length
+    }, work, refine)
+    if (!ring) return undefined
+    rings.push(ring)
   }
   return rings
 }

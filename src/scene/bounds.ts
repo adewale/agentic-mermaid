@@ -75,13 +75,76 @@ export function arcEllipseBounds(x: number, y: number, nextX: number, nextY: num
   return [x0, y0, x1, y1].every(Number.isFinite) ? rectangleFromEdges(x0, y0, x1, y1) : undefined
 }
 
-function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, work?: () => boolean): Rectangle | undefined {
-  const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y
-  let index = 0, x = 0, y = 0, startX = 0, startY = 0
-  let command = '', previous = ''
+/** Stateful numeric half of the existing typed-path reader. The lexical
+ * adapter below remains responsible for command/operand admission and its
+ * exact work charges. Owned fixed source programs can use this same arithmetic
+ * without creating or parsing a path string; this is not a new path admission. */
+export function createPathBoundsRead(visit?: (segment: TypedPathSegment) => boolean) {
+  let x = 0, y = 0, startX = 0, startY = 0, previous = ''
   let control: ScenePoint | undefined
   let result: Rectangle | undefined
   let segmentBounds: Rectangle | undefined
+  const include = (px: number, py: number): boolean => {
+    if (!Number.isFinite(px) || !Number.isFinite(py)) return false
+    result = unionSceneBounds(result, rectangleFromEdges(px, py, px, py))
+    if (visit) segmentBounds = unionSceneBounds(segmentBounds, rectangleFromEdges(px, py, px, py))
+    return true
+  }
+  return {
+    get bounds(): Rectangle | undefined { return result },
+    command(command: string, args: readonly number[]): boolean {
+      const upper = command.toUpperCase(), relative = command !== upper
+      if (upper === 'Z') {
+        if (visit && !visit({ bounds: rectangleFromEdges(Math.min(x, startX), Math.min(y, startY), Math.max(x, startX), Math.max(y, startY)), line: [{ x, y }, { x: startX, y: startY }] })) return false
+        x = startX; y = startY; previous = 'Z'; control = undefined
+        return true
+      }
+      if (visit) segmentBounds = rectangleFromEdges(x, y, x, y)
+      let curve: TypedPathSegment['cubic']
+      const count = args.length
+      const px = (i: number): number => args[i]! + (relative ? x : 0)
+      const py = (i: number): number => args[i]! + (relative ? y : 0)
+      let nextX: number, nextY: number, nextControl: ScenePoint | undefined
+      if (upper === 'H') { nextX = px(0); nextY = y }
+      else if (upper === 'V') { nextX = x; nextY = py(0) }
+      else if (upper === 'C' || upper === 'S' || upper === 'Q' || upper === 'T') {
+        const reflected = control && (upper === 'S' ? previous === 'C' || previous === 'S' : previous === 'Q' || previous === 'T')
+          ? { x: 2 * x - control.x, y: 2 * y - control.y } : { x, y }
+        if ((upper === 'S' || upper === 'T') && !include(reflected.x, reflected.y)) return false
+        for (let i = 0; i < count - 2; i += 2) if (!include(px(i), py(i + 1))) return false
+        nextX = px(count - 2); nextY = py(count - 1)
+        nextControl = upper === 'T' ? reflected : { x: px(count - 4), y: py(count - 3) }
+        if (visit) {
+          const start = { x, y }, end = { x: nextX, y: nextY }
+          const first = upper === 'S' ? reflected : upper === 'T' ? reflected : { x: px(0), y: py(1) }
+          if (upper === 'C' || upper === 'S') curve = [start, first, nextControl, end]
+          else {
+            const lift = (from: ScenePoint): ScenePoint => ({ x: from.x + 2 / 3 * (first.x - from.x), y: from.y + 2 / 3 * (first.y - from.y) })
+            curve = [start, lift(start), lift(end), end]
+          }
+        }
+      } else if (upper === 'A') {
+        nextX = px(5); nextY = py(6)
+        if (Math.abs(args[0]!) > 0 && Math.abs(args[1]!) > 0 && (nextX !== x || nextY !== y)) {
+          const bounds = arcEllipseBounds(x, y, nextX, nextY, args[0]!, args[1]!, args[2]!, args[3]!, args[4]!)
+          if (!bounds || !include(bounds.x, bounds.y) || !include(bounds.right, bounds.bottom)) return false
+        }
+      } else {
+        nextX = px(0); nextY = py(1)
+        if (upper === 'M') { startX = nextX; startY = nextY }
+      }
+      if (!include(nextX, nextY)) return false
+      if (visit && upper !== 'M' && !visit({ bounds: segmentBounds!, ...(['L', 'H', 'V'].includes(upper) ? { line: [{ x, y }, { x: nextX, y: nextY }] as const } : {}), ...(curve ? { cubic: curve } : {}) })) return false
+      x = nextX; y = nextY; control = nextControl; previous = upper
+      return true
+    },
+  }
+}
+
+function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, work?: () => boolean): Rectangle | undefined {
+  const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y
+  let index = 0, command = ''
+  const reader = createPathBoundsRead(visit)
   let stopped = false
   const consume = (count: number): boolean => {
     if (work) for (let i = 0; i < count; i++) if (!work()) { stopped = true; return false }
@@ -106,30 +169,22 @@ function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, w
     const value = Number(match[0])
     return Number.isFinite(value) ? value : undefined
   }
-  const include = (px: number, py: number): boolean => {
-    if (!Number.isFinite(px) || !Number.isFinite(py)) return false
-    result = unionSceneBounds(result, rectangleFromEdges(px, py, px, py))
-    if (visit) segmentBounds = unionSceneBounds(segmentBounds, rectangleFromEdges(px, py, px, py))
-    return true
-  }
   while (true) {
     skip()
     if (stopped) return undefined
-    if (index >= d.length) return result
+    if (index >= d.length) return reader.bounds
     if (/[a-zA-Z]/.test(d[index]!)) {
       if (!consume(1)) return undefined
       command = d[index++]!
-      if (!/[MmLlHhVvCcSsQqTtAaZz]/.test(command) || (!result && command.toUpperCase() !== 'M')) return undefined
+      if (!/[MmLlHhVvCcSsQqTtAaZz]/.test(command) || (!reader.bounds && command.toUpperCase() !== 'M')) return undefined
       if (command.toUpperCase() === 'Z') {
-        if (visit && !visit({ bounds: rectangleFromEdges(Math.min(x, startX), Math.min(y, startY), Math.max(x, startX), Math.max(y, startY)), line: [{ x, y }, { x: startX, y: startY }] })) return undefined
-        x = startX; y = startY; previous = 'Z'; control = undefined; command = ''
+        if (!reader.command(command, [])) return undefined
+        command = ''
         continue
       }
     }
     if (!command) return undefined
-    const upper = command.toUpperCase(), relative = command !== upper
-    if (visit) segmentBounds = rectangleFromEdges(x, y, x, y)
-    let curve: TypedPathSegment['cubic']
+    const upper = command.toUpperCase()
     const count = upper === 'A' ? 7 : upper === 'C' ? 6 : upper === 'S' || upper === 'Q' ? 4 : upper === 'H' || upper === 'V' ? 1 : 2
     const args: number[] = []
     for (let i = 0; i < count; i++) {
@@ -137,40 +192,8 @@ function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, w
       if (value === undefined) return undefined
       args.push(value)
     }
-    const px = (i: number): number => args[i]! + (relative ? x : 0)
-    const py = (i: number): number => args[i]! + (relative ? y : 0)
-    let nextX: number, nextY: number, nextControl: ScenePoint | undefined
-    if (upper === 'H') { nextX = px(0); nextY = y }
-    else if (upper === 'V') { nextX = x; nextY = py(0) }
-    else if (upper === 'C' || upper === 'S' || upper === 'Q' || upper === 'T') {
-      const reflected = control && (upper === 'S' ? previous === 'C' || previous === 'S' : previous === 'Q' || previous === 'T')
-        ? { x: 2 * x - control.x, y: 2 * y - control.y } : { x, y }
-      if ((upper === 'S' || upper === 'T') && !include(reflected.x, reflected.y)) return undefined
-      for (let i = 0; i < count - 2; i += 2) if (!include(px(i), py(i + 1))) return undefined
-      nextX = px(count - 2); nextY = py(count - 1)
-      nextControl = upper === 'T' ? reflected : { x: px(count - 4), y: py(count - 3) }
-      if (visit) {
-        const start = { x, y }, end = { x: nextX, y: nextY }
-        const first = upper === 'S' ? reflected : upper === 'T' ? reflected : { x: px(0), y: py(1) }
-        if (upper === 'C' || upper === 'S') curve = [start, first, nextControl, end]
-        else {
-          const lift = (from: ScenePoint): ScenePoint => ({ x: from.x + 2 / 3 * (first.x - from.x), y: from.y + 2 / 3 * (first.y - from.y) })
-          curve = [start, lift(start), lift(end), end]
-        }
-      }
-    } else if (upper === 'A') {
-      nextX = px(5); nextY = py(6)
-      if (Math.abs(args[0]!) > 0 && Math.abs(args[1]!) > 0 && (nextX !== x || nextY !== y)) {
-        const bounds = arcEllipseBounds(x, y, nextX, nextY, args[0]!, args[1]!, args[2]!, args[3]!, args[4]!)
-        if (!bounds || !include(bounds.x, bounds.y) || !include(bounds.right, bounds.bottom)) return undefined
-      }
-    } else {
-      nextX = px(0); nextY = py(1)
-      if (upper === 'M') { startX = nextX; startY = nextY; command = relative ? 'l' : 'L' }
-    }
-    if (!include(nextX, nextY)) return undefined
-    if (visit && upper !== 'M' && !visit({ bounds: segmentBounds!, ...(['L', 'H', 'V'].includes(upper) ? { line: [{ x, y }, { x: nextX, y: nextY }] as const } : {}), ...(curve ? { cubic: curve } : {}) })) return undefined
-    x = nextX; y = nextY; control = nextControl; previous = upper
+    if (!reader.command(command, args)) return undefined
+    if (upper === 'M') command = command === upper ? 'L' : 'l'
   }
 }
 
