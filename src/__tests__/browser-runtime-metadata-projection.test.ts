@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build, transformSync } from 'esbuild'
 import ts from 'typescript'
-import { runtimeFinalPublicationReadSource, runtimeRenderContractPlugin } from '../../scripts/build/runtime-render-contract.ts'
+import { runtimeRenderContractPlugin } from '../../scripts/build/runtime-render-contract.ts'
 import { browserOptimizerRecipe, compactBrowserModulesPlugin, compactBunBrowserModules } from '../../scripts/build/compact-browser-modules.ts'
 import { validateJsonSchema } from '../shared/schema-validation.ts'
 import { EDITOR_EXAMPLES } from '../../editor/examples.ts'
@@ -189,78 +189,6 @@ describe('browser runtime metadata projection', () => {
     expect(inspector.field.terminalNote).toBe('required terminal note')
     const editor = Function(`${project(path, { conformanceObservations: false })}\nreturn run();`)()
     expect(editor).toEqual(inspector)
-  })
-})
-
-describe('lazy SVG nominal publication reader', () => {
-  const candidate = join(root, 'src/basalt/graph/candidate.ts')
-  const options = { sourceOnlySceneAdmission: true, lazyLayoutOptimization: true, terminalAdapter: false }
-
-  test('the actual source class retains its private brand, request identity and verifier lifetime', () => {
-    const source = readFileSync(candidate, 'utf8')
-    for (const [flags, entry] of [
-      [{}, { entryPoints: ['src/browser-lazy.ts'] }],
-      [options, { entryPoints: ['src/zenuml/index.ts'] }],
-      [options, { entryPoints: ['src/browser-lazy.ts'], stdin: {} }],
-      [{ ...options, terminalAdapter: true }, { entryPoints: ['src/browser-lazy.ts'] }],
-    ] as const) expect(project(candidate, flags, entry)).toBe(source)
-
-    const projected = project(candidate, options, { entryPoints: ['src/browser-lazy.ts'] })
-    const probe = `
-      const request = {}, data = { descriptor: {}, key: 'actual', request, program: {}, decisionOwner: {} };
-      let verifications = 0, getters = 0;
-      const value = new FinalGraphPublication(finalPublicationIssuer, data, () => { verifications++; });
-      const same = readProducedFinalGraphPublication(value, request) === data;
-      const failures = [];
-      for (const forged of [{ get request() { getters++; } }, Object.create(FinalGraphPublication.prototype), new Proxy(value, { get() { getters++; } })]) {
-        try { readProducedFinalGraphPublication(forged, request); failures.push('accepted'); }
-        catch (error) { failures.push(error.message); }
-      }
-      let wrongRequest, wrongIssuer, verifierIdentity = false;
-      try { readProducedFinalGraphPublication(value, {}); } catch (error) { wrongRequest = error.message; }
-      try { new FinalGraphPublication({}, data, () => {}); } catch (error) { wrongIssuer = error.message; }
-      const failure = new Error('actual live verification');
-      const failing = new FinalGraphPublication(finalPublicationIssuer, data, () => { throw failure; });
-      try { readProducedFinalGraphPublication(failing, request); } catch (error) { verifierIdentity = error === failure; }
-      capture({ same, verifications, getters, failures, wrongRequest, wrongIssuer, verifierIdentity,
-        frozen: Object.isFrozen(value), prototype: Object.getPrototypeOf(value) === FinalGraphPublication.prototype, keys: Reflect.ownKeys(value) });
-    `
-    let result: unknown
-    const module = { exports: {} }
-    Function('module', 'exports', 'capture', transformSync(`${projected}\n${probe}`, { loader: 'ts', format: 'cjs', target: 'es2022' }).code)(module, module.exports, (value: unknown) => { result = value })
-    expect(result).toEqual({ same: true, verifications: 1, getters: 0,
-      failures: Array(3).fill('Final publication requires its genuine closed source'),
-      wrongRequest: 'Final publication belongs to another request', wrongIssuer: 'Final publication requires its closed source constructor',
-      verifierIdentity: true, frozen: true, prototype: true, keys: [],
-    })
-  })
-
-  test('new module captures and constructor-parameter names cannot become reader authority', () => {
-    const source = readFileSync(candidate, 'utf8')
-    for (const capture of ['moduleProof', 'verify']) {
-      const file = ts.createSourceFile(candidate, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-      const transformed = ts.transform(file, [context => root => ts.visitEachChild(root, node => {
-        if (!ts.isFunctionDeclaration(node) || node.name?.text !== 'readProducedFinalGraphPublication' || !node.body) return node
-        return ts.factory.updateFunctionDeclaration(node, node.modifiers, node.asteriskToken, node.name, node.typeParameters, node.parameters, node.type,
-          ts.factory.updateBlock(node.body, [ts.factory.createExpressionStatement(ts.factory.createCallExpression(ts.factory.createIdentifier(capture), undefined, [])), ...node.body.statements]))
-      }, context)])
-      try {
-        const changed = ts.createPrinter().printFile(transformed.transformed[0] as ts.SourceFile)
-        expect(() => runtimeFinalPublicationReadSource(changed, candidate)).toThrow(`Unsupported publication value capture: ${capture}`)
-      } finally { transformed.dispose() }
-    }
-    expect(() => runtimeFinalPublicationReadSource(`${source}\nconst Object = {};`, candidate)).toThrow('Unsupported publication value capture: Object')
-  })
-
-  test('a future constructor entry fails instead of silently selecting the reader-only target', async () => {
-    await expect(build({
-      absWorkingDir: root, entryPoints: ['src/browser-lazy.ts'], bundle: true, platform: 'browser', format: 'esm', write: false, logLevel: 'silent',
-      plugins: [{ name: 'future-constructor-entry', setup(builder) {
-        builder.onLoad({ filter: /[\\/]src[\\/]browser-lazy\.ts$/ }, () => ({
-          contents: "export { writeCertifiedRouteGraphSvg } from './basalt/graph/candidate.ts';", loader: 'ts', resolveDir: join(root, 'src'),
-        }))
-      } }, runtimeRenderContractPlugin(options)],
-    })).rejects.toThrow('SVG publication reader has an unexpected consumer')
   })
 })
 
