@@ -1,3 +1,6 @@
+import { finalFieldWriter, finalProgramResidency, encodeRouteProjection } from '../basalt/graph/final-cache.ts'
+import { withCertifiedColdRouteGraph } from '../basalt/graph/candidate.ts'
+import { estimatedResidency } from '../experimental/cache-residency.ts'
 import { writeCachedRouteGraphSvg } from '../basalt/svg/graph-connectors.ts'
 import { readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
 import { renderMermaidSVG } from '../index.ts'
@@ -16,9 +19,9 @@ import { assessFamilyLayoutRead, isBox, type FamilyHardRead } from '../family-ru
 import { toFinite } from '../agent/types.ts'
 import { positionFamilyForDirectRender, positionedCachePolicy, retainedFamilyProjection, withFinalFamilyCheck, finalFamilyReceipt } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
-import { captureFinalGraphProgram, materializeFinalGraphProgram, isFinishedPositionedGraph } from '../layout/positioned-values.ts'
+import { captureFinalGraphProgram, materializeFinalGraphProgram, isFinishedPositionedGraph, finalGraphProgramFields } from '../layout/positioned-values.ts'
 import { hasConstructedBundleRoute } from '../layout/bundle-routes.ts'
-import { isRetainedPixelText } from '../shared/prepared-text.ts'
+import { isRetainedPixelText, isImmutablePixelTextPart } from '../shared/prepared-text.ts'
 import type { PositionedGraph } from '../types.ts'
 
 const nested = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-660.mmd', import.meta.url), 'utf8')
@@ -249,5 +252,24 @@ test('the retained final drawing continuation writes the already-checked title o
     expect(() => readConstructedGraphPaintInputs(result.output)).not.toThrow()
     expect(result.source.identity).toBe(result.output.emission.source.identity)
     expect(result.source.revision).toBeLessThan(result.output.emission.source.revision)
+  }
+})
+
+
+test('actual direct final projection writes flat fields with source-equivalent values, aliases and original residency steps', () => {
+  const note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15')
+  if (!note) throw new Error('Expected actual source State note')
+  const opaque = (item: object) => isImmutablePixelTextPart(item) ? estimatedResidency(item, Infinity) : undefined
+  for (const source of [nested, bundled, `---\ntitle: Direct final field title\n---\n${note.source}`]) {
+    const request = resolveRenderRequestForExecution(source, {}, 'svg'), expected = retainedFamilyProjection(positionFamilyForDirectRender(request))
+    if (!expected) throw new Error('Expected original final-family projection')
+    withCertifiedColdRouteGraph(source, {}, {}, selected => {
+      const read = selected.read(), writer = finalFieldWriter(), projection = encodeRouteProjection(read.state, read.canvas, read.membership, writer)
+      const program = writer.finish(writer.record([['projection', projection]]), 0)
+      // Evaluation-only readback: no materialized projection enters candidate
+      // production, certification, writer admission or cache ownership.
+      expect(finalGraphProgramFields(program).value(program.root, 'projection')).toEqual(expected)
+      for (const limit of [0, 64, 512, 2048, Infinity]) expect(finalProgramResidency(program, limit, opaque)).toBe(estimatedResidency({ projection: expected }, limit, opaque))
+    })
   }
 })

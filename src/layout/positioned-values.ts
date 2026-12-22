@@ -239,3 +239,23 @@ export function finalGraphProgramFields(program: FlatFinalGraphProgram) {
   const value = (at: number, key: string): unknown => { const ref = reference(at, key); return ref === undefined ? scalar(at, key) : metadata(ref) }
   return Object.freeze({ root: program.root, field, reference, scalar, number, string, list, value })
 }
+
+/** Final root assembly, in original source order. Only the compatibility
+ * sink builds an object; the direct sink appends these fields to flat rows. */
+export function assembledGraphFields<Value, Result>(read: {
+  width(): Value; height(): Value; nodes(): Value; edges(): Value; groups(): Value
+  noteCount(): number; notes(): Value
+}, record: (fields: readonly (readonly [string, Value])[]) => Result): Result {
+  const fields: Array<readonly [string, Value]> = [['width', read.width()], ['height', read.height()], ['nodes', read.nodes()], ['edges', read.edges()], ['groups', read.groups()]]
+  if (read.noteCount() > 0) fields.push(['notes', read.notes()])
+  return record(fields)
+}
+
+const finalRecordFromEntries = Object.fromEntries
+/** Original object compatibility sink; direct cache producers use flat rows. */
+export function assembledPositionedGraph(read: {
+  width(): number; height(): number; nodes(): PositionedGraph['nodes']; edges(): PositionedGraph['edges']; groups(): PositionedGraph['groups']
+  noteCount(): number; notes(): NonNullable<PositionedGraph['notes']>
+}): PositionedGraph {
+  return assembledGraphFields<unknown, PositionedGraph>(read, fields => finalRecordFromEntries(fields) as unknown as PositionedGraph)
+}

@@ -1,3 +1,4 @@
+import { assembledPositionedGraph } from './layout/positioned-values.ts'
 import { elkPlacementTarget, singleLeafOuterSize, type PlacementNodeInput, type PlacementTarget } from './basalt/graph/place/target.ts'
 import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth, graphWithNodeFontText, retainGraphText } from './layout/graph-measurement.ts'
 export { estimateNodeSize, retainGraphText } from './layout/graph-measurement.ts'
@@ -1937,14 +1938,10 @@ function finishGraphGeometry(
     visitNotes(visit) { for (const note of ctx.notes) visit(note.x, note.y, note.width, note.height) },
   })
 
-  const positioned: PositionedGraph = {
-    width,
-    height,
-    nodes,
-    edges,
-    groups,
-    ...(ctx.notes.length > 0 ? { notes: ctx.notes } : {}),
-  }
+  const positioned = assembledPositionedGraph({
+    width: () => width, height: () => height, nodes: () => nodes, edges: () => edges, groups: () => groups,
+    noteCount: () => ctx.notes.length, notes: () => ctx.notes,
+  })
   if (ctx.titleBandRepairs) TITLE_BAND_DETOURS.add(positioned)
   return positioned
 }
