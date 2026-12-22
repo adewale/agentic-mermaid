@@ -116,7 +116,7 @@ test('the sole final frame participates in rollback and never overwrites or tran
   const state = routeSource(simple), root = state.placement.nodes[state.placement.root]!, seed = state.box(root.box), original = state.placement.geometry.snapshot(), checkpoint = state.checkpoint()
   const at = appendFinalRouteCanvas(state), box = state.box(at)
   expect(state.box(root.box)).toEqual(seed)
-  expect(Array.from(state.placement.geometry.boxes.x)).toEqual(Array.from(original.boxes.x))
+  expect(Array.from(state.placement.geometry.boxes.x.subarray(0, state.placement.geometry.boxes.length))).toEqual(Array.from(original.boxes.x))
   state.rollback(checkpoint)
   expect(state.geometry.boxes.length).toBe(at)
   expect(appendFinalRouteCanvas(state)).toBe(at)
