@@ -41,7 +41,7 @@ function project(state: RouteStorage): PositionedGraph {
   const box = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
   const group = (at: number): PositionedGroup => { const row = state.groups[at]!; return { ...row.source, ...box(row.box), labelBlock: row.labelBlock, headerHeight: row.headerHeight, inlineStyle: row.inlineStyle, children: row.children.map(group) } }
   return { ...box(state.placement.root), nodes: state.nodes.map(row => ({ ...row.source, ...box(row.box), labelBlock: row.labelBlock, inlineStyle: row.inlineStyle, classNames: row.classNames ? [...row.classNames] : undefined })),
-    groups: state.groupRoots.map(group), edges: state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelBlock: row.labelBlock, ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })) }
+    groups: state.groupRoots.map(group), edges: state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path).map(point => ({ ...point })), labelBlock: row.labelBlock, ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })) }
 }
 const fixtures = officialDiagrams(), flow = fixtures.find(fixture => fixture.source.trim() === 'flowchart LR\n    Start --> Stop')!, stateFixture = fixtures.find(fixture => fixture.id === 'official/state:stateDiagram.md#0')!
 const metrics = (state: RouteStorage) => { const m = assessLayout(state.graph, project(state), state.setup.style).metrics; return { nodeOverlaps: m.nodeOverlaps, offOutlineEndpoints: m.offOutlineEndpoints, endpointApproaches: m.endpointApproaches, edgeThroughNode: m.edgeThroughNode, diagonalSegments: m.diagonalSegments, labelOffRoute: m.labelOffRoute, unexplainedBends: m.unexplainedBends, indistinctOccurrences: m.indistinctOccurrences } }
@@ -51,7 +51,7 @@ const findings = (state: RouteStorage) => hardViolations(assessLayout(state.grap
   return { kind: v.metric, targets: v.targets, detail: v.detail }
 })
 function detach(state: RouteStorage): void {
-  const at = state.edges.findIndex(edge => edge.presentation.style !== 'invisible' && state.nodes.some(node => node.owner === edge.to)), edge = state.edges[at]!, node = state.nodes.find(node => node.owner === edge.to)!, box = state.box(node.box), points = state.pathPoints(edge.path)
+  const at = state.edges.findIndex(edge => edge.presentation.style !== 'invisible' && state.nodes.some(node => node.owner === edge.to)), edge = state.edges[at]!, node = state.nodes.find(node => node.owner === edge.to)!, box = state.box(node.box), points = state.pathPoints(edge.path).slice()
   points[points.length - 1] = { x: box.x + box.width / 2, y: box.y + box.height / 2 }; state.setRoute(at, points)
 }
 
@@ -81,7 +81,7 @@ describe('Basalt numeric hard layout slice', () => {
       expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
     }
     for (const distance of [1.49, 1.5, 1.51]) {
-      const state = actual(flow.source), edge = state.edges[0]!, target = state.nodes.find(node => node.owner === edge.to)!, box = state.box(target.box), points = state.pathPoints(edge.path)
+      const state = actual(flow.source), edge = state.edges[0]!, target = state.nodes.find(node => node.owner === edge.to)!, box = state.box(target.box), points = state.pathPoints(edge.path).slice()
       points[points.length - 1] = { x: box.x - distance, y: box.y + box.height / 2 }; state.setRoute(0, points)
       expect(certifyGraphLayout(state).metrics.offOutlineEndpoints).toBe(distance < 1.5 ? 0 : 1)
       expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
@@ -89,7 +89,7 @@ describe('Basalt numeric hard layout slice', () => {
   })
 
   test('invisible edges retain off-outline checks while approach checks remain excluded', () => {
-    const state = actual('flowchart LR\nStart ~~~ Stop'), edge = state.edges[0]!, node = state.nodes.find(node => node.owner === edge.to)!, box = state.box(node.box), points = state.pathPoints(edge.path)
+    const state = actual('flowchart LR\nStart ~~~ Stop'), edge = state.edges[0]!, node = state.nodes.find(node => node.owner === edge.to)!, box = state.box(node.box), points = state.pathPoints(edge.path).slice()
     points[points.length - 1] = { x: box.x + box.width / 2, y: box.y + box.height / 2 }; state.setRoute(0, points)
     expect(certifyGraphLayout(state).metrics).toEqual(metrics(state))
     expect(certifyGraphLayout(state).metrics.offOutlineEndpoints).toBe(1)
@@ -519,7 +519,7 @@ describe('Basalt bounded occurrence and actual terminal sharing obligation', () 
     for (const named of [true, false]) {
       const source = named ? fixture('mermaid-6337') : fixtures.find(f => f.id === 'official/flowchart:flowchart.md#82')!.source, state = actual(source)
       const ids = named ? ['ChatStore', 'GraphStore', 'ClientUI'] : ['b', 'c', 'd']
-      const first = state.edges.find(edge => edge.presentation.source === ids[0] && edge.presentation.target === ids[2])!, at = state.edges.findIndex(edge => edge.presentation.source === ids[1] && edge.presentation.target === ids[2]), edge = state.edges[at]!, points = state.pathPoints(edge.path)
+      const first = state.edges.find(edge => edge.presentation.source === ids[0] && edge.presentation.target === ids[2])!, at = state.edges.findIndex(edge => edge.presentation.source === ids[1] && edge.presentation.target === ids[2]), edge = state.edges[at]!, points = state.pathPoints(edge.path).slice()
       points[points.length - 1] = state.pathPoints(first.path).at(-1)!
       state.setRoute(at, points)
       const checked = certifyGraphLayout(state), expected = findings(state).filter(v => v.kind === 'indistinctOccurrences')

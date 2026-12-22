@@ -11,7 +11,7 @@ import type { Point, PositionedEdge } from '../types.ts'
 import { LABEL_PILL_PADDING } from '../shared/edge-label-constants.ts'
 
 type Axis = 'x' | 'y'
-type RouteGeometry = Pick<PositionedEdge, 'points' | 'labelPosition'>
+type RouteGeometry = Pick<PositionedEdge, 'labelPosition'> & { points: readonly Point[] }
 
 /** How far a caption's centre may sit from its own route: half its pill plus
  * four pixels, the rubric's labelOffRoute bound. */

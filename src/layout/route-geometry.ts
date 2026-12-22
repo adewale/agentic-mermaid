@@ -152,7 +152,7 @@ export function portAt(node: ShapeRoutingInput, pt: Point): AnyPort | undefined 
  * its boundary. Position alone cannot prove a usable attachment: a horizontal
  * shaft ending at a rectangle's north port is tangent to its painted border.
  * Conservative envelopes have no exact approach proof and are excluded. */
-export function invalidEndpointApproaches(edge: Pick<PositionedEdge, 'points'>, source?: ShapeRoutingInput, target?: ShapeRoutingInput): number {
+export function invalidEndpointApproaches(edge: { points: readonly Point[] }, source?: ShapeRoutingInput, target?: ShapeRoutingInput): number {
   let invalid = 0
   for (const [node, start] of [
     [source, true],
@@ -204,7 +204,7 @@ export function steepArrivals(edge: Pick<PositionedEdge, 'source' | 'target' | '
 /** Remove a shaft that runs along its own node border before leaving it.
  * Keeping the last boundary point preserves the outward segment, while a
  * second clip of the tangent run can reverse it through the node instead. */
-export function trimBoundaryEndpointRuns(edge: Pick<PositionedEdge, 'points'>, source?: ShapeRoutingInput, target?: ShapeRoutingInput): void {
+export function trimBoundaryEndpointRuns(edge: { points: readonly Point[] }, source?: ShapeRoutingInput, target?: ShapeRoutingInput): void {
   for (const [node, start] of [
     [source, true],
     [target, false],
@@ -319,7 +319,9 @@ export function simplifyPolyline(points: readonly Point[]): readonly Point[] {
  * (and the renderer's orthogonality guarantee) assume axis-aligned segments.
  * The elbow continues the PREVIOUS segment's axis for visual continuity.
  */
-export function orthogonalizeResidualDiagonals(points: Point[]): Point[] {
+export function orthogonalizeResidualDiagonals(points: Point[]): Point[]
+export function orthogonalizeResidualDiagonals(points: readonly Point[]): readonly Point[]
+export function orthogonalizeResidualDiagonals(points: readonly Point[]): readonly Point[] {
   let needsWork = false
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!,
@@ -347,12 +349,12 @@ export function orthogonalizeResidualDiagonals(points: Point[]): Point[] {
 /** Bends of emitted line geometry; writer-equivalent coordinates cannot make
  * an extra elbow merely because a retained contact differs by one ULP. The
  * retained points and terminal approach vectors remain untouched. */
-export function bendCount(points: Point[]): number {
+export function bendCount(points: readonly Point[]): number {
   return points.length < 3 ? 0 : Math.max(0, simplifyPolyline(points.map(p => ({ x: Number(formatSvgNumber(p.x)), y: Number(formatSvgNumber(p.y)) }))).length - 2)
 }
 
 /** Max perpendicular deviation of a route from its flow axis. */
-export function crossDeviation(points: Point[], axis: Axis): number {
+export function crossDeviation(points: readonly Point[], axis: Axis): number {
   let lo = Infinity,
     hi = -Infinity
   for (const p of points) {
@@ -366,7 +368,7 @@ export function crossDeviation(points: Point[], axis: Axis): number {
  * A route is a monotone staircase when every segment is axis-aligned and all
  * flow-axis displacement runs forward. Only these are straightening candidates.
  */
-export function isMonotoneStaircase(points: Point[], axis: Axis): boolean {
+export function isMonotoneStaircase(points: readonly Point[], axis: Axis): boolean {
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!,
       b = points[i]!

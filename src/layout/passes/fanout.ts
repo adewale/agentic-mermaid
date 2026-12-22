@@ -279,7 +279,7 @@ export function emitSymmetricFanoutGeometry<Node, Edge, Group>(access: FanoutGeo
     // Unmoved neighbours keep their routes; the rebuilt fork may not cross more of them.
     if (clear && routeOnly) {
       const foreign = edges.filter(edge => !raw.includes(edge) && access.edge(edge).style !== 'invisible')
-      const crossings = (route: Point[]) => foreign.reduce((sum, other) => sum + countPointPairCrossings(route, access.points(other)), 0)
+      const crossings = (route: readonly Point[]) => foreign.reduce((sum, other) => sum + countPointPairCrossings(route, access.points(other)), 0)
       clear = proposed.reduce((sum, { points }) => sum + crossings(points), 0) <= proposed.reduce((sum, { edge }) => sum + crossings(access.points(edge)), 0)
     }
     if (!clear) {

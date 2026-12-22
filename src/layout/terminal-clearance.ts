@@ -20,7 +20,9 @@ export function terminalRunLength(points: readonly Point[], start: boolean): num
 /** One local corridor translation, with both anchors and endpoint rays fixed.
  * No visibility search or mutation: the owning router must admit the complete
  * candidate against its existing obstacles, labels and peer-route rules. */
-export function extendTerminalRuns(points: Point[], clearance: { start: number; end: number }): Point[] | undefined {
+export function extendTerminalRuns(points: Point[], clearance: { start: number; end: number }): Point[] | undefined
+export function extendTerminalRuns(points: readonly Point[], clearance: { start: number; end: number }): readonly Point[] | undefined
+export function extendTerminalRuns(points: readonly Point[], clearance: { start: number; end: number }): readonly Point[] | undefined {
   let candidate = points
   for (const start of [true, false]) {
     const needed = start ? clearance.start : clearance.end

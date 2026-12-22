@@ -408,7 +408,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
    *  translates by delta, this segment STRETCHES across the swept corridor
    *  [ref+delta, its far cross] — which must be proved clear like any lane.
    *  Returns null when the run consumes the whole polyline (no hop). */
-  const hopAfterRun = (pts: Point[], fromEnd: boolean): { mainPos: number; far: number; orthogonal: boolean } | null => {
+  const hopAfterRun = (pts: readonly Point[], fromEnd: boolean): { mainPos: number; far: number; orthogonal: boolean } | null => {
     const idx = fromEnd ? pts.length - 1 : 0
     const step = fromEnd ? -1 : 1
     const ref = pts[idx]![cross]
@@ -421,7 +421,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
   }
 
   /** The terminal run a slide would translate: its lane and main extent. */
-  const runExtent = (pts: Point[], fromEnd: boolean): { ref: number; lo: number; hi: number } => {
+  const runExtent = (pts: readonly Point[], fromEnd: boolean): { ref: number; lo: number; hi: number } => {
     const idx = fromEnd ? pts.length - 1 : 0
     const step = fromEnd ? -1 : 1
     const ref = pts[idx]![cross]

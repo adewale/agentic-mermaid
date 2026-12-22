@@ -53,7 +53,7 @@ export interface LaneProofRead<Node, Edge, Group> extends Pick<PortLaneRead<Node
   terminals(): TerminalAssignment<Edge>
   nodeCandidates?(axis: Axis, cross: number): Iterable<Node>
   lanePeers?(axis: Axis, cross: number, lo: number, hi: number): readonly Edge[]
-  routePeers?(points: Point[]): readonly Edge[]
+  routePeers?(points: readonly Point[]): readonly Edge[]
   channelPredicate?(): ((edge: Edge, axis: Axis, cross: number, lo: number, hi: number) => boolean) | undefined
   spreadLane?(edge: Edge, source: Node, axis: Axis): number | undefined
   cacheCrossings?(): boolean
@@ -581,18 +581,18 @@ function routesNear(a: readonly Point[], b: readonly Point[]): boolean {
 
 /** 1 when `points`, drawn for `edge`, touches or shares a run with `other`
  * although the two share no endpoint (`measureRouteContacts`), else 0. */
-export function routePairContact(points: readonly Point[], edge: Pick<PositionedEdge, 'source' | 'target'>, other: Pick<PositionedEdge, 'source' | 'target' | 'points'>): number {
+export function routePairContact(points: readonly Point[], edge: Pick<PositionedEdge, 'source' | 'target'>, other: Pick<PositionedEdge, 'source' | 'target'> & { readonly points: readonly Point[] }): number {
   if (other.source === edge.source || other.source === edge.target || other.target === edge.source || other.target === edge.target
     || !routesNear(points, other.points)) return 0
   return Number(measurePairContact(points, other.points) > 0)
 }
 
 /** Use the same visible proper crossings for proposals and final scoring. */
-export function countRouteCrossings(points: Point[], edge: PositionedEdge, ctx: LaneContext, stopAfter = Infinity): number {
+export function countRouteCrossings(points: readonly Point[], edge: PositionedEdge, ctx: LaneContext, stopAfter = Infinity): number {
   return countGeometryRouteCrossings(positionedLaneProofRead(ctx), points, edge, stopAfter)
 }
 
-export function countGeometryRouteCrossings<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, points: Point[], member: Edge, stopAfter = Infinity): number {
+export function countGeometryRouteCrossings<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, points: readonly Point[], member: Edge, stopAfter = Infinity): number {
   const edge = read.edge(member)
   if (edge.style === 'invisible') return 0
   let count = 0
@@ -846,15 +846,15 @@ export function tryStraighten(
       return countOpposingRouteOverlaps([{ ...member, points }, ...others]) <
         countOpposingRouteOverlaps([{ ...member, points: current }, ...others])
     },
-    setPoints: (member, points) => setRoutePoints(ctx, member, points),
+    setPoints: (member, points: Point[]) => setRoutePoints(ctx, member, points),
     setLabel(member, point) { member.labelPosition = point },
   }
   return tryStraightenGeometry(Object.assign(positionedLaneProofRead(ctx), writes), edge, source, target, axis, restrictToLane, peerOwner)
 }
 
 export interface StraightenGeometryAccess<Node, Edge, Group> extends LaneProofRead<Node, Edge, Group> {
-  markerBlocker(edge: Edge, points: Point[], peerOwner: Edge): RouteBlocker | undefined
-  reducesOpposingInk(edge: Edge, points: Point[], current: Point[]): boolean
+  markerBlocker(edge: Edge, points: readonly Point[], peerOwner: Edge): RouteBlocker | undefined
+  reducesOpposingInk(edge: Edge, points: Point[], current: readonly Point[]): boolean
   setPoints(edge: Edge, points: Point[]): void
   setLabel(edge: Edge, point: Point | undefined): void
 }
@@ -1018,7 +1018,7 @@ export function sharedTrunkGeometryConflict<Edge>(edge: Edge, edges: readonly Ed
   return null
 }
 
-export function routeAddsCrossings(points: Point[], edge: PositionedEdge, ctx: LaneContext): boolean {
+export function routeAddsCrossings(points: readonly Point[], edge: PositionedEdge, ctx: LaneContext): boolean {
   const prior = countRouteCrossings(edge.points, edge, ctx)
   return countRouteCrossings(points, edge, ctx, prior) > prior
 }

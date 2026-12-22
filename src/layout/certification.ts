@@ -141,7 +141,7 @@ export interface FinalLayoutRead<Node, Edge, Group, Note> {
   header(group: Group): ReturnType<typeof graphGroupHeader>
   edge(edge: Edge): Pick<PositionedGraph['edges'][number], 'edgeIndex' | 'source' | 'target' | 'id' | 'label' | 'style' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker'>
   edgeBlock(edge: Edge): PixelTextBlock | undefined
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
   labelFrame(edge: Edge): Rectangle | null
   warnings(): (edge: Edge) => string

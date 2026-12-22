@@ -1,7 +1,7 @@
 import type { Point, PositionedEdge } from '../types.ts'
 import { rectangleFromEdges, type Rectangle } from './rectangle.ts'
 
-type InkEdge = Pick<PositionedEdge, 'style' | 'points'>
+type InkEdge = Pick<PositionedEdge, 'style'> & { points: readonly Point[] }
 
 function axisRuns(edge: InkEdge, edgeIndex: number) {
   return axisGeometryRuns(edge, edgeIndex, edge => edge, edge => edge.points)

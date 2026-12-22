@@ -31,7 +31,7 @@ export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nod
     crossings: (edge, points) => countRouteCrossings(points, edge, ctx), addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
     invalidApproaches: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points }, source, target),
     markerBlocker: (edge, points) => laneMarkerBlocker(ctx, edge, points),
-    setPoints: (edge, points) => setRoutePoints(ctx, edge, points), setLabel: (edge, position) => { edge.labelPosition = position },
+    setPoints: (edge, points: Point[]) => setRoutePoints(ctx, edge, points), setLabel: (edge, position) => { edge.labelPosition = position },
     findLabelSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx),
   }, edge)
 }
@@ -47,16 +47,16 @@ export interface TightenFeedbackAccess<Node, Edge> {
   shape(node: Node): ShapeRoutingInput
   node(id: string): Node | undefined
   edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'inlineStyle' | 'label'>
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
   hopBlockers(edge: Edge, coordinate: number, lo: number, hi: number, axis: Axis): readonly RouteBlocker[]
   sharedTrunk(edge: Edge): boolean
   pill(edge: Edge): Rectangle | null
-  crossings(edge: Edge, points: Point[]): number
-  addsCrossings(edge: Edge, points: Point[]): boolean
-  invalidApproaches(edge: Edge, points: Point[], source: Node | undefined, target: Node | undefined): number
-  markerBlocker(edge: Edge, points: Point[]): RouteBlocker | undefined
-  setPoints(edge: Edge, points: Point[]): void
+  crossings(edge: Edge, points: readonly Point[]): number
+  addsCrossings(edge: Edge, points: readonly Point[]): boolean
+  invalidApproaches(edge: Edge, points: readonly Point[], source: Node | undefined, target: Node | undefined): number
+  markerBlocker(edge: Edge, points: readonly Point[]): RouteBlocker | undefined
+  setPoints(edge: Edge, points: readonly Point[]): void
   setLabel(edge: Edge, position: Point): void
   findLabelSlot(edge: Edge, start: Point, end: Point): Point | null
 }
@@ -279,7 +279,7 @@ export function tightenOuterFeedbackGeometry<Node, Edge>(read: TightenFeedbackAc
  * side and an outer channel" (issue #25 §11.3). Returns null for
  * non-feedback edges so callers keep their own detour vocabulary.
  */
-export function feedbackDetourKind(edge: Pick<PositionedEdge, 'points'>, routeClass: RouteClass, source: ShapeRoutingInput | undefined, target: ShapeRoutingInput | undefined, graphAxis: Axis): RouteInvariant | null {
+export function feedbackDetourKind(edge: { points: readonly Point[] }, routeClass: RouteClass, source: ShapeRoutingInput | undefined, target: ShapeRoutingInput | undefined, graphAxis: Axis): RouteInvariant | null {
   if (routeClass !== 'feedback') return null
   if (!source || !target) return 'feedback-detour'
   const crossSize = (n: ShapeRoutingInput) => (graphAxis.cross === 'y' ? n.height : n.width)
@@ -320,7 +320,7 @@ export function shortenFeedbackRoute(edge: PositionedEdge, source: PositionedNod
     invalidApproaches: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points }, source, target),
     addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx), markerBlocker: (edge, points) => laneMarkerBlocker(ctx, edge, points),
     pairContact: (edge, points, other) => routePairContact(points, edge, other),
-    setPoints: (edge, points) => setRoutePoints(ctx, edge, points), setLabel: (edge, position) => { edge.labelPosition = position },
+    setPoints: (edge, points: Point[]) => setRoutePoints(ctx, edge, points), setLabel: (edge, position) => { edge.labelPosition = position },
     findLabelSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx),
   }, edge, source, target)
 }
@@ -333,7 +333,7 @@ export interface ShortenFeedbackAccess<Node, Edge, Group, Probe = Edge> extends 
   obstacle(value: Node | Group): Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>
   unlabelled(edge: Edge): Probe
   blocked(edge: Edge | Probe, coordinate: number, lo: number, hi: number, axis: Axis, carriesLabel?: boolean): boolean
-  clearanceWorse(edge: Edge, points: Point[]): boolean
+  clearanceWorse(edge: Edge, points: readonly Point[]): boolean
   pairContact(edge: Edge, points: readonly Point[], other: Edge): number
 }
 

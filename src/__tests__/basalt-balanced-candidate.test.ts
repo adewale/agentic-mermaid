@@ -91,7 +91,7 @@ function direct(source: string, options: RenderOptions, prior = false): ReturnTy
       const value = selected.read(), { state, canvas } = value, frame = state.box(canvas)
       return { width: frame.width, height: frame.height, certification: value.certification, uncertifiedLayout: value.uncertifiedLayout,
         nodes: state.nodes.map(node => { const box = state.box(node.box); return { id: node.source.id, x: box.x, y: box.y, width: box.width, height: box.height } }),
-        edges: state.edges.map(edge => ({ source: edge.presentation.source, target: edge.presentation.target, points: state.pathPoints(edge.path), labelPosition: edge.label === undefined ? undefined : state.point(edge.label), routeCertificate: edge.presentation.routeCertificate })),
+        edges: state.edges.map(edge => ({ source: edge.presentation.source, target: edge.presentation.target, points: state.pathPoints(edge.path).map(point => ({ ...point })), labelPosition: edge.label === undefined ? undefined : state.point(edge.label), routeCertificate: edge.presentation.routeCertificate })),
         title: value.title && { text: value.title.text, ...state.point(value.title.anchor), block: value.title.block },
       }
     })

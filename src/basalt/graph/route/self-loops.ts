@@ -12,13 +12,13 @@ import type { RouteLaneInputs } from './lane-inputs.ts'
 type Metadata = RouteLaneInputs['edges'][number]['presentation'] & { labelBlock?: RouteLaneInputs['edges'][number]['labelBlock'] }
 type Subject = Query & { owner: number }
 type Member = number | Subject
-interface Query { readonly metadata: Metadata; readonly points: Point[]; readonly label?: Point; readonly labelReference?: object }
+interface Query { readonly metadata: Metadata; readonly points: readonly Point[]; readonly label?: Point; readonly labelReference?: object }
 
 /** One real source14 invocation owns this persistent loop lifecycle. Whole
  * trial rollback discards it; a retry creates a new factory, exactly as the
  * source's private-copy invocation does. No certificate is produced here. */
 export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Set<number>(), markerBlockers: RouteBlocker[] = []): (edge: number) => PortSide | null {
-  const input = (state).lanes, producer = (state), references = new WeakMap<Point[], object>(), anchors = new WeakMap<Point, object>()
+  const input = (state).lanes, producer = (state), references = new WeakMap<readonly Point[], object>(), anchors = new WeakMap<Point, object>()
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
   const owner = (member: Member): number => typeof member === 'number' ? member : member.owner
   const metadata = (member: Member): Metadata => {
@@ -31,7 +31,7 @@ export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Se
       animate: edge.animate, animation: edge.animation, inlineStyle: edge.inlineStyle, classNames: edge.classNames,
       hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }
   }
-  const points = (member: Member): Point[] => {
+  const points = (member: Member): readonly Point[] => {
     if (typeof member !== 'number') return member.points
     const values = input.pathPoints(input.edges[member]!.path)
     references.set(values, input.sourceReferences(member).points)
@@ -57,7 +57,7 @@ export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Se
   const flatten = (at: number): void => { groupMap.set(input.groups[at]!.id, at); for (const child of input.groups[at]!.children) flatten(child) }
   for (const at of input.groupRoots) flatten(at)
   const groups = [...groupMap.values()]
-  const copy = (member: Member, changes: { points?: Point[]; labelPosition?: Point }): Member => {
+  const copy = (member: Member, changes: { points?: readonly Point[]; labelPosition?: Point }): Member => {
     const value = typeof member === 'number' ? { ...input.edges[member]!.presentation, ...(input.edges[member]!.labelBlock ? { labelBlock: input.edges[member]!.labelBlock } : {}) } : { ...member.metadata }
     const sourcePoints = points(member), sourceLabel = label(member)
     const target: Subject = { owner: owner(member), metadata: value, points: changes.points ?? sourcePoints,

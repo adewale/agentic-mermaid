@@ -220,11 +220,11 @@ export function segmentClearOfGeometryNodes<Node>(a: Point, b: Point, read: Node
   return true
 }
 
-export function routeClearOfNodes(points: Point[], nodes: readonly (FlowBox & { readonly id: string })[], exclude: ReadonlySet<string>, chargeWork?: (operations: number) => void): boolean {
+export function routeClearOfNodes(points: readonly Point[], nodes: readonly (FlowBox & { readonly id: string })[], exclude: ReadonlySet<string>, chargeWork?: (operations: number) => void): boolean {
   return routeClearOfGeometryNodes(points, { nodes, id: node => node.id, box: node => node }, exclude, chargeWork)
 }
 
-export function routeClearOfGeometryNodes<Node>(points: Point[], read: NodeClearanceRead<Node>, exclude: ReadonlySet<string>, chargeWork?: (operations: number) => void): boolean {
+export function routeClearOfGeometryNodes<Node>(points: readonly Point[], read: NodeClearanceRead<Node>, exclude: ReadonlySet<string>, chargeWork?: (operations: number) => void): boolean {
   for (let i = 1; i < points.length; i++) {
     if (!segmentClearOfGeometryNodes(points[i - 1]!, points[i]!, read, exclude, 1, chargeWork)) return false
   }
@@ -240,7 +240,7 @@ type CrossShiftAccess<Node, Edge> = CrossShiftRead<Node, Edge> & Pick<PortLaneAc
 
 function positionedCrossShift(nodes: PositionedNode[], edges: PositionedEdge[]): CrossShiftAccess<PositionedNode, PositionedEdge> {
   return { nodes, edges, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    setAxis(node, axis, value) { node[axis] = value }, setPoints(edge, points) { edge.points = points }, setLabel(edge, label) { edge.labelPosition = label } }
+    setAxis(node, axis, value) { node[axis] = value }, setPoints(edge, points: Point[]) { edge.points = points }, setLabel(edge, label) { edge.labelPosition = label } }
 }
 
 /** Existing replace-on-write route arithmetic over actual path/anchor input. */

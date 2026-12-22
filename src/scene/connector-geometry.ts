@@ -5,6 +5,9 @@ import type {
   ScenePoint,
 } from './ir.ts'
 
+export type ConnectorGeometryRead = Exclude<ConnectorGeometry, { kind: 'polyline' }> | { kind: 'polyline'; points: readonly ScenePoint[] }
+type ConnectorSubpathRead = Omit<ConnectorSubpath, 'points'> & { points: readonly ScenePoint[] }
+
 /** Compare two connector-space points. A tolerance is useful only when a
  * normalized tangent has passed through independent floating-point work; route
  * vertices remain exact by default. */
@@ -426,9 +429,9 @@ export function projectRoundedConnectorPath(points: readonly ScenePoint[], radiu
 
 /** Continuous contours without reparsing SVG path data. */
 export function connectorSubpaths(
-  geometry: ConnectorGeometry,
+  geometry: ConnectorGeometryRead,
   compatibilityClosed = false,
-): readonly ConnectorSubpath[] {
+): readonly ConnectorSubpathRead[] {
   if (geometry.kind === 'line') {
     return [{ points: [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }], closed: false }]
   }
@@ -439,7 +442,7 @@ export function connectorSubpaths(
 /** Whether the authored compatibility path contains a non-linear command.
  * Curved paths may publish exact derivative tangents that intentionally differ
  * from the first/last chord of their flattened hit-test projection. */
-export function connectorGeometryHasCurves(geometry: ConnectorGeometry): boolean {
+export function connectorGeometryHasCurves(geometry: ConnectorGeometryRead): boolean {
   return geometry.kind === 'path' && /[AaCcQqSsTt]/.test(geometry.d)
 }
 
@@ -472,7 +475,7 @@ export function readConnectorContour(read: ConnectorContourPointRead): Connector
   }
 }
 export function connectorContourSemantics(
-  geometry: ConnectorGeometry,
+  geometry: ConnectorGeometryRead,
   compatibilityClosed = false,
 ): ConnectorContourSemantics[] {
   const contours: ConnectorContourSemantics[] = []
@@ -505,7 +508,7 @@ export interface ConnectorMarkerAnchor {
 /** Marker anchors retain their contour ownership. SVG applies marker-start
  * and marker-end once per subpath, not merely once to the flattened path. */
 export function connectorEndpointMarkerAnchors(
-  geometry: ConnectorGeometry,
+  geometry: ConnectorGeometryRead,
   compatibilityClosed = false,
 ): Readonly<{ starts: readonly ConnectorMarkerAnchor[]; ends: readonly ConnectorMarkerAnchor[] }> {
   const starts: ConnectorMarkerAnchor[] = []
@@ -532,7 +535,7 @@ export function readConnectorEndpointAnchors(contours: (visit: (first: () => Sce
   })
   return { starts, ends }
 }
-export function connectorEndpointAnchors(geometry: ConnectorGeometry, compatibilityClosed = false): Readonly<{ starts: readonly ScenePoint[]; ends: readonly ScenePoint[] }> {
+export function connectorEndpointAnchors(geometry: ConnectorGeometryRead, compatibilityClosed = false): Readonly<{ starts: readonly ScenePoint[]; ends: readonly ScenePoint[] }> {
   return readConnectorEndpointAnchors(visit => {
     for (const subpath of connectorSubpaths(geometry, compatibilityClosed)) visit(() => subpath.points[0], () => subpath.points.at(-1), () => subpath.closed)
   })
@@ -540,7 +543,7 @@ export function connectorEndpointAnchors(geometry: ConnectorGeometry, compatibil
 
 /** Typed line segments with no synthetic bridge between SVG `M` contours. */
 export function connectorSegments(
-  geometry: ConnectorGeometry,
+  geometry: ConnectorGeometryRead,
   compatibilityClosed = false,
 ): readonly ConnectorSegment[] {
   const segments: ConnectorSegment[] = []
@@ -564,7 +567,7 @@ export function connectorSegments(
 
 /** Vertices at which SVG marker-mid applies. */
 export function connectorMidpoints(
-  geometry: ConnectorGeometry,
+  geometry: ConnectorGeometryRead,
   compatibilityClosed = false,
 ): readonly ScenePoint[] {
   if (geometry.kind === 'line') return []
@@ -583,7 +586,7 @@ export function connectorMidpoints(
  * explicit marker vertices are authoritative; a multi-contour path must make
  * each vertex attributable to exactly one typed contour. */
 export function connectorMidpointMarkerAnchors(
-  geometry: ConnectorGeometry,
+  geometry: ConnectorGeometryRead,
   compatibilityClosed = false,
 ): readonly ConnectorMarkerAnchor[] {
   if (geometry.kind === 'line') return []

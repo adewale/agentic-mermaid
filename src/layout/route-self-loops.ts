@@ -37,7 +37,7 @@ export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode
     nodeBlock: node => node.labelBlock, owned: () => ownsLayoutRouteInputs(ctx.edges, style),
     shafts: () => labelShafts(ctx.edges, style),
     conflicts: (edges, involved) => measureLabelConflicts({ nodes: ctx.nodes, edges }, style, involved).total,
-    setPoints: (edge, points) => setRoutePoints(ctx, edge, points), setLabel(edge, point) { edge.labelPosition = point },
+    setPoints: (edge, points: Point[]) => setRoutePoints(ctx, edge, points), setLabel(edge, point) { edge.labelPosition = point },
     reserve(edge) { reserved.add(edge) }, markerBlocker(blocker) { markerBlockers?.push(blocker) },
   })
 }
@@ -53,12 +53,12 @@ export interface SelfLoopRead<Node, Edge, Group> {
   shape(node: Node): ShapeRoutingInput
   group(group: Group): Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'concurrencyRegion' | 'inlineStyle'>
   data(edge: Edge): SelfLoopEdgeData
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
-  copy(edge: Edge, changes: { points?: Point[]; labelPosition?: Point }): Edge
+  copy(edge: Edge, changes: { points?: readonly Point[]; labelPosition?: Point }): Edge
   rectangle(edge: Edge): Rectangle | null
   markers(edge: Edge): ReturnType<typeof routeMarkerPaintRegions>
-  blocker(edge: Edge, points: Point[], peers: Edge[]): ReturnType<typeof routeCandidateMarkerBlocker>
+  blocker(edge: Edge, points: readonly Point[], peers: Edge[]): ReturnType<typeof routeCandidateMarkerBlocker>
 }
 export interface SelfLoopRouterRead<Node, Edge, Group> extends SelfLoopRead<Node, Edge, Group> {
   hasNode(id: string): boolean
@@ -66,9 +66,9 @@ export interface SelfLoopRouterRead<Node, Edge, Group> extends SelfLoopRead<Node
   namedGroup(id: string): Group | undefined
   nodeBlock(node: Node): PixelTextBlock | undefined
   owned(): boolean
-  shafts(): (edge: Edge, points?: Point[]) => Rectangle[] | undefined
+  shafts(): (edge: Edge, points?: readonly Point[]) => Rectangle[] | undefined
   conflicts(edges: Edge[], involved: ReadonlySet<number>): number
-  setPoints(edge: Edge, points: Point[]): void
+  setPoints(edge: Edge, points: readonly Point[]): void
   setLabel(edge: Edge, point: Point): void
   reserve(edge: Edge): void
   markerBlocker(blocker: RouteBlocker): void
@@ -76,7 +76,7 @@ export interface SelfLoopRouterRead<Node, Edge, Group> extends SelfLoopRead<Node
 function sourceSelfLoopRead(nest: NestContext): SelfLoopRead<PositionedNode, PositionedEdge, PositionedGroup> {
   const { style } = nest
   return { ...nest, id: node => node.id, shape: node => node, group: group => group, data: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    copy: (edge, changes) => ({ ...edge, ...changes }), rectangle: edge => labelRectangle(edge, style),
+    copy: (edge, changes: { points?: Point[]; labelPosition?: Point }) => ({ ...edge, ...changes }), rectangle: edge => labelRectangle(edge, style),
     markers: edge => routeMarkerPaintRegions(edge, style), blocker: (edge, points, peers) => routeCandidateMarkerBlocker(edge, points, peers, style),
   }
 }
@@ -683,7 +683,7 @@ interface NestContext {
   style: LaneContext['style']
   reserved: ReadonlySet<PositionedEdge>
 }
-export interface SelfLoopPlan<Edge> { edge: Edge; points: Point[]; labelPosition?: Point }
+export interface SelfLoopPlan<Edge> { edge: Edge; points: readonly Point[]; labelPosition?: Point }
 
 /**
  * Plan the nest of `loops` (authored order) on `face` of `node`: as many of

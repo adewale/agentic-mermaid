@@ -166,7 +166,7 @@ export function onShapeOutline(node: ShapeRoutingInput, p: Point, tol = 1.5): bo
 }
 
 /** Shared visible-route predicate, also used by public quality measurement. */
-export function countEdgeCrossings(edges: readonly Pick<PositionedEdge, 'style' | 'points'>[], involved?: ReadonlySet<number>): number {
+export function countEdgeCrossings(edges: readonly (Pick<PositionedEdge, 'style'> & { readonly points: readonly Point[] })[], involved?: ReadonlySet<number>): number {
   return countPolylineCrossings(edges.map(edge => ({ points: edge.points, visible: edge.style !== 'invisible' })), involved)
 }
 
@@ -260,7 +260,7 @@ function rectToSegmentDistance(cx: number, cy: number, hw: number, hh: number, a
  * to `pt` — the fractional projection of a label onto its own edge. 0 is the
  * source end, 1 the target end, 0.5 the route's arc-length midpoint.
  */
-function projFrac(pt: Point, pts: Point[]): number {
+function projFrac(pt: Point, pts: readonly Point[]): number {
   let total = 0
   const seglen: number[] = []
   for (let i = 1; i < pts.length; i++) {
@@ -293,7 +293,7 @@ function projFrac(pt: Point, pts: Point[]): number {
  * metric is the missing centring check; dagre places edge labels at the route
  * midpoint, so a well-placed label scores ≈0.
  */
-export function labelMidpointOffset(edge: Pick<PositionedEdge, 'label' | 'labelPosition' | 'points'>): number {
+export function labelMidpointOffset(edge: Pick<PositionedEdge, 'label' | 'labelPosition'> & { points: readonly Point[] }): number {
   if (!edge.label || !edge.labelPosition || edge.points.length < 2) return 0
   return Math.abs(projFrac(edge.labelPosition, edge.points) - 0.5)
 }
@@ -463,7 +463,7 @@ export function rubricSegmentIsDiagonal(a: Point, b: Point): boolean {
  * Without a work callback the legacy assessor preserves its original reads.
  * An incomplete nearest-route/beside scan cannot establish a failure.
  */
-export function labelRouteRelation(e: Pick<PositionedEdge, 'source' | 'target' | 'points' | 'labelPosition' | 'style' | 'inlineStyle'>, m: Readonly<{ width: number; height: number }>, style: Partial<Pick<ResolvedRenderStyle, 'lineWidth'>>, work?: () => boolean): { best: number; allow: number; beside: boolean } | undefined {
+export function labelRouteRelation(e: Pick<PositionedEdge, 'source' | 'target' | 'labelPosition' | 'style' | 'inlineStyle'> & { readonly points: readonly Point[] }, m: Readonly<{ width: number; height: number }>, style: Partial<Pick<ResolvedRenderStyle, 'lineWidth'>>, work?: () => boolean): { best: number; allow: number; beside: boolean } | undefined {
   const allow = (m.height + 16) / 2 + 4
   const selfLoop = e.source === e.target
   let best = Infinity
@@ -511,7 +511,7 @@ export interface LayoutRubricRead<Node, Edge> {
   id(node: Node): string
   shape(node: Node): ShapeRoutingInput
   edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'label'>
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
   claim(edge: Edge): Pick<NonNullable<PositionedEdge['routeCertificate']>, 'invariant'> | undefined
   warnings(): (edge: Edge) => string

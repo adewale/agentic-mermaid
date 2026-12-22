@@ -103,7 +103,9 @@ function hasExteriorPrefix(boundary: ShapeRoutingBoundary, a: Point, b: Point): 
  * first exterior shaft returns immediately, so later excursions and self-loop
  * returns are untouched. If no exact exit exists, leave it for certification
  * to reject instead of manufacturing a port. */
-export function trimOccludedShapeEndpoint(points: Point[], node: ShapeRoutingInput, isStart: boolean): Point[] {
+export function trimOccludedShapeEndpoint(points: Point[], node: ShapeRoutingInput, isStart: boolean): Point[]
+export function trimOccludedShapeEndpoint(points: readonly Point[], node: ShapeRoutingInput, isStart: boolean): readonly Point[]
+export function trimOccludedShapeEndpoint(points: readonly Point[], node: ShapeRoutingInput, isStart: boolean): readonly Point[] {
   if (points.length < 2) return points
   const boundary = shapeRoutingProfile(node).boundary
   if (boundary.kind === 'envelope' || boundary.kind === 'none') return points
@@ -138,7 +140,9 @@ export function trimOccludedShapeEndpoint(points: Point[], node: ShapeRoutingInp
 }
 
 /** Clip an ELK endpoint to the routing boundary paired with its painted shape. */
-export function clipEdgeToShape(points: Point[], node: ShapeRoutingInput, isStart: boolean, front: EndFront = 'box'): Point[] {
+export function clipEdgeToShape(points: Point[], node: ShapeRoutingInput, isStart: boolean, front?: EndFront): Point[]
+export function clipEdgeToShape(points: readonly Point[], node: ShapeRoutingInput, isStart: boolean, front?: EndFront): readonly Point[]
+export function clipEdgeToShape(points: readonly Point[], node: ShapeRoutingInput, isStart: boolean, front: EndFront = 'box'): readonly Point[] {
   if (points.length < 2) return points
   const boundary = shapeRoutingProfile(node).boundary
   // ELK already routes box-shaped nodes to their exact painted boundary. A
@@ -172,7 +176,7 @@ function fillsBox(rect: { x: number; y: number; width: number; height: number },
 // direction: a route may bend inside the box before it leaves, and reading
 // that bend would seat the end on the far side, across the node. An end
 // inside the box names its side only by the segment that leaves the box.
-function seatFromBoxFace(points: Point[], node: ShapeRoutingInput, boundary: ShapeRoutingBoundary, isStart: boolean, front: EndFront): Point[] {
+function seatFromBoxFace(points: readonly Point[], node: ShapeRoutingInput, boundary: ShapeRoutingBoundary, isStart: boolean, front: EndFront): readonly Point[] {
   const ordered = isStart ? points : [...points].reverse()
   const end = ordered[0]!, next = ordered[1]!
   const tol = 1e-3

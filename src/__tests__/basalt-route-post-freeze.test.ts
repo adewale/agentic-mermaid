@@ -104,7 +104,7 @@ function sourceProjection(state: RouteStorage) {
     return { ...metadata.beforeGeometry, ...box(row.box), children: row.children.map(group), ...metadata.afterGeometry, headerHeight: row.headerHeight }
   }
   const edges = createLayoutRouteEdges(input.style)
-  edges.push(...input.edges.map(row => ({ ...row.presentation, points: input.pathPoints(row.path), ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}), ...(row.label === undefined ? {} : { labelPosition: input.point(row.label) }) })))
+  edges.push(...input.edges.map(row => ({ ...row.presentation, points: input.pathPoints(row.path).map(point => ({ ...point })), ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}), ...(row.label === undefined ? {} : { labelPosition: input.point(row.label) }) })))
   return { input, nodes, edges, groups: state.groupRoots.map(group) }
 }
 

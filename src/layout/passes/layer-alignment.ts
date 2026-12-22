@@ -11,7 +11,7 @@ import { ownsLayoutRouteInputs } from '../route-marker-clearance.ts'
 import { routeNeighborhood } from '../route-neighborhood.ts'
 import type { LabelMetricsStyle } from '../route-geometry.ts'
 
-function outwardEndpoint(points: Point[], node: ShapeRoutingInput | undefined, start: boolean): boolean | undefined {
+function outwardEndpoint(points: readonly Point[], node: ShapeRoutingInput | undefined, start: boolean): boolean | undefined {
   if (!node) return undefined
   const index = start ? 0 : points.length - 1, step = start ? 1 : -1
   const endpoint = points[index]
@@ -25,7 +25,7 @@ function outwardEndpoint(points: Point[], node: ShapeRoutingInput | undefined, s
 
 /** ELK box contacts are trimmed and clipped later. Project that same order on
  * copies so a cosmetic snap cannot consume a repairable outward approach. */
-function clippedRoute(points: Point[], source?: ShapeRoutingInput, target?: ShapeRoutingInput): Point[] {
+function clippedRoute(points: readonly Point[], source?: ShapeRoutingInput, target?: ShapeRoutingInput): Point[] {
   const projected = { points: points.filter((point, index) => index === 0 || point.x !== points[index - 1]!.x || point.y !== points[index - 1]!.y).map(point => ({ ...point })) }
   trimBoundaryEndpointRuns(projected, source, target)
   if (source) projected.points = clipEdgeToShape(projected.points, source, true)
@@ -62,7 +62,7 @@ const routeEntersBox = (points: readonly Point[], box: AlignmentBox): boolean =>
 
 /** Pairs of an axis-parallel segment of `points` and one of another visible
  * route that run alongside within the clearance. */
-function runsAlongside<Node, Edge>(points: readonly Point[], self: Edge, edges: readonly Edge[], access: LayerAlignmentAccess<Node, Edge>, read: (edge: Edge) => Point[]): number {
+function runsAlongside<Node, Edge>(points: readonly Point[], self: Edge, edges: readonly Edge[], access: LayerAlignmentAccess<Node, Edge>, read: (edge: Edge) => readonly Point[]): number {
   let count = 0
   for (const other of edges) {
     if (other === self || access.edge(other).style === 'invisible') continue
@@ -107,7 +107,9 @@ function moveOverlapsNode<Node, Edge>(after: AlignmentBox, before: AlignmentBox,
 
 /** Project the same endpoint adjustment for admission and commit. Retaining
  * zero-length points here matters: the next nonzero shaft may be a tangent. */
-function shiftedEndpointPoints(edge: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, points: Point[], horizontal: boolean, sourceDelta?: number, targetDelta?: number): Point[] {
+function shiftedEndpointPoints(edge: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, points: Point[], horizontal: boolean, sourceDelta?: number, targetDelta?: number): Point[]
+function shiftedEndpointPoints(edge: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, points: readonly Point[], horizontal: boolean, sourceDelta?: number, targetDelta?: number): readonly Point[]
+function shiftedEndpointPoints(edge: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, points: readonly Point[], horizontal: boolean, sourceDelta?: number, targetDelta?: number): readonly Point[] {
   if (points.length < 2 || sourceDelta === undefined && targetDelta === undefined) return points
   const projected = points.map(point => ({ ...point }))
   const main = horizontal ? 'x' : 'y'
@@ -182,7 +184,7 @@ export function alignLayerNodes(
     nodes, edges, id: node => node.id, box: node => node,
     shape: (node, box) => box ? { ...node, ...box } : node,
     edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    setAxis: (node, axis, value) => { node[axis] = value }, setPoints: (edge, points) => { edge.points = points },
+    setAxis: (node, axis, value) => { node[axis] = value }, setPoints: (edge, points: Point[]) => { edge.points = points },
     frames: () => flattenPositionedGroups(groups),
     ...(indexed ? { queries: {
       activate: () => { routes ??= routeNeighborhood(edges) },
@@ -201,16 +203,16 @@ export interface LayerAlignmentAccess<Node, Edge> {
   box(node: Node): AlignmentBox
   shape(node: Node, box?: AlignmentBox): ShapeRoutingInput
   edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'labelBlock'>
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
   setAxis(node: Node, axis: 'x' | 'y', value: number): void
-  setPoints(edge: Edge, points: Point[]): void
+  setPoints(edge: Edge, points: readonly Point[]): void
   frames(): Iterable<AlignmentBox>
   nearNodes?(box: AlignmentBox): readonly Node[]
   readonly queries?: {
     activate(): void
     nearBox(x: number, y: number, right: number, bottom: number, clearance: number): readonly Edge[]
-    nearRoute(before: Point[], after: Point[], clearance: number): readonly Edge[]
+    nearRoute(before: readonly Point[], after: readonly Point[], clearance: number): readonly Edge[]
     incident(id: string): readonly Edge[]
   }
 }
@@ -219,8 +221,8 @@ export interface LayerAlignmentAccess<Node, Edge> {
  * with the existing exact tests supplied scalar frames/point runs only. */
 export function alignLayerGeometry<Node, Edge>(access: LayerAlignmentAccess<Node, Edge>, direction: Direction): void {
   const { nodes, edges } = access
-  const original = new Map<Edge, Point[]>()
-  const read = (edge: Edge): Point[] => { let points = original.get(edge); if (!points) { points = access.points(edge); original.set(edge, points) }; return points }
+  const original = new Map<Edge, readonly Point[]>()
+  const read = (edge: Edge): readonly Point[] => { let points = original.get(edge); if (!points) { points = access.points(edge); original.set(edge, points) }; return points }
   const caption = (edge: Edge) => ({ labelPosition: access.label(edge), labelBlock: access.edge(edge).labelBlock })
   if (nodes.length === 0) return
 

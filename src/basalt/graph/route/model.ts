@@ -146,7 +146,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     remember(() => { pointValues[at] = before; pointValues.length = length })
     pointValues[at] = value
   }
-  const setPoint = (at: number, input: PointInput, value: Point = { x: input.x, y: input.y }): void => {
+  const setPoint = (at: number, input: PointInput & { role: 'port' | 'text-anchor' }, value: Point = { x: input.x, y: input.y }): void => {
     geometry.setPoint(at, input)
     retainPoint(at, value)
   }
@@ -217,7 +217,8 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     nodes, groups, groupRoots, edges, notes,
     box, point, pathPoints,
     appendPoint: (input: PointInput) => appendPoint(input),
-    setPoint: (at: number, input: PointInput) => setPoint(at, input),
+    // Route vertices are replaced through setRoute, which owns the complete array.
+    setAnchorPoint: (at: number, input: PointInput & { role: 'port' | 'text-anchor' }) => setPoint(at, input),
     sourceAnchorVertex,
     /** Coordinate-free identities of the actual source array/anchor values.
      * Publication epochs and geometry revision do not establish these facts. */
