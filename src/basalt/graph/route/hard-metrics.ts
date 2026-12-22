@@ -7,6 +7,7 @@ import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../../
 import { rectangleFromSize } from '../../../shared/rectangle.ts'
 import type { Rectangle } from '../../../shared/rectangle.ts'
 import { createRouteAuditLanes } from './contract-lanes.ts'
+const BOXES = { kind: 'box' } as const
 
 
 /** The source14 allowance counts hard VIOLATION RECORDS. This is an internal,
@@ -24,7 +25,7 @@ export function routeHardRecordCount(storage: RouteStorage): number {
   const near = (bounds: Rectangle): readonly number[] => {
     if (!indexed) return nodes
     const hits = new Set<number>()
-    for (const ref of input.index.query(bounds, 'touching')) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
+    for (const ref of input.index.query(bounds, 'touching', BOXES)) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
     return nodes.filter(at => hits.has(at))
   }
   let count = 0

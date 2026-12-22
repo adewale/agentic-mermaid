@@ -7,6 +7,7 @@ import { rectangleFromEdges, rectangleFromSize } from '../../../shared/rectangle
 import type { FlowBox } from '../../../layout/passes/shared.ts'
 import type { Point } from '../../../types.ts'
 import type { RouteStorage } from './model.ts'
+const BOXES = { kind: 'box' } as const, PATHS = { kind: 'path' } as const
 
 /** Request-owned numeric access. Point/path and metric edits participate in
  * the same nested journal; every query returns authored roster order. */
@@ -19,12 +20,12 @@ export function createRouteAccess(state: RouteStorage) {
   const nodeById = new Map(nodes.map(at => [id(at), at])), nodeByBox = new Map(nodes.map(at => [state.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [state.edges[at]!.path, at]))
   const nearNodes = (x: number, y: number, right: number, bottom: number) => {
     const hits = new Set<number>()
-    for (const ref of state.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching')) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
+    for (const ref of state.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching', BOXES)) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
     return nodes.filter(at => hits.has(at))
   }
   const nearEdges = (x: number, y: number, right: number, bottom: number) => {
     const hits = new Set<number>()
-    for (const ref of state.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching')) if (ref.kind === 'path') { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.add(at) }
+    for (const ref of state.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching', PATHS)) if (ref.kind === 'path') { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.add(at) }
     return edges.filter(at => hits.has(at))
   }
   const routeNeighbors = (route: readonly Point[]) => {
