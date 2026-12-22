@@ -357,26 +357,31 @@ export function writeGraphDocument(recorded: RecordedGraphDocument, options: Gra
   const open = canonicalizeSceneNodeSerialization(common.root) + '\n' + common.style
   return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output, common.header)
 }
-/** Only an own-data recipe can later join the authentic request. Legacy
- * low-level serialization keeps its existing option access behavior. */
-function retainedFinishingOptions(options: GraphFinalOptions): Readonly<GraphFinalOptions> | undefined {
-  const fields = ['idPrefix', 'compact', 'pageBackdrop', 'title', 'description'] as const
-  for (const key of fields) {
-    const descriptor = Object.getOwnPropertyDescriptor(options, key)
-    if (descriptor ? !('value' in descriptor) : key in options) return undefined
-  }
-  return Object.freeze({ idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: options.pageBackdrop, title: options.title, description: options.description })
-}
-
 /** Static final construction, without old finishing scans or certificate reuse.
  * Its bounded unconnected source-envelope projection preserves the original
  * policy without importing an old certificate or inferring final ink. */
 export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: GraphFinalOptions = {}): WrittenGraphDocument {
   if (Object.keys(options).some(key => !['idPrefix', 'compact', 'pageBackdrop', 'title', 'description'].includes(key))) throw new TypeError('Unsupported graph finishing option')
-  const finishing = retainedFinishingOptions(options)
-  const prefix = options.idPrefix ?? '', compact = options.compact ?? false
-  if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean' || options.pageBackdrop !== undefined && typeof options.pageBackdrop !== 'boolean' || options.title !== undefined && typeof options.title !== 'string' || options.description !== undefined && typeof options.description !== 'string') throw new TypeError('Invalid graph finishing option')
-  const output = body(recorded, true, prefix, options.pageBackdrop ?? false), recipe = recorded.header, colors = createCommonPaletteCssResolver(recipe.colors)
+  // Capture only the values at the actual preexisting Get sites. A proxy's
+  // data descriptors cannot attest what the serialization reads.
+  const values = new Map<keyof GraphFinalOptions, unknown>()
+  let stable = true
+  const read = <K extends keyof GraphFinalOptions>(key: K): GraphFinalOptions[K] => {
+    const value = options[key]
+    if (values.has(key) && !Object.is(values.get(key), value)) stable = false
+    else values.set(key, value)
+    return value
+  }
+  const finishing = (): Readonly<GraphFinalOptions> | undefined => {
+    const idPrefix = values.get('idPrefix'), compact = values.get('compact'), pageBackdrop = values.get('pageBackdrop'), title = values.get('title'), description = values.get('description')
+    if (!stable || idPrefix !== undefined && typeof idPrefix !== 'string'
+      || compact !== undefined && typeof compact !== 'boolean' || pageBackdrop !== undefined && typeof pageBackdrop !== 'boolean'
+      || title !== undefined && typeof title !== 'string' || description !== undefined && typeof description !== 'string') return undefined
+    return Object.freeze({ idPrefix, compact, pageBackdrop, title, description })
+  }
+  const prefix = read('idPrefix') ?? '', compact = read('compact') ?? false
+  if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean' || read('pageBackdrop') !== undefined && typeof read('pageBackdrop') !== 'boolean' || read('title') !== undefined && typeof read('title') !== 'string' || read('description') !== undefined && typeof read('description') !== 'string') throw new TypeError('Invalid graph finishing option')
+  const output = body(recorded, true, prefix, read('pageBackdrop') ?? false), recipe = recorded.header, colors = createCommonPaletteCssResolver(recipe.colors)
   const policy = graphSourceViewportPolicy(recorded, output.components), common = commonHeader(recorded, false)
   const width = common.attribute('width'), height = common.attribute('height')
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
@@ -386,26 +391,28 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const rootStyle = colors.css(common.attribute('style'))
   let attrs = ` xmlns="${common.attribute('xmlns')}" width="${width}" height="${height}"`
   attrs += policy?.expanded ? ` style="${rootStyle}" viewBox="${viewBox}"` : ` viewBox="${viewBox}" style="${rootStyle}"`
-  const text = (value: string): string => sanitizeDisplayLines(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  // Calls remain under the original truthiness Get; a later hostile Get can
+  // still fail in the same sanitizer. Capture adds no guard or repeated Get.
+  const text = (value: string | undefined): string => sanitizeDisplayLines(value!).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   let accessibility = ''
-  if (options.title) { attrs += ` role="img" aria-labelledby="${prefix}svg-title"`; accessibility += `<title id="${prefix}svg-title">${text(options.title)}</title>` }
-  if (options.description) { if (!options.title) attrs += ' role="img"'; attrs += ` aria-describedby="${prefix}svg-desc"`; accessibility += `<desc id="${prefix}svg-desc">${text(options.description)}</desc>` }
+  if (read('title')) { attrs += ` role="img" aria-labelledby="${prefix}svg-title"`; accessibility += `<title id="${prefix}svg-title">${text(read('title'))}</title>` }
+  if (read('description')) { if (!read('title')) attrs += ' role="img"'; attrs += ` aria-describedby="${prefix}svg-desc"`; accessibility += `<desc id="${prefix}svg-desc">${text(read('description'))}</desc>` }
   const hash = createSvgStyleScopeHash(); hash.append(`<svg${attrs}>${accessibility}\n<style>${css}</style>`)
   for (const chunk of output.chunks) hash.append(chunk.value)
   const scope = SVG_STYLE_SCOPE_PREFIX + hash.finish(), root = `<svg${attrs} class="${scope}">`, scopedCss = scopeCss(css, scope), style = `<style>${scopedCss}</style>`
   const document: GraphFinalDocumentContext = Object.freeze({ fontFamilyTemplate: recipe.font,
     styling: Object.freeze({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(shadowId), fontImport: css.includes('@import ') }),
     root: Object.freeze({ width, height, viewBox, style: rootStyle, className: scope }), scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
-  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, common.header, document, policy, finishing)
+  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, common.header, document, policy, finishing())
   const chunks: string[] = [], structural = (value: string): string => value.replace(/>\s*\r?\n\s*</g, '><')
   let pending = root
   const protectedChunk = (value: string): void => { chunks.push(structural(pending), value); pending = '' }
-  if (options.title) protectedChunk(`<title id="${prefix}svg-title">${text(options.title)}</title>`)
-  if (options.description) protectedChunk(`<desc id="${prefix}svg-desc">${text(options.description)}</desc>`)
+  if (read('title')) protectedChunk(`<title id="${prefix}svg-title">${text(read('title'))}</title>`)
+  if (read('description')) protectedChunk(`<desc id="${prefix}svg-desc">${text(read('description'))}</desc>`)
   pending += '\n'; protectedChunk(style)
   for (const chunk of output.chunks) { if (chunk.kind === 'text') protectedChunk(chunk.value); else pending += chunk.value }
   chunks.push(structural(pending))
-  return result(recorded, chunks.join(''), output, common.header, document, policy, finishing)
+  return result(recorded, chunks.join(''), output, common.header, document, policy, finishing())
 }
 
 /** Finish only an authentic final direct output under its retained request.
