@@ -441,7 +441,7 @@ PASS independent actual frozen9dd full-checker receipt comparison at clean uncha
 
 NOT RUN lane canonical/public656 (root owns), candidate slab adapter receipts, whole paint/output-security/full family/cutover/G1/G7/timing. Next: approved existing segment/controller scalar read seam and constructor-originated logical occurrence/accounting binding, with no Scene/Geometry/Positioned shadow or candidate d parsing. Incomplete accounting MUST stay unverified, not zero-prefix promotion. No checks/CPU jobs remain active.
 
-## 2026-12-22 00:40 UTC — path/ring and actual normalized-field source checkpoints
+## 2026-12-22 00:31:18 UTC — path/ring and actual normalized-field source checkpoints
 
 PUSHED code `a60368547` (shared existing numeric path state and ring/arc/quarter/refinement controller) then `ea78b15f88ef0aa473d0aa1a6dbbaa3f7b77efa9` (same actual normalized shape/text/connector/group/document field programs used by default constructors; accounting can visit values/handles without making discarded Scene records). Existing lexical grammar/read order/charges, optional fields/defaults/aliases, own property descriptors/spread order, accessibility and terminal installation remain original. Default field materialization adds dispatch/defineProperty work; no performance claim or qualification yet.
 
@@ -450,3 +450,12 @@ PASS owning paint/direct-validation/compound suites613 tests/2253 assertions, ex
 PASS clean ea78/9dd actual full receipt+constructor source proof26/26 exact,0different, exit0: own-key ordering/descriptors, geometry/marker alias facts and actual backend bytes on owned/defensive header/defs/compound/text/marker/close, plus same near-budget/path controls. Report `/workspace/basalt-artifacts/writer/full-paint-fields-frozen-report.json` SHA256 `8829f935011b3699a12680de37bd29a48476cdfd85d8556704a386783ca47cae`; runner `14ca6bb93aa8b4fa66b475f8ebe14c73fcb1fe32a8318b4a659cad599c7bb069`. First report's stdout formatter incorrectly expected an unwrapped receipt and exited1 after writing report; original `full-paint-fields-frozen-reporting-failure.log` retained, corrected reporter rerun on unchanged clean source.
 
 NOT RUN: lane canonical/public656 (root), complete scalar/command adapter, authentic logical source occurrence binding, exact normalized geometry/connector/capture-prefix accounting, native full receipts/security finishing/public selection/full family/G1/G3/G7/timing. Incomplete accounting remains unverified and can never grant a fresh allowance. Icons and paired constructor gates unchanged. No CPU jobs active. Next: explicit original scalar/command source-read seam and authentic whole-program emission/accounting binding; no Scene/Geometry/Positioned shadow or candidate d parsing.
+
+
+## 2026-12-22 00:38:56 UTC — full world-shape reads preserve existing predicates
+
+PUSHED source `5d64b0fe0`: full-checker shape scalar/point/path reads backed by original source references, same existing evidence entry, no copied coordinates, getter-shaped Geometry or added proof registry. Original compound/order/child-paint/contact/outline/written-decimal/bounds/refinement/predicate-work rules remain. Existing public `paintPrimitiveSource` compatibility is retained.
+
+PASS completed owning paint/inspection/compound604 tests/2265 assertions, exit0; Biome2/diff green. Initial574pass/30fail was an overbroad mechanical `ring.points` edit; genuine algorithm-local arrays restored and complete suite rerun green. Original `/workspace/basalt-artifacts/writer/full-paint-shape-reads-initial-failure.log` retained. Frozen original full receipts on final clean source are NEXT, not yet passed. Previous a603/ea78 frozen26 results retain their actual recorded revisions. The prior section's timestamp is corrected to observed00:31:18, no history rewrite.
+
+NOT RUN lane canonical/public656 (root), connector read port, authentic logical occurrence/factory binding, complete normalized geometry/connector/capture-prefix and command accounting, written-slab full receipt/security/full family/cutover/timing. Unknown accounting cannot start a fresh allowance or promote status. Icons/paired gates unchanged. Next: qualify this source read refactor against actual frozen9dd, then continue original connector reads and genuine emission binding. No CPU jobs active.
