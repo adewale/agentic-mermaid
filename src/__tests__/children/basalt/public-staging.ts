@@ -95,7 +95,7 @@ if (scenario === 'bypass' || scenario === 'assertions') {
         nested = renderer.renderMermaidSVGWithReceipt(source, options)
       }
     }, () => withRenderStageObserver(value => stages.push({ stage: value.stage, depth: value.depth, parent: value.parent }), () => renderer.renderMermaidSVGWithReceipt(source, options))))
-    try { result = native ? withBasaltPublicSvg(run) : run() } catch (error) { result = { error: error instanceof Error ? { name: error.name, message: error.message } : String(error) } }
+    try { result = native ? withBasaltPublicSvg(run) : run() } catch (error) { result = { error: error instanceof Error ? { name: error.name, message: error.message, fields: Object.fromEntries(Object.entries(error)) } : String(error) } }
     const emitted = writes.mock.calls.length - before
     if (native) {
       assert.equal(emitted, repeat === 0 || scenario === 'unregistered' || scenario === 'cost' && repeat === 1 ? 1 : 0, 'actual first emission happens only on cache miss')
