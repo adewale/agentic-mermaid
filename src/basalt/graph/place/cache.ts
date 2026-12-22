@@ -19,21 +19,20 @@ export interface PlacementEmission {
   readonly edgeLabels: readonly (readonly number[])[]
 }
 
-type Ref = Readonly<{ ref: number }>
-type Value = undefined | null | boolean | number | string | Ref
-type FlatFields = readonly (readonly [string, Value])[]
-type FlatRecord =
-  | Readonly<{ kind: 'object'; fields: FlatFields }>
-  | Readonly<{ kind: 'array'; length: number; fields: FlatFields }>
+type Scalar = undefined | null | boolean | number | string
 /** One retained field program for both compatibility and direct consumers.
- * References are local object slots, never semantic owners or live inputs. */
+ * References are local object slots, never semantic owners or live inputs.
+ * Columns, not a record object per slot: record `at` owns field slots
+ * `starts[at]` to `starts[at + 1]`; a slot is a scalar `values[slot]` when
+ * `refs[slot]` is -1, else a reference to that record. `lengths[at]` is an
+ * array's length, -1 for an object. Record 0 is the root. A cache entry is
+ * retained for the cache's lifetime, so its shape is its memory cost. */
 export interface FlatElkResult {
-  readonly root: Value
-  readonly records: readonly FlatRecord[]
-}
-
-function isRef(value: Value): value is Ref {
-  return value !== null && typeof value === 'object'
+  readonly lengths: Int32Array
+  readonly starts: Int32Array
+  readonly keys: readonly string[]
+  readonly values: readonly Scalar[]
+  readonly refs: Int32Array
 }
 function fields(item: object): Iterable<readonly [string, unknown]> {
   return (function* () {
@@ -45,31 +44,44 @@ function fields(item: object): Iterable<readonly [string, unknown]> {
  * Kernel emission adds only plain records/arrays and primitive operands.
  * Object slots preserve aliases and holes without another geometry tree. */
 export function flattenElkResult(value: object, readFields: (item: object) => Iterable<readonly [string, unknown]> = fields): FlatElkResult {
-  const records: FlatRecord[] = [], seen = new Map<object, number>()
-  const visit = (value: unknown): Value => {
-    if (value === null || typeof value !== 'object') return value as Value
-    const prior = seen.get(value)
-    if (prior !== undefined) return { ref: prior }
-    const at = records.length
-    seen.set(value, at)
-    records.push(undefined!)
-    const entries: Array<readonly [string, Value]> = []
-    for (const [key, item] of readFields(value)) entries.push([key, visit(item)])
-    records[at] = Array.isArray(value) ? { kind: 'array', length: value.length, fields: entries } : { kind: 'object', fields: entries }
-    return { ref: at }
+  // Breadth-first: records are numbered as first seen, and each record's
+  // fields are written in record order, so every record's slots are contiguous.
+  const order: object[] = [value], seen = new Map<object, number>([[value, 0]])
+  const lengths: number[] = [], starts: number[] = [], keys: string[] = [], values: Scalar[] = [], refs: number[] = []
+  for (let at = 0; at < order.length; at++) {
+    const item = order[at]!
+    lengths.push(Array.isArray(item) ? item.length : -1)
+    starts.push(keys.length)
+    for (const [key, field] of readFields(item)) {
+      keys.push(key)
+      if (field === null || typeof field !== 'object') {
+        values.push(field as Scalar)
+        refs.push(-1)
+        continue
+      }
+      let ref = seen.get(field)
+      if (ref === undefined) {
+        ref = order.length
+        seen.set(field, ref)
+        order.push(field)
+      }
+      values.push(undefined)
+      refs.push(ref)
+    }
   }
-  return { root: visit(value), records }
+  starts.push(keys.length)
+  return { lengths: Int32Array.from(lengths), starts: Int32Array.from(starts), keys, values, refs: Int32Array.from(refs) }
 }
 
 /** Only the original JSON compatibility export materializes these records. */
 export function materializeElkResult(snapshot: FlatElkResult): ElkNode {
-  const objects: Array<Record<string, unknown> | unknown[]> = snapshot.records.map(row => row.kind === 'array' ? new Array(row.length) : {})
-  const resolve = (value: Value): unknown => isRef(value) ? objects[value.ref] : value
-  for (let at = 0; at < snapshot.records.length; at++) {
+  const { lengths, starts, keys, values, refs } = snapshot
+  const objects: Array<Record<string, unknown> | unknown[]> = Array.from(lengths, length => length < 0 ? {} : new Array(length))
+  for (let at = 0; at < objects.length; at++) {
     const target = objects[at] as Record<string, unknown>
-    for (const [key, value] of snapshot.records[at]!.fields) target[key] = resolve(value)
+    for (let slot = starts[at]!; slot < starts[at + 1]!; slot++) target[keys[slot]!] = refs[slot]! < 0 ? values[slot] : objects[refs[slot]!]
   }
-  return resolve(snapshot.root) as ElkNode
+  return objects[0] as unknown as ElkNode
 }
 
 /** Source record identity and property order survive the virtual fitted/output
@@ -248,17 +260,29 @@ export function cachedPlacementEmission(topology: DensePlacementTopology, produc
   return emission
 }
 
+/** A record index into a flat result; -1 is a missing or scalar field. */
+type Value = number
+
 function readPlacementEmission(topology: DensePlacementTopology, snapshot: FlatElkResult): PlacementEmission {
+  const { lengths, starts, keys, values, refs } = snapshot
+  const slot = (value: Value, name: string): number => {
+    if (value < 0) return -1
+    for (let at = starts[value]!; at < starts[value + 1]!; at++) if (keys[at] === name) return at
+    return -1
+  }
   const field = (value: Value, name: string): Value => {
-    if (!isRef(value)) return undefined
-    return snapshot.records[value.ref]!.fields.find(([key]) => key === name)?.[1]
+    const at = slot(value, name)
+    return at < 0 ? -1 : refs[at]!
+  }
+  const scalar = (value: Value, name: string): Scalar => {
+    const at = slot(value, name)
+    return at < 0 ? undefined : values[at]
   }
   const items = (value: Value): Value[] => {
-    if (!isRef(value)) return []
-    const row = snapshot.records[value.ref]!
-    return Array.from({ length: row.kind === 'array' ? row.length : 0 }, (_, at) => field(value, String(at)))
+    if (value < 0) return []
+    return Array.from({ length: Math.max(lengths[value]!, 0) }, (_, at) => field(value, String(at)))
   }
-  const number = (value: Value, name: string): number => field(value, name) as number
+  const number = (value: Value, name: string): number => scalar(value, name) as number
   const point = (value: Value): Point => ({ x: number(value, 'x'), y: number(value, 'y') })
   const nodeRefs: Value[] = [],
     edgeRefs: Value[] = [],
@@ -273,7 +297,7 @@ function readPlacementEmission(topology: DensePlacementTopology, snapshot: FlatE
   const addLabels = (values: Value, frame: number, owner: { node?: number; edge?: number }, port = false): number[] =>
     items(values).map(value => {
       const at = labels.length
-      labels.push({ id: field(value, 'id') as string | undefined, text: field(value, 'text') as string | undefined, frame, ...owner, port })
+      labels.push({ id: scalar(value, 'id') as string | undefined, text: scalar(value, 'text') as string | undefined, frame, ...owner, port })
       labelRefs.push(value)
       return at
     })
@@ -286,7 +310,7 @@ function readPlacementEmission(topology: DensePlacementTopology, snapshot: FlatE
       for (const port of items(field(value, 'ports'))) {
         const portAt = ports.length,
           handles = addLabels(field(port, 'labels'), at, { node: at }, true)
-        ports.push({ id: field(port, 'id') as string, node: at, labels: handles })
+        ports.push({ id: scalar(port, 'id') as string, node: at, labels: handles })
         portRefs.push(port)
         nodePorts[at]!.push(portAt)
       }
@@ -295,7 +319,7 @@ function readPlacementEmission(topology: DensePlacementTopology, snapshot: FlatE
     for (const [index, child] of (topology.nodes[at]!.children ?? []).entries()) register(child, items(field(value, 'children'))[index]!, at)
     for (const [index, edge] of (topology.nodes[at]!.edges ?? []).entries()) edgeRefs[edge] = items(field(value, 'edges'))[index]!
   }
-  register(topology.root, snapshot.root)
+  register(topology.root, 0)
   const scopes = (at: number): void => {
     for (const edge of topology.nodes[at]!.edges ?? []) edgeLabels[edge] = addLabels(field(edgeRefs[edge]!, 'labels'), at, { edge })
     for (const child of topology.nodes[at]!.children ?? []) if (topology.nodes[child]!.children?.length) scopes(child)
@@ -329,7 +353,7 @@ function readPlacementEmission(topology: DensePlacementTopology, snapshot: FlatE
         at: edge,
         scope: at,
         container: container(edge),
-        ...(section
+        ...(section !== undefined && section >= 0
           ? {
               points: [point(field(section, 'startPoint')), ...items(field(section, 'bendPoints')).map(point), point(field(section, 'endPoint'))],
               junctions: items(field(value, 'junctionPoints')).map(point),
