@@ -246,7 +246,9 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
  * gaps; no bounded substitute or final output digest/status is promoted. */
 export function certifyWrittenGraphPaint(output: WrittenGraphDocument): PaintLayoutCertification {
   const read = inspectWrittenGraphPaint(output), input = output.inputs, source = input.sourceEmission
-  const result = certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported: !input.recorded.header.colors.shadow })
+  const result = certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported: !input.recorded.header.colors.shadow,
+    emittedViewport: { expanded: output.viewport.relation === 'source-policy-expanded', viewport: output.viewport },
+  })
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
   // Development scope cannot consume an original failure slot or change the
   // original report-safety refusal at the issue cap. Genuine binding gaps

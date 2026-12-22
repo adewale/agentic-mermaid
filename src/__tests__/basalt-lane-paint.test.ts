@@ -75,7 +75,10 @@ for (const { direction, padding, shadow } of cases) {
     const actual = certifyWrittenGraphPaint(output), expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(context.positioned, 'flowchart'), { outputSupported: !request.appearance.colors.shadow })
     expect(actual.checks).toEqual(expected.checks)
     expect(actual.coverage).toEqual(expected.coverage)
-    expect(actual.viewport).toEqual(expected.viewport)
+    const root = scanSvgStartTags(output.svg).find(tag => tag.name === 'svg')!
+    const viewBox = root.attributes.find(attribute => attribute.name === 'viewBox')!.value
+    const [x, y, width, height] = viewBox.split(' ').map(Number)
+    expect(actual.viewport).toEqual({ x, y, width, height })
     expect(output.emission.document?.root.viewBox).toBe([expected.viewport.x, expected.viewport.y, expected.viewport.width, expected.viewport.height].map(formatSvgNumber).join(' '))
     if (direction === 'TD' && padding !== 13.125) {
       expect(output.emission.document?.root.viewBox).toBe('-243 -243 1868.06371639 638')

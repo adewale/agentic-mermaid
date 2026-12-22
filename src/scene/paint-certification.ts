@@ -2086,6 +2086,9 @@ export interface PaintCertificationOptions {
   readonly outputSupported?: boolean
   readonly outputGaps?: readonly { readonly id: string; readonly message: string }[]
   readonly fixedViewport?: boolean
+  /** The writer has already chosen and emitted this viewport. Check it in
+   * place; certification must not calculate another repair after emission. */
+  readonly emittedViewport?: { readonly expanded: boolean; readonly viewport: PaintViewport }
 }
 
 /** Compatibility adapter for the existing projection's declaration order. The
@@ -2128,7 +2131,9 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   if (conditional) issue({ code: 'CONDITIONAL_PAINT', message: `${conditional} primitives depend on unresolved paint or interaction state` })
   if (options.outputSupported === false || scene.family.startsWith('family:')) outputScope('Selected backend, style or external family has no built-in final-paint proof')
   for (const gap of options.outputGaps ?? []) issue({ code: 'OUTPUT_SCOPE', id: gap.id, message: gap.message })
-  const { repaired, viewport } = paintViewportFromExtrema(scene.width, scene.height, x0, y0, x1, y1, options.fixedViewport)
+  const { repaired, viewport } = options.emittedViewport
+    ? { repaired: options.emittedViewport.expanded, viewport: { x: options.emittedViewport.viewport.x, y: options.emittedViewport.viewport.y, width: options.emittedViewport.viewport.width, height: options.emittedViewport.viewport.height } }
+    : paintViewportFromExtrema(scene.width, scene.height, x0, y0, x1, y1, options.fixedViewport)
   const finalBounds = viewportBox(viewport)
   if (repaired && inspection.primitives.some(primitive => {
     const node = paintPrimitiveReadSource(primitive)
