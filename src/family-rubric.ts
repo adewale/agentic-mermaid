@@ -151,7 +151,7 @@ const GROUP_CONTAINMENT_AXES: Partial<Record<DiagramKind, 'both' | 'x' | 'center
  */
 const REGION_OWNERSHIP_KINDS = /* @__PURE__ */ new Set<DiagramKind>(['flowchart', 'state', 'architecture', 'class', 'er', 'c4', 'block', 'timeline'])
 
-function isBox(node: RenderedLayoutNode): boolean {
+export function isBox(node: Pick<RenderedLayoutNode, 'role' | 'shape'>): boolean {
   return node.role ? node.role === 'box' : BOX_SHAPES.has(node.shape)
 }
 
@@ -175,12 +175,15 @@ function rectContains(outer: Pick<RenderedLayoutNode, 'x' | 'y' | 'w' | 'h'>, in
 
 /** Whether `ancestor` is on `group`'s parentId chain (flattened group trees). */
 function isAncestor(ancestor: RenderedLayoutGroup, group: RenderedLayoutGroup, byId: Map<string, RenderedLayoutGroup>): boolean {
-  let cur: RenderedLayoutGroup | undefined = group
+  return groupIsAncestor(ancestor, group, byId, value => value.id, value => value.parentId)
+}
+function groupIsAncestor<Group>(ancestor: Group, group: Group, byId: Map<string, Group>, id: (group: Group) => string, parent: (group: Group) => string | undefined): boolean {
+  let current: Group | undefined = group
   const visited = new Set<string>()
-  while (cur?.parentId && !visited.has(cur.id)) {
-    visited.add(cur.id)
-    if (cur.parentId === ancestor.id) return true
-    cur = byId.get(cur.parentId)
+  while (current !== undefined && parent(current) && !visited.has(id(current))) {
+    visited.add(id(current))
+    if (parent(current) === id(ancestor)) return true
+    current = byId.get(parent(current)!)
   }
   return false
 }
@@ -268,94 +271,98 @@ interface FamilyLayoutAssessment {
 }
 
 /** Shared hard checks have no metric-counting or soft-scoring dependency. */
+export interface FamilyHardRead<Node, Edge, Group, Label> {
+  nodes(): readonly Node[]
+  edges(): readonly Edge[]
+  groups(): readonly Group[]
+  labels(): readonly Label[]
+  width(): number
+  height(): number
+  kind(): string
+  nodeId(node: Node): string
+  nodeRect(node: Node): { x: number; y: number; w: number; h: number }
+  nodeLabelBounds(node: Node): { x: number; y: number; w: number; h: number } | undefined
+  nodeLabelVisibility(node: Node): RenderedLayoutNode['labelVisibility']
+  nodeIsBox(node: Node): boolean
+  edgeId(edge: Edge): string
+  edgeLabelBounds(edge: Edge): { x: number; y: number; w: number; h: number } | undefined
+  points(edge: Edge): Iterable<readonly number[]>
+  labelId(label: Label): string
+  labelBounds(label: Label): { x: number; y: number; w: number; h: number } | undefined
+  labelVisibility(label: Label): 'visible' | 'hidden' | 'semantic' | undefined
+  groupId(group: Group): string
+  groupRect(group: Group): { x: number; y: number; w: number; h: number }
+  parent(group: Group): string | undefined
+  members(group: Group): readonly string[]
+}
+
 function assessFamilyLayout(layout: RenderedLayout): FamilyLayoutAssessment {
+  return assessFamilyLayoutRead<RenderedLayoutNode, RenderedLayout['edges'][number], RenderedLayoutGroup, NonNullable<RenderedLayout['labels']>[number]>({
+    nodes: () => layout.nodes, edges: () => layout.edges, groups: () => layout.groups, labels: () => layout.labels ?? [],
+    width: () => layout.bounds.w, height: () => layout.bounds.h, kind: () => layout.kind,
+    nodeId: node => node.id, nodeRect: node => node, nodeLabelBounds: node => node.labelBounds, nodeLabelVisibility: node => node.labelVisibility, nodeIsBox: isBox,
+    edgeId: edge => edge.id, edgeLabelBounds: edge => edge.label?.bounds, points: edge => edge.path,
+    labelId: label => label.id, labelBounds: label => label.bounds, labelVisibility: label => label.visibility,
+    groupId: group => group.id, groupRect: group => group, parent: group => group.parentId, members: group => group.members,
+  })
+}
+
+/** The unchanged complete hard fold over actual normalized scalar facts.
+ * Projection precedes this fold; this does not normalize raw layout values. */
+export function assessFamilyLayoutRead<Node, Edge, Group, Label>(read: FamilyHardRead<Node, Edge, Group, Label>): { readonly violations: FamilyRubricViolation[]; readonly groupById: Map<string, Group> } {
   const violations: FamilyRubricViolation[] = []
-
-  if (!finiteRect(0, 0, layout.bounds.w, layout.bounds.h)) {
-    violations.push({ metric: 'nonFiniteGeometry', detail: `bounds ${layout.bounds.w}×${layout.bounds.h}` })
-  }
-
+  if (!finiteRect(0, 0, read.width(), read.height())) violations.push({ metric: 'nonFiniteGeometry', detail: `bounds ${read.width()}×${read.height()}` })
   const checkRect = (kind: 'node' | 'label' | 'group', id: string, bounds: { x: number; y: number; w: number; h: number } | undefined): void => {
     if (!bounds) return
-    if (!finiteRect(bounds.x, bounds.y, bounds.w, bounds.h)) {
-      violations.push({ metric: 'nonFiniteGeometry', detail: `${kind} ${id}` })
-    } else if (bounds.x < -TOL || bounds.y < -TOL || bounds.x + bounds.w > layout.bounds.w + TOL || bounds.y + bounds.h > layout.bounds.h + TOL) {
+    if (!finiteRect(bounds.x, bounds.y, bounds.w, bounds.h)) violations.push({ metric: 'nonFiniteGeometry', detail: `${kind} ${id}` })
+    else if (bounds.x < -TOL || bounds.y < -TOL || bounds.x + bounds.w > read.width() + TOL || bounds.y + bounds.h > read.height() + TOL) {
       violations.push({ metric: 'offCanvas', detail: kind === 'node' ? `node ${id} at (${bounds.x},${bounds.y}) ${bounds.w}×${bounds.h}` : `${kind} ${id}` })
     }
   }
-  for (const node of layout.nodes) checkRect('node', node.id, node)
-  for (const node of layout.nodes) {
-    if (node.labelVisibility !== 'hidden' && node.labelVisibility !== 'semantic') checkRect('label', node.id, node.labelBounds)
-  }
-  for (const edge of layout.edges) checkRect('label', edge.id, edge.label?.bounds)
-  for (const label of layout.labels ?? []) {
-    if (label.visibility !== 'hidden' && label.visibility !== 'semantic') checkRect('label', label.id, label.bounds)
-  }
-  for (const e of layout.edges) {
+  for (const node of read.nodes()) checkRect('node', read.nodeId(node), read.nodeRect(node))
+  for (const node of read.nodes()) if (read.nodeLabelVisibility(node) !== 'hidden' && read.nodeLabelVisibility(node) !== 'semantic') checkRect('label', read.nodeId(node), read.nodeLabelBounds(node))
+  for (const edge of read.edges()) checkRect('label', read.edgeId(edge), read.edgeLabelBounds(edge))
+  for (const label of read.labels()) if (read.labelVisibility(label) !== 'hidden' && read.labelVisibility(label) !== 'semantic') checkRect('label', read.labelId(label), read.labelBounds(label))
+  for (const edge of read.edges()) {
     let flagged = false
-    for (const [x, y] of e.path) {
-      if (!Number.isFinite(x) || !Number.isFinite(y)) {
-        violations.push({ metric: 'nonFiniteGeometry', detail: `edge ${e.id} path` })
-        flagged = true
-        break
-      }
-      if (!flagged && (x < -TOL || y < -TOL || x > layout.bounds.w + TOL || y > layout.bounds.h + TOL)) {
-        violations.push({ metric: 'offCanvas', detail: `edge ${e.id} point (${x},${y})` })
-        flagged = true
-      }
+    for (const [x, y] of read.points(edge)) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) { violations.push({ metric: 'nonFiniteGeometry', detail: `edge ${read.edgeId(edge)} path` }); flagged = true; break }
+      if (!flagged && (x! < -TOL || y! < -TOL || x! > read.width() + TOL || y! > read.height() + TOL)) { violations.push({ metric: 'offCanvas', detail: `edge ${read.edgeId(edge)} point (${x},${y})` }); flagged = true }
     }
   }
-  for (const group of layout.groups) checkRect('group', group.id, group)
-
-  // Only text-bearing box pairs can be hard overlap violations.
-  const pairNodes = layout.nodes.filter(isBox)
-  for (let i = 0; i < pairNodes.length; i++) {
-    for (let j = i + 1; j < pairNodes.length; j++) {
-      const a = pairNodes[i]!,
-        b = pairNodes[j]!
-      if (!finiteRect(a.x, a.y, a.w, a.h) || !finiteRect(b.x, b.y, b.w, b.h)) continue
-      if (!rectOverlap(a, b)) continue
-      violations.push({ metric: 'nodeOverlaps', detail: `${a.id} overlaps ${b.id}`, targets: [a.id, b.id] })
-    }
+  for (const group of read.groups()) checkRect('group', read.groupId(group), read.groupRect(group))
+  const pairNodes = read.nodes().filter(read.nodeIsBox)
+  const finite = (bounds: { x: number; y: number; w: number; h: number }): boolean => finiteRect(bounds.x, bounds.y, bounds.w, bounds.h)
+  for (let i = 0; i < pairNodes.length; i++) for (let j = i + 1; j < pairNodes.length; j++) {
+    const a = pairNodes[i]!, b = pairNodes[j]!
+    if (!finite(read.nodeRect(a)) || !finite(read.nodeRect(b))) continue
+    if (!rectOverlap(read.nodeRect(a), read.nodeRect(b))) continue
+    violations.push({ metric: 'nodeOverlaps', detail: `${read.nodeId(a)} overlaps ${read.nodeId(b)}`, targets: [read.nodeId(a), read.nodeId(b)] })
   }
-
-  // Group containment, honouring each family's guaranteed axes.
-  const axes = GROUP_CONTAINMENT_AXES[layout.kind as DiagramKind] ?? 'both'
-  const groupById = new Map(layout.groups.map(g => [g.id, g]))
+  const axes = GROUP_CONTAINMENT_AXES[read.kind() as DiagramKind] ?? 'both'
+  const groupById = new Map(read.groups().map(group => [read.groupId(group), group]))
   if (axes !== 'none') {
-    const nodeById = new Map(layout.nodes.map(n => [n.id, n]))
-    for (const g of layout.groups) {
-      const parent = g.parentId ? groupById.get(g.parentId) : undefined
-      if (parent && finiteRect(g.x, g.y, g.w, g.h) && finiteRect(parent.x, parent.y, parent.w, parent.h)) {
-        if (!rectContains(parent, g, axes)) {
-          violations.push({ metric: 'groupBreaches', detail: `${g.id} outside parent ${parent.id}`, targets: [parent.id, g.id] })
-        }
+    const nodeById = new Map(read.nodes().map(node => [read.nodeId(node), node]))
+    for (const group of read.groups()) {
+      const parentId = read.parent(group), parent = parentId ? groupById.get(read.parent(group)!) : undefined
+      if (parent !== undefined && finite(read.groupRect(group)) && finite(read.groupRect(parent))) {
+        if (!rectContains(read.groupRect(parent), read.groupRect(group), axes)) violations.push({ metric: 'groupBreaches', detail: `${read.groupId(group)} outside parent ${read.groupId(parent)}`, targets: [read.groupId(parent), read.groupId(group)] })
       }
-      for (const memberId of g.members) {
-        const n = nodeById.get(memberId)
-        if (!n || !finiteRect(n.x, n.y, n.w, n.h)) continue
-        if (!rectContains(g, n, axes)) {
-          violations.push({ metric: 'groupBreaches', detail: `${memberId} outside ${g.id}`, targets: [g.id, memberId] })
-        }
+      for (const memberId of read.members(group)) {
+        const node = nodeById.get(memberId)
+        if (node === undefined || !finite(read.nodeRect(node))) continue
+        if (!rectContains(read.groupRect(group), read.nodeRect(node), axes)) violations.push({ metric: 'groupBreaches', detail: `${memberId} outside ${read.groupId(group)}`, targets: [read.groupId(group), memberId] })
       }
     }
   }
-
-  // Group tiling: sibling groups must nest fully or stay disjoint. Ancestry is
-  // checked both via parentId (architecture's flattened tree) and geometric
-  // containment (sequence blocks nest without parentId).
-  for (let i = 0; i < layout.groups.length; i++) {
-    for (let j = i + 1; j < layout.groups.length; j++) {
-      const a = layout.groups[i]!,
-        b = layout.groups[j]!
-      if (!finiteRect(a.x, a.y, a.w, a.h) || !finiteRect(b.x, b.y, b.w, b.h)) continue
-      if (!rectOverlap(a, b)) continue
-      if (rectContains(a, b) || rectContains(b, a)) continue
-      if (isAncestor(a, b, groupById) || isAncestor(b, a, groupById)) continue
-      violations.push({ metric: 'groupOverlaps', detail: `${a.id} partially overlaps ${b.id}`, targets: [a.id, b.id] })
-    }
+  for (let i = 0; i < read.groups().length; i++) for (let j = i + 1; j < read.groups().length; j++) {
+    const a = read.groups()[i]!, b = read.groups()[j]!
+    if (!finite(read.groupRect(a)) || !finite(read.groupRect(b))) continue
+    if (!rectOverlap(read.groupRect(a), read.groupRect(b))) continue
+    if (rectContains(read.groupRect(a), read.groupRect(b)) || rectContains(read.groupRect(b), read.groupRect(a))) continue
+    if (groupIsAncestor(a, b, groupById, read.groupId, read.parent) || groupIsAncestor(b, a, groupById, read.groupId, read.parent)) continue
+    violations.push({ metric: 'groupOverlaps', detail: `${read.groupId(a)} partially overlaps ${read.groupId(b)}`, targets: [read.groupId(a), read.groupId(b)] })
   }
-
   return { violations, groupById }
 }
 
