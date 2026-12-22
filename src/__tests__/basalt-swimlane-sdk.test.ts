@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { renderMermaidSVG, createMermaidRenderer } from '../index.ts'
+import { renderMermaidSVG, renderMermaidSVGWithReceipt, createMermaidRenderer } from '../index.ts'
 import { writeCertifiedColdRouteGraphSvg, writeCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
 import { encodeSwimlaneFinalFields, finalProgramResidency } from '../basalt/graph/final-cache.ts'
 import { withRouteGraphRequest } from '../basalt/graph/produce.ts'
@@ -42,7 +42,9 @@ test('cold configured Flow Swimlane precedes viewport and fills the original mut
   first.nodes[0]!.x += 99
   const next = positionResolvedFamily('flowchart', request).positioned as PositionedGraph
   expect(next).not.toBe(first); expect(next.nodes[0]!.x).toBe(x)
-  expect(writeCertifiedColdRouteGraphSvg(source, selected, {}).output.svg).toBe(expected)
+  const uncached = writeCertifiedColdRouteGraphSvg(source, selected, {})
+  expect(uncached.output.svg).toBe(expected)
+  expect(uncached.layout.layoutOptimization).toEqual(withoutCache(() => renderMermaidSVGWithReceipt(source, selected)).receipt.layoutOptimization)
 })
 
 test('the original source final programme and numeric lane fold keep all fields, aliases, receipts and residency', () => {

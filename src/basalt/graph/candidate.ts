@@ -239,11 +239,14 @@ export function withCertifiedColdRouteGraph<T>(input: ParsedDiagram | string, op
 export function writeCertifiedColdRouteGraphSvg(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions): CertifiedRouteSvgResult {
   if (arguments.length !== 3) throw new TypeError('Certified graph finishing accepts only source, options and execution resolution')
   return withRouteGraphRequest(input, options, resolution, scope => {
-    if (scope.layoutKind === 'swimlane') return withRequestLayoutOptimization(scope.request, () => scope.withSwimlane(drawing => {
-      const captured = encodeSwimlaneFinalFields(drawing, scope.request, positionedCachePolicy('flowchart', scope.request, scope.request.source, {}, true).strategy)
-      const written = writeFinalRouteGraphSvg(drawing, scope.request)
-      return { output: written.output, layout: { source: written.source, uncertifiedLayout: captured.uncertifiedLayout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(scope.request) } }
-    }))
+    if (scope.layoutKind === 'swimlane') {
+      const value = withRequestLayoutOptimization(scope.request, () => scope.withSwimlane(drawing => {
+        const captured = encodeSwimlaneFinalFields(drawing, scope.request, positionedCachePolicy('flowchart', scope.request, scope.request.source, {}, true).strategy)
+        const written = writeFinalRouteGraphSvg(drawing, scope.request)
+        return { output: written.output, layout: { source: written.source, uncertifiedLayout: captured.uncertifiedLayout } }
+      }))
+      return { output: value.output, layout: { ...value.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(scope.request) } }
+    }
     if (scope.request.renderOptions.graphLayout?.viewport) {
       const search = viewportCandidateBindings(trial => ({ output: writeProjectedRouteGraphSvg(trial.operation, trial.produced.request), layout: trial.layout }))
       const value = withRequestLayoutOptimization(scope.request, () => scope.withViewportCandidateSearch(search.place, search.read, search.use))
