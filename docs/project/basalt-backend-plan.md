@@ -548,7 +548,7 @@ revision. A lane reports each as passed, failed or not run.
 | G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
-| G7 speed | Faster than the current pipeline for the family: a lower warm median on the common-success subset and no real diagram slower beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. |
+| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band (`cold.mjs paired cold corpus`). (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. |
 | G8 payload | Compressed startup and lazy payloads within the existing ceilings, measured on the actual request graph. |
 
 **Programme target** (owner decision, 21 December 2026). The ideal is Agentic
@@ -977,8 +977,9 @@ if a family's Basalt path is not faster than its current one.
           and state cut over, because Basalt's writer then ships, and the
           source keeps two copies of the icon data.
         - The two conflict; take one.
-    - **G7.** `cold.mjs paired cold corpus` puts Basalt at 1.04× the public
-      render (95% interval 1.02–1.06), against an A/A control of 1.01.
+    - **G7** (two parts since decision 13). `cold.mjs paired cold corpus`
+      puts Basalt at 1.04× the public render (95% interval 1.02–1.06),
+      against an A/A control of 1.01.
       43 of 216 diagrams are slower than the A/A band of 1.15. The worst
       is `mermaid-v13-674-flowchart-markers` at 2.3×, then `pele-100`,
       `mermaid-5060` and `stateDiagram.md#14` at about 1.6–1.7×. The
@@ -1016,6 +1017,34 @@ if a family's Basalt path is not faster than its current one.
       may be more favourable.
     - Report progress against this list in the progress log's
       "Resume here", one line per blocker.
+
+13. G7 has two parts (owner decision, 22 December 2026). It replaces "a
+    lower warm median".
+    - **Why.** A repeat render of a source returns from the finished-drawing
+      cache in about 0.1 ms. Once Basalt is staged behind that cache, repeat
+      renders cost the same on both pipelines and run almost none of either.
+      A warm median then cannot show one pipeline faster than the other.
+      Read strictly, G7 could never pass. Read loosely, it would pass or
+      fail by noise, and it could pass while Basalt is slower at the work it
+      replaces.
+    - **(a) New renders** (cache misses: an edited diagram, a first view)
+      are where the pipeline does its work. Basalt must be faster there:
+      its ratio to the current pipeline is below 1.00 with the whole 95%
+      interval below 1.00, and no real diagram is slower than the run's A/A
+      band.
+    - **(b) Repeat renders** must be no slower beyond the A/A band. This
+      catches Basalt staged without the finished-drawing cache in front.
+      Without that cache, its cached tier measured about 10× slower than
+      the public cache hit.
+    - **Measurement.** Use `eval/basalt/probe/cold.mjs paired`: both
+      pipelines in one process, interleaved per diagram, with a second run
+      of the current pipeline as the A/A control. Once public staging lands,
+      both parts are measured through the public API. The owner's monitoring
+      session extends the tool to do that, and publishes part (a) every two
+      hours on `basalt-perf-watch`.
+    - **Where it stands.** On new renders, Basalt was 1.04× at `efcf69a79`
+      and 1.009× (0.993–1.025) with `basalt/shape-identity`. That is level,
+      not faster, so G7 is not met.
 
 ## 11. Sources
 
