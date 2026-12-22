@@ -14,6 +14,7 @@ import type { GeometrySlab, PixelGeometryUnit } from '../core/geometry.ts'
 import type { PaintList, WrittenPaint } from '../core/paint-evidence.ts'
 import { createGeometrySlab } from '../core/slab.ts'
 import type { IdentityEntry, IdentityTable } from '../core/tables.ts'
+import { hasOnlyXmlCharacters } from '../../output-security.ts'
 
 export interface LeafPaint { readonly fill?: string; readonly stroke?: string; readonly strokeWidth?: string; readonly strokeDasharray?: string }
 export const ABSENT_OWN_SVG_PRESENTATION = ({ transform: 'absent', opacity: 'absent', display: 'absent', visibility: 'absent', paintOrder: 'absent' } as const)
@@ -75,6 +76,7 @@ export interface WrittenLeaves {
   readonly source: Readonly<{ identity: symbol; revision: number }>
   readonly observation: WrittenPaint<'raw-pixel', WrittenLeafOperation>
   readonly limitations: readonly string[]
+  readonly xmlValid: boolean
 }
 
 const CLASS_TOKENS = /^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/
@@ -99,7 +101,8 @@ export function createLeafPaintList<Unit extends PixelGeometryUnit>(slab: Geomet
  * finishing scans. Shared prepared typography is reused, not remeasured.
  */
 export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<Unit>, palette?: DiagramColors): WrittenLeaves {
-
+  let xmlValid = true
+  const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
   const emitted = createGeometrySlab('raw-pixel', list.geometry.identities)
   const observed: WrittenLeafOperation[] = [], leaves: string[] = []
   const scale = list.geometry.unit === 'layout-grid' ? 1 / 128 : 1
@@ -126,7 +129,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (name === 'font-size') typography.fontSize = text
       if (name === 'font-weight') typography.fontWeight = text
       if (name === 'letter-spacing') typography.letterSpacing = text
-      return ` ${name}="${escapeAttr(text)}"`
+      return ` ${name}="${escapeAttr(text, xml)}"`
     }
     const hooks = (): string => op.className !== undefined ? attribute('class', emittedClass = op.className) : ''
     const paint = (): string => (op.paint.fill !== undefined ? attribute('fill', op.paint.fill) : '') + (op.paint.stroke !== undefined ? attribute('stroke', op.paint.stroke) : '') + (op.paint.strokeWidth !== undefined ? attribute('stroke-width', op.paint.strokeWidth) : '') + (op.paint.strokeDasharray !== undefined ? attribute('stroke-dasharray', op.paint.strokeDasharray) : '')
@@ -162,7 +165,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
         attrs += attribute('transform', serialized)
       }
       attrs += identity()
-      svg = renderMultilineText(block, x, y, block.fontSize, attrs.slice(1), op.baselineShift ?? 0.35, block.prepared.display === 'literal', emission => textEmission.push(emission))
+      svg = renderMultilineText(block, x, y, block.fontSize, attrs.slice(1), op.baselineShift ?? 0.35, block.prepared.display === 'literal', emission => textEmission.push(emission), xml)
       // Read the actual emitter's root spelling. Descendant records remain
       // attached below; their presence does not constitute a glyph/ink proof.
       const root = textEmission.find(emission => emission.kind === 'root')!
@@ -174,5 +177,5 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     observed.push(({ ownAttributes: transform ? ({ ...ABSENT_OWN_SVG_PRESENTATION, transform: 'present' as const }) : ABSENT_OWN_SVG_PRESENTATION, ...(transform ? { transform } : {}), kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : {}), declaredOwner: ({ index: op.owner, id: declared.id, role: declared.role }), ...(publicIdentity ? { publicIdentity } : {}), ...(emittedClass !== undefined ? { className: emittedClass } : {}), complete: op.kind === 'rect', numbers: (numbers), paint: (writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: (textEmission), typography: ({ fontSize: typography.fontSize!, fontWeight: typography.fontWeight!, ...(typography.fontFamily !== undefined ? { fontFamily: typography.fontFamily } : {}), ...(typography.letterSpacing !== undefined ? { letterSpacing: typography.letterSpacing } : {}) }) } : {}) }))
   }
 
-  return ({ svg: leaves.join('\n'), leaves: (leaves), source: ({ identity: list.geometry.identity, revision: list.geometry.revision }), observation: ({ geometry: emitted, operations: (observed) }), limitations: (['Leaf output only; document shell, style/font resources, accessibility injection, namespaces and final security policy are not implemented by this leaf emitter.', 'Prepared text observations include actual root/line/fragment attributes; descendant glyph ink and independent paint certification remain unverified.', 'Retained prepared-block ownership does not establish measurement execution/profile provenance.']) })
+  return ({ svg: leaves.join('\n'), leaves: (leaves), xmlValid, source: ({ identity: list.geometry.identity, revision: list.geometry.revision }), observation: ({ geometry: emitted, operations: (observed) }), limitations: (['Leaf output only; document shell, style/font resources, accessibility injection, namespaces and final security policy are not implemented by this leaf emitter.', 'Prepared text observations include actual root/line/fragment attributes; descendant glyph ink and independent paint certification remain unverified.', 'Retained prepared-block ownership does not establish measurement execution/profile provenance.']) })
 }

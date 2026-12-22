@@ -26,7 +26,7 @@ import { lowerPacketDrawing, lowerPacketScene } from '../packet/renderer.ts'
 import type { PositionedPacketDiagram } from '../packet/types.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution, type ResolvedRenderRequest, type RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
-import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy } from '../output-security.ts'
+import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy, applyOutputSecurityFindings } from '../output-security.ts'
 import type { SceneNode } from '../scene/ir.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
@@ -1995,6 +1995,56 @@ describe('Basalt whole ordinary image placeholder program', () => {
 })
 
 describe('Basalt authentic final output gate', () => {
+  test('constructive security keeps actual font imports, inert media text and strict diagnostic order', () => {
+    const source = '---\ntitle: Protected <script> & title\n---\nflowchart LR\naccTitle: Protected "double" and \'single\' & <script>\naccDescr: Inert url(https://description.invalid)\nA["<b>Bold</b><br/>url(https://text.invalid) & 界"]\nB@{ img: "https://image.invalid/a.png", label: "Inert image URL" }\nA -->|Read| B'
+    for (const font of ['Inter', 'IBM Plex Sans', 'var(--diagram-font)']) for (const security of ['default', 'strict'] as const) {
+      const options: RenderOptions = { font, embedFontImport: true, shadow: true, compact: true, idPrefix: 'safe-', security }
+      const value = nativeRouteRequest(source, options), output = writeRouteGraphSvg(value.state, value.canvas, value.request)
+      const evaluate = (run: () => { svg: string; diagnostics: readonly unknown[] }) => {
+        try { const result = run(); return { svg: result.svg, diagnostics: result.diagnostics } } catch (error) { return String(error) }
+      }
+      const expected = evaluate(() => applyOutputSecurityPolicy(output.svg, security))
+      expect(evaluate(() => finishWrittenGraphSvg(output))).toEqual(expected)
+      expect(output.svg).toContain('data-image-src="https://image.invalid/a.png"')
+      expect(output.svg).toContain('<title id="safe-svg-title">Protected "double" and \'single\' &amp; &lt;script&gt;</title>')
+      const imports = output.svg.includes('@import')
+      expect(output.emission.document?.styling.fontImport).toBe(imports)
+      if (font.startsWith('var(') || security === 'strict') expect(imports).toBe(false)
+      if (imports) {
+        const refs = ['@import', `url(https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;500;600;700&display=swap)`]
+        expect(typeof expected).toBe('object')
+        if (typeof expected === 'object') expect(expected.diagnostics).toEqual(refs.map(reference => ({ code: 'EXTERNAL_REFERENCE', reference })))
+        const message = `Error: OutputSecurityPolicy strict verification failed: ${refs.join(', ')}`
+        expect(evaluate(() => applyOutputSecurityFindings(output.svg, 'strict', output.security))).toBe(message)
+        expect(evaluate(() => applyOutputSecurityPolicy(output.svg, 'strict'))).toBe(message)
+      } else expect(typeof expected).toBe('object')
+    }
+  })
+
+  test('actual illegal XML attribute and palette scalars keep original final refusal without rewriting emitted bytes', () => {
+    for (const value of ['\u0000', '\v', '\f', '\ud800', '\ufffe']) {
+      const request = nativeRouteRequest('flowchart LR\nA[Original label]'), recorded = recordRouteGraphDocument(request.state, request.canvas, request.request)
+      const event = recorded.events.find(event => event.kind === 'open' && event.wrapper.kind === 'node')
+      if (!event || event.kind !== 'open') throw new Error('Missing actual node wrapper')
+      // Exercise the writer's scalar sink, independently of caller admission.
+      Object.assign(event.wrapper, { publicId: `Actual${value}ID` })
+      const output = writeFinalGraphSvg(recorded)
+      expect(output.svg).toContain(`Actual${value}ID`)
+      const error = 'OutputSecurityPolicy rejected an invalid SVG document envelope'
+      expect(() => applyOutputSecurityPolicy(output.svg)).toThrow(error)
+      expect(() => finishWrittenGraphSvg(output)).toThrow(error)
+    }
+    // These admitted color functions contain XML-illegal whitespace. The
+    // stylesheet sink, rather than a second completed-document scan, refuses it.
+    for (const bg of ['rgb(1,\v2,3)', 'color-mix(in srgb, red 50%,\fblue)']) {
+      const output = writeDirectRectangleSvg('flowchart TD\nA', { bg, embedFontImport: true })
+      const error = 'OutputSecurityPolicy rejected an invalid SVG document envelope'
+      expect(() => applyOutputSecurityPolicy(output.svg)).toThrow(error)
+      expect(() => finishWrittenGraphSvg(output)).toThrow(error)
+    }
+    expect(() => writeDirectRectangleSvg('flowchart TD\nA', { bg: 'url(javascript:alert(1))' })).toThrow('safe, non-fetching CSS paint')
+  })
+
   test('retains final bytes, diagnostics and digest across repeat requests', () => {
     const source = '---\ntitle: Actual secured title\n---\nflowchart LR\nA[Alpha]'
     for (const options of [{}, { compact: true, idPrefix: 'secured-', font: 'IBM Plex Sans' }, { security: 'strict', transparent: true }] satisfies RenderOptions[]) {

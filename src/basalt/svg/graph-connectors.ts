@@ -1,3 +1,4 @@
+import { hasOnlyXmlCharacters } from '../../output-security.ts'
 import type { CachedFinalGraphProgram } from '../../experimental/position-cache.ts'
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram, type GroupLaneFrame } from '../../scene/group-lane-path.ts'
 import type { PaintBoundsScalar } from '../../scene/bounds.ts'
@@ -263,6 +264,7 @@ export interface WrittenMarkerDefinition {
 }
 export interface WrittenMarkerBinding { readonly definition: number; readonly id: string }
 export interface WrittenGraphConnectors {
+  readonly xmlValid: boolean
   emission: OwnedGraphComponents
   readonly definitions: string
   readonly connectors: readonly string[]
@@ -1779,6 +1781,8 @@ export function writeCachedRouteGraphSvg(operation: CachedFinalGraphProgram, req
  * admission, SVG reparsing or old whole-document finishing is used. */
 export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean; boundary?: 'backend' | 'final' }> = {}): WrittenGraphConnectors {
   only(options, ['idPrefix', 'compact', 'boundary'])
+  let xmlValid = true
+  const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
   const prefix = options.idPrefix ?? '', compact = options.compact ?? false, final = options.boundary !== 'backend'
   if (options.boundary !== undefined && options.boundary !== 'backend' && options.boundary !== 'final') refuse()
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean') refuse()
@@ -1790,7 +1794,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     if (final && (name === 'fill' || name === 'stroke')) { value = colors.attribute(String(value)) ?? value; if (safeCssPaint(String(value)) === undefined) refuse() }
     return typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
   }
-  const attribute = (name: string, value: string | number): string => ` ${name}="${escapeAttr(attributeValue(name, value))}"`
+  const attribute = (name: string, value: string | number): string => ` ${name}="${escapeAttr(attributeValue(name, value), xml)}"`
   const markerValue = (name: string, value: string | number): string => final ? attributeValue(name, value) : String(value)
   const outsideOriginalLimits: SourceOriginalLimit[] = []
   const markerDefinitions: WrittenMarkerDefinition[] = [], markerBindings = new Map<string, WrittenMarkerBinding>()
@@ -1818,7 +1822,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
         svg += indentation && compact ? '' : part
       }, attr => {
         attr.source(part => { sourceCharacters += part.length; trimmedCharacters += part.length })
-        svg += `${attr.name}="${escapeAttr(attr.emitted)}"`
+        svg += `${attr.name}="${escapeAttr(attr.emitted, xml)}"`
       })
       sourceTags.push(({ name: tag, attributeCount: attrs.length, marker() {
         if (tag !== 'marker' || !sourceMarker) refuse()
@@ -1949,7 +1953,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
   }
   const labelLeaves = recorded.labelList ? writeLeaves(recorded.labelList, final ? recorded.colors : undefined) : undefined
   const labels = recorded.labelGroups.map(group => {
-    let pending = `<g class="edge-label" data-from="${escapeAttr(group.from)}" data-to="${escapeAttr(group.to)}" data-label="${escapeDisplayAttr(group.label)}">`
+    let pending = `<g class="edge-label" data-from="${escapeAttr(group.from, xml)}" data-to="${escapeAttr(group.to, xml)}" data-label="${escapeDisplayAttr(group.label, xml)}">`
     const chunks: string[] = [], structural = (value: string): string => compact ? value.replace(/>\s*\r?\n\s*</g, '><') : value
     for (let index = group.first; index < group.first + group.count; index++) {
       const value = indentLines(labelLeaves!.leaves[index]!, 2).slice(2)
@@ -1961,6 +1965,6 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     chunks.push(structural(pending))
     return chunks.join('')
   })
-  const result: WrittenGraphConnectors = ({ emission: { kind: 'components' as const, recorded, definitions: sourceDefinitions, markerLiterals, emission: {}, outsideOriginalLimits }, definitions, connectors: (output), labels: (labels), ...(labelLeaves ? { labelLeaves } : {}), labelGroups: recorded.labelGroups, source: ({ identity: recorded.geometry.identity, revision: recorded.geometry.revision }), observation: ({ boundary: final ? 'final' : 'backend', markerDefinitions: (markerDefinitions), geometry: written, operations: (observations), resourceIds: ([...recorded.markers.map(marker => resourceId(marker.id)), ...(shadow ? [resourceId('bm-shadow')] : [])]) }), limitations: (['Connector leaves, typed marker definitions and optionally selected visual companion-label groups; no graph document shell, node/group surfaces or public output selection.', 'Written route commands retain actual formatted endpoints and separate off-curve controls. No curve/marker ink, CSS visibility, glyph, viewport or whole-output security certification is claimed.']) })
+  const result: WrittenGraphConnectors = ({ xmlValid: xmlValid && (labelLeaves?.xmlValid ?? true), emission: { kind: 'components' as const, recorded, definitions: sourceDefinitions, markerLiterals, emission: {}, outsideOriginalLimits }, definitions, connectors: (output), labels: (labels), ...(labelLeaves ? { labelLeaves } : {}), labelGroups: recorded.labelGroups, source: ({ identity: recorded.geometry.identity, revision: recorded.geometry.revision }), observation: ({ boundary: final ? 'final' : 'backend', markerDefinitions: (markerDefinitions), geometry: written, operations: (observations), resourceIds: ([...recorded.markers.map(marker => resourceId(marker.id)), ...(shadow ? [resourceId('bm-shadow')] : [])]) }), limitations: (['Connector leaves, typed marker definitions and optionally selected visual companion-label groups; no graph document shell, node/group surfaces or public output selection.', 'Written route commands retain actual formatted endpoints and separate off-curve controls. No curve/marker ink, CSS visibility, glyph, viewport or whole-output security certification is claimed.']) })
   return result
 }

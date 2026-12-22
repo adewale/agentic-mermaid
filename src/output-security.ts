@@ -127,7 +127,7 @@ function isAllowedXmlCodePoint(codePoint: number): boolean {
     || (codePoint >= 0x10000 && codePoint <= 0x10ffff)
 }
 
-function hasOnlyXmlCharacters(source: string): boolean {
+export function hasOnlyXmlCharacters(source: string): boolean {
   // Unicode matching consumes valid astral pairs and rejects lone surrogates.
   return !/[\0-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/u.test(source)
 }
@@ -453,15 +453,21 @@ export function isSafeActionHref(value: string): boolean {
 function unsafeCssReferences(value: string): string[] {
   const scan = normalizeCssObfuscation(decodeXmlReferences(value))
   const refs: string[] = []
-  if (/@import\b/i.test(scan)) refs.push('@import')
+  if (/@import\b/i.test(scan)) appendCssImportReference(refs)
   for (const match of scan.matchAll(/url\s*\(\s*(["']?)([\s\S]*?)\1\s*\)/gi)) {
-    const reference = normalizedReference(match[2]!)
-    if (reference !== '' && !reference.startsWith('#')) refs.push(`url(${match[2]!.trim()})`)
+    appendCssUrlReference(match[2]!, refs)
   }
   for (const match of scan.matchAll(/(?:-webkit-)?(?:image-set|cross-fade)\s*\(/gi)) {
     refs.push(`${match[0].slice(0, -1).trim()}()`)
   }
   return refs
+}
+
+/** Shared reference decisions for parsed CSS and the closed stylesheet writer. */
+export function appendCssImportReference(refs: string[]): void { refs.push('@import') }
+export function appendCssUrlReference(value: string, refs: string[]): void {
+  const reference = normalizedReference(value)
+  if (reference !== '' && !reference.startsWith('#')) refs.push(`url(${value.trim()})`)
 }
 
 function unsafeActiveCss(value: string): boolean {
@@ -475,7 +481,7 @@ function unsafeActiveCssScan(scan: string): boolean {
   return false
 }
 
-interface SecurityFindings {
+export interface SecurityFindings {
   readonly active: readonly string[]
   readonly refs: readonly string[]
 }
@@ -609,6 +615,12 @@ const inspectFinalWrittenSvg = createSvgInspector('final-security', (svg: string
 
 function applySecurityPolicy(svg: string, mode: OutputSecurityMode, useWritten: boolean): OutputSecurityResult {
   const inspection = useWritten ? inspectFinalWrittenSvg(svg) : inspectFinalSvg(svg)
+  return applyOutputSecurityFindings(svg, mode, inspection)
+}
+
+/** One decision for arbitrary-byte inspection and constructive typed emission.
+ * The typed writer supplies its actual emission findings, never another scan. */
+export function applyOutputSecurityFindings(svg: string, mode: OutputSecurityMode, inspection: SecurityFindings | false): OutputSecurityResult {
   if (!inspection) {
     throw new Error('OutputSecurityPolicy rejected an invalid SVG document envelope')
   }
