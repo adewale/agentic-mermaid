@@ -2110,14 +2110,27 @@ export function layoutElkGraphPlacementSync(
 }
 
 export function translatePositionedGraph(positioned: PositionedGraph, dy: number): void {
-  const moveGroup = (group: PositionedGroup): void => {
-    group.y += dy
-    for (const child of group.children) moveGroup(child)
+  translateGraphGeometryY<PositionedNode, PositionedEdge, PositionedGroup, NonNullable<PositionedGraph['notes']>[number]>({
+    nodes: () => positioned.nodes, groups: () => positioned.groups, edges: () => positioned.edges, notes: () => positioned.notes ?? [],
+    children: group => group.children, move(subject, delta) { subject.y += delta }, translate: translateRoute,
+  }, dy)
+}
+
+/** Original uniform title translation, without a positioned graph facade. */
+export function translateGraphGeometryY<Node, Edge, Group, Note>(read: {
+  nodes(): readonly Node[]; groups(): readonly Group[]; edges(): readonly Edge[]; notes(): readonly Note[]
+  children(group: Group): readonly Group[]
+  move(subject: Node | Group | Note, dy: number): void
+  translate(edge: Edge, dx: number, dy: number): void
+}, dy: number): void {
+  const moveGroup = (group: Group): void => {
+    read.move(group, dy)
+    for (const child of read.children(group)) moveGroup(child)
   }
-  for (const node of positioned.nodes) node.y += dy
-  for (const group of positioned.groups) moveGroup(group)
-  for (const edge of positioned.edges) translateRoute(edge, 0, dy)
-  for (const note of positioned.notes ?? []) note.y += dy
+  for (const node of read.nodes()) read.move(node, dy)
+  for (const group of read.groups()) moveGroup(group)
+  for (const edge of read.edges()) read.translate(edge, 0, dy)
+  for (const note of read.notes()) read.move(note, dy)
 }
 
 /**
