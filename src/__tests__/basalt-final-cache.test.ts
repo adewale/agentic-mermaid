@@ -20,7 +20,7 @@ import { toFinite } from '../agent/types.ts'
 import { positionFamilyForDirectRender, positionedCachePolicy, retainedFamilyProjection, withFinalFamilyCheck, finalFamilyReceipt } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { captureFinalGraphProgram, materializeFinalGraphProgram, isFinishedPositionedGraph, finalGraphProgramFields } from '../layout/positioned-values.ts'
-import { hasConstructedBundleRoute } from '../layout/bundle-routes.ts'
+import { hasConstructedBundleRoute, hasConstructedGeometryRoute } from '../layout/bundle-routes.ts'
 import { isRetainedPixelText, isImmutablePixelTextPart } from '../shared/prepared-text.ts'
 import type { PositionedGraph } from '../types.ts'
 
@@ -272,4 +272,33 @@ test('actual direct final projection writes flat fields with source-equivalent v
       for (const limit of [0, 64, 512, 2048, Infinity]) expect(finalProgramResidency(program, limit, opaque)).toBe(estimatedResidency({ projection: expected }, limit, opaque))
     })
   }
+})
+
+
+test('flat edge witnesses copy only current genuine construction and restore after the actual journal rollback', () => {
+  const fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
+  if (!fan) throw new Error('Expected real constructed source fan')
+  withCertifiedColdRouteGraph(fan.source, {}, {}, selected => {
+    const { state } = selected.read(), source = readRouteDrawingInputs(state), points = (at: number) => {
+      const row = source.edges[at]!, start = source.geometry.paths.pointStart[row.path]!, count = source.geometry.paths.pointCount[row.path]!
+      return Array.from({ length: count }, (_, index) => source.point(start + index))
+    }
+    const copied = source.edges.map((row, at) => { const token = {}; source.transferConstruction(at, token); return hasConstructedGeometryRoute(token, row.presentation, points(at)) })
+    expect(copied.filter(Boolean)).toHaveLength(4)
+    const at = copied.indexOf(true), original = points(at), frame = state.checkpoint()
+    state.setRoute(at, original.map((point, index) => index === 1 ? { x: point.x + 2, y: point.y + 1 } : point))
+    const rejected = {}; source.transferConstruction(at, rejected)
+    expect(hasConstructedGeometryRoute(rejected, source.edges[at]!.presentation, points(at))).toBe(false)
+    state.rollback(frame)
+    const restored = {}; source.transferConstruction(at, restored)
+    expect(hasConstructedGeometryRoute(restored, source.edges[at]!.presentation, points(at))).toBe(true)
+    const writer = finalFieldWriter(), edge = writer.record([])
+    writer.transferConstruction(edge, target => source.transferConstruction(at, target))
+    expect(() => writer.transferConstruction(edge, () => { throw new Error('Repeated target callback must not run') })).toThrow('fresh encoded occurrence')
+  })
+  withCertifiedColdRouteGraph('flowchart LR\nNoBundleAlpha --> NoBundleBeta', {}, {}, selected => {
+    const source = readRouteDrawingInputs(selected.read().state), row = source.edges[0]!, token = {}, start = source.geometry.paths.pointStart[row.path]!, count = source.geometry.paths.pointCount[row.path]!
+    source.transferConstruction(0, token)
+    expect(hasConstructedGeometryRoute(token, row.presentation, Array.from({ length: count }, (_, at) => source.point(start + at)))).toBe(false)
+  })
 })
