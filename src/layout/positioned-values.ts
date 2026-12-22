@@ -1,8 +1,5 @@
 import { estimatedResidency } from '../experimental/cache-residency.ts'
 import { positionedCustodyProof } from '../experimental/positioned-custody.ts'
-import { positionedHeaderRouteFindings } from './final-geometry-read.ts'
-import { assembleSwimlaneFinal } from '../swimlane/controller.ts'
-import type { resolveRenderStyle } from '../styles.ts'
 // A finished graph is immutable. The old positioning adapter may share its
 // compatibility value while callers hold it; its cache retains flat source
 // fields and only weak compatibility references. Neither a second legacy
@@ -48,22 +45,9 @@ export function isFinishedPositionedGraph(value: unknown): boolean {
   return typeof value === 'object' && value !== null && finished.get(value)?.kind === 'shared'
 }
 
-/** The actual Swimlane final root constructor. Its field programme records
- * emission order, never a second set of geometry values. Header safety and
- * the report-only spread remain part of this constructor before enrollment. */
-export function constructSwimlaneFinalGraph(read: {
-  width(): number; height(): number; nodes(): PositionedGraph['nodes']; groups(): PositionedGraph['groups']; edges(): PositionedGraph['edges']; title?: () => NonNullable<PositionedGraph['title']>
-}, style: ReturnType<typeof resolveRenderStyle>, safety: 'report' | 'strict' | undefined): PositionedGraph {
-  let positioned!: PositionedGraph
-  const { fields, uncertified } = assembleSwimlaneFinal(read, safety, parts => {
-    positioned = finalRecordFromEntries(parts.fields) as unknown as PositionedGraph
-    return positionedHeaderRouteFindings(positioned, style, false)
-  })
-  const result = uncertified ? { ...positioned, uncertifiedLayout: uncertified } : positioned
-  const programme = fields.map(([key]) => key)
-  if (uncertified) programme.push('uncertifiedLayout')
-  finished.set(result, Object.freeze({ kind: 'swimlane', fields: Object.freeze(programme) }))
-  return result
+/** Retain the actual mutable source constructor's final insertion order. */
+export function retainSwimlaneFinalFieldOrder(positioned: PositionedGraph, fields: readonly string[]): void {
+  finished.set(positioned, Object.freeze({ kind: 'swimlane', fields: Object.freeze(fields) }))
 }
 
 export function hasMutableFinalGraphProgramme(value: object): boolean { return finished.get(value)?.kind === 'swimlane' }
@@ -272,7 +256,7 @@ export function assembledGraphFields<Value, Result>(read: {
   return record(fields)
 }
 
-const finalRecordFromEntries = Object.fromEntries
+export const finalRecordFromEntries = Object.fromEntries
 /** Original object compatibility sink; direct cache producers use flat rows. */
 export function assembledPositionedGraph(read: {
   width(): number; height(): number; nodes(): PositionedGraph['nodes']; edges(): PositionedGraph['edges']; groups(): PositionedGraph['groups']
