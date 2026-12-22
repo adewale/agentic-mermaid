@@ -176,23 +176,21 @@ test('mixed callers share the original 64-entry LRU and oversized key refusal', 
   for (let attempt = 0; attempt < 2; attempt++) expect(cacheEvents(() => placeGraph(huge.dense, huge.owners)).events).toEqual(['miss', 'store-skipped:key-limit'])
 })
 
-test('actual direct→source hits retain aliases crossing result nodes and native metadata containers', () => {
+test('legacy compatibility cache retains native metadata aliases without direct hydration', () => {
   clearElkLayoutCache()
   const current = input('flowchart LR\nAliasA --> AliasB')
-  const child = current.dense.nodes[current.dense.nodes[current.dense.root]!.children![0]!]!.input
-  const metadata = { map: new Map([[child, child]]), set: new Set([child]), date: new Date(42) }
-  Object.assign(current.dense.nodes[current.dense.root]!.input, { metadata })
-  placeGraph(current.dense, current.owners)
-  const legacy = current.legacy(), actualChild = legacy.children![0]!
-  Object.assign(legacy, { metadata: { map: new Map([[actualChild, actualChild]]), set: new Set([actualChild]), date: new Date(42) } })
-  const warm = cacheEvents(() => elkLayoutSync(legacy))
-  expect(warm.events).toEqual(['hit'])
-  const returned = Reflect.get(warm.result, 'metadata') as typeof metadata
+  const make = () => {
+    const legacy = current.legacy(), child = legacy.children![0]!
+    Object.assign(legacy, { metadata: { map: new Map([[child, child]]), set: new Set([child]), date: new Date(42) } })
+    return legacy
+  }
+  const cold = cacheEvents(() => elkLayoutSync(make())), warm = cacheEvents(() => elkLayoutSync(make()))
+  expect(cold.events).toEqual(['miss']); expect(warm.events).toEqual(['hit'])
+  const returned = Reflect.get(warm.result, 'metadata') as { map: Map<unknown, unknown>; set: Set<unknown>; date: Date }
   expect(returned.map.get(warm.result.children![0]!)).toBe(warm.result.children![0]!)
   expect(returned.set.has(warm.result.children![0]!)).toBe(true)
   expect(returned.date.valueOf()).toBe(42)
 })
-
 
 test('token keys preserve builtin JSON unboxing, toJSON order and exact collisions without a joined lookup key', () => {
   const literal = (value: unknown): string => JSON.stringify(value, (_key, value: unknown) => value === undefined ? '\0undefined' : typeof value === 'number' && !Number.isFinite(value) ? `\0${value}` : typeof value === 'string' && value.startsWith('\0') ? `\0${value}` : value)
@@ -210,9 +208,9 @@ test('token keys preserve builtin JSON unboxing, toJSON order and exact collisio
   expect(equalElkCacheKeys(plain, boxed)).toBe(false)
   expect(equalElkCacheKeys(streamed, { ...streamed, tokens: [original.slice(0, 2), original.slice(2)] })).toBe(true)
   clearElkLayoutCache()
-  const current = input('flowchart LR\nBoxedA --> BoxedB')
-  Object.assign(current.dense.nodes[current.dense.root]!.input, { metadata: { unused: new Number(7) } })
-  placeGraph(current.dense, current.owners)
+  const current = input('flowchart LR\nBoxedA --> BoxedB'), boxedLegacy = current.legacy()
+  Object.assign(boxedLegacy, { metadata: { unused: new Number(7) } })
+  expect(cacheEvents(() => elkLayoutSync(boxedLegacy)).events).toEqual(['miss'])
   const legacy = current.legacy(); Object.assign(legacy, { metadata: { unused: {} } })
   const next = cacheEvents(() => elkLayoutSync(legacy))
   expect(next.events).toEqual(['miss'])
@@ -327,4 +325,35 @@ test('cache hits remap duplicate authored port spellings through the genuine cur
   const section = source.result.edges![0]!.sections![0]!, first = cold.geometry.paths.pointStart[cold.edges[0]!.path!]!
   expect(section.incomingShape).toBe('same-authored-port')
   expect([section.startPoint.x, section.startPoint.y]).toEqual([cold.geometry.points.x[first]! / 128, cold.geometry.points.y[first]! / 128])
+})
+
+
+test('unmodelled direct metadata refuses before lookup and cannot poison native legacy clone admission', () => {
+  for (const atom of [new WeakMap(), new WeakSet(), Promise.resolve(1), Object(Symbol('unsupported')), new Map(), { ordinary: 'extra internal extension' }]) {
+    clearElkLayoutCache()
+    const current = input('flowchart LR\nForeignA --> ForeignB')
+    Object.assign(current.dense.nodes[current.dense.root]!.input, { metadata: { unused: atom } })
+    const events: string[] = []
+    expect(() => withPerformanceObserver(event => { if (event.kind === 'cache' && event.owner === 'elk-layout') events.push(event.outcome) }, () => placeGraph(current.dense, current.owners))).toThrow('Unsupported internal direct placement source field program')
+    expect(events).toEqual([])
+    const legacy = current.legacy(); Object.assign(legacy, { metadata: { unused: atom } })
+    let nativeError: unknown
+    try { structuredClone(legacy) } catch (error) { nativeError = error }
+    if (nativeError) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const sourceEvents: string[] = []; let actualError: unknown
+        try { withPerformanceObserver(event => { if (event.kind === 'cache' && event.owner === 'elk-layout') sourceEvents.push(event.outcome) }, () => elkLayoutSync(Object.assign(current.legacy(), { metadata: { unused: atom } }))) } catch (error) { actualError = error }
+        expect((actualError as Error).name).toBe((nativeError as Error).name)
+        expect((actualError as Error).message).toBe((nativeError as Error).message)
+        expect(sourceEvents).toEqual(['miss'])
+      }
+    } else {
+      const source = cacheEvents(() => elkLayoutSync(legacy))
+      expect(source.events).toEqual(['miss'])
+    }
+  }
+  const current = input('flowchart LR\nGetterA --> GetterB'); let calls = 0
+  Object.defineProperty(current.dense.nodes[current.dense.root]!.input, 'metadata', { get() { calls++; throw Error('unmodelled getter must not run') } })
+  expect(() => placeGraph(current.dense, current.owners)).toThrow('Unsupported internal direct placement source field program')
+  expect(calls).toBe(0)
 })
