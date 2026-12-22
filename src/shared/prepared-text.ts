@@ -7,7 +7,7 @@ import type { TextTransform } from '../types.ts'
 import { LINE_HEIGHT_RATIO, measureFittedTextWidth, measureTextWidth, measureSystemFontSafeTextWidth, measureMonospaceTextWidth, getCharWidth, isKnownMonospaceFontFamily } from '../text-metrics.ts'
 import { EMOJI_SEQUENCE_JOINER, graphemes, isEmojiSequenceCluster } from './graphemes.ts'
 import { serializeStyledSegment } from './inline-format.ts'
-import { isImmutableDisplayTextPart, prepareDisplayText, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text.ts'
+import { isImmutableDisplayTextPart, filterDiscretionaryDisplayClusters, prepareDisplayText, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text.ts'
 import { createImmutableParts } from './immutable-parts.ts'
 import { customTextMeasurementActive, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 
@@ -96,11 +96,11 @@ function coalesce(runs: readonly DisplayRun[]): DisplayRun[] {
   for (const input of runs.flatMap(run => (run as WrapGlyph).fragments ?? run)) {
     const text = stripDiscretionaryBreaks(input.text)
     if (!text) continue
-    const run = text === input.text ? input : { ...input, text, ...(input.clusters ? { clusters: input.clusters.filter(cluster => !discretionaryBreakKind(cluster.text)) } : {}) }
+    const run = text === input.text ? input : { ...input, text, ...(input.clusters ? { clusters: filterDiscretionaryDisplayClusters(input.clusters) } : {}) }
     if (prior && sameStyle(prior, run)) {
       // Only the newly copied accumulator is mutable; input runs stay retained.
       prior.text += run.text
-      prior.clusters = prior.clusters && run.clusters ? [...prior.clusters, ...run.clusters] : undefined
+      prior.clusters = prior.clusters && run.clusters ? immutablePixelParts.freeze([...prior.clusters, ...run.clusters]) : undefined
       prior.sourceEnd = run.sourceEnd
     } else {
       prior = { ...run }
