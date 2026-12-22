@@ -372,6 +372,29 @@ test('the closed original-key entry serves source-filled hits and numeric-filled
   }
 })
 
+test('a miss observer filling the same key preserves the source fallback hit without parse or route work', () => {
+  for (const direct of [false, true]) {
+    const source = `flowchart LR\nObserverAlpha -->|caption| ObserverBeta\n%% source fallback reentry ${direct}`
+    let nested = false, entered = false, parsed = 0, stages = 0
+    const outcomes: string[] = []
+    const output = withParserObservation('flowchart', () => { if (!nested) parsed++ }, () => withRouteStageObserver(() => { if (!nested) stages++ }, () => withPerformanceObserver(event => {
+      if (event.kind !== 'cache' || event.owner !== 'positioned-layout') return
+      outcomes.push(event.outcome)
+      if (!entered && event.outcome === 'miss') {
+        entered = true; nested = true
+        try { renderMermaidSVG(source, { embedFontImport: false }) } finally { nested = false }
+      }
+    }, () => direct ? writeCertifiedRouteGraphSvg(source, { embedFontImport: false }, {}).output.svg : renderMermaidSVG(source, { embedFontImport: false }))))
+    expect(entered).toBe(true)
+    expect(outcomes).toEqual(['miss', 'miss'])
+    // Source Scene assertions independently reparse the finished drawing in
+    // this harness. The direct hit must not enter its producer/parser at all.
+    if (direct) expect(parsed).toBe(0)
+    expect(stages).toBe(0)
+    expect(output).toBe(renderMermaidSVG(source, { embedFontImport: false }))
+  }
+})
+
 
 test('numeric cold fills preserve actual complete legacy fields, property order, construction and logical source residency', () => {
   const note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15'), fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
