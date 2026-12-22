@@ -1,11 +1,12 @@
-import { graphCandidatePolicy, groupsNarrowerThanTitlesBy } from '../../layout-engine.ts'
+import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidateOrder } from '../../layout-engine.ts'
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import type { ParsedDiagram } from '../../agent/types.ts'
 import type { RenderOptions } from '../../types.ts'
 import type { RenderExecutionResolutionOptions } from '../../render-contract.ts'
-import { certifyLayoutCandidateValues, layoutCorrespondenceFindings, layoutGeometryBaseViolations, layoutGeometryFindings, retainLayoutMembership, LayoutCertificationError, type FinalCandidateAuthority, type FinalLayoutRead, type LayoutCertificationCandidate, type LayoutCertificationReceipt } from '../../layout/certification.ts'
+import { certifyLayoutCandidateValues, certifyLayoutCandidateValue, retainLayoutSelection, layoutCorrespondenceFindings, layoutGeometryBaseViolations, layoutGeometryFindings, retainLayoutMembership, LayoutCertificationError, type FinalCandidateAuthority, type FinalLayoutRead, type LayoutCertificationCandidate, type LayoutCertificationReceipt } from '../../layout/certification.ts'
 import { assessLayoutRead, countEdgeCrossings, labelMidpointOffset, labelRouteRelation, nestedGeometrySelfLoops, nodeBodyInsideGroup, peerGeometryBarycenterDelta, portGeometryCounts } from '../../layout-rubric.ts'
 import { withinLayoutPreferenceBudget, invalidEndpointApproaches } from '../../layout/route-geometry.ts'
+import { nonRegressingAlternativeRead } from '../../layout/non-regressing-alternative.ts'
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import { measureLabelGeometryConflicts } from '../../layout/label-conflicts.ts'
 import { assignTerminalRoster } from '../../layout/terminal-assignment.ts'
@@ -131,10 +132,20 @@ function finalRead(produced: ProducedRoute, retained: Retained) {
 /** Supplied-candidate entry for the maintained source controller. Production
  * handles are authenticated by the real request closure; neither a structural
  * producer object nor a caller-selected state/canvas can authorize a receipt.
- * Default strategy recipes, optional balanced search, warm cache and junction
- * contraction are separate integration obligations. */
+ * Default strategy recipes and optional search are separate from this supplied
+ * plan; warm cache and junction contraction remain separate obligations. */
 export function withCertifiedRouteCandidates<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions,
   plan: (producer: RouteGraphProducer) => RouteCandidatePlan, use: (selected: CertifiedRouteSelection) => T): T {
+  // The supplied public plan cannot install an internal completion callback.
+  return withRouteCandidateSelection(input, options, resolution, producer => ({ plan: plan(producer) }), use)
+}
+
+type UntitledContinuation = (selected: RouteProduction, authority: FinalCandidateAuthority<RouteProduction>, receipt: (value: RouteProduction) => LayoutCertificationReceipt | undefined, compare: (first: RouteProduction, other: RouteProduction) => boolean) => RouteProduction
+type PreparedCandidatePlan = { plan: RouteCandidatePlan; complete?: UntitledContinuation }
+type PreparedMember = Readonly<{ kind: 'node' | 'edge'; at: number }>
+
+function withRouteCandidateSelection<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions,
+  prepare: (producer: RouteGraphProducer) => PreparedCandidatePlan, use: (selected: CertifiedRouteSelection) => T): T {
   return withRouteGraphProducer(input, options, resolution, producer => {
     const retained = new Map<RouteProduction, Retained>()
     const facts = (handle: RouteProduction) => {
@@ -163,8 +174,27 @@ export function withCertifiedRouteCandidates<T>(input: ParsedDiagram | string, o
       retainReceipt(handle, receipt) { const value = facts(handle); value.retained.certification = receipt; return handle },
       retainUncertified(handle, receipt) { const value = facts(handle); delete value.retained.certification; value.retained.uncertifiedLayout = receipt; return handle },
     }
-    const actual = plan(producer)
-    const handle = certifyLayoutCandidateValues(authority, actual.candidates, actual.preliminary, producer.options.layoutSafety !== 'strict')
+    const prepared = prepare(producer), actual = prepared.plan
+    let handle = certifyLayoutCandidateValues(authority, actual.candidates, actual.preliminary, producer.options.layoutSafety !== 'strict')
+    if (prepared.complete) handle = prepared.complete(handle, authority, value => facts(value).retained.certification, (first, other) => {
+      // Cache only authenticated read closures for this synchronous scalar
+      // comparison; every path/dimension read still queries its actual slab.
+      const reads = new Map<RouteProduction, { value: ReturnType<typeof facts>; revision: number }>()
+      const read = (handle: RouteProduction) => {
+        let entry = reads.get(handle)
+        if (!entry) { const value = facts(handle); entry = { value, revision: value.geometry.revision }; reads.set(handle, entry) }
+        return entry.value
+      }
+      const result = nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
+        width: value => read(value).read.width(), height: value => read(value).read.height(),
+        edges: value => read(value).read.edges, style: (value, edge) => read(value).read.edge(edge).style,
+        points: (value, edge) => read(value).read.points(edge),
+        members: value => [...read(value).read.nodes.map(at => ({ kind: 'node' as const, at })), ...read(value).read.edges.map(at => ({ kind: 'edge' as const, at }))],
+        block: (value, member) => member.kind === 'node' ? read(value).read.nodeBlock(member.at) : read(value).read.edgeBlock(member.at),
+      })
+      for (const [value, entry] of reads) { producer.read(value); entry.value.verify(entry.revision) }
+      return result
+    })
     const selected = facts(handle), titleOnly = selected.read.width() === 0 && selected.read.height() === 0
     selected.retained.title = applyRouteTitle(selected.produced.state, selected.produced.canvas, selected.produced.request)
     if (selected.retained.title && !titleOnly) {
@@ -188,10 +218,9 @@ export function withCertifiedRouteCandidates<T>(input: ParsedDiagram | string, o
 
 
 /** The existing default bounded strategy policy on cold, uncontracted actual
- * productions. Optional balanced order exploration is not enrolled here. */
+ * productions, including the maintained optional balanced order continuation. */
 export function withCertifiedColdRouteGraph<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions, use: (selected: CertifiedRouteSelection) => T): T {
-  return withCertifiedRouteCandidates(input, options, resolution, producer => {
-    if (producer.options.graphLayout?.quality === 'balanced') throw new TypeError('Cold direct candidate selection does not yet include optional balanced order search')
+  return withRouteCandidateSelection(input, options, resolution, producer => {
     const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost)
     const preferNext = (handle: RouteProduction): boolean => {
       const produced = producer.read(handle), input = readRouteFinalInputs(produced.state), revision = input.geometry.revision
@@ -202,9 +231,14 @@ export function withCertifiedColdRouteGraph<T>(input: ParsedDiagram | string, op
       if (input.geometry.revision !== revision) throw new TypeError('Final candidate geometry changed during title preference')
       return result
     }
-    return { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
+    return { plan: { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
       detoured: handle => producer.read(handle).titleBandRepairs > 0,
       ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
-    })) }
+    })) }, complete: (selected, authority, receipt, compare) => improveGraphCandidateOrder<RouteProduction>(producer.graph, producer.options, selected, {
+      receipt, produce: options => producer.produce(options, policy.reuse), preferNext,
+      certify: candidate => certifyLayoutCandidateValue(authority, candidate), nonRegressing: compare,
+      retain: selection => retainLayoutSelection(authority, selection),
+    }) }
+
   }, use)
 }

@@ -136,6 +136,16 @@ test('cold default strategy uses the actual shared source recipe, reuse and titl
   })
 })
 
-test('cold default does not silently claim the optional balanced-search branch', () => {
-  expect(() => withCertifiedColdRouteGraph('flowchart LR\nBalancedA --> BalancedB', { graphLayout: { quality: 'balanced' } }, {}, () => undefined)).toThrow('optional balanced order search')
+test('cold default admits balanced selection when no ordering work is needed', () => {
+  withCertifiedColdRouteGraph('flowchart LR\nBalancedA --> BalancedB', { graphLayout: { quality: 'balanced' } }, {}, selected => expect(selected.read().certification?.status).toBe('passed'))
+})
+
+test('a supplied plan cannot install the internal untitled continuation or bypass full certification', () => {
+  let invoked = 0
+  withCertifiedRouteCandidates('flowchart LR\nPrivateA --> PrivateB', {}, {}, producer => {
+    const plan = one(producer)
+    Object.defineProperty(plan, 'complete', { get() { invoked++; throw new Error('caller must not control internal continuation') } })
+    return plan
+  }, selected => expect(selected.read().certification?.status).toBe('passed'))
+  expect(invoked).toBe(0)
 })
