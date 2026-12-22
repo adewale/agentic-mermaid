@@ -961,6 +961,22 @@ if a family's Basalt path is not faster than its current one.
       shipped bundle back under the existing ceilings by moving
       Basalt-only code out of the shipped graph or deleting it. Do not raise
       a budget.
+      - Icon table, ready on `basalt/icon-literals` (`1c2285d7d`).
+        - **What it does:** it restores the literal tables. It derives each
+          icon's commands once, on first use, with the path lexer that
+          already ships (`pathBounds` gains an optional reader). It deletes
+          the generated table and its offline generator.
+        - **Measured** against the lazy build at `2badfbdfe`: it saves
+          2.75–2.87 KB gzip in each of the ten icon-drawing families,
+          including flowchart and state, and costs about 40 B in each of
+          the others. The derived programs equal the generated ones for
+          all 30 paths.
+        - **The alternative.** `basalt/icon-payload` (`de628c6eb`) keeps
+          the generated table and imports it only from Basalt. That also
+          clears today's bundle, but the table ships again when flowchart
+          and state cut over, because Basalt's writer then ships, and the
+          source keeps two copies of the icon data.
+        - The two conflict; take one.
     - **G7.** `cold.mjs paired cold corpus` puts Basalt at 1.04× the public
       render (95% interval 1.02–1.06), against an A/A control of 1.01.
       43 of 216 diagrams are slower than the A/A band of 1.15. The worst
