@@ -272,6 +272,35 @@ test('actual route stage observation restores scope on throw, rejects async work
   })
 })
 
+test('junction expansion reindexes actual kept bundle construction and does not relax authored work limits', () => {
+  const fan = (prefix: string, count: number) => Array.from({ length: count }, (_, at) => `${prefix}${at}`).join(' & ')
+  const source = `flowchart LR\n${fan('a', 20)} --> ${fan('b', 20)}\nx --> y\nx --> y`
+  withRouteGraphProducer(source, {}, {}, producer => {
+    const before: Array<{ path: number; sourceIndex: number; reference: object; constructed: boolean }> = []
+    const options = { ...producer.options, separateHierarchy: true, disableCorankFanIn: true, linkRankFallback: 'unmoved' as const }
+    const handle = withRouteStageObserver((pass, state) => {
+      if (pass !== 'placeStateNotes') return
+      const input = readRouteLaneInputs(state)
+      for (const [at, edge] of state.edges.entries()) if (edge.presentation.source === 'x') before.push({ path: edge.path, sourceIndex: edge.sourceIndex, reference: input.sourceReferences(at).points, constructed: input.hasConstructed(at) })
+    }, () => producer.produce(options))
+    const result = producer.read(handle), input = readRouteLaneInputs(result.state)
+    expect(before).toHaveLength(2)
+    expect(before.every(edge => edge.constructed)).toBe(true)
+    for (const [at, edge] of result.state.edges.entries()) if (edge.presentation.source === 'x') {
+      const prior = before.find(row => row.path === edge.path)
+      if (!prior) throw new Error('Kept bundle path changed')
+      expect(edge.sourceIndex).not.toBe(prior.sourceIndex)
+      expect(input.sourceReferences(at).points).toBe(prior.reference)
+      expect(input.hasConstructed(at)).toBe(true)
+      expect(edge.presentation.routeCertificate?.edgeIndex).toBe(edge.sourceIndex)
+    }
+    expect(actual(result)).toEqual(expected(layoutGraphSync(producer.graph, options)))
+  })
+  let entered = false
+  expect(() => withRouteGraphProducer(`flowchart LR\n${fan('a', 71)} --> ${fan('b', 71)}`, {}, {}, () => { entered = true })).toThrow('expanded graph edges 5041')
+  expect(entered).toBe(false)
+})
+
 test('real rank reconnect failure escapes production instead of re-entering the kernel ladder; actual unmoved policy can produce', () => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5094.mmd', import.meta.url), 'utf8'), events: PerformanceObservation[] = []
   withRouteGraphProducer(source, {}, {}, producer => {
