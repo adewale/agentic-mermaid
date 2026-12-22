@@ -11,7 +11,7 @@ import { visitDrawingHeaderFields } from '../../scene/drawing.ts'
 import { createPaintWork, readDirectPaintHeader, reserveDirectPaintParts, readDirectPaintPart, reserveDirectPaintGroup, MAX_OCCLUSION_OPERATIONS } from '../../scene/direct-paint-emission.ts'
 import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
 import { payOwnedDrawingFields, payOwnedDrawingData, payOwnedDrawingRoster } from '../../scene/owned-data.ts'
-import { visitPathGeometryFields, visitDocumentStackGeometryFields, visitShapeMarkFields, visitTextMarkFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite } from '../../scene/marks.ts'
+import { visitPathGeometryFields, visitDocumentStackGeometryFields, visitShapeMarkFields, visitTextMarkFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite, type ShapeMarkFields } from '../../scene/marks.ts'
 import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphNumericNodeRecipe, GraphSemanticPathNodeRecipe, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphKnownIconArtworkRecipe, GraphImagePlaceholderRecipe, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner } from '../../scene/ir.ts'
 import { indentLines } from '../../scene/serialization.ts'
@@ -109,6 +109,12 @@ interface NoteLeader { readonly owner: number; readonly identity: number; readon
 type PendingSemanticPath = Readonly<{ kind: 'path'; program: SemanticNodePathProgram<Readonly<{ x: number; y: number }>> }>
 type PendingSemanticGeometry = PendingSemanticPath | Readonly<{ kind: 'compound'; children: readonly [PendingSemanticPath, PendingSemanticPath, PendingSemanticPath] }>
 type PendingSemanticFields = Omit<GraphSemanticPathNodeRecipe, 'geometry'> & { readonly geometry: PendingSemanticGeometry }
+type PendingImagePath = Readonly<{ kind: 'path'; vertices: GraphImagePlaceholderRecipe['landscape'] }>
+type PendingImageChildren = readonly [
+  Readonly<{ node: Readonly<ShapeMarkFields<Extract<Geometry, { kind: 'rect' }>>>; indent: 0 }>,
+  Readonly<{ node: Readonly<ShapeMarkFields<Extract<Geometry, { kind: 'circle' }>>>; indent: 0 }>,
+  Readonly<{ node: Readonly<ShapeMarkFields<PendingImagePath>>; indent: 0 }>,
+]
 type PendingGraphItem =
   | { kind: 'leaf'; token: LabelToken }
   | { kind: 'bound-leaf'; leaf: BoundGraphLeaf }
@@ -123,7 +129,7 @@ type PendingGraphItem =
   | { kind: 'bound-icon'; owner: number; box: number; fields: Parameters<DrawingFactory<never>['text']>[0] }
   | { kind: 'bound-glyph'; owner: number; box: number; id: string; geometry: Readonly<{ kind: 'path'; d: CuratedIconPath }>; paint: LeafPaint; pose: GraphKnownIconArtworkRecipe }
   | { kind: 'glyph-group'; owner: number; box: number; recipe: GraphKnownIconArtworkRecipe; children: readonly ChildHandle[] }
-  | { kind: 'bound-image'; owner: number; box: number; recipe: GraphImagePlaceholderRecipe }
+  | { kind: 'bound-image'; owner: number; box: number; recipe: Pick<GraphImagePlaceholderRecipe, 'id' | 'source' | 'imageFrame'>; children: PendingImageChildren }
   | { kind: 'bound-semantic-path'; owner: number; box: number; fields: PendingSemanticFields }
   | { kind: 'connector'; metadata: GraphConnectorRecipe }
   | { kind: 'bound-connector'; token: ConnectorToken; reference: number }
@@ -540,7 +546,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     return { handle: requireHandle(child.node), indent: child.indent }
   })
   const emptyShellChildren = Object.freeze([])
-  const sourceGroup = (handle: GraphHandle, source: GraphGroupFieldProgram | undefined, children: readonly { node: GraphToken | null; indent: number }[]): void => {
+  const sourceGroup = (handle: GraphHandle, source: GraphGroupFieldProgram | undefined, children: readonly unknown[]): void => {
     if (!native || !options.document) return
     sourceParts(children)
     if (!source) { sourceUncertain = true; return }
@@ -746,7 +752,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       sourceFields(write => visitShapeMarkFields(fields, write))
       return storePending({ kind: 'bound-outline', owner, box: at, sourceBody, fields: Object.freeze({ id: text(fields.id), role: 'node', geometry: captureAtomicNodeGeometry(fields.geometry), paint: captureLeafPaint(fields.paint) }) })
     },
-    placeholder(marks, at, recipe) {
+    placeholder(marks, at, recipe, program) {
       const owner = nativeBoxes.get(at), node = nativePrograms.get(at)
       if (!native || marks !== factory || owner === undefined || !node || !isOrdinaryImageNode(node) || recipe.id !== `node:${node.id}:image` || recipe.source !== node.image || recipe.imageFrame !== node.imageFrame || recipe.landscape.length !== 5) refuse()
       const vertex = (value: Readonly<{ x: number; y: number }>) => { only(value, ['x', 'y']); return Object.freeze({ x: finite(value.x), y: finite(value.y) }) }
@@ -754,9 +760,37 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       only(frame, ['x', 'y', 'width', 'height', 'right', 'bottom']); only(sun, ['cx', 'cy', 'r'])
       const landscape = recipe.landscape, ink = captureLeafPaint({ fill: recipe.ink }).fill
       if (ink === undefined || recipe.children.length !== 3) refuse()
-      const child = (at: 0 | 1 | 2) => { const value = recipe.children[at]; only(value, ['id', 'role']); if (value.role !== 'icon') refuse(); return Object.freeze({ id: text(value.id), role: value.role }) }
-      const children = Object.freeze([child(0), child(1), child(2)] as const)
-      return storePending({ kind: 'bound-image', owner, box: at, recipe: Object.freeze({ id: text(recipe.id), children, source: text(recipe.source), imageFrame: recipe.imageFrame, frame: Object.freeze({ x: finite(frame.x), y: finite(frame.y), width: finite(frame.width, true), height: finite(frame.height, true) }), sun: Object.freeze({ cx: finite(sun.cx), cy: finite(sun.cy), r: finite(sun.r, true) }), landscape: Object.freeze([vertex(landscape[0]), vertex(landscape[1]), vertex(landscape[2]), vertex(landscape[3]), vertex(landscape[4])] as const), ink }) })
+      const materialize = <G extends Geometry>(fields: (write: MarkFieldWrite) => void): G => {
+        const value = {} as G
+        fields((key, field) => Object.defineProperty(value, key, { value: field, enumerable: true, configurable: true, writable: true }))
+        return value
+      }
+      const body = materialize<Extract<Geometry, { kind: 'rect' }>>(program.frameGeometry), sunGeometry = materialize<Extract<Geometry, { kind: 'circle' }>>(program.sunGeometry)
+      only(body, ['kind', 'x', 'y', 'width', 'height', 'rx']); only(sunGeometry, ['kind', 'cx', 'cy', 'r'])
+      if (body.kind !== 'rect' || body.rx !== 2 || body.x !== frame.x || body.y !== frame.y || body.width !== frame.width || body.height !== frame.height || sunGeometry.kind !== 'circle' || sunGeometry.cx !== sun.cx || sunGeometry.cy !== sun.cy || sunGeometry.r !== sun.r) refuse()
+      finite(body.x); finite(body.y); finite(body.width, true); finite(body.height, true); finite(sunGeometry.cx); finite(sunGeometry.cy); finite(sunGeometry.r, true)
+      Object.freeze(body); Object.freeze(sunGeometry)
+      const path: PendingImagePath = Object.freeze({ kind: 'path', vertices: Object.freeze([vertex(landscape[0]), vertex(landscape[1]), vertex(landscape[2]), vertex(landscape[3]), vertex(landscape[4])] as const) })
+      const frameFields = program.children[0](body), sunFields = program.children[1](sunGeometry), pathFields = program.children[2](path)
+      const children: PendingImageChildren = Object.freeze([Object.freeze({ node: Object.freeze(frameFields), indent: 0 as const }), Object.freeze({ node: Object.freeze(sunFields), indent: 0 as const }), Object.freeze({ node: Object.freeze(pathFields), indent: 0 as const })] as const)
+      for (const [index, child] of children.entries()) {
+        const fields = child.node, identity = recipe.children[index]
+        if (!identity || fields.id !== identity.id || fields.role !== identity.role || fields.role !== 'icon' || fields.owner?.id !== node.id || fields.owner.role !== 'node') refuse()
+        captureLeafPaint(fields.paint)
+      }
+      sourceFields(write => visitShapeMarkFields(frameFields, write))
+      sourceFields(write => visitShapeMarkFields(sunFields, write))
+      sourceFields(write => visitShapeMarkFields(pathFields, write), (key, value, depth) => {
+        if (key !== 'geometry') { payOwnedDrawingData(value, sourceWork.pay, depth); return }
+        if (value !== path) refuse()
+        payOwnedDrawingFields(write => program.landscapeGeometry(path, write), sourceWork.pay, depth, (key, value, childDepth) => {
+          if (key === 'd') { if (value !== path) refuse() }
+          else payOwnedDrawingData(value, sourceWork.pay, childDepth)
+        })
+      })
+      const handle = storePending({ kind: 'bound-image', owner, box: at, recipe: Object.freeze({ id: text(recipe.id), source: text(recipe.source), imageFrame: recipe.imageFrame }), children })
+      sourceGroup(handle, program.group, children)
+      return handle
     },
   }
   const knownIcons: GraphKnownIconNodeFactory<GraphToken | null, number> = {
@@ -1013,7 +1047,8 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         }
         if (item.kind === 'bound-image') {
           if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || !isOrdinaryImageNode(nativePrograms.get(item.box)!)) refuse()
-          for (const id of [item.recipe.id, item.recipe.id + ':frame', item.recipe.id + ':sun', item.recipe.id + ':landscape']) identity(id, 'icon', item.owner)
+          identity(item.recipe.id, 'icon', item.owner)
+          for (const child of item.children) identity(child.node.id, child.node.role, item.owner)
           return
         }
         if (item.kind === 'bound-semantic-path') {
@@ -1232,16 +1267,16 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         const recipe = item.recipe, frame = recipe.imageFrame, imageOwner = item.owner
         const wrapper: GraphWrapper = Object.freeze({ kind: 'image', owner: imageOwner, diagnosticId: recipe.id, className: 'flowchart-image-placeholder', image: Object.freeze({ source: recipe.source, width: frame.width, height: frame.height, pos: frame.pos, constraint: frame.constraint }) })
         events.push(Object.freeze({ kind: 'open', wrapper, indent, sourceBox: item.box }))
-        const paint = { fill: 'none', stroke: recipe.ink, strokeWidth: '1.2' }
-        const body = appendLeaf({ kind: 'shape', fields: { id: recipe.children[0].id, role: recipe.children[0].role, geometry: { kind: 'rect', ...recipe.frame, rx: 2 }, paint: { fill: 'none', stroke: recipe.ink, strokeWidth: '1', strokeDasharray: '4 3' } } }, imageOwner, undefined, item.box)
+        const frameFields = item.children[0].node, sunFields = item.children[1].node, pathFields = item.children[2].node
+        const body = appendLeaf({ kind: 'shape', fields: frameFields }, imageOwner, undefined, item.box)
         events.push(Object.freeze({ ...body, indent, inline: true, sourceBox: item.box }))
-        const sun = appendLeaf({ kind: 'shape', fields: { id: recipe.children[1].id, role: recipe.children[1].role, geometry: { kind: 'circle', ...recipe.sun }, paint } }, imageOwner, undefined, item.box)
+        const sun = appendLeaf({ kind: 'shape', fields: sunFields }, imageOwner, undefined, item.box)
         events.push(Object.freeze({ ...sun, indent, inline: true, sourceBox: item.box }))
-        const vertex = (value: Readonly<{ x: number; y: number }>) => slab.appendPoint({ owner: imageOwner, role: 'shape-vertex', x: value.x, y: value.y }), v = recipe.landscape
-        surfaces.push(Object.freeze({ kind: 'image-landscape', owner: imageOwner, identity: identities.intern({ ...recipe.children[2], parent: imageOwner }), diagnosticIdentity: recipe.children[2], sourceBox: item.box, paint: captureLeafPaint(paint), vertices: Object.freeze([vertex(v[0]), vertex(v[1]), vertex(v[2]), vertex(v[3]), vertex(v[4])] as const) }))
+        const vertex = (value: Readonly<{ x: number; y: number }>) => slab.appendPoint({ owner: imageOwner, role: 'shape-vertex', x: value.x, y: value.y }), v = pathFields.geometry.vertices
+        surfaces.push(Object.freeze({ kind: 'image-landscape', owner: imageOwner, identity: identities.intern({ id: pathFields.id, role: pathFields.role, parent: imageOwner }), diagnosticIdentity: Object.freeze({ id: pathFields.id, role: pathFields.role }), sourceBox: item.box, paint: captureLeafPaint(pathFields.paint), vertices: Object.freeze([vertex(v[0]), vertex(v[1]), vertex(v[2]), vertex(v[3]), vertex(v[4])] as const) }))
         events.push(Object.freeze({ kind: 'surface', index: surfaces.length - 1, indent, inline: true, sourceBox: item.box }), Object.freeze({ kind: 'close', indent, inline: true, sourceBox: item.box }))
         const imageAncestors = Object.freeze([...ancestors, Object.freeze({ id: recipe.id, role: 'icon' as const })]), semanticOwner = identities.entries[imageOwner]!
-        for (const [at, child] of recipe.children.entries()) sourceOccurrence({ kind: 'shape', id: child.id, role: child.role, owner: semanticOwner }, `${key}.${at}`, imageAncestors, eventStart + 1 + at, eventStart + 2 + at)
+        for (const [at, child] of item.children.entries()) sourceOccurrence({ kind: 'shape', id: child.node.id, role: child.node.role, owner: semanticOwner }, `${key}.${at}`, imageAncestors, eventStart + 1 + at, eventStart + 2 + at)
         return
       }
       if (item.kind === 'bound-semantic-path') {
