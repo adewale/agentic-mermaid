@@ -9,8 +9,9 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/certify-next`, and oracle
-  `basalt/payload-current`. Completed `basalt/viewport`, `basalt/svg-leaf` and earlier
+- Active AM lanes: `basalt/writer` and `basalt/certify-next`. Oracle
+  `basalt/payload-current` is idle after its combined runtime comparison.
+  Completed `basalt/viewport`, `basalt/svg-leaf` and earlier
   `basalt/payload-fix`, completed source Node
   compatibility `basalt/upper-interop`, and isolated `basalt/upper-interop-probe`
   remain archived with their original evidence. Original
@@ -90,6 +91,34 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Lane paint and combined runtime comparison qualified
+
+- Integrated `8675`/`05c` as `fbc3b4669`/`92933e7e3`: closed lane literals
+  feed actual path reads; rotated text uses the original matrix and outline
+  kernels. Real written d values bind signatures. The original shadow support
+  option comes from the authenticated common header, preserving checker work.
+- Untouched `9dd` comparison at clean `05c`: 21/21 inspection/evidence/work/
+  refusal/final SVG/digest matches with the explicit development paint downgrade;
+  504 bounded lexer queries match. Includes five generated pressure controls,
+  with 900 lanes reaching 400000 operations and 1000 exhausting source prefix
+  at 399999. Passed caption/self-loop controls are not failed-ledger evidence:
+  genuine existing 63/64-issue and known-failure controls separately pass 3/18.
+  Archived `f617` helper programmes match 20 observer/byte/Get controls; their
+  import-locator rewriting is distinct from the untouched `9dd` full proof.
+- Root 15/937, lint 9 and serial core/repo pass. Clean combined `929` public
+  SVG matches all 656 diagrams, zero refusals/differences. Reused three-runtime
+  direct comparison matches all 1302 renders, including stable receipts and
+  event traces against `8d`; ten local binding checks pass per render. Paint
+  still differs from original only by explicit OUTPUT_SCOPE/status/limitation.
+  Evidence: `lane-paint-shadow-repaired-*`, `lane-literal-observer-*`,
+  `lane-paint-integration-*`, `public-svg-lane-paint-and-placement-*` and
+  `/workspace/basalt-artifacts/g4-929/`. Default internal entry only, no whole
+  G4, public package or timing claim. All source revisions stayed clean/stable.
+- Complete paint/P remains closed. Actual precompact byte admission is in
+  development; raw/color/namespace and per-group/aggregate serialization guards
+  remain open. Cold Swimlane constructor/drawing-only join is active. Last
+  measured G8 is still the failed `8d` report, not a pass on this new revision.
 
 ### 2026-12-22 — Genuine per-lane placement and translation prerequisites
 
