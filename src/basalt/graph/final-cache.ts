@@ -8,6 +8,8 @@ import { projectGraphFields } from '../../agent/layout-to-rendered.ts'
 import type { FlatFinalGraphProgram } from '../../layout/positioned-values.ts'
 import type { GraphProjectionSink } from '../../agent/layout-to-rendered.ts'
 import { isImmutablePixelTextPart } from '../../shared/prepared-text.ts'
+import type { createSwimlaneStorage } from '../swimlane/storage.ts'
+import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
 
 /** Encoding references are not geometry objects or authorization. The cache
  * manager alone may retain a completed source-equivalent final program. */
@@ -152,10 +154,53 @@ export function encodeRouteFinalFields(read: CertifiedRouteRead, metadata: reado
     else throw new TypeError('Unexpected final source metadata field')
   }
   const graph = writer.record(rootFields), projection = encodeRouteProjection(read.state, read.canvas, read.membership, writer)
+  if (request.source.originalText !== drawing.identities.source) throw new TypeError('Final family fields require this actual graph request')
+  return finishFinalFields(writer, graph, projection, request, strategy, () => read.uncertifiedLayout)
+}
+
+/** The actual mutable Swimlane final-field programme and the same normalized
+ * family projection/fold used by the original positioning controller. */
+export function encodeSwimlaneFinalFields(read: ReturnType<typeof createSwimlaneStorage>, request: ResolvedRenderRequest, strategy: string) {
+  const writer = finalFieldWriter(), geometry = read.geometry
+  type Node = typeof read.nodes[number]
+  type Group = typeof read.groups[number]
+  type Edge = typeof read.edges[number]
+  const body = (item: Node | Group): FinalFieldValue => writer.alias(item, () => writer.record(read.fields(item).filter((key): key is string => typeof key === 'string').map(key => {
+    const value = key === 'x' || key === 'y' || key === 'width' || key === 'height' ? read.frame(item)[key]
+      : key === 'children' ? undefined : item[key as keyof typeof item]
+    return [key, key === 'children' ? writer.alias((item as Group).children, () => writer.list((item as Group).children.map(body))) : writer.value(value)]
+  })))
+  const edge = (item: Edge): FinalFieldValue => writer.alias(item, () => writer.record(read.fields(item).filter((key): key is string => typeof key === 'string').map(key => [key,
+    writer.value(key === 'points' ? read.points(item) : key === 'labelPosition' ? read.label(item) : item[key as keyof Edge]),
+  ])))
+  const root = writer.record(read.rootFields!.map(key => {
+    let value: FinalFieldValue
+    if (key === 'width' || key === 'height') value = writer.value(geometry.boxes[key][read.canvas]!)
+    else if (key === 'nodes') value = writer.alias(read.nodes, () => writer.list(read.nodes.map(body)))
+    else if (key === 'groups') value = writer.alias(read.groups, () => writer.list(read.groups.map(body)))
+    else if (key === 'edges') value = writer.alias(read.edges, () => writer.list(read.edges.map(edge)))
+    else if (key === 'title') value = writer.record(read.titleFields!.filter((key): key is string => typeof key === 'string').map(field => [field, writer.value(field === 'x' || field === 'y' ? geometry.points[field][read.title!.anchor]! : read.title![field as 'text' | 'block'])]))
+    else value = writer.value(read.uncertifiedLayout)
+    return [key, value]
+  }))
+  const projection = projectGraphFields<Node, Edge, Group, FinalFieldValue>({
+    nodes: () => read.nodes, edges: () => read.edges, groups: () => read.groups,
+    width: () => geometry.boxes.width[read.canvas]!, height: () => geometry.boxes.height[read.canvas]!,
+    nodeId: node => node.id, nodeShape: node => node.shape, nodeLabel: node => node.label, nodeBlock: node => node.labelBlock,
+    nodeFrame: node => ({ ...read.frame(node), shape: node.shape, semanticShape: node.semanticShape, borders: node.borders, inlineStyle: node.inlineStyle }), image: node => node.image, icon: node => node.icon, imageFrame: node => node.imageFrame,
+    edge: edge => edge, edgeBlock: edge => edge.labelBlock, points: read.points, anchor: read.label,
+    groupId: group => group.id, groupLabel: group => group.label, groupFrame: read.frame, children: group => group.children,
+    members: group => group.nodeIds, concurrency: group => group.concurrencyRegion, headerHeight: group => group.headerHeight,
+  }, writer)
+  const captured = finishFinalFields(writer, root, projection, request, strategy, () => read.uncertifiedLayout)
+  return { ...captured, program: { ...captured.program, mutable: true } }
+}
+
+function finishFinalFields(writer: ReturnType<typeof finalFieldWriter>, graph: FinalFieldValue, projection: FinalFieldValue, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined) {
   const family = resolvedRenderExecutionPlanOf(request).family.id
-  if (family !== 'flowchart' && family !== 'state' || request.source.originalText !== drawing.identities.source) throw new TypeError('Final family fields require this actual graph request')
+  if (family !== 'flowchart' && family !== 'state') throw new TypeError('Final family fields require the actual graph family')
   let retainedProjection: FinalFieldValue | undefined
-  const uncertifiedLayout = withFinalFamilyCheck(strategy, () => finalFamilyReceipt(request, strategy, assessFinalProjection(writer.inspect(projection), family).violations, () => { retainedProjection = projection }, () => read.uncertifiedLayout))
+  const uncertifiedLayout = withFinalFamilyCheck(strategy, () => finalFamilyReceipt(request, strategy, assessFinalProjection(writer.inspect(projection), family).violations, () => { retainedProjection = projection }, previous))
   if (!retainedProjection) throw new TypeError('Final family projection was not retained')
   const resultFields: Array<readonly [string, FinalFieldValue]> = [['positioned', graph]]
   if (uncertifiedLayout) resultFields.push(['uncertifiedLayout', writer.value(uncertifiedLayout)])

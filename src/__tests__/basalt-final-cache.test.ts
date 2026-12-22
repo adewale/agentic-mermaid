@@ -349,7 +349,7 @@ test('a miss observer filling the same key preserves the source fallback hit wit
   }
 })
 
-test('finished viewport and joined source Swimlane hits avoid cold production; cold unsupported requests stay explicit', () => {
+test('finished viewport and Swimlane hits avoid cold production and genuine cold requests use their original producers', () => {
   const cases: Array<[string, RenderOptions, boolean]> = [
     ['flowchart LR\nWarmViewportAlpha -->|caption| WarmViewportBeta', { graphLayout: { viewport: { width: 800, height: 600 } } }, true],
     ['---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph LaneOne\nWarmLaneAlpha\nend\nsubgraph LaneTwo\nWarmLaneBeta\nend\nWarmLaneAlpha -->|caption| WarmLaneBeta', {}, true],
@@ -367,14 +367,11 @@ test('finished viewport and joined source Swimlane hits avoid cold production; c
     expect(parsed).toBe(0); expect(stages).toBe(0)
     const cold = source.replaceAll('Warm', 'Cold')
     const coldAttempt = () => withParserObservation('flowchart', () => parsed++, () => withRouteStageObserver(() => stages++, () => writeCertifiedRouteGraphSvg(cold, options, {})))
-    if (inputOptions.graphLayout?.viewport) {
+    {
       const flags = PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'position-cache' && performanceExperimentEnabled(flag))
       const coldExpected = withPerformanceExperiments(flags, () => renderMermaidSVG(cold, options))
       expect(coldAttempt().output.svg).toBe(coldExpected)
       expect(parsed).toBeGreaterThan(0); expect(stages).toBeGreaterThan(0)
-    } else {
-      expect(coldAttempt).toThrow('without viewport/swimlane layout')
-      expect(parsed).toBe(0); expect(stages).toBe(0)
     }
   }
 })
