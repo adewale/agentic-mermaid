@@ -102,7 +102,7 @@ Response: **Fixed (option c, decision 11).** `5f90327bf` replaces both walks wit
   - G1 stays 656/656.
   - Cache-hit and cold renders stay byte-identical.
 
-Response: **In progress.** Generation/ABA machinery is gone, but qualified `5ac92ca8a` still allocates point projections. Lane `basalt/route-point-values` replaces them with actual borrowed values restored through the existing slab undo log. Runtime checks pass; readonly closure, alias-program proof, full replay and profiling are pending.
+Response: **Implemented; profile pending.** `2e264bc97`–`e8114b353` retain actual point/path values at writes/copies with one undo log, and readonly hot readers allocate no projections. Independent source review found no concrete alias/undo regression. Actual6337/3739 final-cache reference programmes and reorder/drop/copy/nested rollback pass. At `178d0a567`, public 656×2 styles and ordinary217×2×3-runtime full fields/events/revisions are exact prior195. Core/repository checks pass after test-only followups. Quiet profiling remains pending; no under-2% self-time claim. Drawing-only warm projection is outside the allocation claim.
 
 ### R1-3. The spatial index behaves close to a full scan (important)
 
@@ -172,7 +172,7 @@ Response: **In progress.** `49fbdac98` joins incremental kind/role buckets, actu
   - G3 seeded defects still fail.
   - Receipts are unchanged on the corpus.
 
-Response: **In progress.** Decision 11 requires explicit Phase A charges for budget-only walks, preserving payment points and exhaustion. Lane `basalt/recorder-owned` removes recipe rechecks and marker copies while retaining real safety checks at emission. Full integration and receipt replay are pending; failure, uncertainty and issue-cap behavior must remain unchanged.
+Response: **Partly fixed; final input retirement pending.** `9f3a110cd` and `178d0a567` remove repeated recipe checks and marker copies, split genuine responsibilities, and replace budget-only walks with decision11 Phase A charges. Original atomic reservation order, exhaustion/uncertainty and resource equality remain; actual surface safety moves to emission. Eleven component comparisons and full178 replay preserve receipts. Read-only integration review found no concrete defect in the admitted programme. The positioned-only production adapter is being retired with genuine route/slab test migrations; no speed/size target is claimed yet.
 
 ### R1-5. The SVG document shell and the display-text escaper exist three times (minor)
 

@@ -7,22 +7,22 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `19573724f`; normal pushes include the matching log.
+  source checkpoint: `178d0a567` (production), with test-only followups at `f387cf0ff`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
 - Current priority: decisions 8–11 and §4.5. Admission owns caller input;
-  internal data is mutable, with one undo log. SDK/cache Swimlane dispatch and
-  shared SVG shell and incremental index are qualified for functional parity.
-- Active lanes: `basalt/route-point-values` closes readonly consumers for actual
-  borrowed paths; `basalt/recorder-owned` removes redundant recipe checks with
-  explicit compatibility accounting. Incremental index `49fbdac98` is joined
-  and passes public/repeated multi-runtime replay; quiet profiling is pending. Root integrates.
-  Preserve branches/worktrees; cherry-pick code checkpoints only.
-- Exact `19573724f` passes public SVG 656/656 in default and `look:tufte`
+  internal data is mutable, with one undo log. SDK/cache Swimlane, shared SVG
+  shell, incremental index, actual route point values and emitted transforms
+  are functionally qualified. Quiet profiling is next.
+- Active lane: `basalt/recorder-owned` retires the positioned-only writer input
+  and migrates its meaningful tests to genuine slab seeds. Its first recipe /
+  compatibility-charge component is qualified; final input retirement is pending.
+  Root integrates; preserve worktrees and cherry-pick code checkpoints only.
+- Exact `178d0a567` passes public SVG 656/656 in default and `look:tufte`
   styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
   are unchanged. The sole event change is one deleted final-security inspection;
   new event sequences agree across runtimes. `OUTPUT_SCOPE` remains: unfitted text shaping,
-  transforms/marker bindings and emitted-viewport binding still need completion.
+  marker-contour/resource and emitted-viewport binding need completion.
 - Last quiet cold-probe measurement is source `5019874fb`: 0.33–0.40× `6edd`,
   but 1.39–1.44× current public. Peak RSS is higher; post-GC heap is unchanged.
   No later speed claim. The probe excludes final paint/security/digest work.
@@ -39,8 +39,8 @@ integration decisions and evidence; it is not a second backlog.
 
 Read lane `STATUS.md`, inspect `git status`, and check remote heads before
 resuming. Evidence stays outside Git; the entries below record commands,
-revisions, outcomes and limits. Normal remote is advancing to qualified source `19573724f` with this log.
-Transform/point/recipe work is saved separately until joined qualification.
+revisions, outcomes and limits. Normal remote advances with qualified production source and this log.
+Final recipe-input retirement stays on its lane until joined qualification.
 
 ## Delivery rules
 
@@ -78,6 +78,39 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Actual point values, recipe charges and transforms qualified
+
+Clean `178d0a567` passes public 656/656 in default and registered `look:tufte`
+styles. Ordinary 217×2 in Bun, Node and Chromium preserves every SVG, route,
+optimization, consumed paint, diagnostic, event and private revision against
+qualified `19573724f`; the existing scope downgrade remains the sole paint
+difference against9dd. Evidence: `/workspace/basalt-artifacts/g4-178d0a567/`.
+Core then pinned repository checks pass at `f387cf0ff`, whose only differences
+from that replay revision are test fixes and genuine-slab certification seeds.
+Logs: `/workspace/basalt-evidence/points-index-recipes-transform-{core,repo}-3.log`.
+Earlier core failures (empty guard remnants and optional expected marker ref)
+and stopped `g4-9f3a110cd` replay are retained and never counted as passes.
+
+Route reads now borrow actual point/path values; writes/copies and the one undo
+log preserve aliases. Two real final-cache programmes and reorder/drop/nested
+rollback checks pass. Reader mutability was narrowed without read-time copies.
+The separate drawing-only warm projection still allocates; no universal
+zero-allocation claim. Recipe-only checks/copies are removed and historical
+budget work is explicit Phase A charges at original payment points. Real
+resource and writer safety checks remain. Positioned-input retirement is open.
+
+Rotation pivots and enclosing icon matrices now use emitted numeric operands.
+Independent DOM regressions, 11 exact consumed-output comparisons and a separate
+source review pass. Inline icon attribute declarations on an edge statement
+were found to parse as opaque in both source/oracle; genuine media tests now
+use standalone declarations and assert emitted artwork. No parser was changed.
+
+Joined focused checks: 110 tests / 48,539 assertions; migrated graph-certify:
+15 / 6,897. Basalt non-test lines: 11176; freeze/descriptor/prototype/Reflect/
+Proxy/structuredClone counts: 0/0/1/0/0/0, report only. Counts:
+`/workspace/basalt-evidence/points-index-recipes-transform-counts.json`.
+No new timing, complete-paint, payload or cutover claim.
 
 ### 2026-12-22 — SDK, shell and index functionally qualified
 
