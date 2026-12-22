@@ -115,7 +115,10 @@ const LAYOUT_INPUT_SOURCES: { readonly [K in keyof FamilyLayoutContext]-?: Layou
 }
 const LAYOUT_INPUT_ROOTS = [...new Set(Object.values(LAYOUT_INPUT_SOURCES))]
 
-function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>, projectionOptions: FamilyPositionedProjectionOptions, borrow: boolean, privateDrawing = false): FamilyLayoutResult {
+/** The original upper-cache discriminator and admission program. Both legacy
+ * positioning and the direct final consumer must use this exact request key;
+ * representation is not an additional discriminator. */
+export function positionedCachePolicy(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource> = request.source, projectionOptions: FamilyPositionedProjectionOptions = {}, privateDrawing = false) {
   const executionPlan = resolvedRenderExecutionPlanOf(request)
   const descriptor = executionPlan.family
   if (descriptor.id !== familyId) {
@@ -166,6 +169,11 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     !performanceExperimentEnabled('position-cache') ? 'disabled' : !certifyFinal ? 'external-family'
       : !reusableMetrics ? 'custom-text-measurement'
         : cacheKey === undefined ? 'elk-cache-disabled' : 'key-limit')
+  return { executionPlan, descriptor, certifyFinal, strategy, drawing, boundedKey }
+}
+
+function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>, projectionOptions: FamilyPositionedProjectionOptions, borrow: boolean, privateDrawing = false): FamilyLayoutResult {
+  const { executionPlan, descriptor, certifyFinal, strategy, drawing, boundedKey } = positionedCachePolicy(familyId, request, source, projectionOptions, privateDrawing)
   const position = () => withTextMeasurementExecution(executionPlan.textMeasurement, () => {
     const role = request.output === 'ascii' || request.output === 'unicode' || request.output === 'html' ? 'companion' : 'primary'
     if (borrow && boundedKey !== undefined) {
