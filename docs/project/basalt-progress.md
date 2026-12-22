@@ -84,6 +84,54 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Actual connector creation work and lightweight source helpers
+
+- Integrated 76097de00/e8dcd6f47/6fe9ec9f7. Existing connector normalization,
+  original field evaluation, terminal construction and sampling now feed the
+  actual pending connector operation. Default unknown-field validation and
+  repeated geometry reads retain their original order. Required legacy arrays
+  materialize once; typed capture streams original forward/reverse subdivision
+  and the same one-contour controller without a retained sample mirror.
+- Review held the first batch: its local contour loop, geometry slot literals
+  and deferred3 payment duplicated original rules. Follow-up consumes original
+  contour and path/polyline field programs and one shared deferred charge.
+  Actual eager path fields and original deferred line/polyline slot behavior
+  remain distinct. No candidate d parse or Geometry facade was introduced.
+- Clean6fe actual NATIVE connector boundary23/23 matches frozen owned leaf plus
+  fragment under the ACTUAL observed prefix, including normalized/terminal
+  fields and399,999/400,000 exhaustion on real19,995–28,005-point routes. The
+  external observer only inserted entry/exit observations into the whole
+  recorder module; original/transformed hashes are retained. A harness attempt
+  used nonexistent state.points; its failure remains alongside the corrected
+  actual pathPoints run. Native connector report SHA98e1f188238e7018405f574def5ac1c794dad9b3374e65101f4e8ccb78e61060.
+- Separate source/output evidence:192 raw joins,184 backend/final/extrema/policy
+  exact and8 independent original huge refusals;2409 reverse/source sample
+  comparisons;53 original full checker cases plus24 corrected real-companion
+  cases exact. Earlier missing-companion controls correctly refused on both
+  sides and remain recorded. These do not establish a complete native receipt.
+- Integrated pure cuts7225e3866/46769cd3a: original final-family receipt/error
+  policy, bends/straight contributions, route classification and paid metadata
+  walker retain original adapter exports behind light imports. Original error
+  constructor references/descriptors/key order/messages remain; explicit fields
+  replace unsupported parameter-property syntax. Actual Node24 strip-only leaf/
+  consumer imports and24/116 plus22/628 focused behavior assertions pass.
+- Root clean runtimeabafee1d4:1,066 tests/32,896 assertions across19 affected
+  suites, lint25/diff and public default SVG656/656 exact pass. Canonical core
+  and revision-pinned repo passed in order. First f39 core found2 annotation errors, corrected
+  by erased cf5bc85b5;786/28,438 runtime assertions had already passed. Only the
+  two conformance imports/new connector imports conflicted, resolved by exact
+  union; whole source tail/media guards preserved. Logs connector-source-helpers-
+  integration-* supersede connector-terminal-capture-integration-* compiler log.
+- Cache lane25473d6fd is explicitly UNQUALIFIED and is NOT integrated:72 passes/
+  7 actual Node import failures remain recorded. New heavy manager-to-candidate
+  dependency must move with its actual selection/capture authority, rather than
+  add a proof-reader registration mode. Its WIP and focused18/1,031 are pushed;
+  constructor dependency refactoring is active. The pure cuts above are safe
+  prerequisites, not a claim that the cache lifecycle is complete.
+- Resource/prefix/full paint adapter and complete upper-cache lifecycle remain
+  A1 blockers. Numeric creation still complete:false. No cutover, timing claim,
+  A2 or A3 promotion.
+
 ### 2026-12-22 — Explicit source body/media composition
 
 - Integrated e48c8dc53/bf3a8e3fa: original numeric and semantic-path body
