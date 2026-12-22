@@ -141,13 +141,23 @@ export function createPathBoundsRead(visit?: (segment: TypedPathSegment) => bool
   }
 }
 
+/** Original lexical command arity and character charge, shared by the
+ * lexical adapter and closed owned literal programs. Neither admits a path. */
+export function typedPathArgumentCount(upper: string): number {
+  return upper === 'A' ? 7 : upper === 'C' ? 6 : upper === 'S' || upper === 'Q' ? 4 : upper === 'H' || upper === 'V' ? 1 : 2
+}
+export function consumePathCharacters(count: number, work?: () => boolean): boolean {
+  if (work) for (let i = 0; i < count; i++) if (!work()) return false
+  return true
+}
+
 function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, work?: () => boolean): Rectangle | undefined {
   const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y
   let index = 0, command = ''
   const reader = createPathBoundsRead(visit)
   let stopped = false
   const consume = (count: number): boolean => {
-    if (work) for (let i = 0; i < count; i++) if (!work()) { stopped = true; return false }
+    if (!consumePathCharacters(count, work)) { stopped = true; return false }
     return true
   }
   const skip = (): void => { while (index < d.length && /[\s,]/.test(d[index]!)) { if (!consume(1)) return; index++ } }
@@ -185,7 +195,7 @@ function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, w
     }
     if (!command) return undefined
     const upper = command.toUpperCase()
-    const count = upper === 'A' ? 7 : upper === 'C' ? 6 : upper === 'S' || upper === 'Q' ? 4 : upper === 'H' || upper === 'V' ? 1 : 2
+    const count = typedPathArgumentCount(upper)
     const args: number[] = []
     for (let i = 0; i < count; i++) {
       const value = read(upper === 'A' && (i === 3 || i === 4))

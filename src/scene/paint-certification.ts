@@ -534,7 +534,7 @@ function paintPathMoveCount(path: PaintPathRead): number {
 function paintPathSegments(path: PaintPathRead, visit: (segment: TypedPathSegment) => boolean, work: () => boolean = () => true): boolean {
   return path.kind === 'legacy' ? visitTypedPathSegments(path.d, visit, work) : path.segments(visit, work)
 }
-function paintPathRings(path: PaintPathRead, work: () => boolean, refine: (piece: CurvePiece) => boolean): PathRing[] | undefined {
+export function paintPathRings(path: PaintPathRead, work: () => boolean, refine: (piece: CurvePiece) => boolean): PathRing[] | undefined {
   if (path.kind === 'legacy') return pathRings(path.d, work, refine)
   if (path.moveCount > 16) return undefined
   const rings: PathRing[] = []
