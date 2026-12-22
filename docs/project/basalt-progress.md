@@ -84,6 +84,37 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Authenticated final drawing restoration and static glyph programs
+
+- Integrated `8ebc60aa9`/`c655af49d`: existing cache/directOwners live request
+  operation authorizes fresh drawing-only model columns/owners/rows, immutable
+  preparations, paths/title/notes and actual construction witnesses. General
+  routing/layout/final readers refuse. Operation expires, but the constructed
+  cap/output owns its subsequent lifetime; original observer replacement remains
+  usable. Actual fan retains4 witnesses and unregistered array eligibility.
+- Shared node/group/edge admission preserves all cold preflight checks. Genuine
+  checked-final writer predeclares then journals/records/writes without another
+  title/parse/route. Nested660/fan83/collision/titledState15 SVG exact; callback-
+  external constructed reads and pre/post revision association pass. Public
+  numeric lookup/cold fill/residency/mixed lifecycle remain incomplete.
+- Integrated `a9e602187`/`baa9d432c`: actual pending path/three-sheet operations
+  consume the same original geometry schemas used for normalized source fees;
+  no disposable geometry or guessed children. Source176/10752/29 proof suites
+  exact with prior8 huge refusals retained; nativecomplete remains false.
+- Integrated static glyph `dd0ecc13e`/`32a860b8a`/`659f44b57`/`b92f57027`.
+  Offline generator commits source literal/command events; registries perform no
+  runtime path parse. Actual resolver aliases/bytes/envelopes/work30/30 exact,
+  including original book SVG and PASSED measured7. Original artwork whole group/
+  child field program is shared. Native known-artwork enrollment is not in this
+  batch; existing unknown-icon fallback remains supported.
+- Root206 tests/25,090 assertions plus exact sandbox-EPERM metadata retry1/10 pass;
+  separate glyph2/970 pass, lint16, generator check, public656 exact and core/
+  pinned repo pass. Initial generator call omitted positional root; corrected
+  `. --check` passed. Six annotation errors corrected by erased e7fbe861c only.
+  Runtime1991aa4cd; logs final-constructor-glyph-* and public-svg-final-constructor-glyph-*.
+- No full native paint receipt, complete numeric warm lifecycle, family cutover
+  or speed claim. Fresh next source checkpoints remain isolated on lane branches.
+
 ### 2026-12-22 — Shared graph projection and authenticated closed path reads
 
 - Integrated `03b1ccc18`/`11e43e7df` (root runtimefb5b5d33e; erased typing
