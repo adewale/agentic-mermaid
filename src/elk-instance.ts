@@ -158,7 +158,10 @@ export interface ElkKeyFields { keys(item: object): readonly string[]; get(item:
 const sourceKeyFields: ElkKeyFields = { keys: Object.keys, get: (item, key) => (item as Record<string, unknown>)[key] }
 
 /** Only genuine boxed scalars reach this builtin post-replacer operation. */
-class ElkScalarToken { constructor(readonly spelling: string) {} }
+class ElkScalarToken {
+  readonly spelling: string
+  constructor(spelling: string) { this.spelling = spelling }
+}
 function boxedScalarToken(value: object): ElkScalarToken { return new ElkScalarToken(JSON.stringify(null, () => value)) }
 function circularElkKey(): never {
   const cycle: unknown[] = []; cycle.push(cycle)
