@@ -34,7 +34,32 @@ const cases: Array<[string, RenderOptions]> = scenario === 'registered' || scena
     ['flowchart LR\nSecurityAlpha --> SecurityBeta', { embedFontImport: true, security: 'strict' }],
   ]
 
-if (scenario === 'bypass' || scenario === 'assertions') {
+if (scenario === 'conservative') {
+  // Official flowchart.md#2: the viewer-shaped Unicode advance remains unknown.
+  const input = 'flowchart LR\n    id["This ❤ Unicode"]', finished = spyOn(drawingCache, 'finishedDirectDrawingForOwner')
+  let first: ReturnType<typeof renderer.renderMermaidSVGWithReceipt> | undefined
+  let finishedHits = 0
+  for (let repeat = 0; repeat < 3; repeat++) {
+    const before = { writes: writes.mock.calls.length, checks: checks.mock.calls.length, finished: finished.mock.results.length }
+    const result = withBasaltPublicSvg(() => renderer.renderMermaidSVGWithReceipt(input, { embedFontImport: false }))
+    const paint = result.receipt.layoutCertification
+    if (!paint || paint.unit !== 'px') throw new Error('Expected actual graphical paint')
+    assert.equal(paint.status, 'unverified', 'cache admission cannot promote the actual uncertainty')
+    assert.ok(paint.issues.some(issue => issue.code === 'OUTPUT_SCOPE'))
+    if (first) assert.deepEqual(result, first)
+    else first = result
+    assert.equal(writes.mock.calls.length - before.writes, repeat === 0 ? 1 : 0)
+    assert.equal(checks.mock.calls.length - before.checks, repeat === 0 ? 1 : 0)
+    const hits = finished.mock.results.slice(before.finished).filter(entry => entry.type === 'return' && entry.value !== undefined).length
+    assert.equal(hits, repeat === 0 ? 0 : 1, 'warm requests consume the actual secured finished entry')
+    finishedHits += hits
+  }
+  assert.equal(publications.mock.calls.length, 1)
+  assert.equal(publications.mock.calls[0]![2].certification.status, 'unverified')
+  const retained = publications.mock.results[0]
+  assert.ok(retained && retained.type === 'return' && retained.value !== undefined)
+  console.log(JSON.stringify({ emitted: writes.mock.calls.length, checked: checks.mock.calls.length, finishedHits, status: 'unverified' }))
+} else if (scenario === 'bypass' || scenario === 'assertions') {
   const source = 'flowchart LR\nBypassAlpha --> BypassBeta'
   const values = [
     () => renderer.renderMermaidSVGWithReceipt(source, { embedFontImport: false, layoutSafety: 'strict' }),
