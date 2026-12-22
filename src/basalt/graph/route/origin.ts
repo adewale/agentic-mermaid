@@ -74,7 +74,7 @@ export function translateRouteRows(state: RouteStorage, dx: number, dy: number):
       const row = state.portPoints[at]!
       if (movedContacts.has(row)) continue
       movedContacts.add(row)
-      geometry.setPoint(row, { owner: geometry.points.owner[row]!, role: 'port', x: geometry.points.x[row]! + dx, y: geometry.points.y[row]! + dy })
+      state.setPoint(row, { owner: geometry.points.owner[row]!, role: 'port', x: geometry.points.x[row]! + dx, y: geometry.points.y[row]! + dy })
     }
     for (const label of state.placement.labels) moveReservedBox(label.box)
     for (const [at, edge] of state.edges.entries()) {

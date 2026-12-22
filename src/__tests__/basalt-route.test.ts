@@ -648,6 +648,10 @@ test('borrowed midpoint provenance follows retained vertices, independent copies
   state.setLabel(0, borrowed)
   expect(state.sourceAnchorVertex(0)).toBe(2)
   const beforeRead = state.pathPoints(path)
+  expect(beforeRead).toBe(values)
+  expect(state.pathPoints(path)).toBe(beforeRead)
+  expect(state.point(edge.label!)).toBe(borrowed!)
+  expect(state.sourceReferences(0).vertices).toBe(beforeRead)
   expect(state.sourceAnchorVertex(0)).toBe(2)
   alignRoutePorts(state)
   // The actual unchanged source4 candidate keeps its original references.
@@ -683,6 +687,8 @@ test('borrowed midpoint provenance follows retained vertices, independent copies
     const frame = state.checkpoint()
     if (!item.beforeAlias) state.setLabel(0, { x: 5, y: 5 })
     const original = state.pathPoints(path), copy = state.beginSourceValueCopy()
+    expect(state.pathPoints(path)).not.toBe(original)
+    expect(state.pathPoints(path)[0]).not.toBe(original[0])
     expect(state.sourceAnchorVertex(0)).toBeUndefined()
     if (item.points) state.setRoute(0, state.pathPoints(path).map(point => ({ x: point.x + 1, y: point.y + 1 })))
     if (item.label) state.setLabel(0, calculatePathMidpoint(state.pathPoints(path)))
@@ -690,6 +696,7 @@ test('borrowed midpoint provenance follows retained vertices, independent copies
     expect(state.sourceAnchorVertex(0)).toBe(item.expected)
     if (!item.points) { state.setLabel(0, original[2]!); expect(state.sourceAnchorVertex(0)).toBe(2) }
     state.rollback(frame)
+    expect(state.pathPoints(path)).toBe(original)
     expect(state.sourceAnchorVertex(0)).toBe(2)
   }
   const rejected = state.checkpoint()

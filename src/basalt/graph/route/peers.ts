@@ -25,7 +25,7 @@ export function equalizeRoutePeers(state: RouteStorage) {
       for (const portAt of state.placement.nodes[node.placed]!.ports) {
         const port = state.placement.ports[portAt]!, row = state.portPoints[portAt]!, point = state.point(row)
         state.translateBox(port.box, dx, dy)
-        state.geometry.setPoint(row, { owner: node.owner, role: 'port', x: point.x + dx, y: point.y + dy })
+        state.setPoint(row, { owner: node.owner, role: 'port', x: point.x + dx, y: point.y + dy })
       }
       for (const labelAt of state.placement.nodes[node.placed]!.labels) state.translateBox(state.placement.labels[labelAt]!.box, dx, dy)
     },
