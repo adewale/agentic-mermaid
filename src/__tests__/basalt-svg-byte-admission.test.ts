@@ -33,6 +33,7 @@ test.each([false, true])('an oversized emitted precompact programme keeps paint-
     const enlarged = { ...recorded, events: recorded.events.map((event, at) => at === first ? { ...event, indent: SCENE_VALIDATION_LIMITS.maxFinalSvgBytes } : event) }
     const original = writeFinalGraphSvg(enlarged), compact = writeFinalGraphSvg(enlarged, { compact: true })
     const stage = 'style-scoped SVG output'
+    expect(compact.backendSvg).toBeUndefined()
     expect(() => assertFinalSvgByteBudget(compact.svg, 'compacted SVG output')).not.toThrow()
     expect(() => assertFinalSvgByteBudget(original.svg, stage)).toThrow(`${stage} exceeds the ${SCENE_VALIDATION_LIMITS.maxFinalSvgBytes}-byte final SVG limit`)
     expect(() => finishWrittenGraphSvg(compact)).toThrow(shadow ? 'Final paint certification failed' : `backend/family SVG output exceeds the ${SCENE_VALIDATION_LIMITS.maxFinalSvgBytes}-byte final SVG limit`)

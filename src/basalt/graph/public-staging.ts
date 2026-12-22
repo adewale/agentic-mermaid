@@ -76,12 +76,14 @@ function consume(request: ResolvedRenderRequest, value: RouteGraphSvgContinuatio
     observeCache('paint-certification', 'miss', undefined, 'direct')
     assertOriginalGraphicalStaging(request)
     return withWrittenGraphSvgPaint(written.output, written.layout, (paint, secure) => {
-      const backend = written.output.backendSvg
-      if (backend === undefined) throw new TypeError('Staged drawing omitted its actual backend emission')
-      // Every admitted text operation comes from the original prepared-text
-      // source branch; raw document/group shells contain no text operations.
-      const drawing: RetainedDirectDrawing = { svg: backend, preparedText: true, certification: paint }
-      const retained = retainDirectDrawingForOwner(request, value.owner, drawing)
+      let retained: RetainedDirectDrawing | undefined
+      if (value.owner) {
+        const backend = written.output.backendSvg
+        if (backend === undefined) throw new TypeError('Staged drawing omitted its actual backend emission')
+        // Every admitted text operation comes from the original prepared-text
+        // source branch; raw document/group shells contain no text operations.
+        retained = retainDirectDrawingForOwner(request, value.owner, { svg: backend, preparedText: true, certification: paint })
+      }
       assertOriginalGraphicalStaging(request)
       closePaint()
       assertOriginalGraphicalStaging(request)
@@ -89,7 +91,7 @@ function consume(request: ResolvedRenderRequest, value: RouteGraphSvgContinuatio
       assertOriginalGraphicalStaging(request)
       diagnostics.push(...finished.diagnostics)
       if (retained) {
-        const identity = directDrawingFinishingIdentity(request, colors, paint, drawing.preparedText)
+        const identity = directDrawingFinishingIdentity(request, colors, paint, retained.preparedText)
         retainFinishedDirectDrawingForOwner(request, value.owner, retained, { identity, svg: finished.svg, diagnostics: finished.diagnostics })
         assertOriginalGraphicalStaging(request)
       }

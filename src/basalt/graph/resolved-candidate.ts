@@ -278,7 +278,7 @@ export interface RouteGraphSvgContinuation {
   readonly owner: DirectDrawingOwner | undefined
   /** Actual final annotations. An unrestored cache hit has no new slab source. */
   readonly layout: Pick<CertifiedRouteLayoutEvidence, 'certification' | 'uncertifiedLayout' | 'layoutCost'>
-  /** First actual emission, including raw backend bytes from the same walk. */
+  /** First actual emission; requested raw backend capture requires an eligible cache key. */
   write(): CertifiedRouteSvgResult
 }
 
@@ -292,6 +292,7 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
   const request = scope.request, plan = resolvedRenderExecutionPlanOf(request)
   if (plan.family.id !== 'flowchart' && plan.family.id !== 'state') throw new TypeError('Certified graph cache requires the enrolled graph family')
   const policy = positionedCachePolicy(plan.family.id, request, request.source, {}, true)
+  const capture = captureBackend && policy.boundedKey !== undefined
   return withRequestLayoutOptimization(request, () => {
     const hit = policy.boundedKey === undefined ? undefined : withCachedFinalGraphOwner(policy.descriptor, policy.boundedKey, request, (operation, owner) => {
       for (const decision of graphLayoutDecisionsOf(operation)) retainRequestGraphLayoutDecision(request, decision, 'primary')
@@ -302,7 +303,7 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
       const layout = { certification: uncertifiedLayout ? undefined : fields.value(graph, 'certification') as LayoutCertificationReceipt | undefined,
         uncertifiedLayout, layoutCost: fields.value(graph, 'layoutCost') as LayoutCostReceipt | undefined }
       return { value: use({ owner, layout, write: () => {
-        const written = writeCachedRouteGraphSvg(operation, request, captureBackend)
+        const written = writeCachedRouteGraphSvg(operation, request, capture)
         return { output: written.output, layout: { source: written.source, ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }
       } }) }
     })
@@ -316,7 +317,7 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
       const owner = captured === undefined ? undefined : retain(captured.program)
       const layout = { uncertifiedLayout: captured === undefined ? assessSwimlaneFinalLayout(drawing, request, policy.strategy) : captured.uncertifiedLayout }
       return use({ owner, layout, write: () => {
-        const written = writeFinalRouteGraphSvg(drawing, request, captureBackend)
+        const written = writeFinalRouteGraphSvg(drawing, request, capture)
         return { output: written.output, layout: { source: written.source, ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }
       } })
     }))
@@ -329,14 +330,14 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
           const layout = { ...checked, certification: uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout }
           const owner = captured === undefined ? undefined : retain(captured.program)
           return use({ owner, layout, write: () => ({ output: write(), layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }) })
-        }, captureBackend))))
+        }, capture))))
     const search = viewportCandidateBindings(trial => {
       const read = trial.selected().read(), fields = trial.metadata()
       const captured = policy.boundedKey === undefined ? undefined : encodeRouteFinalFields(read, fields, request, policy.strategy)
       const uncertifiedLayout = captured === undefined ? assessRouteFinalLayout(read, fields, request, policy.strategy) : captured.uncertifiedLayout
       const layout = { ...trial.layout, certification: uncertifiedLayout ? undefined : trial.layout.certification, uncertifiedLayout }
       const owner = captured === undefined ? undefined : retain(captured.program)
-      return use({ owner, layout, write: () => ({ output: writeProjectedRouteGraphSvg(trial.operation, request, captureBackend),
+      return use({ owner, layout, write: () => ({ output: writeProjectedRouteGraphSvg(trial.operation, request, capture),
         layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }) })
     })
     return withGraphLayoutDecisionObserver(observe, () => scope.withViewportCandidateSearch(search.place, search.read, search.use))
