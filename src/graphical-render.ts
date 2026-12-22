@@ -45,7 +45,6 @@ import { measureRenderStage } from './render-stages.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
-import { stagedGraphicalRenderer } from './render-options-snapshot.ts'
 
 export interface ResolvedGraphicalExecution {
   readonly svg: string
@@ -297,12 +296,7 @@ export function renderResolvedMermaidSVG(
   securityDiagnostics: OutputSecurityDiagnostic[],
   consumeLayout?: GraphicalLayoutConsumer,
 ): ResolvedGraphicalExecution {
-  let staged: ReturnType<typeof stagedGraphicalRenderer> | null
-  if (request.output === 'svg' && !consumeLayout) {
-    const captured = resolvedRenderExecutionPlanOf(request).stagedGraphicalRenderer
-    staged = captured === undefined ? stagedGraphicalRenderer() : captured
-  }
-  const result = staged?.(request, securityDiagnostics)
+  const result = consumeLayout ? undefined : resolvedRenderExecutionPlanOf(request).family.renderStagedSvg?.(request, securityDiagnostics)
   if (result) return result
   const layout = measureRenderStage('layout', () => positionFamilyForDirectRender(request))
   consumeLayout?.consume(request, layout)

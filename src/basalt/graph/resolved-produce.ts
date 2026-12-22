@@ -12,8 +12,8 @@ import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../..
 import { isOriginalEnrolledDefaultBackend } from '../../scene/backend.ts'
 import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
 import { anticipateCrossingCounts } from '../../shared/edge-crossings.ts'
-import { FLOWCHART_SVG_HOOKS, prepareFlowchartLayoutGraph, flowchartGraphLayoutOptions } from '../../svg-family-hooks/flowchart.ts'
-import { STATE_SVG_HOOKS, prepareStateLayoutGraph, stateGraphLayoutOptions } from '../../svg-family-hooks/state.ts'
+import { prepareFlowchartLayoutGraph, flowchartGraphLayoutOptions } from '../../svg-family-hooks/flowchart-basalt.ts'
+import { prepareStateLayoutGraph, stateGraphLayoutOptions } from '../../svg-family-hooks/state-basalt.ts'
 import { flowchartUsesSwimlaneLayout } from '../../swimlane/config.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import type { RenderOptions, MermaidGraph } from '../../types.ts'
@@ -57,8 +57,8 @@ export function withResolvedRouteGraphRequest<T>(request: ResolvedRenderRequest,
 export function routeGraphRequest(request: ResolvedRenderRequest): RouteGraphRequest {
   const plan = resolvedRenderExecutionPlanOf(request)
   if (!isOwnedFamily(plan.family) || !isOriginalEnrolledDefaultBackend(plan.backend?.backend)) unsupported()
-  const flowchart = plan.family.id === 'flowchart' && plan.family.layout === FLOWCHART_SVG_HOOKS.layout
-  const state = plan.family.id === 'state' && plan.family.layout === STATE_SVG_HOOKS.layout
+  const flowchart = plan.family.id === 'flowchart'
+  const state = plan.family.id === 'state'
   if (!flowchart && !state) unsupported()
   const context = effectiveFamilyLayoutContext(request), swimlane = flowchart && flowchartUsesSwimlaneLayout(context.source.config)
   type UseProducer = <Value>(source: MermaidGraph, familyOptions: RouteProductionOptions, use: (producer: RouteGraphProducer) => Value) => Value

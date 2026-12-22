@@ -10,7 +10,7 @@ import type { PositionedDiagram, RenderContext } from '../types.ts'
 
 export type BrowserSvgFamilyHooks = Pick<
   FamilyDescriptor,
-  'normalizeRequest' | 'configDiagnostics' | 'statementEnds' | 'layout' | 'layoutReadsPaintBackend' | 'lowerScene'
+  'normalizeRequest' | 'configDiagnostics' | 'statementEnds' | 'layout' | 'layoutReadsPaintBackend' | 'lowerScene' | 'renderStagedSvg'
 > & Required<Pick<FamilyDescriptor, 'projectPositioned'>>
 
 type BrowserFamilyDescriptorData = Omit<
@@ -52,4 +52,14 @@ export function createBrowserFamilyDescriptor(
   })
   enrollOwnedFamily(descriptor)
   return descriptor
+}
+
+function basaltOnly(): never {
+  throw new TypeError('This request needs the positioned graph path, which the lazy browser build does not ship for Flowchart and State')
+}
+
+/** Flowchart and State draw SVG through Basalt only in the lazy build. The
+ * positioned hooks keep the descriptor's scene shape and refuse when reached. */
+export function basaltOnlyHooks(hooks: Pick<FamilyDescriptor, 'configDiagnostics' | 'statementEnds' | 'normalizeRequest' | 'renderStagedSvg'>): BrowserSvgFamilyHooks {
+  return { ...hooks, layout: basaltOnly, projectPositioned: basaltOnly, lowerScene: basaltOnly }
 }

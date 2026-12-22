@@ -416,6 +416,9 @@ export interface FamilyOperations {
    * serialize through a registered backend; direct crisp drawing uses the same writers.
    */
   lowerScene?: (ctx: RenderContext<PositionedDiagram>) => SceneDoc
+  /** Internal: the family's own SVG pipeline (Basalt). Returns undefined for a
+   * request it does not serve, which then takes the positioned path. */
+  renderStagedSvg?: (request: import('../render-contract.ts').ResolvedRenderRequest, diagnostics: import('../output-security.ts').OutputSecurityDiagnostic[]) => import('../graphical-render.ts').ResolvedGraphicalExecution | undefined
   /** Optional: family-specific ASCII renderer. */
   renderAscii?: (ctx: AsciiContext) => string
 }
@@ -1519,7 +1522,7 @@ gitGraph LR:
 
 export type BuiltinFamilyId = (typeof BUILTIN_FAMILY_DESCRIPTOR_SEEDS)[number]['id']
 
-function completeBuiltinDescriptor(seed: BuiltinFamilyDescriptorSeed, hooks: FamilyOperations & Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>): FamilyDescriptor {
+function completeBuiltinDescriptor(seed: BuiltinFamilyDescriptorSeed, hooks: FamilyOperations & Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'projectPositioned' | 'renderAscii' | 'lowerScene' | 'renderStagedSvg'>): FamilyDescriptor {
   const { sceneRoles, narrower: _narrower, editorDiagramType: _editorDiagramType, editorLabel: _editorLabel, editorDescription: _editorDescription, editorExampleId: _editorExampleId, editorGlyph: _editorGlyph, editorExample: _editorExample, ...descriptor } = seed
   const semanticRoles = sceneRoles.map(row => row.role)
   return freezeDescriptor({
@@ -1623,6 +1626,7 @@ const FAMILY_DESCRIPTOR_FIELDS = Object.freeze([
   'projectPositioned',
   'renderSvg',
   'lowerScene',
+  'renderStagedSvg',
   'renderAscii',
 ] as const satisfies readonly (keyof FamilyDescriptor)[])
 

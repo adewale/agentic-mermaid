@@ -1,49 +1,19 @@
-import type { FamilyLayoutContext } from '../agent/family-registry.ts'
-import { diagnoseStateConfig } from '../state/config-diagnostics.ts'
 import { projectGraphPositioned } from '../positioned-views/graph.ts'
-import type { ResolvedStateVisualConfig } from '../state/config.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
-import { parseMermaid } from '../parser.ts'
 import { lowerGraphScene } from '../renderer.ts'
-import { frontmatterTitle } from '../mermaid-source.ts'
-import { resolveStateRenderOptions } from '../state/config.ts'
-import { stateStatementEnds } from '../state/parse-core.ts'
-import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
+import { STATE_BASALT_HOOKS, prepareStateLayoutGraph, stateGraphLayoutOptions } from './state-basalt.ts'
 
-/** The State hook's actual single parser/style-validation authority. */
-export function prepareStateLayoutGraph(ctx: FamilyLayoutContext) {
-  const graph = parseMermaid(ctx.source.familyText)
-  checkAllGraphAuthoredStyles(graph)
-  return graph
-}
-export function stateGraphLayoutOptions(ctx: FamilyLayoutContext) {
-  const stateVisual = (ctx.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
-  const diagramTitle = frontmatterTitle(ctx.source.frontmatter)
-  return {
-    ...ctx.renderOptions,
-    ...(ctx.styleFace ? { styleFace: ctx.styleFace } : {}),
-    ...(stateVisual ? { stateVisual } : {}),
-    ...(diagramTitle ? { diagramTitle } : {}),
-  }
-}
+export { prepareStateLayoutGraph, stateGraphLayoutOptions } from './state-basalt.ts'
 
-/** The state SVG hooks: one definition for the complete renderer
- * (src/render-family-hooks.ts) and the lazy browser chunk. */
+/** The state SVG hooks of the complete renderer (src/render-family-hooks.ts):
+ * Basalt draws SVG; the positioned hooks serve PNG, Scene, sketch backends,
+ * layout JSON and verification. The lazy browser chunk takes only Basalt. */
 export const STATE_SVG_HOOKS = {
-  configDiagnostics: diagnoseStateConfig,
-  statementEnds: stateStatementEnds,
-  normalizeRequest: ctx => {
-    const resolved = resolveStateRenderOptions(ctx.source.frontmatter, ctx.renderOptions)
-    const { stateVisual, ...renderOptions } = resolved
-    return {
-      renderOptions,
-      ...(stateVisual ? { appearance: { family: { visual: stateVisual } } } : {}),
-    }
-  },
+  ...STATE_BASALT_HOOKS,
   layout: ctx => {
     return layoutResult(layoutGraphSync(prepareStateLayoutGraph(ctx), stateGraphLayoutOptions(ctx)))
   },
   projectPositioned: positionedView(projectGraphPositioned),
   lowerScene: scene(lowerGraphScene),
-} satisfies BrowserSvgFamilyHooks
+} satisfies BrowserSvgFamilyHooks & typeof STATE_BASALT_HOOKS

@@ -9,8 +9,8 @@ import { isOrdinaryRectangularNode } from '../../renderer.ts'
 import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf, type RenderExecutionResolutionOptions, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { isOriginalEnrolledDefaultBackend } from '../../scene/backend.ts'
 import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
-import { FLOWCHART_SVG_HOOKS, prepareFlowchartLayoutGraph, flowchartGraphLayoutOptions } from '../../svg-family-hooks/flowchart.ts'
-import { STATE_SVG_HOOKS, prepareStateLayoutGraph, stateGraphLayoutOptions } from '../../svg-family-hooks/state.ts'
+import { prepareFlowchartLayoutGraph, flowchartGraphLayoutOptions } from '../../svg-family-hooks/flowchart-basalt.ts'
+import { prepareStateLayoutGraph, stateGraphLayoutOptions } from '../../svg-family-hooks/state-basalt.ts'
 import { flowchartUsesSwimlaneLayout } from '../../swimlane/config.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import type { RenderOptions } from '../../types.ts'
@@ -34,8 +34,8 @@ function constructDirectRectangle<T>(input: ParsedDiagram | string, options: Ren
   const request = resolveRenderRequestForExecution(prepared.source, options, 'svg', undefined, { ...resolution, ...prepared.resolutionOptions })
   const plan = resolvedRenderExecutionPlanOf(request)
   if (!isOwnedFamily(plan.family) || !isOriginalEnrolledDefaultBackend(plan.backend?.backend)) refused()
-  const flowchart = plan.family.id === 'flowchart' && plan.family.layout === FLOWCHART_SVG_HOOKS.layout
-  const state = plan.family.id === 'state' && plan.family.layout === STATE_SVG_HOOKS.layout
+  const flowchart = plan.family.id === 'flowchart'
+  const state = plan.family.id === 'state'
   if (!flowchart && !state) refused()
   const context = effectiveFamilyLayoutContext(request)
   if (context.renderOptions.graphLayout || context.renderOptions.layoutSafety === 'strict' || flowchart && flowchartUsesSwimlaneLayout(context.source.config)) refused()

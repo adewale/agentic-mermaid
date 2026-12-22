@@ -7,33 +7,23 @@ import type { GraphicalSvgArtifact } from '../graphical-render.ts'
 import { captureRenderOptions, capturedRenderBackend, resolveRenderRequestForExecution, type ResolvedRenderRequest } from '../render-contract.ts'
 import { deferredDependency } from '../layout/certification-error.ts'
 import { measureRenderStage } from '../render-stages.ts'
-import { captureGraphicalSelection, type CapturedGraphicalSelection, type FamilyStagedGraphicalResolver, type StagedGraphicalRenderer } from '../render-options-snapshot.ts'
 
 export async function renderLoadedFamilySvg(
   source: string,
   options: RenderOptions,
   family: FamilyDescriptor,
-  selection: CapturedGraphicalSelection | null = captureGraphicalSelection(),
-  nativeResolver?: FamilyStagedGraphicalResolver,
 ): Promise<string> {
-  return (await renderLoadedFamilySvgWithReceipt(source, options, family, selection, nativeResolver)).svg
+  return (await renderLoadedFamilySvgWithReceipt(source, options, family)).svg
 }
 
 export async function renderLoadedFamilySvgWithReceipt(
   source: string,
   options: RenderOptions,
   family: FamilyDescriptor,
-  selection: CapturedGraphicalSelection | null = captureGraphicalSelection(),
-  nativeResolver?: FamilyStagedGraphicalResolver,
 ): Promise<GraphicalSvgArtifact> {
   options = captureRenderOptions(options)
   if (capturedRenderBackend(options) !== 'default') await import('../scene/builtin-backends.ts')
   installLoadedFamilyDescriptor(family)
-  const resolveAsync = selection?.resolveAsync
-  let renderer = selection?.render ?? null, acquired = false
-  const stagedRenderer: StagedGraphicalRenderer | null = resolveAsync
-    ? (request, diagnostics) => renderer?.(request, diagnostics)
-    : renderer
   let request: ResolvedRenderRequest | undefined
   const loaded = new Map<'ELK' | 'YAML' | 'Agentic layout' | 'Forest layout' | 'HTML entities' | 'Bundled Inter metrics' | 'Layout optimization' | 'Authored parser positions' | 'State comments' | 'Indexed crossings' | 'Swimlane layout', () => Promise<void>>()
   for (;;) {
@@ -41,11 +31,7 @@ export async function renderLoadedFamilySvgWithReceipt(
       request ??= measureRenderStage('request', () => resolveRenderRequestForExecution(source, options, 'svg', undefined, {
         expectedFamilyId: family.id,
         familyDescriptor: family,
-      }, stagedRenderer))
-      if (resolveAsync && !acquired) {
-        renderer = await resolveAsync(request, nativeResolver)
-        acquired = true
-      }
+      }))
       return executeResolvedGraphicalRequest(request)
     } catch (error) {
       // Only the dependency demanded by this render is fetched. Replay the
