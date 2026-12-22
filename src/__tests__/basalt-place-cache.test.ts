@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import { useTestChildren } from './helpers/test-child.ts'
 import { expect, spyOn, test } from 'bun:test'
 import { createIdentityTable } from '../basalt/core/ids.ts'
 import { flattenElkResult, materializeElkResult, placementCacheKey } from '../basalt/graph/place/cache.ts'
@@ -12,6 +14,7 @@ import { prepareGraphPlacement } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
 
+const runCacheChild = useTestChildren(20_000)
 const source = 'flowchart TD\nsubgraph Sales\ndirection LR\nroot[東京 Christmas] bought@-->|Get money| B[Go shopping]\nB retry@--> root\nend\nC arrive@--> root'
 function input(text = source, offset = 0) {
   const graph = parseMermaid(text),
@@ -356,4 +359,11 @@ test('unmodelled direct metadata refuses before lookup and cannot poison native 
   Object.defineProperty(current.dense.nodes[current.dense.root]!.input, 'metadata', { get() { calls++; throw Error('unmodelled getter must not run') } })
   expect(() => placeGraph(current.dense, current.owners)).toThrow('Unsupported internal direct placement source field program')
   expect(calls).toBe(0)
+})
+
+
+test('disabled lower cache preserves its original solver path without cache-only field admission', async () => {
+  const child = await runCacheChild(process.execPath, [join(import.meta.dir, 'children/elk-layout-cache/direct-disabled-source.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_ELK_CACHE: '0' } })
+  expect(child.stderr).toBe('')
+  expect(child.status).toBe(0)
 })
