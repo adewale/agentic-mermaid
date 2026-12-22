@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
-import { layoutSwimlane } from '../swimlane/layout.ts'
+import { layoutSwimlane, layoutSwimlaneGeometry } from '../swimlane/layout.ts'
+
+import { positionedSwimlaneAccess } from '../swimlane/positioned-access.ts'
+import type { PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph } from '../types.ts'
 
 const body = 'flowchart LR\nsubgraph One[First actual lane]\nA[Alpha]\nend\nsubgraph Two[Second actual lane]\nB[Beta]\nend\nA handoff@-->|caption| B'
 
@@ -38,4 +41,28 @@ test('non-enumerable and inherited source labels keep preparation distinct from 
     expect(edge.labelBlock?.prepared.source).toBe(label)
     expect(Object.getPrototypeOf(edge)).toBe(Object.prototype)
   }
+})
+
+
+test('route publication consumes the actual terminal subjects without rereading endpoint identifiers', () => {
+  let reads = 0, publications = 0
+  const result = layoutSwimlaneGeometry<PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph>(parseMermaid(body), {}, undefined, new Set(), { kept: 'all', dropped: new Set() }, () => ({
+    ...positionedSwimlaneAccess,
+    edge(graph, source, index, style) {
+      const edge = positionedSwimlaneAccess.edge(graph, source, index, style)
+      return new Proxy(edge, { get(target, key, receiver) { if (key === 'source' || key === 'target') reads++; return Reflect.get(target, key, receiver) } })
+    },
+    get route() {
+      reads = 0
+      return (edge: PositionedEdge, points: Array<{ x: number; y: number }>, source: PositionedNode | PositionedGroup, target: PositionedNode | PositionedGroup): void => {
+        expect(reads).toBe(0)
+        expect(source.id).toBe('A')
+        expect(target.id).toBe('B')
+        positionedSwimlaneAccess.route(edge, points, source, target)
+        publications++
+      }
+    },
+  }))
+  expect(publications).toBeGreaterThan(0)
+  expect(result.edges[0]!.points.length).toBeGreaterThan(1)
 })
