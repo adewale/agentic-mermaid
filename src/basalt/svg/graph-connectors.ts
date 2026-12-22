@@ -1826,6 +1826,14 @@ export function assertRecordedGraphSource(recorded: RecordedGraphConnectors): vo
   nativeRecords.get(recorded)?.verify()
   if (recorded.labelList) assertLeafPaintListCurrent(recorded.labelList)
 }
+/** The actual retained request of a direct source record, never caller metadata. */
+export function readRecordedGraphRequest(recorded: RecordedGraphDocument): ResolvedRenderRequest {
+  assertRecordedGraphSource(recorded)
+  const native = nativeRecords.get(recorded)
+  if (!native) throw new TypeError('Final graph output requires its genuine direct request')
+  return native.request
+}
+
 /** Scope of the original joined producer, never inferred from emitted kinds. */
 export function hasOriginalViewportRouteSource(recorded: RecordedGraphDocument): boolean {
   assertRecordedGraphSource(recorded)
