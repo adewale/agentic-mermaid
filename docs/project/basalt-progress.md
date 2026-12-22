@@ -9,14 +9,15 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
   source checkpoint: `1d8cd3309`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
-- Current priority: CI verification and the next measured routing bottleneck.
-  Combined R2 source passes typechecks, full build and broad replay. Point/path reads
+- Current priority: close the website/legacy CI failures, check the joined strict
+  work and frame fixes, then reprofile. Qualified R2 source passes typechecks,
+  full build and broad replay. Point/path reads
   are borrowed values; at quiet `06cc981cc`, flowchart50 sampled self is 0.47%.
   Index and route metadata work remain significant; no later timing is claimed.
-- Active lane: read-only analysis of seven new CPU profiles. Implementation
-  workers are paused; no renderer/compiler is running. R2 recorder, error,
-  projection and cold Swimlane units are joined. The maintained declaration
-  patch is installed and the combined full build passes. CI rerun follows push.
+- Active lane: lexical classic site-asset minification and combined payload proof.
+  Strict accounting, explicit frame fields and the original borrowed legacy
+  guard are joined locally, awaiting canonical checks. Other workers are paused;
+  root coordinates the single compiler/build slot.
   Marker-peer rebuild diagnosis rejected the proposed cache change. Root integrates.
   Three writers maximum; preserve worktrees and cherry-pick code only.
 - Exact `1d8cd3309` passes public SVG 656/656 in default and `look:tufte`
@@ -44,8 +45,9 @@ Read lane `STATUS.md`, inspect `git status`, and check remote heads before
 resuming. Evidence stays outside Git; the entries below record commands,
 revisions, outcomes and limits. Normal remote advances with qualified production source and this log.
 Final recipe-input retirement has passed joined focused/replay and type checks.
-CI is red; declaration generation is repaired locally, awaiting CI verification.
-Existing payload ceilings remain open.
+CI confirms declaration generation and audit repaired. Its completed run remains
+red on existing lazy ceilings, website payload and one legacy unit; the latter
+two have bounded repairs/proofs in progress.
 
 ## Delivery rules
 
@@ -83,6 +85,46 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Full CI exposed two bounded regressions
+
+[CI at 9c](https://github.com/adewale/agentic-mermaid/actions/runs/51127235856) completes.
+Artifact build/package verification, quickstarts, Node22/current tarball consumers,
+browser/site/dist E2E, semantic conformance, CLI/binary, MCP and both platform
+isolation jobs pass. Unit shards 1/2 pass; shard 3 has 6,606 passed / 53 skipped / one failed at
+route-contracts.test.ts3918. Quality fails only the existing 66 lazy ceilings;
+audit/lint/compilation pass. Website demo fails raw 792,393 > 792,000. No full-suite
+pass is claimed. Snapshot: /workspace/basalt-evidence/ci-r2-9c-checkpoint.json.
+
+fa37abd9e restores the original9dd borrowed legacy check, lost in dc69d58f4,
+at its original pay(8) point through a private positioned adapter. Native
+settlement remains guard-free; fixed C4 rescue is unchanged. The original test
+stays untouched and now passes; route contracts 564/6,160 and C4 quality 150/1,501
+pass. C4 xmiksay396 bytes and four native geometry/receipt/work controls are exact.
+Evidence: /workspace/basalt-evidence/legacy-borrowed-label-guard/.
+
+R2-2 target remains unmet at1d: route cloneObject self 1.277% pooled / 1.873% flow50;
+core/index 8.056% pooled, outline/profile 8.325% flow50. All 18 paired hashes match.
+Analysis: /workspace/basalt-artifacts/profile-round-two/analysis/. 723b91911 reads
+only four frame fields plus unchanged metadata; all six real slab box columns
+and their opposite-edge rounding remain intact. Owning 62 tests and four complete
+geometry/SVG/receipt/work/event comparisons pass; no after-profile claim yet.
+
+The source-selected strict accounting repair e917eac1d restores original 400k
+predicate billing without the report prefix; genuine capture/context still runs
+and remains separately recorded. All 24 raw controls have equal operation counts;
+20 complete records are exact and 4 retain only prior conservative scope/refusal
+differences. Original 2,000/2,600-node false refusals are repaired exactly at
+100,822/126,862 operations; report fees and genuine caps/budget failures remain unchanged.
+Evidence: /workspace/basalt-artifacts/strict-paint-work/handoff.json.
+
+2aabd6471 minifies module initializer delivery: the isolated demo passes at 791,980
+raw with 19 requests and existing demo E2E/minifier controls. The combined strict
+source adds 86 bytes and fails at 792,066, so that intermediate pass is not final.
+The site lane is applying lexical-only minification to owned theme/shader assets
+(module/compress/mangle disabled), preserving globals/this/control flow, and
+checking the combined source. No budgets, measured graph fields or checks change.
+Canonical joined checks and fresh profile are pending; no cutover.
 
 ### 2026-12-22 — Combined R2 source qualified; performance still open
 
