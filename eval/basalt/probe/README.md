@@ -37,7 +37,10 @@ from its third argument.
 
 To tell whether a change makes the Basalt path faster or slower, run
 `cold.mjs check quick` before and after it on the same machine and compare
-`timeRatio`; a change smaller than about 5% is within noise. Every two hours the
+`timeRatio`. Treat a change smaller than about 10% as noise: on unchanged source
+it read 4.73, 4.60 and 4.22 in one container and 4.07, 3.87 and 3.57 on the
+integrator's quiet machine. Run before and after back to back, and repeat when
+the result is close. Every two hours the
 owner's monitoring session publishes the same quick check at the current
 `basalt-backend` head, a full-corpus run with an A/A noise band, peer ratios and
 memory to the results-only branch `basalt-perf-watch`:
