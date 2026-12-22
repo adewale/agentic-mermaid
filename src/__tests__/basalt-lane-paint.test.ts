@@ -13,7 +13,9 @@ import { lowerGraphDrawing } from '../renderer.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import type { DrawingProducer } from '../scene/drawing.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
-import { certifyDirectPaint } from '../scene/paint-certification.ts'
+import { certifyDirectPaint, certifyScenePaint } from '../scene/paint-certification.ts'
+import { sceneAssertionsEnabled } from '../scene/assertions.ts'
+import { lowerPositionedFamilyScene } from '../graphical-render.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { parseSvgTransform, transformMatrix } from '../scene/transforms.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
@@ -211,7 +213,13 @@ for (const { direction, padding, shadow } of cases) {
       const actual = paintPrimitiveReadSource(primitive), expected = paintPrimitiveReadSource(prior)
       if (actual?.kind === 'shape' && expected?.kind === 'shape') expect(actual.geometry.outline()).toEqual(expected.geometry.outline())
     }
-    const actual = certifyWrittenGraphPaint(output), expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(context.positioned, 'flowchart'), { outputSupported: !request.appearance.colors.shadow })
+    const actual = certifyWrittenGraphPaint(output), projection = positionedToRenderedLayout(context.positioned, 'flowchart')
+    // Match the original renderer's checker choice. The direct capture above
+    // independently checks primitive operands, even when Scene assertions are on.
+    const directExpected = certifyDirectPaint(original.header, original.paint, projection, { outputSupported: !request.appearance.colors.shadow })
+    const expected = sceneAssertionsEnabled(request)
+      ? certifyScenePaint(lowerPositionedFamilyScene(request, layout), projection, { outputSupported: !request.appearance.colors.shadow })
+      : directExpected
     expect(actual.checks).toEqual(expected.checks)
     expect(actual.coverage).toEqual(expected.coverage)
     const root = scanSvgStartTags(output.svg).find(tag => tag.name === 'svg')!
@@ -219,7 +227,7 @@ for (const { direction, padding, shadow } of cases) {
     const scalars = viewBox.split(' ').map(Number)
     expect(scalars).toHaveLength(4)
     expect(actual.viewport).toEqual({ x: scalars[0]!, y: scalars[1]!, width: scalars[2]!, height: scalars[3]! })
-    expect(output.emission.document?.root.viewBox).toBe([expected.viewport.x, expected.viewport.y, expected.viewport.width, expected.viewport.height].map(formatSvgNumber).join(' '))
+    expect(output.emission.document?.root.viewBox).toBe([directExpected.viewport.x, directExpected.viewport.y, directExpected.viewport.width, directExpected.viewport.height].map(formatSvgNumber).join(' '))
     if (direction === 'TD' && padding !== 13.125) {
       expect(output.emission.document?.root.viewBox).toBe('-243 -243 1868.06371639 638')
       expect(expectedSvg).toContain('viewBox="-243 -243 1868.06371638 638"')
