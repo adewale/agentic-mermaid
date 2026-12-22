@@ -985,6 +985,13 @@ if a family's Basalt path is not faster than its current one.
       `mermaid-5060` and `stateDiagram.md#14` at about 1.6–1.7×. The
       `paired` mode replaces separate-process comparisons for speed
       decisions: those read Basalt 6% faster on the same source.
+      - These figures, too, timed the direct entry point, which skips paint
+        certification. Since `07e60bfdc` the tool times the staged public
+        API in both arms. At `ce99443fe` (staging, shape identity and
+        unfrozen columns joined), Basalt is 1.182× the public render on new
+        renders (95% interval 1.167–1.198), against an A/A control of 1.014.
+        73 of 216 diagrams are beyond the A/A band of 1.20, none is faster
+        beyond it, and diagrams of 20 ms or more are 1.32×.
       - Node shape identity, ready on `basalt/shape-identity` (`ffcb7aca5`).
         - **What it does:** `routeNodeShape` returns the same object for a
           row while its nine values are unchanged. Before, every read made
@@ -996,6 +1003,11 @@ if a family's Basalt path is not faster than its current one.
           went from 1.048 (1.029–1.069) to 1.009 (0.993–1.025), and the
           diagrams beyond the A/A band from 34 to 15. All 216 outputs are
           byte-identical.
+        - **Correction.** Those figures timed the direct entry point
+          `writeCertifiedColdRouteGraphSvg`, which skips the paint
+          certification every public render pays: about 10% of a render.
+          They show the fix's gain, not where G7 stands. The like-for-like
+          figure is below.
         - The change is one function in `data.ts`.
     - **Memory.** Peak RSS is 382 MB for Basalt and 377 MB for the branch's
       public render, against 349 MB at `9dd3e47` (+8–9%). Heap after GC is
@@ -1042,9 +1054,11 @@ if a family's Basalt path is not faster than its current one.
       both parts are measured through the public API. The owner's monitoring
       session extends the tool to do that, and publishes part (a) every two
       hours on `basalt-perf-watch`.
-    - **Where it stands.** On new renders, Basalt was 1.04× at `efcf69a79`
-      and 1.009× (0.993–1.025) with `basalt/shape-identity`. That is level,
-      not faster, so G7 is not met.
+    - **Where it stands.** Through the staged public API at `ce99443fe`,
+      Basalt is 1.182× (1.167–1.198) on new renders, so G7 is not met.
+      Earlier figures (1.04×, and 1.009× with `basalt/shape-identity`)
+      timed the direct entry point, which skips paint certification, and
+      understated the gap.
 
 ## 11. Sources
 
