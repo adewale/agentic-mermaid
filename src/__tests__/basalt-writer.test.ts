@@ -1372,6 +1372,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       const backdrop = writeGraphDocument(recorded, { pageBackdrop: true })
       expect(readConstructedGraphPaintInputs(backdrop).program).toBe(binding.program)
       expect(binding.creation.complete).toBe(false)
+      expect(binding.creation.uncertain).toBe(false)
     }
   })
 
