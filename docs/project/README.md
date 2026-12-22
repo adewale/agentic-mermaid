@@ -16,6 +16,7 @@ code/tests, not dated inventories.
 | [MCP interop](mcp-client-interop-verification-plan.md) | Implemented TypeScript lane, instrumented Python probe and recorded manual client coverage; includes the completed TEST-4 verification record. |
 | [Brand/family design record](brand-primitives-plan.md) | Design rationale and completed rollout; current architecture lives in the [system hub](../design/system/README.md). Old report/receipt tables are not current gates. |
 | [Basalt pipeline plan](basalt-backend-plan.md) | Proposed end-to-end rendering pipeline: contract, Trident baseline procedure, gates and sub-agent lanes. Status and owner decisions are PERF-2. |
+| [Basalt adversarial review](basalt-review.md) | Findings from the owner's three-hourly adversarial review of the Basalt work, with the integrator's response to each (plan §10, decision 10). |
 | [Divergences](divergences.md) | Deliberate product boundaries, not feature requests. |
 | [Correctness policy](correctness-policy.md) | How existing family decisions distinguish product defects from compatibility-only demands, including the eight-family review. |
 | [Lessons learned](lessons-learned.md) | Engineering lessons, not mandatory restoration of historical machinery. |
