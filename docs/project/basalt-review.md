@@ -141,7 +141,7 @@ Response: **In progress.** Generation/ABA machinery is gone, but qualified `5ac9
   - Rows visited per query are of the order of the hits.
   - G1, G3 and G4 are unchanged.
 
-Response: **In progress.** `49fbdac98` joins incremental kind/role buckets, actual write/undo updates, logical rows, ordered deduplicated hits and cached metadata. The rounding fallback remains. Joined focused checks pass: 94 tests, 52,164 assertions. Full public/receipt replay and quiet profiling are pending; no speed target is claimed.
+Response: **In progress.** `49fbdac98` joins incremental kind/role buckets, actual write/undo updates, logical rows, ordered deduplicated hits and cached metadata. The rounding fallback remains. Joined focused checks pass: 94 tests, 52,164 assertions. At clean `19573724f`, public 656/656 in two styles and ordinary 217×2×3-runtime receipts/events/revisions are exact prior `5ac`. Core/repository checks pass. Quiet profiling is pending; no speed target is claimed.
 
 ### R1-4. The graph writer re-validates its own recipes and runs the old custody walkers (important)
 
@@ -193,4 +193,4 @@ Response: **In progress.** Decision 11 requires explicit Phase A charges for bud
   - One escaper definition remains.
   - Writer tests pass, and G1 is 656/656.
 
-Response: **Implemented; qualification pending.** `bcc51fb35` shares the SVG document shell and display-text escaping, preserving attribute order, shadow rewrite, protected compaction, diagnostics and hashing. Owning tests and joined core/repository checks pass. Full public replay remains pending.
+Response: **Fixed.** `bcc51fb35` shares the SVG document shell and display-text escaping, preserving attribute order, shadow rewrite, protected compaction, diagnostics and hashing. Owning tests and joined core/repository checks pass. At `19573724f`, public replay is 656/656 in default and registered `look:tufte` styles; ordinary replay across three runtimes preserves receipts, events and revisions.

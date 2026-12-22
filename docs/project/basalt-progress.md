@@ -7,17 +7,17 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `5ac92ca8a`; normal pushes include the matching log.
+  source checkpoint: `19573724f`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
 - Current priority: decisions 8–11 and §4.5. Admission owns caller input;
   internal data is mutable, with one undo log. SDK/cache Swimlane dispatch and
-  shared SVG shell are integrated; full replay is pending.
+  shared SVG shell and incremental index are qualified for functional parity.
 - Active lanes: `basalt/route-point-values` closes readonly consumers for actual
   borrowed paths; `basalt/recorder-owned` removes redundant recipe checks with
   explicit compatibility accounting. Incremental index `49fbdac98` is joined
-  and passes focused checks, pending replay and profiling. Root integrates.
+  and passes public/repeated multi-runtime replay; quiet profiling is pending. Root integrates.
   Preserve branches/worktrees; cherry-pick code checkpoints only.
-- Exact `5ac92ca8a` passes public SVG 656/656 in default and `look:tufte`
+- Exact `19573724f` passes public SVG 656/656 in default and `look:tufte`
   styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
   are unchanged. The sole event change is one deleted final-security inspection;
@@ -39,8 +39,8 @@ integration decisions and evidence; it is not a second backlog.
 
 Read lane `STATUS.md`, inspect `git status`, and check remote heads before
 resuming. Evidence stays outside Git; the entries below record commands,
-revisions, outcomes and limits. WIP remote checkpoint `bcc51fb35` is saved; normal remote remains qualified
-source `5ac92ca8a`.
+revisions, outcomes and limits. Normal remote is advancing to qualified source `19573724f` with this log.
+Transform/point/recipe work is saved separately until joined qualification.
 
 ## Delivery rules
 
@@ -78,6 +78,24 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — SDK, shell and index functionally qualified
+
+At clean `19573724f`, core then pinned repository typechecks pass. Default and
+registered `style: 'look:tufte'` public comparisons each match all 656 original9dd
+SVGs. Ordinary 217 inputs twice in Bun, Node and Chromium give 1,302 calls with
+no failures or runtime/repetition differences. SVG, route, optimization, paint,
+diagnostics, events and private revisions match prior `5ac92ca8a`. Against9dd,
+the existing explicit paint-scope downgrade is the only paint difference; every
+other field is exact. Evidence: `/workspace/basalt-artifacts/g4-19573724f/` and
+`/workspace/basalt-evidence/sdk-document-index-{core,repo}.log`. Initial sandbox
+Node/Chromium failures and unchanged elevated replays are retained.
+
+Source literal report (not a gate): 11014 non-test Basalt lines; freeze,
+descriptor/prototype/Reflect/Proxy/structuredClone counts: 0/0/1/0/0/0.
+Details: `/workspace/basalt-evidence/joined-sdk-shell-index-counts.json`.
+No later speed, payload, whole-paint or cutover claim. Point-store, recipe and
+actual emitted-transform work remains separate until combined qualification.
 
 ### 2026-12-22 — SDK, shared document and incremental index join (WIP)
 
