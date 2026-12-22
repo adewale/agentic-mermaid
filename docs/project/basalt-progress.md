@@ -83,6 +83,29 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Existing balanced and contraction source lifecycles
+
+- Integrated source-only `dc4d87c15`/`aaf8ccc29` (runtime `26f5c2b2c`).
+  Existing balanced eligibility/exclusions, optional budget, fallback-selected
+  recertification, raw nonregression vector/read order, retained receipt and
+  selection event now use required handle callbacks with genuine legacy adapters.
+  Cold numeric balanced continuation remains a separate in-progress binding.
+- Balanced source proof8/8 is exact against actual9dd full outputs and paid
+  ledger, with clean unchanged before/after sources. Accepted, attempted-but-
+  unselected and skipped controls remain distinct. Source113/548 tests pass.
+- Existing cost/contraction option projection and ordered expansion/join/claim/
+  construction reindex use one controller. Source frozen082 proof7/7 exactly
+  matches contracted kernel/pass checkpoints and expanded final/public views.
+  Four directional/grouped21, stacked19, fan20 and fan23 are enrolled owning
+  cases; canonical scan finds zero contraction cases among217 Flow/State real
+  corpus inputs. This is preservation of an existing branch, not a new rule.
+  Direct same-slab publication/generation binding is not yet integrated.
+- Root135 tests/7,804 assertions across six affected files, lint5 and canonical
+  core/pinned repository typechecks pass; public SVG656/656 exact,0failed/not-run.
+  Logs use balanced-junction-source-integration-*; independent reports are
+  balanced-source-frozen-comparison.* and junction-shared-frozen-comparison.*.
+  No cache/viewport/public gate, paint, speed or family cutover claim.
+
 ### 2026-12-22 — Shared normalized mark fields for source accounting
 
 - Integrated `ea78b15f8` (runtime `7fa68ce0f`): existing shape/text/connector/
