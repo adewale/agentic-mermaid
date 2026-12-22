@@ -9,7 +9,9 @@ import type { RouteTitle } from './title.ts'
 import { observeRouteStage } from './observation.ts'
 import { retainGraphProductionSource } from '../source-inputs.ts'
 import { expandJunctionRoutes, type JunctionContraction } from '../../../layout/junction-contraction.ts'
-import { graphEdgePresentation } from '../../../layout/passes/elk-edges.ts'
+import { graphEdgePresentation, joinLayoutSegments, type EdgeSegment } from '../../../layout/passes/elk-edges.ts'
+import type { MarginInfo } from '../../../layout/geometry.ts'
+import { graphTextBlock } from '../../../graph-text.ts'
 import { captureRouteLaneInputs, type RouteLaneInputs, type RouteLaneNode, type RouteLaneGroup, type RouteProducerAccess, type RoutePresentationOwnData } from './lane-inputs.ts'
 import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, reindexConstructedGeometryRoute, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
 import { bindLayoutRouteEligibility, ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
@@ -18,7 +20,7 @@ import type { GraphPlacementInputObservation } from '../../../layout-engine.ts'
 import type { MermaidGraph, MermaidNode, MermaidSubgraph, PositionedEdge, StateNoteSpec } from '../../../types.ts'
 import type { resolveNodeInlineStyle } from '../../../color-resolver.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
-import { isImmutableDisplayTextPart, type LabelContent } from '../../../shared/display-text.ts'
+import { isImmutableDisplayTextPart, resolveLabelContent, type LabelContent } from '../../../shared/display-text.ts'
 import type { LayoutAuthoredGraph } from '../../../layout/certification.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
 import type { Rectangle } from '../../../shared/rectangle.ts'
@@ -337,7 +339,15 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const captureEdge = (row: RouteEdge, createdOwnData?: RoutePresentationOwnData): void => {
     const source = graphEdges[row.sourceIndex], presentation = row.presentation
     if (!source) changedLayoutInputs()
-    const verifySource = retainDataFields(source, ['id', 'source', 'target', 'style', 'label']), verifyPresentation = retainDataFields(presentation, ['id', 'source', 'target', 'edgeIndex', 'style', 'label', 'inlineStyle'])
+    const keys = ['id', 'source', 'target', 'edgeIndex', 'style', 'label', 'inlineStyle'] as const
+    const fieldsFor = (data: RoutePresentationOwnData): readonly (ResolvedDataField | undefined)[] => keys.map(key => {
+      const field = data.fields.find(field => field.key === key)
+      return field ? { owner: data.presentation, value: field.value, present: true } : undefined
+    })
+    // Only an actual initial constructor birth can shorten the ORIGINAL
+    // presentation guard. Later private copies cannot upgrade unknown input.
+    const beforeOwn = createdOwnData && createdOwnData.presentation === presentation ? fieldsFor(createdOwnData) : undefined
+    const verifySource = retainDataFields(source, ['id', 'source', 'target', 'style', 'label']), verifyPresentation = retainDataFields(presentation, keys.filter((_, at) => !beforeOwn?.[at]))
     const inlineStyle = presentation.inlineStyle, verifyStroke = inlineStyle && retainDataFields(inlineStyle, ['stroke-width'])
     const inlineStrokeWidth = inlineStyle?.['stroke-width']
     if (inlineStrokeWidth !== undefined && typeof inlineStrokeWidth !== 'string') changedLayoutInputs()
@@ -371,6 +381,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         return field.value as RouteEdge['presentation']['routeCertificate']
       },
     })
+    let ownData = createdOwnData, checkedOwn = createdOwnData, currentOwn = beforeOwn
     const verify = () => {
       verifySource(); verifyPresentation(); verifyStroke?.()
       const actual = edges[at], identity = placement.identities.entries[row.owner]
@@ -378,14 +389,15 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         || geometry.paths.owner[row.path] !== row.owner || identity?.from !== row.from || identity.to !== row.to) changedLayoutInputs()
       // Label/certificate edits replace rows and may replace the presentation;
       // all immutable occurrence fields still have to match their add boundary.
-      for (const key of ['id', 'source', 'target', 'edgeIndex', 'style', 'label', 'inlineStyle'] as const) {
-        const before = resolveDataField(presentation, key), field = resolveDataField(actual.presentation, key)
+      const current = ownData?.presentation === actual.presentation ? ownData : undefined
+      if (checkedOwn !== current) { checkedOwn = current; currentOwn = current ? fieldsFor(current) : undefined }
+      for (const [index, key] of keys.entries()) {
+        const before = beforeOwn?.[index] ?? resolveDataField(presentation, key), field = currentOwn?.[index] ?? resolveDataField(actual.presentation, key)
         const owner = before.owner === presentation ? actual.presentation : before.owner
         if (Object.getPrototypeOf(actual.presentation) !== Object.getPrototypeOf(presentation) || field.present !== before.present || field.owner !== owner || field.value !== before.value) changedLayoutInputs()
       }
       currentLabel()
     }
-    let ownData = createdOwnData
     const expectedGeneration = generation
     edgeGuards.push(Object.assign(verify, {
       presentationOwnData(): RoutePresentationOwnData | undefined {
@@ -510,6 +522,18 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       ...(edge.label === undefined ? {} : { label: anchorReferences.get(edge.label) }) })
   }
   const hasConstructed = (at: number): boolean => hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path))
+  const appendEdge = (value: Omit<RouteEdge, 'path' | 'label' | 'labelPositionPresent'>, points: readonly { x: number; y: number }[], label?: { x: number; y: number }, ownData?: RoutePresentationOwnData): number => {
+    const at = edges.length, pointCount = points.length, path = writePath(value.owner, points)
+    const anchor = label ? geometry.appendPoint({ owner: value.owner, role: 'text-anchor', ...label }) : undefined
+    publishSourcePath(path, points)
+    if (anchor !== undefined && label) { sourceAnchor(anchor, sourceReads.get(label)); anchorReference(anchor, reference(pointReads, label)) }
+    const visible = value.presentation.style !== 'invisible'
+    addContributions(visible, pointCount, 1)
+    remember(() => { edges.length = at; layoutEdges.length = at; edgeGuards.length = at; bundleTokens.length = at; bundleMembers.delete(at); addContributions(visible, pointCount, -1) })
+    bundleTokens.push(Object.freeze({}))
+    const row = Object.freeze({ ...value, path, labelPositionPresent: true, ...(anchor !== undefined ? { label: anchor } : {}) })
+    captureEdge(row, ownData); edges.push(row); return at
+  }
   const storage = {
     /** Complete metadata capture at the real authored-route publication.
      * Unknown complete facts do not disable the established partial reader. */
@@ -625,16 +649,19 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       remember(() => { notes[at] = note }); notes[at] = Object.freeze({ ...note, leader })
     },
     addEdge(value: Omit<RouteEdge, 'path' | 'label' | 'labelPositionPresent'>, points: readonly { x: number; y: number }[], label?: { x: number; y: number }): number {
-      const at = edges.length, pointCount = points.length, path = writePath(value.owner, points)
-      const anchor = label ? geometry.appendPoint({ owner: value.owner, role: 'text-anchor', ...label }) : undefined
-      publishSourcePath(path, points)
-      if (anchor !== undefined && label) { sourceAnchor(anchor, sourceReads.get(label)); anchorReference(anchor, reference(pointReads, label)) }
-      const visible = value.presentation.style !== 'invisible'
-      addContributions(visible, pointCount, 1)
-      remember(() => { edges.length = at; layoutEdges.length = at; edgeGuards.length = at; bundleTokens.length = at; bundleMembers.delete(at); addContributions(visible, pointCount, -1) })
-      bundleTokens.push(Object.freeze({}))
-      const row = Object.freeze({ ...value, path, labelPositionPresent: true, ...(anchor !== undefined ? { label: anchor } : {}) })
-      captureEdge(row); edges.push(row); return at
+      return appendEdge(value, points, label)
+    },
+    /** Actual initial source-row construction. No caller presentation or
+     * immutable-fact input is accepted by this constructor path. */
+    extractSourceEdge(sourceIndex: number, row: { owner: number; parts: EdgeSegment[]; handles: number[] }, margins: MarginInfo | undefined, marginEdgeIndex: number): number {
+      let literal!: RouteEdge['presentation']
+      const presentation = Object.freeze(literal = graphEdgePresentation(graph, sourceIndex)), route = joinLayoutSegments(row.parts, Boolean(presentation.label), margins, marginEdgeIndex)
+      if (route.rerouted) marginEdgeIndex++
+      const identity = placement.identities.entries[row.owner]!
+      if (identity.from === undefined || identity.to === undefined) throw new Error('Source route requires explicit semantic endpoint owners')
+      const labelBlock = presentation.label === undefined ? undefined : graphTextBlock(resolveLabelContent(presentation.label, presentation.labelContent), storage.setup.style, 'edge')
+      appendEdge({ sourceIndex, owner: row.owner, from: identity.from, to: identity.to, presentation, labelBlock, segments: Object.freeze(row.handles) }, route.points, route.labelPosition, presentation === literal ? createdPresentationOwnData(literal) : undefined)
+      return marginEdgeIndex
     },
     /** A claim from the actual route producer. Auditors still prove current
      * geometry; retain the exact object and ordinary field insertion order. */
