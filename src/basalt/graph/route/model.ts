@@ -991,7 +991,7 @@ export function restoreCachedRouteDrawing(operation: object, request: ResolvedRe
     const id = fields.string(at, 'id'), semanticOwner = identities.intern({ id, role: 'group', ...(parent !== undefined ? { parent } : {}) }), reference = groups.length, children: number[] = []
     if (groupIds.has(id)) throw new TypeError('Final source has duplicate groups')
     groupIds.set(id, semanticOwner)
-    const source = selected(at, ['id', 'label', 'labelContent', 'concurrencyRegion', 'headerMinHeight', 'titleOffset']) as RouteDrawingInputs['groups'][number]['source']
+    const source = selected(at, ['id', 'label', 'labelContent', 'concurrencyRegion', 'headerMinHeight', 'titleOffset', 'poolLane', 'sideHeader']) as RouteDrawingInputs['groups'][number]['source']
     groups.push(Object.freeze({ owner: semanticOwner, box: frame(at, semanticOwner, 'group'), source, labelBlock: block(at, 'labelBlock')!, headerHeight: fields.number(at, 'headerHeight'), children,
       inlineStyle: fields.value(at, 'inlineStyle') as RouteGroup['inlineStyle'] }))
     for (const child of fields.list(required(at, 'children'))) children.push(addGroup(child, semanticOwner))

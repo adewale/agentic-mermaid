@@ -22,7 +22,7 @@ import { xmlCarriableText } from '../../shared/text-controls.ts'
 import { buildShadowDefs, createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
 import type { PositionedGraph, RenderContext } from '../../types.ts'
 import type { GeometryView } from '../core/geometry.ts'
-import { prepareRouteRectangleDrawing, lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-graph-source.ts'
+import { prepareRouteRectangleDrawing, prepareCachedRouteRectangleDrawing, lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-graph-source.ts'
 import type { RouteStorage } from '../graph/route/model.ts'
 import type { RouteTitle } from '../graph/route/title.ts'
 import { applyRouteTitle } from '../graph/route/title.ts'
@@ -1322,6 +1322,20 @@ export function writeRouteGraphSvg(state: RouteStorage, canvas: number, request:
 export function writeRouteGraphSvgWithTitleCheck(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, afterTitle: (title: RouteTitle | undefined) => void): WrittenGraphDocument {
   if (arguments.length !== 4 || typeof afterTitle !== 'function') throw new TypeError('Selected graph finishing requires its actual title check')
   return constructRouteGraphDocument(state, canvas, request, 'final', afterTitle)
+}
+/** Internal warm continuation. The original cache operation supplies both
+ * final geometry and its checked title. Standalone title admission is intact. */
+export function writeCachedRouteGraphSvg(operation: object, request: ResolvedRenderRequest) {
+  const prepared = prepareCachedRouteRectangleDrawing(operation, request)
+  predeclareRouteDrawing(prepared.source.identities, prepared)
+  return prepared.source.withJournal(() => {
+    prepared.verify()
+    const source = Object.freeze({ identity: prepared.source.geometry.identity, revision: prepared.source.geometry.revision })
+    const recorded = recordGraph({ kind: 'route', drawing: prepared }, request.source.originalText, { visualLabels: true, document: true }) as RecordedGraphDocument
+    const output = writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
+    prepared.verify()
+    return Object.freeze({ output, source })
+  })
 }
 const nativeRecords = new WeakMap<object, RouteRectangleDrawing>()
 /** A borrowed native record is valid only at its captured live revision. */
