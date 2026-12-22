@@ -439,8 +439,13 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         if (typeof mergeEdges.value !== 'boolean') throw new TypeError('Complete route merge policy is unavailable')
         sealedLanes = captureRouteLaneInputs({ base: readRouteLayoutInputs(storage), graph, nodes, edges, groups, roots: groupRoots,
           style: setupStyle, direction: direction.value as MermaidGraph['direction'], mergeEdges: mergeEdges.value, data: resolveDataField, retain: retainDataFields,
-          verifyBase() { currentGeneration(expected); readRouteLayoutInputs(storage); keepDirection(); keepMergeEdges() }, point, pathPoints, sourceReferences,
-          hasConstructed, isBundled: at => bundleMembers.has(at), ownsInputs: () => ownsInputs(setupStyle),
+          verifyBase() { currentGeneration(expected); readRouteLayoutInputs(storage); keepDirection(); keepMergeEdges() },
+          point(at) { currentGeneration(expected); return point(at) },
+          pathPoints(at) { currentGeneration(expected); return pathPoints(at) },
+          sourceReferences(at) { currentGeneration(expected); return sourceReferences(at) },
+          hasConstructed(at) { currentGeneration(expected); return hasConstructed(at) },
+          isBundled(at) { currentGeneration(expected); return bundleMembers.has(at) },
+          ownsInputs() { currentGeneration(expected); return ownsInputs(setupStyle) },
         })
       } catch (error) { laneError = error }
       try {

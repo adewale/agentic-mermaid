@@ -171,7 +171,8 @@ test('junction publication invalidates contracted readers and saved writers whil
     runRouteGraphStages(state, input.tracks)
     const canvas = appendFinalRouteCanvas(state), slab = state.geometry, dimensions = [slab.boxes.width[canvas], slab.boxes.height[canvas]]
     const layout = readRouteLayoutInputs(state), lanes = readRouteLaneInputs(state), final = readRouteFinalInputs(state), notes = readRouteNoteInputs(state), write = readRouteProducerAccess(state)
-    const setRoute = write.setRoute, keptAt = state.edges.findIndex(edge => edge.presentation.id === 'kept'), original = state.edges[keptAt]!, references = lanes.sourceReferences(keptAt)
+    const setRoute = write.setRoute, savedReferences = lanes.sourceReferences, savedPoint = lanes.point, savedConstruction = lanes.hasConstructed
+    const keptAt = state.edges.findIndex(edge => edge.presentation.id === 'kept'), original = state.edges[keptAt]!, references = lanes.sourceReferences(keptAt)
     const frame = write.checkpoint(), before = slab.snapshot()
     expect(() => write.publishJunctionExpansion()).toThrow('checkpoint')
     expect(slab.snapshot()).toEqual(before)
@@ -198,6 +199,11 @@ test('junction publication invalidates contracted readers and saved writers whil
     expect(() => lanes.verify()).toThrow('generation')
     expect(() => final.verify()).toThrow('generation')
     expect(() => notes.verify()).toThrow('generation')
+    expect(() => savedReferences(0)).toThrow('generation')
+    expect(() => savedPoint(0)).toThrow('generation')
+    // Construction already checks its captured occurrence before the bound
+    // callback; either custody refusal must precede any returned proof.
+    expect(() => savedConstruction(0)).toThrow()
     expect(() => setRoute(0, [])).toThrow('generation')
     expect(() => write.beginSourceValueCopy()).toThrow('generation')
     const current = readRouteLaneInputs(state), row = state.edges.find(edge => edge.presentation.id === 'kept')!, at = state.edges.indexOf(row)
@@ -206,7 +212,11 @@ test('junction publication invalidates contracted readers and saved writers whil
     expect(row.owner).toBe(original.owner)
     expect(current.sourceReferences(at)).toEqual(references)
     expect(current.sourceReferences(at).points).toBe(references.points)
+    expect(current.sourceReferences(at).vertices).toBe(references.vertices)
     expect(current.sourceReferences(at).label).toBe(references.label)
+    expect(row.presentation.routeCertificate?.edgeIndex).toBe(400)
+    expect(row.presentation.routeCertificate?.sourcePortAssignment).toBe(original.presentation.routeCertificate?.sourcePortAssignment)
+    expect(row.presentation.routeCertificate?.targetPortAssignment).toBe(original.presentation.routeCertificate?.targetPortAssignment)
     expect(() => readRouteProducerAccess(state).publishJunctionExpansion()).toThrow('pending')
     expect(state.graph).toBe(producer.graph)
   })
