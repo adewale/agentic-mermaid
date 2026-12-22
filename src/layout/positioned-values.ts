@@ -122,6 +122,9 @@ export interface FlatFinalGraphProgram {
   readonly weight: number
 }
 
+export const sourceMapEntries = Map.prototype.entries, sourceSetValues = Set.prototype.values
+export const sourceMapNext = Object.getPrototypeOf(new Map().entries()).next as MapIterator<[unknown, unknown]>['next']
+export const sourceSetNext = Object.getPrototypeOf(new Set().values()).next as SetIterator<unknown>['next']
 /** Final root assembly, in original source order. Only the compatibility
  * sink builds an object; the direct sink appends these fields to flat rows. */
 export function assembledGraphFields<Value, Result>(read: {

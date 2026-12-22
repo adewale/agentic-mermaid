@@ -2,12 +2,9 @@ import { estimatedResidency } from '../experimental/cache-residency.ts'
 import { positionedCustodyProof } from '../experimental/positioned-custody.ts'
 import { transferConstructedBundleRoute } from './bundle-routes.ts'
 import { isImmutablePixelTextPart } from '../shared/prepared-text.ts'
-import { finalPositionedOwner, isFinishedPositionedGraph, finishPositionedGraph, freezePositionedGraph, type FlatFinalGraphProgram, type FinalSourceValue, type FinalGraphSnapshotOperations } from './positioned-values.ts'
+import { sourceMapEntries, sourceSetValues, sourceMapNext, sourceSetNext, finalPositionedOwner, isFinishedPositionedGraph, finishPositionedGraph, freezePositionedGraph, type FlatFinalGraphProgram, type FinalSourceValue, type FinalGraphSnapshotOperations } from './positioned-values.ts'
 import type { PositionedGraph } from '../types.ts'
 
-const sourceMapEntries = Map.prototype.entries, sourceSetValues = Set.prototype.values
-const sourceMapNext = Object.getPrototypeOf(new Map().entries()).next as MapIterator<[unknown, unknown]>['next']
-const sourceSetNext = Object.getPrototypeOf(new Set().values()).next as SetIterator<unknown>['next']
 /** Called only at the original final-positioning seam, after its projection.
  * The source graph belongs to its actual final constructor, not a supplied flag.
  * A function, symbol, accessor or unmodelled object declines flat retention.
