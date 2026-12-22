@@ -836,10 +836,10 @@ export function documentOpen(fields: {
 /** Lower bounded, source-owned icon paths without recovering geometry from SVG.
  * Each path carries the paint; the group's open tag carries hooks and the
  * transform only. */
-export type PathArtworkFields = {
+export type PathArtworkFields<Path = string, Slot = string> = {
   id: string
-  paths: readonly string[]
-  open: string
+  paths: readonly Path[]
+  open: Slot
   paint: MarkPaint
   transform?: SceneTransform
   owner?: SceneOwner
@@ -862,13 +862,16 @@ export const writtenMarks = {
   pathArtwork: (fields: PathArtworkFields): GroupMark => drawPathArtwork({ shape: writtenMarks.shape, group }, fields),
 }
 
-/** Share icon lowering with the immediate direct-drawing writer. */
-export function drawPathArtwork<T, G>(factory: {
-  shape(fields: Parameters<typeof shape>[0]): T
-  group(fields: Omit<Parameters<typeof group>[0], 'children'> & { children: Array<{ node: T; indent: number }> }): G
-}, fields: PathArtworkFields): G {
+/** Original artwork field program. A closed consumer supplies its actual
+ * source path operation and opaque shell slots; only the compatibility sink
+ * asks for literal d/open/close values. No path parser or schema copy. */
+export interface PathArtworkProgramFactory<Path, Slot, T, G> {
+  shape(fields: ShapeMarkFields<{ kind: 'path'; d: Path }>): T
+  group(fields: Omit<Parameters<typeof group>[0], 'children' | 'open' | 'close'> & { open: Slot; close: Slot; children: Array<{ node: T; indent: number }> }): G
+}
+export function drawPathArtworkProgram<Path, Slot, T, G>(factory: PathArtworkProgramFactory<Path, Slot, T, G>, fields: PathArtworkFields<Path, Slot>, close: Slot): G {
   return factory.group({
-    id: fields.id, role: 'icon', open: fields.open, close: '</g>',
+    id: fields.id, role: 'icon', open: fields.open, close,
     ...(fields.transform ? { transform: fields.transform } : {}),
     ...(fields.owner ? { owner: fields.owner } : {}),
     ...(fields.channels ? { channels: fields.channels } : {}),
@@ -881,4 +884,11 @@ export function drawPathArtwork<T, G>(factory: {
       }),
     })),
   })
+}
+/** Share icon lowering with the immediate direct-drawing writer. */
+export function drawPathArtwork<T, G>(factory: {
+  shape(fields: Parameters<typeof shape>[0]): T
+  group(fields: Omit<Parameters<typeof group>[0], 'children'> & { children: Array<{ node: T; indent: number }> }): G
+}, fields: PathArtworkFields): G {
+  return drawPathArtworkProgram(factory, fields, '</g>')
 }
