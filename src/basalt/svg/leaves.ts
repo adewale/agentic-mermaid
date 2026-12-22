@@ -29,6 +29,8 @@ export interface PreparedTextOperation extends LeafBase {
   readonly kind: 'prepared-text'
   readonly primitive: Readonly<{ kind: 'point'; index: number }>
   readonly text: number
+  readonly baselineShift?: 0
+  readonly dataIcon?: string
   readonly anchor: 'start' | 'middle' | 'end'
 }
 export type LeafOperation = RectangleOperation | PreparedTextOperation
@@ -124,7 +126,7 @@ function captureLeafPaintList<Unit extends PixelGeometryUnit>(slab: GeometrySlab
   const retained = Object.freeze([...texts])
   for (const block of retained) if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block)) throw new TypeError('Writer requires genuine immutable prepared pixel text')
   const captured = operations.map(input => {
-    keys(input, input.kind === 'rect' ? ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'rx', 'ry', 'diagnosticIdentity'] : ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'text', 'anchor', 'diagnosticIdentity'])
+    keys(input, input.kind === 'rect' ? ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'rx', 'ry', 'diagnosticIdentity'] : ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'text', 'anchor', 'diagnosticIdentity', 'baselineShift', 'dataIcon'])
     reference(input.owner, roster.length)
     if (input.identity !== undefined) {
       reference(input.identity, roster.length)
@@ -149,9 +151,11 @@ function captureLeafPaintList<Unit extends PixelGeometryUnit>(slab: GeometrySlab
     reference(input.primitive.index, geometry.points.owner.length); reference(input.text, retained.length)
     if (geometry.points.owner[input.primitive.index] !== input.owner || geometry.points.role[input.primitive.index] !== 'text-anchor') throw new TypeError('Text anchor ownership or role disagrees with slab')
     if (!['start', 'middle', 'end'].includes(input.anchor)) throw new TypeError('Unsupported text anchor')
+    if (input.baselineShift !== undefined && input.baselineShift !== 0) throw new TypeError('Unsupported text baseline')
+    if (input.dataIcon !== undefined) carriable(input.dataIcon)
     const block = retained[input.text]!
     if (block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined) throw new TypeError('Writer font family must be non-fetching safe CSS')
-    return Object.freeze({ ...base, kind: 'prepared-text' as const, primitive: Object.freeze({ kind: 'point' as const, index: input.primitive.index }), text: input.text, anchor: input.anchor })
+    return Object.freeze({ ...base, kind: 'prepared-text' as const, primitive: Object.freeze({ kind: 'point' as const, index: input.primitive.index }), text: input.text, anchor: input.anchor, ...(input.baselineShift !== undefined ? { baselineShift: input.baselineShift } : {}), ...(input.dataIcon !== undefined ? { dataIcon: input.dataIcon } : {}) })
   })
   const list = Object.freeze({ geometry, identities: roster, texts: retained, operations: Object.freeze(captured) })
   ownedLists.add(list)
@@ -212,12 +216,12 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     } else {
       const at = op.primitive.index, block = list.texts[op.text]!
       const x = list.geometry.points.x[at]! * scale, y = list.geometry.points.y[at]! * scale
-      let attrs = hooks() + attribute('text-anchor', op.anchor)
+      let attrs = hooks() + (op.dataIcon !== undefined ? attribute('data-icon', op.dataIcon) : '') + attribute('text-anchor', op.anchor)
       if (block.fontFamily) attrs += attribute('font-family', block.fontFamily)
       attrs += attribute('font-size', block.fontSize) + attribute('font-weight', block.fontWeight)
       if (block.letterSpacing !== 0) attrs += attribute('letter-spacing', block.letterSpacing)
       attrs += paint() + identity()
-      svg = renderMultilineText(block, x, y, block.fontSize, attrs.slice(1), 0.35, block.prepared.display === 'literal', emission => textEmission.push(emission))
+      svg = renderMultilineText(block, x, y, block.fontSize, attrs.slice(1), op.baselineShift ?? 0.35, block.prepared.display === 'literal', emission => textEmission.push(emission))
       // Read the actual emitter's root spelling. Descendant records remain
       // attached below; their presence does not constitute a glyph/ink proof.
       const root = textEmission.find(emission => emission.kind === 'root')!
