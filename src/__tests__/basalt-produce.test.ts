@@ -117,7 +117,7 @@ test('junction publication retains kept paths and references through nested roll
     const { revision: _restoredRevision, ...restored } = slab.snapshot()
     expect(restored).toEqual(before)
     expect(state.edges).toBe(beforeRows)
-    for (const [at, edge] of state.edges.entries()) expect(edge.data).toBe(beforeData[at])
+    for (const [at, edge] of state.edges.entries()) expect(beforeData[at]).toBe(edge.data)
     const { revision: _lateBeforeRevision, ...lateBefore } = slab.snapshot()
     const discarded: Array<{ read: RouteStorage['lanes']; write: RouteStorage }> = []
     expect(() => withRouteStageObserver((pass, current) => {
