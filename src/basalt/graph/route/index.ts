@@ -1,20 +1,22 @@
+import { observeRouteStage } from './observation.ts'
 export { alignRouteLayers } from './align.ts'
 import type { MermaidGraph } from '../../../types.ts'
 import type { DirectPlacement } from '../place/direct.ts'
 import type { DensePlacementTopology } from '../place/topology.ts'
-import { createRouteStorage, type RoutingSetup } from './model.ts'
+import { createRouteStorage, type RoutingSetup, type RouteJunctionInput } from './model.ts'
 import { orderRouteConcurrencyRegions, prepareRouteNodes } from './prepare.ts'
 import { extractSourceRoutes, keepRouteGroupEndsOffCorners } from './extract.ts'
 
 /** First executable stage only. Later stages are deliberately not delegated to
  * the legacy whole pipeline, nor is legacy final geometry copied into storage. */
-export function extractDirectRoutes(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup) {
-  const state = createRouteStorage(placement, topology, graph, setup)
+export function extractDirectRoutes(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup, junction?: RouteJunctionInput) {
+  const state = createRouteStorage(placement, topology, graph, setup, junction)
   orderRouteConcurrencyRegions(state)
   prepareRouteNodes(state)
   extractSourceRoutes(state)
   const contacts = keepRouteGroupEndsOffCorners(state)
   state.sealLaneInputs()
+  observeRouteStage('extractEdgesRecursively', state)
   return { state, contacts }
 }
 
@@ -44,3 +46,5 @@ export { repairRoutePostFreeze } from './post-freeze.ts'
 export { placeRouteCaptions } from './labels.ts'
 export { translateRouteOrigin } from './origin.ts'
 export { runRouteGraphStages, runRouteFinishingStage, runRouteStateNoteStage } from './pipeline.ts'
+
+export { withRouteStageObserver } from './observation.ts'

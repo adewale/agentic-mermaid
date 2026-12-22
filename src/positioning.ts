@@ -234,6 +234,12 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     }
     return result
   })
+  return withRequestLayoutOptimization(request, position)
+}
+
+/** The existing isolated request allowance. Internal phases may still share
+ * their actual enclosing allowance; new graphical requests use this scope. */
+export function withRequestLayoutOptimization<T>(request: ResolvedRenderRequest, run: () => T): T {
   const optimization = layoutOptimization(Boolean(request.renderOptions.graphLayout?.quality || request.renderOptions.graphLayout?.viewport))
-  return optimization ? optimization.withLayoutOptimizationBudget(request, request.renderOptions.graphLayout, position, true) : position()
+  return optimization ? optimization.withLayoutOptimizationBudget(request, request.renderOptions.graphLayout, run, true) : run()
 }

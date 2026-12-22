@@ -29,7 +29,7 @@ import { observeElkPlacement, elkLayoutSync, fitElkSizesToLayoutGrid, snapElkLay
 import { graphEdgeMarkerPaintRegions } from './graph-connectors.ts'
 import { DeferredDependencyError, directionToElk, runElkGraphBackend } from './layout/backend.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
-import { certifyCandidate, certifyLayoutPlacementCandidates, certifyLayoutCandidates, type LayoutCertificationCandidate, LayoutCertificationError, positionedGeometryFindings, retainSelection, withinLayoutPreferenceBudget } from './layout/certification.ts'
+import { certifyCandidate, certifyLayoutPlacementCandidates, certifyLayoutCandidates, type LayoutCertificationCandidate, type LayoutCertificationReceipt, type LayoutCandidateResult, type CertifiedSelection, LayoutCertificationError, positionedGeometryFindings, retainSelection, withinLayoutPreferenceBudget } from './layout/certification.ts'
 import type { MarginInfo } from './layout/geometry.ts'
 import { calculatePathMidpoint, DEFAULTS, findSubgraph, flattenGroupBounds, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossSize, nodeCrossStart, nodeMainCenter, nodeMainSize, nodeMainStart, pointAtPathDistance, polylineLength, positionedNodeCenter, boxesWithinGap } from './layout/geometry.ts'
 import type { LayoutPass, PassContextBase, PassMetrics, RubricMetric } from './layout/pass.ts'
@@ -2050,6 +2050,15 @@ export function prepareGraphLayoutText(graph: MermaidGraph, style: ResolvedRende
   return graphWithDisplayCaptions(graphWithNodeFontText(graph, style), style)
 }
 
+/** The source's pre-text route-curve projection, shared with cold direct
+ * production. Keep the original graph when there are no declared curves. */
+export function graphWithLayoutLinkCurves(graph: MermaidGraph): MermaidGraph {
+  return graph.linkCurves?.size ? {
+    ...graph,
+    edges: graph.edges.map((edge, index) => ({ ...edge, curve: edge.curve ?? graph.linkCurves!.get(index) ?? graph.linkCurves!.get('default') })),
+  } : graph
+}
+
 /**
  * Lay out a parsed MermaidGraph using ELK.js (synchronous).
  * Returns a fully positioned graph ready for rendering.
@@ -2058,10 +2067,7 @@ export function layoutGraphSync(
   graph: MermaidGraph,
   options: LayoutEngineOptions = {}
 ): PositionedGraph {
-  if (graph.linkCurves?.size) graph = {
-    ...graph,
-    edges: graph.edges.map((edge, index) => ({ ...edge, curve: edge.curve ?? graph.linkCurves!.get(index) ?? graph.linkCurves!.get('default') })),
-  }
+  graph = graphWithLayoutLinkCurves(graph)
   const optimization = layoutOptimization(Boolean(options.graphLayout?.quality || options.graphLayout?.viewport))
   return finishPositionedGraph(withRouteMarkerCache(() => optimization ? optimization.withLayoutOptimizationBudget(graph, options.graphLayout, () => layoutGraphWithBudget(graph, options)) : layoutGraphWithBudget(graph, options)))
 }
@@ -2278,19 +2284,7 @@ function layoutCandidate(
   // with post-compaction + forced model order. Crash-freedom is part of this
   // renderer's contract, so degrade through progressively plainer option
   // sets; the route-contract pass repairs whatever the survivor produces.
-  const ladder: Array<Record<string, string>> = [
-    {},
-    { 'elk.layered.feedbackEdges': 'false' },
-    { 'elk.layered.feedbackEdges': 'false', 'elk.layered.compaction.postCompaction.strategy': 'NONE' },
-    {
-      'elk.layered.feedbackEdges': 'false',
-      'elk.layered.compaction.postCompaction.strategy': 'NONE',
-      'elk.layered.crossingMinimization.forceNodeModelOrder': 'false',
-      'elk.layered.highDegreeNodes.treatment': 'false',
-    },
-  ]
-  // A graph above the layout cost thresholds keeps the plainest fallback only.
-  const degradations = options.layoutCost ? [ladder[0]!, ladder[ladder.length - 1]!].slice(0, options.layoutCost.maxElkAttemptsPerCandidate) : ladder
+  const degradations = graphPlacementDegradations(options)
   let result: ElkNode | undefined
   let lastError: unknown
   let degradationReason = 'exception'
@@ -2328,16 +2322,59 @@ function layoutCandidate(
   return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual, tracks)
 }
 
+/** Exact source placement retry options; route/canvas failures are outside
+ * this ladder. Each invocation owns fresh option records. */
+export function graphPlacementDegradations(options: Pick<LayoutEngineOptions, 'layoutCost'>): Array<Record<string, string>> {
+  const ladder: Array<Record<string, string>> = [
+    {},
+    { 'elk.layered.feedbackEdges': 'false' },
+    { 'elk.layered.feedbackEdges': 'false', 'elk.layered.compaction.postCompaction.strategy': 'NONE' },
+    {
+      'elk.layered.feedbackEdges': 'false',
+      'elk.layered.compaction.postCompaction.strategy': 'NONE',
+      'elk.layered.crossingMinimization.forceNodeModelOrder': 'false',
+      'elk.layered.highDegreeNodes.treatment': 'false',
+    },
+  ]
+  // A graph above the layout cost thresholds keeps the plainest fallback only.
+  return options.layoutCost ? [ladder[0]!, ladder[ladder.length - 1]!].slice(0, options.layoutCost.maxElkAttemptsPerCandidate) : ladder
+}
+
+export interface GraphCandidateRecipe {
+  readonly strategy: string
+  /** Required deferred materialization preserves the source's option-spread
+   * reads only when a candidate really runs, including the final fallback. */
+  options(): LayoutEngineOptions
+  readonly qualityAlternative?: boolean
+}
+
+/** The original bounded strategy array policy. `layoutCost` is the actual
+ * outer source decision, distinct from a caller's option-field spelling.
+ * Balanced order exploration and junction production remain with their owners. */
+export function graphCandidatePolicy(graph: MermaidGraph, options: LayoutEngineOptions, style: ResolvedRenderStyle, layoutCost?: LayoutCostReceipt) {
+  const compareRoutes = options.compareRoutePreferences !== false
+  const distinctHierarchy = graph.subgraphs.length > 0 && !usesSeparateHierarchy(graph, options)
+  const recipes: GraphCandidateRecipe[] = [{ strategy: 'default', options: () => options }]
+  if (!options.separateHierarchy) recipes.push({ strategy: 'separate-hierarchy', options: () => ({ ...options, separateHierarchy: true }), qualityAlternative: compareRoutes && distinctHierarchy })
+  if (!options.disableCorankFanIn && !layoutEnvFlag('APL_NO_CORANK_FANIN')) recipes.push({ strategy: 'without-corank', options: () => ({ ...options, disableCorankFanIn: true }), qualityAlternative: compareRoutes && corankFanInBalancingLabels(graph, style).size > 0 })
+  // Source reuse is decided before cost truncation. The cost branch itself
+  // suppresses reuse, just as in the original caller.
+  const reuse: LayerReuse | undefined = !layoutCost && (graph.subgraphs.length || options.graphLayout?.quality === 'balanced' || recipes.some(recipe => recipe.qualityAlternative)) ? { ranks: new Map(), slots: new Map() } : undefined
+  const allowUncertified = options.layoutSafety !== 'strict'
+  if (layoutCost) recipes.length = Math.min(recipes.length, layoutCost.maxCandidates)
+  const last = recipes.at(-1)!, materialize = last.options
+  last.options = () => ({ ...materialize(), linkRankFallback: 'unmoved' })
+  return { recipes, reuse, allowUncertified }
+}
+
 function layoutUntitledGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph {
   if (!options.graphLayout) return layoutElkGraph(graph, options)
   return runElkGraphBackend(options, () => layoutElkGraph(graph, options), (positioned, decision) => { positioned.layoutDecision = decision })
 }
 
-/** Three deterministic strategy combinations, each with the existing bounded
- * ELK option degradation ladder. No recursive retry or process-env mutation. */
-function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph
-function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions, purpose: 'placement'): Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'>
-function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions, purpose?: 'placement'): PositionedGraph | Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'> {
+/** The original authored-cost/contraction decision precedes candidate policy.
+ * The working graph is topology only; expansion occurs after its own canvas. */
+export function graphCandidateProduction(graph: MermaidGraph, requestOptions: LayoutEngineOptions) {
   // Decided from the graph alone, before any ELK work. Above a threshold,
   // complete-bipartite blocks are laid out through hidden junctions and each
   // candidate is expanded back onto the authored edges before certification.
@@ -2349,12 +2386,19 @@ function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions
     ...requestOptions, layoutCost,
     nodeSizes: new Map([...requestOptions.nodeSizes ?? [], ...contraction.blocks.map(block => [block.junction, JUNCTION_SIZE] as const)]),
   } : { ...requestOptions, layoutCost }
-  let linkRankFallback: LinkRankFallback | undefined
+  return { contraction, layoutCost, options }
+}
+
+/** Three deterministic strategy combinations, each with the existing bounded
+ * ELK option degradation ladder. No recursive retry or process-env mutation. */
+function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph
+function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions, purpose: 'placement'): Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'>
+function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions, purpose?: 'placement'): PositionedGraph | Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'> {
+  const { contraction, layoutCost, options } = graphCandidateProduction(graph, requestOptions)
   const produceCandidate = (requested: LayoutEngineOptions): PositionedGraph => {
-    const candidateOptions = linkRankFallback ? { ...requested, linkRankFallback } : requested
     return contraction
-      ? expandJunctionLayout(graph, contraction, layoutCandidate(contraction.graph, candidateOptions, reuse))
-      : layoutCandidate(graph, candidateOptions, reuse)
+      ? expandJunctionLayout(graph, contraction, layoutCandidate(contraction.graph, requested, reuse))
+      : layoutCandidate(graph, requested, reuse)
   }
   const style = resolveRenderStyle(options, options.stateVisual?.styleDefaults, options.styleFace)
   // A placement with a narrow title, or with final routes detoured around a
@@ -2362,59 +2406,62 @@ function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions
   // fails. Family placement discards these generic routes, so only titles count.
   const preferReadableTitles = (positioned: PositionedGraph) => groupsNarrowerThanTitles(positioned.groups, graph, style)
   const detoured = (positioned: PositionedGraph) => purpose !== 'placement' && TITLE_BAND_DETOURS.has(positioned)
-  const compareRoutes = options.compareRoutePreferences !== false
-  const distinctHierarchy = graph.subgraphs.length > 0 && !usesSeparateHierarchy(graph, options)
-  const candidates: LayoutCertificationCandidate[] = [{
-    strategy: 'default', produce: () => produceCandidate(options),
-    preferNext: preferReadableTitles, detoured,
-  }]
-  if (!options.separateHierarchy) {
-    candidates.push({ strategy: 'separate-hierarchy', produce: () => produceCandidate({ ...options, separateHierarchy: true }), preferNext: preferReadableTitles, detoured, qualityAlternative: compareRoutes && distinctHierarchy })
-  }
-  if (!options.disableCorankFanIn && !layoutEnvFlag('APL_NO_CORANK_FANIN')) {
-    candidates.push({ strategy: 'without-corank', produce: () => produceCandidate({ ...options, disableCorankFanIn: true }), preferNext: preferReadableTitles, detoured, qualityAlternative: compareRoutes && corankFanInBalancingLabels(graph, style).size > 0 })
-  }
+  const { recipes, reuse, allowUncertified } = graphCandidatePolicy(graph, options, style, layoutCost)
+  const candidates: LayoutCertificationCandidate[] = recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => produceCandidate(recipe.options()),
+    preferNext: preferReadableTitles, detoured, ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
+  }))
   // A second compound, balancing or order candidate can have unchanged
   // scopes and channels. Share exact subproblems only within this search.
-  const reuse: LayerReuse | undefined = !layoutCost && (graph.subgraphs.length || options.graphLayout?.quality === 'balanced' || candidates.some(c => c.qualityAlternative))
-    ? { ranks: new Map(), slots: new Map() } : undefined
   // Each placement runs the route pipeline once; bundling itself declines a
   // trunk that would cross more foreign shafts than the routes it replaces.
   // At most three ELK placements; the exceptional upper bound is three
   // placements times the four-rung ELK ladder.
   // Report layout safety still draws a graph no candidate certifies, from its
   // best drawable candidate, with an uncertified receipt; strict refuses.
-  const allowUncertified = options.layoutSafety !== 'strict'
-  if (layoutCost) candidates.length = Math.min(candidates.length, layoutCost.maxCandidates)
   // A long link is a request for distance, not a reason to draw nothing: the
   // last bounded candidate keeps its placement unmoved where no reconnect
   // route after the rank move is proven (mermaid#5094 under a styled face).
-  const last = candidates.at(-1)!, produceLast = last.produce
-  last.produce = () => {
-    linkRankFallback = 'unmoved'
-    try { return produceLast() } finally { linkRankFallback = undefined }
-  }
   if (purpose === 'placement') return certifyLayoutPlacementCandidates(graph, style, candidates, undefined, allowUncertified)
   const selected = withLayoutCost(certifyLayoutCandidates(graph, style, candidates, undefined, allowUncertified), layoutCost)
+  return improveGraphCandidateOrder(graph, options, selected, {
+    receipt: value => value.certification, produce: produceCandidate, preferNext: preferReadableTitles,
+    certify: candidate => certifyCandidate(graph, style, candidate),
+    nonRegressing: (first, other, optimization) => optimization.nonRegressingAlternative(first, other),
+    retain: selection => withLayoutCost(retainSelection(graph, selection), layoutCost),
+  })
+}
+
+export interface OptionalGraphOrderRead<Value> {
+  receipt(value: Value): LayoutCertificationReceipt | undefined
+  produce(options: LayoutEngineOptions): Value
+  preferNext(value: Value): boolean
+  certify(candidate: LayoutCertificationCandidate<Value>): LayoutCandidateResult<Value>
+  nonRegressing(first: Value, other: Value, optimization: NonNullable<ReturnType<typeof layoutOptimization>>): boolean
+  retain(selection: CertifiedSelection<Value>): Value
+}
+
+/** The maintained optional order continuation. Mandatory selection and the
+ * caller's live optimization scope remain its actual source prerequisites. */
+export function improveGraphCandidateOrder<Value>(graph: MermaidGraph, options: LayoutEngineOptions, selected: Value, read: OptionalGraphOrderRead<Value>): Value {
   // Report safety may return a drawable graph no candidate certified; it has no
   // preference score for the optional balanced search to improve on.
-  const certification = selected.certification
+  const certification = read.receipt(selected)
   if (!certification) return selected
   const before = certification.preference.selectedScore
   const optimization = layoutOptimization()
   if (options.graphLayout?.quality === 'balanced' && optimization?.layoutOptimizationEnabled('elk-order') && optimization.canExploreLayout()
     && (before.edgeCrossings > 0 || before.labelConflicts > 0) && withinLayoutPreferenceBudget(graph)
     && !options.preserveSubgraphChildOrder && !options.layoutHints?.adjacent?.length && !hasParallelPair(graph.edges)) {
-    const result = certifyCandidate(graph, style, { strategy: 'prefer-model-order',
-      produce: () => optimization.optionalLayout(() => produceCandidate({ ...options, preferModelOrder: true })) ?? selected,
-      preferNext: preferReadableTitles,
+    const result = read.certify({ strategy: 'prefer-model-order',
+      produce: () => optimization.optionalLayout(() => read.produce({ ...options, preferModelOrder: true })) ?? selected,
+      preferNext: read.preferNext,
     })
-    if (result.certified && optimization.nonRegressingAlternative(selected, result.certified.positioned)) {
+    if (result.certified && read.nonRegressing(selected, result.certified.positioned, optimization)) {
       optimization.selectedLayoutOptimization('prefer-model-order')
-      return withLayoutCost(retainSelection(graph, { selected: result.certified, reason: 'non-regressing',
+      return read.retain({ selected: result.certified, reason: 'non-regressing',
         attempts: certification.attempts + 1,
         compared: [...certification.preference.compared, { strategy: result.certified.strategy, score: result.certified.score }],
-      }), layoutCost)
+      })
     }
   }
   return selected
@@ -2426,10 +2473,16 @@ function withLayoutCost(positioned: PositionedGraph, receipt: LayoutCostReceipt 
 }
 
 function groupsNarrowerThanTitles(groups: readonly PositionedGroup[], graph: MermaidGraph, style: ResolvedRenderStyle): boolean {
+  return groupsNarrowerThanTitlesBy(groups, graph, style, { id: group => group.id, width: group => group.width, children: group => group.children })
+}
+
+/** Actual title-readability preference over genuine group handles. Source
+ * title preparation, lookup/short-circuit order and half-pixel guard stay here. */
+export function groupsNarrowerThanTitlesBy<Group>(groups: readonly Group[], graph: MermaidGraph, style: ResolvedRenderStyle, read: { id(group: Group): string; width(group: Group): number; children(group: Group): readonly Group[] }): boolean {
   return groups.some(group => {
-    const subgraph = findSubgraph(graph.subgraphs, group.id)
-    return (subgraph !== undefined && group.width + 0.5 < groupTitleWidth(subgraph, style, graphGroupTitleBlocks(graph, style).get(subgraph.id)))
-      || groupsNarrowerThanTitles(group.children, graph, style)
+    const subgraph = findSubgraph(graph.subgraphs, read.id(group))
+    return (subgraph !== undefined && read.width(group) + 0.5 < groupTitleWidth(subgraph, style, graphGroupTitleBlocks(graph, style).get(subgraph.id)))
+      || groupsNarrowerThanTitlesBy(read.children(group), graph, style, read)
   })
 }
 

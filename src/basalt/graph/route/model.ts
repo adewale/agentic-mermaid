@@ -1,5 +1,9 @@
+import { observeRouteStage } from './observation.ts'
+import { retainGraphProductionSource } from '../source-inputs.ts'
+import { expandJunctionRoutes, type JunctionContraction } from '../../../layout/junction-contraction.ts'
+import { graphEdgePresentation } from '../../../layout/passes/elk-edges.ts'
 import { captureRouteLaneInputs, type RouteLaneInputs, type RouteLaneNode, type RouteLaneGroup, type RouteProducerAccess } from './lane-inputs.ts'
-import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
+import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, reindexConstructedGeometryRoute, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
 import { bindLayoutRouteEligibility, ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout-rubric.ts'
 import type { GraphPlacementInputObservation } from '../../../layout-engine.ts'
@@ -16,7 +20,6 @@ import type { GeometryView, SpatialIndex, GeometryCheckpoint } from '../../core/
 import type { DirectPlacement } from '../place/direct.ts'
 import type { DensePlacementTopology } from '../place/topology.ts'
 import type { IdentityEntry } from '../../core/tables.ts'
-import type { graphEdgePresentation } from '../../../layout/passes/elk-edges.ts'
 
 export type RoutingSetup = GraphPlacementInputObservation['routing']
 export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
@@ -177,10 +180,19 @@ function retainDataFields(value: object, keys: readonly PropertyKey[], exactKeys
     }
   }
 }
+export { resolveDataField as resolveRouteDataField, retainDataFields as retainRouteDataFields }
 
 /** Geometry lives here, never behind PositionedGraph-shaped getters. Metadata
  * keeps source owners and prepared blocks separate from mutable slab rows. */
-export function createRouteStorage(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup) {
+export interface RouteJunctionInput {
+  readonly authored: MermaidGraph
+  readonly contraction: JunctionContraction
+  readonly owners: readonly number[]
+}
+export function createRouteStorage(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup, junction?: RouteJunctionInput) {
+  if (junction) retainDataFields(junction, ['authored', 'contraction', 'owners'])()
+  const pendingJunction = junction ? Object.freeze({ authored: junction.authored, contraction: junction.contraction, owners: Object.freeze([...junction.owners]) }) : undefined
+  const verifyJunctionSource = pendingJunction ? retainGraphProductionSource(pendingJunction.authored) : undefined
   // Identity interning is intentionally outside all geometry attempts. A
   // missing anchor can retain its authored semantic identity without rows.
   // Resolve the actual consumed Get without invoking authored accessors.
@@ -225,13 +237,17 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const old = placement.geometry
   for (let at = 0; at < old.boxes.owner.length; at++) geometry.appendBox({ owner: old.boxes.owner[at]!, role: old.boxes.role[at]!, x: old.boxes.x[at]! / 128, y: old.boxes.y[at]! / 128, width: old.boxes.width[at]! / 128, height: old.boxes.height[at]! / 128, right: old.boxes.right[at]! / 128, bottom: old.boxes.bottom[at]! / 128 })
   const portPoints = Object.freeze(placement.ports.map(port => geometry.appendPoint({ owner: old.points.owner[port.point]!, role: 'port', x: old.points.x[port.point]! / 128, y: old.points.y[port.point]! / 128 })))
-  const index = createSpatialIndex(geometry), nodes: RouteNode[] = [], groups: RouteGroup[] = [], groupRoots: number[] = [], edges: RouteEdge[] = [], notes: RouteNote[] = []
-  const bundleTokens: object[] = [], bundleMembers = new Set<number>()
+  const index = createSpatialIndex(geometry), groupRoots: number[] = [], notes: RouteNote[] = []
+  let nodes: RouteNode[] = [], groups: RouteGroup[] = [], edges: RouteEdge[] = []
+  let bundleTokens: object[] = [], bundleMembers = new Set<number>()
+  let generation = Object.freeze({}), junctionPublished = false
+  const currentGeneration = (expected: object): void => { if (generation !== expected) throw new TypeError('Route publication generation changed') }
+  const generationView = <T extends object>(value: T): T => { const expected = generation; return new Proxy(Object.freeze(value), { get(target, key, receiver) { currentGeneration(expected); return Reflect.get(target, key, receiver) } }) }
   let laneSealed = false, sealedLanes: RouteLaneInputs | undefined, laneError: unknown
   let sealedFinal: RouteFinalInputs | undefined, finalError: unknown
-  const layoutNodes: RouteLayoutNode[] = [], layoutEdges: RouteLayoutEdge[] = []
-  const nodeGuards: Array<() => void> = [], edgeGuards: Array<() => void> = []
-  const verifyGraph = retainDataFields(graph, ['nodes', 'edges']), graphNodes = graph.nodes, graphEdges = graph.edges
+  let layoutNodes: RouteLayoutNode[] = [], layoutEdges: RouteLayoutEdge[] = []
+  let nodeGuards: Array<() => void> = [], edgeGuards: Array<() => void> = []
+  let verifyGraph = retainDataFields(graph, ['nodes', 'edges']), graphNodes = graph.nodes, graphEdges = graph.edges
   const verifySetupStyle = retainDataFields(setup, ['style']), setupStyle = setup.style, verifyLineWidth = retainDataFields(setupStyle, ['lineWidth'])
   const sourceLineWidth = setupStyle.lineWidth, lineWidth = typeof sourceLineWidth === 'number' && Number.isFinite(sourceLineWidth) ? sourceLineWidth : undefined
   const captureNode = (row: RouteNode): void => {
@@ -401,10 +417,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const bundleJustifiesBends = (at: number): boolean => bundleMembers.has(at) && hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path))
   const bendContribution = (at: number): number => edges[at]!.presentation.style === 'invisible' || bundleJustifiesBends(at) ? 0 : routePointBends(geometry.paths.pointCount[edges[at]!.path]!)
   const eligibility = bindLayoutRouteEligibility(geometry, setup.style)
-  // A source private copy has its own actual, unregistered roster. Ownership
-  // remains a live execution/style/profile query, including in nested scopes.
-  let pointCopyRoster: readonly number[] | undefined
-  const ownsInputs = (style: typeof setup.style): boolean => pointCopyRoster === undefined ? eligibility(style) : ownsLayoutRouteInputs(pointCopyRoster, style)
+  // Private copies and the authored expansion each publish a fresh actual
+  // unregistered source roster. Eligibility remains a live context query.
+  let sourceRoster: readonly number[] | undefined
+  const ownsInputs = (style: typeof setup.style): boolean => sourceRoster === undefined ? eligibility(style) : ownsLayoutRouteInputs(sourceRoster, style)
   const sourceReferences = (at: number): Readonly<{ points: object; vertices: readonly object[]; label?: object }> => {
     const edge = edges[at]
     if (!edge) throw new RangeError('Unknown source route occurrence')
@@ -419,12 +435,18 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       if (laneSealed) throw new TypeError('Route lane metadata is already sealed')
       laneSealed = true
       try {
+        const expected = generation
         const direction = resolveDataField(graph, 'direction'), keepDirection = retainDataFields(graph, ['direction']), mergeEdges = resolveDataField(setup, 'mergeEdges'), keepMergeEdges = retainDataFields(setup, ['mergeEdges'])
         if (typeof mergeEdges.value !== 'boolean') throw new TypeError('Complete route merge policy is unavailable')
         sealedLanes = captureRouteLaneInputs({ base: readRouteLayoutInputs(storage), graph, nodes, edges, groups, roots: groupRoots,
           style: setupStyle, direction: direction.value as MermaidGraph['direction'], mergeEdges: mergeEdges.value, data: resolveDataField, retain: retainDataFields,
-          verifyBase() { readRouteLayoutInputs(storage); keepDirection(); keepMergeEdges() }, point, pathPoints, sourceReferences,
-          hasConstructed, isBundled: at => bundleMembers.has(at), ownsInputs: () => ownsInputs(setupStyle),
+          verifyBase() { currentGeneration(expected); readRouteLayoutInputs(storage); keepDirection(); keepMergeEdges() },
+          point(at) { currentGeneration(expected); return point(at) },
+          pathPoints(at) { currentGeneration(expected); return pathPoints(at) },
+          sourceReferences(at) { currentGeneration(expected); return sourceReferences(at) },
+          hasConstructed(at) { currentGeneration(expected); return hasConstructed(at) },
+          isBundled(at) { currentGeneration(expected); return bundleMembers.has(at) },
+          ownsInputs() { currentGeneration(expected); return ownsInputs(setupStyle) },
         })
       } catch (error) { laneError = error }
       try {
@@ -597,8 +619,9 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     rollback(frame: RouteCheckpoint): void { if (frames.at(-1) !== frame) throw new Error('Route checkpoint must close in LIFO order'); geometry.rollback(frame.geometry); frames.pop(); for (let at = journal.length - 1; at >= frame.start; at--) journal[at]!(); journal.length = frame.start },
   }
   const readonlyGeometry: GeometryView<'raw-pixel'> = Object.freeze({ identity: geometry.identity, unit: geometry.unit, get revision() { return geometry.revision }, boxes: geometry.boxes, points: geometry.points, paths: geometry.paths, ellipses: geometry.ellipses })
-  const inputs: RouteLayoutInputs = Object.freeze({ geometry: readonlyGeometry, index, identities: placement.identities.entries, nodes: roster(layoutNodes), edges: roster(layoutEdges), ...(lineWidth !== undefined ? { lineWidth } : {}) })
-  const verifyStorage = retainDataFields(storage, ['geometry', 'index', 'placement', 'topology', 'graph', 'setup', 'nodes', 'groups', 'groupRoots', 'edges', 'portPoints'])
+  const layoutView = (): RouteLayoutInputs => generationView({ geometry: readonlyGeometry, index, identities: placement.identities.entries, nodes: roster(layoutNodes), edges: roster(layoutEdges), ...(lineWidth !== undefined ? { lineWidth } : {}) })
+  let inputs = layoutView()
+  let verifyStorage = retainDataFields(storage, ['geometry', 'index', 'placement', 'topology', 'graph', 'setup', 'nodes', 'groups', 'groupRoots', 'edges', 'portPoints'])
   const readLayout = (): RouteLayoutInputs => {
     verifyStorage(); verifyGraph(); verifySetupStyle(); verifyLineWidth()
     if (nodes.length !== layoutNodes.length || edges.length !== layoutEdges.length) changedLayoutInputs()
@@ -623,7 +646,11 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       seen.add(row.sourceIndex)
     }
   }
-  const noteInputs: RouteNoteInputs = Object.freeze({ geometry: readonlyGeometry, identities: placement.identities.entries, authored: authoredNotes, notes: storage.notes, verify: verifyNotes })
+  const noteView = (): RouteNoteInputs => {
+    const expected = generation
+    return generationView({ geometry: readonlyGeometry, identities: placement.identities.entries, authored: authoredNotes, notes: storage.notes, verify() { currentGeneration(expected); verifyNotes() } })
+  }
+  let noteInputs = noteView()
   const captureFinalInputs = (lane: RouteLaneInputs): RouteFinalInputs => {
     const guards: Array<() => void> = [retainDataFields(graph, ['nodes', 'edges', 'subgraphs'])]
     const unknown = (): never => { throw new TypeError('Complete final layout facts are unavailable or changed') }
@@ -734,13 +761,109 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     if (!sealedFinal) throw finalError ?? new TypeError('Complete final route facts are not sealed')
     sealedFinal.verify(); return sealedFinal
   } })
-  const producer: RouteProducerAccess = Object.freeze({ setRoute: storage.setRoute, setLabel: storage.setLabel, setRouteCertificate: storage.setRouteCertificate, clearRouteCertificate: storage.clearRouteCertificate,
+  // The internal contracted roster is consumed exactly once, after routing
+  // and its canvas. Only handles/metadata survive the publication; geometry
+  // remains in this slab, with removed route ranges explicitly retired.
+  const publishJunctionExpansion = (): void => {
+    if (!pendingJunction || junctionPublished || pendingJunction.contraction.graph !== graph) throw new TypeError('No pending genuine junction publication')
+    if (frames.length) throw new TypeError('Junction publication cannot cross a route checkpoint')
+    readRouteLaneInputs(storage).verify(); keepPublicNotes(); verifyJunctionSource?.()
+    const { authored, contraction, owners } = pendingJunction
+    if (owners.length !== authored.edges.length) throw new TypeError('Junction publication requires every authored occurrence owner')
+    for (const [at, source] of authored.edges.entries()) {
+      const identity = placement.identities.entries[owners[at]!]
+      const from = placement.identities.find(source.source, 'group') ?? placement.identities.find(source.source, 'node')
+      const to = placement.identities.find(source.target, 'group') ?? placement.identities.find(source.target, 'node')
+      if (!identity || identity.role !== 'edge' || identity.from !== from || identity.to !== to) throw new TypeError('Junction authored endpoint ownership changed')
+    }
+    const frame = producer.checkpoint(), before = {
+      graph, graphNodes, graphEdges, verifyGraph, nodes, groups, edges, bundleTokens, bundleMembers,
+      layoutNodes, layoutEdges, nodeGuards, edgeGuards, generation, inputs, noteInputs, verifyStorage,
+      sealedLanes, laneSealed, laneError, sealedFinal, finalError, bends, straight, publishedProducer, sourceRoster,
+    }
+    let closed = false
+    remember(() => {
+      graph = before.graph; graphNodes = before.graphNodes; graphEdges = before.graphEdges; verifyGraph = before.verifyGraph
+      nodes = before.nodes; groups = before.groups; edges = before.edges; bundleTokens = before.bundleTokens; bundleMembers = before.bundleMembers
+      layoutNodes = before.layoutNodes; layoutEdges = before.layoutEdges; nodeGuards = before.nodeGuards; edgeGuards = before.edgeGuards
+      generation = before.generation; inputs = before.inputs; noteInputs = before.noteInputs; verifyStorage = before.verifyStorage
+      sealedLanes = before.sealedLanes; laneSealed = before.laneSealed; laneError = before.laneError; sealedFinal = before.sealedFinal; finalError = before.finalError
+      bends = before.bends; straight = before.straight; publishedProducer = before.publishedProducer; sourceRoster = before.sourceRoster
+      storage.graph = graph
+      // Restore the original public roster identities, not new proxies.
+      storage.nodes = publicBefore.nodes; storage.groups = publicBefore.groups; storage.edges = publicBefore.edges
+    })
+    const publicBefore = { nodes: storage.nodes, groups: storage.groups, edges: storage.edges }
+    try {
+      const junctions = new Set(contraction.blocks.map(block => block.junction)), originalGroups = new Map<string, MermaidSubgraph>()
+      const visit = (values: readonly MermaidSubgraph[]): void => { for (const group of values) { originalGroups.set(group.id, group); visit(group.children) } }
+      visit(authored.subgraphs)
+      const oldTokens = new Map(before.edges.map((edge, at) => [edge, before.bundleTokens[at]!])), tokens = new Map<RouteEdge, object>()
+      const memberRows = new Set(before.edges.filter((_, at) => before.bundleMembers.has(at))), fans: Array<readonly RouteEdge[]> = []
+      const expanded = expandJunctionRoutes<RouteEdge>(contraction, {
+        edges: before.edges, index: edge => edge.presentation.edgeIndex, points: edge => pathPoints(edge.path), claim: edge => edge.presentation.routeCertificate,
+        kept(edge, at) {
+          const token = oldTokens.get(edge)!, witness = constructedGeometryBeforeRewrite(token, edge.presentation, pathPoints(edge.path))
+          const presentation = Object.freeze({ ...edge.presentation, ...graphEdgePresentation(authored, at), ...(edge.presentation.routeCertificate ? { routeCertificate: { ...edge.presentation.routeCertificate, edgeIndex: at } } : {}) })
+          const owner = owners[at]!, identity = placement.identities.entries[owner]!
+          if (owner !== edge.owner || geometry.paths.owner[edge.path] !== owner) throw new TypeError('Kept junction route changed its actual owner')
+          const row = Object.freeze({ ...edge, owner, from: identity.from!, to: identity.to!, sourceIndex: at, presentation })
+          tokens.set(row, token)
+          if (memberRows.has(edge)) memberRows.add(row)
+          const undo = checkpointConstructedGeometry(token); remember(undo)
+          reindexConstructedGeometryRoute(token, presentation, witness)
+          return row
+        },
+        joined(at, points) {
+          const owner = owners[at]!, identity = placement.identities.entries[owner]!, path = writePath(owner, points)
+          publishSourcePath(path, points)
+          const route = contraction.routes[at]!
+          if (typeof route === 'number') throw new TypeError('Joined route requires its actual two source occurrences')
+          const collector = before.edges.find(edge => edge.sourceIndex === route[0]), distributor = before.edges.find(edge => edge.sourceIndex === route[1])
+          const row: RouteEdge = { sourceIndex: at, owner, from: identity.from!, to: identity.to!, path,
+            presentation: graphEdgePresentation(authored, at), segments: Object.freeze([...(collector?.segments ?? []), ...(distributor?.segments ?? [])]) }
+          tokens.set(row, Object.freeze({}))
+          return row
+        },
+        setClaim(edge, certificate) { edge.presentation.routeCertificate = certificate; Object.freeze(edge.presentation); Object.freeze(edge) },
+        source: edge => edge.presentation.source,
+        retain(values) { for (const fan of values) if (fan.length >= 2) fans.push(fan) },
+      })
+      const keptPaths = new Set(expanded.map(edge => edge.path))
+      for (const edge of before.edges) if (!keptPaths.has(edge.path)) geometry.replacePathPoints(edge.path, edge.owner, [])
+      graph = authored; graphNodes = authored.nodes; graphEdges = authored.edges; verifyGraph = retainDataFields(graph, ['nodes', 'edges'])
+      nodes = before.nodes.filter(row => !junctions.has(row.source.id))
+      groups = before.groups.map(row => { const source = originalGroups.get(row.source.id); if (!source) throw new TypeError('Expanded group has no authored source'); return Object.freeze({ ...row, source }) })
+      edges = expanded
+      sourceRoster = Object.freeze(edges.map((_, at) => at))
+      bundleTokens = expanded.map(row => tokens.get(row)!); bundleMembers = new Set(expanded.flatMap((row, at) => memberRows.has(row) ? [at] : []))
+      bends = 0; straight = 0
+      for (const [at, edge] of edges.entries()) { addContributions(edge.presentation.style !== 'invisible', geometry.paths.pointCount[edge.path]!, 1); if (bundleJustifiesBends(at) && edge.presentation.style !== 'invisible') bends -= routePointBends(geometry.paths.pointCount[edge.path]!) }
+      const indices = new Map(edges.map((edge, at) => [edge, at]))
+      for (const fan of fans) retainBundles(fan.map(row => indices.get(row)!))
+      generation = Object.freeze({})
+      layoutNodes = []; layoutEdges = []; nodeGuards = []; edgeGuards = []
+      for (const row of nodes) captureNode(row)
+      for (const row of edges) captureEdge(row)
+      storage.graph = graph; storage.nodes = roster(nodes); storage.groups = roster(groups); storage.edges = roster(edges)
+      inputs = layoutView(); noteInputs = noteView()
+      verifyStorage = retainDataFields(storage, ['geometry', 'index', 'placement', 'topology', 'graph', 'setup', 'nodes', 'groups', 'groupRoots', 'edges', 'portPoints'])
+      laneSealed = false; sealedLanes = undefined; laneError = undefined; sealedFinal = undefined; finalError = undefined
+      producerSeal()
+      readRouteLaneInputs(storage).verify(); keepPublicNotes(); verifyJunctionSource?.()
+      publishedProducer = generationProducer()
+      observeRouteStage('expandJunctionLayout', storage)
+      producer.commit(frame); junctionPublished = true; closed = true
+    } finally { if (!closed) producer.rollback(frame) }
+  }
+  const producerSeal = storage.sealLaneInputs, retainBundles = storage.retainBundles
+  const producer: RouteProducerAccess = Object.freeze({ publishJunctionExpansion, setRoute: storage.setRoute, setLabel: storage.setLabel, setRouteCertificate: storage.setRouteCertificate, clearRouteCertificate: storage.clearRouteCertificate,
     bundleBeforeRewrite: storage.bundleBeforeRewrite, retainBundleAfterRewrite: storage.retainBundleAfterRewrite,
     beginSourceValueCopy: storage.beginSourceValueCopy, captureSourceAnchorDecisions: storage.captureSourceAnchorDecisions,
     checkpoint: storage.checkpoint, commit: storage.commit, rollback: storage.rollback,
     withPointCopy<T>(run: () => T, stage?: () => void): T {
       const input = readRouteLaneInputs(storage), witnesses = edges.map((_, at) => producer.bundleBeforeRewrite(at))
-      const frame = producer.checkpoint(), previous = pointCopyRoster
+      const frame = producer.checkpoint(), previous = sourceRoster
       const synchronous = <Value>(callback: () => Value): Value => {
         const value = callback()
         if (value !== null && typeof value === 'object' && 'then' in value && typeof value.then === 'function') {
@@ -752,7 +875,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       try {
         if (stage) synchronous(stage)
         input.verify()
-        pointCopyRoster = Object.freeze(edges.map((_, at) => at))
+        sourceRoster = Object.freeze(edges.map((_, at) => at))
         // This is the source's metadata spread, not another geometry model.
         // Points are copied below through their genuine reference decisions;
         // label values/absence and prepared blocks keep their original refs.
@@ -771,16 +894,35 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
           // unwind children of this scope; the caller's earlier writes stay.
           while (frames.at(-1) !== frame && frames.includes(frame)) producer.rollback(frames.at(-1)!)
           if (frames.at(-1) === frame) producer.rollback(frame)
-        } finally { pointCopyRoster = previous }
+        } finally { sourceRoster = previous }
       }
     },
   })
+  const generationProducer = (): RouteProducerAccess => {
+    const expected = generation, check = () => currentGeneration(expected)
+    return Object.freeze<RouteProducerAccess>({
+      publishJunctionExpansion() { check(); producer.publishJunctionExpansion() },
+      setRoute(at, values) { check(); producer.setRoute(at, values) },
+      setLabel(at, value) { check(); producer.setLabel(at, value) },
+      setRouteCertificate(at, value) { check(); producer.setRouteCertificate(at, value) },
+      clearRouteCertificate(at) { check(); producer.clearRouteCertificate(at) },
+      bundleBeforeRewrite(at) { check(); return producer.bundleBeforeRewrite(at) },
+      retainBundleAfterRewrite(at, value) { check(); producer.retainBundleAfterRewrite(at, value) },
+      beginSourceValueCopy() { check(); const value = producer.beginSourceValueCopy(); return { publish(points, labels) { check(); value.publish(points, labels) } } },
+      captureSourceAnchorDecisions() { check(); const value = producer.captureSourceAnchorDecisions(); return () => { check(); value() } },
+      withPointCopy<T>(run: () => T, stage?: () => void): T { check(); return producer.withPointCopy(run, stage) },
+      checkpoint() { check(); return producer.checkpoint() },
+      commit(frame) { check(); producer.commit(frame) },
+      rollback(frame) { check(); producer.rollback(frame) },
+    })
+  }
+  let publishedProducer = generationProducer()
   laneReaders.set(storage, {
     read() {
       if (!sealedLanes) throw laneError ?? new TypeError('Complete route lane facts are not sealed')
       sealedLanes.verify(); return sealedLanes
     },
-    producer,
+    get producer() { return publishedProducer },
   })
   return storage
 }

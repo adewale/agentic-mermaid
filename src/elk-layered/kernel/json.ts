@@ -28,7 +28,11 @@ export function objectMember(object: object, key: string): JsonObject | null { c
 export function arrayMember(object: object, key: string): unknown[] | null { const value = readMember(object, key); return Array.isArray(value) ? value : null }
 export function numberMember(object: object, key: string): number {
   if (!(key in object)) return 0
-  const value = readMember(object, key)
+  return layoutPrimitiveNumber(readMember(object, key))
+}
+/** Numeric admission after the legacy adapter's member/valueOf read. Direct
+ * producers call only this primitive rule, never the JSON object protocol. */
+export function layoutPrimitiveNumber(value: unknown): number {
   if (value === undefined) throw new TypeError("Cannot read properties of null (reading 'isNumber')")
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }

@@ -9,6 +9,8 @@ import type { BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
 
 /** Mutable authority is internal and separate from authenticated readonly facts. */
 export interface RouteProducerAccess {
+  /** Bound to the constructor's genuine working contraction; no caller flag. */
+  publishJunctionExpansion(): void
   setRoute(at: number, values: readonly Point[]): void
   setLabel(at: number, value: Point | undefined): void
   setRouteCertificate(at: number, certificate: RouteCertificate): void
