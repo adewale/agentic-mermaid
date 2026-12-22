@@ -84,6 +84,38 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Request-only admission, drawing custody and source final policy
+
+- Integrated `f04940393`/`5274c31d4`/`6c065a6f0`/`472b691eb` and
+  `059ab1bdb` (root runtimecb12ae3c3; erased typing fixdd735c48b).
+  Request admission now has a live request-only continuation before parser/text/
+  marker production; existing producer sampling remains unchanged. Upper-cache
+  consumers share the original discriminator and eligibility policy.
+- Existing private model reader entry issues actual drawing columns/rows and
+  ORIGINAL constructor journal closures; replaced public journal methods cannot
+  redirect recording. General layout/lane/final reader requirements remain
+  independent. Actual official fan reconstruction preserves4 construction
+  witnesses with genuinely unregistered finished arrays. No final-only numeric
+  cache constructor or upper hit is claimed by these prerequisites.
+- Complete original normalized family hard fold and final report/strict/prior-
+  receipt/error policy are shared separately from candidate certification.
+  Actual fan projection control retains uncertified report and strict refusal;
+  off-canvas refuses report too. No predicate, tolerance or geometry change.
+- Twelve semantic-node paths and top headers share original literal/operand
+  events; numeric branches build no spare d string. Clean frozen176 rows:
+  176 raw joins,168 originally admitted backend/final/extrema/policy exact;
+  8 huge original refusals retained. Full source receipts29/29 exact and prior
+  group/image/header96 controls exact. Native accounting remains incomplete.
+- Root150 tests/24,259 assertions across8 suites, lint13, core/pinned repository
+  checks and public SVG656/656 exact pass. Initial core containment helper still
+  required the old branded DTO type; dd735 changes only its numeric annotations,
+  with existing finite checks/arithmetic untouched. Evidence final-source-capability-literals-integration-*
+  and public-svg-final-source-capability-literals-integration-*.
+- Cloud restart03:25: source branches and evidence preserved, all3 writers resumed
+  from clean checkpoints; no compiler session survived. Next actual final-only
+  warm consumer, complete native accounting and static known-glyph source program.
+  No public cutover, full paint or speed claim.
+
 ### 2026-12-22 — Shared lower ELK cache on the direct placement path
 
 - Integrated source `a0b94d0b2`/`4efacbed1`/`032c116d7`/`a73c70b3f`/

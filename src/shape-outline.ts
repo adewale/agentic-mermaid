@@ -1,3 +1,4 @@
+import { collectNodePathLiteral, rawNodePathNumber, documentPathLiteral, documentRulePathLiteral, taggedDocumentPathLiteral, flagPathLiteral, storedDataPathLiteral, cloudPathLiteral, bracePathLiteral, delayPathLiteral, textPathLiteral, type NodePathLiteralWrite } from './scene/node-path-literals.ts'
 import { authoredRectRadii } from './graph-shape-style.ts'
 import type { Geometry, MarkPaint } from './scene/ir.ts'
 import { STROKE_WIDTHS } from './styles.ts'
@@ -150,12 +151,15 @@ export { surface as shapeSurfacePaint, applyStrokeDash as applyShapeStrokeDash }
 type DocumentFrame = Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>
 function documentSheetPath(node: DocumentFrame, numeric: true): DocumentNodePathOperands
 function documentSheetPath(node: DocumentFrame, numeric: false): string
-function documentSheetPath(node: DocumentFrame, numeric: boolean): DocumentNodePathOperands | string {
+function documentSheetPath(node: DocumentFrame, numeric: false, write: NodePathLiteralWrite): void
+function documentSheetPath(node: DocumentFrame, numeric: boolean, write?: NodePathLiteralWrite): DocumentNodePathOperands | string | void {
   const { x, y, width: w, height: h } = node
   const right = x + w, bottom = y + h, cx = x + w / 2
   const shoulderY = bottom - 8, firstX = x + w * .75, firstY = bottom + 2, secondX = x + w * .25, secondY = bottom - 18
   if (numeric) return { kind: 'document-path', start: { x, y }, topRight: { x: right, y }, rightShoulder: { x: right, y: shoulderY }, firstControl: { x: firstX, y: firstY }, middle: { x: cx, y: shoulderY }, secondControl: { x: secondX, y: secondY }, leftShoulder: { x, y: shoulderY } }
-  return `M${x} ${y}H${right}V${shoulderY}Q${firstX} ${firstY} ${cx} ${shoulderY}Q${secondX} ${secondY} ${x} ${shoulderY}Z`
+  const emit = (output: NodePathLiteralWrite) => documentPathLiteral(output, rawNodePathNumber, x, y, right, shoulderY, firstX, firstY, cx, shoulderY, secondX, secondY, x, shoulderY)
+  if (write) { emit(write); return }
+  return collectNodePathLiteral(emit)
 }
 export function documentNodeOutline(node: ShapeRoutingInput, paint: Paint, numeric: true): NumericDocumentNodeOutline
 export function documentNodeOutline(node: ShapeRoutingInput, paint: Paint, numeric?: false): RenderedShapeOutline
@@ -186,7 +190,7 @@ export function semanticNodePathOutline(node: ShapeRoutingInput, paint: Paint, n
     case 'lin-doc': {
       const ruleX = x + 8, ruleY = y + 8, ruleRight = right - 8
       if (numeric) return numericSemanticPath({ kind: 'lined-document-path', sheet: documentSheetPath(node, true), ruleStart: { x: ruleX, y: ruleY }, ruleEnd: { x: ruleRight, y: ruleY } }, paint)
-      return path(node, `${documentSheetPath(node, false)}M${ruleX} ${ruleY}H${ruleRight}`, paint)
+      return path(node, collectNodePathLiteral(write => { documentSheetPath(node, false, write); documentRulePathLiteral(write, rawNodePathNumber, ruleX, ruleY, ruleRight) }), paint)
     }
     case 'docs': {
       const o = DOCUMENT_STACK_OFFSET, sheetW = w - o * 2, sheetH = h - o * 2
@@ -202,39 +206,39 @@ export function semanticNodePathOutline(node: ShapeRoutingInput, paint: Paint, n
     case 'tag-doc': {
       const tagX = x + 10, tagY = y + 10, waveY = bottom - 8, c1x = x + w * .7, c2x = x + w * .25, c2y = bottom - 16
       if (numeric) return numericSemanticPath({ kind: 'tagged-document-path', vertices: [{ x: tagX, y }, { x: right, y }, { x: right, y: waveY }, { x: cx, y: waveY }, { x, y: waveY }, { x, y: tagY }], controls: [{ x: c1x, y: bottom }, { x: c2x, y: c2y }] }, paint)
-      return path(node, `M${tagX} ${y}H${right}V${waveY}Q${c1x} ${bottom} ${cx} ${waveY}Q${c2x} ${c2y} ${x} ${waveY}V${tagY}ZM${x} ${tagY}L${tagX} ${y}`, paint)
+      return path(node, collectNodePathLiteral(write => taggedDocumentPathLiteral(write, rawNodePathNumber, tagX, y, right, waveY, c1x, bottom, cx, waveY, c2x, c2y, x, waveY, x, tagY)), paint)
     }
     case 'flag': {
       const top = y + 6, low = bottom - 6, q1 = x + w * .25, q2 = x + w * .75, c1y = y - 4, c2y = y + 16, c3y = bottom + 4, c4y = bottom - 16
       if (numeric) return numericSemanticPath({ kind: 'flag-path', vertices: [{ x, y: top }, { x: cx, y: top }, { x: right, y: top }, { x: right, y: low }, { x: cx, y: low }, { x, y: low }], controls: [{ x: q1, y: c1y }, { x: q2, y: c2y }, { x: q2, y: c3y }, { x: q1, y: c4y }] }, paint)
-      return path(node, `M${x} ${top}Q${q1} ${c1y} ${cx} ${top}Q${q2} ${c2y} ${right} ${top}V${low}Q${q2} ${c3y} ${cx} ${low}Q${q1} ${c4y} ${x} ${low}Z`, paint)
+      return path(node, collectNodePathLiteral(write => flagPathLiteral(write, rawNodePathNumber, x, top, q1, c1y, cx, top, q2, c2y, right, top, low, q2, c3y, cx, low, q1, c4y, x, low)), paint)
     }
     case 'bow-rect': {
       const k = STORED_DATA_CURVE, left = x + k, c1x = right - k * 2, c2x = x - k
       if (numeric) return numericSemanticPath({ kind: 'stored-data-path', vertices: [{ x: left, y }, { x: right, y }, { x: right, y: bottom }, { x: left, y: bottom }], controls: [{ x: c1x, y: cy }, { x: c2x, y: cy }] }, paint)
-      return path(node, `M${left} ${y}H${right}Q${c1x} ${cy} ${right} ${bottom}H${left}Q${c2x} ${cy} ${left} ${y}Z`, paint)
+      return path(node, collectNodePathLiteral(write => storedDataPathLiteral(write, rawNodePathNumber, left, y, right, c1x, cy, right, bottom, left, c2x, cy)), paint)
     }
     case 'cloud': {
       const start = x + w * .18, left = x - 4, join1 = x + w * CLOUD_SIDE, c2x = x + w * .08, c2y = y + h * .15, c3x = x + w * .38, c3y = y - 4, join2x = x + w * .48, join2y = y + h * .18, c4x = x + w * .65, c4y = y - 5, c5y = y + h * .16, join3 = x + w * (1 - CLOUD_SIDE), far = right + 5, end = x + w * .72
       if (numeric) return numericSemanticPath({ kind: 'cloud-path', vertices: [{ x: start, y: bottom }, { x: join1, y: cy }, { x: join2x, y: join2y }, { x: join3, y: cy }, { x: end, y: bottom }], controls: [{ x: left, y: bottom }, { x: left, y: cy }, { x: c2x, y: c2y }, { x: c3x, y: c3y }, { x: c4x, y: c4y }, { x: right, y: c5y }, { x: far, y: cy }, { x: far, y: bottom }] }, paint)
-      return path(node, `M${start} ${bottom}C${left} ${bottom} ${left} ${cy} ${join1} ${cy}C${c2x} ${c2y} ${c3x} ${c3y} ${join2x} ${join2y}C${c4x} ${c4y} ${right} ${c5y} ${join3} ${cy}C${far} ${cy} ${far} ${bottom} ${end} ${bottom}Z`, paint)
+      return path(node, collectNodePathLiteral(write => cloudPathLiteral(write, rawNodePathNumber, start, bottom, left, bottom, left, cy, join1, cy, c2x, c2y, c3x, c3y, join2x, join2y, c4x, c4y, right, c5y, join3, cy, far, cy, far, bottom, end, bottom)), paint)
     }
     case 'brace': case 'brace-r': {
       const left = node.semanticShape === 'brace', tip = left ? x + BRACE_DEPTH : right - BRACE_DEPTH, bend = left ? x + BRACE_DEPTH * .6 : right - BRACE_DEPTH * .6, edge = left ? x : right
       if (numeric) return numericSemanticPath({ kind: left ? 'brace-path' : 'brace-right-path', vertices: [{ x: tip, y }, { x: edge, y: cy }, { x: tip, y: bottom }], controls: [{ x: edge, y }, { x: bend, y: cy }, { x: bend, y: cy }, { x: edge, y: bottom }] }, paint, true)
-      return openPath(node, `M${tip} ${y}C${edge} ${y} ${bend} ${cy} ${edge} ${cy}C${bend} ${cy} ${edge} ${bottom} ${tip} ${bottom}`, paint)
+      return openPath(node, collectNodePathLiteral(write => bracePathLiteral(write, rawNodePathNumber, tip, y, edge, y, bend, cy, edge, cy, bend, cy, edge, bottom, tip, bottom)), paint)
     }
     case 'braces': {
       const lt = x + w * .25, lb = x + w * .15, rt = x + w * .75, rb = x + w * .85
       if (numeric) return numericSemanticPath({ kind: 'braces-path', vertices: [{ x: lt, y }, { x, y: cy }, { x: lt, y: bottom }, { x: rt, y }, { x: right, y: cy }, { x: rt, y: bottom }], controls: [{ x, y }, { x: lb, y: cy }, { x: lb, y: cy }, { x, y: bottom }, { x: right, y }, { x: rb, y: cy }, { x: rb, y: cy }, { x: right, y: bottom }] }, paint, true)
-      return openPath(node, `M${lt} ${y}C${x} ${y} ${lb} ${cy} ${x} ${cy}C${lb} ${cy} ${x} ${bottom} ${lt} ${bottom}M${rt} ${y}C${right} ${y} ${rb} ${cy} ${right} ${cy}C${rb} ${cy} ${right} ${bottom} ${rt} ${bottom}`, paint)
+      return openPath(node, collectNodePathLiteral(write => { bracePathLiteral(write, rawNodePathNumber, lt, y, x, y, lb, cy, x, cy, lb, cy, x, bottom, lt, bottom); bracePathLiteral(write, rawNodePathNumber, rt, y, right, y, rb, cy, right, cy, rb, cy, right, bottom, rt, bottom) }), paint)
     }
     case 'delay': {
       const radius = h / 2, cap = right - h / 2
       if (numeric) return numericSemanticPath({ kind: 'delay-path', vertices: [{ x, y }, { x: cap, y }, { x: cap, y: bottom }, { x, y: bottom }], radius }, paint)
-      return path(node, `M${x} ${y}H${cap}A${radius} ${radius} 0 0 1 ${cap} ${bottom}H${x}Z`, paint)
+      return path(node, collectNodePathLiteral(write => delayPathLiteral(write, rawNodePathNumber, radius, x, y, cap, cap, bottom, x)), paint)
     }
-    case 'text': return numeric ? { geometry: { kind: 'text-path', at: { x, y } }, paint: { fill: 'none', stroke: 'none' } } : { geometry: { kind: 'path', d: `M${x} ${y}` }, paint: { fill: 'none', stroke: 'none' }, routing: semanticPathBoundary(node)! }
+    case 'text': return numeric ? { geometry: { kind: 'text-path', at: { x, y } }, paint: { fill: 'none', stroke: 'none' } } : { geometry: { kind: 'path', d: collectNodePathLiteral(write => textPathLiteral(write, rawNodePathNumber, x, y)) }, paint: { fill: 'none', stroke: 'none' }, routing: semanticPathBoundary(node)! }
   }
 }
 

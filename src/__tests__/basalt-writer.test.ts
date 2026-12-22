@@ -1,4 +1,5 @@
-import { mapSemanticPathProgram, semanticPathData } from '../basalt/svg/semantic-path.ts'
+import { formatSvgNumber } from '../shared/svg-number.ts'
+import { mapSemanticPathProgram, semanticPathData, visitSemanticPathData } from '../basalt/svg/semantic-path.ts'
 import { placeRouteStateNotes, refreshRouteStateNoteDrawing } from '../basalt/graph/route/notes.ts'
 import { renderPositionedMermaidSVG } from '../graphical-render.ts'
 import { createRouteStorage } from '../basalt/graph/route/model.ts'
@@ -2131,7 +2132,16 @@ describe('Basalt closed semantic path source programs', () => {
           const tag = tags.find(tag => tag.attributes.some(attr => attr.name === 'data-id' && attr.value === fact.publicIdentity!.id))
           if (!tag) throw new Error('Missing actual serialized path identity')
           const attributes = Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])), read = (index: number) => ({ x: writtenPoints.x[index]!, y: writtenPoints.y[index]! })
-          expect(attributes.d).toBe(semanticPathData(mapSemanticPathProgram(fact.geometry.program, read, read)))
+          const pathData = fact.pathData
+          if (pathData === undefined) throw new Error('Missing actual emitted path operand')
+          const emitted = mapSemanticPathProgram(fact.geometry.program, read, read), pieces: string[] = []
+          visitSemanticPathData(emitted, formatSvgNumber, (part, kind) => {
+            pieces.push(part)
+            if (kind === 'number') expect(Number.isFinite(Number(part))).toBe(true)
+          })
+          expect(attributes.d).toBe(pathData)
+          expect(pieces.join('')).toBe(pathData)
+          expect(attributes.d).toBe(semanticPathData(emitted))
         }
       }
       const stack = value.state.nodes.find(node => node.source.semanticShape === 'docs')

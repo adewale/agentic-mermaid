@@ -1,8 +1,15 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import '../index.ts'
+import { withRouteGraphRequest, withRouteGraphProducer, type RouteGraphRequest } from '../basalt/graph/produce.ts'
+import { readRouteDrawingInputs } from '../basalt/graph/route/model.ts'
+import { ownsLayoutRouteInputs, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { resolveRenderStyle } from '../styles.ts'
+import { withParserObservation } from '../shared/parser-observation.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
-import { positionFamilyForDirectRender, retainedFamilyProjection } from '../positioning.ts'
+import { assessFamilyLayoutRead, isBox, type FamilyHardRead } from '../family-rubric.ts'
+import { toFinite } from '../agent/types.ts'
+import { positionFamilyForDirectRender, retainedFamilyProjection, withFinalFamilyCheck, finalFamilyReceipt } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { captureFinalGraphProgram, materializeFinalGraphProgram, isFinishedPositionedGraph } from '../layout/positioned-values.ts'
 import { hasConstructedBundleRoute } from '../layout/bundle-routes.ts'
@@ -14,8 +21,9 @@ const bundled = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid
 
 test('actual final source programs rebuild legacy values, property order, preparation and construction after weak records disappear', () => {
   const note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15')
-  if (!note) throw new Error('Expected actual source note input')
-  for (const source of [nested, bundled, `---\ntitle: Final note title\n---\n${note.source}`]) {
+  const fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
+  if (!note || !fan) throw new Error('Expected actual source note and fan inputs')
+  for (const source of [nested, bundled, fan.source, `---\ntitle: Final note title\n---\n${note.source}`]) {
     const request = resolveRenderRequestForExecution(source, { embedFontImport: false }, 'svg'), result = positionFamilyForDirectRender(request)
     const original = { result, projection: retainedFamilyProjection(result) }, compatibility: WeakRef<object>[] = []
     const program = captureFinalGraphProgram(original, 123, compatibility)
@@ -40,6 +48,11 @@ test('actual final source programs rebuild legacy values, property order, prepar
       expect(hasConstructedBundleRoute(edge)).toBe(hasConstructedBundleRoute(before))
       for (const [index, point] of edge.points.entries()) expect(edge.labelPosition === point).toBe(before.labelPosition === before.points[index])
     }
+    if (source === fan.source) {
+      expect(graph.edges.filter(hasConstructedBundleRoute)).toHaveLength(4)
+      expect(ownsLayoutRouteInputs(graph.edges, resolveRenderStyle({}))).toBe(false)
+      expect(withRouteMarkerCache(() => ownsLayoutRouteInputs(graph.edges, resolveRenderStyle({})))).toBe(false)
+    }
     const again = materializeFinalGraphProgram(program, compatibility)
     expect(again.result.positioned).toBe(graph)
     expect(again.projection).toBe(restored.projection)
@@ -60,4 +73,92 @@ test('weak compatibility references preserve live source identities without hold
   const copied = { ...first.result, positioned: { ...first.result.positioned, width: -1 } }
   expect(copied.positioned.width).toBe(-1)
   expect(materializeFinalGraphProgram(program, compatibility).result.positioned.width).toBeGreaterThan(0)
+})
+
+
+test('request-only admission does not parse, prepare text or construct a producer before its actual continuation', () => {
+  let parsed = 0, measured = 0, held: RouteGraphRequest | undefined
+  const source = 'flowchart LR\nRequestOnlyAlpha -->|Actual source caption| RequestOnlyBeta'
+  const profile = { id: 'final-cache-request-only', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => { measured++; return text.length * fontSize * .7 } }
+  withParserObservation('flowchart', () => parsed++, () => withRouteGraphRequest(source, {}, { textMeasurement: profile }, request => {
+    held = request
+    expect(request.request.source.originalText).toBe(source)
+    expect(parsed).toBe(0)
+    expect(measured).toBe(0)
+    request.withProducer(producer => {
+      const result = producer.read(producer.produce())
+      expect(result.request).toBe(request.request)
+      expect(result.state.nodes).toHaveLength(2)
+    })
+    expect(parsed).toBeGreaterThan(0)
+    expect(measured).toBeGreaterThan(0)
+  }))
+  if (!held) throw new Error('Expected actual request scope')
+  const ended = held
+  expect(() => ended.withProducer(() => undefined)).toThrow('scope has ended')
+})
+
+test('the existing producer samples a returned then accessor once after the request-only split', () => {
+  let reads = 0
+  const value = Object.defineProperty({}, 'then', { get() { reads++; return undefined } })
+  expect(withRouteGraphProducer('flowchart TD\nUnchangedProducer', {}, {}, () => value)).toBe(value)
+  expect(reads).toBe(1)
+})
+
+
+test('drawing access uses the actual constructor rows and original append journal, never replaced public methods', () => {
+  withRouteGraphProducer('flowchart LR\nDrawingAlpha -->|Actual caption| DrawingBeta', {}, {}, producer => {
+    const value = producer.read(producer.produce()), state = value.state, drawing = readRouteDrawingInputs(state)
+    const oldPointCount = state.geometry.points.owner.length
+    let publicCalls = 0
+    for (const name of ['checkpoint', 'commit', 'rollback'] as const) Reflect.set(state, name, () => { publicCalls++; throw new Error('Replaced public journal') })
+    expect(() => drawing.withJournal(() => {
+      drawing.geometry.appendPoint({ owner: drawing.nodes[0]!.owner, role: 'curve-control', x: 1, y: 2 })
+      throw new Error('Deliberate original journal rollback')
+    })).toThrow('Deliberate original journal rollback')
+    expect(state.geometry.points.owner.length).toBe(oldPointCount)
+    drawing.withJournal(() => { drawing.geometry.appendPoint({ owner: drawing.nodes[0]!.owner, role: 'curve-control', x: 3, y: 4 }) })
+    expect(state.geometry.points.owner.length).toBe(oldPointCount + 1)
+    expect(publicCalls).toBe(0)
+    expect(drawing.geometry).toBe(state.geometry)
+    expect(drawing.identities).toBe(state.placement.identities)
+    expect(drawing.edges[0]!.path).toBe(state.edges[0]!.path)
+    expect(() => readRouteDrawingInputs({ ...state })).toThrow('actual constructor source')
+  })
+})
+
+test('the complete final-family fold keeps an actual normalized overlap report distinct from strict and fatal findings', () => {
+  const fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
+  if (!fan) throw new Error('Expected actual source fan')
+  const source = fan.source + '\n%% actual final-family invariant seed'
+  const report = resolveRenderRequestForExecution(source, {}, 'svg'), strict = resolveRenderRequestForExecution(source, { layoutSafety: 'strict' }, 'svg')
+  const result = positionFamilyForDirectRender(report), view = retainedFamilyProjection(result)
+  if (!view || view.nodes.length < 2) throw new Error('Expected authentic normalized source projection')
+  const node = (at: number) => view.nodes[at]!, edge = (at: number) => view.edges[at]!, group = (at: number) => view.groups[at]!
+  const read: FamilyHardRead<number, number, number, number> = {
+    nodes: () => view.nodes.map((_, at) => at), edges: () => view.edges.map((_, at) => at), groups: () => view.groups.map((_, at) => at), labels: () => [],
+    width: () => view.bounds.w, height: () => view.bounds.h, kind: () => 'flowchart',
+    nodeId: at => node(at).id, nodeRect: node, nodeLabelBounds: at => node(at).labelBounds, nodeLabelVisibility: at => node(at).labelVisibility, nodeIsBox: at => isBox(node(at)),
+    edgeId: at => edge(at).id, edgeLabelBounds: at => edge(at).label?.bounds, points: at => edge(at).path,
+    labelId() { throw new Error('No independent labels') }, labelBounds() { throw new Error('No independent labels') }, labelVisibility() { throw new Error('No independent labels') },
+    groupId: at => group(at).id, groupRect: group, parent: at => group(at).parentId, members: at => group(at).members,
+  }
+  expect(assessFamilyLayoutRead(read).violations).toEqual([])
+  const first = node(0), second = node(1)
+  second.x = first.x; second.y = first.y
+  const violations = assessFamilyLayoutRead(read).violations
+  expect(violations).toEqual([{ metric: 'nodeOverlaps', detail: `${first.id} overlaps ${second.id}`, targets: [first.id, second.id] }])
+  const events: string[] = []
+  const receipt = withFinalFamilyCheck('flowchart:final', () => finalFamilyReceipt(report, 'flowchart:final', violations, () => { events.push('retain') }, () => { events.push('previous'); return undefined }))
+  expect(events).toEqual(['retain', 'previous'])
+  expect(receipt).toEqual({ status: 'uncertified', strategy: 'flowchart:final', attempts: 1, violations: [{ kind: 'nodeOverlaps', targets: [first.id, second.id], detail: `${first.id} overlaps ${second.id}` }] })
+  events.length = 0
+  expect(() => withFinalFamilyCheck('flowchart:final', () => finalFamilyReceipt(strict, 'flowchart:final', violations, () => { events.push('retain') }, () => { events.push('previous'); return undefined }))).toThrow('nodeOverlaps:')
+  expect(events).toEqual([])
+  second.x = toFinite(view.bounds.w + 10)
+  const fatal = assessFamilyLayoutRead(read).violations
+  expect(fatal.map(value => value.metric)).toEqual(['offCanvas'])
+  expect(() => withFinalFamilyCheck('flowchart:final', () => finalFamilyReceipt(report, 'flowchart:final', fatal, () => { events.push('retain') }, () => undefined))).toThrow('offCanvas:')
+  expect(events).toEqual([])
+  expect(() => withFinalFamilyCheck('flowchart:final', () => { throw new RangeError('source normalization failure') })).toThrow('flowchart:final: source normalization failure')
 })

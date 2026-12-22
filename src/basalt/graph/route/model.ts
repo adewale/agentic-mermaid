@@ -16,10 +16,10 @@ import type { ResolvedRenderStyle } from '../../../styles.ts'
 import type { Rectangle } from '../../../shared/rectangle.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
 import { createSpatialIndex } from '../../core/index.ts'
-import type { GeometryView, SpatialIndex, GeometryCheckpoint } from '../../core/geometry.ts'
+import type { GeometryView, GeometrySlab, SpatialIndex, GeometryCheckpoint } from '../../core/geometry.ts'
 import type { DirectPlacement } from '../place/direct.ts'
 import type { DensePlacementTopology } from '../place/topology.ts'
-import type { IdentityEntry } from '../../core/tables.ts'
+import type { IdentityEntry, IdentityTable } from '../../core/tables.ts'
 
 export type RoutingSetup = GraphPlacementInputObservation['routing']
 export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
@@ -109,25 +109,45 @@ export interface RouteFinalInputs extends Omit<RouteLaneInputs, 'nodes' | 'group
   readonly style: Readonly<RouteFinalStyle>
   readonly notes: RouteNoteInputs
 }
-const layoutReaders = new WeakMap<object, { layout(): RouteLayoutInputs; notes(): RouteNoteInputs; final(): RouteFinalInputs }>()
+/** Actual drawing columns/rows and the constructor's append journal. This
+ * capability does not grant layout/lane eligibility or final certification. */
+export interface RouteDrawingInputs {
+  readonly geometry: GeometrySlab<'raw-pixel'>
+  readonly identities: IdentityTable
+  readonly nodes: readonly (Pick<RouteNode, 'owner' | 'box' | 'labelBlock' | 'inlineStyle' | 'classNames' | 'iconFallbackBlock'> & { readonly source: Readonly<Pick<MermaidNode, 'id' | 'label' | 'labelContent' | 'shape' | 'semanticShape' | 'borders' | 'floatingNoteId' | 'href' | 'icon' | 'image' | 'imageFrame' | 'iconForm'>> })[]
+  readonly groups: readonly (Pick<RouteGroup, 'owner' | 'box' | 'children' | 'labelBlock' | 'headerHeight' | 'inlineStyle'> & { readonly source: Readonly<Pick<MermaidSubgraph, 'id' | 'label' | 'labelContent' | 'concurrencyRegion' | 'headerMinHeight' | 'titleOffset'>> })[]
+  readonly edges: readonly Pick<RouteEdge, 'owner' | 'from' | 'to' | 'sourceIndex' | 'path' | 'label' | 'presentation' | 'labelBlock'>[]
+  readonly notes: readonly RouteNote[]
+  point(at: number): { x: number; y: number }
+  verify(): void
+  withJournal<T>(run: () => T): T
+}
+const layoutReaders = new WeakMap<object, { layout?(): RouteLayoutInputs; notes?(): RouteNoteInputs; final?(): RouteFinalInputs; drawing(): RouteDrawingInputs }>()
+/** Only an existing constructor entry can issue drawing access. Final-only
+ * cache consumers never acquire the general route readers by resemblance. */
+export function readRouteDrawingInputs(value: unknown): RouteDrawingInputs {
+  const read = value !== null && typeof value === 'object' ? layoutReaders.get(value) : undefined
+  if (!read) throw new TypeError('Graph drawing requires its actual constructor source')
+  return read.drawing()
+}
 /** A constructor-owned numeric read boundary, not a structural certificate. */
 export function readRouteLayoutInputs(value: unknown): RouteLayoutInputs {
   const read = value !== null && typeof value === 'object' ? layoutReaders.get(value) : undefined
-  if (!read) throw new TypeError('Layout checking requires authentic RouteStorage')
+  if (!read?.layout) throw new TypeError('Layout checking requires authentic RouteStorage')
   return read.layout()
 }
 /** Read the original constructor's private note/source roster. Replaceable
  * public arrays and same-index foreign rows cannot publish these facts. */
 export function readRouteNoteInputs(value: unknown): RouteNoteInputs {
   const read = value !== null && typeof value === 'object' ? layoutReaders.get(value) : undefined
-  if (!read) throw new TypeError('Note drawing requires authentic RouteStorage')
+  if (!read?.notes) throw new TypeError('Note drawing requires authentic RouteStorage')
   return read.notes()
 }
 /** The constructor's complete final source facts. Unsupported final meaning
  * never upgrades a partial/lane check or disables their independent readers. */
 export function readRouteFinalInputs(value: unknown): RouteFinalInputs {
   const read = value !== null && typeof value === 'object' ? layoutReaders.get(value) : undefined
-  if (!read) throw new TypeError('Final layout checking requires authentic RouteStorage')
+  if (!read?.final) throw new TypeError('Final layout checking requires authentic RouteStorage')
   return read.final()
 }
 const laneReaders = new WeakMap<object, { read(): RouteLaneInputs; readonly producer: RouteProducerAccess }>()
@@ -760,6 +780,18 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   layoutReaders.set(storage, { layout: readLayout, notes() { verifyNotes(); return noteInputs }, final() {
     if (!sealedFinal) throw finalError ?? new TypeError('Complete final route facts are not sealed')
     sealedFinal.verify(); return sealedFinal
+  }, drawing() {
+    readLayout(); verifyNotes()
+    const expected = generation, nodeRows = roster(nodes), groupRows = roster(groups), edgeRows = roster(edges), noteRows = roster(notes)
+    const verify = () => { currentGeneration(expected); readLayout(); verifyNotes() }
+    return Object.freeze<RouteDrawingInputs>({ geometry, identities: placement.identities, nodes: nodeRows, groups: groupRows, edges: edgeRows, notes: noteRows,
+      point(at) { currentGeneration(expected); return point(at) }, verify,
+      withJournal<T>(run: () => T): T {
+        currentGeneration(expected)
+        const frame = producer.checkpoint()
+        try { const result = run(); producer.commit(frame); return result } catch (error) { producer.rollback(frame); throw error }
+      },
+    })
   } })
   // The internal contracted roster is consumed exactly once, after routing
   // and its canvas. Only handles/metadata survive the publication; geometry

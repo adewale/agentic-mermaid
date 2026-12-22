@@ -16,7 +16,7 @@ import { layoutDebugEnvIdentity } from './layout/debug-env.ts'
 import type { FamilyLayoutResult, FamilyPositionedProjectionOptions, FamilyPositionedView } from './agent/families.ts'
 import type { FamilyLayoutContext } from './agent/family-registry.ts'
 import type { FamilyId } from './agent/types.ts'
-import { assessRenderedLayoutHardViolations } from './family-rubric.ts'
+import { assessRenderedLayoutHardViolations, type FamilyRubricViolation } from './family-rubric.ts'
 import { LayoutCertificationError } from './layout/certification-error.ts'
 import { mergeUncertifiedLayout, type UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { graphLayoutDecisionsOf, retainGraphLayoutDecision, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from './layout/backend.ts'
@@ -115,7 +115,10 @@ const LAYOUT_INPUT_SOURCES: { readonly [K in keyof FamilyLayoutContext]-?: Layou
 }
 const LAYOUT_INPUT_ROOTS = [...new Set(Object.values(LAYOUT_INPUT_SOURCES))]
 
-function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>, projectionOptions: FamilyPositionedProjectionOptions, borrow: boolean, privateDrawing = false): FamilyLayoutResult {
+/** The original upper-cache discriminator and admission program. Both legacy
+ * positioning and the direct final consumer must use this exact request key;
+ * representation is not an additional discriminator. */
+export function positionedCachePolicy(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource> = request.source, projectionOptions: FamilyPositionedProjectionOptions = {}, privateDrawing = false) {
   const executionPlan = resolvedRenderExecutionPlanOf(request)
   const descriptor = executionPlan.family
   if (descriptor.id !== familyId) {
@@ -166,6 +169,11 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     !performanceExperimentEnabled('position-cache') ? 'disabled' : !certifyFinal ? 'external-family'
       : !reusableMetrics ? 'custom-text-measurement'
         : cacheKey === undefined ? 'elk-cache-disabled' : 'key-limit')
+  return { executionPlan, descriptor, certifyFinal, strategy, drawing, boundedKey }
+}
+
+function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>, projectionOptions: FamilyPositionedProjectionOptions, borrow: boolean, privateDrawing = false): FamilyLayoutResult {
+  const { executionPlan, descriptor, certifyFinal, strategy, drawing, boundedKey } = positionedCachePolicy(familyId, request, source, projectionOptions, privateDrawing)
   const position = () => withTextMeasurementExecution(executionPlan.textMeasurement, () => {
     const role = request.output === 'ascii' || request.output === 'unicode' || request.output === 'html' ? 'companion' : 'primary'
     if (borrow && boundedKey !== undefined) {
@@ -199,21 +207,13 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
       // their bounded stronger route certification before reaching this seam.
       // Report layout safety draws drawable failures with an uncertified
       // receipt (merged with the graph candidate loop's); strict refuses.
-      try {
+      withFinalFamilyCheck(strategy, () => {
         const view = descriptor.projectPositioned!({ positioned: result.positioned, options: projectionOptions })
         const violations = assessRenderedLayoutHardViolations({ ...view, kind: familyId })
-        if (violations.length && (request.renderOptions.layoutSafety === 'strict' || violations.some(value => !DRAWABLE_FINAL_METRICS.has(value.metric)))) {
-          throw new LayoutCertificationError([{ strategy, violations: violations.map(value => `${value.metric}: ${value.detail}`) }])
-        }
-        retainedProjections.set(result, view)
-        const uncertified = mergeUncertifiedLayout(graphUncertifiedReceipt(result.positioned), strategy,
-          violations.map(value => ({ kind: value.metric, targets: value.targets ?? [], detail: value.detail })))
+        const uncertified = finalFamilyReceipt(request, strategy, violations, () => retainedProjections.set(result, view), () => graphUncertifiedReceipt(result.positioned))
         if (uncertified) result.uncertifiedLayout = uncertified
         else delete result.uncertifiedLayout
-      } catch (error) {
-        if (error instanceof LayoutCertificationError) throw error
-        throw new LayoutCertificationError([{ strategy, violations: [error instanceof Error ? error.message : String(error)] }])
-      }
+      })
     }
     if (!hit && boundedKey !== undefined) {
       // These original hooks parse fresh private diagrams. Direct-drawing SVG consumes
@@ -235,6 +235,24 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     return result
   })
   return withRequestLayoutOptimization(request, position)
+}
+
+/** Existing final-family report/strict policy. A projection is retained only
+ * after fatal findings refuse; previous graph evidence is sampled afterward. */
+export function finalFamilyReceipt(request: ResolvedRenderRequest, strategy: string, violations: readonly FamilyRubricViolation[], retain: () => void, previous: () => UncertifiedLayoutReceipt | undefined): UncertifiedLayoutReceipt | undefined {
+  if (violations.length && (request.renderOptions.layoutSafety === 'strict' || violations.some(value => !DRAWABLE_FINAL_METRICS.has(value.metric)))) {
+    throw new LayoutCertificationError([{ strategy, violations: violations.map(value => `${value.metric}: ${value.detail}`) }])
+  }
+  retain()
+  return mergeUncertifiedLayout(previous(), strategy, violations.map(value => ({ kind: value.metric, targets: value.targets ?? [], detail: value.detail })))
+}
+/** Keep projection, normalization, assessment and receipt failures inside the
+ * original error boundary. Existing certification errors keep their identity. */
+export function withFinalFamilyCheck<T>(strategy: string, run: () => T): T {
+  try { return run() } catch (error) {
+    if (error instanceof LayoutCertificationError) throw error
+    throw new LayoutCertificationError([{ strategy, violations: [error instanceof Error ? error.message : String(error)] }])
+  }
 }
 
 /** The existing isolated request allowance. Internal phases may still share

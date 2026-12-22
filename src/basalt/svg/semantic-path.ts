@@ -1,3 +1,4 @@
+import { collectNodePathLiteral, documentPathLiteral, documentRulePathLiteral, taggedDocumentPathLiteral, flagPathLiteral, storedDataPathLiteral, cloudPathLiteral, bracePathLiteral, delayPathLiteral, textPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
 import type { DocumentNodePathProgram, SemanticNodePathProgram } from '../../shape-outline.ts'
 import type { Point } from '../../types.ts'
 
@@ -50,40 +51,45 @@ export function mapSemanticPathProgram<P, Q>(program: SemanticNodePathProgram<P>
 /** The old fixed M/H/V/L/Q/C/A/Z spellings; only this consumer writes d.
  * String is useful for raw source-boundary differential evidence; the actual
  * writer supplies its legitimate SVG number formatter. */
-export function semanticPathData(program: SemanticNodePathProgram<Readonly<Point>>, number: (value: number) => string = String): string {
-  const at = (point: Readonly<Point>): string => `${number(point.x)} ${number(point.y)}`
-  const doc = (p: DocumentNodePathProgram<Readonly<Point>>): string => `M${at(p.start)}H${number(p.topRight.x)}V${number(p.rightShoulder.y)}Q${at(p.firstControl)} ${at(p.middle)}Q${at(p.secondControl)} ${at(p.leftShoulder)}Z`
+/** Visit required bytes and numeric/literal tokens together. No path data is
+ * parsed or replayed; the closed source family selects the original program. */
+export function visitSemanticPathData(program: SemanticNodePathProgram<Readonly<Point>>, number: (value: number) => string, write: NodePathLiteralWrite): void {
+  const doc = (p: DocumentNodePathProgram<Readonly<Point>>) => documentPathLiteral(write, number, p.start.x, p.start.y, p.topRight.x, p.rightShoulder.y, p.firstControl.x, p.firstControl.y, p.middle.x, p.middle.y, p.secondControl.x, p.secondControl.y, p.leftShoulder.x, p.leftShoulder.y)
   switch (program.kind) {
-    case 'document-path': return doc(program)
-    case 'lined-document-path': return `${doc(program.sheet)}M${at(program.ruleStart)}H${number(program.ruleEnd.x)}`
-    case 'text-path': return `M${at(program.at)}`
+    case 'document-path': doc(program); return
+    case 'lined-document-path': doc(program.sheet); documentRulePathLiteral(write, number, program.ruleStart.x, program.ruleStart.y, program.ruleEnd.x); return
+    case 'text-path': textPathLiteral(write, number, program.at.x, program.at.y); return
     case 'tagged-document-path': {
       const [start, top, shoulder, middle, left, tag] = program.vertices, [first, second] = program.controls
-      return `M${at(start)}H${number(top.x)}V${number(shoulder.y)}Q${at(first)} ${at(middle)}Q${at(second)} ${at(left)}V${number(tag.y)}ZM${at(tag)}L${at(start)}`
+      taggedDocumentPathLiteral(write, number, start.x, start.y, top.x, shoulder.y, first.x, first.y, middle.x, middle.y, second.x, second.y, left.x, left.y, tag.x, tag.y); return
     }
     case 'flag-path': {
       const [start, middle, right, bottom, lower, left] = program.vertices, [first, second, third, fourth] = program.controls
-      return `M${at(start)}Q${at(first)} ${at(middle)}Q${at(second)} ${at(right)}V${number(bottom.y)}Q${at(third)} ${at(lower)}Q${at(fourth)} ${at(left)}Z`
+      flagPathLiteral(write, number, start.x, start.y, first.x, first.y, middle.x, middle.y, second.x, second.y, right.x, right.y, bottom.y, third.x, third.y, lower.x, lower.y, fourth.x, fourth.y, left.x, left.y); return
     }
     case 'stored-data-path': {
       const [start, top, bottom, left] = program.vertices, [first, second] = program.controls
-      return `M${at(start)}H${number(top.x)}Q${at(first)} ${at(bottom)}H${number(left.x)}Q${at(second)} ${at(start)}Z`
+      storedDataPathLiteral(write, number, start.x, start.y, top.x, first.x, first.y, bottom.x, bottom.y, left.x, second.x, second.y); return
     }
     case 'cloud-path': {
       const [start, one, two, three, four] = program.vertices, [a, b, c, d, e, f, g, h] = program.controls
-      return `M${at(start)}C${at(a)} ${at(b)} ${at(one)}C${at(c)} ${at(d)} ${at(two)}C${at(e)} ${at(f)} ${at(three)}C${at(g)} ${at(h)} ${at(four)}Z`
+      cloudPathLiteral(write, number, start.x, start.y, a.x, a.y, b.x, b.y, one.x, one.y, c.x, c.y, d.x, d.y, two.x, two.y, e.x, e.y, f.x, f.y, three.x, three.y, g.x, g.y, h.x, h.y, four.x, four.y); return
     }
     case 'brace-path': case 'brace-right-path': {
       const [start, middle, end] = program.vertices, [a, b, c, d] = program.controls
-      return `M${at(start)}C${at(a)} ${at(b)} ${at(middle)}C${at(c)} ${at(d)} ${at(end)}`
+      bracePathLiteral(write, number, start.x, start.y, a.x, a.y, b.x, b.y, middle.x, middle.y, c.x, c.y, d.x, d.y, end.x, end.y); return
     }
     case 'braces-path': {
       const [start, middle, end, right, rmid, rend] = program.vertices, [a, b, c, d, e, f, g, h] = program.controls
-      return `M${at(start)}C${at(a)} ${at(b)} ${at(middle)}C${at(c)} ${at(d)} ${at(end)}M${at(right)}C${at(e)} ${at(f)} ${at(rmid)}C${at(g)} ${at(h)} ${at(rend)}`
+      bracePathLiteral(write, number, start.x, start.y, a.x, a.y, b.x, b.y, middle.x, middle.y, c.x, c.y, d.x, d.y, end.x, end.y)
+      bracePathLiteral(write, number, right.x, right.y, e.x, e.y, f.x, f.y, rmid.x, rmid.y, g.x, g.y, h.x, h.y, rend.x, rend.y); return
     }
     case 'delay-path': {
-      const [start, top, bottom, left] = program.vertices, radius = number(program.radius)
-      return `M${at(start)}H${number(top.x)}A${radius} ${radius} 0 0 1 ${at(bottom)}H${number(left.x)}Z`
+      const [start, top, bottom, left] = program.vertices
+      delayPathLiteral(write, number, program.radius, start.x, start.y, top.x, bottom.x, bottom.y, left.x); return
     }
   }
+}
+export function semanticPathData(program: SemanticNodePathProgram<Readonly<Point>>, number: (value: number) => string = String): string {
+  return collectNodePathLiteral(write => visitSemanticPathData(program, number, write))
 }
