@@ -8,30 +8,34 @@ integration decisions and evidence; it is not a second backlog.
 
 Decision12/13: finish A1 first; only A1 blockers and CI repairs proceed.
 
-- Public staging: sync consumer qualified at077; async selection/retry and
-  cache-off assessment joined. Raw/resolved split482 passes core/14 owning tests.
-- G8: branch regression remains. Emitted077 fails58 ceilings/23 families;
-  original9dd/main pass. Literal-only icons now joined; current emitted delta
-  pending. Native lazy graph still has an all-family admission import backedge.
-- G7: actual staged public quickc6b5 has warm0.390 [0.276,0.549], cold
-  1.186 [1.112,1.263],27 exact SVGs each;8 cold cases beyondA/A1.257.
+- Public staging: actual public default/tufte656 exact each at a600,217 native
+  Flow/State writes. Lazy provider and remaining byte phases stay in lanes.
+- G8: emitted a600 fails59 ceilings:58 over23 families plus startup8>7.
+  Extra259-byte slot-only chunk proven; native candidate graph unqualified.
+- G7: actual staged public quicka600 warm0.402 [0.298,0.542], cold
+  1.232 [1.162,1.305],27 exact SVGs each;5 cold cases beyondA/A1.437.
   Still blocked, NOT full G7; new-render interval must be below1, no case beyondA/A.
 - Memory: matched077→b8 cache-on98-fixture pair has exact output/cache events;
   retained heap94.48→82.88MB, RSS317.15→328.56MB. One pair, no overall win claim.
 - G5/G6: full peer/quality gates not run; original Fidelity remains partial.
 - G3: conservative receipts allowed; never more favourable than original9dd.
+- G1 options: named/live palette byte differences and XML-control palette
+  refusal are pre-existing native gaps found by phase proof; not fixed yet.
+- G4:1302 public calls exact across runtimes; vs9dd22 conservative receipts
+  per runtime remain. Eleven old warm cache hits becoming misses under diagnosis.
 
 Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Current source
-`48219e964` includes upstream decision13, producer-owned snapshot operations,
+`a0972c4b6` includes upstream decision13, producer-owned snapshot operations,
 async capture, cache-off assessment, memory/shape fixes and literal-only icons.
-Core at482 passes; pinned repository typecheck is active; build pending. Exact077 public SVG656/656
-matches original9dd in default and look:tufte, no errors/skips. First replay was
+Both typechecks and FULL build pass at a600; a097 adds only audited dependency
+lock repair. Actual staged public SVG656/656 matches9dd in default and look:tufte,
+no errors/skips. Earlier077 replay was
 invalidated by root changing HEAD during capture; rejected logs retained, clean
 077 replays passed. Evidence entries below record revision-specific limits.
 
-CI e92 is complete: branch lazy ceilings and nine test-oracle mode assertions
-fail (plus aggregate jobs). Test-only660 fixes those assertions; owning16/1174
-pass. Other browser/package/semantic/unit lanes pass. No later full CI verdict.
+CI517 is complete: all unit/browser/package/platform/semantic lanes pass;
+quality fails59 lazy ceilings and high es-toolkit advisory, plus aggregate jobs.
+One lock entry fixes audit; fresh joined-head CI remains pending.
 
 No cutover. A1 unfinished; A2/A3 not started. Open: native lazy bootstrap,
 phase-byte admissions, mid-request hook replacement refusal, and the shared
@@ -4201,3 +4205,42 @@ Normal integration checkpoint is being pushed with all open gates explicit;
 private staging remains default-off. Ordered-scan5955 is not joined yet:
 14/44605 and independent review pass, full actual-public/query parity pending.
 Missing byte-phase accounting still in the source-helper stage. No cutover.
+
+## 2026-12-22 21:26 UTC — actual public corpus and qualified scan checkpoint
+
+a600 (lane5955) removes60 grid/sort lines. Slab14/44605, lint3, independent
+review and48 public comparisons pass:7,232 queries/760 route snapshots exact.
+Scope/undo/path bounds/empty paths/rounding remain. No admitted nonempty inverted
+query found. `ordered-geometry-scan/summary.json` records limits. Both typechecks
+and FULL build pass; `ordered-scan-joined-{core,repo,build}.log`. Canonical lazy
+FAIL59:58 across23 families plus initial8>7. Extra259-byte slot chunk proven.
+`ordered-scan-a600-lazy-report.json` is informational, not a waiver.
+
+Quiet quicka600 cold1.232 [1.162,1.305], A/A1.026 [.972,1.092], band1.437,
+5 slower; repeat.402 [.298,.542], A/A1.011 [.962,1.076], band1.220,0 slower.
+27 exact SVGs each, zero errors/clean stamps. G7 blocked; separate c6/a600 runs
+do not isolate scan speed. Raw evidence `paired-staged-public-a600/`.
+
+Actual public G1:656 default +656 look:tufte exact, each217 native writes
+(180 Flow/37 State) +439 unported-original. Public217×2×Bun/Node/Chromium =1302
+calls, zero errors, full public/route-observer records exact across runtimes.
+Node uses matched ordinary esbuild CJS adapters; raw TS/roughjs failures and
+exact EPERM elevated retries retained, no loader/source/assertion shim.
+Vs9dd434 SVG/optimization/diagnostic records exact/runtime;412 exact paint/
+receipts +22 conservative passed→unverified, no old-failure upgrades. Private
+writer bindings remain separate component proof.232 event differences/runtime
+retained, including11 old warm hits becoming misses, under diagnosis without
+admission weakening/status promotion. `public-g4-a600/summary.json` has limits.
+
+CI51169327911 at517: all runtime lanes pass; quality fails lazy59 and high
+GHSA-mc5p-3gj7-h877 in transitive es-toolkit1.49.0. Logs `ci-517-quality.log`,
+`ci-517-final-jobs.json`. Lane16bdb→a097 changes ONE lock entry to1.54.0 within
+existing ^1.45.1; Mermaid stays12.2.0. High audit passes. Temp/network failures
+retained; writable cache/network retry succeeded. Main installed modules were
+unchanged during qualification. Fresh combined CI pending.
+
+Byte lane: eight exact original phase counts and unchanged native full records;
+pre-existing named/live palette and XML-control palette gaps remain blockers.
+Lazy b658:11/26 controls/lint13 pass after first-fetch drift finding corrected;
+canonical build found a genuine loader-map type gap, being repaired. Native
+candidate graph and final byte proof/review pending. Neither lane joined yet.
