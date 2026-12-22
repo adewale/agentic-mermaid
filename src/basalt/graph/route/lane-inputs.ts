@@ -54,8 +54,8 @@ export interface RouteLaneInputs extends Omit<RouteLayoutInputs, 'edges' | 'node
   readonly mergeEdges: boolean
   /** Actual semantic classifier result; the audit uses final claims instead. */
   readonly producerClasses: readonly RouteClass[]
-  point(at: number): Point
-  pathPoints(path: number): Point[]
+  point(at: number): Readonly<Point>
+  pathPoints(path: number): readonly Readonly<Point>[]
   sourceReferences(at: number): Readonly<{ points: object; vertices: readonly object[]; label?: object }>
   hasConstructed(at: number): boolean
   isBundled(at: number): boolean

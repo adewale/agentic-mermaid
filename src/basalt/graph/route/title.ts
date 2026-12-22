@@ -60,7 +60,7 @@ export function applyRouteTitle(state: RouteStorage, canvas: number, request: Re
     })
     const value = projection.canvas
     geometry.setBox(canvas, { owner: root.owner, role: 'region', ...rectangleFromSize(0, 0, value.width, value.height) })
-    const anchor = geometry.appendPoint({ owner, role: 'text-anchor', x: value.title.x, y: value.title.y })
+    const anchor = state.appendPoint({ owner, role: 'text-anchor', x: value.title.x, y: value.title.y })
 
     state.commit(checkpoint)
     return { owner, anchor, canvas, text: band.text, block }

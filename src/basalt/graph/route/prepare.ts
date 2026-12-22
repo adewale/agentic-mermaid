@@ -52,7 +52,7 @@ function translateSubtree(state: RouteStorage, root: number, dx: number, dy: num
   for (const [at, port] of placement.ports.entries()) if (inside.has(port.node)) {
     boxes.add(port.box)
     const index = state.portPoints[at]!, point = state.point(index)
-    geometry.setPoint(index, { owner: geometry.points.owner[index]!, role: 'port', x: point.x + dx, y: point.y + dy })
+    state.setPoint(index, { owner: geometry.points.owner[index]!, role: 'port', x: point.x + dx, y: point.y + dy })
   }
   for (const label of placement.labels) if (inside.has(label.frame)) boxes.add(label.box)
   for (const at of boxes) state.translateBox(at, dx, dy)
