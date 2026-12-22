@@ -137,10 +137,11 @@ test('known artwork in actual final SVG retains literal paths, source viewport a
   const fallback = writeCertifiedColdRouteGraphSvg(source, {}, {}).output
   expect(fallback.svg).toBe(renderMermaidSVG(source))
   expect(fallback.surfaces.some(surface => surface.geometry.kind === 'curated-icon')).toBe(false)
-  expect(() => writeCertifiedColdRouteGraphSvg('flowchart LR\nA@{ shape: diamond, icon: "book", form: "square", label: "Mixed" }', {}, {})).toThrow()
+  const diamond = 'flowchart LR\nA@{ shape: diamond, icon: "book", form: "square", label: "Mixed" }'
+  expect(writeCertifiedColdRouteGraphSvg(diamond, {}, {}).output.svg).toBe(renderMermaidSVG(diamond))
 })
 
-test('known media keeps original grouped/top-label/transformed text source policy and refuses unrelated media', () => {
+test('known media keeps original grouped/top-label/transformed text and explicit body source policy', () => {
   for (const form of ['square', 'rounded', 'circle']) for (const pos of ['t', 'b']) {
     const source = `---\ntitle: Original icon title\n---\nflowchart TD\nsubgraph P[Actual grouped artwork]\nA@{ icon: "fa&<book fa-book", form: "${form}", label: "Read<br/>Actual docs", pos: "${pos}", h: 72 }\nend\nA --> B[Done]`
     const options = { style: { roles: { node: { textTransform: 'uppercase' as const, fontSize: 17 }, group: { cornerRadius: 7 } } } }
@@ -153,7 +154,7 @@ test('known media keeps original grouped/top-label/transformed text source polic
   }
   for (const source of [
     'flowchart LR\nA@{ shape: diamond, icon: "book", label: "Mixed" }',
-  ]) expect(() => writeCertifiedColdRouteGraphSvg(source, {}, {})).toThrow()
+  ]) expect(writeCertifiedColdRouteGraphSvg(source, {}, {}).output.svg).toBe(renderMermaidSVG(source))
   const ignoredImage = 'flowchart LR\nA@{ icon: "book", img: "https://example.test/image.svg", label: "Mixed" }'
   expect(writeCertifiedColdRouteGraphSvg(ignoredImage, {}, {}).output.svg).toBe(renderMermaidSVG(ignoredImage))
 })

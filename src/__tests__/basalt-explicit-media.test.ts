@@ -49,3 +49,19 @@ test('explicit media body source fields remain authenticated and its actual path
     expect(() => readConstructedGraphPaintInputs(output)).toThrow()
   })
 })
+
+import { isClassicNumericNode } from '../renderer.ts'
+
+test('the original default classic-node filter checks media before unused border fields', () => {
+  withRouteGraphProducer('flowchart LR\nA[Actual source node]', {}, {}, producer => {
+    const value = producer.read(producer.produce()), source = value.state.nodes[0]!.source, reads: string[] = []
+    const node = new Proxy(source, { get(target, key, receiver) {
+      reads.push(String(key))
+      if (key === 'icon') return 'book'
+      if (key === 'borders') throw new Error('Unused border field was read')
+      return Reflect.get(target, key, receiver)
+    } })
+    expect(isClassicNumericNode(node)).toBe(false)
+    expect(reads).toEqual(['shape', 'semanticShape', 'icon'])
+  })
+})
