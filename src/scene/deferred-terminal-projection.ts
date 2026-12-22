@@ -41,6 +41,17 @@ function install(node: ConnectorMark, input: ConnectorTerminalProjectionInput): 
   Object.defineProperty(node, 'terminalProjection', property)
 }
 
+/** Source-owned eager/deferred selection, shared with direct field accounting.
+ * The kind query remains lazy: an ordinary constructor outside trusted lowering
+ * must not inspect geometry before its existing eager projection does. */
+export function shouldDeferConnectorTerminalProjection<G>(
+  input: { readonly geometry: G; readonly additionalDiagnostics?: readonly string[] },
+  kind: (geometry: G) => ConnectorMark['route']['geometry']['kind'],
+): boolean {
+  return !(loweringDepth === 0 || kind(input.geometry) === 'path'
+    || (input.additionalDiagnostics !== undefined && !input.additionalDiagnostics.every(value => typeof value === 'string')))
+}
+
 /** The mark constructor transfers its fresh private input record here. Nested
  * caller diagnostics still need their own snapshot; the public marker map is
  * separate. This is not an admission path for arbitrary caller-owned records. */
@@ -48,8 +59,7 @@ export function setConnectorTerminalProjection(node: ConnectorMark, input: Conne
   // Path derivation also validates marker-mid ownership across contours, so it
   // stays eager. Additional diagnostics are captured before any caller can
   // change the array that supplied them.
-  if (loweringDepth === 0 || input.geometry.kind === 'path'
-    || (input.additionalDiagnostics !== undefined && !input.additionalDiagnostics.every(value => typeof value === 'string'))) {
+  if (!shouldDeferConnectorTerminalProjection(input, geometry => geometry.kind)) {
     node.terminalProjection = deriveConnectorTerminalProjection(input)
     return
   }

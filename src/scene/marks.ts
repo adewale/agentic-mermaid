@@ -67,7 +67,7 @@ const writtenNumber = (value: number): number => {
   const spelled = formatSvgNumber(value)
   return spelled === String(value) ? value : Number(spelled)
 }
-function writtenPoint<P extends { x: number; y: number }>(point: P): P {
+export function writtenPoint<P extends { x: number; y: number }>(point: P): P {
   const x = writtenNumber(point.x), y = writtenNumber(point.y)
   return x === point.x && y === point.y ? point : { ...point, x, y }
 }
@@ -367,9 +367,7 @@ function projectedMidMarkerId(id: string, geometry: ConnectorGeometry, closed: b
   return markers[0]!.id
 }
 
-export function connector(fields: ConnectorFields): ConnectorMark {
-  assertKnownConnectorFields(fields, CONNECTOR_FIELDS, 'connector')
-  if (fields.markers !== undefined) assertKnownConnectorFields(fields.markers, CONNECTOR_MARKER_FIELDS, 'marker')
+function connectorRouteTopology(fields: Pick<ConnectorFields, 'id' | 'geometry' | 'route'>): boolean {
   if (fields.geometry.kind !== 'path' && fields.route?.closed === true) {
     throw new TypeError(`Connector "${fields.id}" closed route topology requires path geometry`)
   }
@@ -411,6 +409,37 @@ export function connector(fields: ConnectorFields): ConnectorMark {
       throw new TypeError(`Connector "${fields.id}" SVG close commands disagree with typed closed-contour semantics`)
     }
   }
+  return routeClosed
+}
+
+export interface ConnectorConstructorGeometry<G> {
+  topology(fields: Pick<ConnectorSourceFields<G>, 'id' | 'geometry' | 'route'>): boolean
+  midMarkerId(id: string, closed: boolean, markers: readonly MarkerDescriptor[]): string | undefined
+  endpoints(closed: boolean): { start?: ConnectorEndpointAnchor; end?: ConnectorEndpointAnchor }
+  contours(closed: boolean): ConnectorContourSemantics[]
+  hasCurves(): boolean
+}
+export type ConnectorSourceFields<G> = Omit<ConnectorFields, 'geometry' | 'hit'> & { geometry: G; hit?: Omit<NonNullable<ConnectorFields['hit']>, 'geometry'> & { geometry?: G } }
+export interface ConnectorNormalizedSource<G> {
+  readonly fields: ConnectorSourceFields<G>
+  readonly endpoints: ConnectorEndpoints
+  readonly relationship: ConnectorRelationship
+  readonly route: Omit<ConnectorRoute, 'geometry'> & { geometry: G }
+  readonly stroke: ConnectorStroke
+  readonly markerStart: MarkerDescriptor | undefined
+  readonly midMarkers: readonly MarkerDescriptor[]
+  readonly markerEnd: MarkerDescriptor | undefined
+  readonly labels: ConnectorLabelDescriptor[]
+  readonly hit: Omit<ConnectorHitGeometry, 'geometry'> & { geometry: G }
+  readonly identity: SvgSemanticIdentity
+  readonly accessibility: ReturnType<typeof relationAccessibility>
+}
+/** Original scalar/default/validation controller. The read adapter retains
+ * either actual legacy geometry or one owned operation, never a facade. */
+export function normalizeConnectorSource<G>(fields: ConnectorSourceFields<G>, geometry: ConnectorConstructorGeometry<G>): ConnectorNormalizedSource<G> {
+  assertKnownConnectorFields(fields, CONNECTOR_FIELDS, 'connector')
+  if (fields.markers !== undefined) assertKnownConnectorFields(fields.markers, CONNECTOR_MARKER_FIELDS, 'marker')
+  const routeClosed = geometry.topology(fields)
   const markerStart = fields.markers?.start
   const markerEnd = fields.markers?.end
   const midMarkers = fields.markers?.mid ?? []
@@ -419,8 +448,8 @@ export function connector(fields: ConnectorFields): ConnectorMark {
       throw new TypeError(`Connector "${fields.id}" path marker "${marker.id}" requires bounds, viewBox, or size`)
     }
   }
-  const midMarkerId = projectedMidMarkerId(fields.id, fields.geometry, routeClosed, midMarkers)
-  const geometryEndpoints = connectorGeometryEndpoints(fields.geometry, routeClosed)
+  const midMarkerId = geometry.midMarkerId(fields.id, routeClosed, midMarkers)
+  const geometryEndpoints = geometry.endpoints(routeClosed)
   for (const position of ['start', 'end'] as const) {
     const supplied = fields.endpoints?.[position]?.point
     const derived = geometryEndpoints[position]?.point
@@ -487,7 +516,7 @@ export function connector(fields: ConnectorFields): ConnectorMark {
     nonScaling: fields.stroke?.nonScaling ?? fields.paint.vectorEffect === 'non-scaling-stroke',
     ...(fields.stroke?.encodesValue ? { encodesValue: true } : {}),
   }
-  const derivedContours = connectorContourSemantics(fields.geometry, routeClosed)
+  const derivedContours = geometry.contours(routeClosed)
   const suppliedContours = fields.route?.contours
   if (suppliedContours && (suppliedContours.length !== derivedContours.length || suppliedContours.some((contour, index) => {
     const derived = derivedContours[index]
@@ -498,7 +527,7 @@ export function connector(fields: ConnectorFields): ConnectorMark {
   }))) {
     throw new TypeError(`Connector "${fields.id}" route contours disagree with typed subpath endpoint topology`)
   }
-  const linearGeometry = !connectorGeometryHasCurves(fields.geometry)
+  const linearGeometry = !geometry.hasCurves()
   if (linearGeometry && suppliedContours) {
     for (const [index, supplied] of suppliedContours.entries()) {
       const derived = derivedContours[index]!
@@ -551,7 +580,7 @@ export function connector(fields: ConnectorFields): ConnectorMark {
       throw new TypeError(`Connector "${fields.id}" route.${field} disagrees with its contour tangent authority`)
     }
   }
-  const route: ConnectorRoute = {
+  const route: ConnectorNormalizedSource<G>['route'] = {
     geometry: fields.geometry,
     ownership: fields.route?.ownership ?? 'family',
     closed: routeClosed,
@@ -564,26 +593,29 @@ export function connector(fields: ConnectorFields): ConnectorMark {
   if (fields.hit?.closed !== undefined && fields.hit.closed !== routeClosed) {
     throw new TypeError(`Connector "${fields.id}" hit.closed must match route.closed topology`)
   }
-  const hit: ConnectorHitGeometry = {
+  const hit: ConnectorNormalizedSource<G>['hit'] = {
     geometry: fields.hit?.geometry ?? fields.geometry,
     closed: fields.hit?.closed ?? routeClosed,
     strokeWidth: fields.hit?.strokeWidth ?? Math.max(6, numericStrokeWidth(width)),
     pointerEvents: fields.hit?.pointerEvents ?? (fields.lineStyle === 'invisible' ? 'none' : 'stroke'),
   }
-  const terminalInput = {
-    geometry: fields.geometry,
-    lineStyle: fields.lineStyle,
-    endpoints,
-    relationship,
-    route,
-    stroke,
-    markers: { ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) },
-    labels,
-    hit,
-    ...(fields.transform ? { transform: fields.transform } : {}),
-    additionalDiagnostics: fields.terminalProjection?.diagnostics,
-  }
+  return { fields, endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit, identity, accessibility }
+}
 
+export function connector(fields: ConnectorFields): ConnectorMark {
+  const source = normalizeConnectorSource(fields, {
+    topology: input => connectorRouteTopology(input),
+    midMarkerId: (id, closed, markers) => projectedMidMarkerId(id, fields.geometry, closed, markers),
+    endpoints: closed => connectorGeometryEndpoints(fields.geometry, closed),
+    contours: closed => connectorContourSemantics(fields.geometry, closed),
+    hasCurves: () => connectorGeometryHasCurves(fields.geometry),
+  })
+  const { endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit, identity, accessibility } = source
+  const terminalInput = {
+    geometry: fields.geometry, lineStyle: fields.lineStyle, endpoints, relationship, route, stroke,
+    markers: { ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) },
+    labels, hit, ...(fields.transform ? { transform: fields.transform } : {}), additionalDiagnostics: fields.terminalProjection?.diagnostics,
+  }
   const result = collectMarkFields<ConnectorMark>(write => visitConnectorMarkFields(fields, endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit, identity, accessibility, write))
   setConnectorTerminalProjection(result, terminalInput)
   return admitWritableSceneNode(result)
