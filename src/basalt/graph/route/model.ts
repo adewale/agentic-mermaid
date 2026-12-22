@@ -144,9 +144,8 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const remember = geometry.recordUndo
   // Only the own-anchor/own-vertex relation exists in this producer closure.
   // These tags contain reference decisions, never coordinates or old geometry.
-  // A fresh version object on every publication cannot ABA after rollback.
-  type SourceVertex = { readonly path: number; version: object; vertex: number }
-  type SourcePath = { readonly version: object; readonly vertices: readonly SourceVertex[]; readonly reference: object; readonly pointReferences: readonly object[] }
+  type SourceVertex = { readonly path: number; vertex: number }
+  type SourcePath = { readonly vertices: readonly SourceVertex[]; readonly reference: object; readonly pointReferences: readonly object[] }
   const sourcePaths = new Map<number, SourcePath>(), sourceAnchors = new Map<number, SourceVertex>()
   const sourceReads = new WeakMap<object, SourceVertex>()
   const arrayReads = new WeakMap<object, object>(), pointReads = new WeakMap<object, object>(), anchorReferences = new Map<number, object>()
@@ -173,26 +172,25 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     if (value) sourceAnchors.set(row, value); else sourceAnchors.delete(row)
   }
   const publishSourcePath = (path: number, values: readonly { x: number; y: number }[]): void => {
-    const version = {}
     const vertices = values.map((value, vertex) => {
       const origin = sourceReads.get(value)
-      return origin?.path === path ? origin : { path, version, vertex }
+      return origin?.path === path ? origin : { path, vertex }
     })
-    sourcePath(path, { version, vertices, reference: reference(arrayReads, values), pointReferences: values.map(value => reference(pointReads, value)) })
+    sourcePath(path, { vertices, reference: reference(arrayReads, values), pointReferences: values.map(value => reference(pointReads, value)) })
     values.forEach((value, vertex) => {
-      const origin = vertices[vertex]!, beforeVersion = origin.version, beforeVertex = origin.vertex
-      if (beforeVersion !== version || beforeVertex !== vertex) {
-        remember(() => { origin.version = beforeVersion; origin.vertex = beforeVertex })
-        origin.version = version; origin.vertex = vertex
+      const origin = vertices[vertex]!, beforeVertex = origin.vertex
+      if (beforeVertex !== vertex) {
+        remember(() => { origin.vertex = beforeVertex })
+        origin.vertex = vertex
       }
       // Fresh scratch tags may survive a discarded proposal weakly: membership
-      // in the restored version, not a physical row number, admits a borrow.
+      // in the restored vertex roster, not a physical row number, admits a borrow.
       sourceReads.set(value, origin)
     })
   }
   const sourceAnchorVertex = (at: number): number | undefined => {
     const edge = edges[at]!, origin = edge.label === undefined ? undefined : sourceAnchors.get(edge.label), current = sourcePaths.get(edge.path)
-    return origin && current && origin.path === edge.path && origin.version === current.version && current.vertices[origin.vertex] === origin ? origin.vertex : undefined
+    return origin && current && origin.path === edge.path && current.vertices[origin.vertex] === origin ? origin.vertex : undefined
   }
   const box = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]!, right: geometry.boxes.right[at]!, bottom: geometry.boxes.bottom[at]! })
   const point = (at: number) => {
@@ -263,8 +261,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     beginSourceValueCopy() {
       const before = edges.map(edge => ({ path: edge.path, route: sourcePaths.get(edge.path)!, label: edge.label, anchor: edge.label === undefined ? undefined : sourceAnchors.get(edge.label), anchorReference: edge.label === undefined ? undefined : anchorReferences.get(edge.label) }))
       for (const row of before) {
-        const version = {}
-        sourcePath(row.path, { version, vertices: row.route.vertices.map((_, vertex) => ({ path: row.path, version, vertex })), reference: {}, pointReferences: row.route.vertices.map(() => ({})) })
+        sourcePath(row.path, { vertices: row.route.vertices.map((_, vertex) => ({ path: row.path, vertex })), reference: {}, pointReferences: row.route.vertices.map(() => ({})) })
         if (row.label !== undefined) { sourceAnchor(row.label, undefined); anchorReference(row.label, {}) }
       }
       return { publish(pointsChanged: (at: number) => boolean, labelChanged: (at: number) => boolean) {
@@ -276,7 +273,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       } }
     },
     /** Capture only decisions genuinely produced inside a private trial.
-     * Replaying a full source candidate owns fresh live reference versions. */
+     * Replaying a full source candidate owns fresh point-reference copies. */
     captureSourceAnchorDecisions() {
       const decisions = edges.map((_, at) => sourceAnchorVertex(at))
       return () => {
