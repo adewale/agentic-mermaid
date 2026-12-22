@@ -45,6 +45,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "tsup@8.5.1": "patches/tsup@8.5.1.patch",
+  },
   "overrides": {
     "@hono/node-server": "1.19.17",
     "body-parser": "2.4.0",
