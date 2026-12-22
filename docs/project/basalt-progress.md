@@ -9,9 +9,10 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
   source checkpoint: `cdddc1ac8`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
-- Current priority: measured routing overhead at qualified `06cc981cc`.
-  Point/path reads are borrowed values; flowchart50 sampled self is 0.47%.
-  Index and route metadata work remain significant.
+- Current priority: repair declaration generation, qualify the joined recorder
+  and paint changes, then measure remaining routing overhead. Point/path reads
+  are borrowed values; at quiet `06cc981cc`, flowchart50 sampled self is 0.47%.
+  Index and route metadata work remain significant; no later timing is claimed.
 - Active lanes: declaration-build memory diagnosis, isolated jsdom audit repair,
   and conditional finished-paint qualification. Recorder input retirement is
   joined at `b8bd11fbb`; joined typechecks await the single compiler slot.
@@ -21,8 +22,9 @@ integration decisions and evidence; it is not a second backlog.
   styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
   are unchanged. The sole event change is one deleted final-security inspection;
-  new event sequences agree across runtimes. `OUTPUT_SCOPE` remains: unfitted text shaping,
-  unfitted shaping remains conservative; actual marker/stroke/viewport operands are bound.
+  new event sequences agree across runtimes. Later `a5c18694c` conditionally
+  completes actual paint bindings; its broad cross-runtime replay is pending.
+  Unfitted shaping stays conservative; marker/stroke/viewport operands are bound.
 - Quiet source `06cc981cc`: maintained cold probe 0.67–0.73×501,
   but 0.95–1.12× current public. Including final paint/security/digest gives
   0.99–1.31× public. Public A/A shifted 29%; no aggregate speed win is claimed.
@@ -79,6 +81,35 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Conditional paint and dependency repair joined
+
+`320c8fdb4` upgrades dev-only jsdom 26.1.0 to 27.0.1, resolving parse5 8.1.1
+without an override. An isolated install with scripts disabled changes only that
+dependency closure. Maintained high audit changes from one high finding to none.
+All 71 existing DOM tests are covered by the initial run plus scoped unchanged
+retry; five initial sandbox EPERM cases and one timeout under declaration-build
+contention are retained. Node 24 HTML/SVG smoke and lint pass. Runtime >=22 is
+unchanged. Early Node 22 CommonJS require(ESM) compatibility is unverified;
+owning execution uses Bun 1.4.4. Main dependencies have not been reinstalled while
+the compiler lane uses them. Evidence: `jsdom-audit-*` / `jsdom-owning-tests*`.
+
+`a5c18694c` joins conditional finished-paint binding: final/common context,
+no shadow/import, no scalar gaps, fitted visible text, directly named bundled ink
+face and no italic runs. Binding completeness is independent of the checker
+verdict. Only complete + the original controller's passed verdict removes the
+development scope downgrade. Original failures, unknowns, budgets, caps and
+refusals retain their behavior. No geometry or fees change. Lane checks pass
+102 tests / 29,606 assertions; four-file joined lint passes. All 13 joined raw
+public comparisons equal the lane's full records, with stable source stamps.
+Six complete report-mode controls exactly match original9dd receipts; strict
+ASCII retains the pre-existing work difference (original 210, native 19,427),
+which remains open rather than normalized. The 39-case lane comparison preserves
+24 failed/unknown records exactly; 15 clear cases change only the blanket scope,
+status and resulting strict refusal. Raw evidence and domain limits:
+`/workspace/basalt-artifacts/written-marker-inputs/conditional-handoff.json` and
+`/workspace/basalt-evidence/joined-completeness-{public,comparison}.json`.
+Canonical joined typechecks remain pending; no full G3/G4 or cutover claim.
 
 ### 2026-12-22 — Recorder retired; full CI blockers retained
 
