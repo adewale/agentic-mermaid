@@ -724,6 +724,17 @@ if a family's Basalt path is not faster than its current one.
      `eval/basalt/probe/cold.mjs`, and `profile.mjs run <fixture> <n> basalt`
      (`eval/basalt/probe/README.md`).
 
+   To see whether a change helps, run `bun eval/basalt/probe/cold.mjs check
+   quick` before and after it. It takes about 80 s and reports the time ratio,
+   identical outputs, peak RSS and heap after GC for both paths. Every two
+   hours the owner's monitoring session publishes the reference series to the
+   results-only branch `basalt-perf-watch`. Its `README.md` and `latest.json`
+   cover:
+   - the same quick check at the current head;
+   - the full corpus with an A/A noise band;
+   - Mermaid 13 and Pele ratios;
+   - memory for each path.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

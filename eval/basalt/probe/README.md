@@ -30,8 +30,17 @@ from its third argument.
 | `bun eval/basalt/probe/probe.mjs <am\|am-ascii\|pele\|mermaid13\|bm\|zm> [renders]` | Median and minimum warm render time and output size per fixture, as one JSON line. Fifteen warm-up calls, then `renders` timed calls (default 60), each with a never-seen label. |
 | `bun eval/basalt/probe/stages.mjs [renders]` | Agentic Mermaid's inclusive time per render stage, from `withRenderStageObserver`. |
 | `bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture] [renders] [public\|basalt]` | Nothing; writes a `.cpuprofile` into `<dir>`. `basalt` profiles the Basalt cold path with the ELK and position caches off. |
-| `bun eval/basalt/probe/cold.mjs <public\|basalt> <fixtures\|corpus> > out.json` | Per-input time and output hash for the public render or the Basalt cold path, with the ELK and position caches off. `corpus` is every real Flow/State diagram. |
-| `bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>` | Inputs compared, identical outputs, geometric-mean time ratio and the ten slowest ratios. |
+| `bun eval/basalt/probe/cold.mjs check [quick\|corpus]` | One command for a lane or the integrator: the public render and the Basalt cold path in separate processes, then the comparison below. `quick` (default, about 80 s on 4 vCPUs) is the five slowest real diagrams of 22 December plus every tenth real Flow/State diagram; `corpus` is all of them. |
+| `bun eval/basalt/probe/cold.mjs <public\|basalt> <fixtures\|quick\|corpus> > out.json` | Per-input time and output hash for one path, with the ELK and position caches off, plus the process's peak RSS and heap after a full collection. |
+| `bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>` | Inputs compared, failures, identical outputs, geometric-mean time ratio (`timeRatio`), peak RSS and heap after GC for both paths, and the five slowest ratios. |
 | `bun eval/basalt/probe/profile.mjs summary <file.cpuprofile> [rows]` | Self time by function and by file. |
+
+To tell whether a change makes the Basalt path faster or slower, run
+`cold.mjs check quick` before and after it on the same machine and compare
+`timeRatio`; a change smaller than about 5% is within noise. Every two hours the
+owner's monitoring session publishes the same quick check at the current
+`basalt-backend` head, a full-corpus run with an A/A noise band, peer ratios and
+memory to the results-only branch `basalt-perf-watch`:
+`git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`.
 
 `fixtures.mjs` holds the sources. Mermaid 12 needs a DOM and is not covered.
