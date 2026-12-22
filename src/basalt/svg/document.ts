@@ -30,7 +30,7 @@ export function svgShadowId(prefix: string): string {
 
 /** Fixed final shell over the actual typed body chunks. Resource CSS spelling,
  * accessibility, style hashing and protected compaction share one programme. */
-export function writeSvgDocument(header: SvgDocumentHeader, body: readonly SvgDocumentChunk[], options: SvgDocumentOptions, precompact?: (part: string) => void) {
+export function writeSvgDocument(header: SvgDocumentHeader, body: readonly SvgDocumentChunk[], options: SvgDocumentOptions, precompact?: (characters: number) => ((part: string) => void) | undefined) {
   const prefix = options.idPrefix, shadowId = svgShadowId(prefix)
   let css = header.css
   // A rewritten resource URL causes the original namespace writer to escape
@@ -45,12 +45,14 @@ export function writeSvgDocument(header: SvgDocumentHeader, body: readonly SvgDo
   if (options.description) { if (!options.title) attrs += ' role="img"'; attrs += ` aria-describedby="${prefix}svg-desc"`; accessibility += `<desc id="${prefix}svg-desc">${text(options.description)}</desc>` }
   const hash = createSvgStyleScopeHash()
   hash.append(`<svg${attrs}>${accessibility}\n<style>${css}</style>`)
-  for (const chunk of body) hash.append(chunk.value)
+  let bodyCharacters = 0
+  for (const chunk of body) { const value = chunk.value; hash.append(value); if (precompact) bodyCharacters += value.length }
   const scope = SVG_STYLE_SCOPE_PREFIX + hash.finish(), root = `<svg${attrs} class="${scope}">`
   const scopedCss = scopeCss(css, scope), style = `<style>${scopedCss}</style>`
-  precompact?.(root); precompact?.(accessibility); precompact?.('\n'); precompact?.(style)
+  const append = precompact?.(root.length + accessibility.length + 1 + style.length + bodyCharacters)
+  append?.(root); append?.(accessibility); append?.('\n'); append?.(style)
   let svg: string
-  if (!options.compact) svg = root + accessibility + '\n' + style + body.map(chunk => { precompact?.(chunk.value); return chunk.value }).join('')
+  if (!options.compact) svg = root + accessibility + '\n' + style + body.map(chunk => { const value = chunk.value; append?.(value); return value }).join('')
   else {
     const chunks: string[] = [], structural = (value: string): string => value.replace(/>\s*\r?\n\s*</g, '><')
     let pending = root
@@ -58,7 +60,7 @@ export function writeSvgDocument(header: SvgDocumentHeader, body: readonly SvgDo
     if (options.title) protect(`<title id="${prefix}svg-title">${text(options.title)}</title>`)
     if (options.description) protect(`<desc id="${prefix}svg-desc">${text(options.description)}</desc>`)
     pending += '\n'; protect(style)
-    for (const chunk of body) { precompact?.(chunk.value); if (chunk.kind === 'text') protect(chunk.value); else pending += chunk.value }
+    for (const chunk of body) { const text = chunk.kind === 'text', value = chunk.value; append?.(value); if (text) protect(value); else pending += value }
     chunks.push(structural(pending))
     svg = chunks.join('')
   }

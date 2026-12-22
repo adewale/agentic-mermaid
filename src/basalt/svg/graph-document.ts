@@ -397,7 +397,7 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const precompact = createFinalSvgByteBudget('style-scoped SVG output')
   const written = writeSvgDocument({ xmlns: common.attribute('xmlns'), width, height, viewBox,
     style: rootStyle, css, viewport: policy,
-  }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description, observe: xml }, precompact.append)
+  }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description, observe: xml }, precompact.start)
   const document: GraphFinalDocumentContext = ({ fontFamilyTemplate: recipe.font,
     styling: ({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(written.shadowId), fontImport: written.css.includes('@import ') }),
     root: written.root, scopedCss: written.scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
