@@ -6,10 +6,11 @@ import { finishCertifiedRouteGraphSvg, withCertifiedRouteCandidates, writeCertif
 import { finishWrittenGraphSvg } from '../basalt/svg/graph-document.ts'
 import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
-import { writeRouteGraphSvg, writeRouteGraphSvgWithTitleCheck } from '../basalt/svg/graph-connectors.ts'
+import { writeRouteGraphSvg, writeRouteGraphSvgWithTitleCheck, withRouteGraphSvgTitleCheck } from '../basalt/svg/graph-connectors.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { ResolvedRenderRequest } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
+import type { RouteTitle } from '../basalt/graph/route/title.ts'
 import type { LayoutOptimizationEvidence } from '../layout/optimization-budget.ts'
 import type { TextMeasurementProfile } from '../text-measurement-profile.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
@@ -111,17 +112,18 @@ test('selected finishing preserves the original strict paint refusal before dige
 
 test('title-check failure rolls back the existing writer phase without claiming identity predeclarations rolled back', () => {
   const source = '---\ntitle: Checked title\n---\nstateDiagram-v2\nIdle --> Active\nnote right of Idle : Actual note'
-  withRouteGraphProducer(source, {}, {}, producer => {
+  for (const deferred of [false, true]) withRouteGraphProducer(source, {}, {}, producer => {
     const { state, canvas, request } = (producer.produce()), before = state.geometry.snapshot(), owners = state.placement.identities.entries.length
     const sentinel = new Error('deliberate source title recheck failure')
     let checked = 0
-    expect(() => writeRouteGraphSvgWithTitleCheck(state, canvas, request, title => {
+    const fail = (title: RouteTitle | undefined) => {
       checked++
       expect(title?.text).toBe('Checked title')
       if (!title) throw new Error('Expected actual projected title')
       expect(state.geometry.points.owner[title.anchor]).toBe(title.owner)
       throw sentinel
-    })).toThrow(sentinel)
+    }
+    expect(() => deferred ? withRouteGraphSvgTitleCheck(state, canvas, request, title => fail(title)) : writeRouteGraphSvgWithTitleCheck(state, canvas, request, fail)).toThrow(sentinel)
     expect(checked).toBe(1)
     for (const columns of ['boxes', 'points', 'paths', 'ellipses'] as const) {
       expect(state.geometry[columns].length).toBe(before[columns].length)
