@@ -381,3 +381,36 @@ PositionedGraph shadow or whole legacy pipeline wrapper. Follow plan§3/§8.3.
   rejection without cloning geometry or guessed tags; portable Promise branding
   needs a safe native boundary (then/resolve can invoke authored species).
   Upper positioned cache/model/lane are released to baseline; no edits here.
+
+- 2026-12-22T03:04:36Z — Lower cache final runtime
+  `c7b1151a823b931820be0c2587f6c85f7e383e6c` is clean/pushed; root canonical
+  integration remains NOT RUN by this lane. Root explicitly narrowed the
+  INTERNAL direct input to the actual maintained PlacementNodeInput/edge/
+  label/port/option field program. Portable descriptor admission refuses extra
+  JS metadata/foreign record extensions before enabled lookup/publication;
+  scalar fitting/inputNumber/accessor interpretation stays unchanged. This is
+  not universal arbitrary-JS clone admission and changes no Mermaid/public
+  source policy. Legacy elkLayoutSync still performs its original native clone
+  before compatibility flattening; valid Map aliases survive and unsupported
+  WeakMap/WeakSet/Promise/Symbol atoms retain native DataCloneErrors. Disabled
+  caching returns through its existing solver path before cache-only admission.
+  Source fixes `df2a5796a` and `c7b1151a8` close the prior metadata-poisoning
+  blocker within that approved contract. Exact WeakMap replay now records
+  internal refusal followed by legacy native DataCloneError, never a bad hit.
+  Final24 focused tests/228assertions across cache/place/ELK-cache passed;
+  separate producer/place/ELK-cache25tests/1465assertions passed with field
+  admission. Lint3/diff passed. A speculative size-fit experiment was invalid
+  (Number.isFinite intentionally does not coerce objects); it was reverted,
+  existing scalar/member controls retained, and diagnostic log kept separately.
+  Clean `lower-cache-frozen-c7.json`:152 real kernel cases match frozen082
+  full output fields/order, logical key and source residency, plus cold/warm
+  slab data;65 genuine singleton bypasses,0failed/unsupported among217 admitted
+  Flow/State cases;38 other-family fixtures explicitly excluded. Clean
+  `lower-cache-profile-c7.json`:6/6 lower preparation/key/kernel/event/accounting
+  sequences match;19 numeric stages and logical producer1/extra0 remain on hits.
+  Full public first-callback parity remains unclaimed: frozen backend conformance
+  measures `depends on` after ELK, beyond this producer; full traces retained and
+  handed to upper/closed-entry owner. Original a0/4ef/032/ad81 protocol/metadata
+  REDs and invalid harness attempts remain untouched. No timings, whole-family
+  enrollment or G1–G8 claim. Code handoff to root complete; next task is read-only
+  actual known-icon program proposal, with no further lower/model edits planned.
