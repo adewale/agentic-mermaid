@@ -7,20 +7,20 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `1d8cd3309`; normal pushes include the matching log.
+  source checkpoint: `a751c9bd0`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
-- Current priority: close the website/legacy CI failures, check the joined strict
-  work and frame fixes, then reprofile. Qualified R2 source passes typechecks,
-  full build and broad replay. Point/path reads
+- Current priority: CI verification and actual public-API/warm-cache staging.
+  Strict/frame/legacy/site joins pass typechecks, full build and broad replay.
+  The sampled frame clone target passes; G7 remains open. Point/path reads
   are borrowed values; at quiet `06cc981cc`, flowchart50 sampled self is 0.47%.
   Index and route metadata work remain significant; no later timing is claimed.
-- Active lane: lexical classic site-asset minification and combined payload proof.
-  Strict accounting, explicit frame fields and the original borrowed legacy
-  guard are joined locally, awaiting canonical checks. Other workers are paused;
-  root coordinates the single compiler/build slot.
+- Active lane: one-pass raw/backend plus final byte capture, prerequisite for
+  sharing the existing finished-drawing cache during internal public-API staging.
+  No cache policy or default family selection changes yet. Other workers are
+  paused; root coordinates the single compiler/build slot.
   Marker-peer rebuild diagnosis rejected the proposed cache change. Root integrates.
   Three writers maximum; preserve worktrees and cherry-pick code only.
-- Exact `1d8cd3309` passes public SVG 656/656 in default and `look:tufte`
+- Exact `a751c9bd0` passes public SVG 656/656 in default and `look:tufte`
   styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
   are unchanged against cdd outside conditional paint qualification. The sole
@@ -45,9 +45,9 @@ Read lane `STATUS.md`, inspect `git status`, and check remote heads before
 resuming. Evidence stays outside Git; the entries below record commands,
 revisions, outcomes and limits. Normal remote advances with qualified production source and this log.
 Final recipe-input retirement has passed joined focused/replay and type checks.
-CI confirms declaration generation and audit repaired. Its completed run remains
-red on existing lazy ceilings, website payload and one legacy unit; the latter
-two have bounded repairs/proofs in progress.
+CI confirms declaration generation and audit repaired. The 9c run remains red on
+existing lazy ceilings, website payload and one legacy unit; the latter two are
+repaired in qualified a751, awaiting a new CI run.
 
 ## Delivery rules
 
@@ -85,6 +85,48 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Strict/frame/legacy/site checkpoint qualified
+
+Exact clean `a751c9bd0` passes core, pinned repository and complete Node/browser/
+ZenUML build; no generated tracked changes. Logs: `strict-frame-site-joined-*`
+under Basalt evidence. The canonical lazy gate still fails the same 66 ceilings
+across 23 families; no budget is waived. Both public styles preserve 656/656 SVGs.
+All 1,302 ordinary calls in Bun/Node/Chromium preserve complete report-mode fields,
+events and revisions against 1d, with zero refusals or binding/viewBox failures.
+Against frozen9dd, 1,236 paint receipts are exact and 66 retain only conservative
+scope limits; no status is more favorable. Original9dd has no diagnostics/events
+in its manifest, so those are compared to 1d and across runtimes. Initial sandbox
+failures and exact elevated passes remain. Evidence:
+`/workspace/basalt-artifacts/g4-r2-a751c9bd0/COMPLETE.md`.
+
+`a751c9bd0` joins lexical-only classic helper delivery: module/compress/mangle
+disabled for theme/copy-feedback and shader assets, default ESM compressor
+unchanged. Final combined site gate passes: demo 19 requests / 786,257 raw bytes,
+5,743 bytes below its unchanged ceiling. Home/examples/editor-empty also pass.
+Existing demo/copy E2E5/22, mobile/theme navigation1/19, minifier/global-this/arity/
+GLSL contract3/24 and three exact default-module comparisons pass. Matching full
+Chromium and headless shell are only in the task's /tmp cache; no launcher,
+assertion, security, dependency or measurement changes. Evidence:
+`/workspace/basalt-evidence/website-classic-payload-fa37.*` and sibling UI logs.
+
+Quiet single-input profile at a751 uses the same three Flow50 renders as 1d,
+same maintained endpoint (finishing excluded), no other runners and stable
+source guards. All three hashes/lengths match. Route-caller cloneObject self is
+0.164% / 4.830 sampled ms versus 1.873% / 53.280. Shape constructor own plus
+clone/copy is 0.758% / 22.346 ms versus 4.767% / 135.608: the change is not merely
+reclassification. The under-0.5% target is observed in this capture only; no
+end-to-end/G7 claim follows. Index remains 10.601% aggregate; visitLine self is
+3.998%, blockers 3.753%, outlineKey 3.024%. Evidence:
+`/workspace/basalt-artifacts/profile-shape-fields/analysis/summary.json`.
+
+Public staging is not yet wired. Calling the current native helper directly
+would re-resolve the request and bypass the original finished-drawing tier.
+The next prerequisite captures backend and final byte spellings in one existing
+emission pass, then permits factoring actual cache-owner operations and existing
+geometry/layoutCost receipt composition. No fake FamilyLayoutResult, second
+serialization/geometry/checker, public option or default cutover is authorized.
+G7 and full family qualification remain open; A2/A3 have not started.
 
 ### 2026-12-22 — Full CI exposed two bounded regressions
 
