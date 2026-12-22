@@ -13,11 +13,11 @@ Decision12/13: finish A1 first; only A1 blockers and CI repairs proceed.
 - G8: branch regression remains. Emitted077 fails58 ceilings/23 families;
   original9dd/main pass. Literal-only icons now joined; current emitted delta
   pending. Native lazy graph still has an all-family admission import backedge.
-- G7: actual staged public quick077 has warm ratio0.384 [0.283,0.518], cold
-  ratio1.338 [1.214,1.464],27 exact SVGs each. NOT full G7. Decision13 requires
-  new-render interval below1 plus no real case beyond A/A, repeat no regression.
-- Memory: plain snapshot columns0376 and shape identityb8 joined; independent
-  review passes. Matched98-fixture retained-heap pair prepared, not yet run.
+- G7: actual staged public quickc6b5 has warm0.390 [0.276,0.549], cold
+  1.186 [1.112,1.263],27 exact SVGs each;8 cold cases beyondA/A1.257.
+  Still blocked, NOT full G7; new-render interval must be below1, no case beyondA/A.
+- Memory: matched077→b8 cache-on98-fixture pair has exact output/cache events;
+  retained heap94.48→82.88MB, RSS317.15→328.56MB. One pair, no overall win claim.
 - G5/G6: full peer/quality gates not run; original Fidelity remains partial.
 - G3: conservative receipts allowed; never more favourable than original9dd.
 
@@ -4103,7 +4103,7 @@ trusted literal registry through the existing lexer. Generated command table
 and generator are deleted. Independent memory/shape review found no defect;
 owning26/1314, ownership34/93 and raw geometry5/110 pass. Icon owning58/3489,
 30 command programmes and19 complete raw captures match. Core e131 passes.
-Matched98-fixture heap proof is prepared, unrun; current bundle/build pending.
+Matched98-fixture heap proof was subsequently run (below); current bundle/build pending.
 
 Cache-off assessment joined51df (lane9d863): all three selected miss branches
 use the same final projection receipt without encoding an unused cache graph
@@ -4143,3 +4143,36 @@ Contracts is measuring prepared077→b8 heap pair first; root will then measure
 actual staged public paired quick at537 with source fixed. Source edits in
 other lanes do not alter measurement roots. G8 raw/resolved import split is
 being developed; byte-phase work is read-only proposal, not another campaign.
+
+
+## 2026-12-22 20:58 UTC — quiet memory, paired speed and actual public profile
+
+Matched cache-on98-fixture pair077→b8 has identical outputs/hashes, cache events,
+flags/runtime/manifest and clean stable source stamps. Retained heapUsed falls
+94,475,287→82,875,050 bytes (−11,600,237); imported-adjusted retained delta falls
+85,898,303→74,297,326. RSS at retained sample rises317,153,280→328,560,640.
+One sequential joined-change pair, not isolated attribution, peak-memory gate
+or overall memory win. Artifact `retained-heap-077-b8/comparison.json`.
+
+Quiet exactc6b5 (production537) actual public paired quick has27/27 exact SVGs
+and zero errors in each mode. Cold ratio1.186 [95%1.112,1.263], A/A0.997
+[0.956,1.043], band1.257,8 slower/0 faster. Repeat ratio0.390
+[0.276,0.549], A/A0.981 [0.905,1.069], band1.514,0 slower/15 faster.
+G7 is blocked: new renders are slower, and this is quick, not the full corpus.
+Prior077 had ratio1.338, but independent runs do not isolate per-change gain.
+Raw samples and clean before/after stamps: `paired-staged-public-c6b5/`.
+
+The same quiet source's realpele100 x40 profile calls actual staged public SVG
+through complete finishing (old helper profile excluded finishing). index.ts
+is top source at11.093% sampled self: accept2.457%, visitLine2.296%, query1.536%;
+runtime sort2.743%. Artifact `profile-public-c6b5/summary.json`, raw CPU profile
+retained. This establishes a measured reason to revisit R3-2: contracts owns
+per-kind ordered scan/removal of dead grid upkeep, preserving scope/undo/path
+bounds/rounding. No performance claim before actual public paired evidence.
+Quiet released20:57; no competing jobs during captures.
+
+Baseline's raw/resolved import split is independently reviewed. One found
+pre-admission cold-controller construction order change was corrected; no
+further findings. Focused controls pending, no emitted graph claim yet. Oracle
+owns construction-time missing phase budgets, first proving exact CSS context;
+no approximation or final-string rescan approved. Only three A1 writers active.

@@ -381,8 +381,9 @@ cross-examination; the third is below the findings.
 Response: Accepted. Local0376 removes the ten column freezes in the moved
 `layout/final-graph-program.ts`; readonly types/constructor ownership remain.
 Independent joined review found no defect; owning65 tests pass. A matched
-98-fixture retained-heap pair is prepared, not yet run; G1/G4 requalification
-at the latest joined source remains pending.
+98-fixture077→b8 pair has exact outputs/cache events and retained heapUsed
+94.48→82.88MB; RSS317.15→328.56MB. One joined pair, no overall memory claim.
+G1/G4 requalification at the latest joined source remains pending.
 
 ### R3-2. The grid spatial index costs more than it saves on real diagrams (minor; follow-up to R1-3)
 
@@ -421,10 +422,12 @@ at the latest joined source remains pending.
   - The 216-diagram digest is unchanged, with G1, G3 and G4 exact.
   - `cold.mjs paired cold corpus` is no slower.
 
-Response: Deferred until the shape-identity and actual staged public baseline
-is qualified and measured. No scan change is landed. Any follow-up must preserve
-kind/index order, scope, undo, path bounds and rounding sets, and pass the
-actual public paired cold corpus; query-only timings do not establish G7.
+Response: Investigation active after actual staged public quickc6b5 remains
+slower cold (1.186 [1.112,1.263]) and complete-public realpele100 profile shows
+index.ts11.093% sampled self, the top source. Contracts owns the bounded scan
+change; not landed or measured yet. Preserve kind/index order, scope, undo,
+path bounds and rounding sets. Actual public paired cold corpus is required;
+query-only timings do not establish G7.
 
 Not kept: label-measurement caches guarded by revision walks (`labels.ts:30-35`,
 `finish.ts`, `fanout-labels.ts`, `self-loops.ts`). The proposed counter,
