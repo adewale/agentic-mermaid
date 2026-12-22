@@ -75,7 +75,7 @@ describe('C4 measured pixel layout quality', () => {
     if (!parsed.ok) throw new Error('Expected structured C4 source')
     const layout = layoutMermaid(parsed.value)
     const zone = layout.groups.find(group => group.id === 'zone2')!
-    expect(zone.w).toBe(946.46142578125)
+    expect<number>(zone.w).toBe(946.46142578125)
   })
 
   // Ten boundaries of four containers with 150 relationships, the most a C4

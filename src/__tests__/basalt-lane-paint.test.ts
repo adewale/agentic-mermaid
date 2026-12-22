@@ -5,7 +5,6 @@ import { positionFamilyForDirectRender } from '../positioning.ts'
 import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf } from '../render-contract.ts'
 import { writeCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
 import { inspectWrittenGraphPaint, certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
-import { readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
 import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
 import { lowerGraphDrawing } from '../renderer.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
@@ -60,6 +59,6 @@ for (const { direction, padding, shadow } of cases) {
       expect(path.signature).toBe(surface.pathData!)
       expect(path.bounds()).toBeDefined()
     }
-    expect(readConstructedGraphPaintInputs(output).sourceEmission.complete).toBe(false)
+    expect(output.inputs.sourceEmission.complete).toBe(false)
   })
 }
