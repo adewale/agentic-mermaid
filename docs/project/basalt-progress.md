@@ -88,6 +88,52 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Note/source prefix accounting repaired; payload gate remains failed
+
+- Integrated4708b4654/68c6140e6/a636027bb. Original marker validation,
+  literal/attribute/point-map/child-flatMap serialization and original resource/
+  reference/verification work are shared by default and typed emission. Actual
+  header/occurrences continue their authenticated original allowance. Group
+  header bands retain one real path operation/field program consumed by flatten;
+  unattempted capture remains absent, not a fabricated successful fact.
+- The failed68c State-note/title ledger was a real namespace bug, NOT text/
+  immutable block accounting. Its seed DOES have a leader: noteLeader index0
+  incorrectly read graph operations[0], reusing its capture and arrow refs while
+  missing the genuine note connector250+fragment1 charge. Both independent
+  source reads confirmed it. Repair discriminates the actual roster before
+  lookup and captures the real leader through original normalization/terminal
+  programmes; no82 discount or relabeling. Failed216/200-of208/+82 evidence and
+  original/transformed full-module hashes stay preserved.
+- Clean repaired source e62ed(codea636)/9dd:216 raw joins exact,208/208 admitted
+  backend/final/extrema/policy and actual native allowance/header/exhaustion/
+  uncertainty exact,0 missing fields/differences;8 original huge whole-source
+  domain refusals remain separate. Projection3109/pathreads11712 and original
+  full53 plus real-companion24 controls exact. Native report SHA
+  c80446dd2b4abe03dfb3e01119bee11dc9d8b173eb9129ac34ddcdcdc1c29416.
+- Root runtime1286e009e:743 focused tests/28,264 assertions across9 suites,
+  public default SVG656/656 exact and lint12 pass. Initial core6 diagnostics
+  were two missing source-program TYPE imports plus four resulting contextual
+  anys, corrected by erased9e61032e4. Final core then revision-pinned repo pass;
+  logs owned-prefix-note-integration-* and public-svg-owned-prefix-note-* retain
+  both failure and corrected gates. Full native inspection/receipt adapter is
+  still incomplete; source creation complete:false is unchanged.
+-4708 isolates the unchanged paid metadata walker from shared/plain-data,
+  preserving its old export and the existing build bridge's strict two-function
+  leaf contract. Actual20c browser-lazy build failed at that added declaration;
+  fixed4708 standard ESM+DTS build passes. Canonical payload check STILL FAILS:
+  106 forbidden SVG capability inputs. Actual emitted Flowchart gzip1,172,302
+  exceeds783,000 and State1,172,325 exceeds782,000; all33 families exceed their
+  byte ceilings (99 diagnostic failures), initial7,610 remains below8,000.
+  Cause is retained agent/family registration/terminal effects via candidate
+  imports, not the source818-module count alone. No baseline rebuild or timing
+  inference. Evidence /workspace/basalt-artifacts/payload/4708-* is retained.
+- Current-entry SVG leaf bridge repair is authorized only for unchanged actual
+  nominal class/read declarations, with unknown value capture/export failure
+  guards; source/Node/default constructor stays closed. No stubs, assertion or
+  ceiling weakening; future Basalt selection needs its own fresh G8 proof.
+  Swimlane mutable constructor/copy prerequisite074 is not integrated pending
+  source review; its lane-header writer remains unsupported. No cutover/A2/A3.
+
 ### 2026-12-22 — Closed upper-cache lifecycle and source Node interoperability
 
 - Integrated code-only181c5a931/452fed7ab/2d58136a3. The original closed
