@@ -20,20 +20,11 @@ export interface PlacementEmission {
 }
 
 type Ref = Readonly<{ ref: number }>
-type Value = undefined | null | boolean | number | string | bigint | Ref
-type FlatRecord = Readonly<{
-  kind: 'object' | 'array' | 'map' | 'set' | 'opaque' | 'view' | 'error'
-  length?: number
-  fields: readonly (readonly [string, Value])[]
-  entries?: readonly (readonly [Value, Value])[]
-  values?: readonly Value[]
-  opaque?: object
-  buffer?: Value
-  offset?: number
-  viewKind?: string
-  cause?: Value
-  hasCause?: boolean
-}>
+type Value = undefined | null | boolean | number | string | Ref
+type FlatFields = readonly (readonly [string, Value])[]
+type FlatRecord =
+  | Readonly<{ kind: 'object'; fields: FlatFields }>
+  | Readonly<{ kind: 'array'; length: number; fields: FlatFields }>
 /** One retained field program for both compatibility and direct consumers.
  * References are local object slots, never semantic owners or live inputs. */
 export interface FlatElkResult {
@@ -50,82 +41,37 @@ function fields(item: object): Iterable<readonly [string, unknown]> {
   })()
 }
 
-export function flattenElkResult(value: unknown, readFields: (item: object) => Iterable<readonly [string, unknown]> = fields): FlatElkResult {
-  const records: FlatRecord[] = [],
-    seen = new Map<object, number>()
+/** Copy the admitted ELK field programme once into cache-owned records.
+ * Kernel emission adds only plain records/arrays and primitive operands.
+ * Object slots preserve aliases and holes without another geometry tree. */
+export function flattenElkResult(value: object, readFields: (item: object) => Iterable<readonly [string, unknown]> = fields): FlatElkResult {
+  const records: FlatRecord[] = [], seen = new Map<object, number>()
   const visit = (value: unknown): Value => {
-    if (value === null || typeof value !== 'object') {
-      // Match the existing structuredClone failure before cache publication.
-      if (typeof value === 'function' || typeof value === 'symbol') structuredClone(value)
-      return value as Value
-    }
+    if (value === null || typeof value !== 'object') return value as Value
     const prior = seen.get(value)
-    if (prior !== undefined) return ({ ref: prior })
+    if (prior !== undefined) return { ref: prior }
     const at = records.length
     seen.set(value, at)
     records.push(undefined!)
-    let row: FlatRecord
-    if (value instanceof Map) row = { kind: 'map', fields: [], entries: ([...value].map(([key, item]) => ([visit(key), visit(item)] as const))) }
-    else if (value instanceof Set) row = { kind: 'set', fields: [], values: ([...value].map(visit)) }
-    else if (ArrayBuffer.isView(value)) row = { kind: 'view', fields: [], buffer: visit(value.buffer), offset: value.byteOffset, length: value instanceof DataView ? value.byteLength : (Reflect.get(value, 'length') as number), viewKind: value.constructor.name }
-    else if (value instanceof Error) {
-      const shell = structuredClone(value),
-        hasCause = Object.hasOwn(shell, 'cause')
-      if (hasCause) delete shell.cause
-      row = { kind: 'error', fields: [], opaque: shell, hasCause, ...(hasCause ? { cause: visit(value.cause) } : {}) }
-    } else if (
-      value instanceof Date ||
-      value instanceof RegExp ||
-      value instanceof ArrayBuffer ||
-      (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer) ||
-      value instanceof Boolean ||
-      value instanceof Number ||
-      value instanceof String ||
-      Object.getPrototypeOf(value) === BigInt.prototype ||
-      (typeof Blob !== 'undefined' && value instanceof Blob)
-    )
-      row = { kind: 'opaque', fields: [], opaque: structuredClone(value) }
-    else if (readFields === fields && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null && !Array.isArray(value)) row = { kind: 'opaque', fields: [], opaque: structuredClone(value) }
-    else {
-      const entries: Array<readonly [string, Value]> = []
-      for (const [key, item] of readFields(value)) entries.push(([key, visit(item)] as const))
-      row = { kind: Array.isArray(value) ? 'array' : 'object', ...(Array.isArray(value) ? { length: value.length } : {}), fields: (entries) }
-    }
-    records[at] = (row)
-    return ({ ref: at })
+    const entries: Array<readonly [string, Value]> = []
+    for (const [key, item] of readFields(value)) entries.push([key, visit(item)])
+    records[at] = Array.isArray(value) ? { kind: 'array', length: value.length, fields: entries } : { kind: 'object', fields: entries }
+    return { ref: at }
   }
-  const root = visit(value)
-  return ({ root, records: (records) })
+  return { root: visit(value), records }
 }
 
-/** Compatibility-only reconstruction. The direct consumer reads slots. */
+/** Only the original JSON compatibility export materializes these records. */
 export function materializeElkResult(snapshot: FlatElkResult): ElkNode {
-  const objects: unknown[] = snapshot.records.map(row => (row.kind === 'array' ? new Array(row.length) : row.kind === 'map' ? new Map() : row.kind === 'set' ? new Set() : row.kind === 'opaque' || row.kind === 'error' ? structuredClone(row.opaque) : row.kind === 'view' ? undefined : {}))
-  const resolve = (value: Value): unknown => {
-    if (!isRef(value)) return value
-    if (objects[value.ref] === undefined) {
-      const row = snapshot.records[value.ref]!
-      const constructors = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array, DataView }
-      const construct = constructors[row.viewKind as keyof typeof constructors] as (new (buffer: ArrayBufferLike, byteOffset?: number, length?: number) => ArrayBufferView) | undefined
-      if (!construct) throw new TypeError('Unknown cached ELK binary view')
-      objects[value.ref] = new construct(resolve(row.buffer!) as ArrayBuffer, row.offset, row.length)
-    }
-    return objects[value.ref]
-  }
-  for (const [at, row] of snapshot.records.entries()) {
-    const target = resolve({ ref: at })
-    if (row.kind === 'map') for (const [key, value] of row.entries!) (target as Map<unknown, unknown>).set(resolve(key), resolve(value))
-    else if (row.kind === 'set') for (const value of row.values!) (target as Set<unknown>).add(resolve(value))
-    else if (row.kind === 'error' && row.hasCause) Object.defineProperty(target, 'cause', { value: resolve(row.cause), configurable: true, writable: true })
-    else for (const [key, value] of row.fields) Object.defineProperty(target, key, { value: resolve(value), enumerable: true, configurable: true, writable: true })
+  const objects: Array<Record<string, unknown> | unknown[]> = snapshot.records.map(row => row.kind === 'array' ? new Array(row.length) : {})
+  const resolve = (value: Value): unknown => isRef(value) ? objects[value.ref] : value
+  for (let at = 0; at < snapshot.records.length; at++) {
+    const target = objects[at] as Record<string, unknown>
+    for (const [key, value] of snapshot.records[at]!.fields) target[key] = resolve(value)
   }
   return resolve(snapshot.root) as ElkNode
 }
 
-/** Admit the maintained direct builder's field program, not arbitrary JS
- * metadata extensions. Scalar fields remain untouched: fitting/inputNumber
- * keep their current getter/valueOf and missing/undefined interpretation.
- * The original JSON compatibility boundary has its own native clone admission. */
 /** Source record identity and property order survive the virtual fitted/output
  * writes. Child/edge rosters contain borrowed input records, not graph copies. */
 class SourceFields {

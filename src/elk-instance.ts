@@ -146,7 +146,7 @@ function cachedElkLayout(graph: ElkNode, reuse?: LayerReuse): ElkNode {
   if (cached) { observeCache('elk-layout', 'hit'); const result = materializeElkResult(cached); observeElkPlacement(result, 'cache-hit'); return result }
   observeCache('elk-layout', 'miss')
   const result = layoutElkGraph(graph, reuse)
-  storeElkCache(key, () => flattenElkResult(structuredClone(result)), () => estimatedResidency(result, ELK_CACHE_MAX_RESIDENCY))
+  storeElkCache(key, () => flattenElkResult(result), () => estimatedResidency(result, ELK_CACHE_MAX_RESIDENCY))
   observeElkPlacement(result, 'cache-miss')
   return result
 }
