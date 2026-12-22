@@ -1,13 +1,33 @@
 import { layoutElkGraphPlacementSync, retainGraphText, translatePositionedGraph } from '../layout-engine.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { type ShapeRoutingInput } from '../shape-outline.ts'
-import { constructSwimlaneFinalGraph } from '../layout/positioned-values.ts'
+import { finalRecordFromEntries, retainSwimlaneFinalFieldOrder } from '../layout/positioned-values.ts'
+import { positionedHeaderRouteFindings } from '../layout/final-geometry-read.ts'
+import type { resolveRenderStyle } from '../styles.ts'
 import { bundledLabelCandidates } from '../layout/passes/bundled-labels.ts'
 import { labelTouchesNeighborRoute } from '../layout/passes/parallel-lanes.ts'
 import { translateGeometryToNonNegativeOrigin } from '../layout/route-geometry.ts'
 import type { PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph } from '../types.ts'
 import type { SwimlaneAccess } from './access.ts'
-import { positionedSwimlaneEdge } from './controller.ts'
+import { assembleSwimlaneFinal, positionedSwimlaneEdge } from './controller.ts'
+
+/** The actual Swimlane final root constructor. Its field programme records
+ * emission order, never a second set of geometry values. Header safety and
+ * the report-only spread remain part of this constructor before enrollment. */
+export function constructSwimlaneFinalGraph(read: {
+  width(): number; height(): number; nodes(): PositionedGraph['nodes']; groups(): PositionedGraph['groups']; edges(): PositionedGraph['edges']; title?: () => NonNullable<PositionedGraph['title']>
+}, style: ReturnType<typeof resolveRenderStyle>, safety: 'report' | 'strict' | undefined): PositionedGraph {
+  let positioned!: PositionedGraph
+  const { fields, uncertified } = assembleSwimlaneFinal(read, safety, parts => {
+    positioned = finalRecordFromEntries(parts.fields) as unknown as PositionedGraph
+    return positionedHeaderRouteFindings(positioned, style, false)
+  })
+  const result = uncertified ? { ...positioned, uncertifiedLayout: uncertified } : positioned
+  const programme = fields.map(([key]) => key)
+  if (uncertified) programme.push('uncertifiedLayout')
+  retainSwimlaneFinalFieldOrder(result, programme)
+  return result
+}
 
 const defineSourceData = Object.defineProperty
 
