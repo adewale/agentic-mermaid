@@ -23,6 +23,7 @@ import type { RenderOptions, MermaidGraph } from '../../types.ts'
 import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
 import type { RouteStorage } from './route/model.ts'
 import { createPreparedRouteProductions, type ProducedRouteGeometry } from './production.ts'
+import { createSwimlaneStorage } from '../swimlane/storage.ts'
 
 export type RouteProductionOptions = Parameters<typeof graphPlacementSetup>[0]
 export interface ProducedRoute extends ProducedRouteGeometry { readonly request: ResolvedRenderRequest }
@@ -43,6 +44,8 @@ function unsupported(): never { throw new TypeError('Cold direct production requ
  * new route slab and the canvas appended by that same production. No legacy
  * positioned result/cache or observer is consulted or hydrated. */
 export interface RouteGraphRequest {
+  readonly layoutKind: 'ordinary' | 'swimlane'
+  withSwimlane<T>(use: (drawing: ReturnType<typeof createSwimlaneStorage>) => T): T
   readonly request: ResolvedRenderRequest
   withProducer<T>(use: (producer: RouteGraphProducer) => T): T
   withViewportCandidateSearch<T>(place: (producer: RouteGraphProducer) => RouteProduction, read: ViewportSearchRead<RouteProduction, number>, use: (selected: RouteProduction) => T): T
@@ -71,10 +74,10 @@ function resolveRouteGraphRequest(input: ParsedDiagram | string, options: Render
   const flowchart = plan.family.id === 'flowchart' && plan.family.layout === FLOWCHART_SVG_HOOKS.layout
   const state = plan.family.id === 'state' && plan.family.layout === STATE_SVG_HOOKS.layout
   if (!flowchart && !state) unsupported()
-  const context = effectiveFamilyLayoutContext(request)
+  const context = effectiveFamilyLayoutContext(request), swimlane = flowchart && flowchartUsesSwimlaneLayout(context.source.config)
   type UseProducer = <Value>(source: MermaidGraph, familyOptions: RouteProductionOptions, use: (producer: RouteGraphProducer) => Value) => Value
   const withSources = <T>(use: (source: MermaidGraph, produce: UseProducer) => T): T => {
-    if (flowchart && flowchartUsesSwimlaneLayout(context.source.config)) unsupported()
+    if (swimlane) unsupported()
     return withTextMeasurementExecution(plan.textMeasurement, () => {
       const source = flowchart ? prepareFlowchartLayoutGraph(context) : prepareStateLayoutGraph(context)
       const withProducer: UseProducer = <Value>(source: MermaidGraph, familyOptions: RouteProductionOptions, use: (producer: RouteGraphProducer) => Value): Value => {
@@ -92,7 +95,14 @@ function resolveRouteGraphRequest(input: ParsedDiagram | string, options: Render
       return use(source, withProducer)
     })
   }
-  return { request,
+  return { request, layoutKind: swimlane ? 'swimlane' : 'ordinary',
+    withSwimlane<T>(use: (drawing: ReturnType<typeof createSwimlaneStorage>) => T): T {
+      if (!swimlane) unsupported()
+      return withTextMeasurementExecution(plan.textMeasurement, () => {
+        const graph = prepareFlowchartLayoutGraph(context)
+        return use(createSwimlaneStorage(graph, { ...context.renderOptions, ...(context.styleFace ? { styleFace: context.styleFace } : {}) }, frontmatterTitle(context.source.frontmatter), request.source.originalText))
+      })
+    },
     withProducer<T>(use: (producer: RouteGraphProducer) => T): T {
       if (context.renderOptions.graphLayout?.viewport) unsupported()
       return withSources((source, produce) => produce(source, flowchart ? flowchartGraphLayoutOptions(context, source) : stateGraphLayoutOptions(context), use))

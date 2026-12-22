@@ -2,13 +2,13 @@ import type { FlatFinalGraphProgram } from '../../layout/positioned-values.ts'
 import { retainGraphLayoutDecision, graphLayoutDecisionsOf } from '../../layout/decision-evidence.ts'
 import { withCachedFinalGraphProgram, retainProducedFinalGraphProgram } from '../../experimental/position-cache.ts'
 import { finalGraphProgramFields } from '../../layout/positioned-values.ts'
-import { encodeRouteFinalFields } from './final-cache.ts'
+import { encodeRouteFinalFields, encodeSwimlaneFinalFields } from './final-cache.ts'
 import { runElkGraphBackend, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../../layout/backend.ts'
 import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidateOrder, withLayoutCost } from '../../layout-engine.ts'
 import { withRequestLayoutOptimization, positionedCachePolicy, retainRequestGraphLayoutDecision } from '../../positioning.ts'
 import type { LayoutOptimizationEvidence } from '../../layout/optimization-budget.ts'
 import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.ts'
-import { writeRouteGraphSvgWithTitleCheck, writeProjectedRouteGraphSvg, writeCachedRouteGraphSvg } from '../svg/graph-connectors.ts'
+import { writeRouteGraphSvgWithTitleCheck, writeProjectedRouteGraphSvg, writeCachedRouteGraphSvg, writeFinalRouteGraphSvg } from '../svg/graph-connectors.ts'
 import type { WrittenGraphDocument } from '../svg/graph-document.ts'
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import type { ParsedDiagram } from '../../agent/types.ts'
@@ -239,6 +239,11 @@ export function withCertifiedColdRouteGraph<T>(input: ParsedDiagram | string, op
 export function writeCertifiedColdRouteGraphSvg(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions): CertifiedRouteSvgResult {
   if (arguments.length !== 3) throw new TypeError('Certified graph finishing accepts only source, options and execution resolution')
   return withRouteGraphRequest(input, options, resolution, scope => {
+    if (scope.layoutKind === 'swimlane') return withRequestLayoutOptimization(scope.request, () => scope.withSwimlane(drawing => {
+      const captured = encodeSwimlaneFinalFields(drawing, scope.request, positionedCachePolicy('flowchart', scope.request, scope.request.source, {}, true).strategy)
+      const written = writeFinalRouteGraphSvg(drawing, scope.request)
+      return { output: written.output, layout: { source: written.source, uncertifiedLayout: captured.uncertifiedLayout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(scope.request) } }
+    }))
     if (scope.request.renderOptions.graphLayout?.viewport) {
       const search = viewportCandidateBindings(trial => ({ output: writeProjectedRouteGraphSvg(trial.operation, trial.produced.request), layout: trial.layout }))
       const value = withRequestLayoutOptimization(scope.request, () => scope.withViewportCandidateSearch(search.place, search.read, search.use))
@@ -279,6 +284,15 @@ export function writeCertifiedRouteGraphSvg(input: ParsedDiagram | string, optio
           uncertifiedLayout, layoutCost: fields.value(graph, 'layoutCost') as LayoutCostReceipt | undefined }) })
       })
       if (hit) return hit
+      if (scope.layoutKind === 'swimlane') {
+        const decisions = {}
+        return withGraphLayoutDecisionObserver(decision => { retainGraphLayoutDecision(decisions, decision); retainRequestGraphLayoutDecision(request, decision, 'primary') }, () => scope.withSwimlane(drawing => {
+          const captured = encodeSwimlaneFinalFields(drawing, request, policy.strategy)
+          if (policy.boundedKey !== undefined) retainProducedFinalGraphProgram({ descriptor: policy.descriptor, key: policy.boundedKey, request, program: captured.program, decisionOwner: decisions })
+          const written = writeFinalRouteGraphSvg(drawing, request)
+          return { output: written.output, layout: { source: written.source, uncertifiedLayout: captured.uncertifiedLayout } }
+        }))
+      }
       if (!request.renderOptions.graphLayout?.viewport) {
         return scope.withProducer(producer => {
           const decisions = ({})
