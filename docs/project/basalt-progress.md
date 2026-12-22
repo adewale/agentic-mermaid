@@ -21,8 +21,8 @@ integration decisions and evidence; it is not a second backlog.
   private-copy execution are integrated. The complete stage 1–19 routing
   sequence is integrated and frozen-source comparisons pass; numeric final
   ordinary cold candidate/canvas/title production and full numeric layout
-  controller are integrated. Balanced search, junction contraction, warm caches
-  and end-to-end public qualification remain open. Authenticated final facts and
+  controller and cold balanced search are integrated. Junction contraction, warm
+  caches and end-to-end public qualification remain open. Authenticated final facts and
   source layout receipts are separate from the still-unverified paint status.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
@@ -82,6 +82,29 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Cold balanced optional continuation
+
+- Integrated `8a613daf6` (runtime `3e95bb2d8`): actual shared optional order
+  continuation runs after mandatory selection and before title inside the same
+  request scope. It uses genuine production/reuse/full certification, unchanged
+  nine-slot raw fold and retained first store. Supplied plans cannot install
+  continuation. No new model, budget, geometry copy or outer transaction.
+- Clean frozen numeric8/8 full selected output/blocks/claims/membership/title/
+  receipt and same paid ledger match actual9dd; expected values never initialize
+  candidates. Realfranken14/pele3/2131, accepted crossing/title, adjacency and
+  parallel exclusion, genuine prior-work exhaustion are distinct controls.
+- Root130 tests/644 assertions, lint3 and public SVG656/656 pass. Initial core
+  found test-only optional title/block/coordinate comparison types; `ed31b01ff`
+  uses the common expected domain and actual box reader, retaining comparisons.
+  Scoped9/56 tests and lint pass after repair. At final runtime `ed31b01ff`,
+  canonical core and pinned repository typechecks both pass; production code
+  is unchanged from the656/656 public comparison at `3e95bb2d8`.
+  Evidence uses balanced-direct-{frozen-comparison,integration,final-*} under
+  basalt-evidence, with the actual independent runner in basalt-tools.
+- Cold balanced behavior is integrated, not publicly selected. Warm/viewport/
+  contraction, remaining media, full written paint, genuine writer request/title
+  finishing and G1–G8 remain open. No family cutover or speed claim.
 
 ### 2026-12-22 — Full shape predicate reads over source handles
 
