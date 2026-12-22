@@ -1,3 +1,4 @@
+export { visitPathGeometryFields, visitDocumentStackGeometryFields, pathGeometry, documentStackGeometry } from './node-path-literals.ts'
 import { sanitizeDisplayLines } from '../shared/text-controls.ts'
 // ============================================================================
 // Mark constructors — the only way family lowerings build scene nodes.
