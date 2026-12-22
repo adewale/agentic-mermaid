@@ -1,0 +1,90 @@
+import { consumePathCharacters, createPathBoundsRead, type TypedPathSegment, typedPathArgumentCount } from '../../scene/bounds.ts'
+import type { PaintPathRead } from '../../scene/inspection.ts'
+import { documentPathLiteral, type NodePathLiteralWrite, roundedHeaderPathLiteral, squareHeaderPathLiteral } from '../../scene/node-path-literals.ts'
+import type { PaintPathRingSegments } from '../../scene/paint-certification.ts'
+import { formatSvgNumber } from '../../shared/svg-number.ts'
+import { readConstructedGraphPaintInputs, type WrittenGraphDocument } from './graph-document.ts'
+import { visitSemanticPathRefs } from './semantic-path.ts'
+
+/** Bind the existing checker's path reads to one actual written closed source
+ * program. The d operand is only its signature; geometry is read from genuine
+ * emitted refs. This does not authorize a complete receipt or arbitrary path. */
+export function readWrittenGraphPath(output: WrittenGraphDocument, surfaceIndex: number): Extract<PaintPathRead, { kind: 'owned' }> {
+  const verify = (): void => { readConstructedGraphPaintInputs(output) }
+  verify()
+  if (!Number.isSafeInteger(surfaceIndex) || surfaceIndex < 0) throw new TypeError('Invalid written path occurrence')
+  const surface = output.surfaces[surfaceIndex]
+  if (!surface || surface.pathData === undefined) throw new TypeError('Written occurrence has no closed path program')
+  const geometry = surface.geometry, view = output.emission.surfaceGeometry, signature = surface.pathData
+  const point = (index: number) => ({ x: view.points.x[index]!, y: view.points.y[index]! })
+  const literal = (write: NodePathLiteralWrite): void => {
+    if (geometry.kind === 'semantic-path') visitSemanticPathRefs(geometry.program, point, formatSvgNumber, write)
+    else if (geometry.kind === 'document-path') {
+      const start = point(geometry.start), top = point(geometry.topRight), shoulder = point(geometry.rightShoulder), first = point(geometry.firstControl), middle = point(geometry.middle), second = point(geometry.secondControl), left = point(geometry.leftShoulder)
+      documentPathLiteral(write, formatSvgNumber, start.x, start.y, top.x, shoulder.y, first.x, first.y, middle.x, middle.y, second.x, second.y, left.x, left.y)
+    } else if (geometry.kind === 'top-band') {
+      if (geometry.topStart === undefined) squareHeaderPathLiteral(write, formatSvgNumber, geometry.x, geometry.y, geometry.right, geometry.bottom)
+      else {
+        if (geometry.topEnd === undefined || geometry.shoulderY === undefined) throw new TypeError('Written header lost its actual rounded operands')
+        roundedHeaderPathLiteral(write, formatSvgNumber, geometry.x, geometry.y, geometry.right, geometry.bottom, geometry.radius, geometry.topStart, geometry.topEnd, geometry.shoulderY)
+      }
+    } else throw new TypeError('Written occurrence has no shared closed path literal program')
+  }
+  let moveCount = 0, characters = 0
+  literal((part, kind) => { characters += part.length; if (kind === 'command' && part === 'M') moveCount++ })
+  if (characters !== signature.length) throw new TypeError('Written path disagrees with its actual literal program')
+
+  // The source lexer charges each spelling BEFORE applying its numeric command.
+  // Args are the current command's bounded working set, never a command roster.
+  const segments = (visit: (segment: TypedPathSegment, arc?: readonly [number, number, number, number, number, number, number]) => boolean, work: () => boolean, selected?: number): boolean => {
+    let complete = true, command = '', args: number[] = [], chunk = -1
+    const reader = createPathBoundsRead(part => visit(part, command === 'A' ? [args[0]!, args[1]!, args[2]!, args[3]!, args[4]!, args[5]!, args[6]!] : undefined))
+    literal((part, kind) => {
+      if (!complete) return
+      if (kind === 'command' && part === 'M') chunk++
+      if (selected !== undefined && selected !== chunk) return
+      if (!consumePathCharacters(part.length, work)) { complete = false; return }
+      if (kind === 'separator') return
+      if (kind === 'command') {
+        if (args.length) { complete = false; return }
+        command = part
+        if (part === 'Z' && !reader.command(part, args)) complete = false
+      } else {
+        // These are scalar tokens from the source writer, not a d lexer.
+        const value = Number(part)
+        if (!Number.isFinite(value)) { complete = false; return }
+        args.push(value)
+        if (args.length === typedPathArgumentCount(command)) {
+          if (!reader.command(command, args)) complete = false
+          args = []
+        }
+      }
+    })
+    return complete && args.length === 0 && reader.bounds !== undefined
+  }
+  return Object.freeze({ kind: 'owned', signature, moveCount,
+    segments(visit, work) { verify(); const result = segments(visit, work); verify(); return result },
+    subpaths(visit, work) {
+      verify()
+      if (moveCount > 16) return false
+      for (let selected = 0; selected < moveCount; selected++) {
+        let chunk = -1, command = '', x: number | undefined, y: number | undefined, joined = false
+        // The old subpath split/move/close inspection is uncharged. Retain only
+        // this subpath's start and closure, not its points or serialized chunk.
+        literal((part, kind) => {
+          if (kind === 'command' && part === 'M') chunk++
+          if (chunk !== selected) return
+          if (kind === 'command') { command = part; joined = part === 'Z' }
+          else if (kind === 'number' && command === 'M') {
+            if (x === undefined) x = Number(part)
+            else if (y === undefined) y = Number(part)
+          }
+        })
+        if (x === undefined || y === undefined) return false
+        const read: PaintPathRingSegments = (segment, pay) => segments(segment, pay, selected)
+        if (!visit({ x, y }, joined, read)) { verify(); return false }
+      }
+      verify(); return true
+    },
+  })
+}
