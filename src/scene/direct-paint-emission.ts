@@ -97,6 +97,26 @@ export function readDirectPaintHeader(
   return captured
 }
 
+/** Original part-roster reservation and slot read. The source counter can
+ * visit genuine owned handles without retaining another child roster; the
+ * lexical drawing adapter retains the very same returned slot values. */
+export function reserveDirectPaintParts(items: readonly unknown[], max: number, pay: PaintWork['pay'], uncertain: () => void): number | undefined {
+  if (!pay()) { uncertain(); return undefined }
+  if (!Array.isArray(items)) { uncertain(); return undefined }
+  const length = Object.getOwnPropertyDescriptor(items, 'length')?.value
+  if (!Number.isSafeInteger(length) || length < 0 || length > max) throw new RangeError('Direct drawing contains too many emitted nodes')
+  if (!pay(length * 4)) { uncertain(); return undefined }
+  return length
+}
+export function readDirectPaintPart<T>(items: readonly T[], index: number, uncertain: () => void): T {
+  const descriptor = Object.getOwnPropertyDescriptor(items, String(index))
+  if (!descriptor || !('value' in descriptor)) { uncertain(); return items[index]! }
+  return descriptor.value as T
+}
+
+/** The original normalized shell's fixed custody comparison reservation. */
+export function reserveDirectPaintGroup(pay: PaintWork['pay']): boolean { return pay(3) }
+
 type Leaf = Exclude<SceneNode, { kind: 'group' }>
 export interface DirectEmissionWork { readonly operations: number; readonly exhausted: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'> }
 const emittedOccurrences = new WeakSet<ScenePaintGeometry>()
@@ -111,6 +131,7 @@ export function directEmissionWorkOf(inspection: ScenePaintGeometryInspection): 
 export function createDirectPaintEmission(maxOperations: number, owned = false) {
   const budget = createPaintWork(maxOperations), pay = budget.pay
   let uncertain = false
+  const markUncertain = () => { uncertain = true }
   const resources = new Map<string, string | undefined>()
   const references: NonNullable<Extract<Leaf, { kind: 'connector' }>['markers']['start']>[] = []
   const failed = Symbol('unsupported-emission')
@@ -243,17 +264,10 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
     same,
     retainFragment(): boolean { return pay() },
     parts<T>(items: readonly T[], max: number): readonly T[] {
-      if (!pay()) { uncertain = true; return items }
-      if (!Array.isArray(items)) { uncertain = true; return items }
-      const length = Object.getOwnPropertyDescriptor(items, 'length')?.value
-      if (!Number.isSafeInteger(length) || length < 0 || length > max) throw new RangeError('Direct drawing contains too many emitted nodes')
-      if (!pay(length * 4)) { uncertain = true; return items }
+      const length = reserveDirectPaintParts(items, max, pay, markUncertain)
+      if (length === undefined) return items
       const retained: T[] = []
-      for (let index = 0; index < length; index++) {
-        const descriptor = Object.getOwnPropertyDescriptor(items, String(index))
-        if (!descriptor || !('value' in descriptor)) { uncertain = true; retained.push(items[index]!) }
-        else retained.push(descriptor.value as T)
-      }
+      for (let index = 0; index < length; index++) retained.push(readDirectPaintPart(items, index, markUncertain))
       return Object.freeze(retained)
     },
     uncertain(): void { uncertain = true },
@@ -270,7 +284,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
     },
     group(shell: Extract<SceneNode, { kind: 'group' }>, original?: object) {
       const retained = original && retainedGroupEmission(original)
-      if (!pay(3)) return undefined
+      if (!reserveDirectPaintGroup(pay)) return undefined
       if (!retained || retained.open !== shell.open || retained.opacity !== shell.paint?.opacity) { uncertain = true; return undefined }
       if (retained.style || shell.paint?.fill !== undefined) uncertain = true
       return retained.matrix

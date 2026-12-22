@@ -797,9 +797,9 @@ export function group(fields: {
   return result
 }
 
-export function visitGroupMarkFields<C>(
+export function visitGroupMarkFields<C, S>(
   fields: Pick<GroupMark, 'id' | 'role' | 'channels' | 'visibility' | 'transform'>,
-  open: string, close: string, children: C, join: string, identity: SvgSemanticIdentity,
+  open: S, close: S, children: C, join: string, identity: SvgSemanticIdentity,
   owner: SceneOwner, paint: GroupMark['paint'], write: MarkFieldWrite,
 ): void {
   write('kind', 'group')
