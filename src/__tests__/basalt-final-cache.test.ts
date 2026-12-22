@@ -412,8 +412,16 @@ test('finished viewport and joined source Swimlane hits avoid cold production; c
     expect(outcomes).toEqual(['hit'])
     expect(parsed).toBe(0); expect(stages).toBe(0)
     const cold = source.replaceAll('Warm', 'Cold')
-    expect(() => withParserObservation('flowchart', () => parsed++, () => withRouteStageObserver(() => stages++, () => writeCertifiedRouteGraphSvg(cold, options, {})))).toThrow('without viewport/swimlane layout')
-    expect(parsed).toBe(0); expect(stages).toBe(0)
+    const coldAttempt = () => withParserObservation('flowchart', () => parsed++, () => withRouteStageObserver(() => stages++, () => writeCertifiedRouteGraphSvg(cold, options, {})))
+    if (inputOptions.graphLayout?.viewport) {
+      const flags = PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'position-cache' && performanceExperimentEnabled(flag))
+      const coldExpected = withPerformanceExperiments(flags, () => renderMermaidSVG(cold, options))
+      expect(coldAttempt().output.svg).toBe(coldExpected)
+      expect(parsed).toBeGreaterThan(0); expect(stages).toBeGreaterThan(0)
+    } else {
+      expect(coldAttempt).toThrow('without viewport/swimlane layout')
+      expect(parsed).toBe(0); expect(stages).toBe(0)
+    }
   }
 })
 
