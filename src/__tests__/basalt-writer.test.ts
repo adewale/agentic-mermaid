@@ -33,7 +33,9 @@ import { drawDirect } from '../scene/direct-drawing.ts'
 import { directDrawingOf, drawingHeaderFields, type DrawingProducer } from '../scene/drawing.ts'
 import { createOwnedDirectPaintRecorder } from '../scene/inspection.ts'
 import { createDirectPaintEmission, directEmissionWorkOf, createPaintWork, readDirectPaintHeader, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
-import { certifyDirectPaint } from '../scene/paint-certification.ts'
+import { certifyDirectPaint, paintPathRings } from '../scene/paint-certification.ts'
+import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.ts'
+import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
@@ -2104,6 +2106,49 @@ describe('Basalt closed numeric semantic and partial-border programs', () => {
 
 
 describe('Basalt closed semantic path source programs', () => {
+  test('actual closed written paths preserve lexical segment, ring and exhaustion work without reading d geometry', () => {
+    const value = nativeRouteRequest('flowchart LR\nsubgraph P[Actual rounded header]\nA@{ shape: doc, label: "Document" } --> B@{ shape: lin-doc, label: "Lined" }\nB --> C@{ shape: docs, label: "Stack" }\nC --> D@{ shape: tag-doc, label: "Tag" }\nD --> E@{ shape: flag, label: "Flag" }\nE --> F@{ shape: bow-rect, label: "Stored" }\nF --> G@{ shape: cloud, label: "Cloud" }\nG --> H@{ shape: brace, label: "Left" }\nH --> I@{ shape: brace-r, label: "Right" }\nI --> J@{ shape: braces, label: "Both" }\nJ --> K@{ shape: delay, label: "Delay" }\nK --> L@{ shape: text, label: "Text" }\nend', { style: { roles: { group: { cornerRadius: 7.125 } } } })
+    const outer = value.state.checkpoint(), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded), revision = value.state.geometry.revision
+    expect(value.state.nodes.find(node => node.source.id === 'A')?.source.semanticShape).toBe('doc')
+    expect(value.state.nodes.find(node => node.source.id === 'K')?.source.semanticShape).toBe('delay')
+    let retained: ReturnType<typeof readWrittenGraphPath> | undefined
+    for (const [index, fact] of written.surfaces.entries()) {
+      if (fact.geometry.kind !== 'semantic-path' && fact.geometry.kind !== 'top-band') continue
+      const d = fact.pathData
+      if (d === undefined) throw new Error('Missing actual path operand')
+      const read = readWrittenGraphPath(written, index)
+      retained = read
+      expect(read.signature).toBe(d); expect(read.moveCount).toBe((d.match(/M/g) ?? []).length)
+      for (const limit of [0, 1, Math.floor(d.length / 2), d.length - 1, d.length, d.length + 1]) {
+        const run = (owned: boolean, stop: boolean) => {
+          let operations = 0
+          const parts: TypedPathSegment[] = [], work = () => ++operations <= limit
+          const visit = (part: TypedPathSegment): boolean => { parts.push(part); return !stop }
+          const complete = owned ? read.segments(visit, work) : visitTypedPathSegments(d, visit, work)
+          return { complete, parts, operations }
+        }
+        expect(run(true, false)).toEqual(run(false, false))
+        expect(run(true, true)).toEqual(run(false, true))
+        for (const refine of [false, true]) {
+          const rings = (owned: boolean) => {
+            let operations = 0
+            const result = paintPathRings(owned ? read : { kind: 'legacy', d }, () => ++operations <= limit, () => refine)
+            return { result, operations }
+          }
+          expect(rings(true)).toEqual(rings(false))
+        }
+      }
+    }
+    expect(value.state.geometry.revision).toBe(revision)
+    expect(() => readWrittenGraphPath({ ...written }, 0)).toThrow('authentic')
+    expect(() => readWrittenGraphPath(written, -1)).toThrow()
+    if (!retained) throw new Error('No actual closed path source')
+    const path = retained
+    value.state.rollback(outer)
+    expect(() => path.segments(() => true, () => true)).toThrow('stale')
+    expect(() => path.subpaths(() => true, () => true)).toThrow('stale')
+  })
+
   test('real sheet, cloud, open-brace, delay and text programs match whole original output with current owned operands', () => {
     const sources = [
       '---\ntitle: Genuine semantic path title\n---\nflowchart LR\nsubgraph Papers[Protected paper group]\n A@{ shape: doc, label: "Document" } --> B@{ shape: lin-doc, label: "Lined document" }\n B --> C@{ shape: docs, label: "Multiple<br/>documents" }\n C --> D@{ shape: tag-doc, label: "Tagged document" }\n D --> E@{ shape: flag, label: "Paper tape" }\n E o--o F@{ shape: bow-rect, label: "Stored data" }\nend\nstyle C stroke:#663399,stroke-width:3px,stroke-dasharray:5px 2px',
