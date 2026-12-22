@@ -15,7 +15,7 @@ import * as routes from '../basalt/graph/route/index.ts'
 import { type RouteStorage } from '../basalt/graph/route/model.ts'
 import { repairRoutePostFreeze } from '../basalt/graph/route/post-freeze.ts'
 import { graphNodeMetadata, graphGroupMetadata } from '../layout/positioned-values.ts'
-import type { PositionedGroup, PositionedNode } from '../types.ts'
+import type { PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite, transferConstructedBundleRoute } from '../layout/bundle-routes.ts'
 
@@ -103,8 +103,8 @@ function sourceProjection(state: RouteStorage) {
     const row = state.groups[at]!, metadata = graphGroupMetadata(row.source.id, row.source, row.labelBlock, row.inlineStyle)
     return { ...metadata.beforeGeometry, ...box(row.box), children: row.children.map(group), ...metadata.afterGeometry, headerHeight: row.headerHeight }
   }
-  const edges = createLayoutRouteEdges(input.style)
-  edges.push(...input.edges.map(row => ({ ...row.presentation, points: input.pathPoints(row.path), ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}), ...(row.label === undefined ? {} : { labelPosition: input.point(row.label) }) })))
+  const edges: PositionedEdge[] = input.ownsInputs() ? createLayoutRouteEdges(input.style) : []
+  edges.push(...input.edges.map(row => ({ ...row.presentation, points: input.pathPoints(row.path).map(point => ({ ...point })), ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}), ...(row.label === undefined ? {} : { labelPosition: input.point(row.label) }) })))
   return { input, nodes, edges, groups: state.groupRoots.map(group) }
 }
 
@@ -140,7 +140,21 @@ function compareNumeric(state: RouteStorage) {
 
 for (const name of ['pele-3-grouped-fan-in', 'pele-100', 'zombie-mermaid-2110', 'mermaid-660', 'mermaid-3430', 'mermaid-3739']) test(`whole numeric post-freeze agrees with actual source on genuine prefix ${name}`, () => {
   const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')
-  actualNumeric(source, state => { compareNumeric(state) })
+  actualNumeric(source, state => {
+    compareNumeric(state)
+    if (name === 'mermaid-3739') {
+      const references = state.edges.map((_, at) => state.sourceReferences(at))
+      state.withPointCopy(() => {
+        expect(state.lanes.ownsInputs()).toBe(false)
+        compareNumeric(state)
+      })
+      for (const [at, before] of references.entries()) {
+        const after = state.sourceReferences(at)
+        expect(after.points).toBe(before.points); expect(after.label).toBe(before.label)
+        expect(after.vertices).toBe(before.vertices)
+      }
+    }
+  })
 })
 
 test('whole numeric post-freeze retains handle zero and custom unowned input', () => {

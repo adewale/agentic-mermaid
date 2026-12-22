@@ -1,10 +1,12 @@
-import { readConnectorEndpointAnchors } from '../../scene/connector-geometry.ts'
+import { writtenMarkerDescriptor } from './marker-definition.ts'
+import { readConnectorContour, connectorPathContours, readConnectorEndpointAnchors } from '../../scene/connector-geometry.ts'
 import { createReadPaintRecorder, shapePaints, textPaints, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type DirectPaintReadSource, type ConnectorPaintRead } from '../../scene/inspection.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
 import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, writtenPreparedTextBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, type PaintBoundsScalar } from '../../scene/bounds.ts'
 import { certifyPaintReads, MAX_ISSUES, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../scene/inspection.ts'
 import type { MarkPaint, SceneTransform } from '../../scene/ir.ts'
+import { composeMatrices, type AffineMatrix } from '../../scene/transforms.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
 import { readRecordedGraphConnectorPaint, type GraphEvent, type GraphSourcePaintOccurrence, type GraphGeometrySignatureField } from './graph-connectors.ts'
 import { type WrittenGraphDocument } from './graph-document.ts'
@@ -28,6 +30,20 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
   const leafObservations = output.components.labelLeaves?.observation
   if (!leafObservations) throw new TypeError('Written graph lost its actual leaf observations')
   const surfaceIndices = new Map(output.surfaces.map((surface, at) => [surface.sourceIndex, at]))
+  // body() emits one tape event per recorded event; only its page backdrop is
+  // additional. Read the actual enclosing wrappers, including formatted icon
+  // translate/scale operands, rather than the producer's earlier matrix.
+  const writtenEvents = output.emission.tape.filter(event => event.kind !== 'backdrop')
+  const writtenParent = (eventStart: number): AffineMatrix | undefined => {
+    let matrix: AffineMatrix | undefined
+    for (let ancestor = writtenEvents[eventStart]?.ancestors; ancestor; ancestor = ancestor.parent) {
+      const icon = ancestor.wrapper.presentation.icon
+      if (!icon) continue
+      const outer: AffineMatrix = [icon.scale, 0, 0, icon.scale, icon.x, icon.y]
+      matrix = matrix ? composeMatrices(outer, matrix) : outer
+    }
+    return matrix
+  }
   const measured = (bounds: Rectangle | undefined): bounds is Rectangle => !!bounds && [bounds.x, bounds.y, bounds.right, bounds.bottom].every(Number.isFinite) && bounds.x <= bounds.right && bounds.y <= bounds.bottom
   const gap = (id: string, message: string): void => { gaps.push(({ id, message })) }
   if (!input.creation.initialHeaderCaptured) gap('source-context', 'Original creation/header accounting was not captured')
@@ -81,6 +97,11 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     const actual = event.noteLeader ? recorded.noteLeaders[event.index] : recorded.operations[event.index]
     const route = fact.route ?? (!event.noteLeader ? recorded.operations[event.index]?.route : undefined)
     if (!route) return undefined
+    // The graph constructor fixes the other stroke properties; these three
+    // operands are emitted and may change through formatting/color binding.
+    const stroke = data.lineStyle === 'invisible' ? data.stroke : fact.stroke && { ...data.stroke, color: fact.stroke.color, width: fact.stroke.width,
+      dash: fact.stroke.dash === undefined ? undefined : { array: fact.stroke.dash } }
+    if (!stroke) { gap(id, 'Actual emitted connector stroke has no scalar binding'); return undefined }
     const view = fact.route ? output.components.observation.geometry : recorded.geometry
     const point = (row: number) => ({ x: view.points.x[row]!, y: view.points.y[row]! })
     let geometry: ConnectorPaintRead['route']['geometry']
@@ -104,22 +125,58 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     // The admitted source programmes have no marker-mid occurrences. Preserve
     // that actual constructor contract rather than invent sampled vertices.
     if (data.markers.mid.length) return undefined
-    const unknownOrientation = !!data.markers.start && !data.route.contours[0]?.startTangent || !!data.markers.end && !data.route.contours.at(-1)?.endTangent
-    if (unknownOrientation) gap(id, 'Original unknown-orientation marker signature has no scalar binding yet')
-    const reads: ConnectorPaintRead = ({ kind: 'connector', lineStyle: data.lineStyle, endpoints: data.endpoints, stroke: data.stroke, markers: data.markers,
+    const marker = (position: 'start' | 'end') => {
+      const reference = position === 'start' ? fact.markerStart : fact.markerEnd
+      const binding = position === 'start' ? fact.markerStartBinding : fact.markerEndBinding
+      if (!reference && !data.markers[position]) return undefined
+      const definition = binding && output.components.observation.markerDefinitions[binding.definition]
+      const value = definition && reference === binding?.id && reference === definition.id ? writtenMarkerDescriptor(definition) : undefined
+      if (!value) gap(id, 'Actual emitted marker definition has no scalar binding')
+      return value
+    }
+    const markers = { start: marker('start'), end: marker('end'), mid: [] }
+    const emittedContours = route.kind === 'path'
+      ? connectorPathContours(point(route.start), route.commands.map(command => command.kind === 'line' ? { kind: 'line', end: point(command.end) }
+        : command.kind === 'quadratic' ? { kind: 'quadratic', control: point(command.control), end: point(command.end) }
+        : { kind: 'cubic', control1: point(command.control1), control2: point(command.control2), end: point(command.end) }))
+      : (() => {
+        const contour = readConnectorContour({ first: () => route.points.length ? point(route.points[0]!) : undefined,
+          last: () => route.points.length ? point(route.points.at(-1)!) : undefined, closed: () => data.route.closed, scalarLine: () => false,
+          pairs(reverse, visit, proceed = true) {
+            if (reverse) { for (let at = route.points.length - 1; at > 0 && proceed; at--) proceed = visit(point(route.points[at - 1]!), point(route.points[at]!)) }
+            else { for (let at = 1; at < route.points.length && proceed; at++) proceed = visit(point(route.points[at - 1]!), point(route.points[at]!)) }
+          },
+        })
+        return contour ? [contour] : []
+      })()
+    const first = route.kind === 'path' ? route.start : route.points[0]
+    const coincides = (row: number): boolean => first !== undefined && view.points.x[row] === view.points.x[first] && view.points.y[row] === view.points.y[first]
+    const zeroLength = first !== undefined && (route.kind === 'path'
+      ? route.commands.length > 0 && route.commands.every(command => coincides(command.end) && (command.kind === 'line' || command.kind === 'quadratic' && coincides(command.control) || command.kind === 'cubic' && coincides(command.control1) && coincides(command.control2)))
+      : route.points.length > 1 && route.points.every(coincides))
+    // SVG PathDirectionality and ZeroLengthSegments define positive-x
+    // direction and drawn markers when the entire path has zero length.
+    // Prove that case from every emitted endpoint/control, never a missing
+    // derivative alone: https://www.w3.org/TR/SVG2/paths.html#PathDirectionality
+    const contours = zeroLength ? emittedContours.map(contour => ({ ...contour, startTangent: { x: 1, y: 0 }, endTangent: { x: 1, y: 0 } })) : emittedContours
+    const sourceUnknownOrientation = !!data.markers.start && !data.route.contours[0]?.startTangent || !!data.markers.end && !data.route.contours.at(-1)?.endTangent
+    const unknownOrientation = sourceUnknownOrientation || !!markers.start && !contours[0]?.startTangent || !!markers.end && !contours.at(-1)?.endTangent
+    if (unknownOrientation) gap(id, sourceUnknownOrientation ? 'Original unknown-orientation marker signature has no scalar binding yet' : 'Actual emitted marker orientation has no scalar binding')
+    const written = { ...data, stroke, markers, route: { ...data.route, contours } }
+    const reads: ConnectorPaintRead = ({ kind: 'connector', lineStyle: data.lineStyle, endpoints: data.endpoints, stroke, markers,
       route: ({ geometry, closed: data.route.closed }), hasJoins,
       markerRegions(parent?: SceneTransform) {
         if (unknownOrientation) return []
-        return connectorMarkerReadRegions(data, { endpoints: anchors(), midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, parent)
+        return connectorMarkerReadRegions(written, { endpoints: anchors(), midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, parent)
       },
     })
     const hidden = data.lineStyle === 'invisible'
-    const bounds = hidden ? undefined : connectorPaintReadBounds(data, { bounds: geometry.bounds, hasJoins,
+    const bounds = hidden ? undefined : connectorPaintReadBounds(written, { bounds: geometry.bounds, hasJoins,
       anchors, midpoints: () => [], singleCubic() {
-        if (route.kind !== 'path' || route.commands.length !== 1 || data.stroke.lineCap !== 'butt' || data.stroke.nonScaling) return undefined
+        if (route.kind !== 'path' || route.commands.length !== 1 || stroke.lineCap !== 'butt' || stroke.nonScaling) return undefined
         const command = route.commands[0]
         if (command?.kind !== 'cubic') return undefined
-        return ribbonCubicPointBounds(point(route.start), point(command.control1), point(command.control2), point(command.end), Number.parseFloat(String(data.stroke.width)) / 2)
+        return ribbonCubicPointBounds(point(route.start), point(command.control1), point(command.control2), point(command.end), Number.parseFloat(String(stroke.width)) / 2)
       },
     }, parentTransform)
     if (!actual) return undefined
@@ -149,7 +206,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     return '{' + values.join(',') + '}'
   }
   const occurrence = (entry: GraphSourcePaintOccurrence): void => {
-    const parent = entry.context.parentMatrix, groupOpacity = entry.context.groupOpacity
+    const parent = writtenParent(entry.eventStart), groupOpacity = entry.context.groupOpacity
     const parentTransform: SceneTransform | undefined = parent ? { kind: 'matrix', a: parent[0], b: parent[1], c: parent[2], d: parent[3], e: parent[4], f: parent[5] } : undefined
     const events = recorded.events.slice(entry.eventStart, entry.eventEnd)
     let reads: DirectPaintReadSource, hidden = groupOpacity === 0, bounds: Rectangle | undefined, measurement: 'prepared' | undefined, ownTransform: SceneTransform | undefined, ownBounds: (() => Rectangle | undefined) | undefined
@@ -160,8 +217,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
       if (!fact || fact.kind !== 'prepared-text' || !root || !typography) { gap(entry.id, 'Actual written text has no scalar/block binding'); reads = ({ kind: 'text', paint: {} }) }
       else {
         const emissions = fact.textEmission!, block = root.block, at = fact.primitive.index, points = leafObservations.geometry.points
-        // The transform observation still retains its producer pivot; binding
-        // the formatted transform is separate from these local written bands.
+        // The leaf observation retains the same formatted pivot it emits.
         ownTransform = fact.transform
         reads = ({ kind: 'text', paint: fact.paint }); measurement = 'prepared'
         const descendants = emissions.some(part => part.kind !== 'root')
@@ -232,7 +288,9 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
  * gaps; no bounded substitute or final output digest/status is promoted. */
 export function certifyWrittenGraphPaint(output: WrittenGraphDocument): PaintLayoutCertification {
   const read = inspectWrittenGraphPaint(output), input = output.inputs, source = input.sourceEmission
-  const result = certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported: !input.recorded.header.colors.shadow })
+  const result = certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported: !input.recorded.header.colors.shadow,
+    emittedViewport: { expanded: output.viewport.relation === 'source-policy-expanded', viewport: output.viewport },
+  })
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
   // Development scope cannot consume an original failure slot or change the
   // original report-safety refusal at the issue cap. Genuine binding gaps

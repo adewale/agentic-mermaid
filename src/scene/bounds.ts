@@ -2,7 +2,7 @@ import { tryParseCssColor } from '../shared/color-math.ts'
 import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkPaint, MarkerDescriptor, SceneBox, SceneNode, ScenePoint, SceneTransform } from './ir.ts'
-import { connectorEndpointAnchors, connectorMidpoints } from './connector-geometry.ts'
+import { connectorEndpointAnchors, connectorMidpoints, type ConnectorGeometryRead } from './connector-geometry.ts'
 import { preparePixelText, hasDefaultPixelTextMeasurement, type PixelTextBlock, type PixelTextLine, type PixelTextFragment } from '../shared/prepared-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
@@ -416,7 +416,7 @@ export interface ConnectorMarkerPlacementRead {
   geometrySignature(): unknown
 }
 export function connectorMarkerPaintRegions(node: {
-  route: Pick<ConnectorMark['route'], 'geometry' | 'closed' | 'contours'>
+  route: Pick<ConnectorMark['route'], 'closed' | 'contours'> & { geometry: ConnectorGeometryRead }
   stroke: Pick<ConnectorMark['stroke'], 'width'>
   markers: ConnectorMark['markers']
   transform?: SceneTransform

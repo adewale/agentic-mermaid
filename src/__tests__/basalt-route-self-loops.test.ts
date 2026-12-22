@@ -49,7 +49,7 @@ function expected(state: RouteStorage, owned = true) {
   const groups = new Map<string, PositionedGroup>(), flatten = (g: PositionedGroup): void => { groups.set(g.id, g); for (const child of g.children) flatten(child) }
   for (const at of state.groupRoots) flatten(group(at))
   const edges: PositionedEdge[] = owned ? createLayoutRouteEdges(input.style) : []
-  edges.push(...state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path), labelPosition: row.label === undefined ? undefined : state.point(row.label), ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}) })))
+  edges.push(...state.edges.map(row => ({ ...row.presentation, points: state.pathPoints(row.path).map(point => ({ ...point })), labelPosition: row.label === undefined ? undefined : state.point(row.label), ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}) })))
   return { nodes, groups, edges, input }
 }
 

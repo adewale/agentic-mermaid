@@ -20,7 +20,7 @@ import type { RouteLaneInputs } from './lane-inputs.ts'
 type Metadata = RouteLaneInputs['edges'][number]['presentation'] & { labelBlock?: RouteLaneInputs['edges'][number]['labelBlock'] }
 type Subject = Query & { owner: number }
 type Member = number | Subject
-interface Query { readonly metadata: Metadata; readonly points: Point[]; readonly label?: Point }
+interface Query { readonly metadata: Metadata; readonly points: readonly Point[]; readonly label?: Point }
 const TRIAL_ROUTE: ReadonlySet<number> = new Set([0])
 
 /** Whole source15 order. It owns no replacement candidate or global rollback:
@@ -28,9 +28,10 @@ const TRIAL_ROUTE: ReadonlySet<number> = new Set([0])
  * Full sequential qualification still requires the genuine source14 producer. */
 export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operations: number) => void): { titleBandRepairs: number; repaired: number; inwardRepairs: number } {
   const input = (state).lanes, producer = (state), nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), groups = input.groupRoots
-  const pointReferences = new WeakMap<readonly Point[], object>(), anchorReferences = new WeakMap<Point, object>()
   const owner = (member: Member): number => typeof member === 'number' ? member : member.owner
-  const metadata = (member: Member): Metadata => {
+  const metadata = (member: Member): Metadata => typeof member === 'number' ? input.edges[member]!.presentation : member.metadata
+  // Caption readers also consume the separately retained prepared block.
+  const captionMetadata = (member: Member): Metadata => {
     if (typeof member !== 'number') return member.metadata
     const row = input.edges[member]!, edge = row.presentation
     return { id: edge.id, source: edge.source, target: edge.target, edgeIndex: edge.edgeIndex, style: edge.style,
@@ -38,24 +39,16 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
       animate: edge.animate, animation: edge.animation, inlineStyle: edge.inlineStyle, classNames: edge.classNames,
       hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }
   }
-  const points = (member: Member): Point[] => {
-    if (typeof member !== 'number') return member.points
-    const values = input.pathPoints(input.edges[member]!.path)
-    pointReferences.set(values, input.sourceReferences(member).points)
-    return values
-  }
+  const points = (member: Member): readonly Point[] => typeof member === 'number' ? input.pathPoints(input.edges[member]!.path) : member.points
   const label = (member: Member): Point | undefined => {
     if (typeof member !== 'number') return member.label
     const at = input.edges[member]!.label
-    if (at === undefined) return undefined
-    const value = input.point(at), reference = input.sourceReferences(member).label
-    if (reference) anchorReferences.set(value, reference)
-    return value
+    return at === undefined ? undefined : input.point(at)
   }
-  const pointsReference = (values: readonly Point[]): object => pointReferences.get(values) ?? values
-  const anchorReference = (value: Point | undefined): object | undefined => value && (anchorReferences.get(value) ?? value)
-  const route = (member: Member) => ({ ...metadata(member), points: points(member), labelPosition: label(member) })
-  const copy = (member: Member, changes: { points: Point[]; label?: undefined; labelPosition?: Point | undefined }): Member => {
+  const pointsReference = (values: readonly Point[]): object => values
+  const anchorReference = (value: Point | undefined): object | undefined => value
+  const route = (member: Member) => ({ ...captionMetadata(member), points: points(member), labelPosition: label(member) })
+  const copy = (member: Member, changes: { points: readonly Point[]; label?: undefined; labelPosition?: Point | undefined }): Member => {
     const row = input.edges[owner(member)]!, value = typeof member === 'number' ? { ...row.presentation, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}) } : { ...member.metadata }
     const subject: Subject = { owner: owner(member), metadata: { ...value, ...('label' in changes ? { label: changes.label } : {}) }, points: changes.points, label: 'labelPosition' in changes ? changes.labelPosition : label(member) }
     return subject
@@ -71,7 +64,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
   }
   const children = (at: number) => input.groups[at]!.children
   const terminals = assignTerminalRoster<Member>(edges, metadata)
-  const caption = { nodes, edges, groups, id, shape, edge: metadata, points, label, group, children, ownsInputs: input.ownsInputs, setLabel: (edge: Member, point: Point | undefined) => producer.setLabel(owner(edge), point) }
+  const caption = { nodes, edges, groups, id, shape, edge: captionMetadata, points, label, group, children, ownsInputs: input.ownsInputs, setLabel: (edge: Member, point: Point | undefined) => producer.setLabel(owner(edge), point) }
   const conflicts = (members: Member[], near: number[], involved: ReadonlySet<number>) => measureLabelGeometryConflicts({ ...caption, nodes: near, edges: members, groups: [], ownsInputs: () => ownsLayoutRouteInputs(members, input.style) }, input.style, involved)
   const rect = (edge: Member) => labelRectangle(route(edge), input.style)
   const recertify = (edge: number, saved: RouteCertificate | undefined, source?: number, target?: number) => {
@@ -123,7 +116,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
       hook: (edge, end) => terminalHookLength(input.style, metadata(edge), end),
       captionTrial(edge, route) { const trial = copy(edge, { points: route, labelPosition: calculatePathMidpoint(route) }); return rest => conflicts([trial, ...rest], nodes, TRIAL_ROUTE).labelLabel },
       approachTrial(edge, route) { const trial = copy(edge, { points: route }); return (source, target) => invalidEndpointApproaches({ points: points(trial) }, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target)) },
-      pill(edge) { return labelRectangle({ ...metadata(edge), labelPosition: label(edge) ?? calculatePathMidpoint(points(edge)) }, input.style) },
+      pill(edge) { return labelRectangle({ ...captionMetadata(edge), labelPosition: label(edge) ?? calculatePathMidpoint(points(edge)) }, input.style) },
       pairCrossings: (edge, route, other) => countEdgeCrossings([{ ...metadata(edge), points: [...route] }, { ...metadata(other), points: points(other) }]),
       captionFindingsTrial(edge, route) { const moved = copy(edge, { points: route, label: undefined, labelPosition: undefined }); return rest => conflicts([moved, ...rest], [], TRIAL_ROUTE).total },
       farFaults: (edge, first, last, far) => invalidEndpointApproaches({ points: [first, last] }, undefined, shape(far)) + steepArrivals({ ...metadata(edge), points: [first, last] }, undefined, shape(far)),

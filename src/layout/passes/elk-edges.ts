@@ -128,7 +128,7 @@ export interface RouteContactBox { x: number; y: number; width: number; height: 
 
 /** One actual group-side contact proposal. Broadphase belongs to the caller;
  * blocked must apply the existing exact narrow phase to its candidate boxes. */
-export function slideGroupCornerContact(route: Point[], labelPosition: Point | undefined, start: boolean, group: RouteContactBox, farBox: () => RouteContactBox | undefined, blocked: (points: readonly Point[], proposed: readonly Point[]) => boolean): { points: Point[]; labelPosition: Point | undefined } | undefined {
+export function slideGroupCornerContact(route: readonly Point[], labelPosition: Point | undefined, start: boolean, group: RouteContactBox, farBox: () => RouteContactBox | undefined, blocked: (points: readonly Point[], proposed: readonly Point[]) => boolean): { points: Point[]; labelPosition: Point | undefined } | undefined {
   const points = start ? route : route.toReversed()
   if (points.length < 2) return
   const [end, run] = points as [Point, Point], after = points[2]

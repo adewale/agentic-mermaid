@@ -108,7 +108,7 @@ export function movingCaptionScore(edge: PositionedEdge, graph: Graph, style: St
 export function movingCaptionGeometryScore<Node, Edge, Group>(access: CaptionGeometry<Node, Edge, Group>, edge: Edge, style: Style) {
   if (!access.ownsInputs() || !access.edges.includes(edge)) return undefined
   const prepare = () => {
-    const peers: Rectangle[] = [], routes: Point[][] = []
+    const peers: Rectangle[] = [], routes: (readonly Point[])[] = []
     let fixed = 0
     for (const other of access.edges) {
       if (other === edge) continue

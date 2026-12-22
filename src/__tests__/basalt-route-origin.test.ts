@@ -43,7 +43,7 @@ function project(state: RouteStorage): { nodes: PositionedNode[]; groups: Positi
   return {
     nodes: state.nodes.map(row => ({ id: row.source.id, label: row.source.label, shape: row.source.shape, labelBlock: row.labelBlock, ...frame(row.box) })),
     groups: state.groupRoots.map(group),
-    edges: state.edges.map(row => ({ ...row.presentation, labelBlock: row.labelBlock, points: state.pathPoints(row.path), ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })),
+    edges: state.edges.map(row => ({ ...row.presentation, labelBlock: row.labelBlock, points: state.pathPoints(row.path).map(point => ({ ...point })), ...(row.label === undefined ? {} : { labelPosition: state.point(row.label) }) })),
   }
 }
 

@@ -26,7 +26,7 @@ function actual(value: ProducedRoute): ReturnType<typeof expected> {
   const group = (at: number): unknown => { const row = state.groups[at]!; return { id: row.source.id, label: row.source.label ?? '', labelBlock: row.labelBlock, headerHeight: row.headerHeight, ...frame(row.box), children: row.children.map(group) } }
   return { width, height,
     nodes: state.nodes.map(row => ({ id: row.source.id, label: row.source.label, shape: row.source.shape, labelBlock: row.labelBlock, ...frame(row.box) })),
-    edges: state.edges.map(row => ({ id: row.presentation.id, source: row.presentation.source, target: row.presentation.target, points: state.pathPoints(row.path), labelPosition: row.label === undefined ? undefined : state.point(row.label), labelBlock: row.labelBlock, routeCertificate: row.presentation.routeCertificate })),
+    edges: state.edges.map(row => ({ id: row.presentation.id, source: row.presentation.source, target: row.presentation.target, points: state.pathPoints(row.path).map(point => ({ ...point })), labelPosition: row.label === undefined ? undefined : state.point(row.label), labelBlock: row.labelBlock, routeCertificate: row.presentation.routeCertificate })),
     groups: state.groupRoots.map(group), notes: state.notes.map(row => ({ ...row.source, ...(row.across ? { across: true } : {}), textBlock: row.textBlock, ...frame(row.box) })),
   }
 }

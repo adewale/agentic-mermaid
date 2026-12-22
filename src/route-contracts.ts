@@ -105,7 +105,7 @@ export function applyRouteContracts(
     invalid: (edge, source, target, points) => invalidEndpointApproaches(points ? { ...edge, points } : edge, source, target),
     container: edge => containerRepairGeometry(edge, groupMap, nodeMap), allocatePorts: () => allocateRoutePorts(positioned, graph, classes),
     createLoops: (blockers, reserved) => createSelfLoopRouter(nodeMap, groupMap, ctx, blockers, reserved),
-    setPoints: (edge, points) => setRoutePoints(ctx, edge, points), setLabel: (edge, label) => { edge.labelPosition = label }, setClaim: (edge, claim) => { edge.routeCertificate = claim },
+    setPoints: (edge, points: Point[]) => setRoutePoints(ctx, edge, points), setLabel: (edge, label) => { edge.labelPosition = label }, setClaim: (edge, claim) => { edge.routeCertificate = claim },
   }, options)
 }
 
@@ -151,23 +151,23 @@ export interface RouteContractGeometry<Node, Edge, Probe = Edge> {
   readonly edges: readonly Edge[]; readonly laneNodes: readonly Node[]
   readonly axis: Axis; readonly classes: readonly RouteClass[]; readonly style: LabelMetricsStyle; readonly sideUse?: ReadonlyMap<string, number>; readonly terminals: TerminalAssignment<Edge>
   id(node: Node): string; shape(node: Node): ShapeRoutingInput
-  edge(edge: Edge): PortLanePresentation & Pick<PositionedEdge, 'id'>; points(edge: Edge): Point[]; label(edge: Edge): Point | undefined
+  edge(edge: Edge): PortLanePresentation & Pick<PositionedEdge, 'id'>; points(edge: Edge): readonly Point[]; label(edge: Edge): Point | undefined
   sourceOf(edge: Edge): Node | undefined; targetOf(edge: Edge): Node | undefined; someIncoming(edge: Edge, test: (edge: Edge) => boolean): boolean
-  captureOriginal(edge: Edge): Point[] | undefined
+  captureOriginal(edge: Edge): readonly Point[] | undefined
   isBundled(edge: Edge): boolean; hasConstructed(edge: Edge): boolean; bundleBefore(edge: Edge): BundleRouteGeometry | undefined; retainBundle(edge: Edge, before: BundleRouteGeometry | undefined): void
   unlabelled(edge: Edge): Probe
   blocked(edge: Edge | Probe, coordinate: number, lo: number, hi: number, axis: Axis, carriesLabel?: boolean): boolean
   straighten(edge: Edge, source: Node, target: Node, axis: Axis, lane?: number): StraightenAttempt
-  marker(edge: Edge, points: Point[]): RouteBlocker | undefined; throughNode(edge: Edge): boolean; addsCrossings(edge: Edge, points: Point[]): boolean; crossings(edge: Edge, points: Point[], limit?: number): number
+  marker(edge: Edge, points: readonly Point[]): RouteBlocker | undefined; throughNode(edge: Edge): boolean; addsCrossings(edge: Edge, points: readonly Point[]): boolean; crossings(edge: Edge, points: readonly Point[], limit?: number): number
   findSlot(edge: Edge, start: Point, end: Point): Point | null; labelSlots(edge: Edge): (start: Point, end: Point) => Point | null; caption(edge: Edge, preferred: Point): void
   spreadConstraint(edge: Edge, source: Node, target: Node, axis: Axis): DiamondSpreadTargetPortConstraint | null
   tightenFeedback(edge: Edge): boolean; shortenFeedback(edge: Edge, source: Node, target: Node): boolean
   feedbackKind(edge: Edge, routeClass: RouteClass, source: Node | undefined, target: Node | undefined, axis: Axis): RouteInvariant | null
-  invalid(edge: Edge, source: Node | undefined, target: Node | undefined, points?: Point[]): number
+  invalid(edge: Edge, source: Node | undefined, target: Node | undefined, points?: readonly Point[]): number
   container(edge: Edge): { source: Node; target: Node; axis: Axis } | null; allocatePorts(): RoutePortAllocation<Edge>
   createLoops(blockers: RouteBlocker[], reserved: Set<Edge>): (edge: Edge) => PortSide | null
   beginRecovery?(): { commit(): void; rollback(): void }
-  setPoints(edge: Edge, points: Point[]): void; setLabel(edge: Edge, label: Point | undefined): void; setClaim(edge: Edge, claim: RouteCertificate): void
+  setPoints(edge: Edge, points: readonly Point[]): void; setLabel(edge: Edge, label: Point | undefined): void; setClaim(edge: Edge, claim: RouteCertificate): void
 }
 
 export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContractGeometry<Node, Edge, Probe>, options?: { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean }): RouteCertificate[] {
@@ -782,7 +782,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
   const repairSelfLoopArc = read.createLoops(loopMarkerBlockers, reservedLoops)
 
   const retry: Array<{ edge: Edge; cert: DraftRouteCertificate }> = []
-  const produced = new Map<Edge, Point[]>()
+  const produced = new Map<Edge, readonly Point[]>()
   for (const edge of read.edges) {
     const original = read.captureOriginal(edge)
     if (original !== undefined) produced.set(edge, original)
@@ -1014,7 +1014,7 @@ function containerRepairGeometry(
 }
 
 /** Existing separated-container candidate selection over actual frame handles. */
-export function containerRouteGeometry<Node>(points: Point[], source: Node, target: Node, shape: (node: Node) => ShapeRoutingInput): { source: Node; target: Node; axis: Axis } | null {
+export function containerRouteGeometry<Node>(points: readonly Point[], source: Node, target: Node, shape: (node: Node) => ShapeRoutingInput): { source: Node; target: Node; axis: Axis } | null {
   const src = shape(source), tgt = shape(target)
   // Already a straight border-to-border lane: nothing to repair.
   const simplified = simplifyPolyline(points)

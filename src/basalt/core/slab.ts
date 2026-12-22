@@ -76,33 +76,33 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
     appendBox(input) {
       const prior = boxes.append(input)
       boxRoles.push(input.role)
-      recordUndo(() => { boxes.truncate(prior); boxRoles.length = prior })
-      slab.revision++
+      recordUndo(() => { boxes.truncate(prior); boxRoles.length = prior; slab.spatialIndex?.update('box', prior) })
+      slab.revision++; slab.spatialIndex?.update('box', prior)
       return prior
     },
     setBox(at, input) {
       if (boxes.same(at, input) && boxRoles[at] === input.role) return
       if (current) {
         const old = boxes.read(at), role = boxRoles[at]!
-        recordUndo(() => { boxes.write(at, old); boxRoles[at] = role })
+        recordUndo(() => { boxes.write(at, old); boxRoles[at] = role; slab.spatialIndex?.update('box', at) })
       }
       boxes.write(at, input); boxRoles[at] = input.role
-      slab.revision++
+      slab.revision++; slab.spatialIndex?.update('box', at)
     },
     appendEllipse(input) {
       const prior = ellipses.append(input)
-      recordUndo(() => ellipses.truncate(prior)); slab.revision++
+      recordUndo(() => { ellipses.truncate(prior); slab.spatialIndex?.update('ellipse', prior) }); slab.revision++; slab.spatialIndex?.update('ellipse', prior)
       return prior
     },
     setEllipse(at, input) {
       if (ellipses.same(at, input)) return
-      if (current) { const old = ellipses.read(at); recordUndo(() => ellipses.write(at, old)) }
-      ellipses.write(at, input); slab.revision++
+      if (current) { const old = ellipses.read(at); recordUndo(() => { ellipses.write(at, old); slab.spatialIndex?.update('ellipse', at) }) }
+      ellipses.write(at, input); slab.revision++; slab.spatialIndex?.update('ellipse', at)
     },
     appendPoint(input) {
       const prior = points.append(point(input))
       pointRoles.push(input.role)
-      recordUndo(() => { points.truncate(prior); pointRoles.length = prior }); slab.revision++
+      recordUndo(() => { points.truncate(prior); pointRoles.length = prior; slab.spatialIndex?.update('point', prior) }); slab.revision++; slab.spatialIndex?.update('point', prior)
       return prior
     },
     setPoint(at, input) {
@@ -110,19 +110,19 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
       if (points.same(at, row) && pointRoles[at] === input.role) return
       if (current) {
         const old = points.read(at), role = pointRoles[at]!
-        recordUndo(() => { points.write(at, old); pointRoles[at] = role })
+        recordUndo(() => { points.write(at, old); pointRoles[at] = role; slab.spatialIndex?.update('point', at) })
       }
-      points.write(at, row); pointRoles[at] = input.role; slab.revision++
+      points.write(at, row); pointRoles[at] = input.role; slab.revision++; slab.spatialIndex?.update('point', at)
     },
     appendPath(input) {
       const prior = paths.append(input)
-      recordUndo(() => paths.truncate(prior)); slab.revision++
+      recordUndo(() => { paths.truncate(prior); slab.spatialIndex?.update('path', prior) }); slab.revision++; slab.spatialIndex?.update('path', prior)
       return prior
     },
     setPath(at, input) {
       if (paths.same(at, input)) return
-      if (current) { const old = paths.read(at); recordUndo(() => paths.write(at, old)) }
-      paths.write(at, input); slab.revision++
+      if (current) { const old = paths.read(at); recordUndo(() => { paths.write(at, old); slab.spatialIndex?.update('path', at) }) }
+      paths.write(at, input); slab.revision++; slab.spatialIndex?.update('path', at)
     },
     replacePathPoints(at, owner, values) {
       const start = paths.view.pointStart[at]!, oldCount = paths.view.pointCount[at]!, count = values.length
@@ -133,7 +133,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
         if (current) {
           const prior: Array<ReturnType<typeof points.read>> = []
           for (let i = 0; i < count; i++) prior.push(points.read(start + i))
-          recordUndo(() => { for (let i = 0; i < count; i++) points.write(start + i, prior[i]!) })
+          recordUndo(() => { for (let i = 0; i < count; i++) points.write(start + i, prior[i]!); slab.spatialIndex?.update('path', at) })
         }
         for (let i = 0; i < count; i++) points.write(start + i, { owner, x: values[i]!.x, y: values[i]!.y, active: 1 })
       } else {
@@ -144,14 +144,14 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
           recordUndo(() => {
             points.truncate(oldLength); pointRoles.length = oldLength
             for (let i = 0; i < oldCount; i++) points.write(start + i, prior[i]!)
-            paths.write(at, oldPath)
+            paths.write(at, oldPath); slab.spatialIndex?.update('path', at)
           })
         }
         for (let i = 0; i < oldCount; i++) points.view.active[start + i] = 0
         for (const value of values) { points.append({ owner, x: value.x, y: value.y, active: 1 }); pointRoles.push('route') }
         paths.write(at, { owner, pointStart: oldLength, pointCount: count })
       }
-      slab.revision++
+      slab.revision++; slab.spatialIndex?.update('path', at)
     },
     snapshot(): GeometryView<Unit> {
       return {
@@ -171,6 +171,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
       for (let i = journal.length - 1; i >= token.start; i--) journal[i]!()
       journal.length = token.start; current = token.parent
       if (didChange) slab.revision++
+      slab.spatialIndex?.update()
     },
   }
   return slab

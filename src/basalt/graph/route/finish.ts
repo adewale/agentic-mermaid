@@ -9,7 +9,7 @@ import { createRouteCaptionContext, settleRouteCaptionContext, type RouteCaption
 import type { Point, RouteCertificate } from '../../../types.ts'
 import type { RouteStorage } from './model.ts'
 
-type SolidSubject = { owner: number; metadata: ReturnType<RouteCaptionContext['access']['edge']>; points: Point[]; label?: Point; anchor?: object }
+type SolidSubject = { owner: number; metadata: ReturnType<RouteCaptionContext['access']['edge']>; points: readonly Point[]; label?: Point; anchor?: object }
 type Member = number | SolidSubject
 
 /** Actual source17 order. Route closure precedes clipped-caption seating;

@@ -116,7 +116,7 @@ export function graphEdgeTerminalClearance(edge: Pick<PositionedEdge, 'style' | 
   }
 }
 
-function graphCurveCommands(points: Point[]): ConnectorPathCommands {
+function graphCurveCommands(points: readonly Point[]): ConnectorPathCommands {
   const first = points[0]!
   const segments: ConnectorPathProjectionSegment[] = []
   for (let index = 1; index < points.length; index++) {
@@ -133,7 +133,7 @@ function graphCurveCommands(points: Point[]): ConnectorPathCommands {
   return { syntax: 'cubic', start: first, segments }
 }
 
-export type GraphRouteInput = Pick<PositionedEdge, 'points' | 'curve' | 'style' | 'inlineStyle' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker'>
+export type GraphRouteInput = Pick<PositionedEdge, 'curve' | 'style' | 'inlineStyle' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker'> & { readonly points: readonly Point[] }
 
 /** The same typed path drives marker tangents during placement and lowering. */
 export function graphEdgePathCommands(edge: GraphRouteInput, style: { edgeBendRadius?: number; lineWidth?: number }): ConnectorPathCommands | undefined {
@@ -214,7 +214,7 @@ export function graphEdgeSymbolBackoff(edge: PositionedEdge, style: { lineWidth?
 }
 /** Same source algorithm over separate declarations and numeric route scratch.
  * An endpoint contributes only its existing routing shape, not a hydrated node. */
-export function graphEdgeSymbolBackoffFromRoute(edge: Omit<GraphRouteInput, 'points'> & { source: string; target: string }, points: Point[], style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, nodeAt: (id: string) => ShapeRoutingInput | undefined, endpointOnly = false): { start: number; end: number } {
+export function graphEdgeSymbolBackoffFromRoute(edge: Omit<GraphRouteInput, 'points'> & { source: string; target: string }, points: readonly Point[], style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, nodeAt: (id: string) => ShapeRoutingInput | undefined, endpointOnly = false): { start: number; end: number } {
   const backoff = { start: 0, end: 0 }
   const symbol = (marker: EdgeMarker | undefined) => marker === 'circle' || marker === 'cross'
   if (!(edge.hasArrowStart && symbol(edge.startMarker)) && !(edge.hasArrowEnd && symbol(edge.endMarker))) return backoff

@@ -14,7 +14,7 @@ export interface PortLaneRead<Node, Edge, Group> {
   id(node: Node): string
   shape(node: Node): ShapeRoutingInput
   edge(edge: Edge): PortLanePresentation
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
   group(group: Group): PortLaneGroup
   children(group: Group): readonly Group[]
@@ -26,7 +26,7 @@ export interface PortLaneRead<Node, Edge, Group> {
 }
 export interface PortLaneStorage<Node, Edge, Group> extends PortLaneRead<Node, Edge, Group> {
   setAxis(node: Node, axis: 'x' | 'y', value: number): void
-  setPoints(edge: Edge, points: Point[]): void
+  setPoints(edge: Edge, points: readonly Point[]): void
   setLabel(edge: Edge, label: Point | undefined): void
   /** Storage owning a journal restores its own actual writes and counters. */
   checkpoint?(): { commit(): void; rollback(): void }
@@ -38,7 +38,7 @@ export interface PortLaneCheckpoint<Node, Edge, Group> {
 }
 export interface PortLaneAccess<Node, Edge, Group> extends PortLaneRead<Node, Edge, Group> {
   setAxis(node: Node, axis: 'x' | 'y', value: number): void
-  setPoints(edge: Edge, points: Point[]): void
+  setPoints(edge: Edge, points: readonly Point[]): void
   setLabel(edge: Edge, label: Point | undefined): void
   /** An unchanged route can also acquire a seated label in endpoint repair. */
   touchEdge(edge: Edge): void
@@ -49,7 +49,7 @@ export interface PortLaneAccess<Node, Edge, Group> extends PortLaneRead<Node, Ed
  * clone. Direct storage rolls back its own point activity, rows and metrics. */
 export function portLaneJournal<Node, Edge, Group>(storage: PortLaneStorage<Node, Edge, Group>): PortLaneAccess<Node, Edge, Group> {
   type Box = Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>
-  type Frame = { boxes: Map<Node, Box>; routes: Map<Edge, Point[]>; labels: Map<Edge, Point | undefined> }
+  type Frame = { boxes: Map<Node, Box>; routes: Map<Edge, readonly Point[]>; labels: Map<Edge, Point | undefined> }
   const frames: Frame[] = []
   const touchNode = (node: Node) => { for (const frame of frames) if (!frame.boxes.has(node)) { const { x, y, width, height } = storage.shape(node); frame.boxes.set(node, { x, y, width, height }) } }
   const touchEdge = (edge: Edge) => { for (const frame of frames) { if (!frame.routes.has(edge)) frame.routes.set(edge, storage.points(edge)); if (!frame.labels.has(edge)) frame.labels.set(edge, storage.label(edge)) } }
@@ -88,6 +88,6 @@ export function positionedRouteAccess(nodes: readonly PositionedNode[], edges: r
   return portLaneJournal<PositionedNode, PositionedEdge, PositionedGroup>({
     nodes, edges, groups, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
     group: group => group, children: group => group.children, ownsInputs: () => ownsLayoutRouteInputs(edges, style),
-    setAxis(node, axis, value) { node[axis] = value }, setPoints(edge, points) { edge.points = points }, setLabel(edge, label) { edge.labelPosition = label },
+    setAxis(node, axis, value) { node[axis] = value }, setPoints(edge, points: Point[]) { edge.points = points }, setLabel(edge, label) { edge.labelPosition = label },
   })
 }

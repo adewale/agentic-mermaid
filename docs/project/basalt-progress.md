@@ -7,27 +7,26 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `5ac92ca8a`; normal pushes include the matching log.
+  source checkpoint: `975b7e8db` (production), with test-only followup `e7de05b05`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
-- Current priority: owner decisions 8–9 and §4.5. Admission owns caller input;
-  internal data is mutable, with one undo log. The final SVG security walk is
-  removed. Its checks now live at actual emission. Root is tracing the remaining
-  branch-added shared read-cache ownership bridge before removing it.
-- Active implementation lanes: `basalt/written-paint` binds text/surface checks
-  to emitted operands; `basalt/swimlane-cold-owned` completes the cold Swimlane
-  variant using the original geometry body. Root owns integration and dispatch.
-  Preserve branches/worktrees; cherry-pick code checkpoints only.
-- Exact `5ac92ca8a` passes public SVG 656/656 in default and `look:tufte`
+- Current priority: measured routing overhead at qualified `06cc981cc`.
+  Point/path reads are borrowed values; flowchart50 sampled self is 0.47%.
+  Index and route metadata work remain significant.
+- Active lanes: recorder-owned retires the positioned-only writer input;
+  written-marker-inputs binds actual marker direction/resources. Index marker-peer
+  invalidation is under a read-only dependency diagnosis. Root integrates.
+  Three writers maximum; preserve worktrees and cherry-pick code only.
+- Exact `975b7e8db` passes public SVG 656/656 in default and `look:tufte`
   styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
   are unchanged. The sole event change is one deleted final-security inspection;
-  new event sequences agree across runtimes. `OUTPUT_SCOPE` remains: raw text,
-  transforms/marker bindings and emitted-viewport binding still need completion.
-- Last quiet cold-probe measurement is source `5019874fb`: 0.33–0.40× `6edd`,
-  but 1.39–1.44× current public. Peak RSS is higher; post-GC heap is unchanged.
-  No later speed claim. The probe excludes final paint/security/digest work.
-  G7 is unmet and no family has cut over.
-- A1 remains unfinished: cold Swimlane, complete paint and whole-public gates
+  new event sequences agree across runtimes. `OUTPUT_SCOPE` remains: unfitted text shaping,
+  marker-contour/resource binding needs completion. The emitted viewport is now bound.
+- Quiet source `06cc981cc`: maintained cold probe 0.67–0.73×501,
+  but 0.95–1.12× current public. Including final paint/security/digest gives
+  0.99–1.31× public. Public A/A shifted 29%; no aggregate speed win is claimed.
+  Several real diagrams remain slower. G7 is unmet; no cutover.
+- A1 remains unfinished: cold Swimlane qualification, complete paint and public gates
   are open. A2/A3 have not started. The earlier `basalt/writer` (`713092c2e`)
   intermediate-byte feature stays paused. The old cold Swimlane checkpoint
   `d91c15ba9` is reference material only, not a current implementation.
@@ -39,7 +38,8 @@ integration decisions and evidence; it is not a second backlog.
 
 Read lane `STATUS.md`, inspect `git status`, and check remote heads before
 resuming. Evidence stays outside Git; the entries below record commands,
-revisions, outcomes and limits. Remote checkpoints were confirmed at 13:12 UTC.
+revisions, outcomes and limits. Normal remote advances with qualified production source and this log.
+Final recipe-input retirement stays on its lane until joined qualification.
 
 ## Delivery rules
 
@@ -77,6 +77,162 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Marker semantics and a rejected performance hypothesis
+
+The first actual-tangent prototype correctly detected a serialized collapsed
+curve but lost a sole `MARKER_OCCLUDED` failure under an unrelated opaque cover,
+returning unverified. That version was stopped and remains isolated. Raw complete
+before/after receipts: `/workspace/basalt-artifacts/written-marker-inputs/`.
+
+SVG defines positive-x direction when the entire path has zero length and still
+draws markers on zero-length segments. Official source: [Path directionality](https://github.com/w3c/svgwg/blob/main/master/paths.bs#L945),
+blob `6a9107ccf5f0b7243fa271faa815afd7b76adc18`; exact excerpts are retained in
+`/workspace/basalt-evidence/svg-degenerate-marker-spec.json`. Independent Chromium
+and resvg pixel checks agree: auto equals explicit0, differs from90, and paints
+84 pixels for fully coincident line, quadratic and cubic programmes. Initial
+sandbox EPERM and unchanged elevated replay remain in `degenerate-marker-interop*`.
+The revised WIP uses that rule only when every emitted endpoint/control exactly
+coincides; its isolated covered case again reports the specific failure. Whole
+receipt/cap qualification is pending; no weak failure or raw-tangent fallback lands.
+
+The suspected label-only marker-index rebuild was not observed. Flowchart50 had
+85 wrapper resets but39 actual lazy builds; Mermaid3856 had11/9. Every noninitial
+build followed an effective route write; label/irrelevant-only builds were zero.
+No cache/invalidation change was made. Instrumentation was removed byte-for-byte;
+evidence is in `/workspace/basalt-artifacts/marker-rebuild-diagnosis/`. Next work
+narrows copied shape metadata while keeping fresh snapshots of live coordinates.
+
+### 2026-12-22 — Query/reference cleanup and emitted viewport qualified
+
+At clean `97f85bf71`, the metadata and index followups preserve all public SVGs
+in two styles and ordinary217×2×3-runtime fields/events/revisions. Actual arrays
+now replace post-freeze projection-reference maps. Ordinary metadata readers
+borrow presentation; caption readers retain their prepared-block programme.
+Lane query maps are gone after auditing their writes; actual copy/proposal
+snapshots remain. Index cell duplicates are eliminated before bounds testing.
+Two temporary-instrumentation cases reduce bounds tests 20.8%/11.7% with the
+same hits; instrumentation is removed. This is work evidence, not a speed claim.
+
+`975b7e8db` makes the existing full paint checker consume the emitted viewport,
+including nonzero origin, without another repair. Legacy callers keep defaults.
+A regression reproduces the former clipped-root auto-repair false pass; another
+checks an already expanded origin. Independent source review finds no concrete
+issue. Eleven genuine lane/icon comparisons keep SVG, route, optimization and
+all non-viewport receipt fields exact; eight retain raw old/new rounded width
+or height corrections in `written-viewport-receipt-differences.json` under
+`/workspace/basalt-evidence/`. No slab/layout or SVG geometry changes.
+
+At clean `975b7e8db`, both public 656 comparisons pass. Ordinary 217×2×3 gives 1,302 successful
+calls with full receipts/events/revisions exact `97`/`178`. This ordinary cohort has
+zero viewport deltas; all 1,302 receipts exactly match the serialized viewBox.
+Full raw fields were retained. Evidence: `/workspace/basalt-artifacts/g4-975b7e8db/`
+and `g4-97f85bf71/`. The existing OUTPUT_SCOPE downgrade remains.
+Core then pinned repository checks pass at test-only followup `e7de05b05`:
+`/workspace/basalt-evidence/metadata-index-viewport-{core,repo}-2.log`.
+Initial test-tuple typing failure is retained. Owning viewport/certification
+checks pass 25/7,924 plus 2 controller regressions; source lint passes.
+
+Basalt non-test lines: 11157; freeze/descriptor/prototype/Reflect/Proxy/
+structuredClone counts: 0/0/1/0/0/0, report only. See
+`/workspace/basalt-evidence/metadata-index-viewport-counts.json`. No later speed,
+complete-paint, G8 or cutover claim. Actual marker binding and final positioned
+writer-input retirement remain active; index dependency diagnosis is read-only.
+
+### 2026-12-22 — Quiet measurement at `06cc981cc`
+
+All lane jobs stopped from 15:31–15:37 UTC. Fourteen quick captures cover the
+same 27 inputs in forward/reverse order. All 378 hash records match; no render
+fails. Four checkout stamps stay clean/fixed through twelve CPU captures.
+Evidence: `/workspace/basalt-artifacts/profile-point-index/summary.json` and
+sibling raw commands, captures and profiles.
+
+The maintained endpoint excludes final paint/security/digest consumption.
+Current/501 is 0.669/0.733; current/index195 is 0.671/0.687. Index195/501 is
+0.997/1.067, within noise: no isolated index speed benefit is established.
+Current/public is 1.119/0.952. Separately calling `finishWrittenGraphSvg` gives
+0.810/0.645× fully consumed501, but 1.309/0.990× current public. Public A/A is
+1.289; maintained candidate A/A is 1.097. No family or G7 win follows.
+Mermaid3856 remains 1.91–2.87× public; 5060 remains 1.71–2.30×.
+
+Sampled peak RSS: maintained501 845–864 MB, index195 1,051–1,273 MB, current
+330–337 MB. Post-GC heaps: 55.8–57.1 / 56.0–57.6 / 58.4–58.5 MB respectively.
+Fully consumed current peaks at 341–347 MB with 61.7–62.1 MB post-GC heap.
+Peaks fell substantially; retained heap is slightly higher. No GC policy changed.
+
+Profiles cover flowchart50 and five real slow cases at501/current; hashes agree.
+Analysis selects actual outer render-observer samples; anonymous point projection
+requires a real pathPoints ancestor. Flowchart50 point/path projection self falls
+42.45%→0.47%. Current core/index is 11.83% and contract-lanes 7.21%; percentages
+have a smaller total denominator, so these alone do not show regressions.
+Routing is 75.81% of sampled CPU. Next units address actual index work and route
+metadata copies without changing math/receipts. No cutover, peer ratio, warm-cache
+G7 or payload qualification is inferred.
+
+### 2026-12-22 — Actual point values, recipe charges and transforms qualified
+
+Clean `178d0a567` passes public 656/656 in default and registered `look:tufte`
+styles. Ordinary 217×2 in Bun, Node and Chromium preserves every SVG, route,
+optimization, consumed paint, diagnostic, event and private revision against
+qualified `19573724f`; the existing scope downgrade remains the sole paint
+difference against9dd. Evidence: `/workspace/basalt-artifacts/g4-178d0a567/`.
+Core then pinned repository checks pass at `f387cf0ff`, whose only differences
+from that replay revision are test fixes and genuine-slab certification seeds.
+Logs: `/workspace/basalt-evidence/points-index-recipes-transform-{core,repo}-3.log`.
+Earlier core failures (empty guard remnants and optional expected marker ref)
+and stopped `g4-9f3a110cd` replay are retained and never counted as passes.
+
+Route reads now borrow actual point/path values; writes/copies and the one undo
+log preserve aliases. Two real final-cache programmes and reorder/drop/nested
+rollback checks pass. Reader mutability was narrowed without read-time copies.
+The separate drawing-only warm projection still allocates; no universal
+zero-allocation claim. Recipe-only checks/copies are removed and historical
+budget work is explicit Phase A charges at original payment points. Real
+resource and writer safety checks remain. Positioned-input retirement is open.
+
+Rotation pivots and enclosing icon matrices now use emitted numeric operands.
+Independent DOM regressions, 11 exact consumed-output comparisons and a separate
+source review pass. Inline icon attribute declarations on an edge statement
+were found to parse as opaque in both source/oracle; genuine media tests now
+use standalone declarations and assert emitted artwork. No parser was changed.
+
+Joined focused checks: 110 tests / 48,539 assertions; migrated graph-certify:
+15 / 6,897. Basalt non-test lines: 11176; freeze/descriptor/prototype/Reflect/
+Proxy/structuredClone counts: 0/0/1/0/0/0, report only. Counts:
+`/workspace/basalt-evidence/points-index-recipes-transform-counts.json`.
+No new timing, complete-paint, payload or cutover claim.
+
+### 2026-12-22 — SDK, shell and index functionally qualified
+
+At clean `19573724f`, core then pinned repository typechecks pass. Default and
+registered `style: 'look:tufte'` public comparisons each match all 656 original9dd
+SVGs. Ordinary 217 inputs twice in Bun, Node and Chromium give 1,302 calls with
+no failures or runtime/repetition differences. SVG, route, optimization, paint,
+diagnostics, events and private revisions match prior `5ac92ca8a`. Against9dd,
+the existing explicit paint-scope downgrade is the only paint difference; every
+other field is exact. Evidence: `/workspace/basalt-artifacts/g4-19573724f/` and
+`/workspace/basalt-evidence/sdk-document-index-{core,repo}.log`. Initial sandbox
+Node/Chromium failures and unchanged elevated replays are retained.
+
+Source literal report (not a gate): 11014 non-test Basalt lines; freeze,
+descriptor/prototype/Reflect/Proxy/structuredClone counts: 0/0/1/0/0/0.
+Details: `/workspace/basalt-evidence/joined-sdk-shell-index-counts.json`.
+No later speed, payload, whole-paint or cutover claim. Point-store, recipe and
+actual emitted-transform work remains separate until combined qualification.
+
+### 2026-12-22 — SDK, shared document and incremental index join (WIP)
+
+`5772a9e9c`–`6b49f5bd2` join configured Flow Swimlane with the actual cold
+producer, shared final writer and mutable cache programme. Eight lane comparisons
+preserve frozen-source SVG, optimization and cache behavior. Joined core then
+pinned repository checks pass with shared shell `bcc51fb35`.
+
+`49fbdac98` joins incremental kind/role buckets through actual writes and the
+existing undo log. Focused slab, route, graph-certify and SDK checks pass:
+94 tests, 52,164 assertions. Log:
+`/workspace/basalt-evidence/sdk-index-joined-focused.log`. Full replay and quiet
+profiling remain pending; no speed or cutover claim. Misplaced review response
+text was repaired so each finding names its actual change and remaining checks.
 
 ### 2026-12-22 — Decision 11 charge and owned text/Swimlane checkpoint
 
@@ -300,7 +456,7 @@ journals and reference tagging; no coordinate cache or backing buffer escapes.
   original SVG/route/ledger match `9dd`. The development `OUTPUT_SCOPE` paint
   downgrade remains explicit; all other paint fields match. Evidence:
   `g4-6edd/{summary.json,comparison.log}` and
-  `payload/public-cost-combined-public656.json` under Basalt artifacts.
+  `payload/public-cost-combined-public 656.json` under Basalt artifacts.
 - All workers stopped for quiet captures, 10:58–11:09 UTC. Preserved `f182`
   separately; its driver changes only four import locations in maintained
   `cold.mjs`. Back-to-back `check quick` ratios fell from 4.699 to 3.611
@@ -1020,7 +1176,7 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   child field program is shared. Native known-artwork enrollment is not in this
   batch; existing unknown-icon fallback remains supported.
 - Root206 tests/25,090 assertions plus exact sandbox-EPERM metadata retry1/10 pass;
-  separate glyph2/970 pass, lint16, generator check, public656 exact and core/
+  separate glyph2/970 pass, lint16, generator check, public 656 exact and core/
   pinned repo pass. Initial generator call omitted positional root; corrected
   `. --check` passed. Six annotation errors corrected by erased e7fbe861c only.
   Runtime1991aa4cd; logs final-constructor-glyph-* and public-svg-final-constructor-glyph-*.
@@ -1323,9 +1479,9 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   cannot substitute source. Frozen root6 cases exact (4accepted/2same refusals),
   plus prior64-row writer matrix exact with its original raw-only/refusal counts.
   Full logical partition/accounting/paint receipt remains incomplete.
-- Initial root153/3887 tests+lint7/public656 pass; core found contextual callback
+- Initial root153/3887 tests+lint7/public 656 pass; core found contextual callback
   types, repaired by erased Object.freeze<RouteProducerAccess> only. Header
-  root467/24022 tests+lint3/core/repo/public656 pass. Final combined239 tests/
+  root467/24022 tests+lint3/core/repo/public 656 pass. Final combined239 tests/
   24,975 assertions, lint11, canonical core/pinned repository checks and
   public SVG656/656 all pass at runtime `588cb3ef9`.
   Evidence: junction-{publication,eligibility}-* review pairs,
@@ -1488,7 +1644,7 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   harness failures are retained and corrected. No written-slab full paint
   adapter or status promotion yet; logical compound order and complete normalized
   source-field/emission accounting are prerequisites, not optional estimates.
-- Root initial cold56/2,100 tests, then combined890/6,876 tests and public656
+- Root initial cold56/2,100 tests, then combined890/6,876 tests and public 656
   comparisons pass. Core found only new test-domain/narrowing mismatches;
   test-only `d5a2dbeb2`/`7dd1b628e` preserve observation and pointer checks.
   Default caller controls20/160 and lint pass. Final repaired root `9696d9c59`:
@@ -1722,7 +1878,7 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   `finishing-tail-preunit-trace.*`, `numeric-finishing-tail-final-frozen-comparison.*`
   and `numeric-tail-5094-public-family-frozen-comparison.*` in the evidence directory.
 - Root `8404829fc` broad check passes841 tests (38,754 assertions/ten files),
-  lint and public656 bytes. The excursion paint adapter then directly instantiates
+  lint and public 656 bytes. The excursion paint adapter then directly instantiates
   the existing helper over its genuine live-plus-envelope domain. Final
   `d28390695` passes163 affected tests (25,761 assertions/five files), focused
   lint/diff and both canonical checks. Earlier static failures, including the
@@ -1764,7 +1920,7 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   identities remain distinct. This is a note-writer prerequisite, not complete
   note drawing or earlier measurement-execution attestation.
 - Root passes549 affected tests (20,335 assertions/nine files), eleven-file
-  lint/diff, public656 bytes and both canonical checks at `a3abdd9d0`.
+  lint/diff, public 656 bytes and both canonical checks at `a3abdd9d0`.
   The two final metric controls also pass (44 assertions). Initial core caught
   two test type domains plus an overly required line-width type: the helper
   already uses its existing missing-width fallback, so the signature now
@@ -1810,7 +1966,7 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   Actual certainty checks also retain definite text/marker defects and source
   frame uncertainty; unsupported whole programs stay fixed/unknown.
 - Root broad check: 760 passed/one fanout fixture cache failure in eight files;
-  public656 and thirteen-file lint/diff passed. The fixture now explicitly warms
+  public 656 and thirteen-file lint/diff passed. The fixture now explicitly warms
   public rendering then obtains fresh input through the genuine low-level
   layout entry (red→green, no production cache change). A separate new writer
   test passed a raw profile where a genuine measurement execution was required;

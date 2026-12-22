@@ -33,7 +33,7 @@ export function stageRouteFanoutLabels(state: RouteStorage, proposed: Array<{ ed
 
 
 /** Actual grouped-fork paint admission over the staged numeric ranges. */
-export function routeFanoutLabelPaint(state: RouteStorage, access: ReturnType<typeof createRouteAccess>, values: readonly Point[][], peers: readonly number[], pay: (units: number) => boolean) {
+export function routeFanoutLabelPaint(state: RouteStorage, access: ReturnType<typeof createRouteAccess>, values: readonly (readonly Point[])[], peers: readonly number[], pay: (units: number) => boolean) {
   const read = (edge: number): LabelPaintRoute => ({ ...access.edge(edge), points: values[edge]!, labelPosition: access.label(edge) })
   return measureLabelGeometryPaint({ ...access, edge: read,
     group: at => ({ ...access.group(at), inlineStyle: state.groups[at]!.inlineStyle }),

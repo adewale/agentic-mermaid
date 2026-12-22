@@ -231,7 +231,7 @@ function sharedGeometryInkMisleads<Edge>(left: Edge, right: Edge, edges: readonl
 export interface BundleNeighborhood<Edge> {
   neighbors(edge: Edge, alternative?: readonly Point[], withEnds?: boolean): readonly Edge[]
   incident(id: string): readonly Edge[]
-  trial(changes: ReadonlyMap<Edge, Point[]>, check: () => boolean): boolean
+  trial(changes: ReadonlyMap<Edge, readonly Point[]>, check: () => boolean): boolean
 }
 type BundleJoin = { points: Point[]; labelPosition: Point | undefined }
 type BundleRouteInput = TerminalPresentation & Pick<PositionedEdge, 'points'>
@@ -461,7 +461,7 @@ export function bundleGeometry<Node, Edge, Group>(access: BundleGeometryAccess<N
     return missing
   }
   /** The joins a bundle's trade needs, or undefined when it worsens the drawing. */
-  const tradeJoins = (members: ReadonlyArray<{ edge: Edge }>, candidates: ReadonlyMap<Edge, Point[]>): Map<Edge, Join> | undefined => {
+  const tradeJoins = (members: ReadonlyArray<{ edge: Edge }>, candidates: ReadonlyMap<Edge, readonly Point[]>): Map<Edge, Join> | undefined => {
     const own = new Set(members.map(member => member.edge))
     const joins = new Map<Edge, Join>()
     let crossings = 0, bends = 0

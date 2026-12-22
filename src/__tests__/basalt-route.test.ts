@@ -648,6 +648,10 @@ test('borrowed midpoint provenance follows retained vertices, independent copies
   state.setLabel(0, borrowed)
   expect(state.sourceAnchorVertex(0)).toBe(2)
   const beforeRead = state.pathPoints(path)
+  expect(beforeRead).toBe(values)
+  expect(state.pathPoints(path)).toBe(beforeRead)
+  expect(state.point(edge.label!)).toBe(borrowed!)
+  expect(state.sourceReferences(0).vertices).toBe(beforeRead)
   expect(state.sourceAnchorVertex(0)).toBe(2)
   alignRoutePorts(state)
   // The actual unchanged source4 candidate keeps its original references.
@@ -683,6 +687,8 @@ test('borrowed midpoint provenance follows retained vertices, independent copies
     const frame = state.checkpoint()
     if (!item.beforeAlias) state.setLabel(0, { x: 5, y: 5 })
     const original = state.pathPoints(path), copy = state.beginSourceValueCopy()
+    expect(state.pathPoints(path)).not.toBe(original)
+    expect(state.pathPoints(path)[0]).not.toBe(original[0])
     expect(state.sourceAnchorVertex(0)).toBeUndefined()
     if (item.points) state.setRoute(0, state.pathPoints(path).map(point => ({ x: point.x + 1, y: point.y + 1 })))
     if (item.label) state.setLabel(0, calculatePathMidpoint(state.pathPoints(path)))
@@ -690,6 +696,7 @@ test('borrowed midpoint provenance follows retained vertices, independent copies
     expect(state.sourceAnchorVertex(0)).toBe(item.expected)
     if (!item.points) { state.setLabel(0, original[2]!); expect(state.sourceAnchorVertex(0)).toBe(2) }
     state.rollback(frame)
+    expect(state.pathPoints(path)).toBe(original)
     expect(state.sourceAnchorVertex(0)).toBe(2)
   }
   const rejected = state.checkpoint()
@@ -1031,6 +1038,38 @@ test('actual producer certificates preserve object identity, own presence and ne
     expect(state.sourceReferences(0)).toEqual(references)
     const restored = state.geometry.snapshot()
     expect({ points: restored.points, paths: restored.paths, boxes: restored.boxes }).toEqual({ points: geometry.points, paths: geometry.paths, boxes: geometry.boxes })
+  })
+})
+
+test('lane shape snapshots retain live frames and resolved source geometry through writes and rollback', async () => {
+  const { createRouteBaseLanes } = await import('../basalt/graph/route/contract-lanes.ts')
+  const { shapeRoutingProfile } = await import('../shape-outline.ts')
+  routeSource('flowchart LR\nsubgraph G[Group]\nS[Source]\nend\nG --> T[Target]', state => {
+    const at = state.nodes.findIndex(node => node.source.id === 'S'), row = state.nodes[at]!
+    const source = { ...row.source, shape: 'rectangle' as const, semanticShape: 'rect', borders: 'lt', inlineStyle: { rx: '99' } }
+    const inlineStyle = { rx: '7', ry: '3' }
+    state.nodes[at] = { ...row, source, inlineStyle }
+    const lanes = createRouteBaseLanes(state), frame = state.checkpoint()
+    const setFrame = (box: number, x: number, y: number, width: number, height: number) => state.geometry.setBox(box, { owner: state.geometry.boxes.owner[box]!, role: state.geometry.boxes.role[box]!, ...rectangleFromSize(x, y, width, height) })
+    try {
+      setFrame(row.box, -0, -0, 100.125, 40.25)
+      const before = lanes.shape(at)
+      expect(Object.is(before.x, -0)).toBe(true); expect(Object.is(before.y, -0)).toBe(true)
+      expect(before.inlineStyle).toBe(inlineStyle)
+      expect(shapeRoutingProfile(before)).toEqual(shapeRoutingProfile({ ...state.box(row.box), ...source, inlineStyle }))
+      setFrame(row.box, 17.125, -19.25, 120.5, 61.75)
+      const after = lanes.shape(at)
+      expect(after).not.toBe(before)
+      expect({ x: after.x, y: after.y, width: after.width, height: after.height }).toEqual({ x: 17.125, y: -19.25, width: 120.5, height: 61.75 })
+      expect(Object.is(before.x, -0)).toBe(true); expect(before.width).toBe(100.125)
+      const group = state.groups.findIndex(group => group.source.id === 'G'), groupRow = state.groups[group]!
+      setFrame(groupRow.box, -0, 0.125, 240.25, 80.5)
+      const groupShape = lanes.shape(state.nodes.length + group)
+      expect(groupShape.shape).toBe('rectangle'); expect(Object.is(groupShape.x, -0)).toBe(true)
+      expect(groupShape.width).toBe(240.25)
+    } finally { state.rollback(frame) }
+    const restored = lanes.shape(at), original = state.box(row.box)
+    expect({ x: restored.x, y: restored.y, width: restored.width, height: restored.height }).toEqual({ x: original.x, y: original.y, width: original.width, height: original.height })
   })
 })
 

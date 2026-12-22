@@ -47,7 +47,7 @@ export function labelTouchesNeighborRoute(edge: PositionedEdge, labelBox: { x: n
   return labelTouchesGeometryRoutes(edge, labelBox, edges, edge => edge.points)
 }
 
-export function labelTouchesGeometryRoutes<Edge>(member: Edge, labelBox: { x: number; y: number; w: number; h: number }, edges: Iterable<Edge>, points: (edge: Edge) => Point[]): boolean {
+export function labelTouchesGeometryRoutes<Edge>(member: Edge, labelBox: { x: number; y: number; w: number; h: number }, edges: Iterable<Edge>, points: (edge: Edge) => readonly Point[]): boolean {
   for (const other of edges) {
     if (other === member) continue
     for (let i = 1; i < points(other).length; i++) {
@@ -57,7 +57,7 @@ export function labelTouchesGeometryRoutes<Edge>(member: Edge, labelBox: { x: nu
   return false
 }
 
-export function parallelRoutesCross(first: Point[], second: Point[]): boolean {
+export function parallelRoutesCross(first: readonly Point[], second: readonly Point[]): boolean {
   for (let i = 1; i < first.length; i++) for (let j = 1; j < second.length; j++) {
     const a = first[i - 1]!, b = first[i]!, c = second[j - 1]!, d = second[j]!
     const det = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x)
@@ -92,7 +92,7 @@ export type ParallelGeometryRead<Node, Edge, Group> = Pick<PortLaneRead<Node, Ed
 interface LabelBox { x: number; y: number; w: number; h: number }
 export interface SymmetricParallelAccess<Node, Edge, Group> extends ParallelGeometryRead<Node, Edge, Group> {
   draftLabelPeers(member: ParallelLaneProposal<Edge>, proposed: ParallelLaneProposal<Edge>[], neighbors: readonly Edge[]): (box: LabelBox) => boolean
-  clearRoute(points: Point[], exclude: ReadonlySet<string>): boolean
+  clearRoute(points: readonly Point[], exclude: ReadonlySet<string>): boolean
   admit(proposed: ParallelLaneProposal<Edge>[]): boolean | 'marker-blocked'
   publish(proposed: ParallelLaneProposal<Edge>[]): void
 }
@@ -293,7 +293,7 @@ export function parallelCrossingBudgetAccepts(extraCrossings: number, repairedPa
 
 export interface DuplicateParallelAccess<Node, Edge, Group> extends ParallelGeometryRead<Node, Edge, Group> {
   label(edge: Edge): Point | undefined
-  clearRoute(points: Point[], exclude: ReadonlySet<string>): boolean
+  clearRoute(points: readonly Point[], exclude: ReadonlySet<string>): boolean
   draftLabelPeers(member: ParallelLaneProposal<Edge>, proposed: ParallelLaneProposal<Edge>[], neighbors: readonly Edge[]): (box: LabelBox) => boolean
   markerBoxes(proposed: ParallelLaneProposal<Edge>[], outside: readonly Edge[]): FlowBox[]
   labelLabelConflicts(edges: readonly Edge[]): number

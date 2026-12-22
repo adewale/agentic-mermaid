@@ -5,6 +5,25 @@ import { createLeafPaintList, writeLeaves } from '../basalt/svg/leaves.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
+import { parseSvgTransform, transformMatrix } from '../scene/transforms.ts'
+
+test('rotation observations use the emitted pivot after numeric formatting', () => {
+  const ids = createIdentityTable('rotated label'), owner = ids.intern({ id: 'lane', role: 'group' })
+  const slab = createGeometrySlab('raw-pixel', ids)
+  const x = 12.123456789012345, y = -149.23456789012345
+  const point = slab.appendPoint({ owner, role: 'text-anchor', x, y })
+  const block = preparePixelText('Side header', { fontSize: 13, fontWeight: 400 })
+  const written = writeLeaves(createLeafPaintList(slab, ids, [block], [{ kind: 'prepared-text', primitive: { kind: 'point', index: point }, owner, text: 0, anchor: 'middle', rotation: -90, paint: { fill: '#111' } }]))
+  const text = scanSvgStartTags(written.svg).find(tag => tag.name === 'text')!
+  const emitted = text.attributes.find(attribute => attribute.name === 'transform')!.value
+  const observed = written.observation.operations[0]!.transform!
+  expect(observed.serialized).toBe(emitted)
+  expect(transformMatrix(observed)).toEqual(parseSvgTransform(emitted)!)
+  expect(observed.cx).not.toBe(x)
+  expect(observed.cy).not.toBe(y)
+  expect(slab.points.x[point]).toBe(x)
+  expect(slab.points.y[point]).toBe(y)
+})
 
 test('records post-format rectangle numbers independently of source geometry and preserves semantic escaping', () => {
     const ids = createIdentityTable('authored identity')

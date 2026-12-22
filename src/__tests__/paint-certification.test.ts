@@ -39,6 +39,24 @@ const label = () => {
 }
 const surface = (fill = '#fff') => marks.shape({ id: 'cover', role: 'node', geometry: { kind: 'rect', x: 10, y: 10, width: 80, height: 60 }, paint: { fill } })
 
+test('an emitted viewport cannot be repaired again to hide clipped paint', () => {
+  const node = marks.shape({ id: 'outside', role: 'node', geometry: { kind: 'rect', x: 95, y: 20, width: 20, height: 20 }, paint: { fill: '#111' } })
+  const document = scene([node]), inspection = inspectDirectPaintGeometry(document, [{ node }])
+  const planned = certifyDirectPaint(document, inspection)
+  expect(planned).toMatchObject({ status: 'passed', repairs: ['expand-viewport'] })
+  const written = certifyDirectPaint(document, inspection, undefined, { emittedViewport: { expanded: false, viewport: { x: 0, y: 0, width: 100, height: 80 } } })
+  expect(written).toMatchObject({ status: 'failed', attempts: 1, repairs: [], viewport: { x: 0, y: 0, width: 100, height: 80 } })
+  expect(written.issues).toContainEqual({ code: 'UNMEASURED_PAINT', id: 'outside', message: 'Final viewport does not contain retained paint' })
+})
+
+test('paint certification retains an already emitted nonzero viewport', () => {
+  const node = marks.shape({ id: 'inside', role: 'node', geometry: { kind: 'rect', x: -5, y: -5, width: 110, height: 90 }, paint: { fill: '#111' } })
+  const document = scene([node]), inspection = inspectDirectPaintGeometry(document, [{ node }])
+  const viewport = { x: -20, y: -10, width: 160, height: 120 }
+  const written = certifyDirectPaint(document, inspection, undefined, { emittedViewport: { expanded: true, viewport } })
+  expect(written).toMatchObject({ status: 'passed', attempts: 2, repairs: ['expand-viewport'], viewport })
+})
+
 test.each(['close', 'join'] as const)('group %s cannot emit uninspected covering artwork', field => {
   const colors = { bg: '#fff', fg: '#111' }, artwork = '<rect x="10" y="10" width="80" height="60" fill="#fff"/>'
   const context = { positioned: { width: 100, height: 80 }, colors, resolved: { renderOptions: {} } }

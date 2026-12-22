@@ -27,7 +27,7 @@ export function createRouteCaptionContext(state: RouteStorage) {
 
     return { ...value, labelBlock: row.labelBlock }
   }
-  const points = (at: number): Point[] => { const values = input.pathPoints(input.edges[at]!.path); references.set(values, input.sourceReferences(at).points); return values }
+  const points = (at: number): readonly Point[] => { const values = input.pathPoints(input.edges[at]!.path); references.set(values, input.sourceReferences(at).points); return values }
   const label = (at: number) => { const atPoint = input.edges[at]!.label; return atPoint === undefined ? undefined : input.point(atPoint) }
   const group = (at: number) => { const row = input.groups[at]!; return { ...box(row.box), id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle } }
   const access = { nodes, edges, groups, id: (at: number) => input.nodes[at]!.source.id, shape, edge, points, label, group, children: (at: number) => input.groups[at]!.children,
@@ -44,7 +44,7 @@ export function createRouteCaptionContext(state: RouteStorage) {
     anchorReference: at => input.sourceReferences(at).label,
     hasCertificate: at => 'routeCertificate' in input.edges[at]!.presentation, revision, sameRevision: same,
   }, input.style, pay, 'route-finishing')
-  const paint = (pay: (units: number) => boolean, measured?: (at: number, points: Point[]) => Rectangle[] | undefined, graphSeats = input.ownsInputs()) => measureLabelGeometryPaint({ ...access, edge: route, owned: input.ownsInputs, revision, sameRevision: same }, input.style, pay, measured, graphSeats ? 'graph-rescue' : undefined)
+  const paint = (pay: (units: number) => boolean, measured?: (at: number, points: readonly Point[]) => Rectangle[] | undefined, graphSeats = input.ownsInputs()) => measureLabelGeometryPaint({ ...access, edge: route, owned: input.ownsInputs, revision, sameRevision: same }, input.style, pay, measured, graphSeats ? 'graph-rescue' : undefined)
   const recertify = (at: number, saved: RouteCertificate | undefined, source?: number, target?: number) => {
 
     recertifyReroutedGeometry<number, number>({ points, port: (node, point) => portAt(shape(node), point), constructed: input.hasConstructed,
@@ -123,4 +123,4 @@ export function settleRouteCaptionContext(context: RouteCaptionContext, clippedO
 /** Preserve the existing owning cache probe entry point over owned rows. */
 export function routeCaptionShaftAccess(state: RouteStorage) { const context = createRouteCaptionContext(state); return { access: context.access, shafts: context.shafts } }
 export function routeCaptionPaint(state: RouteStorage, _access: CaptionSeatAccess<number, number, number>, pay: (units: number) => boolean,
-  shafts?: (edge: number, points: Point[]) => Rectangle[] | undefined, graphSeats?: boolean) { return createRouteCaptionContext(state).paint(pay, shafts, graphSeats) }
+  shafts?: (edge: number, points: readonly Point[]) => Rectangle[] | undefined, graphSeats?: boolean) { return createRouteCaptionContext(state).paint(pay, shafts, graphSeats) }

@@ -89,7 +89,7 @@ export function createRouteAccess(state: RouteStorage) {
     for (const portAt of state.placement.nodes[node.placed]!.ports) {
       const port = state.placement.ports[portAt]!, row = state.portPoints[portAt]!, point = state.point(row)
       state.translateBox(port.box, dx, dy)
-      state.geometry.setPoint(row, { owner: node.owner, role: 'port', x: point.x + dx, y: point.y + dy })
+      state.setAnchorPoint(row, { owner: node.owner, role: 'port', x: point.x + dx, y: point.y + dy })
     }
     for (const labelAt of state.placement.nodes[node.placed]!.labels) state.translateBox(state.placement.labels[labelAt]!.box, dx, dy)
     for (const edge of incident.get(id(at)) ?? []) { refreshAttachments(edge); refreshApproaches(edge) }
@@ -106,7 +106,7 @@ export function createRouteAccess(state: RouteStorage) {
       for (const portAt of state.placement.nodes[node.placed]!.ports) {
         const port = state.placement.ports[portAt]!, row = state.portPoints[portAt]!, point = state.point(row)
         state.translateBox(port.box, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
-        state.geometry.setPoint(row, { owner: node.owner, role: 'port', x: axis === 'x' ? point.x + delta : point.x, y: axis === 'y' ? point.y + delta : point.y })
+        state.setAnchorPoint(row, { owner: node.owner, role: 'port', x: axis === 'x' ? point.x + delta : point.x, y: axis === 'y' ? point.y + delta : point.y })
       }
       for (const labelAt of state.placement.nodes[node.placed]!.labels) state.translateBox(state.placement.labels[labelAt]!.box, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
       for (const edge of incident.get(id(at)) ?? []) { refreshAttachments(edge); refreshApproaches(edge) }
@@ -145,7 +145,7 @@ export function createRouteAccess(state: RouteStorage) {
       for (const portAt of state.placement.nodes[group.placed]!.ports) {
         const port = state.placement.ports[portAt]!, row = state.portPoints[portAt]!, point = state.point(row)
         state.translateBox(port.box, dx, dy)
-        state.geometry.setPoint(row, { owner: group.owner, role: 'port', x: point.x + dx, y: point.y + dy })
+        state.setAnchorPoint(row, { owner: group.owner, role: 'port', x: point.x + dx, y: point.y + dy })
       }
       for (const labelAt of state.placement.nodes[group.placed]!.labels) state.translateBox(state.placement.labels[labelAt]!.box, dx, dy)
     },

@@ -166,13 +166,13 @@ export interface PeerSizingAccess<Node, Edge> {
   box(node: Node): PeerSizingBox
   shape(node: Node, frame?: PeerSizingBox): ShapeRoutingInput
   edge(edge: Edge): PeerSizingEdge
-  points(edge: Edge): Point[]
+  points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
   setBox(node: Node, box: PeerSizingBox): void
   setPoints(edge: Edge, points: Point[]): void
   setLabel(edge: Edge, point: Point): void
   frames(): Iterable<PeerSizingBox>
-  clearRoute(points: Point[], exclude: ReadonlySet<string>): boolean
+  clearRoute(points: readonly Point[], exclude: ReadonlySet<string>): boolean
   checkpoint(nodes: readonly Node[]): PeerSizingTransaction
 }
 

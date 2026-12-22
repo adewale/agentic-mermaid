@@ -58,7 +58,7 @@ test('required marker authorities retain lazy base admission order and caption r
   sourceTerminalInput(context => {
     const edge = context.edges[6]!, original = edge.points
     for (const stop of ['approach', 'crossing', 'marker', 'segment', 'none'] as const) {
-      const trace: string[] = [], published: Point[][] = []
+      const trace: string[] = [], published: (readonly Point[])[] = []
       repairMarkerTerminalGeometry({
         edges: [edge], edge: edge => edge, points: edge => edge.points,
         clearance: edge => graphEdgeTerminalClearance(edge, context.style),
