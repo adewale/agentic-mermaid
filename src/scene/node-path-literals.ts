@@ -1,26 +1,8 @@
-import type { Geometry } from './ir.ts'
-
-/** Closed original node templates. These functions only write their fixed
- * literals and already-computed operands; they admit no path command stream.
- * The same events supply required SVG bytes and scalar-string work reads. */
-export type NodePathLiteralWrite = (part: string, kind: 'command' | 'number' | 'separator') => void
-export type NodePathNumber = (value: number) => string
-/** Preserve template interpolation for the original raw source branch. */
-export const rawNodePathNumber: NodePathNumber = value => `${value}`
-export function collectNodePathLiteral(program: (write: NodePathLiteralWrite) => void): string {
-  let result = ''
-  program(part => { result += part })
-  return result
-}
-function command(write: NodePathLiteralWrite, value: 'M' | 'H' | 'V' | 'L' | 'Q' | 'C' | 'A' | 'Z'): void { write(value, 'command') }
-function number(write: NodePathLiteralWrite, format: NodePathNumber, value: number): void { write(format(value), 'number') }
-function space(write: NodePathLiteralWrite): void { write(' ', 'separator') }
-function point(write: NodePathLiteralWrite, format: NodePathNumber, x: number, y: number): void { number(write, format, x); space(write); number(write, format, y) }
-function move(write: NodePathLiteralWrite, format: NodePathNumber, x: number, y: number): void { command(write, 'M'); point(write, format, x, y) }
-function horizontal(write: NodePathLiteralWrite, format: NodePathNumber, x: number): void { command(write, 'H'); number(write, format, x) }
-function vertical(write: NodePathLiteralWrite, format: NodePathNumber, y: number): void { command(write, 'V'); number(write, format, y) }
-function quadratic(write: NodePathLiteralWrite, format: NodePathNumber, cx: number, cy: number, x: number, y: number): void { command(write, 'Q'); point(write, format, cx, cy); space(write); point(write, format, x, y) }
-function cubic(write: NodePathLiteralWrite, format: NodePathNumber, ax: number, ay: number, bx: number, by: number, x: number, y: number): void { command(write, 'C'); point(write, format, ax, ay); space(write); point(write, format, bx, by); space(write); point(write, format, x, y) }
+// Closed original node templates. These functions only write their fixed
+// literals and already-computed operands; they admit no path command stream.
+// The same events supply required SVG bytes and scalar-string work reads.
+import { command, number, space, point, move, horizontal, vertical, quadratic, cubic, type NodePathLiteralWrite, type NodePathNumber } from './path-literal-writer.ts'
+export { collectNodePathLiteral, rawNodePathNumber, squareHeaderPathLiteral, roundedHeaderPathLiteral, type NodePathLiteralWrite, type NodePathNumber } from './path-literal-writer.ts'
 
 export function documentPathLiteral(write: NodePathLiteralWrite, format: NodePathNumber,
   x: number, y: number, topRightX: number, shoulderY: number, firstX: number, firstY: number,
@@ -86,48 +68,6 @@ export function delayPathLiteral(write: NodePathLiteralWrite, format: NodePathNu
   point(write, format, bottomX, bottomY); horizontal(write, format, leftX); command(write, 'Z')
 }
 export function textPathLiteral(write: NodePathLiteralWrite, format: NodePathNumber, x: number, y: number): void { move(write, format, x, y) }
-
-/** The existing top-header band has comma-separated point operands and a
- * space between commands; this spelling is distinct from semantic nodes. */
-function commaPoint(write: NodePathLiteralWrite, format: NodePathNumber, x: number, y: number): void { number(write, format, x); write(',', 'separator'); number(write, format, y) }
-function headerArc(write: NodePathLiteralWrite, format: NodePathNumber, radius: string, x: number, y: number): void {
-  command(write, 'A'); write(radius, 'number'); write(',', 'separator'); write(radius, 'number'); space(write)
-  write('0', 'number'); space(write); write('0', 'number'); space(write); write('1', 'number'); space(write); commaPoint(write, format, x, y)
-}
-export function squareHeaderPathLiteral(write: NodePathLiteralWrite, format: NodePathNumber, x: number, y: number, right: number, bottom: number): void {
-  command(write, 'M'); commaPoint(write, format, x, y); space(write); horizontal(write, format, right)
-  space(write); vertical(write, format, bottom); space(write); horizontal(write, format, x); space(write); command(write, 'Z')
-}
-export function roundedHeaderPathLiteral(write: NodePathLiteralWrite, format: NodePathNumber,
-  x: number, y: number, right: number, bottom: number, radius: number, topStart: number, topEnd: number, shoulderY: number,
-): void {
-  const r = format(radius)
-  command(write, 'M'); commaPoint(write, format, topStart, y); space(write); horizontal(write, format, topEnd)
-  space(write); headerArc(write, format, r, right, shoulderY); space(write); vertical(write, format, bottom)
-  space(write); horizontal(write, format, x); space(write); vertical(write, format, shoulderY)
-  space(write); headerArc(write, format, r, topStart, y); space(write); command(write, 'Z')
-}
-
-/** Original path geometry fields, shared by required source materialization
- * and owned scalar-string slots. This visitor grants no path admission. */
-export function visitPathGeometryFields<D>(d: D, write: (key: 'kind' | 'd', value: 'path' | D) => void): void {
-  write('kind', 'path'); write('d', d)
-}
-type PathGeometry = Extract<Geometry, { kind: 'path' }>
-export function pathGeometry(d: string): PathGeometry {
-  const geometry = {} as PathGeometry
-  visitPathGeometryFields(d, (key, value) => Object.defineProperty(geometry, key, { value, enumerable: true, configurable: true, writable: true }))
-  return geometry
-}
-/** The actual three-sheet source roster, never an inferred child partition. */
-export function visitDocumentStackGeometryFields<C>(children: readonly [C, C, C], write: (key: 'kind' | 'children', value: 'compound' | readonly [C, C, C]) => void): void {
-  write('kind', 'compound'); write('children', children)
-}
-export function documentStackGeometry(children: [PathGeometry, PathGeometry, PathGeometry]): Extract<Geometry, { kind: 'compound' }> {
-  const geometry = {} as Extract<Geometry, { kind: 'compound' }>
-  visitDocumentStackGeometryFields(children, (key, value) => Object.defineProperty(geometry, key, { value, enumerable: true, configurable: true, writable: true }))
-  return geometry
-}
 
 /** The existing image placeholder's five-point landscape spelling. */
 export function imageLandscapePathLiteral(write: NodePathLiteralWrite, format: NodePathNumber,

@@ -1,4 +1,4 @@
-import { assertErDiagramWork } from '../shared/diagram-limits.ts'
+import { assertErDiagramWork } from '../shared/family-work-limits.ts'
 import { locateSyntaxError, MermaidSyntaxError } from '../shared/syntax-error.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 import type { ErDiagram, ErEntity, ErAttribute, ErRelationship, Cardinality } from './types.ts'

@@ -1,4 +1,5 @@
-import { pathGeometry, documentStackGeometry, collectNodePathLiteral, rawNodePathNumber, documentPathLiteral, documentRulePathLiteral, taggedDocumentPathLiteral, flagPathLiteral, storedDataPathLiteral, cloudPathLiteral, bracePathLiteral, delayPathLiteral, textPathLiteral, type NodePathLiteralWrite } from './scene/node-path-literals.ts'
+import { pathGeometry, documentStackGeometry } from './scene/path-geometry-fields.ts'
+import { collectNodePathLiteral, rawNodePathNumber, documentPathLiteral, documentRulePathLiteral, taggedDocumentPathLiteral, flagPathLiteral, storedDataPathLiteral, cloudPathLiteral, bracePathLiteral, delayPathLiteral, textPathLiteral, type NodePathLiteralWrite } from './scene/node-path-literals.ts'
 import { authoredRectRadii } from './graph-shape-style.ts'
 import type { Geometry, MarkPaint } from './scene/ir.ts'
 import { STROKE_WIDTHS } from './styles.ts'

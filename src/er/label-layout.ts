@@ -9,7 +9,7 @@ import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.t
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { resolveRoleStyle, type InternalStyleFace } from '../scene/style-registry.ts'
 import { visitTypedPathSegments } from '../scene/bounds.ts'
-import { projectRoundedConnectorPath } from '../scene/connector-geometry.ts'
+import { projectRoundedConnectorPath } from '../scene/rounded-connector-path.ts'
 import { erCardinalityInk, type ErGeometryWork } from './cardinality-geometry.ts'
 
 export function erRelationshipStyle(rel: Pick<PositionedErRelationship, 'identifying'>, styleFace?: Readonly<InternalStyleFace>) {

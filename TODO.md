@@ -344,6 +344,17 @@ gone from code and current docs. Dated documents may keep old words.
   order and exhaustion. Remove them only with the owner-reviewed paint work
   model rebase at cutover (Basalt plan, decision 11); retain real admission and
   emission safety independently.
+- [ ] **TRANS-7 — Basalt writer imports of moved path and work helpers**
+  (`todo`). The shared browser core no longer holds the header, lane and node
+  path templates, the rounded connector projection, or the per-family work
+  checks. `scene/node-path-literals.ts` still re-exports
+  `collectNodePathLiteral`, `rawNodePathNumber` and the two header literals
+  from `scene/path-literal-writer.ts` because `basalt/svg/{paint-path,
+  graph-document,semantic-path}.ts` import them from the old module, and
+  `assertMermaidGraphWork` stays in `shared/diagram-limits.ts` (so in the core)
+  because `basalt/graph/resolved-produce.ts` and `basalt/svg/direct-rectangle.ts`
+  import it there. Point those imports at the new modules, then drop the
+  re-export and move the graph check beside the other family checks.
 
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word

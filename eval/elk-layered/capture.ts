@@ -10,7 +10,7 @@ import { serialize } from 'node:v8'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'
-import { assertLayoutGraphWork } from '../../src/shared/diagram-limits.ts'
+import { assertLayoutGraphWork } from '../../src/shared/family-work-limits.ts'
 import type { ElkNode } from 'elkjs'
 
 process.env.AGENTIC_MERMAID_ELK_CACHE = '0'

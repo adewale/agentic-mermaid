@@ -31,11 +31,8 @@ import { apcaContrast, minPairwiseDeltaEOK } from '../shared/perceptual-color.ts
 import { hexToHsl, hslToHex, isDarkBackground } from '../shared/series-colors.ts'
 import { isHexColor, legibleInk, mixHex, tryParseCssColor, wcagCssContrastRatio } from '../shared/color-math.ts'
 import { serializeMarkerResource } from '../scene/marker-resources.ts'
-import {
-  projectConnectorPath,
-  type ConnectorPathProjection,
-  type ConnectorPathProjectionSegment,
-} from '../scene/connector-geometry.ts'
+import type { ConnectorPathProjection, ConnectorPathProjectionSegment } from '../scene/connector-geometry.ts'
+import { projectConnectorPath } from '../scene/connector-path-projection.ts'
 
 // ============================================================================
 // Journey diagram SVG renderer
