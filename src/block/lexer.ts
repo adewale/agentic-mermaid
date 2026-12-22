@@ -7,24 +7,25 @@ export interface Tokens {
   texts: string[]
   starts: number[]
 }
-const enum S {
-  INITIAL,
-  string,
-  md_string,
-  NODE,
-  BLOCK_ARROW,
-  ARROW_DIR,
-  LLABEL,
-  CLASSDEF,
-  CLASSDEFID,
-  CLASS,
-  CLASS_STYLE,
-  STYLE_STMNT,
-  STYLE_DEFINITION,
-  acc_title,
-  acc_descr,
-  acc_descr_multiline,
-}
+const S = {
+  INITIAL: 0,
+  string: 1,
+  md_string: 2,
+  NODE: 3,
+  BLOCK_ARROW: 4,
+  ARROW_DIR: 5,
+  LLABEL: 6,
+  CLASSDEF: 7,
+  CLASSDEFID: 8,
+  CLASS: 9,
+  CLASS_STYLE: 10,
+  STYLE_STMNT: 11,
+  STYLE_DEFINITION: 12,
+  acc_title: 13,
+  acc_descr: 14,
+  acc_descr_multiline: 15,
+} as const
+type S = (typeof S)[Exclude<keyof typeof S, number>]
 const DIRECTIONS = ['right', 'left', 'x', 'y', 'up', 'down']
 // Characters that end a node id: ( ) [ { } < > - : = and whitespace.
 const ID_STOP = new Uint8Array(128)
@@ -481,7 +482,7 @@ function lex(src: string, markers: string,onComment?: (start: number, end: numbe
         }
         break
       case S.CLASSDEF: {
-        let type = T.DEFAULT_CLASSDEF_ID
+        let type: T = T.DEFAULT_CLASSDEF_ID
         let k = src.startsWith('DEFAULT', p) ? p + 7 : p
         let q = ws(k)
         if (k === p || q === k) {

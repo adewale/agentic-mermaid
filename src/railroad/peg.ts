@@ -26,25 +26,26 @@ import type { RailroadNode, RailroadRule } from './types.ts';
 
 // `railroad-peg-beta`: parsing expression grammars.
 
-const enum T {
-  keyword,
-  arrow,
-  semicolon,
-  slash,
-  and,
-  not,
-  question,
-  star,
-  plus,
-  group,
-  groupEnd,
-  dot,
-  title,
-  accTitle,
-  accDescr,
-  id,
-  string,
-}
+const T = {
+  keyword: 0,
+  arrow: 1,
+  semicolon: 2,
+  slash: 3,
+  and: 4,
+  not: 5,
+  question: 6,
+  star: 7,
+  plus: 8,
+  group: 9,
+  groupEnd: 10,
+  dot: 11,
+  title: 12,
+  accTitle: 13,
+  accDescr: 14,
+  id: 15,
+  string: 16,
+} as const
+type T = (typeof T)[Exclude<keyof typeof T, number>]
 
 const ID = identifier('PEG_ID');
 

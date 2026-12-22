@@ -231,14 +231,20 @@ export function stringValue(text: string): string {
 
 // Reads tokens for a hand-written parser, with Chevrotain-style messages on failure.
 export class Reader {
+  readonly tokens: Tokens
+  readonly types: readonly TokenType[]
+  readonly diagram: string
   i = 0
   readonly kinds: number[]
 
   constructor(
-    readonly tokens: Tokens,
-    readonly types: readonly TokenType[],
-    readonly diagram: string,
+    tokens: Tokens,
+    types: readonly TokenType[],
+    diagram: string,
   ) {
+    this.tokens = tokens
+    this.types = types
+    this.diagram = diagram
     this.kinds = tokens.kinds
   }
 
