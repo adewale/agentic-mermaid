@@ -1030,10 +1030,19 @@ if a family's Basalt path is not faster than its current one.
     - Report progress against this list in the progress log's
       "Resume here", one line per blocker.
 
-    - **Owner's session work, from 22 December 22:50 UTC (owner decision).**
-      The owner's session has taken the items below. Each arrives as a
-      `basalt/<name>` branch with its evidence. Please do not start them in
-      a lane; integrate or reject the branches as they arrive.
+    - **The owner's session integrates, from 22 December 23:20 UTC (owner
+      decision).**
+      - **The stop.** The integrator stopped at 22:27 under §9, because
+        new renders are 1.188× (1.158–1.219).
+      - **What continues.** The owner chose to continue A1 with the owner's
+        session as integrator. Its agents deliver `basalt/<name>` branches,
+        and the owner's session verifies each one and integrates it onto
+        `basalt-backend`.
+      - **Priority.** G7 new renders first, then G8 and memory.
+      - **Lane work held back.** Unmerged lane commits (`emitted-text-leaf`,
+        `palette-context`) stay on their lanes until the owner's session
+        reviews them.
+      - **Items taken by the owner's session:**
       - `speed-regression`: bisect and fix the slowdown between `5dd81a84c`
         and `78441ff2b`. Paired cold corpus went from 1.139 (1.126–1.153)
         to 1.181 (1.166–1.196).
