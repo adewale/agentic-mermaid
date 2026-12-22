@@ -14,8 +14,8 @@ import type { RouteStorage } from './model.ts'
  * only points/anchors; general lanes also clear certificates and construct a
  * bundle. The returned decision belongs to this execution for stages11/16. */
 export function routeParallelLanes(state: RouteStorage, tracks?: ParallelTracks) {
+  if (!hasParallelGeometryPair(state.edges, edge => edge.data, true)) return { ran: false, tracksSeated: false }
   const access = createRouteAccess(state), style = state.setup.style
-  if (!hasParallelGeometryPair(access.edges, access.edge, true)) return { ran: false, tracksSeated: false }
   const metrics = () => ({ symErr: peerGeometryBarycenterDelta({ ...access,
     inside: at => nodeInsideFrames(access.shape(at), state.groups.map(group => state.box(group.box))),
   }, state.graph), crossings: access.crossings!() })
