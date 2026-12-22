@@ -232,3 +232,78 @@ test('boxed conversion failures escape before lookup with the original single Ge
     expect(calls).toBe(1); expect(events).toEqual([])
   }
 })
+
+
+test('post-replacer BigInt failure does not revisit authored toJSON', () => {
+  const previous = Object.getOwnPropertyDescriptor(BigInt.prototype, 'toJSON')
+  let calls = 0
+  try {
+    Object.defineProperty(BigInt.prototype, 'toJSON', { configurable: true, value: () => ++calls === 1 ? 1n : 'second protocol call must not happen' })
+    const graph = input('flowchart LR\nBigA --> BigB').legacy()
+    Object.assign(graph, { metadata: { unused: 1n } })
+    const events: string[] = []
+    expect(() => withPerformanceObserver(event => { if (event.kind === 'cache' && event.owner === 'elk-layout') events.push(event.outcome) }, () => elkLayoutSync(graph))).toThrow(TypeError)
+    expect(calls).toBe(1); expect(events).toEqual([])
+  } finally {
+    if (previous) Object.defineProperty(BigInt.prototype, 'toJSON', previous)
+    else Reflect.deleteProperty(BigInt.prototype, 'toJSON')
+  }
+})
+
+
+test('native scalar conversion and circular failures retain source error protocols without re-reading source', () => {
+  for (const value of [Object.defineProperty(new Number(7), Symbol.toPrimitive, { value: () => 1n }), Object.defineProperty(new String('current'), Symbol.toPrimitive, { value: () => Symbol('bad-string') })]) {
+    const original = () => JSON.stringify({ value }, (_key, item: unknown) => item)
+    let expected: unknown, actual: unknown
+    try { original() } catch (error) { expected = error }
+    try { elkCacheKey({ value }) } catch (error) { actual = error }
+    expect(actual).toBeInstanceOf(TypeError)
+    expect((actual as Error).message).toBe((expected as Error).message)
+  }
+  let reads = 0
+  const cycle: Record<string, unknown> = { get self() { reads++; return cycle } }
+  let expected: unknown, actual: unknown
+  try { JSON.stringify(cycle) } catch (error) { expected = error }
+  const expectedReads = reads; reads = 0
+  try { elkCacheKey(cycle) } catch (error) { actual = error }
+  expect(actual).toBeInstanceOf(TypeError)
+  expect((actual as Error).message).toBe((expected as Error).message)
+  expect(reads).toBe(expectedReads)
+})
+
+test('lower warmth preserves actual route work while current profiles, source and options still prepare', async () => {
+  const { withRouteGraphProducer } = await import('../basalt/graph/produce.ts')
+  const { withRouteStageObserver } = await import('../basalt/graph/route/index.ts')
+  const { withLayoutOptimizationBudget, layoutOptimizationEvidenceOf } = await import('../layout/optimization-budget.ts')
+  const text = 'flowchart LR\nProfileA[Current measured source] -->|current caption| ProfileB[Current measured target]'
+  let calls = 0, scale = 0.55
+  const profile = { id: 'basalt:lower-cache-profile', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => { calls++; return text.length * fontSize * scale } }
+  const execute = (source = text, padding?: number) => {
+    const owner = {}, stages: Array<readonly [string, boolean]> = []
+    const result = cacheEvents(() => withLayoutOptimizationBudget(owner, { quality: 'balanced' }, () => withRouteStageObserver((pass, _state, ran) => { stages.push([pass, ran]) }, () => withRouteGraphProducer(source, { graphLayout: { quality: 'balanced' }, ...(padding === undefined ? {} : { padding }) }, { textMeasurement: profile }, producer => producer.read(producer.produce()).state.geometry.identity)), true))
+    return { ...result, stages, evidence: layoutOptimizationEvidenceOf(owner), calls }
+  }
+  clearElkLayoutCache()
+  const cold = execute(), warm = execute(), comment = execute(text + '\n%% current raw source')
+  expect(cold.events).toEqual(['miss']); expect(warm.events).toEqual(['hit']); expect(comment.events).toEqual(['hit'])
+  expect(warm.result).not.toBe(cold.result)
+  expect(warm.stages).toEqual(cold.stages); expect(comment.stages).toEqual(cold.stages)
+  expect(cold.stages).toHaveLength(19)
+  expect(warm.evidence?.primaryProducerCalls).toBe(1); expect(cold.evidence?.primaryProducerCalls).toBe(1)
+  expect(warm.evidence?.additionalProducerCalls).toBe(0)
+  expect(warm.calls).toBeGreaterThan(cold.calls); expect(comment.calls).toBeGreaterThan(warm.calls)
+  expect(execute(text, 37).events).toEqual(['miss'])
+  expect(execute().events).toEqual(['hit'])
+  scale = 0.72
+  expect(execute().events).toEqual(['miss'])
+  const changedText = execute(text.replace('Current measured source', 'Different current measured source'))
+  expect(changedText.events).toEqual(['miss'])
+  let failedCalls = 0
+  const bad = { ...profile, id: 'basalt:lower-cache-failed-profile', measure: () => { failedCalls++; return NaN } }
+  for (let at = 0; at < 2; at++) {
+    const events: string[] = []
+    expect(() => withPerformanceObserver(event => { if (event.kind === 'cache' && event.owner === 'elk-layout') events.push(event.outcome) }, () => withRouteGraphProducer(text, {}, { textMeasurement: bad }, producer => producer.produce()))).toThrow()
+    expect(events).toEqual([])
+  }
+  expect(failedCalls).toBeGreaterThanOrEqual(2)
+})

@@ -157,6 +157,15 @@ export interface ElkCacheKey { readonly tokens: readonly string[]; readonly leng
 export interface ElkKeyFields { keys(item: object): readonly string[]; get(item: object, key: string): unknown }
 const sourceKeyFields: ElkKeyFields = { keys: Object.keys, get: (item, key) => (item as Record<string, unknown>)[key] }
 
+/** Only genuine boxed scalars reach this builtin post-replacer operation. */
+class ElkScalarToken { constructor(readonly spelling: string) {} }
+function boxedScalarToken(value: object): ElkScalarToken { return new ElkScalarToken(JSON.stringify(null, () => value)) }
+function circularElkKey(): never {
+  const cycle: unknown[] = []; cycle.push(cycle)
+  JSON.stringify(cycle)
+  throw new TypeError('Unreachable circular JSON serialization')
+}
+
 export function elkCacheKey(graph: object, fields: ElkKeyFields = sourceKeyFields): ElkCacheKey {
   const tokens: string[] = [], ancestors = new Set<object>()
   let length = 0, fingerprint = 2166136261
@@ -177,22 +186,23 @@ export function elkCacheKey(graph: object, fields: ElkKeyFields = sourceKeyField
       // prototype calls reject lookalikes without consulting authored getters.
       let numberBox = false, stringBox = false
       try { Number.prototype.valueOf.call(value); numberBox = true } catch {}
-      if (numberBox) return Number(value)
+      if (numberBox) return boxedScalarToken(value)
       try { String.prototype.valueOf.call(value); stringBox = true } catch {}
-      if (stringBox) return String(value)
+      if (stringBox) return boxedScalarToken(value)
       try { return Boolean.prototype.valueOf.call(value) } catch {}
       try { return BigInt.prototype.valueOf.call(value) } catch {}
     }
     return value
   }
   const visit = (value: unknown): void => {
+    if (value instanceof ElkScalarToken) { emit(value.spelling); return }
     if (value === null) { emit('null'); return }
     if (typeof value === 'string') { emit(quote(value)); return }
     if (typeof value === 'number') { emit(Number.isFinite(value) ? String(Object.is(value, -0) ? 0 : value) : 'null'); return }
     if (typeof value === 'boolean') { emit(String(value)); return }
-    if (typeof value === 'bigint') { JSON.stringify(value); return }
+    if (typeof value === 'bigint') { JSON.stringify(null, () => value); return }
     if (typeof value !== 'object') return
-    if (ancestors.has(value)) throw new TypeError('Converting circular structure to JSON')
+    if (ancestors.has(value)) circularElkKey()
     ancestors.add(value)
     if (Array.isArray(value)) {
       emit('[')
