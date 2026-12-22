@@ -12,6 +12,7 @@ import type { DrawingProducer } from '../scene/drawing.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
 import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
+import { transformMatrix } from '../scene/transforms.ts'
 import { paintPrimitiveReadSource, scenePrimitiveMatrix, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed } from '../scene/inspection.ts'
 import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
 import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
@@ -41,10 +42,13 @@ for (const { direction, padding, shadow } of cases) {
       const { bounds, ...metadata } = primitive, { bounds: sourceBounds, ...sourceMetadata } = prior
       expect(metadata).toEqual(sourceMetadata)
       if (primitive.kind !== 'text') expect(bounds).toEqual(sourceBounds)
-      expect(scenePrimitiveMatrix(primitive)).toEqual(scenePrimitiveMatrix(prior))
+      const occurrence = output.inputs.program.occurrences[at]!
+      const event = output.inputs.recorded.events[occurrence.eventStart]
+      const rotation = event?.kind === 'leaf' ? output.components.labelLeaves!.observation.operations[event.index]?.transform : undefined
+      expect(scenePrimitiveMatrix(primitive)).toEqual(rotation ? transformMatrix(rotation) : scenePrimitiveMatrix(prior))
       expect(scenePrimitiveUntransformed(primitive)).toBe(scenePrimitiveUntransformed(prior))
       // Written cursor/advance operands now determine the text band. The
-      // unchanged matrix remains separate from that local emitted footprint.
+      // written rotation remains separate from that local emitted footprint.
       if (primitive.kind !== 'text') expect(scenePrimitiveTurnedOutline(primitive)).toEqual(scenePrimitiveTurnedOutline(prior))
       const actual = paintPrimitiveReadSource(primitive), expected = paintPrimitiveReadSource(prior)
       if (actual?.kind === 'shape' && expected?.kind === 'shape') expect(actual.geometry.outline()).toEqual(expected.geometry.outline())

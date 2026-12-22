@@ -159,7 +159,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (block.letterSpacing !== 0) attrs += attribute('letter-spacing', block.letterSpacing)
       attrs += paint()
       if (op.rotation !== undefined) {
-        const value = { kind: 'rotate' as const, angle: op.rotation, cx: x, cy: y }
+        const value = { kind: 'rotate' as const, angle: op.rotation, cx: Number(formatSvgNumber(x)), cy: Number(formatSvgNumber(y)) }
         const serialized = serializeTransform(value)
         transform = ({ ...value, serialized })
         attrs += attribute('transform', serialized)
