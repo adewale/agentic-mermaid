@@ -183,6 +183,10 @@ export interface GraphImageNodeFactory<T, Frame> {
   body(marks: DrawingFactory<T>, reference: Frame, fields: GraphNumericNodeRecipe, sourceBody: 'full-frame' | 'derived'): T
   placeholder(marks: DrawingFactory<T>, reference: Frame, recipe: GraphImagePlaceholderRecipe): T
 }
+/** One actual source text call for an unresolved icon, never artwork. */
+export interface GraphIconFallbackNodeFactory<T, Frame> extends Pick<GraphImageNodeFactory<T, Frame>, 'frame' | 'body'> {
+  fallback(marks: DrawingFactory<T>, reference: Frame, fields: marks.TextMarkFields): T
+}
 /** Actual graph resources and final-order edge metadata; no raw SVG/attrs. */
 export interface GraphMarkerDefinitionsRecipe {
   readonly id: 'defs'
