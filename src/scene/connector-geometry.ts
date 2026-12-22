@@ -70,6 +70,7 @@ export function visitCubicBezierPoints(
   visit: (point: ScenePoint) => boolean,
   tolerance = 0.5,
   maxDepth = 12,
+  reverse = false,
 ): boolean {
   if (!Number.isFinite(tolerance) || tolerance <= 0) {
     throw new TypeError('Cubic flattening tolerance must be positive and finite')
@@ -83,7 +84,7 @@ export function visitCubicBezierPoints(
     }
   }
 
-  if (!visit({ ...start })) return false
+  if (!visit({ ...(reverse ? end : start) })) return false
   const flatten = (
     p0: ScenePoint,
     p1: ScenePoint,
@@ -96,7 +97,7 @@ export function visitCubicBezierPoints(
     const flat = Math.max(distanceToChord(p1, p0, p3), distanceToChord(p2, p0, p3)) <= tolerance
       && controlExcess <= tolerance
     if (flat || depth >= maxDepth) {
-      return visit({ ...p3 })
+      return visit({ ...(reverse ? p0 : p3) })
     }
 
     // de Casteljau subdivision at t=0.5 is stable, deterministic, and keeps
@@ -107,7 +108,9 @@ export function visitCubicBezierPoints(
     const p012 = midpoint(p01, p12)
     const p123 = midpoint(p12, p23)
     const split = midpoint(p012, p123)
-    return flatten(p0, p01, p012, split, depth + 1) && flatten(split, p123, p23, p3, depth + 1)
+    return reverse
+      ? flatten(split, p123, p23, p3, depth + 1) && flatten(p0, p01, p012, split, depth + 1)
+      : flatten(p0, p01, p012, split, depth + 1) && flatten(split, p123, p23, p3, depth + 1)
   }
   return flatten(start, control1, control2, end, 0)
 }
@@ -192,6 +195,21 @@ function quadraticAsCubic(
  * non-SVG backends. Endpoint tangents come from the authored derivatives,
  * not from the approximation's first and last chords.
  */
+export function visitConnectorPathGeometryFields<D, P>(d: D, points: P, write: (key: PropertyKey, value: unknown) => void): void {
+  write('kind', 'path'); write('d', d); write('points', points)
+}
+export function visitConnectorPolylineGeometryFields<P>(points: P, write: (key: PropertyKey, value: unknown) => void): void {
+  write('kind', 'polyline'); write('points', points)
+}
+/** Materialize only the original default producer's required geometry. */
+function collectConnectorGeometry<G extends ConnectorGeometry>(program: (write: (key: PropertyKey, value: unknown) => void) => void): G {
+  const result = {} as G
+  program((key, value) => Object.defineProperty(result, key, { value, enumerable: true, configurable: true, writable: true }))
+  return result
+}
+export function connectorPolylineGeometry(points: readonly ScenePoint[]): Extract<ConnectorGeometry, { kind: 'polyline' }> {
+  return collectConnectorGeometry(write => visitConnectorPolylineGeometryFields(points, write))
+}
 export function projectConnectorPath(
   d: string,
   start: ScenePoint,
@@ -200,7 +218,7 @@ export function projectConnectorPath(
 ): ConnectorPathProjection {
   const points: ScenePoint[] = []
   visitProjectedConnectorPoints(start, segments, point => { points.push(point); return true }, tolerance)
-  return { geometry: { kind: 'path', d, points }, contours: connectorPathContours(start, segments) }
+  return { geometry: collectConnectorGeometry<Extract<ConnectorGeometry, { kind: 'path' }>>(write => visitConnectorPathGeometryFields(d, points, write)), contours: connectorPathContours(start, segments) }
 }
 
 /** Same original sample order, finite checks and quadratic degree elevation.
@@ -211,6 +229,7 @@ export function visitProjectedConnectorPoints(
   segments: readonly ConnectorPathProjectionSegment[],
   visit: (point: ScenePoint) => boolean,
   tolerance = 0.5,
+  reverse = false,
 ): boolean {
   for (const point of [start, ...segments.flatMap(segment =>
     segment.kind === 'line' ? [segment.end]
@@ -221,6 +240,22 @@ export function visitProjectedConnectorPoints(
     }
   }
 
+  if (reverse) {
+    if (!visit({ ...(segments.at(-1)?.end ?? start) })) return false
+    for (let index = segments.length - 1; index >= 0; index--) {
+      const segment = segments[index]!, cursor = index === 0 ? start : segments[index - 1]!.end
+      if (segment.kind === 'line') { if (!visit({ ...cursor })) return false }
+      else {
+        let first = true
+        const sample = (point: ScenePoint): boolean => { if (first) { first = false; return true }; return visit(point) }
+        if (segment.kind === 'quadratic') {
+          const [control1, control2] = quadraticAsCubic(cursor, segment.control, segment.end)
+          if (!visitCubicBezierPoints(cursor, control1, control2, segment.end, sample, tolerance, 12, true)) return false
+        } else if (!visitCubicBezierPoints(cursor, segment.control1, segment.control2, segment.end, sample, tolerance, 12, true)) return false
+      }
+    }
+    return true
+  }
   if (!visit({ ...start })) return false
   let cursor = start
   for (const segment of segments) {
@@ -411,34 +446,46 @@ export function connectorGeometryHasCurves(geometry: ConnectorGeometry): boolean
 /** Geometry-derived contour endpoints and chord tangents. These tangents are
  * authoritative for lines, polylines, and paths containing only linear SVG
  * commands; curved lowerings may override them with exact derivatives. */
+export interface ConnectorContourPointRead {
+  first(): ScenePoint | undefined
+  last(): ScenePoint | undefined
+  pairs(reverse: boolean, visit: (from: ScenePoint, to: ScenePoint) => boolean, proceed?: boolean): void
+  closed(): boolean
+  scalarLine(): boolean
+}
+export function readConnectorContour(read: ConnectorContourPointRead): ConnectorContourSemantics | undefined {
+  const start = read.first()
+  const last = read.last()
+  if (!start || !last) return undefined
+  let startTangent: ScenePoint | undefined
+  read.pairs(false, (from, to) => { startTangent = connectorUnitTangent(from, to); return !startTangent })
+  const closing = read.closed() && !sameConnectorPoint(start, last)
+  if (!startTangent && closing) startTangent = connectorUnitTangent(last, start)
+  let endTangent = closing ? connectorUnitTangent(last, start) : undefined
+  read.pairs(true, (from, to) => { endTangent = connectorUnitTangent(from, to); return !endTangent }, !endTangent)
+  return {
+    start: read.scalarLine() ? start : { ...start },
+    end: read.scalarLine() ? last : { ...(read.closed() ? start : last) },
+    closed: read.closed(),
+    ...(startTangent ? { startTangent } : {}),
+    ...(endTangent ? { endTangent } : {}),
+  }
+}
 export function connectorContourSemantics(
   geometry: ConnectorGeometry,
   compatibilityClosed = false,
 ): ConnectorContourSemantics[] {
   const contours: ConnectorContourSemantics[] = []
   for (const subpath of connectorSubpaths(geometry, compatibilityClosed)) {
-    const start = subpath.points[0]
-    const last = subpath.points.at(-1)
-    if (!start || !last) continue
-    let startTangent: ScenePoint | undefined
-    for (let index = 1; index < subpath.points.length && !startTangent; index++) {
-      startTangent = connectorUnitTangent(subpath.points[index - 1]!, subpath.points[index]!)
-    }
-    const closing = subpath.closed && !sameConnectorPoint(start, last)
-    if (!startTangent && closing) startTangent = connectorUnitTangent(last, start)
-    let endTangent = closing ? connectorUnitTangent(last, start) : undefined
-    for (let index = subpath.points.length - 1; index > 0 && !endTangent; index--) {
-      endTangent = connectorUnitTangent(subpath.points[index - 1]!, subpath.points[index]!)
-    }
-    // Scalar-line points were created here, so transfer them. Authored point
-    // arrays still receive independent endpoint copies, including closed ends.
-    contours.push({
-      start: geometry.kind === 'line' ? start : { ...start },
-      end: geometry.kind === 'line' ? last : { ...(subpath.closed ? start : last) },
-      closed: subpath.closed,
-      ...(startTangent ? { startTangent } : {}),
-      ...(endTangent ? { endTangent } : {}),
+    const contour = readConnectorContour({
+      first: () => subpath.points[0], last: () => subpath.points.at(-1),
+      pairs(reverse, visit, proceed = true) {
+        if (reverse) { for (let index = subpath.points.length - 1; index > 0 && proceed; index--) proceed = visit(subpath.points[index - 1]!, subpath.points[index]!) }
+        else { for (let index = 1; index < subpath.points.length && proceed; index++) proceed = visit(subpath.points[index - 1]!, subpath.points[index]!) }
+      },
+      closed: () => subpath.closed, scalarLine: () => geometry.kind === 'line',
     })
+    if (contour) contours.push(contour)
   }
   return contours
 }

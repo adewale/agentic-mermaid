@@ -1,5 +1,5 @@
 import { isImmutablePixelTextPart } from '../shared/prepared-text.ts'
-import { deferredTerminalProjectionInput, materializeOwnTerminalProjection } from './deferred-terminal-projection.ts'
+import { deferredTerminalProjectionInput, materializeOwnTerminalProjection, payDeferredTerminalProjection } from './deferred-terminal-projection.ts'
 import { SCENE_VALIDATION_LIMITS } from './scene-validation-core.ts'
 import type { SceneDoc } from './ir.ts'
 
@@ -30,7 +30,7 @@ function visitOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean, de
     if (child) child(field, depth + 1, key)
     else visitOwnedDrawingData(field, pay, depth + 1, materializeDeferred, freeze)
   }, () => { deferred = deferredTerminalProjectionInput(value) })
-  if (deferred && !pay(3)) throw new RangeError('Owned drawing data exceeds its work allowance')
+  if (deferred && !payDeferredTerminalProjection(pay)) throw new RangeError('Owned drawing data exceeds its work allowance')
   return freeze ? Object.freeze(value) : value
 }
 

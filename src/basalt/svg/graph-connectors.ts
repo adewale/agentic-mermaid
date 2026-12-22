@@ -1,8 +1,8 @@
 import { assertBackendConformance } from '../../scene/backend.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { visitConnectorTerminalProjectionFields } from '../../scene/connector-terminal.ts'
-import { shouldDeferConnectorTerminalProjection, withDeferredTerminalProjections } from '../../scene/deferred-terminal-projection.ts'
-import { connectorPathContours, connectorUnitTangent, visitProjectedConnectorPoints } from '../../scene/connector-geometry.ts'
+import { shouldDeferConnectorTerminalProjection, withDeferredTerminalProjections, payDeferredTerminalProjection } from '../../scene/deferred-terminal-projection.ts'
+import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints } from '../../scene/connector-geometry.ts'
 import { semanticChildId } from '../../scene/identity.ts'
 import { resolveMindmapIconArtwork } from '../../mindmap/icons.ts'
 import type { CuratedIconPath } from '../../shared/curated-icon-programs.ts'
@@ -938,7 +938,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     },
     anchor: reference => { const row = native?.source.edges[reference]; if (!row) refuse(); return row.label === undefined ? undefined : native!.source.point(row.label) },
     block: reference => native?.source.edges[reference]?.labelBlock,
-    connector(marks, reference, recipe, sourceProgram) {
+    connector(marks, reference, recipe, sourceProgram, geometryProgram) {
       const row = native?.source.edges[reference], occurrence = native?.occurrences.find(value => value.reference === reference)
       if (marks !== factory || !row || !occurrence || recipe.id !== occurrence.sceneId || recipe.publicId !== occurrence.publicId) refuse()
       if (recipe.geometry.kind === 'polyline') {
@@ -948,20 +948,28 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       const token = connector(recipe, { owner: row.owner, path: row.path }), handle = storePending({ kind: 'bound-connector', token, reference })
       const operation = operations[token.index]!
       // Read the same original producer's samples; retain no geometry mirror.
-      const samples = (visit: (point: Readonly<{ x: number; y: number }>) => boolean): boolean => {
+      const samples = (visit: (point: Readonly<{ x: number; y: number }>) => boolean, reverse = false): boolean => {
         if (recipe.geometry.kind === 'polyline') {
-          for (const point of recipe.geometry.points) if (!visit(writtenPoint(point))) return false
+          if (reverse) { for (let at = recipe.geometry.points.length - 1; at >= 0; at--) if (!visit(writtenPoint(recipe.geometry.points[at]!))) return false }
+          else for (const point of recipe.geometry.points) if (!visit(writtenPoint(point))) return false
           return true
         }
         const commands = recipe.geometry.commands
-        return visitProjectedConnectorPoints(commands.start, commands.segments, point => visit(writtenPoint(point)))
+        return visitProjectedConnectorPoints(commands.start, commands.segments, point => visit(writtenPoint(point)), .5, reverse)
       }
       let count = 0, first: Readonly<{ x: number; y: number }> | undefined, last: Readonly<{ x: number; y: number }> | undefined
-      let startTangent: Readonly<{ x: number; y: number }> | undefined, endTangent: Readonly<{ x: number; y: number }> | undefined
-      samples(point => {
-        if (last) { const tangent = connectorUnitTangent(last, point); startTangent ??= tangent; if (tangent) endTangent = tangent }
-        first ??= point; last = point; count++; return true
-      })
+      samples(point => { first ??= point; last = point; count++; return true })
+      const contours = () => {
+        const contour = readConnectorContour({
+          first: () => first, last: () => last, closed: () => false, scalarLine: () => false,
+          pairs(reverse, visit, proceed = true) {
+            if (!proceed) return
+            let previous: Readonly<{ x: number; y: number }> | undefined
+            samples(point => { const keep = !previous || (reverse ? visit(point, previous) : visit(previous, point)); previous = point; return keep }, reverse)
+          },
+        })
+        return contour ? [contour] : []
+      }
       const provided = recipe.geometry.kind === 'path' ? connectorPathContours(recipe.geometry.commands.start, recipe.geometry.commands.segments).map(contour => ({ ...contour, start: writtenPoint(contour.start), end: writtenPoint(contour.end) })) : undefined
       const input = sourceProgram(operation, provided)
       const normalized = normalizeConnectorSource(input, {
@@ -971,15 +979,11 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         },
         midMarkerId() { if (input.markers?.mid?.length) refuse(); return undefined },
         endpoints() { return { ...(first ? { start: { point: { ...first } } } : {}), ...(last ? { end: { point: { ...last } } } : {}) } },
-        contours() { return first && last ? [{ start: { ...first }, end: { ...last }, closed: false, ...(startTangent ? { startTangent } : {}), ...(endTangent ? { endTangent } : {}) }] : [] },
+        contours,
         hasCurves() { return recipe.geometry.kind === 'path' && recipe.geometry.commands.segments.some(segment => segment.kind !== 'line') },
       })
       const readGeometry = (depth: number): void => {
-        payOwnedDrawingFields(write => {
-          write('kind', recipe.geometry.kind)
-          if (recipe.geometry.kind === 'path') write('d', operation)
-          write('points', operation)
-        }, sourceWork.pay, depth, (key, value, childDepth) => {
+        payOwnedDrawingFields(write => geometryProgram(operation, operation, write), sourceWork.pay, depth, (key, value, childDepth) => {
           if (key === 'd') { if (value !== operation) refuse() }
           else if (key === 'points') { if (value !== operation) refuse(); payOwnedProjectedPoints(count, samples, sourceWork.pay, childDepth) }
           else payOwnedDrawingData(value, sourceWork.pay, childDepth)
@@ -1020,7 +1024,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           readGeometryRecord(value as object, depth)
         } else payOwnedDrawingData(value, sourceWork.pay, depth)
       }, false)
-      if (captured && deferred && !sourceWork.pay(3)) sourceUncertain = true
+      if (captured && deferred && !payDeferredTerminalProjection(sourceWork.pay)) sourceUncertain = true
       if (!sourceWork.pay()) sourceUncertain = true
       pendingConnectors.set(handle, token)
       return handle

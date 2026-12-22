@@ -61,6 +61,7 @@ export interface GraphNumericNodeFactory<T, Frame> {
 /** Source declarations are independent of routed numeric values and paint
  * ownership. The direct consumer supplies concrete current edge handles. */
 export type GraphEdgeDrawingMetadata = Readonly<Pick<PositionedEdge, 'id' | 'source' | 'target' | 'label' | 'labelContent' | 'style' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker' | 'curve' | 'animate' | 'animation' | 'inlineStyle'>> & { readonly classNames?: readonly string[] }
+export type GraphConnectorGeometryProgram = <D, P>(d: D, points: P, write: marks.MarkFieldWrite) => void
 export type GraphConnectorSourceProgram = <G>(geometry: G, contours?: readonly import('./ir.ts').ConnectorContourSemantics[]) => marks.ConnectorSourceFields<G>
 export interface GraphEdgeDrawingFactory<T, Ref> {
   metadata(reference: Ref): GraphEdgeDrawingMetadata
@@ -69,7 +70,7 @@ export interface GraphEdgeDrawingFactory<T, Ref> {
   points(reference: Ref): Point[]
   anchor(reference: Ref): Point | undefined
   block(reference: Ref): PixelTextBlock | undefined
-  connector(marks: DrawingFactory<T>, reference: Ref, recipe: GraphConnectorRecipe, source: GraphConnectorSourceProgram): T
+  connector(marks: DrawingFactory<T>, reference: Ref, recipe: GraphConnectorRecipe, source: GraphConnectorSourceProgram, geometry: GraphConnectorGeometryProgram): T
   text(marks: DrawingFactory<T>, reference: Ref, fields: Parameters<DrawingFactory<T>['text']>[0]): T
 }
 
