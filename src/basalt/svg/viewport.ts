@@ -1,4 +1,5 @@
-import { shapePaintBounds, preparedTextSourceBounds, paintedStrokeExtent, expandSceneBounds, geometryBounds, unionSceneBounds, arcEllipseBounds, ribbonCubicPointBounds, connectorPaintEnvelope } from '../../scene/bounds.ts'
+import { mapSemanticPathProgram } from './semantic-path.ts'
+import { shapePaintBounds, pointEnvelopeBounds, pathEnvelopePaintBounds, preparedTextSourceBounds, paintedStrokeExtent, expandSceneBounds, geometryBounds, unionSceneBounds, arcEllipseBounds, ribbonCubicPointBounds, connectorPaintEnvelope } from '../../scene/bounds.ts'
 import { writtenShapeFields } from '../../scene/marks.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
 import type { Geometry, MarkerDescriptor, ScenePoint } from '../../scene/ir.ts'
@@ -43,7 +44,7 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
     const x = p.x[at]!, y = p.y[at]!
     return { x: formatted ? n(x) : x, y: formatted ? n(y) : y }
   }
-  const shape = (kind: 'leaf' | 'surface', index: number): Readonly<{ owner: number; geometry: Geometry; paint: LeafPaint }> | undefined => {
+  const shape = (kind: 'leaf' | 'surface', index: number): Readonly<{ owner: number; geometry?: Geometry; pathEnvelope?: Rectangle; paint: LeafPaint }> | undefined => {
     if (kind === 'leaf') {
       const op = leaves.operations[index]
       if (!op || op.kind !== 'rect') return undefined
@@ -53,6 +54,31 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
     }
     const op = recorded.surfaces[index]
     if (!op) return undefined
+    if (op.kind === 'image-landscape') {
+      const points = op.vertices.map(at => point(at, op.owner, 'shape-vertex', true))
+      if (points.some(p => !p)) return undefined
+      const pathEnvelope = pointEnvelopeBounds(points.filter((p): p is ScenePoint => p !== undefined))
+      return pathEnvelope ? { owner: op.owner, pathEnvelope, paint: op.paint } : undefined
+    }
+    if (op.kind === 'semantic-path') {
+      const points: ScenePoint[] = []
+      const read = (at: number, role: 'shape-vertex' | 'curve-control') => {
+        const p = point(at, op.owner, role, true)
+        if (!p) throw new TypeError('Stale semantic path operand')
+        points.push(p); return p
+      }
+      const program = mapSemanticPathProgram(op.program, at => read(at, 'shape-vertex'), at => read(at, 'curve-control'), n)
+      let pathEnvelope = pointEnvelopeBounds(points)
+      if (program.kind === 'delay-path') {
+        const start = program.vertices[1], end = program.vertices[2], r = program.radius
+        if (r > 0 && (start.x !== end.x || start.y !== end.y)) {
+          const arc = arcEllipseBounds(start.x, start.y, end.x, end.y, r, r, 0, 0, 1)
+          if (!arc) return undefined
+          pathEnvelope = unionSceneBounds(pathEnvelope, arc)
+        }
+      }
+      return pathEnvelope ? { owner: op.owner, pathEnvelope, paint: op.paint } : undefined
+    }
     if (op.kind === 'circle' || op.kind === 'ellipse') {
       const e = view.ellipses, at = op.ellipse
       if (e.owner[at] !== op.owner) return undefined
@@ -108,11 +134,11 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
     const extent = paintedStrokeExtent(op.paint, true)
     return extent === undefined ? undefined : expandSceneBounds(local, extent)
   }
-  let compound: { metadata: GraphCompoundOccurrence; owner: number; children: Geometry[]; paints: LeafPaint[] } | undefined
+  let compound: { metadata: GraphCompoundOccurrence; owner: number; bounds?: Rectangle; childCount: number; paints: LeafPaint[] } | undefined
   for (const event of recorded.events) {
     if (event.kind === 'defs') continue
     if (event.kind === 'open') {
-      if (compound || event.wrapper.semanticShape !== undefined) return undefined
+      if (compound) return undefined
       wrappers.push(event.wrapper); continue
     }
     if (event.kind === 'close') { if (compound || !wrappers.length) return undefined; wrappers.pop(); continue }
@@ -168,12 +194,14 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
     if (event.compound) {
       const part = shape(event.kind, event.index), metadata = event.compound
       if (!part) return undefined
-      if (metadata.childIndex === 0) { if (compound) return undefined; compound = { metadata, owner: op.owner, children: [], paints: [] } }
-      if (!compound || compound.owner !== op.owner || compound.children.length !== metadata.childIndex || compound.metadata.childCount !== metadata.childCount || compound.metadata.diagnosticIdentity.id !== metadata.diagnosticIdentity.id || compound.metadata.sourcePaint !== metadata.sourcePaint) return undefined
-      compound.children.push(part.geometry); compound.paints.push(part.paint)
-      if (compound.children.length === metadata.childCount) {
+      if (metadata.childIndex === 0) { if (compound) return undefined; compound = { metadata, owner: op.owner, childCount: 0, paints: [] } }
+      if (!compound || compound.owner !== op.owner || compound.childCount !== metadata.childIndex || compound.metadata.childCount !== metadata.childCount || compound.metadata.diagnosticIdentity.id !== metadata.diagnosticIdentity.id || compound.metadata.sourcePaint !== metadata.sourcePaint) return undefined
+      const local = part.pathEnvelope ?? (part.geometry ? geometryBounds(writtenShapeFields({ geometry: part.geometry }).geometry) : undefined)
+      if (!local) return undefined
+      compound.bounds = unionSceneBounds(compound.bounds, local); compound.childCount++; compound.paints.push(part.paint)
+      if (compound.childCount === metadata.childCount) {
         const { sourcePaint } = compound.metadata
-        if ([sourcePaint, ...compound.paints].some(shapePaints) && !include(shapePaintBounds(writtenShapeFields({ geometry: { kind: 'compound', children: compound.children } }).geometry, sourcePaint, compound.paints))) return undefined
+        if ([sourcePaint, ...compound.paints].some(shapePaints) && !include(compound.bounds ? pathEnvelopePaintBounds(compound.bounds, sourcePaint, compound.paints) : undefined)) return undefined
         compound = undefined
       }
       continue
@@ -183,7 +211,7 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
       if (shapePaints(op.paint) && !include(bandBounds(event.index))) return undefined
     } else if (event.kind === 'surface' || op.kind === 'rect') {
       const part = shape(event.kind, event.index)
-      if (!part || shapePaints(part.paint) && !include(shapePaintBounds(writtenShapeFields({ geometry: part.geometry }).geometry, part.paint))) return undefined
+      if (!part || shapePaints(part.paint) && !include(part.pathEnvelope ? pathEnvelopePaintBounds(part.pathEnvelope, part.paint) : part.geometry ? shapePaintBounds(writtenShapeFields({ geometry: part.geometry }).geometry, part.paint) : undefined)) return undefined
     } else {
       const textOp = leaves.operations[event.index]
       if (!textOp || textOp.kind !== 'prepared-text') return undefined

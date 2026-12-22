@@ -2,10 +2,10 @@ import type { PositionedGraph } from '../types.ts'
 import type { RubricMetrics } from '../layout-rubric.ts'
 import { layoutOptimizationActive } from './optimization-budget.ts'
 
-const softMetrics = new WeakMap<PositionedGraph, readonly number[]>()
+const softMetrics = new WeakMap<object, readonly number[]>()
 /** Preserve already assessed values only for opt-in search. Rounded preference
  * scores alone do not retain label centring or every port/bend criterion. */
-export function retainComparisonMetrics(graph: PositionedGraph, metrics: RubricMetrics, unreadable: boolean): void {
+export function retainComparisonMetrics(graph: object, metrics: RubricMetrics, unreadable: boolean): void {
   if (layoutOptimizationActive()) softMetrics.set(graph, [+unreadable, metrics.edgeCrossings, metrics.labelConflicts, metrics.totalBends,
     metrics.maxBendsPerEdge, -metrics.portEndpointRate, -metrics.portAnchoredEdgeRate, metrics.peerBarycenterDelta, metrics.worstLabelOffset])
 }

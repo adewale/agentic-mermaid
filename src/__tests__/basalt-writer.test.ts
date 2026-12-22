@@ -1,3 +1,4 @@
+import { mapSemanticPathProgram, semanticPathData } from '../basalt/svg/semantic-path.ts'
 import { placeRouteStateNotes, refreshRouteStateNoteDrawing } from '../basalt/graph/route/notes.ts'
 import { renderPositionedMermaidSVG } from '../graphical-render.ts'
 import { createRouteStorage } from '../basalt/graph/route/model.ts'
@@ -1074,7 +1075,7 @@ describe('Basalt authentic same-slab rectangle documents', () => {
     expect(value.request.renderOptions.padding).toBe(3.141592653589793)
   })
   test('late unsupported content and source accessors refuse before paint or identity publication', () => {
-    for (const source of ['flowchart TD\nA\nB@{ shape: cloud, label: "Cloud" }', 'flowchart TD\nsubgraph S\nA@{ shape: cloud, label: "Cloud" }\nend', 'stateDiagram-v2\nA\nnote right of A : Note']) {
+    for (const source of ['flowchart TD\nA\nB@{ icon: "fa:user", label: "Unjoined media" }', 'flowchart TD\nsubgraph S\nA@{ icon: "fa:user", label: "Unjoined media" }\nend', 'stateDiagram-v2\nA\nnote right of A : Note']) {
       const value = nativeRouteRequest(source), revision = value.state.geometry.revision, ids = value.state.placement.identities.entries.length, boxes = value.state.geometry.boxes.owner.length, points = value.state.geometry.points.owner.length
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow('empty or flat')
       expect(value.state.geometry.revision).toBe(revision)
@@ -1518,8 +1519,8 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
       expect(recorded.labelList.texts[op.text]).toBe(node.labelBlock)
     }
   })
-  test('late semantic shapes and unfinalized State-note facts refuse the whole request before paint publication', () => {
-    for (const source of ['flowchart TD\nA{Decision}\nB@{ shape: cloud, label: "Cloud" }', 'flowchart TD\nA@{ shape: diam, label: "Semantic" }', 'stateDiagram-v2\nA\nnote right of A : Note']) {
+  test('late media and unfinalized State-note facts refuse the whole request before paint publication', () => {
+    for (const source of ['flowchart TD\nA{Decision}\nB@{ icon: "fa:user", label: "Unjoined media" }', 'flowchart TD\nA@{ icon: "fa:user", label: "Unjoined media" }', 'stateDiagram-v2\nA\nnote right of A : Note']) {
       const value = nativeRouteRequest(source), revision = value.state.geometry.revision, points = value.state.geometry.points.x.length, paths = value.state.geometry.paths.owner.length, owners = value.state.placement.identities.entries.length
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
       expect(value.state.geometry.revision).toBe(revision)
@@ -1925,5 +1926,210 @@ describe('Basalt original attached State-note drawing', () => {
     expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
     expect(written.svg).toContain('Actual note')
     expect(() => writeDirectRectangleSvg(source)).toThrow()
+  })
+})
+
+
+describe('Basalt closed numeric semantic and partial-border programs', () => {
+  test('real Fork/Disk/Display and partial-border programs retain existing geometry, outside labels and final bytes', () => {
+    const sources = [
+      '---\ntitle: Actual numeric semantic source\n---\nflowchart LR\nsubgraph Work[Owned group header]\n A@{ shape: fork, label: "Fork or Join" }\n B@{ shape: lin-cyl, label: "Disk storage" }\n C@{ shape: curv-trap, label: "Display" }\n D@{ shape: tag-rect, label: "Tagged process" }\n A o--o B\n B --> C\n C x--x D\nend\nstyle B stroke:#663399,stroke-width:3px,stroke-dasharray:5px 2px',
+      'flowchart LR\nA[|borders:none|Borderless] --> B[|borders:l|Left] --> C[|borders:bt|Bottom/top] --> D[|borders:lrb|Three] --> E[|borders:lrtb|Complete]\nstyle A stroke-width:32px,fill:none\nstyle C stroke-dasharray:5px 2px,fill:#ffeedd',
+      'flowchart TD\nA@{ shape: hourglass, label: "Actual outside label" } --> B@{ shape: tri, label: "Triangle label" }\nB --> C@{ shape: div-rect, label: "Divided" }\nC --> D@{ shape: fr-circ, label: "Stop label" }',
+    ]
+    for (const source of sources) for (const options of [{}, { padding: 13.141592653589793, idPrefix: 'semantic-', compact: true, shadow: true, font: 'IBM Plex Sans', style: { roles: { node: { cornerRadius: 7.125 }, edge: { bendRadius: 6.5 } } } }] satisfies RenderOptions[]) {
+      const value = nativeRouteRequest(source, options), original = value.state.geometry.snapshot(), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, options, recorded)
+      const written = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: value.request.appearance.styled })
+      expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+      expect(written.svg).toBe(renderPositionedMermaidSVG(oracle.request, { positioned: oracle.positioned }, []).svg)
+      expect(written.viewport.status).toBe('unverified')
+      expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
+      for (const node of value.state.nodes) {
+        if (!node.labelBlock) throw new Error('Actual semantic source node has no prepared label block')
+        expect(recorded.labelList.texts).toContain(node.labelBlock)
+        for (const key of ['width', 'height', 'right'] as const) expect(value.state.geometry.boxes[key][node.box]).toBe(original.boxes[key][node.box])
+        const expected = lowerGraphScene(oracle).parts.flatMap(part => part.kind === 'group' && part.id === `node:${node.source.id}` ? part.children.filter(child => child.node.kind === 'text').map(child => child.node) : [])
+        const label = recorded.labelList.operations.find(op => op.owner === node.owner && op.kind === 'prepared-text'), text = expected[0]
+        if (label?.kind === 'prepared-text' && text?.kind === 'text') { expect(recorded.geometry.points.x[label.primitive.index]).toBe(text.x); expect(recorded.geometry.points.y[label.primitive.index]).toBe(text.y) }
+      }
+      expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
+      if (source.includes('shape: fork')) {
+        const fork = value.state.nodes.find(node => node.source.semanticShape === 'fork')!, label = recorded.labelList.operations.find(op => op.kind === 'prepared-text' && op.owner === fork.owner)
+        if (!label || label.kind !== 'prepared-text') throw new Error('Missing actual fork label')
+        const frame = value.state.box(fork.box)
+        expect(recorded.geometry.points.x[label.primitive.index] === frame.x + frame.width / 2 && recorded.geometry.points.y[label.primitive.index] === frame.y + frame.height / 2).toBe(false)
+      }
+    }
+  })
+  test('producer provenance retains empty-fork and coincident stacked bodies as derived operands, never source-frame aliases', () => {
+    const source = 'flowchart TD\nF@{ shape: fork, label: "" }\nS@{ shape: st-rect, label: "" }', value = nativeRouteRequest(source, {}, {}, state => {
+      const stack = state.nodes.find(node => node.source.semanticShape === 'st-rect')!
+      state.geometry.setBox(stack.box, { owner: stack.owner, role: 'node', ...rectangleFromSize(1e18, 1e18, 1e18, 1e18) })
+    }), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    for (const node of value.state.nodes) {
+      const boxes = recorded.labelList.operations.filter(op => op.kind === 'rect' && op.owner === node.owner)
+      expect(boxes.length).toBe(node.source.semanticShape === 'st-rect' ? 2 : 1)
+      for (const op of boxes) {
+        expect(op.primitive.index).not.toBe(node.box)
+        for (const key of ['x', 'y', 'width', 'height'] as const) expect(recorded.geometry.boxes[key][op.primitive.index]).toBe(recorded.geometry.boxes[key][node.box])
+        expect(recorded.events.find(event => event.kind === 'leaf' && event.index === recorded.labelList.operations.indexOf(op))?.sourceBox).toBe(node.box)
+      }
+    }
+    // This huge seed proves raw provenance only; original backend admission is
+    // independently exercised and recorded by the external frozen oracle.
+  })
+  test('invalid original cap operands roll back partial derived writes and allow a repaired source-frame retry', () => {
+    const value = nativeRouteRequest('flowchart TD\nA@{ shape: h-cyl, label: "" }', {}, {}, state => {
+      const node = state.nodes[0]!
+      state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(16.125, 18.3125, 14, 14) })
+    }), node = value.state.nodes[0]!, before = value.state.geometry.snapshot()
+    expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow('Invalid box dimensions')
+    const after = value.state.geometry.snapshot()
+    for (const table of ['boxes', 'points', 'paths', 'ellipses'] as const) expect(after[table]).toEqual(before[table])
+    expect(after.revision).toBeGreaterThan(before.revision)
+    value.state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(16.125, 18.3125, 32, 20.000000002) })
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
+    expect(writeFinalGraphSvg(recorded).svg).toContain('data-semantic-shape="h-cyl"')
+  })
+  test('late media and metadata replacement refuse atomically without widening paired requests', () => {
+    const source = 'flowchart LR\nA@{ shape: lin-cyl, label: "Disk" } --> B@{ icon: "fa:user", label: "Unjoined media" }', value = nativeRouteRequest(source), revision = value.state.geometry.revision, owners = value.state.placement.identities.entries.length
+    expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
+    expect(value.state.geometry.revision).toBe(revision); expect(value.state.placement.identities.entries.length).toBe(owners)
+    const actual = nativeRouteRequest('flowchart LR\nA@{ shape: lin-cyl, label: "Disk" }'), row = actual.state.nodes[0]!, old = row.source.semanticShape
+    Reflect.set(row.source, 'semanticShape', 'h-cyl')
+    expect(() => recordRouteGraphDocument(actual.state, actual.canvas, actual.request)).toThrow()
+    Reflect.set(row.source, 'semanticShape', old)
+    const checkpoint = actual.state.checkpoint(), recorded = recordRouteGraphDocument(actual.state, actual.canvas, actual.request)
+    actual.state.rollback(checkpoint)
+    expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
+    expect(() => writeDirectRectangleSvg('flowchart TD\nA@{ shape: rect, label: "Canonical semantic" }')).toThrow()
+  })
+})
+
+
+describe('Basalt closed semantic path source programs', () => {
+  test('real sheet, cloud, open-brace, delay and text programs match whole original output with current owned operands', () => {
+    const sources = [
+      '---\ntitle: Genuine semantic path title\n---\nflowchart LR\nsubgraph Papers[Protected paper group]\n A@{ shape: doc, label: "Document" } --> B@{ shape: lin-doc, label: "Lined document" }\n B --> C@{ shape: docs, label: "Multiple<br/>documents" }\n C --> D@{ shape: tag-doc, label: "Tagged document" }\n D --> E@{ shape: flag, label: "Paper tape" }\n E o--o F@{ shape: bow-rect, label: "Stored data" }\nend\nstyle C stroke:#663399,stroke-width:3px,stroke-dasharray:5px 2px',
+      'flowchart TD\n A@{ shape: cloud, label: "Actual cloud" } o--o B@{ shape: brace, label: "Left comment" }\n B --> C@{ shape: brace-r, label: "Right comment" }\n C x--x D@{ shape: braces, label: "Both comments" }\n D --> E@{ shape: delay, label: "Delay" }\n E --> F@{ shape: text, label: "Text & var(--_line)" }\nstyle A stroke-width:4.125px,fill:#ffccaa',
+    ]
+    for (const source of sources) for (const options of [{}, { padding: 13.141592653589793, compact: true, idPrefix: 'paths-', transparent: true, shadow: true, font: 'IBM Plex Sans' }] satisfies RenderOptions[]) {
+      const value = nativeRouteRequest(source, options), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, options, recorded)
+      const written = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: value.request.appearance.styled })
+      expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+      expect(written.svg).toBe(renderPositionedMermaidSVG(oracle.request, { positioned: oracle.positioned }, []).svg)
+      expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope'); expect(written.viewport.status).toBe('unverified')
+      expect(recorded.geometry.points.x).toBe(value.state.geometry.points.x)
+      const tags = scanSvgStartTags(written.svg).filter(tag => tag.name === 'path'), writtenPoints = written.emission.surfaceGeometry.points
+      for (const [at, surface] of recorded.surfaces.entries()) {
+        if (surface.kind !== 'semantic-path') continue
+        const row = value.state.nodes.find(node => node.owner === surface.owner), fact = written.surfaces[at]
+        if (!row || !fact || fact.geometry.kind !== 'semantic-path') throw new Error('Missing source/written path association')
+        expect(surface.sourceBox).toBe(row.box); expect(fact.sourceBox).toBe(row.box); expect(fact.primitive).toBeUndefined()
+        expect(recorded.labelList.texts).toContain(row.labelBlock!)
+        const check = (index: number, role: 'shape-vertex' | 'curve-control') => {
+          expect(recorded.geometry.points.owner[index]).toBe(row.owner); expect(recorded.geometry.points.role[index]).toBe(role); expect(recorded.geometry.points.active[index]).toBe(1)
+          return index
+        }
+        mapSemanticPathProgram(surface.program, index => check(index, 'shape-vertex'), index => check(index, 'curve-control'))
+        if (fact.publicIdentity) {
+          const tag = tags.find(tag => tag.attributes.some(attr => attr.name === 'data-id' && attr.value === fact.publicIdentity!.id))
+          if (!tag) throw new Error('Missing actual serialized path identity')
+          const attributes = Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])), read = (index: number) => ({ x: writtenPoints.x[index]!, y: writtenPoints.y[index]! })
+          expect(attributes.d).toBe(semanticPathData(mapSemanticPathProgram(fact.geometry.program, read, read)))
+        }
+      }
+      const stack = value.state.nodes.find(node => node.source.semanticShape === 'docs')
+      if (stack) {
+        const children = written.surfaces.filter(surface => surface.declaredOwner === stack.owner)
+        expect(children.length).toBe(3); expect(children.map(child => child.compound?.childIndex)).toEqual([0, 1, 2]); expect(children.map(child => child.publicIdentity !== undefined)).toEqual([true, false, false])
+      }
+    }
+  })
+  test('multi-move and nonpainting identities remain real emitted paths while stale or foreign contexts refuse', () => {
+    const value = nativeRouteRequest('flowchart LR\nA@{ shape: braces, label: "Both" } --> B@{ shape: lin-doc, label: "Lined" }\nB --> C@{ shape: tag-doc, label: "Tagged" }\nC --> D@{ shape: text, label: "Text" }'), outer = value.state.checkpoint(), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded)
+    for (const op of recorded.surfaces) {
+      if (op.kind !== 'semantic-path') continue
+      const read = (at: number) => ({ x: recorded.geometry.points.x[at]!, y: recorded.geometry.points.y[at]! }), d = semanticPathData(mapSemanticPathProgram(op.program, read, read))
+      expect(d.match(/M/g)?.length).toBe(op.program.kind === 'text-path' ? 1 : 2)
+      if (op.program.kind === 'text-path') { expect(op.identity).toBeDefined(); expect(op.paint).toEqual({ fill: 'none', stroke: 'none' }); expect(d.match(/[A-Z]/g)).toEqual(['M']) }
+    }
+    const program = recorded.surfaces.find(op => op.kind === 'semantic-path')!
+    if (program.kind !== 'semantic-path') throw new Error('Missing actual source program')
+    expect(Reflect.set(program, 'owner', 999)).toBe(false)
+    expect(() => writeFinalGraphSvg({ ...recorded })).toThrow()
+    value.state.rollback(outer)
+    expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
+    expect(written.svg).toContain('data-semantic-shape="text"')
+    expect(() => writeDirectRectangleSvg('flowchart TD\nA@{ shape: doc, label: "Document" }')).toThrow()
+  })
+})
+
+
+describe('Basalt whole ordinary image placeholder program', () => {
+  test('actual inert images keep raw metadata, media-aware labels and three inline owned children with exact final bytes', () => {
+    const sources = [
+      '---\ntitle: Actual image placeholders\n---\nflowchart LR\nsubgraph Photos[Original image group]\n A@{ img: "https://mermaid.js.org/favicon.svg", label: "Above <b>image</b><br/>wrapped", pos: "t", w: 60.123456789012345, h: 43.125, constraint: "on" } o--o B@{ img: "https://example.com/image.png?x=var(--_line)&y=url(#arrowhead)", label: "Below image", pos: "b", w: 60.000000002, h: 40, form: "rounded" }\n B --> C@{ img: "https://example.com/empty.png", label: "", form: "circle", h: 48 }\nend\nstyle A fill:#ccffee,stroke:#663399,stroke-width:3px',
+      'flowchart TD\nA@{ img: "https://mermaid.js.org/favicon.svg", label: "My example image label", pos: "t", h: 60, constraint: "on" }',
+    ]
+    for (const source of sources) for (const options of [{}, { compact: true, idPrefix: 'images-', transparent: true, shadow: true, font: 'IBM Plex Sans', padding: 13.141592653589793 }] satisfies RenderOptions[]) {
+      const value = nativeRouteRequest(source, options), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, options, recorded), written = writeFinalGraphSvg(recorded, { compact: options.compact, idPrefix: options.idPrefix, pageBackdrop: value.request.appearance.styled })
+      expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
+      expect(written.svg).toBe(renderPositionedMermaidSVG(oracle.request, { positioned: oracle.positioned }, []).svg)
+      expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope'); expect(written.viewport.status).toBe('unverified')
+      expect(written.svg).not.toContain('<image')
+      expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
+      for (const node of value.state.nodes) {
+        if (!node.source.image || !node.source.imageFrame || !node.labelBlock) throw new Error('Missing actual image source preparation')
+        expect(recorded.labelList.texts).toContain(node.labelBlock)
+        const open = written.emission.tape.find(event => event.kind === 'open' && event.wrapper.diagnosticIdentity.id === `node:${node.source.id}:image`)
+        if (!open || open.kind !== 'open') throw new Error('Missing actual image wrapper')
+        expect(open.wrapper.publicIdentity).toBeUndefined(); expect(open.wrapper.diagnosticIdentity.role).toBe('icon')
+        expect(open.wrapper.declaredOwner.index).toBe(node.owner); expect(open.wrapper.declaredOwner.role).toBe('node')
+        expect(open.wrapper.presentation.image?.width).toBe(String(node.source.imageFrame.width))
+        expect(open.wrapper.presentation.image?.source).toBe(node.source.image)
+        const children = written.emission.tape.filter(event => event.ancestors?.wrapper === open.wrapper && ['leaf', 'surface'].includes(event.kind))
+        expect(children.map(child => child.kind)).toEqual(['leaf', 'surface', 'surface'])
+        for (const child of children) { expect(child.sourceBox).toBe(node.box); expect(child.ancestors?.parent?.wrapper.publicIdentity?.id).toBe(node.source.id) }
+        const first = children[0]
+        if (!first || first.kind !== 'leaf') throw new Error('Missing placeholder frame')
+        const frame = recorded.labelList.operations[first.operationIndex]
+        if (!frame || frame.kind !== 'rect') throw new Error('Missing original placeholder rectangle')
+        expect(frame.primitive.index).not.toBe(node.box)
+        expect(written.components.labelLeaves!.observation.operations[first.operationIndex]!.publicIdentity).toBeUndefined()
+        if (node.source.imageFrame.width === 60.123456789012345) {
+          expect(written.svg).toContain('data-image-width="60.123456789012344"')
+          expect(written.components.labelLeaves!.observation.operations[first.operationIndex]!.numbers.width).toBe(60.123456789)
+        }
+        if (node.source.imageFrame.width === 60.000000002) {
+          expect(written.svg).toContain('data-image-width="60.000000002"')
+          expect(written.components.labelLeaves!.observation.operations[first.operationIndex]!.numbers.width).toBe(60.000000002)
+        }
+      }
+    }
+  })
+  test('image-frame accessors and title callback changes refuse without invoking getters or retaining geometry publication', () => {
+    const source = '---\ntitle: GuardedMediaTitle\n---\nflowchart TD\nA@{ img: "https://example.com/a.png", label: "Original image", pos: "t" }', value = nativeRouteRequest(source), node = value.state.nodes[0]!, media = node.source.imageFrame
+    if (!media) throw new Error('Missing actual media frame')
+    const descriptor = Object.getOwnPropertyDescriptor(media, 'width'), before = value.state.geometry.snapshot(), frame = value.state.box(value.canvas)
+    let calls = 0, changed = false
+    const request = resolveRenderRequestForExecution(source, {}, 'svg', undefined, { textMeasurement: { id: 'test:image/source-change', version: '1.0.0', measure: input => { if (input.text.includes('GuardedMediaTitle')) { changed = true; Object.defineProperty(media, 'width', { configurable: true, get: () => { calls++; return 100 } }) }; return input.text.length * 13 } } })
+    try {
+      expect(() => recordRouteGraphDocument(value.state, value.canvas, request)).toThrow()
+      expect(changed).toBe(true); expect(calls).toBe(0)
+      expect(value.state.box(value.canvas)).toEqual(frame)
+      expect(Array.from(value.state.geometry.boxes.y)).toEqual(Array.from(before.boxes.y))
+      expect(Array.from(value.state.geometry.points.y)).toEqual(Array.from(before.points.y))
+    } finally { if (descriptor) Object.defineProperty(media, 'width', descriptor) }
+    const outer = value.state.checkpoint(), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded)
+    value.state.rollback(outer)
+    expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
+    expect(written.svg).toContain('data-image-src="https://example.com/a.png"')
+    for (const unsupported of ['flowchart TD\nA@{ icon: "fa:user", label: "Icon" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", icon: "fa:user", label: "Mixed" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", shape: cloud, label: "Different program" }']) {
+      const value = nativeRouteRequest(unsupported), revision = value.state.geometry.revision
+      expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow(); expect(value.state.geometry.revision).toBe(revision)
+    }
+    expect(() => writeDirectRectangleSvg('flowchart TD\nA@{ img: "https://example.com/a.png", label: "Image" }')).toThrow()
   })
 })
