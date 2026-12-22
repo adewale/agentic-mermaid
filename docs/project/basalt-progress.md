@@ -9,7 +9,7 @@ integration decisions and evidence; it is not a second backlog.
 Decision12/13: finish A1 first; only A1 blockers and CI repairs proceed.
 
 - Public staging: sync consumer qualified at077; async selection/retry and
-  cache-off assessment joined atce99443fe. Joined qualification is running.
+  cache-off assessment joined. Raw/resolved split482 passes core/14 owning tests.
 - G8: branch regression remains. Emitted077 fails58 ceilings/23 families;
   original9dd/main pass. Literal-only icons now joined; current emitted delta
   pending. Native lazy graph still has an all-family admission import backedge.
@@ -22,9 +22,9 @@ Decision12/13: finish A1 first; only A1 blockers and CI repairs proceed.
 - G3: conservative receipts allowed; never more favourable than original9dd.
 
 Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Current source
-`ce99443fe` includes upstream decision13, producer-owned snapshot operations,
+`48219e964` includes upstream decision13, producer-owned snapshot operations,
 async capture, cache-off assessment, memory/shape fixes and literal-only icons.
-Core at537 passes; joined repository typecheck/build pending. Exact077 public SVG656/656
+Core at482 passes; pinned repository typecheck is active; build pending. Exact077 public SVG656/656
 matches original9dd in default and look:tufte, no errors/skips. First replay was
 invalidated by root changing HEAD during capture; rejected logs retained, clean
 077 replays passed. Evidence entries below record revision-specific limits.
@@ -4176,3 +4176,28 @@ pre-admission cold-controller construction order change was corrected; no
 further findings. Focused controls pending, no emitted graph claim yet. Oracle
 owns construction-time missing phase budgets, first proving exact CSS context;
 no approximation or final-string rescan approved. Only three A1 writers active.
+
+
+## 2026-12-22 21:03 UTC — resolved staging import split joined
+
+744a4eb0e joins lane f35d9887f;48219e964 supplies the already-imported genuine
+Flow descriptor to the inherited-field test's direct internal request setup.
+Actual public facade still performs its own family selection/enrollment.
+Single resolved producer/candidate bodies now live apart from raw-admission
+wrappers. Raw argument-count guards, enrolled backend prefix and cold-controller
+construction-before-admission order remain. Independent review caught/fixed
+that last order change. No relocated captured builtin initializers.
+
+Lane raw16 controls pass; final focused23/159 and lint6 pass. Two initial child
+setup failures were retained; those direct internal constructors now explicitly
+supply the family previously bootstrapped incidentally by all-family admission.
+Joined actual async/certified output14/493, lint1 and core pass. Pinned repo
+check active; full build/emitted G8 pending. Static runtime closure862→400
+and raw admission/render-input/all-family backedge removed; this is not an
+emitted-payload pass. Evidence `resolved-staging-leaf/summary.json` and
+`resolved-staging-joined-{focused,lint,core,repo}.log`.
+
+Normal integration checkpoint is being pushed with all open gates explicit;
+private staging remains default-off. Ordered-scan5955 is not joined yet:
+14/44605 and independent review pass, full actual-public/query parity pending.
+Missing byte-phase accounting still in the source-helper stage. No cutover.
