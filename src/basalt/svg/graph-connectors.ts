@@ -9,7 +9,7 @@ import { createPaintWork, readDirectPaintHeader, reserveDirectPaintParts, readDi
 import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
 import { payOwnedDrawingFields, payOwnedDrawingData } from '../../scene/owned-data.ts'
 import { visitShapeMarkFields, visitTextMarkFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite } from '../../scene/marks.ts'
-import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphNumericNodeRecipe, GraphSemanticPathNodeRecipe, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphImagePlaceholderRecipe, GraphGroupDrawingFactory, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
+import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphNumericNodeRecipe, GraphSemanticPathNodeRecipe, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphImagePlaceholderRecipe, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner } from '../../scene/ir.ts'
 import { indentLines } from '../../scene/serialization.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
@@ -23,7 +23,7 @@ import { buildShadowDefs, createCommonPaletteCssResolver, type DiagramColors } f
 import type { PositionedGraph, RenderContext } from '../../types.ts'
 import type { GeometryView } from '../core/geometry.ts'
 import { prepareRouteRectangleDrawing, lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-graph-source.ts'
-import { readRouteLayoutInputs, type RouteCheckpoint } from '../graph/route/model.ts'
+import type { RouteStorage } from '../graph/route/model.ts'
 import type { RouteTitle } from '../graph/route/title.ts'
 import { applyRouteTitle } from '../graph/route/title.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
@@ -86,7 +86,7 @@ function predeclareRouteDrawing(identities: IdentityTable, input: RouteRectangle
     planned.push({ id: `${id}:connector`, role: 'edge', parent: note.owner, from: note.targetOwner, to: note.owner })
   }
   for (const occurrence of input.occurrences) {
-    const edge = input.edges[occurrence.reference]!, row = input.state.edges[occurrence.reference]!
+    const edge = input.edges[occurrence.reference]!, row = input.source.edges[occurrence.reference]!
     if (!edge.metadata.label) continue
     const id = connectorLabelSceneId(occurrence.sceneId), children = graphEdgeLabelChildIds(id)
     planned.push({ id, role: 'edge-label', from: row.from, to: row.to, classNames: ['edge-label'] },
@@ -316,7 +316,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   only(options, ['visualLabels', 'document'])
   if (typeof options.visualLabels !== 'boolean') throw new TypeError('Graph connector visual-label selection must be explicit')
   const legacy = input.kind === 'positioned' ? input.context : undefined, native = input.kind === 'route' ? input.drawing : undefined
-  const identities = native ? native.state.placement.identities : createIdentityTable(source), slab = native ? native.state.geometry : createGeometrySlab('raw-pixel', identities)
+  const identities = native ? native.source.identities : createIdentityTable(source), slab = native ? native.source.geometry : createGeometrySlab('raw-pixel', identities)
   const width = legacy ? legacy.positioned.width : native ? slab.boxes.width[native.canvas]! : refuse(), height = legacy ? legacy.positioned.height : native ? slab.boxes.height[native.canvas]! : refuse()
   const transparent = legacy ? legacy.resolved.renderOptions.transparent ?? false : native ? native.appearance.transparent : refuse()
   // The original direct drawer snapshots this header before invoking the
@@ -365,7 +365,6 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   const nativeBlocks = new Map(native?.nodes.map(node => [node.owner, node.metadata.labelBlock]) ?? [])
   const nativePrograms = new Map(native?.nodes.map(node => [node.box, node.metadata]) ?? []), nativeMetadata = new Map(native?.nodes.map(node => [node.owner, node.metadata]) ?? [])
   const nativeDiamondBoxes = new Set(native?.nodes.filter(node => node.metadata.shape === 'diamond').map(node => node.box) ?? [])
-  let nativeCheckpoint: RouteCheckpoint | undefined
   const labelGroups: LabelGroup[] = [], labelOperations: LeafOperation[] = [], texts: PixelTextBlock[] = []
   const connectorTokens = new WeakMap<ConnectorToken, Operation>()
   const pendingConnectors = new WeakMap<object, ConnectorToken>()
@@ -828,16 +827,16 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   const edgeFactory: GraphEdgeDrawingFactory<GraphToken | null, number> = {
     metadata: reference => native?.edges[reference]?.metadata ?? refuse(),
     points(reference) {
-      const row = native?.state.edges[reference]
+      const row = native?.source.edges[reference]
       if (!row) refuse()
       const start = slab.paths.pointStart[row.path]!, count = slab.paths.pointCount[row.path]!, values: Array<{ x: number; y: number }> = []
       for (let at = start; at < start + count; at++) { const value = { x: slab.points.x[at]!, y: slab.points.y[at]! }; sourcePointRefs.set(value, at); values.push(value) }
       return values
     },
-    anchor: reference => { const row = native?.state.edges[reference]; if (!row) refuse(); return row.label === undefined ? undefined : native!.state.point(row.label) },
-    block: reference => native?.state.edges[reference]?.labelBlock,
+    anchor: reference => { const row = native?.source.edges[reference]; if (!row) refuse(); return row.label === undefined ? undefined : native!.source.point(row.label) },
+    block: reference => native?.source.edges[reference]?.labelBlock,
     connector(marks, reference, recipe) {
-      const row = native?.state.edges[reference], occurrence = native?.occurrences.find(value => value.reference === reference)
+      const row = native?.source.edges[reference], occurrence = native?.occurrences.find(value => value.reference === reference)
       if (marks !== factory || !row || !occurrence || recipe.id !== occurrence.sceneId || recipe.publicId !== occurrence.publicId) refuse()
       if (recipe.geometry.kind === 'polyline') {
         const start = slab.paths.pointStart[row.path]!, count = slab.paths.pointCount[row.path]!
@@ -848,7 +847,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       return handle
     },
     text(marks, reference, fields) {
-      const row = native?.state.edges[reference]
+      const row = native?.source.edges[reference]
       if (marks !== factory || !row || fields.block !== row.labelBlock || !fields.block || fields.anchor !== 'middle') refuse()
       const anchor = row.label
       if (anchor !== undefined && (fields.x !== slab.points.x[anchor] || fields.y !== slab.points.y[anchor])) refuse()
@@ -864,17 +863,16 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     sourceFields(write => visitTextMarkFields(fields, write))
     return storePending({ kind: 'bound-leaf', leaf: Object.freeze({ kind: 'prepared-text', owner: title.owner, id: fields.id, role: fields.role, point: title.anchor, block: title.block, anchor: fields.anchor, paint: captureLeafPaint(fields.paint), ...(fields.attributes?.className ? { className: text(fields.attributes.className) } : {}) }) })
   }
-  try {
+  const record = () => {
   if (!options.document) {
     if (!legacy) refuse()
     lowerGraphConnectorDrawing(factory, legacy, { visualLabels: options.visualLabels })
   } else {
-    if (native) nativeCheckpoint = native.state.checkpoint()
     const document = legacy ? lowerGraphDrawing(factory, legacy) : native ? lowerRouteRectangleDrawing(factory, rectangles, diamonds, numerics, semanticPaths, images, icons, groupFactory, noteFactory, edgeFactory, boundTitle, native) : refuse()
     sourceParts(document.parts)
     if (readPending(requireHandle(document.parts[0]!)).kind !== 'header' || readPending(requireHandle(document.parts.at(-1)!)).kind !== 'close') refuse()
     if (native) {
-      readRouteLayoutInputs(native.state)
+      native.source.verify()
       const planned = new Map<string, IdentityEntry>()
       const identity = (id: string, role: IdentityEntry['role'], owner: number, className?: string): void => {
         const entry: IdentityEntry = { id, role, ...(className ? { classNames: className.split(' ') } : {}), ...(identities.entries[owner]!.id !== id || identities.entries[owner]!.role !== role ? { parent: owner } : {}) }
@@ -921,7 +919,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           return
         }
         if (item.kind === 'bound-connector') {
-          const row = native.state.edges[item.reference], op = connectorTokens.get(item.token)
+          const row = native.source.edges[item.reference], op = connectorTokens.get(item.token)
           if (owner !== undefined || !row || !op || op.identity !== row.owner || op.sourcePath !== row.path) refuse()
           return
         }
@@ -956,7 +954,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           const leaf = item.leaf
           if (leaf.kind === 'prepared-text') {
             if (leaf.edgeReference !== undefined) {
-              const row = native.state.edges[leaf.edgeReference]
+              const row = native.source.edges[leaf.edgeReference]
               if (!row || owner !== row.owner || leaf.owner !== row.owner || leaf.block !== row.labelBlock || row.label !== undefined && leaf.point !== row.label) refuse()
               identity(leaf.id, leaf.role, leaf.owner)
             } else if (owner !== undefined || !native.title || leaf.owner !== native.title.owner || leaf.point !== native.title.anchor || leaf.block !== native.title.block) refuse()
@@ -1275,9 +1273,9 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     ownedDocuments.set(result, Object.freeze({ work: Object.freeze({ scope: 'partial-source-creation', operations: sourceWork.operations, exhausted: sourceWork.exhausted, complete: false, initialHeaderCaptured, uncertain: sourceUncertain }),
       program: Object.freeze({ header: compiledHeader, ...(capturedHeader ? { capturedHeader } : {}), occurrences: Object.freeze(sourceOccurrences) }) }))
   }
-  if (nativeCheckpoint && native) native.state.commit(nativeCheckpoint)
   return result
-  } catch (error) { if (nativeCheckpoint && native) native.state.rollback(nativeCheckpoint); throw error }
+  }
+  return native ? native.source.withJournal(record) : record()
 }
 
 /** The actual current-order connector slice; explicit visual label selection. */
@@ -1286,9 +1284,9 @@ export function recordGraphConnectors(context: RenderContext<PositionedGraph>, s
 export function recordGraphDocument(context: RenderContext<PositionedGraph>, source: string): RecordedGraphDocument { return recordGraph({ kind: 'positioned', context }, source, { visualLabels: true, document: true }) as RecordedGraphDocument }
 /** Authentic same-slab source boundary. Caller-owned stores or structural
  * PositionedGraph projections cannot select geometry or identity context. */
-function constructRouteGraphDocument(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest, boundary: 'record', afterTitle?: (title: RouteTitle | undefined) => void): RecordedGraphDocument
-function constructRouteGraphDocument(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest, boundary: 'final', afterTitle?: (title: RouteTitle | undefined) => void): WrittenGraphDocument
-function constructRouteGraphDocument(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest, boundary: 'record' | 'final', afterTitle?: (title: RouteTitle | undefined) => void): RecordedGraphDocument | WrittenGraphDocument {
+function constructRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, boundary: 'record', afterTitle?: (title: RouteTitle | undefined) => void): RecordedGraphDocument
+function constructRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, boundary: 'final', afterTitle?: (title: RouteTitle | undefined) => void): WrittenGraphDocument
+function constructRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, boundary: 'record' | 'final', afterTitle?: (title: RouteTitle | undefined) => void): RecordedGraphDocument | WrittenGraphDocument {
   const prepared = prepareRouteRectangleDrawing(state, canvas, request)
   predeclareRouteDrawing(state.placement.identities, prepared)
   const checkpoint = state.checkpoint()
@@ -1307,13 +1305,13 @@ function constructRouteGraphDocument(state: RouteRectangleDrawing['state'], canv
     throw error
   }
 }
-export function recordRouteGraphDocument(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest): RecordedGraphDocument {
+export function recordRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RecordedGraphDocument {
   if (arguments.length !== 3) throw new TypeError('Direct graph writer does not accept a caller title recipe')
   return constructRouteGraphDocument(state, canvas, request, 'record')
 }
 /** Actual request finishing runs before the title/paint journal is published.
  * Output retains its independent unverified paint and viewport limitations. */
-export function writeRouteGraphSvg(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest): WrittenGraphDocument {
+export function writeRouteGraphSvg(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): WrittenGraphDocument {
   if (arguments.length !== 3) throw new TypeError('Direct graph writer does not accept a caller title recipe')
   return constructRouteGraphDocument(state, canvas, request, 'final')
 }
@@ -1321,7 +1319,7 @@ export function writeRouteGraphSvg(state: RouteRectangleDrawing['state'], canvas
  * by this coordinator; it accepts no caller title, skip flag or receipt. A
  * callback alone does not certify layout: only the closed candidate entry
  * attaches its genuine pre-append decision to the separate written output. */
-export function writeRouteGraphSvgWithTitleCheck(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest, afterTitle: (title: RouteTitle | undefined) => void): WrittenGraphDocument {
+export function writeRouteGraphSvgWithTitleCheck(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, afterTitle: (title: RouteTitle | undefined) => void): WrittenGraphDocument {
   if (arguments.length !== 4 || typeof afterTitle !== 'function') throw new TypeError('Selected graph finishing requires its actual title check')
   return constructRouteGraphDocument(state, canvas, request, 'final', afterTitle)
 }
