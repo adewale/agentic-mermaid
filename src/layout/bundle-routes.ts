@@ -97,5 +97,10 @@ export function checkpointConstructedGeometry(owner: object): () => void {
 /** Junction expansion renumbers a layout-graph edge to its authored index
  * without moving its ink; ownership follows the same constructed route. */
 export function reindexConstructedBundleRoute(edge: PositionedEdge, before: BundleRouteGeometry | undefined): void {
-  if (before && edge.source === before.source && edge.target === before.target) constructed.set(edge, { ...before, edgeIndex: edge.edgeIndex })
+  reindexConstructedGeometryRoute(edge, edge, before)
+}
+
+/** The same known occurrence-index rewrite on a constructor-owned slab token. */
+export function reindexConstructedGeometryRoute(owner: object, edge: BundleSource, before: BundleRouteGeometry | undefined): void {
+  if (before && edge.source === before.source && edge.target === before.target) constructed.set(owner, { ...before, edgeIndex: edge.edgeIndex })
 }

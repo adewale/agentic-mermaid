@@ -223,7 +223,7 @@ function samePoint(a: Point, b: Point): boolean {
 /** Join a collector route (ending at the junction) and a distributor route
  * (starting there) into one orthogonal polyline without repeated or
  * collinear interior points. */
-function joinAtJunction(collector: readonly Point[], distributor: readonly Point[]): Point[] {
+export function joinAtJunction(collector: readonly Point[], distributor: readonly Point[]): Point[] {
   const joined: Point[] = collector.map(point => ({ ...point }))
   const last = joined.at(-1)!, first = distributor[0]!
   // A junction is a point; a route that stops short of it on one axis
@@ -247,46 +247,80 @@ function joinAtJunction(collector: readonly Point[], distributor: readonly Point
  * junction nodes are removed and every authored edge, in authored order,
  * carries its own identity on its joined route.
  */
-export function expandJunctionLayout(authored: MermaidGraph, contraction: JunctionContraction, positioned: PositionedGraph): PositionedGraph {
-  const junctions = new Set(contraction.blocks.map(block => block.junction))
-  const produced = new Map<number, PositionedEdge>()
-  for (const edge of positioned.edges) if (edge.edgeIndex !== undefined) produced.set(edge.edgeIndex, edge)
-  const edges: PositionedEdge[] = []
-  const bySource = new Map<string, PositionedEdge[]>()
+export interface JunctionExpansionRead<Edge> {
+  readonly edges: readonly Edge[]
+  index(edge: Edge): number | undefined
+  points(edge: Edge): Point[]
+  claim(edge: Edge): RouteCertificate | undefined
+  kept(edge: Edge, authoredIndex: number): Edge
+  joined(authoredIndex: number, points: Point[]): Edge
+  setClaim(edge: Edge, claim: RouteCertificate): void
+  source(edge: Edge): string
+  retain(fans: Iterable<readonly Edge[]>): void
+}
+
+/** The source expansion order and join/claim arithmetic over actual routes.
+ * Publication belongs to each producer; no graph-shaped geometry is built. */
+export function expandJunctionRoutes<Edge>(contraction: JunctionContraction, read: JunctionExpansionRead<Edge>): Edge[] {
+  const produced = new Map<number, Edge>()
+  for (const edge of read.edges) if (read.index(edge) !== undefined) produced.set(read.index(edge)!, edge)
+  const edges: Edge[] = []
+  const bySource = new Map<string, Edge[]>()
   contraction.routes.forEach((route, index) => {
     if (typeof route === 'number') {
       const edge = produced.get(route)
       if (!edge) return
-      const owned = bundleRouteBeforeRewrite(edge)
-      const projected = positionedEdgeFromAuthored(authored, index, edge.points, edge.labelPosition)
-      edges.push(Object.assign(edge, projected, edge.routeCertificate ? { routeCertificate: { ...edge.routeCertificate, edgeIndex: index } } : {}))
-      reindexConstructedBundleRoute(edge, owned)
+      edges.push(read.kept(edge, index))
       return
     }
     const collector = produced.get(route[0]), distributor = produced.get(route[1])
-    if (!collector || !distributor || collector.points.length === 0 || distributor.points.length === 0) return
-    const points = joinAtJunction(collector.points, distributor.points)
-    const edge = positionedEdgeFromAuthored(authored, index, points, undefined)
-    delete edge.labelPosition
+    if (!collector || !distributor || read.points(collector).length === 0 || read.points(distributor).length === 0) return
+    const points = joinAtJunction(read.points(collector), read.points(distributor))
+    const edge = read.joined(index, points)
     const certificate: RouteCertificate = {
       edgeIndex: index,
-      routeClass: collector.routeCertificate?.routeClass ?? 'primary-forward',
+      routeClass: read.claim(collector)?.routeClass ?? 'primary-forward',
       invariant: 'bundle',
       bendCount: Math.max(0, points.length - 2),
-      ...(collector.routeCertificate?.sourcePort ? { sourcePort: collector.routeCertificate.sourcePort } : {}),
-      ...(distributor.routeCertificate?.targetPort ? { targetPort: distributor.routeCertificate.targetPort } : {}),
-      ...(collector.routeCertificate?.sourcePortAssignment ? { sourcePortAssignment: collector.routeCertificate.sourcePortAssignment } : {}),
-      ...(distributor.routeCertificate?.targetPortAssignment ? { targetPortAssignment: distributor.routeCertificate.targetPortAssignment } : {}),
+      ...(read.claim(collector)?.sourcePort ? { sourcePort: read.claim(collector)!.sourcePort } : {}),
+      ...(read.claim(distributor)?.targetPort ? { targetPort: read.claim(distributor)!.targetPort } : {}),
+      ...(read.claim(collector)?.sourcePortAssignment ? { sourcePortAssignment: read.claim(collector)!.sourcePortAssignment } : {}),
+      ...(read.claim(distributor)?.targetPortAssignment ? { targetPortAssignment: read.claim(distributor)!.targetPortAssignment } : {}),
     }
-    edge.routeCertificate = certificate
+    read.setClaim(edge, certificate)
     edges.push(edge)
-    let fan = bySource.get(edge.source)
-    if (!fan) bySource.set(edge.source, fan = [])
+    let fan = bySource.get(read.source(edge))
+    if (!fan) bySource.set(read.source(edge), fan = [])
     fan.push(edge)
   })
   // Each source's members share its collector route up to the junction.
-  const owned = new Set<PositionedEdge>()
-  for (const fan of bySource.values()) if (fan.length >= 2) retainConstructedBundleRoutes(fan, owned)
+  read.retain(bySource.values())
+  return edges
+}
+
+export function expandJunctionLayout(authored: MermaidGraph, contraction: JunctionContraction, positioned: PositionedGraph): PositionedGraph {
+  const junctions = new Set(contraction.blocks.map(block => block.junction))
+  const edges = expandJunctionRoutes(contraction, {
+    edges: positioned.edges, index: edge => edge.edgeIndex, points: edge => edge.points, claim: edge => edge.routeCertificate,
+    kept(edge, index) {
+      const before = bundleRouteBeforeRewrite(edge)
+      const projected = positionedEdgeFromAuthored(authored, index, edge.points, edge.labelPosition)
+      const result = Object.assign(edge, projected, edge.routeCertificate ? { routeCertificate: { ...edge.routeCertificate, edgeIndex: index } } : {})
+      reindexConstructedBundleRoute(edge, before)
+      return result
+    },
+    joined(index, points) {
+      const edge = positionedEdgeFromAuthored(authored, index, points, undefined)
+      delete edge.labelPosition
+      return edge
+    },
+    setClaim(edge, certificate) { edge.routeCertificate = certificate },
+    source: edge => edge.source,
+    retain(fans) {
+      const owned = new Set<PositionedEdge>()
+      for (const fan of fans) if (fan.length >= 2) retainConstructedBundleRoutes(fan, owned)
+    },
+  })
   positioned.nodes = positioned.nodes.filter(node => !junctions.has(node.id))
   const prune = (groups: PositionedGroup[]): void => {
     for (const group of groups) {

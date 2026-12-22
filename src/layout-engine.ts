@@ -2372,11 +2372,9 @@ function layoutUntitledGraph(graph: MermaidGraph, options: LayoutEngineOptions):
   return runElkGraphBackend(options, () => layoutElkGraph(graph, options), (positioned, decision) => { positioned.layoutDecision = decision })
 }
 
-/** Three deterministic strategy combinations, each with the existing bounded
- * ELK option degradation ladder. No recursive retry or process-env mutation. */
-function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph
-function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions, purpose: 'placement'): Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'>
-function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions, purpose?: 'placement'): PositionedGraph | Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'> {
+/** The original authored-cost/contraction decision precedes candidate policy.
+ * The working graph is topology only; expansion occurs after its own canvas. */
+export function graphCandidateProduction(graph: MermaidGraph, requestOptions: LayoutEngineOptions) {
   // Decided from the graph alone, before any ELK work. Above a threshold,
   // complete-bipartite blocks are laid out through hidden junctions and each
   // candidate is expanded back onto the authored edges before certification.
@@ -2388,6 +2386,15 @@ function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions
     ...requestOptions, layoutCost,
     nodeSizes: new Map([...requestOptions.nodeSizes ?? [], ...contraction.blocks.map(block => [block.junction, JUNCTION_SIZE] as const)]),
   } : { ...requestOptions, layoutCost }
+  return { contraction, layoutCost, options }
+}
+
+/** Three deterministic strategy combinations, each with the existing bounded
+ * ELK option degradation ladder. No recursive retry or process-env mutation. */
+function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph
+function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions, purpose: 'placement'): Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'>
+function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions, purpose?: 'placement'): PositionedGraph | Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'> {
+  const { contraction, layoutCost, options } = graphCandidateProduction(graph, requestOptions)
   const produceCandidate = (requested: LayoutEngineOptions): PositionedGraph => {
     return contraction
       ? expandJunctionLayout(graph, contraction, layoutCandidate(contraction.graph, requested, reuse))
