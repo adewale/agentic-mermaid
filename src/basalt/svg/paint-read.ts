@@ -5,6 +5,7 @@ import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBoun
 import { certifyPaintReads, MAX_ISSUES, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../scene/inspection.ts'
 import type { MarkPaint, SceneTransform } from '../../scene/ir.ts'
+import { composeMatrices, type AffineMatrix } from '../../scene/transforms.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
 import { readRecordedGraphConnectorPaint, type GraphEvent, type GraphSourcePaintOccurrence, type GraphGeometrySignatureField } from './graph-connectors.ts'
 import { type WrittenGraphDocument } from './graph-document.ts'
@@ -28,6 +29,20 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
   const leafObservations = output.components.labelLeaves?.observation
   if (!leafObservations) throw new TypeError('Written graph lost its actual leaf observations')
   const surfaceIndices = new Map(output.surfaces.map((surface, at) => [surface.sourceIndex, at]))
+  // body() emits one tape event per recorded event; only its page backdrop is
+  // additional. Read the actual enclosing wrappers, including formatted icon
+  // translate/scale operands, rather than the producer's earlier matrix.
+  const writtenEvents = output.emission.tape.filter(event => event.kind !== 'backdrop')
+  const writtenParent = (eventStart: number): AffineMatrix | undefined => {
+    let matrix: AffineMatrix | undefined
+    for (let ancestor = writtenEvents[eventStart]?.ancestors; ancestor; ancestor = ancestor.parent) {
+      const icon = ancestor.wrapper.presentation.icon
+      if (!icon) continue
+      const outer: AffineMatrix = [icon.scale, 0, 0, icon.scale, icon.x, icon.y]
+      matrix = matrix ? composeMatrices(outer, matrix) : outer
+    }
+    return matrix
+  }
   const measured = (bounds: Rectangle | undefined): bounds is Rectangle => !!bounds && [bounds.x, bounds.y, bounds.right, bounds.bottom].every(Number.isFinite) && bounds.x <= bounds.right && bounds.y <= bounds.bottom
   const gap = (id: string, message: string): void => { gaps.push(({ id, message })) }
   if (!input.creation.initialHeaderCaptured) gap('source-context', 'Original creation/header accounting was not captured')
@@ -149,7 +164,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     return '{' + values.join(',') + '}'
   }
   const occurrence = (entry: GraphSourcePaintOccurrence): void => {
-    const parent = entry.context.parentMatrix, groupOpacity = entry.context.groupOpacity
+    const parent = writtenParent(entry.eventStart), groupOpacity = entry.context.groupOpacity
     const parentTransform: SceneTransform | undefined = parent ? { kind: 'matrix', a: parent[0], b: parent[1], c: parent[2], d: parent[3], e: parent[4], f: parent[5] } : undefined
     const events = recorded.events.slice(entry.eventStart, entry.eventEnd)
     let reads: DirectPaintReadSource, hidden = groupOpacity === 0, bounds: Rectangle | undefined, measurement: 'prepared' | undefined, ownTransform: SceneTransform | undefined, ownBounds: (() => Rectangle | undefined) | undefined
@@ -160,8 +175,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
       if (!fact || fact.kind !== 'prepared-text' || !root || !typography) { gap(entry.id, 'Actual written text has no scalar/block binding'); reads = ({ kind: 'text', paint: {} }) }
       else {
         const emissions = fact.textEmission!, block = root.block, at = fact.primitive.index, points = leafObservations.geometry.points
-        // The transform observation still retains its producer pivot; binding
-        // the formatted transform is separate from these local written bands.
+        // The leaf observation retains the same formatted pivot it emits.
         ownTransform = fact.transform
         reads = ({ kind: 'text', paint: fact.paint }); measurement = 'prepared'
         const descendants = emissions.some(part => part.kind !== 'root')
