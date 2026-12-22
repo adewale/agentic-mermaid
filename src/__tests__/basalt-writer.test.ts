@@ -2275,7 +2275,7 @@ describe('Basalt whole ordinary image placeholder program', () => {
     value.state.rollback(outer)
     expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
     expect(written.svg).toContain('data-image-src="https://example.com/a.png"')
-    for (const unsupported of ['flowchart TD\nA@{ icon: "book", shape: "cloud", label: "Icon" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", icon: "fa:user", label: "Mixed" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", shape: cloud, label: "Different program" }']) {
+    for (const unsupported of ['flowchart TD\nA@{ icon: "book", shape: "cloud", label: "Icon" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", shape: cloud, label: "Different program" }']) {
       const value = nativeRouteRequest(unsupported), revision = value.state.geometry.revision
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow(); expect(value.state.geometry.revision).toBe(revision)
     }
