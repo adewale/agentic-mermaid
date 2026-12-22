@@ -22,6 +22,7 @@ import type {
 import {
   connectorEndpointMarkerAnchors,
   connectorMidpointMarkerAnchors,
+  type ConnectorMarkerAnchor,
 } from './connector-geometry.ts'
 import { joinMayMiter } from './stroke-joins.ts'
 
@@ -73,7 +74,7 @@ function terminalEndpoint(endpoint: ConnectorEndpointAnchor, ownPropertiesOnly: 
 }
 
 export function connectorTerminalStrokeLosses(
-  route: ConnectorRoute,
+  route: Pick<ConnectorRoute, 'bendRadius'>,
   stroke: ConnectorStroke,
   ownPropertiesOnly = false,
 ): ConnectorTerminalStrokeLoss[] {
@@ -97,17 +98,32 @@ export function connectorTerminalStrokeLosses(
   return losses
 }
 
-export function deriveConnectorTerminalProjection(
-  input: ConnectorTerminalProjectionInput,
-  ownPropertiesOnly = false,
-): ConnectorTerminalProjection {
+/** The same terminal field program can retain an actual owned connector
+ * operation in geometry slots. Queries are lazy so the legacy constructor's
+ * property reads and validation order remain at their original source sites. */
+export type ConnectorTerminalSourceInput<G> = Omit<ConnectorTerminalProjectionInput, 'geometry' | 'route' | 'hit'> & {
+  readonly geometry: G
+  readonly route: Omit<ConnectorRoute, 'geometry'> & { readonly geometry: G }
+  readonly hit: Omit<ConnectorHitGeometry, 'geometry'> & { readonly geometry: G }
+}
+export interface ConnectorTerminalGeometryQueries {
+  kind(): ConnectorGeometry['kind']
+  endpoints(): Readonly<{ starts: readonly ConnectorMarkerAnchor[]; ends: readonly ConnectorMarkerAnchor[] }>
+  midpoints(): readonly ConnectorMarkerAnchor[]
+}
+export function visitConnectorTerminalProjectionFields<G>(
+  input: ConnectorTerminalSourceInput<G>,
+  geometry: ConnectorTerminalGeometryQueries,
+  ownPropertiesOnly: boolean,
+  write: (key: PropertyKey, value: unknown) => void,
+): void {
   // Deferred inputs are deliberately restricted to line/polyline geometry.
   // Path helpers also inspect optional contour metadata, and path derivation
   // must stay eager to preserve its validation/error boundary.
-  if (ownPropertiesOnly && input.geometry.kind === 'path') throw new TypeError('Deferred terminal projections require line or polyline geometry')
+  if (ownPropertiesOnly && geometry.kind() === 'path') throw new TypeError('Deferred terminal projections require line or polyline geometry')
   const strokeLosses = connectorTerminalStrokeLosses(input.route, input.stroke, ownPropertiesOnly)
-  const endpointMarkerAnchors = connectorEndpointMarkerAnchors(input.geometry, input.route.closed)
-  const midpointMarkerAnchors = connectorMidpointMarkerAnchors(input.geometry, input.route.closed)
+  const endpointMarkerAnchors = geometry.endpoints()
+  const midpointMarkerAnchors = geometry.midpoints()
   const dash = optional(input.stroke, 'dash', ownPropertiesOnly)
   const markerPlacements = {
     start: optional(input.markers, 'start', ownPropertiesOnly) ? endpointMarkerAnchors.starts.map(anchor => ({
@@ -122,24 +138,23 @@ export function deriveConnectorTerminalProjection(
       markerId: optional(input.markers, 'end', ownPropertiesOnly)!.id, point: { ...anchor.point }, contourIndex: anchor.contourIndex,
     })) : [],
   }
-  return {
-    realization: input.lineStyle === 'invisible' ? 'unsupported' : 'projected',
-    topology: input.geometry.kind,
-    geometry: input.geometry,
-    direction: input.relationship.direction,
-    relationship: input.relationship.kind,
-    markers: {
+  write('realization', input.lineStyle === 'invisible' ? 'unsupported' : 'projected')
+  write('topology', geometry.kind())
+  write('geometry', input.geometry)
+  write('direction', input.relationship.direction)
+  write('relationship', input.relationship.kind)
+  write('markers', {
       ...(optional(input.markers, 'start', ownPropertiesOnly) ? { start: terminalMarker(optional(input.markers, 'start', ownPropertiesOnly), ownPropertiesOnly) } : {}),
       mid: input.markers.mid.map(marker => terminalMarker(marker, ownPropertiesOnly)!),
       ...(optional(input.markers, 'end', ownPropertiesOnly) ? { end: terminalMarker(optional(input.markers, 'end', ownPropertiesOnly), ownPropertiesOnly) } : {}),
-    },
-    markerPlacements,
-    endpoints: {
+    })
+  write('markerPlacements', markerPlacements)
+  write('endpoints', {
       ...input.endpoints,
       ...(optional(input.endpoints, 'start', ownPropertiesOnly) ? { start: terminalEndpoint(optional(input.endpoints, 'start', ownPropertiesOnly)!, ownPropertiesOnly) } : {}),
       ...(optional(input.endpoints, 'end', ownPropertiesOnly) ? { end: terminalEndpoint(optional(input.endpoints, 'end', ownPropertiesOnly)!, ownPropertiesOnly) } : {}),
-    },
-    route: {
+    })
+  write('route', {
       ownership: input.route.ownership,
       closed: input.route.closed,
       bendRadius: input.route.bendRadius,
@@ -153,28 +168,42 @@ export function deriveConnectorTerminalProjection(
       ...(optional(input.route, 'startTangent', ownPropertiesOnly) ? { startTangent: { ...optional(input.route, 'startTangent', ownPropertiesOnly)! } } : {}),
       ...(optional(input.route, 'endTangent', ownPropertiesOnly) ? { endTangent: { ...optional(input.route, 'endTangent', ownPropertiesOnly)! } } : {}),
       labelAnchors: input.route.labelAnchors.map(anchor => ({ ...anchor })),
-    },
-    stroke: {
+    })
+  write('stroke', {
       ...input.stroke,
       ...(dash ? { dash: { ...dash, array: Array.isArray(dash.array) ? [...dash.array] : dash.array } } : {}),
-    },
-    hit: { ...input.hit, geometry: input.hit.geometry },
-    ...(optional(input, 'transform', ownPropertiesOnly) ? { transform: { ...optional(input, 'transform', ownPropertiesOnly)! } } : {}),
-    labels: input.labels.map(label => ({
+    })
+  write('hit', { ...input.hit, geometry: input.hit.geometry })
+  if (optional(input, 'transform', ownPropertiesOnly)) write('transform', { ...optional(input, 'transform', ownPropertiesOnly)! })
+  write('labels', input.labels.map(label => ({
       ...label,
       ...(optional(label, 'anchor', ownPropertiesOnly) ? { anchor: { ...optional(label, 'anchor', ownPropertiesOnly)! } } : {}),
       ...(optional(label, 'bounds', ownPropertiesOnly) ? { bounds: { ...optional(label, 'bounds', ownPropertiesOnly)! } } : {}),
       ...(optional(label, 'halo', ownPropertiesOnly) ? { halo: { ...optional(label, 'halo', ownPropertiesOnly)! } } : {}),
       ...(optional(label, 'paint', ownPropertiesOnly) ? { paint: { ...optional(label, 'paint', ownPropertiesOnly)! } } : {}),
       ...(optional(label, 'visual', ownPropertiesOnly) ? { visual: { ...optional(label, 'visual', ownPropertiesOnly)! } } : {}),
-    })),
-    lineStyle: input.lineStyle,
-    strokeLosses,
-    diagnostics: [
+    })))
+  write('lineStyle', input.lineStyle)
+  write('strokeLosses', strokeLosses)
+  write('diagnostics', [
       input.lineStyle === 'invisible'
         ? 'This connector affects layout but is intentionally absent from terminal output.'
         : `The terminal grid preserves connector semantics while projecting continuous stroke fields: ${strokeLosses.join(', ')}.`,
       ...(optional(input, 'additionalDiagnostics', ownPropertiesOnly) ?? []),
-    ],
-  }
+    ])
+}
+
+export function deriveConnectorTerminalProjection(
+  input: ConnectorTerminalProjectionInput,
+  ownPropertiesOnly = false,
+): ConnectorTerminalProjection {
+  // This materializer belongs only to the original terminal constructor;
+  // direct accounting consumes its field program without a Scene projection.
+  const result = {} as ConnectorTerminalProjection
+  visitConnectorTerminalProjectionFields(input, {
+    kind: () => input.geometry.kind,
+    endpoints: () => connectorEndpointMarkerAnchors(input.geometry, input.route.closed),
+    midpoints: () => connectorMidpointMarkerAnchors(input.geometry, input.route.closed),
+  }, ownPropertiesOnly, (key, value) => Object.defineProperty(result, key, { value, enumerable: true, configurable: true, writable: true }))
+  return result
 }

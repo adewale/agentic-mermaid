@@ -11,7 +11,7 @@ export function isOwnedScene(scene: object): boolean { return ownedScenes.has(sc
 /** Finalize data constructed by an owned drawing program in place. Public
  * constructors and external scenes still use the defensive copying boundary.
  * Charge the same property visits as direct emission's generic snapshot. */
-function visitOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean, depth: number, materializeDeferred: boolean, freeze: boolean, child?: (value: unknown, depth: number) => void): T {
+function visitOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean, depth: number, materializeDeferred: boolean, freeze: boolean, child?: (value: unknown, depth: number, key: string) => void): T {
   if (depth > (materializeDeferred ? SCENE_VALIDATION_LIMITS.maxDepth * 4 : 64)) throw new RangeError('Owned drawing data is too deeply nested')
   if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'string' || typeof value === 'number') return value
   if (typeof value !== 'object' || !pay()) throw new TypeError('Unsupported owned drawing data')
@@ -27,7 +27,7 @@ function visitOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean, de
       Object.defineProperty(value, key, { value: projection, enumerable: true, configurable: true, writable: true })
     }
     const field = (value as Record<string, unknown>)[key]
-    if (child) child(field, depth + 1)
+    if (child) child(field, depth + 1, key)
     else visitOwnedDrawingData(field, pay, depth + 1, materializeDeferred, freeze)
   }, () => { deferred = deferredTerminalProjectionInput(value) })
   if (deferred && !pay(3)) throw new RangeError('Owned drawing data exceeds its work allowance')
@@ -37,12 +37,17 @@ function visitOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean, de
 /** The same key-slot and property visits are used by original owned capture
  * and the actual normalized field programs. No consumer supplies a cost. */
 function visitOwnedFieldSlots(keys: readonly string[], pay: (count?: number) => boolean, visit: (key: string) => void, beforeProperties?: () => void): void {
-  if (!pay(keys.length)) throw new RangeError('Owned drawing data exceeds its work allowance')
+  reserveOwnedFieldSlots(keys.length, pay)
   beforeProperties?.()
-  for (const key of keys) {
-    if (!pay()) throw new RangeError('Owned drawing data exceeds its work allowance')
-    visit(key)
-  }
+  for (const key of keys) visitOwnedProperty(pay, () => visit(key))
+}
+
+function reserveOwnedFieldSlots(count: number, pay: (count?: number) => boolean): void {
+  if (!pay(count)) throw new RangeError('Owned drawing data exceeds its work allowance')
+}
+function visitOwnedProperty(pay: (count?: number) => boolean, visit: () => void): void {
+  if (!pay()) throw new RangeError('Owned drawing data exceeds its work allowance')
+  visit()
 }
 
 export function freezeOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean = () => true, depth = 0, materializeDeferred = false): T {
@@ -59,6 +64,25 @@ export function payOwnedDrawingData(value: unknown, pay: (count?: number) => boo
  * length and property visits; each actual operation supplies its field read. */
 export function payOwnedDrawingRoster(value: readonly unknown[], pay: (count?: number) => boolean, depth: number, read: (value: unknown, depth: number) => void): void {
   visitOwnedDrawingData(value, pay, depth, false, false, read)
+}
+
+/** Read actual normalized metadata while substituting only its owned
+ * geometry operation slots. All ordinary properties use the original walk. */
+export function payOwnedDrawingRecord(value: object, pay: (count?: number) => boolean, depth: number, read: (value: unknown, depth: number, key: string) => void): void {
+  visitOwnedDrawingData(value, pay, depth, false, false, read)
+}
+/** Dense samples issued by the original projection controller. Count is its
+ * actual constructor result; points are consumed in their source order and
+ * never retained as an alternative geometry array. */
+export function payOwnedProjectedPoints(count: number, points: (visit: (point: object) => boolean) => boolean, pay: (count?: number) => boolean, depth: number): void {
+  if (depth > 64) throw new RangeError('Owned drawing data is too deeply nested')
+  if (!pay()) throw new TypeError('Unsupported owned drawing data')
+  if (!Number.isSafeInteger(count) || count < 0) throw new TypeError('Invalid owned projection roster')
+  reserveOwnedFieldSlots(count + 1, pay)
+  let seen = 0
+  const complete = points(point => { visitOwnedProperty(pay, () => payOwnedDrawingData(point, pay, depth + 1)); seen++; return true })
+  if (!complete || seen !== count) throw new TypeError('Owned projection sample roster changed')
+  visitOwnedProperty(pay, () => {}) // original array length slot; its value is skipped
 }
 
 /** Account one real constructor's final ordered field program. The transient

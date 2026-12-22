@@ -5,7 +5,7 @@ import type { SceneOwner, SceneRole, Geometry, MarkPaint } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphConnectorSourceProgram, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -663,16 +663,9 @@ function renderGraphEdge<T, Ref>(
   }) : undefined
   // Invisible links (~~~) shape the layout but draw no stroke or markers.
   if (edge.style === 'invisible') {
-    if (marks.graphConnector) return source.connector(marks, reference, { ...typedSemantics!(), geometry: { kind: 'polyline', points: points } })
-    const semantics = connectorSemantics()
-    return marks.connector({
-      id: sceneId,
-      role: 'edge',
-      geometry: { kind: 'polyline', points: points },
-      lineStyle: 'invisible',
-      paint: {},
-      ...semantics,
-    })
+    const sourceFields: GraphConnectorSourceProgram = geometry => ({ id: sceneId, role: 'edge', geometry, lineStyle: 'invisible', paint: {}, ...connectorSemantics() })
+    if (marks.graphConnector) return source.connector(marks, reference, { ...typedSemantics!(), geometry: { kind: 'polyline', points: points } }, sourceFields)
+    return marks.connector(sourceFields({ kind: 'polyline', points: points }))
   }
 
   const pathCommands = marks.graphConnector ? graphEdgePathCommands({ points, style: edge.style, inlineStyle: edge.inlineStyle, curve: edge.curve, hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style) : undefined
@@ -709,15 +702,7 @@ function renderGraphEdge<T, Ref>(
     ...(effectiveDashArray ? { strokeDasharray: effectiveDashArray } : {}),
   }
 
-  if (marks.graphConnector) {
-    return source.connector(marks, reference, { ...typedSemantics!(),
-      geometry: pathCommands ? { kind: 'path', commands: pathCommands } : { kind: 'polyline', points: points },
-      stroke: { color: paint.stroke, width: paint.strokeWidth, ...(paint.strokeDasharray ? { dash: paint.strokeDasharray } : {}) },
-      markers: { ...(startMarker ? { start: startMarker } : {}), ...(endMarker ? { end: endMarker } : {}) },
-    })
-  }
-
-  const semantics = connectorSemantics()
+  const legacySemantics = marks.graphConnector ? undefined : connectorSemantics()
   const attributes: MarkAttributes = {
     className: ['edge', ...authoredClassNames].join(' '),
     data: {
@@ -733,31 +718,26 @@ function renderGraphEdge<T, Ref>(
   }
 
 
-  if (style.edgeBendRadius > 0 || edge.curve) {
-    if (!pathProjection) throw new Error(`Missing path projection for flowchart edge "${sceneId}"`)
-    return marks.connector({
-      id: sceneId,
-      role: 'edge',
-      geometry: pathProjection.geometry,
-      lineStyle,
-      paint,
+  const sourceFields: GraphConnectorSourceProgram = (geometry, contours) => {
+    const semantics = legacySemantics ?? connectorSemantics()
+    return { id: sceneId, role: 'edge', geometry, lineStyle, paint,
       markers: { ...(startMarker ? { start: startMarker } : {}), mid: [], ...(endMarker ? { end: endMarker } : {}) },
-      ...semantics,
-      route: { ...semantics.route, contours: pathProjection.contours },
-      attributes,
-    })
+      ...semantics, ...(contours ? { route: { ...semantics.route, contours } } : {}), attributes }
+  }
+  if (marks.graphConnector) {
+    return source.connector(marks, reference, { ...typedSemantics!(),
+      geometry: pathCommands ? { kind: 'path', commands: pathCommands } : { kind: 'polyline', points: points },
+      stroke: { color: paint.stroke, width: paint.strokeWidth, ...(paint.strokeDasharray ? { dash: paint.strokeDasharray } : {}) },
+      markers: { ...(startMarker ? { start: startMarker } : {}), ...(endMarker ? { end: endMarker } : {}) },
+    }, sourceFields)
   }
 
-  return marks.connector({
-    id: sceneId,
-    role: 'edge',
-    geometry: { kind: 'polyline', points: points },
-    lineStyle,
-    paint,
-    markers: { ...(startMarker ? { start: startMarker } : {}), mid: [], ...(endMarker ? { end: endMarker } : {}) },
-    ...semantics,
-    attributes,
-  })
+
+  if (style.edgeBendRadius > 0 || edge.curve) {
+    if (!pathProjection) throw new Error(`Missing path projection for flowchart edge "${sceneId}"`)
+    return marks.connector(sourceFields(pathProjection.geometry, pathProjection.contours))
+  }
+  return marks.connector(sourceFields({ kind: 'polyline', points: points }))
 }
 
 export function connectorLabelSceneId(connectorSceneId: string): string {
