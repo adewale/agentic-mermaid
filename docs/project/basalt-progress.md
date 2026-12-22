@@ -7,19 +7,20 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `a751c9bd0`; normal pushes include the matching log.
+  source checkpoint: `a751c9bd0`; current join `cdad15f29` has focused checks
+  and is awaiting joined typechecks/build. Normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
 - Current priority: CI verification and actual public-API/warm-cache staging.
   Strict/frame/legacy/site joins pass typechecks, full build and broad replay.
   The sampled frame clone target passes; G7 remains open. Point/path reads
   are borrowed values; at quiet `06cc981cc`, flowchart50 sampled self is 0.47%.
   Index and route metadata work remain significant; no later timing is claimed.
-- Active lane: one-pass raw/backend plus final byte capture, prerequisite for
-  sharing the existing finished-drawing cache during internal public-API staging.
-  No cache policy or default family selection changes yet. A narrow existing-cache
-  owner refactor is active; root coordinates the single compiler/build slot.
-  Marker-peer rebuild diagnosis rejected the proposed cache change. Root integrates.
-  Three writers maximum; preserve worktrees and cherry-pick code only.
+- Active units: already-resolved request continuation, default-off internal public
+  SVG staging over the existing drawing/finished cache, and actual precompact
+  byte admission. One-pass raw/backend plus final byte capture and shared cache
+  owner bodies are integrated locally; no default family selection changes.
+  Root coordinates the single compiler/build slot and integrates code only.
+  Three writers maximum; preserve worktrees and the original cache policy.
 - Exact `a751c9bd0` passes public SVG 656/656 in default and `look:tufte`
   styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
@@ -3948,3 +3949,43 @@ not integrated. Its 24 genuine controls match original9dd backend and final
 bytes and unchanged separate-final receipts/work/revisions. Independent
 producer/consumer review and the granted core diagnostic remain pending.
 A1 and G7 remain open; no public selection or cutover changes.
+
+
+## 2026-12-22 19:02 UTC — joined emitter and existing-cache prerequisites
+
+Current source `cdad15f29` joins shared finishing identity `076fc7482`,
+selected geometry/layoutCost composition `a35977677`, one-pass backend/final
+emission `e5649ab96` plus fixture controls `bed741773`/`6eb74a0fd`, and
+existing cache owner bodies `cdad15f29`. Root reviewed producer/consumer diffs.
+No public option/export, default selection, new cache registry or policy.
+
+- Finishing identity: original field order/values reused; independent baseline
+  review found no mismatch. Ownership suite 33/91, core and lint pass.
+- Emitter: independent review found the initial media and curve rows were
+  parser-opaque. Those named coverage claims are withdrawn. Positive emitted
+  media kinds and cubic commands now qualify 27 genuine programmes: both
+  backend/final strings exactly match original9dd, and current final paint
+  receipts/work/revisions match unchanged separate emission. Failed initial
+  positive assertions and old artifacts are retained under
+  `/workspace/basalt-artifacts/backend-byte-capture/`. No second checker or
+  paint/geometry list is constructed for backend bytes.
+- Actual geometry/layoutCost values compose before paint refusal, security,
+  digest and completion; one checker, no post-digest receipt patch.
+- Cache owner refactor preserves existing request/snapshot/use/pending/weight
+  and finished-identity rules. Lane ownership/final-cache tests 50/1185 and
+  final callback/lifecycle 16/701 pass; no positioned hydration.
+- Joined writer, multiline, certified-result and lane suites: 218/23,758 pass.
+  Joined core/repo/build are pending; no timing/cutover claim. Textual Basalt
+  freeze/descriptor/prototype/Reflect/Proxy/structuredClone counts remain
+  0/0/1/0/0/0; the prototype check is admission.
+
+CI e92: payload and semantic checks pass. Quality fails only the existing
+66 lazy ceilings over 23 families. Unit shard1 reports nine lane-paint forced
+direct-oracle assertions (6,943 passed); the actual native checker now follows
+the original preload-selected Scene work model. Test-only `6609460bc` follows
+that same original checker choice, retaining exact checks/coverage/issues/status
+and separate direct primitive and viewport assertions. Owning 16/1,174 pass;
+first red migration retained for its known fractional direct/Scene viewport
+difference, without normalizing it. Oracle independently reviewed the fix.
+Other unit shards pass; browser E2E is still pending at this checkpoint.
+A1/G7 and earlier intermediate-byte admission gaps remain open.
