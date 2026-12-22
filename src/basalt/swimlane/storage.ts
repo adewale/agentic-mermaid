@@ -1,5 +1,6 @@
 import { createGeometrySlab } from '../core/slab.ts'
 import { createIdentityTable } from '../core/ids.ts'
+import type { GeometrySlab } from '../core/geometry.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { layoutSwimlaneGeometry } from '../../swimlane/layout.ts'
 import { assembleSwimlaneFinal, produceSwimlane, swimlaneEdgeFields } from '../../swimlane/controller.ts'
@@ -36,8 +37,8 @@ const geometryFields = new Set<PropertyKey>(['x', 'y', 'width', 'height'])
 /** A genuine whole source attempt. Metadata has no coordinate properties;
  * every published body, route and anchor lives in this attempt's own slab. */
 class SwimlaneGeometry {
-  readonly identities = createIdentityTable('')
-  #geometry = createGeometrySlab('raw-pixel', this.identities)
+  readonly identities: ReturnType<typeof createIdentityTable>
+  #geometry: GeometrySlab<'raw-pixel'>
   get geometry() { return this.#geometry }
   readonly #style: ResolvedRenderStyle
   readonly #bodies = new WeakMap<Body, BodyRow>()
@@ -46,13 +47,14 @@ class SwimlaneGeometry {
   readonly #parents = new Map<string, number>()
   readonly #groupOwners = new Map<string, number>()
   #drawing?: RouteDrawingInputs
+  readonly #groupRoots: number[] = []
   #rootFields?: readonly string[]
   #titleFields?: readonly PropertyKey[]
   #canvas?: number
   #title?: RouteTitle
   #report?: UncertifiedLayoutReceipt
   #final?: { nodes: Node[]; groups: Group[]; edges: Edge[] }
-  constructor(style: ResolvedRenderStyle) { this.#style = style }
+  constructor(style: ResolvedRenderStyle, source: string) { this.identities = createIdentityTable(source); this.#geometry = createGeometrySlab('raw-pixel', this.identities); this.#style = style }
   #write(value: object, key: PropertyKey, field: unknown): void {
     const fields = this.#fields.get(value)!
     if (!fields.includes(key)) fields.push(key)
@@ -262,7 +264,7 @@ class SwimlaneGeometry {
       for (const child of source.children) children.push(group(child))
       return at
     }
-    for (const value of final.groups) group(value)
+    for (const value of final.groups) this.#groupRoots.push(group(value))
     const edges = final.edges.map(presentation => {
       const row = this.#edge(presentation)
       return { owner: row.owner!, from: row.from!, to: row.to!, path: row.path!, label: row.label, labelPositionPresent: row.labelPresent, presentation, labelBlock: presentation.labelBlock }
@@ -277,7 +279,7 @@ class SwimlaneGeometry {
   /** Completed source assembly over the same live drawing columns. */
   result() {
     return { geometry: this.geometry, identities: this.identities, canvas: this.#canvas!, title: this.#title, uncertifiedLayout: this.#report,
-      nodes: this.#final!.nodes, groups: this.#final!.groups, edges: this.#final!.edges, drawing: this.drawing(), groupRoots: this.#final!.groups.map(group => this.drawing().groups.findIndex(row => row.source === group)),
+      nodes: this.#final!.nodes, groups: this.#final!.groups, edges: this.#final!.edges, drawing: this.drawing(), groupRoots: this.#groupRoots,
       rootFields: this.#rootFields, titleFields: this.#titleFields,
       fields: (value: Body | Edge) => this.#fields.get(value)!,
       frame: (body: Body) => this.frame(body), points: (edge: Edge) => this.points(edge), label: (edge: Edge) => this.label(edge),
@@ -286,6 +288,6 @@ class SwimlaneGeometry {
 }
 
 /** Every source retry owns its actual geometry and plain semantic records. */
-export function createSwimlaneStorage(graph: MermaidGraph, options: SwimlaneOptions = {}, diagramTitle?: string) {
-  return produceSwimlane(graph, (channelled, gaps) => layoutSwimlaneGeometry<Node, Group, Edge, SwimlaneGeometry>(graph, options, diagramTitle, channelled, gaps, style => new SwimlaneGeometry(style).access()).result())
+export function createSwimlaneStorage(graph: MermaidGraph, options: SwimlaneOptions = {}, diagramTitle?: string, source = '') {
+  return produceSwimlane(graph, (channelled, gaps) => layoutSwimlaneGeometry<Node, Group, Edge, SwimlaneGeometry>(graph, options, diagramTitle, channelled, gaps, style => new SwimlaneGeometry(style, source).access()).result())
 }
