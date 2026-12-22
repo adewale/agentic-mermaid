@@ -1,7 +1,7 @@
 import { graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from '../../shared/graphical-output.ts'
 import type { OutputSecurityDiagnostic } from '../../output-security.ts'
 import { resolvedRenderExecutionPlanOf } from '../../render-contract.ts'
-import { assertFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
+import { assertFinalSvgByteBudget, deferFinalSvgPartsByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
@@ -118,6 +118,7 @@ export interface FinishedWrittenGraphSvg {
 interface GraphOutputEntry {
   readonly inputs: ConstructedGraphPaintInputs
   readonly finishing?: Readonly<GraphFinalOptions>
+  readonly admitIntermediate?: () => void
   completion?: FinishedWrittenGraphSvg
 }
 const outputs = new WeakMap<object, GraphOutputEntry>()
@@ -349,7 +350,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   return { components, chunks, surfaces: Object.freeze(surfaces), final,
     emission: Object.freeze({ identity: Symbol('graph document emission'), source, leafGeometry, connectorGeometry, surfaceGeometry: surfaceSlab.snapshot(), tape: Object.freeze(tape) }) }
 }
-function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions): WrittenGraphDocument {
+function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, admitIntermediate?: () => void): WrittenGraphDocument {
   assertRecordedGraphSource(recorded)
   const written = Object.freeze({ svg, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, source: output.components.source, surfaces: output.surfaces, emission: document ? Object.freeze({ ...output.emission, document }) : output.emission,
     viewport: Object.freeze({ status: 'unverified' as const,
@@ -360,7 +361,7 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
       ...(policy ? { sourcePolicy: policy } : {}),
     }),
     limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The existing viewport policy mixes written header/shapes with raw paint/text; it is not final glyph/shape/shadow ink or computed CSS proof. Unsupported drawing contexts keep a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
-  outputs.set(written, { inputs: Object.freeze({ recorded, header, creation: readRecordedGraphPaintWork(recorded), sourceEmission: readRecordedGraphEmissionWork(recorded, output.components), program: readRecordedGraphPaintProgram(recorded) }), ...(finishing ? { finishing: Object.freeze({ ...finishing }) } : {}) })
+  outputs.set(written, { inputs: Object.freeze({ recorded, header, creation: readRecordedGraphPaintWork(recorded), sourceEmission: readRecordedGraphEmissionWork(recorded, output.components), program: readRecordedGraphPaintProgram(recorded) }), ...(finishing ? { finishing: Object.freeze({ ...finishing }) } : {}), ...(admitIntermediate ? { admitIntermediate } : {}) })
   return written
 }
 /** Exact default backend document boundary for the admitted graph subset. */
@@ -414,10 +415,16 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const hash = createSvgStyleScopeHash(); hash.append(`<svg${attrs}>${accessibility}\n<style>${css}</style>`)
   for (const chunk of output.chunks) hash.append(chunk.value)
   const scope = SVG_STYLE_SCOPE_PREFIX + hash.finish(), root = `<svg${attrs} class="${scope}">`, scopedCss = scopeCss(css, scope), style = `<style>${scopedCss}</style>`
+  // This exact artifact exists before original compaction. Admit its actual
+  // emission pieces even when the final compact artifact is much smaller.
+  const admitIntermediate = deferFinalSvgPartsByteBudget((function* () {
+    yield root; yield accessibility; yield '\n'; yield style
+    for (const chunk of output.chunks) yield chunk.value
+  })(), 'style-scoped SVG output')
   const document: GraphFinalDocumentContext = Object.freeze({ fontFamilyTemplate: recipe.font,
     styling: Object.freeze({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(shadowId), fontImport: css.includes('@import ') }),
     root: Object.freeze({ width, height, viewBox, style: rootStyle, className: scope }), scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
-  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, common.header, document, policy, finishing())
+  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, common.header, document, policy, finishing(), admitIntermediate)
   const chunks: string[] = [], structural = (value: string): string => value.replace(/>\s*\r?\n\s*</g, '><')
   let pending = root
   const protectedChunk = (value: string): void => { chunks.push(structural(pending), value); pending = '' }
@@ -426,7 +433,7 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   pending += '\n'; protectedChunk(style)
   for (const chunk of output.chunks) { if (chunk.kind === 'text') protectedChunk(chunk.value); else pending += chunk.value }
   chunks.push(structural(pending))
-  return result(recorded, chunks.join(''), output, common.header, document, policy, finishing())
+  return result(recorded, chunks.join(''), output, common.header, document, policy, finishing(), admitIntermediate)
 }
 
 /** Finish only an authentic final direct output under its retained request.
@@ -446,6 +453,7 @@ export function finishWrittenGraphSvg(output: WrittenGraphDocument): FinishedWri
   validateDirectSceneHeader(readRecordedGraphDrawingHeader(input.recorded))
   const paint = certifyWrittenGraphPaint(output)
   if (paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
+  entry.admitIntermediate?.()
   assertFinalSvgByteBudget(output.svg, 'constructed final SVG output')
   const plan = resolvedRenderExecutionPlanOf(request)
   const secured = graphicalOutputSecurityPolicy(plan.family, plan.backend?.backend)(output.svg, graphicalOutputSecurityMode(request))
