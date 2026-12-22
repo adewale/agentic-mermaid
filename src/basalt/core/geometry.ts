@@ -115,7 +115,7 @@ export interface PathInput {
 }
 
 /** Nested write-log position. Algorithm callers close checkpoints in LIFO order. */
-export interface GeometryCheckpoint { start: number; parent: GeometryCheckpoint | undefined }
+export interface GeometryCheckpoint { start: number; revision: number; parent: GeometryCheckpoint | undefined }
 
 /** Owned mutable storage. Admission supplies valid units, owners and geometry;
  * writes preserve exact operands and record only the undo needed by active passes.

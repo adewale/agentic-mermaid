@@ -202,6 +202,12 @@ describe('Basalt identity and geometry ownership', () => {
     expect(Object.is(slab.points.x[0], -0)).toBe(true)
     expect(slab.points.y[0]).toBe(1 / 6)
     expect(slab.currentCheckpoint).toBeUndefined()
+    const revision = slab.revision, metadata = slab.checkpoint(), nested = slab.checkpoint()
+    slab.recordUndo(() => events.push('metadata'))
+    slab.commit(nested)
+    slab.rollback(metadata)
+    expect(events).toEqual(['last', 'inner', 'outer', 'metadata'])
+    expect(slab.revision).toBe(revision)
   })
 })
 

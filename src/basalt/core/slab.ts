@@ -162,12 +162,12 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
       }
     },
     checkpoint() {
-      current = { start: journal.length, parent: current }
+      current = { start: journal.length, revision: slab.revision, parent: current }
       return current
     },
     commit(token) { current = token.parent; if (!current) journal.length = 0 },
     rollback(token) {
-      const didChange = journal.length > token.start
+      const didChange = slab.revision !== token.revision
       for (let i = journal.length - 1; i >= token.start; i--) journal[i]!()
       journal.length = token.start; current = token.parent
       if (didChange) slab.revision++
