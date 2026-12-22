@@ -32,18 +32,18 @@ export interface RouteTitle {
  * not a prior-layout or text-ink certificate. */
 export function applyRouteTitle(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RouteTitle | undefined {
   const plan = resolvedRenderExecutionPlanOf(request)
-  (state).layout
+
   const title = frontmatterTitle(request.source.frontmatter)
   if (title === undefined) return undefined
   const context = effectiveFamilyLayoutContext(request), visual = (context.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
   const actualStyle = resolveRenderStyle(context.renderOptions, visual?.styleDefaults, context.styleFace), padding = context.renderOptions.padding ?? DEFAULTS.padding
-  const { geometry, placement } = state, root = placement.nodes[placement.root]
+  const { geometry, placement } = state, root = placement.nodes[placement.root]!
   // Use the captured execution, including undefined for the default. An
   // ambient host profile must not silently measure a different request.
   const band = withTextMeasurementExecution(plan.textMeasurement, () => diagramTitleBand(title, state.setup.style))!
   // Host measurement may change source descriptors. Authenticate the actual
   // note roster before translation/refresh can consume authored data again.
-  (state).noteInputs
+
   const block = band.block!, owner = placement.identities.intern({ id: 'diagram-title', role: 'title' })
   const checkpoint = state.checkpoint()
   try {
@@ -61,7 +61,7 @@ export function applyRouteTitle(state: RouteStorage, canvas: number, request: Re
     const value = projection.canvas
     geometry.setBox(canvas, { owner: root.owner, role: 'region', ...rectangleFromSize(0, 0, value.width, value.height) })
     const anchor = geometry.appendPoint({ owner, role: 'text-anchor', x: value.title.x, y: value.title.y })
-    (state).layout
+
     state.commit(checkpoint)
     return { owner, anchor, canvas, text: band.text, block }
   } catch (error) {

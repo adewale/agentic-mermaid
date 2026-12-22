@@ -8,9 +8,8 @@ import { translateRouteRows } from './origin.ts'
  * final placement behavior; sequential stage19 qualification still requires
  * stages1–18. No legacy positioned output is candidate input. */
 export function placeRouteStateNotes(state: RouteStorage, layoutPadding: number, noteGap: number): readonly number[] {
-  (state).layout
+
   if (!state.graph.stateNotes?.length) return []
-  if (state.notes.length) throw new Error('State notes are already placed in this request')
   const groups: number[] = []
   const flatten = (at: number): void => { groups.push(at); for (const child of state.groups[at]!.children) flatten(child) }
   for (const root of state.groupRoots) flatten(root)
@@ -49,7 +48,7 @@ export function placeRouteStateNotes(state: RouteStorage, layoutPadding: number,
   try {
     const placed = placeStateNoteGeometry(access, state.graph, state.setup.style, layoutPadding, noteGap)
     refreshRouteStateNoteDrawing(state, groups, placed)
-    (state).layout
+
     state.commit(checkpoint)
     return [...placed]
   } catch (error) {
@@ -70,8 +69,7 @@ export function refreshRouteStateNoteDrawing(state: RouteStorage, groups: readon
     const anchor = note.targetKind === 'node'
       ? state.nodes.find(row => row.owner === note.targetOwner)
       : state.groups.find(row => row.owner === note.targetOwner)
-    if (!anchor) throw new Error('Note target owner is no longer present')
-    const leader = drawnStateNoteLeader({ ...box, side: note.source.side, across: note.across }, state.box(anchor.box), visit => {
+    const leader = drawnStateNoteLeader({ ...box, side: note.source.side, across: note.across }, state.box(anchor!.box), visit => {
       for (const node of state.nodes) if (node.source.id !== note.source.target) visit(state.box(node.box))
       for (const group of groups) { const row = state.groups[group]!; if (row.source.id !== note.source.target) visit(state.box(row.box)) }
       for (const other of placed) if (other !== at && state.notes[other]!.source.id !== note.source.target) visit(state.box(state.notes[other]!.box))

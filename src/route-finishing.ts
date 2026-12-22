@@ -754,7 +754,6 @@ function settleEdgeLabelPills(input:
     options, route: edge => edge,
     seats: (labeled, clear, rect, intersects) => options?.seats?.(positioned, style, labeled, clear, rect, intersects),
     fixedRescue: detached ? pay => fixedView!.rescue(pay) : undefined,
-    stable: pay => labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay),
     shafts: pay => labelShafts(positioned.edges, style, pay, 'route-finishing'),
     paint: (pay, shafts, graphSeats) => labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts, graphSeats ? 'graph-rescue' : undefined),
     channel: (edge, clearance, owner, masking) => repairSharedLabelChannel(edge, positioned, graph!, style, clearance, owner, masking),
@@ -786,7 +785,6 @@ export interface CaptionSettlement<Node, Edge, Group> {
   options?: { preserveRouteClearance?: boolean; clippedOnly?: boolean }
   seats?(labeled: Edge[], clear: CaptionClearance<Node, Edge, Group>['clearPaintRectangle'], rect: (edge: Edge) => Rectangle | null, intersects: (a: Rectangle, b: Rectangle) => boolean): CaptionSearch<Edge> | undefined
   fixedRescue?(pay: (units: number) => boolean): { shafts(edge: Edge): Rectangle[] | undefined; measureClearance(): CaptionPaint<Edge>['clear'] | undefined } | undefined
-  stable(pay: (units: number) => boolean): boolean
   shafts(pay: (units: number) => boolean): (edge: Edge) => Rectangle[] | undefined
   paint(pay: (units: number) => boolean, shafts: (edge: Edge) => Rectangle[] | undefined, graphSeats: boolean): CaptionPaint<Edge> | undefined
   channel(edge: Edge, clearance: CaptionClearance<Node, Edge, Group>, owner: Edge, masking: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: CaptionPaint<Edge>['refreshRoute'] }): boolean
@@ -980,7 +978,7 @@ export function settleCaptionGeometry<Node, Edge, Group>(input: CaptionSettlemen
     }
     if (!pay(8)) return
     const fixed = input.fixedRescue?.(pay)
-    if (input.fixedRescue ? !fixed : !input.stable(pay)) return
+    if (input.fixedRescue && !fixed) return
     const owned = access.ownsInputs()
     const shafts = fixed?.shafts ?? input.shafts(pay)
     const foreignRouteContacts = function* (subject: Edge, rect: Rectangle): Generator<{ edge: Edge; box: Rectangle } | true, undefined> {

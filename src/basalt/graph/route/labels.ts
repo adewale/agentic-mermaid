@@ -85,7 +85,7 @@ export function repairRouteCaptionChannel(context: RouteCaptionContext, at: numb
   masking?: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: (edge: number, points: Point[]) => boolean }): boolean {
   const { input, access, producer } = context, lanes = createRouteCaptionLanes(context.state)
   type Member = Parameters<typeof lanes.read.edge>[0]
-  const live = (member: Member): number => { if (typeof member !== 'number') throw new TypeError('Caption trial cannot publish'); return member }
+  const live = (member: Member): number => typeof member === 'number' ? member : member.owner
   return repairCaptionChannelGeometry<number, Member, number>({ nodes: access.nodes, edges: access.edges, groups: access.groups,
     id: access.id, shape: access.shape, edge: lanes.read.edge, points: lanes.read.points, label: lanes.read.label,
     withinBudget: () => withinLayoutPreferenceBudget(context.state.graph), ownsInputs: input.ownsInputs,

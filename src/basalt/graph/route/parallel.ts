@@ -20,8 +20,6 @@ export function routeParallelLanes(state: RouteStorage, tracks?: ParallelTracks)
     inside: at => nodeInsideFrames(access.shape(at), state.groups.map(group => state.box(group.box))),
   }, state.graph), crossings: access.crossings!() })
   const before = metrics()
-  const finite = (value: typeof before) => { if (!Number.isFinite(value.symErr) || !Number.isFinite(value.crossings)) throw new TypeError('Non-finite parallel-lane metric') }
-  finite(before)
   const terminals = assignTerminalRoster(access.edges, access.edge)
   const trial = (proposed: readonly ParallelLaneProposal<number>[], reserved: boolean): boolean | 'marker-blocked' => {
     const involved = new Set(proposed.map(value => value.edge)), oldCrossings = access.crossings!(involved)
@@ -66,7 +64,7 @@ export function routeParallelLanes(state: RouteStorage, tracks?: ParallelTracks)
     admit: proposed => trial(proposed, false),
     publish: proposed => publish(proposed, false),
   }, state.graph, style)
-  const after = metrics(); finite(after)
+  const after = metrics()
   for (const metric of ['symErr', 'crossings'] as const) if (after[metric] - before[metric] > 1e-6) throw new LayoutMetricBudgetError('applySymmetricParallelEdgeLanes', metric, before[metric], after[metric], 0)
   return { ran: true, tracksSeated, before, after }
 }

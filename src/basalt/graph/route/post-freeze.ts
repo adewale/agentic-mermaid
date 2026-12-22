@@ -71,7 +71,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
   }
   const children = (at: number) => input.groups[at]!.children
   const terminals = assignTerminalRoster<Member>(edges, metadata)
-  const caption = { nodes, edges, groups, id, shape, edge: metadata, points, label, group, children, ownsInputs: input.ownsInputs, setLabel: (edge: Member, point: Point | undefined) => producer.setLabel(live(edge), point) }
+  const caption = { nodes, edges, groups, id, shape, edge: metadata, points, label, group, children, ownsInputs: input.ownsInputs, setLabel: (edge: Member, point: Point | undefined) => producer.setLabel(owner(edge), point) }
   const conflicts = (members: Member[], near: number[], involved: ReadonlySet<number>) => measureLabelGeometryConflicts({ ...caption, nodes: near, edges: members, groups: [], ownsInputs: () => ownsLayoutRouteInputs(members, input.style) }, input.style, involved)
   const rect = (edge: Member) => labelRectangle(route(edge), input.style)
   const recertify = (edge: number, saved: RouteCertificate | undefined, source?: number, target?: number) => {
@@ -115,7 +115,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
     })
     const inwardRepairs = repairInwardApproachGeometry<number, Member, number>({ nodes, edges, groups, style: input.style, chargeWork, mergeEdges: input.mergeEdges,
       id, shape, edge: metadata, points, label, pointsReference, anchorReference, group, children, key: edge => typeof edge === 'number' ? input.edges[edge]! : edge,
-      skip: edge => input.isBundled(live(edge)), shares: terminals.shares,
+      skip: edge => input.isBundled(owner(edge)), shares: terminals.shares,
       invalid: (edge, route, source, target) => invalidEndpointApproaches({ points: route ?? points(edge) }, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target)),
       steep: (edge, route, source, target) => steepArrivals({ ...metadata(edge), points: [...route] }, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target)),
       clearNodes: (route, near, except) => routeClearOfNodes(route, near.map(shape), except),
@@ -128,7 +128,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
       captionFindingsTrial(edge, route) { const moved = copy(edge, { points: route, label: undefined, labelPosition: undefined }); return rest => conflicts([moved, ...rest], [], TRIAL_ROUTE).total },
       farFaults: (edge, first, last, far) => invalidEndpointApproaches({ points: [first, last] }, undefined, shape(far)) + steepArrivals({ ...metadata(edge), points: [first, last] }, undefined, shape(far)),
       moved(kind) { endpointRepairMoves[kind]++ },
-      publish(edge, route, source, target) { const at = live(edge), saved = input.edges[at]!.presentation.routeCertificate; producer.setRoute(at, route); recertify(at, saved, source, target); settle(at) },
+      publish(edge, route, source, target) { const at = owner(edge), saved = input.edges[at]!.presentation.routeCertificate; producer.setRoute(at, route); recertify(at, saved, source, target); settle(at) },
     })
     return { ...rerouted, inwardRepairs }
   }

@@ -55,7 +55,7 @@ export function runRouteStateNoteStage(state: RouteStorage) {
  * straight-line orchestration of the numeric consumers, not a graph adapter
  * or an alternate layout algorithm. Final canvas/selection/title stay later. */
 export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
-  (state).lanes
+
   alignRouteLayers(state)
   observeRouteStage('alignLayerNodes', state)
   equalizeRoutePeers(state)
