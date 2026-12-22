@@ -16,6 +16,7 @@ import { executeGraphicalRequest } from '../../../graphical-render.ts'
 const mode = process.argv[2]!, scenario = process.argv[3] ?? 'normal', native = mode === 'native'
 const writes = spyOn(documentWriter, 'writeFinalGraphSvg'), checks = spyOn(paintReader, 'certifyWrittenGraphPaint')
 const publications = spyOn(drawingCache, 'retainDirectDrawingForOwner'), queries: unknown[] = []
+const costFinished = scenario === 'cost' ? spyOn(drawingCache, 'finishedDirectDrawingForOwner') : undefined
 let policies = 0
 const profile = Object.freeze({ id: 'private-public-staging-profile', version: '1.0.0', measure(input: { text: string; fontSize: number }) { queries.push(input); return input.text.length * input.fontSize * .6 } })
 if (scenario === 'registered') registerImmutableTextMeasurement(profile)
@@ -112,6 +113,7 @@ if (scenario === 'conservative') {
   const rows = []
   for (const [source, options] of cases) for (let repeat = 0; repeat < 3; repeat++) {
     const events: unknown[] = [], stages: unknown[] = [], before = writes.mock.calls.length, beforeQueries = queries.length, beforeChecks = checks.mock.calls.length, beforePublications = publications.mock.calls.length
+    const beforeFinished = costFinished?.mock.results.length ?? 0
     let routeStages = 0, result: unknown, nested: unknown, entered = false
     const run = () => withRouteStageObserver(() => routeStages++, () => withPerformanceObserver(event => {
       events.push(event)
@@ -123,7 +125,8 @@ if (scenario === 'conservative') {
     try { result = native ? withBasaltPublicSvg(run) : run() } catch (error) { result = { error: error instanceof Error ? { name: error.name, message: error.message, fields: Object.fromEntries(Object.entries(error)) } : String(error) } }
     const emitted = writes.mock.calls.length - before
     if (native) {
-      assert.equal(emitted, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered' || scenario === 'cost' && repeat === 1 ? 1 : 0, 'actual first emission happens only on cache miss')
+      assert.equal(emitted, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered' ? 1 : 0, 'actual first emission happens only on cache miss')
+      if (costFinished) assert.equal(costFinished.mock.results.slice(beforeFinished).filter(entry => entry.type === 'return' && entry.value !== undefined).length, repeat === 0 ? 0 : 1, 'cost receipts consume the actual secured finished entry on warm requests')
       assert.equal(routeStages > 0, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered', 'each cold request genuinely runs native stages')
       assert.equal(checks.mock.calls.length - beforeChecks, emitted, 'one real checker per first emission; none on backend/finished hits')
       for (const [, , drawing] of publications.mock.calls.slice(beforePublications)) assert.equal(Object.hasOwn(drawing.certification, 'outputDigest'), false, 'publish the actual undigested paint, never a stripped finished certificate')
