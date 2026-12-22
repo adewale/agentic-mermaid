@@ -3,7 +3,7 @@ import { retainGraphLayoutDecision, graphLayoutDecisionsOf } from '../../layout/
 import { withCachedFinalGraphOwner, retainProducedFinalGraphProgram, type DirectDrawingOwner } from '../../experimental/position-cache.ts'
 import { graphFinalSnapshotOperations, finalGraphProgramFields } from '../../layout/final-graph-program.ts'
 import type { FinalGraphSnapshotOperations } from '../../layout/positioned-values.ts'
-import { encodeRouteFinalFields, encodeSwimlaneFinalFields, assessSwimlaneFinalLayout } from './final-cache.ts'
+import { encodeRouteFinalFields, encodeSwimlaneFinalFields, assessRouteFinalLayout, assessSwimlaneFinalLayout } from './final-cache.ts'
 import { runElkGraphBackend, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../../layout/backend.ts'
 import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidateOrder, withLayoutCost } from '../../layout-engine.ts'
 import { withRequestLayoutOptimization, positionedCachePolicy, retainRequestGraphLayoutDecision } from '../../positioning.ts'
@@ -321,8 +321,9 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
       : retainProducedFinalGraphProgram({ descriptor: policy.descriptor, key: policy.boundedKey, request, program, decisionOwner: decisions, snapshots: graphFinalSnapshotOperations })
     const observe = (decision: GraphLayoutDecision) => { retainGraphLayoutDecision(decisions, decision); retainRequestGraphLayoutDecision(request, decision, 'primary') }
     if (scope.layoutKind === 'swimlane') return withGraphLayoutDecisionObserver(observe, () => scope.withSwimlane(drawing => {
-      const captured = encodeSwimlaneFinalFields(drawing, request, policy.strategy), owner = retain(captured.program)
-      const layout = { uncertifiedLayout: captured.uncertifiedLayout }
+      const captured = policy.boundedKey === undefined ? undefined : encodeSwimlaneFinalFields(drawing, request, policy.strategy)
+      const owner = captured === undefined ? undefined : retain(captured.program)
+      const layout = { uncertifiedLayout: captured === undefined ? assessSwimlaneFinalLayout(drawing, request, policy.strategy) : captured.uncertifiedLayout }
       return use({ owner, layout, write: () => {
         const written = writeFinalRouteGraphSvg(drawing, request, captureBackend)
         return { output: written.output, layout: { source: written.source, ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }
@@ -331,15 +332,19 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
     if (!request.renderOptions.graphLayout?.viewport) return scope.withProducer(producer => withGraphLayoutDecisionObserver(observe,
       () => selectRouteCandidateProduction(producer, prepareColdRouteCandidates, (produced, checkTitle, selected, metadata) =>
         withRouteGraphSvgTitleCheck(produced.state, produced.canvas, request, (title, write) => {
-          const checked = checkTitle(title), captured = encodeRouteFinalFields(selected().read(), metadata(), request, policy.strategy)
-          const layout = { ...checked, certification: captured.uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout: captured.uncertifiedLayout }
-          const owner = retain(captured.program)
+          const checked = checkTitle(title), read = selected().read(), fields = metadata()
+          const captured = policy.boundedKey === undefined ? undefined : encodeRouteFinalFields(read, fields, request, policy.strategy)
+          const uncertifiedLayout = captured === undefined ? assessRouteFinalLayout(read, fields, request, policy.strategy) : captured.uncertifiedLayout
+          const layout = { ...checked, certification: uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout }
+          const owner = captured === undefined ? undefined : retain(captured.program)
           return use({ owner, layout, write: () => ({ output: write(), layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }) })
         }, captureBackend))))
     const search = viewportCandidateBindings(trial => {
-      const captured = encodeRouteFinalFields(trial.selected().read(), trial.metadata(), request, policy.strategy)
-      const layout = { ...trial.layout, certification: captured.uncertifiedLayout ? undefined : trial.layout.certification, uncertifiedLayout: captured.uncertifiedLayout }
-      const owner = retain(captured.program)
+      const read = trial.selected().read(), fields = trial.metadata()
+      const captured = policy.boundedKey === undefined ? undefined : encodeRouteFinalFields(read, fields, request, policy.strategy)
+      const uncertifiedLayout = captured === undefined ? assessRouteFinalLayout(read, fields, request, policy.strategy) : captured.uncertifiedLayout
+      const layout = { ...trial.layout, certification: uncertifiedLayout ? undefined : trial.layout.certification, uncertifiedLayout }
+      const owner = captured === undefined ? undefined : retain(captured.program)
       return use({ owner, layout, write: () => ({ output: writeProjectedRouteGraphSvg(trial.operation, request, captureBackend),
         layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }) })
     })

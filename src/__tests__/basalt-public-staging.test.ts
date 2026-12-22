@@ -5,9 +5,10 @@ import { useTestChildren } from './helpers/test-child.ts'
 const run = useTestChildren(20_000), program = join(import.meta.dir, 'children', 'basalt', 'public-staging.ts')
 const options = { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } }
 
-for (const scenario of ['normal', 'registered', 'unregistered', 'reentry', 'cost']) test(`internal public staging preserves full cold/warm receipts and host behavior (${scenario})`, async () => {
-  const original = await run(process.execPath, [program, 'source', scenario], options)
-  const staged = await run(process.execPath, [program, 'native', scenario], options)
+for (const scenario of ['normal', 'cache-off', 'registered', 'unregistered', 'reentry', 'cost']) test(`internal public staging preserves full cold/warm receipts and host behavior (${scenario})`, async () => {
+  const execution = scenario === 'cache-off' ? { ...options, env: { ...options.env, AGENTIC_MERMAID_EXPERIMENTS: 'text-spans' } } : options
+  const original = await run(process.execPath, [program, 'source', scenario], execution)
+  const staged = await run(process.execPath, [program, 'native', scenario], execution)
   expect({ status: original.status, stderr: original.stderr }).toEqual({ status: 0, stderr: '' })
   expect({ status: staged.status, stderr: staged.stderr }).toEqual({ status: 0, stderr: '' })
   const source = JSON.parse(original.stdout), native = JSON.parse(staged.stdout)
