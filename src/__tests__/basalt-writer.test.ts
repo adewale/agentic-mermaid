@@ -1327,6 +1327,36 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
 
   })
 
+  test('source paint occurrences preserve compounds, nonpainting prefix and actual wrapper ownership', () => {
+    const sources = [
+      '---\ntitle: Logical source order\n---\nflowchart LR\nsubgraph G[Real group]\n A[[Subroutine]] -->|Companion| B@{ shape: docs, label: "Sheets" }\n B --> I@{ img: "https://example.com/a.png", label: "Image" }\nend',
+      'stateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote left of Composite\n Actual group note\n Second line\nend note\nnote right of B : Actual node note',
+    ]
+    for (const source of sources) {
+      const value = nativeRouteRequest(source, {}, {}, state => placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin)), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded), binding = readConstructedGraphPaintInputs(output)
+      const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing, oracle, 'flowchart', undefined, true)
+      const semantic = (occurrence: { key: string; id: string; role: string; kind: string; owner: { id: string; role: string }; ancestors: readonly { id: string; role: string }[]; order: number }) => ({ key: occurrence.key, id: occurrence.id, role: occurrence.role, kind: occurrence.kind, owner: occurrence.owner, ancestors: occurrence.ancestors, order: occurrence.order })
+      expect(binding.program.occurrences.map(semantic)).toEqual(original.paint.primitives.map(semantic))
+      expect(binding.program.occurrences[0]?.element).toBe('open')
+      expect(binding.program.occurrences[1]?.element).toBe('definitions')
+      expect(binding.program.occurrences.at(-1)?.element).toBe('close')
+      expect(Object.isFrozen(binding.program.occurrences)).toBe(true)
+      for (const occurrence of binding.program.occurrences) {
+        expect(Object.isFrozen(occurrence)).toBe(true)
+        expect(Object.isFrozen(occurrence.owner)).toBe(true)
+        expect(Object.isFrozen(occurrence.ancestors)).toBe(true)
+        const events = recorded.events.slice(occurrence.eventStart, occurrence.eventEnd)
+        expect(events.every(event => event.kind !== 'open' && event.kind !== 'close')).toBe(true)
+        if (occurrence.kind !== 'document') expect(events.length).toBeGreaterThan(0)
+        if (occurrence.id === 'node-shape:A' && source.startsWith('---')) expect(events.length).toBe(3)
+        if (occurrence.id === 'node-shape:B' && source.startsWith('---')) expect(events.length).toBe(3)
+      }
+      const backdrop = writeGraphDocument(recorded, { pageBackdrop: true })
+      expect(readConstructedGraphPaintInputs(backdrop).program).toBe(binding.program)
+      expect(binding.creation.complete).toBe(false)
+    }
+  })
+
   test('resources, final occurrences and prepared companion labels match the old renderer on the same current geometry', () => {
     const sources = [
       'flowchart LR\nA e1@-->|First| B\nA e2@-->|Second| B\nB -->|Return| A\nclassDef hot stroke:#996633,stroke-width:3px\nclass e1 hot',
