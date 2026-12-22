@@ -80,7 +80,7 @@ function consume(request: ResolvedRenderRequest, value: RouteGraphSvgContinuatio
       if (backend === undefined) throw new TypeError('Staged drawing omitted its actual backend emission')
       // Every admitted text operation comes from the original prepared-text
       // source branch; raw document/group shells contain no text operations.
-      const drawing: RetainedDirectDrawing = Object.freeze({ svg: backend, preparedText: true, certification: paint })
+      const drawing: RetainedDirectDrawing = { svg: backend, preparedText: true, certification: paint }
       const retained = retainDirectDrawingForOwner(request, value.owner, drawing)
       assertOriginalGraphicalStaging(request)
       closePaint()
