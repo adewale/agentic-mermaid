@@ -9,25 +9,25 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
   source checkpoint: `5ac92ca8a`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
-- Current priority: owner decisions 8–9 and §4.5. Admission owns caller input;
-  internal data is mutable, with one undo log. The final SVG security walk is
-  removed. Its checks now live at actual emission. Root is tracing the remaining
-  branch-added shared read-cache ownership bridge before removing it.
-- Active implementation lanes: `basalt/written-paint` binds text/surface checks
-  to emitted operands; `basalt/swimlane-cold-owned` completes the cold Swimlane
-  variant using the original geometry body. Root owns integration and dispatch.
+- Current priority: decisions 8–11 and §4.5. Admission owns caller input;
+  internal data is mutable, with one undo log. SDK/cache Swimlane dispatch and
+  shared SVG shell are integrated; full replay is pending.
+- Active lanes: `basalt/route-point-values` closes readonly consumers for actual
+  borrowed paths; `basalt/recorder-owned` removes redundant recipe checks with
+  explicit compatibility accounting. Incremental index `49fbdac98` is joined
+  and passes focused checks, pending replay and profiling. Root integrates.
   Preserve branches/worktrees; cherry-pick code checkpoints only.
 - Exact `5ac92ca8a` passes public SVG 656/656 in default and `look:tufte`
   styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
   are unchanged. The sole event change is one deleted final-security inspection;
-  new event sequences agree across runtimes. `OUTPUT_SCOPE` remains: raw text,
+  new event sequences agree across runtimes. `OUTPUT_SCOPE` remains: unfitted text shaping,
   transforms/marker bindings and emitted-viewport binding still need completion.
 - Last quiet cold-probe measurement is source `5019874fb`: 0.33–0.40× `6edd`,
   but 1.39–1.44× current public. Peak RSS is higher; post-GC heap is unchanged.
   No later speed claim. The probe excludes final paint/security/digest work.
   G7 is unmet and no family has cut over.
-- A1 remains unfinished: cold Swimlane, complete paint and whole-public gates
+- A1 remains unfinished: cold Swimlane qualification, complete paint and public gates
   are open. A2/A3 have not started. The earlier `basalt/writer` (`713092c2e`)
   intermediate-byte feature stays paused. The old cold Swimlane checkpoint
   `d91c15ba9` is reference material only, not a current implementation.
@@ -39,7 +39,8 @@ integration decisions and evidence; it is not a second backlog.
 
 Read lane `STATUS.md`, inspect `git status`, and check remote heads before
 resuming. Evidence stays outside Git; the entries below record commands,
-revisions, outcomes and limits. Remote checkpoints were confirmed at 13:12 UTC.
+revisions, outcomes and limits. WIP remote checkpoint `bcc51fb35` is saved; normal remote remains qualified
+source `5ac92ca8a`.
 
 ## Delivery rules
 
@@ -77,6 +78,20 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — SDK, shared document and incremental index join (WIP)
+
+`5772a9e9c`–`6b49f5bd2` join configured Flow Swimlane with the actual cold
+producer, shared final writer and mutable cache programme. Eight lane comparisons
+preserve frozen-source SVG, optimization and cache behavior. Joined core then
+pinned repository checks pass with shared shell `bcc51fb35`.
+
+`49fbdac98` joins incremental kind/role buckets through actual writes and the
+existing undo log. Focused slab, route, graph-certify and SDK checks pass:
+94 tests, 52,164 assertions. Log:
+`/workspace/basalt-evidence/sdk-index-joined-focused.log`. Full replay and quiet
+profiling remain pending; no speed or cutover claim. Misplaced review response
+text was repaired so each finding names its actual change and remaining checks.
 
 ### 2026-12-22 — Decision 11 charge and owned text/Swimlane checkpoint
 

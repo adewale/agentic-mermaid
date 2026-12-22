@@ -8,7 +8,7 @@ owner's monitoring session checks the survivors against the code. At most five
 findings per round, ranked. "No findings" is a valid outcome.
 
 These are reviewer recommendations, not owner decisions. The integrator
-answers each one on its `Response: **Fixed (interim option a).** `a88a0ead6` was integrated as `ae878d736` before the current qualified `7122af6df`. The original walk/payment order remains only on the unported legacy C4 path; the owned numeric path shares the geometry body without that walk. The real fixture recovered exact bytes, and the public comparison is 656/656 at both `5019874fb` and `7122af6df`. Red/green evidence is retained under `/workspace/basalt-evidence/owned-c4-*`. No G1 difference or computed compatibility charge has been accepted. The owner's pending choice remains open; replacing this interim legacy behavior would follow that decision.` line: **fixed** (with the commit),
+answers each one on its `Response:` line: **fixed** (with the commit),
 **rejected** (with the reason) or **deferred** (with the condition). A finding
 that would change direction goes to the owner first and is marked so.
 
@@ -102,7 +102,7 @@ Response: **Fixed (option c, decision 11).** `5f90327bf` replaces both walks wit
   - G1 stays 656/656.
   - Cache-hit and cold renders stay byte-identical.
 
-Response: **Deferred; partly fixed.** `e5bf0f45e` bounds box/ellipse scans by logical length. The `5ac92ca8a` ordinary replay preserves geometry, receipts, events and revisions across three runtimes. The full-rebuild/minimum-corner design remains and has no incremental-performance qualification. The capacity scan in `contract-lanes.ts` is confirmed and will first be bounded by logical rows. The larger index change follows the route-store unit and must preserve ascending kind/row order, no duplicates, exact contact predicates, extreme-coordinate fallback, actual undo/index invalidation and the rounding fallback identified here. No numeric profile target is claimed; those measurements remain evidence, not a new test gate.
+Response: **In progress.** Generation/ABA machinery is gone, but qualified `5ac92ca8a` still allocates point projections. Lane `basalt/route-point-values` replaces them with actual borrowed values restored through the existing slab undo log. Runtime checks pass; readonly closure, alias-program proof, full replay and profiling are pending.
 
 ### R1-3. The spatial index behaves close to a full scan (important)
 
@@ -141,7 +141,7 @@ Response: **Deferred; partly fixed.** `e5bf0f45e` bounds box/ellipse scans by lo
   - Rows visited per query are of the order of the hits.
   - G1, G3 and G4 are unchanged.
 
-Response: **Deferred.** The final string security walk was removed in `cd36540ca`, with actual scalar/emission checks and the original shared refusal/diagnostic policy; `7122af6df` passes public SVG and three-runtime receipt comparisons. Recipe allow-lists and old creation-work walkers still remain and are not claimed deleted. The current paint lane is first binding text/paint to emitted operands; raw transforms/markers and actual viewport are also open. Custody-walker removal must preserve real failed/unknown/exhausted outcomes and issue-cap ordering. A change to the public work model needs the reviewed rebase described here, and owner direction if it changes the plan's unchanged-receipt contract. No fabricated charges or weakened limits will substitute for it.
+Response: **In progress.** `49fbdac98` joins incremental kind/role buckets, actual write/undo updates, logical rows, ordered deduplicated hits and cached metadata. The rounding fallback remains. Joined focused checks pass: 94 tests, 52,164 assertions. Full public/receipt replay and quiet profiling are pending; no speed target is claimed.
 
 ### R1-4. The graph writer re-validates its own recipes and runs the old custody walkers (important)
 
@@ -172,7 +172,7 @@ Response: **Deferred.** The final string security walk was removed in `cd36540ca
   - G3 seeded defects still fail.
   - Receipts are unchanged on the corpus.
 
-Response: **Deferred; partly fixed.** `cd36540ca` makes graph accessibility use the shared XML escaper with an explicit text context, preserving unescaped quote bytes. The packet and legacy display-text sites and duplicated final shell still need consolidation. This is scheduled after the important route-store/index work. One shared shell must retain root attribute order, namespace/prefix behavior, shadow rewrite, protected-text compaction, import diagnostics, hashing and exact bytes. No source inventory or staleness gate will be added.
+Response: **In progress.** Decision 11 requires explicit Phase A charges for budget-only walks, preserving payment points and exhaustion. Lane `basalt/recorder-owned` removes recipe rechecks and marker copies while retaining real safety checks at emission. Full integration and receipt replay are pending; failure, uncertainty and issue-cap behavior must remain unchanged.
 
 ### R1-5. The SVG document shell and the display-text escaper exist three times (minor)
 
@@ -193,4 +193,4 @@ Response: **Deferred; partly fixed.** `cd36540ca` makes graph accessibility use 
   - One escaper definition remains.
   - Writer tests pass, and G1 is 656/656.
 
-Response:
+Response: **Implemented; qualification pending.** `bcc51fb35` shares the SVG document shell and display-text escaping, preserving attribute order, shadow rewrite, protected compaction, diagnostics and hashing. Owning tests and joined core/repository checks pass. Full public replay remains pending.
