@@ -35,6 +35,10 @@ names Scene paint backends (`src/scene/backend.ts`), so code and documents say
   identity table, one measured-text table, one spatial index and one paint
   list, shared by placement, routing, drawing and certification. The SVG is
   written once by a single writer that is safe by construction.
+- **Correctness by construction.** Input is checked once, at admission, and
+  trusted afterwards; output is made safe by the one writer. No defensive
+  copies, freezing, descriptor checks or re-verification inside the pipeline,
+  and no second copy of the code (§4.5, owner decision 8).
 - **The safety net.** Phase A must reproduce the current pipeline's geometry
   exactly on the real-diagram corpus, pass by pass. The existing pipeline is
   the oracle, so aesthetics cannot drift unnoticed. This is the main
@@ -293,7 +297,8 @@ identity and text tables. Cell layout rules stay in `src/ascii/`.
 
 ### 4.2 Stages
 
-1. **Admission** is unchanged in meaning. The plan-building work that today
+1. **Admission** is unchanged in meaning, and is Basalt's only check on
+   caller data (§4.5). The plan-building work that today
    costs 0.3–0.6 ms per render is reduced by keying prepared options and
    appearance on the admitted snapshot.
 2. **Parse** keeps the existing parsers and typed bodies; the agent surface
@@ -342,6 +347,63 @@ A family cuts over when it passes §6 on Basalt. Its old layout glue, positioned
 types, positioned-view projection and direct-drawing producer are deleted in
 the same change, and the family's row leaves "Open transitions" in `TODO.md`.
 A cutover must not add net lines to `src/` outside `src/basalt/`.
+
+### 4.5 Correctness by construction
+
+Owner direction, 22 December 2026 (decision 8). Basalt checks input once,
+where it enters, and trusts it from then on. A property holds because the
+code that builds the data guarantees it, and the data's type records that. It
+is not re-checked at each stage.
+
+- **One way in.** Admission is the only place caller data is checked: source
+  text, render options, family config, and typed bodies or models passed
+  through the agent API. It reads each caller field once with ordinary
+  property access, checks types and budgets, and builds new plain data that
+  Basalt owns. A getter that throws, or returns a value of the wrong type,
+  fails admission. Later changes to the caller's object cannot reach the
+  copy. That one copy is the whole of Basalt's custody defence for input.
+- **Trusted inside.** After admission, data is plain and mutable, passed by
+  reference and owned by the stage holding it. There is no `Object.freeze`,
+  no property-descriptor or prototype check, no Proxy, no `structuredClone`,
+  no stability closure, journal, generation or ABA check, and no re-validation
+  of a field the admitted type already guarantees. A pass that must undo its
+  writes uses the slab write log (§4.1).
+- **One way out.** The single SVG writer is the only code that writes bytes.
+  It escapes every text and attribute value with one escape function and
+  formats every number with one formatter that refuses non-finite values, so
+  the output is safe by construction. Nothing re-scans or sanitises the
+  finished string. Values handed to callers (receipts, typed bodies, scene
+  documents) are built fresh for the call and belong to the caller. A cache
+  keeps its own copy, made once on insert.
+- **Certify once.** Layout and paint certification stay, because receipts
+  report them (G3). They run once, on the finished slab and paint list, and
+  do not re-verify the producer's inputs or intermediate stages.
+- **One copy of the code.** The current pipeline is the oracle in tests only.
+  `src/` holds no adapters that keep both paths alive, no frozen copies of
+  old functions and no parallel checking version of a stage. A cutover
+  deletes the old path (§4.4).
+- **Tests sit at the two edges.** Hostile input (getters, Proxies, prototype
+  changes, mutation after the call, oversized input) is tested once, at
+  admission. Escaping and number formatting are tested once, at the writer.
+  Tests of internal custody go with the code they tested.
+
+The peers work this way:
+
+- **Pele 1.13.0.** `parse(text, { limit, maxEdges })` returns a plain model
+  and `render` accepts that model directly. One escape table is applied as
+  the SVG string is written. Its 729 KB bundle contains no `Object.freeze`,
+  `getOwnPropertyDescriptor`, `Proxy` or `structuredClone`.
+- **Mermaid 13.0.0.** `core/src/svg/escape.ts` holds `esc` and `escAttr` for
+  text and attributes, and `num`, which throws on a non-finite number, for
+  its string SVG writer. Its shipped bundle contains no
+  `getOwnPropertyDescriptor`, `Proxy` or `structuredClone`.
+
+Agentic Mermaid at `6eddcdcbf` is the opposite:
+
+- **`src/basalt/`** (12,379 non-test lines) has 795 `Object.freeze`, 34
+  `getOwnPropertyDescriptor`, 21 `Reflect`, 6 `Proxy` and 6
+  `structuredClone`.
+- **The rest of `src/`** has 772 `Object.freeze`, up from 699 at `9dd3e47`.
 
 ## 5. Baseline with Trident
 
@@ -736,6 +798,54 @@ if a family's Basalt path is not faster than its current one.
    - the full corpus with an A/A noise band;
    - Mermaid 13 and Pele ratios;
    - memory for each path.
+
+**Owner decision, 22 December 2026: correctness by construction**
+
+8. Basalt is built for correctness by construction (§4.5). Remove the defence
+   in depth, defensive copying and duplication inside the pipeline. Check
+   input once at admission, trust it afterwards, and make output safe in the
+   one writer. Pele and Mermaid 13 are the examples to follow.
+
+   Why. Re-checking admitted data on every read is 45–55% of the Basalt
+   path's time on the slowest inputs (decision 7 and the integrator's
+   profile of 22 December). Routing and layout kernels are under 5%. The
+   branch adds 25,159 and removes 6,890 lines of non-test `src/` since
+   `9dd3e47`, and no old path has been deleted yet.
+
+   This replaces decision 7's ask to make custody checks cheaper, and the
+   progress log's "no guard is waived". Guards inside the pipeline are
+   removed, not compiled or amortised. A guard that protects the caller's
+   data or a reachable security property moves to admission or the writer,
+   with its test.
+
+   Asked of the integrator:
+   - Redirect the custody-cost work from making checks cheaper to deleting
+     them.
+   - Make admission the one plain copy of caller data, including typed bodies
+     and models.
+   - Remove `Object.freeze`, descriptor and prototype checks, `Reflect`,
+     Proxies, `structuredClone`, stability closures, journals, generation and
+     ABA checks from `src/basalt/`, except in admission and the writer.
+     Remove the same layers the branch added to shared code since
+     `9dd3e47`, and check whether they explain the public-path slowdown.
+     Report the counts in `basalt-progress.md` at each checkpoint, as a
+     report, not a test.
+   - Remove adapters and frozen copies that keep both paths alive in `src/`.
+     The old path stays as the oracle in tests.
+   - In `basalt-progress.md`, list each removed guard with where its property
+     now holds: admission, the writer, a type, or nowhere because no input
+     admission accepts can break it.
+   - Keep G1 (public SVG 656/656 exact), G3 and G4. Measure each step with
+     `cold.mjs check quick`. A large net deletion in `src/basalt/` is
+     expected.
+
+   Unchanged:
+   - admission budgets;
+   - writer escaping;
+   - layout and paint certification of the finished drawing;
+   - receipts and every other public contract.
+
+   Removing certification as a feature, and Phase B, are not authorised.
 
 ## 11. Sources
 
