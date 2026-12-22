@@ -6,6 +6,22 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
+Decision12 priority: finish A1 before wider work; only A1 blockers or CI fixes proceed.
+
+- Public staging: first blocker; lazy owner/first-emission continuation saved,
+  scoped public cold/warm consumer active. Defaults stay legacy.
+- G8: branch regression, NOT baseline debt. main78dc57487 and original9dd pass;
+  current66 ceilings/23 families fail. Oracle is removing Basalt-only shipped
+  dependencies; no ceiling increases. Current default Flow/State/startup fit.
+- G7: owner paired cold corpus at efcf is1.04x current public (95%1.02–1.06),
+  A/A1.01;43/216 exceed band1.15. Paired timing is now authoritative for speed;
+  earlier separate-process figures are historical. Actual staged warm not run.
+- Memory: owner's peak382MB native/377MB current public versus349MB original9dd;
+  post-GC69MB versus62MB. Not passed; separate-process check remains memory tool.
+- G5/G6: full peer/quality gates not run; retained Fidelity baseline is partial.
+- G3: conservative receipts are allowed; never promote beyond original.
+
+
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
   source checkpoint: `cdad15f29` (docs `ec97e46c3`): focused checks, both
   typechecks, full build and both 656-input public replays pass. Normal pushes
@@ -4015,3 +4031,15 @@ A cached-backend/no-finished hit shares the existing pure finishing body; its
 string/security walk remains a construction-only staging gap. Mid-request
 producer replacement is explicitly refused in staging until its real shared
 controller boundary is implemented. A1/G7 remain open; no cutover.
+
+
+## 2026-12-22 19:14 UTC — incorporate owner decision12
+
+Normal push encountered new upstream commits968d6df5c/c6095c19e. Fetched and
+merged without conflict or rewriting history as6d61b533b. Production source
+remains qualified cdad15f29; new files are paired benchmark/README and the plan.
+Decision12 supersedes priority/timing interpretation: A1 first, G8 is a branch
+regression, and paired same-process measurements replace separate-process speed
+decisions. Resume now tracks each named blocker. Oracle has a bounded G8 code
+removal unit; baseline owns public staging; contracts independently reviews the
+lazy continuation. No wider family ports or unneeded campaigns are active.
