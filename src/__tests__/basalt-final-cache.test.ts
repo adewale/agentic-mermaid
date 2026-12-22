@@ -395,6 +395,28 @@ test('a miss observer filling the same key preserves the source fallback hit wit
   }
 })
 
+test('finished viewport hits avoid cold production; unjoined swimlane snapshots and cold unsupported requests stay explicit', () => {
+  const cases: Array<[string, RenderOptions, boolean]> = [
+    ['flowchart LR\nWarmViewportAlpha -->|caption| WarmViewportBeta', { graphLayout: { viewport: { width: 800, height: 600 } } }, true],
+    ['---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph LaneOne\nWarmLaneAlpha\nend\nsubgraph LaneTwo\nWarmLaneBeta\nend\nWarmLaneAlpha -->|caption| WarmLaneBeta', {}, false],
+  ]
+  for (const [source, inputOptions, joined] of cases) {
+    const options = { embedFontImport: false, ...inputOptions }, expected = renderMermaidSVG(source, options)
+    let parsed = 0, stages = 0
+    const outcomes: string[] = []
+    const attempt = () => withParserObservation('flowchart', () => parsed++, () => withRouteStageObserver(() => stages++, () => withPerformanceObserver(event => {
+      if (event.kind === 'cache' && event.owner === 'positioned-layout') outcomes.push(event.outcome)
+    }, () => writeCertifiedRouteGraphSvg(source, options, {}))))
+    if (joined) expect(attempt().output.svg).toBe(expected)
+    else expect(attempt).toThrow('no complete flat final program')
+    expect(outcomes).toEqual(['hit'])
+    expect(parsed).toBe(0); expect(stages).toBe(0)
+    const cold = source.replaceAll('Warm', 'Cold')
+    expect(() => withParserObservation('flowchart', () => parsed++, () => withRouteStageObserver(() => stages++, () => writeCertifiedRouteGraphSvg(cold, options, {})))).toThrow('without viewport/swimlane layout')
+    expect(parsed).toBe(0); expect(stages).toBe(0)
+  }
+})
+
 
 test('numeric cold fills preserve actual complete legacy fields, property order, construction and logical source residency', () => {
   const note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15'), fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
