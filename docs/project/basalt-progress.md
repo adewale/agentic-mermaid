@@ -7,21 +7,21 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `178d0a567` (production), with test-only followups at `f387cf0ff`; normal pushes include the matching log.
+  source checkpoint: `975b7e8db` (production), with test-only followup `e7de05b05`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
 - Current priority: measured routing overhead at qualified `06cc981cc`.
   Point/path reads are borrowed values; flowchart50 sampled self is 0.47%.
   Index and route metadata work remain significant.
-- Active lanes: recorder-owned retires the positioned-only writer input; index
-  work follows actual rows/hits and query maps; route metadata work removes
-  projection-reference bridges and repeated allocations. Root integrates.
+- Active lanes: recorder-owned retires the positioned-only writer input;
+  written-marker-inputs binds actual marker direction/resources. Index marker-peer
+  invalidation is under a read-only dependency diagnosis. Root integrates.
   Three writers maximum; preserve worktrees and cherry-pick code only.
-- Exact `178d0a567` passes public SVG 656/656 in default and `look:tufte`
+- Exact `975b7e8db` passes public SVG 656/656 in default and `look:tufte`
   styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
   are unchanged. The sole event change is one deleted final-security inspection;
   new event sequences agree across runtimes. `OUTPUT_SCOPE` remains: unfitted text shaping,
-  marker-contour/resource and emitted-viewport binding need completion.
+  marker-contour/resource binding needs completion. The emitted viewport is now bound.
 - Quiet source `06cc981cc`: maintained cold probe 0.67–0.73×501,
   but 0.95–1.12× current public. Including final paint/security/digest gives
   0.99–1.31× public. Public A/A shifted 29%; no aggregate speed win is claimed.
@@ -77,6 +77,42 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Query/reference cleanup and emitted viewport qualified
+
+At clean `97f85bf71`, the metadata and index followups preserve all public SVGs
+in two styles and ordinary217×2×3-runtime fields/events/revisions. Actual arrays
+now replace post-freeze projection-reference maps. Ordinary metadata readers
+borrow presentation; caption readers retain their prepared-block programme.
+Lane query maps are gone after auditing their writes; actual copy/proposal
+snapshots remain. Index cell duplicates are eliminated before bounds testing.
+Two temporary-instrumentation cases reduce bounds tests 20.8%/11.7% with the
+same hits; instrumentation is removed. This is work evidence, not a speed claim.
+
+`975b7e8db` makes the existing full paint checker consume the emitted viewport,
+including nonzero origin, without another repair. Legacy callers keep defaults.
+A regression reproduces the former clipped-root auto-repair false pass; another
+checks an already expanded origin. Independent source review finds no concrete
+issue. Eleven genuine lane/icon comparisons keep SVG, route, optimization and
+all non-viewport receipt fields exact; eight retain raw old/new rounded width
+or height corrections in `written-viewport-receipt-differences.json` under
+`/workspace/basalt-evidence/`. No slab/layout or SVG geometry changes.
+
+At clean `975b7e8db`, both public 656 comparisons pass. Ordinary 217×2×3 gives 1,302 successful
+calls with full receipts/events/revisions exact `97`/`178`. This ordinary cohort has
+zero viewport deltas; all 1,302 receipts exactly match the serialized viewBox.
+Full raw fields were retained. Evidence: `/workspace/basalt-artifacts/g4-975b7e8db/`
+and `g4-97f85bf71/`. The existing OUTPUT_SCOPE downgrade remains.
+Core then pinned repository checks pass at test-only followup `e7de05b05`:
+`/workspace/basalt-evidence/metadata-index-viewport-{core,repo}-2.log`.
+Initial test-tuple typing failure is retained. Owning viewport/certification
+checks pass 25/7,924 plus 2 controller regressions; source lint passes.
+
+Basalt non-test lines: 11157; freeze/descriptor/prototype/Reflect/Proxy/
+structuredClone counts: 0/0/1/0/0/0, report only. See
+`/workspace/basalt-evidence/metadata-index-viewport-counts.json`. No later speed,
+complete-paint, G8 or cutover claim. Actual marker binding and final positioned
+writer-input retirement remain active; index dependency diagnosis is read-only.
 
 ### 2026-12-22 — Quiet measurement at `06cc981cc`
 
@@ -395,7 +431,7 @@ journals and reference tagging; no coordinate cache or backing buffer escapes.
   original SVG/route/ledger match `9dd`. The development `OUTPUT_SCOPE` paint
   downgrade remains explicit; all other paint fields match. Evidence:
   `g4-6edd/{summary.json,comparison.log}` and
-  `payload/public-cost-combined-public656.json` under Basalt artifacts.
+  `payload/public-cost-combined-public 656.json` under Basalt artifacts.
 - All workers stopped for quiet captures, 10:58–11:09 UTC. Preserved `f182`
   separately; its driver changes only four import locations in maintained
   `cold.mjs`. Back-to-back `check quick` ratios fell from 4.699 to 3.611
@@ -1115,7 +1151,7 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   child field program is shared. Native known-artwork enrollment is not in this
   batch; existing unknown-icon fallback remains supported.
 - Root206 tests/25,090 assertions plus exact sandbox-EPERM metadata retry1/10 pass;
-  separate glyph2/970 pass, lint16, generator check, public656 exact and core/
+  separate glyph2/970 pass, lint16, generator check, public 656 exact and core/
   pinned repo pass. Initial generator call omitted positional root; corrected
   `. --check` passed. Six annotation errors corrected by erased e7fbe861c only.
   Runtime1991aa4cd; logs final-constructor-glyph-* and public-svg-final-constructor-glyph-*.
@@ -1418,9 +1454,9 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   cannot substitute source. Frozen root6 cases exact (4accepted/2same refusals),
   plus prior64-row writer matrix exact with its original raw-only/refusal counts.
   Full logical partition/accounting/paint receipt remains incomplete.
-- Initial root153/3887 tests+lint7/public656 pass; core found contextual callback
+- Initial root153/3887 tests+lint7/public 656 pass; core found contextual callback
   types, repaired by erased Object.freeze<RouteProducerAccess> only. Header
-  root467/24022 tests+lint3/core/repo/public656 pass. Final combined239 tests/
+  root467/24022 tests+lint3/core/repo/public 656 pass. Final combined239 tests/
   24,975 assertions, lint11, canonical core/pinned repository checks and
   public SVG656/656 all pass at runtime `588cb3ef9`.
   Evidence: junction-{publication,eligibility}-* review pairs,
@@ -1583,7 +1619,7 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   harness failures are retained and corrected. No written-slab full paint
   adapter or status promotion yet; logical compound order and complete normalized
   source-field/emission accounting are prerequisites, not optional estimates.
-- Root initial cold56/2,100 tests, then combined890/6,876 tests and public656
+- Root initial cold56/2,100 tests, then combined890/6,876 tests and public 656
   comparisons pass. Core found only new test-domain/narrowing mismatches;
   test-only `d5a2dbeb2`/`7dd1b628e` preserve observation and pointer checks.
   Default caller controls20/160 and lint pass. Final repaired root `9696d9c59`:
@@ -1817,7 +1853,7 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   `finishing-tail-preunit-trace.*`, `numeric-finishing-tail-final-frozen-comparison.*`
   and `numeric-tail-5094-public-family-frozen-comparison.*` in the evidence directory.
 - Root `8404829fc` broad check passes841 tests (38,754 assertions/ten files),
-  lint and public656 bytes. The excursion paint adapter then directly instantiates
+  lint and public 656 bytes. The excursion paint adapter then directly instantiates
   the existing helper over its genuine live-plus-envelope domain. Final
   `d28390695` passes163 affected tests (25,761 assertions/five files), focused
   lint/diff and both canonical checks. Earlier static failures, including the
@@ -1859,7 +1895,7 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   identities remain distinct. This is a note-writer prerequisite, not complete
   note drawing or earlier measurement-execution attestation.
 - Root passes549 affected tests (20,335 assertions/nine files), eleven-file
-  lint/diff, public656 bytes and both canonical checks at `a3abdd9d0`.
+  lint/diff, public 656 bytes and both canonical checks at `a3abdd9d0`.
   The two final metric controls also pass (44 assertions). Initial core caught
   two test type domains plus an overly required line-width type: the helper
   already uses its existing missing-width fallback, so the signature now
@@ -1905,7 +1941,7 @@ prototype, accessor, journal, generation and ABA refusals. No guard is waived.
   Actual certainty checks also retain definite text/marker defects and source
   frame uncertainty; unsupported whole programs stay fixed/unknown.
 - Root broad check: 760 passed/one fanout fixture cache failure in eight files;
-  public656 and thirteen-file lint/diff passed. The fixture now explicitly warms
+  public 656 and thirteen-file lint/diff passed. The fixture now explicitly warms
   public rendering then obtains fresh input through the genuine low-level
   layout entry (red→green, no production cache change). A separate new writer
   test passed a raw profile where a genuine measurement execution was required;
