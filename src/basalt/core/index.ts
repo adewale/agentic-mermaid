@@ -27,27 +27,26 @@ export function createSpatialIndex<Unit extends GeometryUnit>(geometry: Geometry
   const synchronize = (): void => {
     if (revision === geometry.revision) return
     const next: Row[] = []
-    for (let i = 0; i < geometry.boxes.owner.length; i++) next.push({ ref: Object.freeze({ kind: 'box', index: i }), bounds: { x: geometry.boxes.x[i]!, y: geometry.boxes.y[i]!, right: geometry.boxes.right[i]!, bottom: geometry.boxes.bottom[i]! } })
-    for (let i = 0; i < geometry.points.owner.length; i++) {
+    for (let i = 0; i < geometry.boxes.length; i++) next.push({ ref: { kind: 'box', index: i }, bounds: { x: geometry.boxes.x[i]!, y: geometry.boxes.y[i]!, right: geometry.boxes.right[i]!, bottom: geometry.boxes.bottom[i]! } })
+    for (let i = 0; i < geometry.points.length; i++) {
       if (geometry.points.active[i] !== 1) continue
       const x = geometry.points.x[i]!, y = geometry.points.y[i]!
-      next.push({ ref: Object.freeze({ kind: 'point', index: i }), bounds: { x, y, right: x, bottom: y } })
+      next.push({ ref: { kind: 'point', index: i }, bounds: { x, y, right: x, bottom: y } })
     }
-    for (let i = 0; i < geometry.paths.owner.length; i++) {
+    for (let i = 0; i < geometry.paths.length; i++) {
       const start = geometry.paths.pointStart[i]!, count = geometry.paths.pointCount[i]!
       if (!count) continue
       let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity
       for (let at = start; at < start + count; at++) {
-        if (geometry.points.active[at] !== 1) throw new RangeError('Path references a retired point')
         const px = geometry.points.x[at]!, py = geometry.points.y[at]!
         x = Math.min(x, px); y = Math.min(y, py); right = Math.max(right, px); bottom = Math.max(bottom, py)
       }
-      next.push({ ref: Object.freeze({ kind: 'path', index: i }), bounds: { x, y, right, bottom } })
+      next.push({ ref: { kind: 'path', index: i }, bounds: { x, y, right, bottom } })
     }
     // Preserve existing box/point/path result order; the new kind follows.
-    for (let i = 0; i < geometry.ellipses.owner.length; i++) {
+    for (let i = 0; i < geometry.ellipses.length; i++) {
       const ellipse = geometry.ellipses
-      next.push({ ref: Object.freeze({ kind: 'ellipse', index: i }), bounds: { x: ellipse.cx[i]! - ellipse.rx[i]!, y: ellipse.cy[i]! - ellipse.ry[i]!, right: ellipse.cx[i]! + ellipse.rx[i]!, bottom: ellipse.cy[i]! + ellipse.ry[i]! } })
+      next.push({ ref: { kind: 'ellipse', index: i }, bounds: { x: ellipse.cx[i]! - ellipse.rx[i]!, y: ellipse.cy[i]! - ellipse.ry[i]!, right: ellipse.cx[i]! + ellipse.rx[i]!, bottom: ellipse.cy[i]! + ellipse.ry[i]! } })
     }
     rows = next
     divisions = Math.max(1, Math.ceil(Math.sqrt(rows.length)))
@@ -65,14 +64,11 @@ export function createSpatialIndex<Unit extends GeometryUnit>(geometry: Geometry
     revision = geometry.revision
   }
   synchronize()
-  return Object.freeze({
+  return {
     unit: geometry.unit,
     get revision() { return revision },
     synchronize,
-    query(band: QueryBand, contact: 'interior' | 'touching'): readonly PrimitiveRef[] {
-      for (const value of [band.x, band.y, band.width, band.height, band.right, band.bottom]) if (!Number.isFinite(value)) throw new RangeError('Query band must be finite')
-      if (band.width < 0 || band.height < 0 || band.right < band.x || band.bottom < band.y) throw new RangeError('Query band must have ordered extents')
-      if (contact !== 'interior' && contact !== 'touching') throw new TypeError('Unknown query contact rule')
+    query(band: QueryBand, contact: 'interior' | 'touching'): PrimitiveRef[] {
       synchronize()
       const found: number[] = []
       const x0 = Math.max(0, xBucket(band.x) - maxSpanX), x1 = xBucket(band.right)
@@ -85,7 +81,7 @@ export function createSpatialIndex<Unit extends GeometryUnit>(geometry: Geometry
         if (overlaps) found.push(ordinal)
       }
       found.sort((a, b) => a - b)
-      return Object.freeze(found.map(ordinal => rows[ordinal]!.ref))
+      return found.map(ordinal => rows[ordinal]!.ref)
     },
-  })
+  }
 }

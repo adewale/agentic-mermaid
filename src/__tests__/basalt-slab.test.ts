@@ -15,7 +15,7 @@ describe('current route point replacement', () => {
     // beautiful-mermaid-64, B2→B, before/after peer equalization.
     const before = [{ x: 635.5078125, y: 113.890625 }, { x: 635.5078125, y: 141.8125 }]
     const next = [{ x: 738.0234375, y: 113.890625 }, { x: 738.0234375, y: 127.8515625 }, { x: 337.9375, y: 127.8515625 }, { x: 337.9375, y: 141.8125 }]
-    const oldStart = slab.points.x.length
+    const oldStart = slab.points.length
     for (const point of before) slab.appendPoint({ owner: 3, role: 'route', ...point })
     const path = slab.appendPath({ owner: 3, pointStart: oldStart, pointCount: 2 }), snapshot = slab.snapshot(), index = createSpatialIndex(slab)
     slab.replacePathPoints(path, 3, next)
@@ -32,31 +32,6 @@ describe('current route point replacement', () => {
     expect(hits).toContainEqual({ kind: 'path', index: path })
     next[0]!.x = -99
     expect(slab.points.x[start]).toBe(738.0234375)
-    const unchanged = slab.revision
-    expect(() => slab.appendPath({ owner: 3, pointStart: oldStart, pointCount: 2 })).toThrow('retired')
-    expect(() => slab.setPath(path, { owner: 3, pointStart: oldStart, pointCount: 2 })).toThrow('retired')
-    expect(() => slab.setPoint(oldStart, { owner: 3, role: 'route', x: 0, y: 0 })).toThrow('retired')
-    expect(() => { (slab.points.active as unknown as number[])[oldStart] = 1 }).toThrow()
-    expect(slab.revision).toBe(unchanged)
-  })
-
-  test('validates the whole batch and rejects foreign, shared or non-route ownership before mutation', () => {
-    const slab = createGeometrySlab('cell', identities())
-    for (const x of [0, 10]) slab.appendPoint({ owner: 3, role: 'route', x, y: 0 })
-    const path = slab.appendPath({ owner: 3, pointStart: 0, pointCount: 2 })
-    const before = rows(slab), revision = slab.revision
-    for (const run of [() => slab.replacePathPoints(path, 1, [{ x: 1, y: 2 }]), () => slab.replacePathPoints(path, 3, [{ x: 5, y: 6 }, { x: NaN, y: 0 }]), () => slab.replacePathPoints(path, 3, [{ x: 0.5, y: 0 }])]) {
-      expect(run).toThrow(); expect(rows(slab)).toEqual(before); expect(slab.revision).toBe(revision)
-    }
-    slab.appendPath({ owner: 3, pointStart: 0, pointCount: 1 })
-    const shared = rows(slab), sharedRevision = slab.revision
-    expect(() => slab.replacePathPoints(path, 3, [{ x: 2, y: 3 }])).toThrow('shared')
-    expect(rows(slab)).toEqual(shared); expect(slab.revision).toBe(sharedRevision)
-    for (const [owner, role] of [[1, 'route'], [3, 'port'], [3, 'shape-vertex']] as const) {
-      const at = slab.appendPoint({ owner, role, x: 20, y: 30 }), foreign = slab.appendPath({ owner: 3, pointStart: at, pointCount: 1 }), saved = rows(slab), epoch = slab.revision
-      expect(() => slab.replacePathPoints(foreign, 3, [{ x: 40, y: 50 }])).toThrow('owner-bound')
-      expect(rows(slab)).toEqual(saved); expect(slab.revision).toBe(epoch)
-    }
   })
 
   test('nested resizing restores ranges, liveness, coordinates and index results on outer rollback', () => {
@@ -72,7 +47,7 @@ describe('current route point replacement', () => {
     slab.rollback(outer)
     expect(rows(slab)).toEqual(original)
     expect([slab.points.active[0], slab.points.active[1]]).toEqual([1, 1])
-    expect(slab.points.x[appended]).toBeUndefined()
+    expect(slab.points.length).toBe(appended)
     expect(slab.revision).toBeGreaterThan(changed)
     expect(index.query(band, 'touching')).toEqual(oldHits)
     const noop = slab.checkpoint(), epoch = slab.revision
@@ -88,7 +63,7 @@ describe('current route point replacement', () => {
       const slab = createGeometrySlab('raw-pixel', ids), index = createSpatialIndex(slab), band = rectangleFromSize(-1000, -1000, 2000, 2000)
       slab.appendPoint({ owner: 1, role: 'port', x: -50, y: -50 })
       let model = [[{ x: 0, y: 0 }, { x: 10, y: 0 }], [{ x: 100, y: 100 }, { x: 110, y: 100 }]]
-      for (const [at, values] of model.entries()) { const pointStart = slab.points.x.length; for (const value of values) slab.appendPoint({ owner: 3 + at, role: 'route', ...value }); slab.appendPath({ owner: 3 + at, pointStart, pointCount: values.length }) }
+      for (const [at, values] of model.entries()) { const pointStart = slab.points.length; for (const value of values) slab.appendPoint({ owner: 3 + at, role: 'route', ...value }); slab.appendPath({ owner: 3 + at, pointStart, pointCount: values.length }) }
       const check = (expected: typeof model) => {
         expected.forEach((values, at) => { const start = slab.paths.pointStart[at]!; expect(slab.paths.pointCount[at]).toBe(values.length); expect(Array.from({ length: values.length }, (_, i) => ({ x: slab.points.x[start + i], y: slab.points.y[start + i] }))).toEqual(values) })
         const hits = index.query(band, 'touching')
@@ -118,33 +93,23 @@ function identities() {
 
 function rows(slab: GeometryView<GeometryUnit>) {
   return {
-    boxes: Array.from({ length: slab.boxes.owner.length }, (_, i): BoxInput => ({ owner: slab.boxes.owner[i]!, role: slab.boxes.role[i]!, x: slab.boxes.x[i]!, y: slab.boxes.y[i]!, width: slab.boxes.width[i]!, height: slab.boxes.height[i]!, right: slab.boxes.right[i]!, bottom: slab.boxes.bottom[i]! })),
-    points: Array.from({ length: slab.points.owner.length }, (_, i): PointInput => ({ owner: slab.points.owner[i]!, role: slab.points.role[i]!, x: slab.points.x[i]!, y: slab.points.y[i]! })),
-    paths: Array.from({ length: slab.paths.owner.length }, (_, i): PathInput => ({ owner: slab.paths.owner[i]!, pointStart: slab.paths.pointStart[i]!, pointCount: slab.paths.pointCount[i]! })),
-    ellipses: Array.from({ length: slab.ellipses.owner.length }, (_, i): EllipseInput => ({ owner: slab.ellipses.owner[i]!, cx: slab.ellipses.cx[i]!, cy: slab.ellipses.cy[i]!, rx: slab.ellipses.rx[i]!, ry: slab.ellipses.ry[i]! })),
+    boxes: Array.from({ length: slab.boxes.length }, (_, i): BoxInput => ({ owner: slab.boxes.owner[i]!, role: slab.boxes.role[i]!, x: slab.boxes.x[i]!, y: slab.boxes.y[i]!, width: slab.boxes.width[i]!, height: slab.boxes.height[i]!, right: slab.boxes.right[i]!, bottom: slab.boxes.bottom[i]! })),
+    points: Array.from({ length: slab.points.length }, (_, i): PointInput => ({ owner: slab.points.owner[i]!, role: slab.points.role[i]!, x: slab.points.x[i]!, y: slab.points.y[i]! })),
+    paths: Array.from({ length: slab.paths.length }, (_, i): PathInput => ({ owner: slab.paths.owner[i]!, pointStart: slab.paths.pointStart[i]!, pointCount: slab.paths.pointCount[i]! })),
+    ellipses: Array.from({ length: slab.ellipses.length }, (_, i): EllipseInput => ({ owner: slab.ellipses.owner[i]!, cx: slab.ellipses.cx[i]!, cy: slab.ellipses.cy[i]!, rx: slab.ellipses.rx[i]!, ry: slab.ellipses.ry[i]! })),
   }
 }
 
 describe('Basalt identity and geometry ownership', () => {
-  test('interns the semantic pair, preserving references and source ownership without overwrite', () => {
-    const ids = identities()
-    const roster = ids.entries
+  test('interns semantic pairs in the request-owned identity table', () => {
+    const ids = identities(), roster = ids.entries
     expect(ids.entries[3]).toEqual({ id: 'A->B', role: 'edge', from: 1, to: 2 })
     expect(ids.find('A', 'node')).toBe(1)
     expect(ids.find('A', 'label')).toBeUndefined()
     expect(ids.intern({ id: 'A', role: 'node', parent: 0 })).toBe(1)
-    expect(ids.intern({ id: 'A', role: 'label' })).toBe(4)
-    expect(() => ids.intern({ id: 'A', role: 'node', parent: 2 })).toThrow('Conflicting')
-    expect(() => ids.intern({ id: 'bad', role: 'edge', from: 99 })).toThrow()
-    expect(() => ids.intern({ id: 'bad', role: 'node', source: { start: 0, end: 100 } })).toThrow()
-    const input = { id: 'retained', role: 'node' as const, classNames: ['first'], source: { start: 0, end: 3 } }
-    const at = ids.intern(input)
-    expect(roster[at]).toBe(ids.entries[at])
-    input.classNames[0] = 'changed'; input.source.end = 9
-    expect(ids.entries[at]!.classNames).toEqual(['first'])
-    expect(ids.entries[at]!.source).toEqual({ start: 0, end: 3 })
-    expect(() => (ids.entries as unknown as unknown[]).push({})).toThrow()
-    expect(() => { (ids.entries[at]!.source as { end: number }).end = 10 }).toThrow()
+    const entry = { id: 'A', role: 'label' as const }
+    expect(ids.intern(entry)).toBe(4)
+    expect(roster[4]).toBe(entry)
   })
 
   test('retains raw pixel edges and large exact integer coordinates without narrowing', () => {
@@ -158,49 +123,11 @@ describe('Basalt identity and geometry ownership', () => {
     expect(grid.boxes.right[0]).toBe(2 ** 40 + 128)
   })
 
-  test('rejects invalid rows atomically and exposes no mutation path through views or snapshots', () => {
-    const slab = createGeometrySlab('cell', identities())
-    const input = { owner: 1, role: 'node' as const, ...rectangleFromSize(1, 2, 3, 4) }
-    slab.appendBox(input)
-    input.x = 99
-    expect(slab.boxes.x[0]).toBe(1)
-    const before = rows(slab), revision = slab.revision
-    for (const change of [{ x: 1.5 }, { owner: 100 }, { width: -1 }, { right: -10 }, { y: Infinity }, { bottom: NaN }]) {
-      expect(() => slab.setBox(0, { ...before.boxes[0]!, ...change })).toThrow()
-      expect(rows(slab)).toEqual(before)
-      expect(slab.revision).toBe(revision)
-    }
-    expect(() => slab.setBox(-1, before.boxes[0]!)).toThrow()
-    expect(() => slab.appendPath({ owner: 3, pointStart: 0, pointCount: 1 })).toThrow()
-    const snapshot = slab.snapshot()
-    for (const view of [slab, snapshot]) {
-      expect(() => { (view.boxes.x as unknown as number[])[0] = 77 }).toThrow()
-      expect(() => Object.defineProperty(view.boxes.x, '0', { value: 77 })).toThrow()
-      expect(() => { (view.boxes.role as string[])[0] = 'marker' }).toThrow()
-      expect(() => (view.boxes.role as string[]).push('marker')).toThrow()
-      expect((view.boxes.x as unknown as { buffer?: unknown }).buffer).toBeUndefined()
-      expect((view.boxes.x as unknown as { set?: unknown }).set).toBeUndefined()
-    }
-    slab.setBox(0, { ...before.boxes[0]!, ...rectangleFromSize(10, 20, 30, 40) })
-    expect(rows(snapshot)).toEqual(before)
-    expect(snapshot.revision).toBe(revision)
-    expect(snapshot.identity).toBe(slab.identity)
-    expect(createGeometrySlab('cell', identities()).identity).not.toBe(slab.identity)
-  })
-
-  test('ellipse centers and radii retain exact custody, reject invalid writes and detach through nested rollback', () => {
+  test('ellipse operands remain exact through nested rollback and output snapshots', () => {
     const slab = createGeometrySlab('raw-pixel', identities()), input = { owner: 1, cx: 140.78, cy: 149.23, rx: 1 / 6, ry: 8.45 }
-    const at = slab.appendEllipse(input), snapshot = slab.snapshot(), before = rows(slab), epoch = slab.revision
+    const at = slab.appendEllipse(input), snapshot = slab.snapshot(), before = rows(slab)
     input.cx = 99
     expect(rows(snapshot).ellipses[at]).toEqual(before.ellipses[at]!)
-    for (const change of [{ owner: 100 }, { rx: -1 }, { ry: Infinity }, { cy: NaN }, { cx: Number.MAX_VALUE, rx: Number.MAX_VALUE }]) {
-      expect(() => slab.setEllipse(at, { ...before.ellipses[at]!, ...change })).toThrow()
-      expect(rows(slab)).toEqual(before); expect(slab.revision).toBe(epoch)
-    }
-    for (const view of [slab, snapshot]) {
-      expect(() => { (view.ellipses.cx as unknown as number[])[at] = 77 }).toThrow()
-      expect((view.ellipses.cx as unknown as { buffer?: unknown }).buffer).toBeUndefined()
-    }
     const outer = slab.checkpoint()
     slab.setEllipse(at, { owner: 1, cx: -3, cy: 5, rx: 7, ry: 9 })
     const inner = slab.checkpoint()
@@ -213,47 +140,68 @@ describe('Basalt identity and geometry ownership', () => {
     const grid = createGeometrySlab('layout-grid', identities())
     grid.appendEllipse({ owner: 1, cx: 2 ** 40, cy: -(2 ** 40), rx: 128, ry: 256 })
     expect(grid.ellipses.cx[0]).toBe(2 ** 40)
-    expect(() => grid.appendEllipse({ owner: 1, cx: 0.5, cy: 0, rx: 1, ry: 1 })).toThrow()
-    expect(() => grid.appendEllipse({ owner: 1, cx: 0, cy: 0, rx: 0.5, ry: 1 })).toThrow()
   })
 
-  test('nested checkpoints retain inner commits for outer rollback and reject foreign/reused tokens', () => {
-    const slab = createGeometrySlab('cell', identities()), other = createGeometrySlab('cell', identities())
+  test('nested checkpoints retain inner commits for outer rollback', () => {
+    const slab = createGeometrySlab('cell', identities())
     slab.appendPoint({ owner: 1, role: 'port', x: 2, y: 3 })
     const outer = slab.checkpoint()
     slab.setPoint(0, { owner: 1, role: 'route', x: 5, y: 6 })
     const inner = slab.checkpoint()
     slab.appendPoint({ owner: 1, role: 'route', x: 7, y: 8 })
     slab.appendPath({ owner: 3, pointStart: 0, pointCount: 2 })
-    expect(() => slab.rollback(outer)).toThrow('LIFO')
-    expect(() => other.commit(inner)).toThrow('slab-owned')
     slab.commit(inner)
     const revision = slab.revision
     slab.rollback(outer)
     expect(rows(slab)).toEqual({ boxes: [], points: [{ owner: 1, role: 'port', x: 2, y: 3 }], paths: [], ellipses: [] })
     expect(slab.revision).toBeGreaterThan(revision)
-    expect(() => slab.rollback(outer)).toThrow()
     const noop = slab.checkpoint(), unchanged = slab.revision
     slab.setPoint(0, { owner: 1, role: 'port', x: 2, y: 3 })
     slab.rollback(noop)
     expect(slab.revision).toBe(unchanged)
   })
 
-  test('retained read views follow storage growth while earlier snapshots stay detached', () => {
-    const slab = createGeometrySlab('layout-grid', identities())
-    const coordinates = slab.points.x, roles = slab.points.role
-    const before = slab.snapshot(), token = slab.checkpoint()
+  test('stable tables expose current typed columns and logical length through growth and rollback', () => {
+    const slab = createGeometrySlab('layout-grid', identities()), table = slab.points
+    const firstAllocation = table.x, before = slab.snapshot(), token = slab.checkpoint()
+    expect(table.length).toBe(0)
+    expect(firstAllocation).toBeInstanceOf(Float64Array)
     for (let i = 0; i < 257; i++) slab.appendPoint({ owner: 1, role: 'route', x: i * 128, y: -i * 128 })
-    expect(coordinates.length).toBe(257)
-    for (let i = 0; i < 257; i++) expect(coordinates[i]).toBe(i * 128)
-    expect(roles.length).toBe(257)
-    expect(before.points.x.length).toBe(0)
+    expect(slab.points).toBe(table)
+    expect(table.length).toBe(257)
+    expect(table.x).not.toBe(firstAllocation)
+    expect(table.x.length).toBeGreaterThan(table.length)
+    for (let i = 0; i < table.length; i++) expect(table.x[i]).toBe(i * 128)
+    expect(table.role.length).toBe(257)
+    expect(before.points.length).toBe(0)
     slab.rollback(token)
-    expect(coordinates.length).toBe(0)
-    expect(coordinates[0]).toBeUndefined()
+    expect(table.length).toBe(0)
+    expect(table.role.length).toBe(0)
     slab.appendPoint({ owner: 2, role: 'port', x: 7, y: 9 })
-    expect(coordinates[0]).toBe(7)
-    expect(Array.from(roles)).toEqual(['port'])
+    expect(table.length).toBe(1)
+    expect(table.x[0]).toBe(7)
+    expect(table.role).toEqual(['port'])
+  })
+
+  test('metadata and geometry share one nested undo order', () => {
+    const slab = createGeometrySlab('raw-pixel', identities()), events: string[] = []
+    slab.recordUndo(() => events.push('outside'))
+    slab.appendPoint({ owner: 1, role: 'port', x: -0, y: 1 / 6 })
+    const outer = slab.checkpoint()
+    slab.recordUndo(() => { events.push('outer'); expect(Object.is(slab.points.x[0], -0)).toBe(true) })
+    const inner = slab.checkpoint()
+    expect(slab.currentCheckpoint).toBe(inner)
+    slab.setPoint(0, { owner: 1, role: 'port', x: 2, y: 3 })
+    slab.recordUndo(() => { events.push('inner'); expect(slab.points.x[0]).toBe(2) })
+    slab.commit(inner)
+    expect(slab.currentCheckpoint).toBe(outer)
+    // Later undo runs first, then the point write, then the earlier metadata.
+    slab.recordUndo(() => events.push('last'))
+    slab.rollback(outer)
+    expect(events).toEqual(['last', 'inner', 'outer'])
+    expect(Object.is(slab.points.x[0], -0)).toBe(true)
+    expect(slab.points.y[0]).toBe(1 / 6)
+    expect(slab.currentCheckpoint).toBeUndefined()
   })
 })
 
@@ -290,7 +238,6 @@ describe('Basalt uniform-grid query bounds', () => {
     slab.rollback(token)
     expect(index.query(query, 'interior')).toEqual(before)
     expect(index.revision).toBe(slab.revision)
-    expect(() => (before as unknown as unknown[]).push({})).toThrow()
   })
 
   test('normalizes finite extreme and subnormal point coordinates without overflow or quantization', () => {

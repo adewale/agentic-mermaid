@@ -1,5 +1,5 @@
 import { prepareCellText, type CellTextOptions } from '../../ascii/prepared-text.ts'
-import { isImmutableDisplayTextPart, prepareDisplayText, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from '../../shared/display-text.ts'
+import { prepareDisplayText, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from '../../shared/display-text.ts'
 import { preparePixelText, type PixelTextOptions } from '../../shared/prepared-text.ts'
 import { withTextMeasurementExecution, type TextMeasurementExecution } from '../../text-measurement-profile.ts'
 import type { MeasuredText, MeasuredTextTable, MeasurementOptions, TextUnit } from './tables.ts'
@@ -39,22 +39,12 @@ function table<Unit extends TextUnit>(
 ): MeasuredTextTable<Unit> {
   const blocks: MeasuredText<Unit>[] = []
   const bySource = new Map<string, Map<string, { prepared: PreparedDisplayText; index: number }[]>>()
-  const refuse = (): never => { throw new TypeError('Measured text entries are read-only') }
-  const entries: readonly MeasuredText<Unit>[] = new Proxy(blocks, {
-    set: refuse, deleteProperty: refuse, defineProperty: refuse, setPrototypeOf: refuse, preventExtensions: refuse,
-  })
-  return Object.freeze({
+  return {
     unit,
-    // The roster stays live while only this closure may append to it. In
-    // particular entries[measure(...)] reads the just-appended preparation.
-    entries,
+    entries: blocks,
     measure(input: DisplayTextInput, supplied: MeasurementOptions<Unit>) {
       const { options, key } = capture(supplied)
       const prepared = prepareDisplayText(input, options.display ?? (unit === 'cell' ? 'literal' : 'formatted'), options.transform)
-      // Ordinary declared input is captured by prepareDisplayText. Undeclared
-      // live nested extensions cannot acquire ownership via a shallow freeze;
-      // admitting those would require a separate producer contract.
-      if (!isImmutableDisplayTextPart(prepared)) throw new TypeError('Basalt measured text requires an immutable display interpretation')
       let byOptions = bySource.get(prepared.source)
       let candidates = byOptions?.get(key)
       const existing = candidates?.find(candidate => sameDisplay(candidate.prepared, prepared))
@@ -67,13 +57,12 @@ function table<Unit extends TextUnit>(
       candidates.push({ prepared, index })
       return index
     },
-  })
+  }
 }
 
 export function createMeasuredTextTable(unit: 'px', execution?: TextMeasurementExecution): MeasuredTextTable<'px'>
 export function createMeasuredTextTable(unit: 'cell'): MeasuredTextTable<'cell'>
 export function createMeasuredTextTable(unit: TextUnit, execution?: TextMeasurementExecution): MeasuredTextTable<'px'> | MeasuredTextTable<'cell'> {
-  if (unit !== 'px' && unit !== 'cell') throw new TypeError('Measured text unit must be px or cell')
   if (unit === 'px') return table<'px'>(unit, supplied => {
     const options: PixelTextOptions = {
       display: supplied.display, transform: supplied.transform, fontSize: supplied.fontSize, fontWeight: supplied.fontWeight,

@@ -1,98 +1,95 @@
+import type { IdentityTable } from './tables.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
 
 /** Internal Basalt storage contracts. No conversion or snapping happens here. */
 export type GeometryUnit = 'layout-grid' | 'raw-pixel' | 'cell'
 export type PixelGeometryUnit = Exclude<GeometryUnit, 'cell'>
 
-/** Read-only indexed access, deliberately without typed-array mutation methods.
- * Implementations use Float64Array for coordinates: Int32 would narrow today's
- * admitted geometry. Values must be finite, in the declared unit. Grid and
- * cell values must additionally be safe integers.
+/** Coordinates use Float64 arrays without narrowing or quantization. A table's
+ * length is its allocated row count; array length is storage capacity. Hold the
+ * table across appends and read its current column after growth.
  * A layout-grid unit is 1/128 px; a cell unit is one terminal column/row.
- * Existing non-grid coordinates retain exact pixel values in raw-pixel slabs;
- * they must never be rounded to fit a grid slab. Prepared-text metrics and
- * transforms are not quantized by storing a placed occurrence's geometry.
  */
-export interface NumericColumn {
-  readonly length: number
-  readonly [index: number]: number
-}
+export type NumericColumn = Float64Array
 
 export type BoxRole = 'node' | 'group' | 'label' | 'marker' | 'region'
 /** Curve controls locate off-curve construction data, not painted route ink. */
 export type PointRole = 'route' | 'curve-control' | 'shape-vertex' | 'port' | 'text-anchor'
 export type PrimitiveRef =
-  | Readonly<{ kind: 'box'; index: number }>
-  | Readonly<{ kind: 'point'; index: number }>
-  | Readonly<{ kind: 'path'; index: number }>
-  | Readonly<{ kind: 'ellipse'; index: number }>
+  | { kind: 'box'; index: number }
+  | { kind: 'point'; index: number }
+  | { kind: 'path'; index: number }
+  | { kind: 'ellipse'; index: number }
 
-/** Half-open allocated ranges [0, length), with no spare capacity exposed.
- * Owners are dense indices into the request's IdentityTable. Every column in a
- * table has the same length. Existing rows keep their indices; rollback
- * invalidates references to rows appended after its checkpoint.
+/** Stable table objects, with allocated rows [0, length). Appending may replace
+ * typed-array columns when capacity grows. Rollback truncates logical length;
+ * spare capacity and retired points are not allocated/current primitives.
  */
 export interface BoxColumns {
-  readonly owner: NumericColumn
-  readonly role: readonly BoxRole[]
-  readonly x: NumericColumn
-  readonly y: NumericColumn
-  readonly width: NumericColumn
-  readonly height: NumericColumn
+  length: number
+  owner: NumericColumn
+  role: BoxRole[]
+  x: NumericColumn
+  y: NumericColumn
+  width: NumericColumn
+  height: NumericColumn
   /** Retain the producer's opposite edges, as Rectangle does. Re-adding raw
    * pixel width/height can change a face by floating-point roundoff.
    */
-  readonly right: NumericColumn
-  readonly bottom: NumericColumn
+  right: NumericColumn
+  bottom: NumericColumn
 }
 
 /** Exact producer centers/radii. Bounds are a derived broadphase envelope,
  * never a source from which an emitter may reconstruct these operands. */
 export interface EllipseColumns {
-  readonly owner: NumericColumn
-  readonly cx: NumericColumn
-  readonly cy: NumericColumn
-  readonly rx: NumericColumn
-  readonly ry: NumericColumn
+  length: number
+  owner: NumericColumn
+  cx: NumericColumn
+  cy: NumericColumn
+  rx: NumericColumn
+  ry: NumericColumn
 }
 export interface EllipseInput {
-  readonly owner: number
-  readonly cx: number
-  readonly cy: number
-  readonly rx: number
-  readonly ry: number
+  owner: number
+  cx: number
+  cy: number
+  rx: number
+  ry: number
 }
 
 export interface PointColumns {
-  readonly owner: NumericColumn
-  readonly role: readonly PointRole[]
+  length: number
+  owner: NumericColumn
+  role: PointRole[]
   /** 1 for current points, 0 for retired route slots. Retired coordinates are
    * retained for stable references and rollback, never spatial-query results.
    */
-  readonly active: NumericColumn
-  readonly x: NumericColumn
-  readonly y: NumericColumn
+  active: NumericColumn
+  x: NumericColumn
+  y: NumericColumn
 }
 
 export interface PathColumns {
-  readonly owner: NumericColumn
+  length: number
+  owner: NumericColumn
   /** Contiguous ranges into points; no implicit closing segment. */
-  readonly pointStart: NumericColumn
-  readonly pointCount: NumericColumn
+  pointStart: NumericColumn
+  pointCount: NumericColumn
 }
 
 export interface GeometryView<Unit extends GeometryUnit> {
-  /** Unique per slab, shared by its detached snapshots. Never serialized. */
-  readonly identity: symbol
-  readonly unit: Unit
+  /** Per-slab identity, retained by explicit output snapshots. */
+  identity: symbol
+  unit: Unit
   /** Monotonically increases on every effective mutation, including rollback.
    * Consumers must not reuse a spatial query or evidence for another revision.
    */
-  readonly revision: number
-  readonly boxes: BoxColumns
-  readonly points: PointColumns
-  readonly paths: PathColumns
-  readonly ellipses: EllipseColumns
+  revision: number
+  boxes: BoxColumns
+  points: PointColumns
+  paths: PathColumns
+  ellipses: EllipseColumns
 }
 
 /** Construct bounds with rectangleFromSize/rectangleFromEdges so the pair the
@@ -100,33 +97,31 @@ export interface GeometryView<Unit extends GeometryUnit> {
  * raw pixels: a valid rectangleFromEdges result need not round-trip that sum.
  */
 export interface BoxInput extends Rectangle {
-  readonly owner: number
-  readonly role: BoxRole
+  owner: number
+  role: BoxRole
 }
 
 export interface PointInput {
-  readonly owner: number
-  readonly role: PointRole
-  readonly x: number
-  readonly y: number
+  owner: number
+  role: PointRole
+  x: number
+  y: number
 }
 
 export interface PathInput {
-  readonly owner: number
-  readonly pointStart: number
-  readonly pointCount: number
+  owner: number
+  pointStart: number
+  pointCount: number
 }
 
-declare const checkpoint: unique symbol
-/** Opaque, slab-owned, single-use write-log position. */
-export interface GeometryCheckpoint { readonly [checkpoint]: true }
+/** Nested write-log position. Algorithm callers close checkpoints in LIFO order. */
+export interface GeometryCheckpoint { start: number; parent: GeometryCheckpoint | undefined }
 
-/** All writes validate before mutation. A failed write changes neither values
- * nor revision. Dimensions/range counts are nonnegative, opposite edges are
- * ordered, and references must exist. All six box fields are retained as given.
- * Every changed column and appended row participates in the write log.
+/** Owned mutable storage. Admission supplies valid units, owners and geometry;
+ * writes preserve exact operands and record only the undo needed by active passes.
  */
 export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Unit> {
+  identities: IdentityTable
   appendBox(input: BoxInput): number
   setBox(index: number, input: BoxInput): void
   appendEllipse(input: EllipseInput): number
@@ -135,15 +130,16 @@ export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Un
   setPoint(index: number, input: PointInput): void
   appendPath(input: PathInput): number
   setPath(index: number, input: PathInput): void
-  /** Atomically replace an exclusively owned route's points, preserving its
-   * path row. Existing port/text/box references do not move. Changed-size
-   * ranges retire their former slots; shared or foreign ranges refuse.
-   * Inputs and ownership validate before any geometry/revision change.
+  /** Replace an exclusively owned route, preserving its path row. Changed-size
+   * ranges retire former route slots without moving port/text references.
    */
   replacePathPoints(index: number, owner: number, points: readonly Readonly<{ x: number; y: number }>[]): void
   /** Detached copies of active storage; future slab writes cannot change them. */
   snapshot(): GeometryView<Unit>
-  /** Checkpoints are nested, closed in LIFO order, and cannot cross slabs. */
+  /** Metadata changes share the geometry write log. No entry outside a pass. */
+  recordUndo(undo: () => void): void
+  currentCheckpoint: GeometryCheckpoint | undefined
+  /** Checkpoints are nested and closed in LIFO order. */
   checkpoint(): GeometryCheckpoint
   commit(checkpoint: GeometryCheckpoint): void
   rollback(checkpoint: GeometryCheckpoint): void
@@ -159,9 +155,9 @@ export type QueryBand = Rectangle
  * edges; queries retain their caller's exact opposite edges like stored boxes.
  */
 export interface SpatialIndex<Unit extends GeometryUnit> {
-  readonly unit: Unit
-  readonly revision: number
+  unit: Unit
+  revision: number
   /** Synchronize from this index's slab before querying. Never return stale hits. */
   synchronize(): void
-  query(band: QueryBand, contact: 'interior' | 'touching'): readonly PrimitiveRef[]
+  query(band: QueryBand, contact: 'interior' | 'touching'): PrimitiveRef[]
 }
