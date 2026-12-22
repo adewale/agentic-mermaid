@@ -16,6 +16,42 @@ export function readWrittenGraphPath(output: WrittenGraphDocument, surfaceIndex:
   const surface = output.surfaces[surfaceIndex]
   if (!surface || surface.pathData === undefined) throw new TypeError('Written occurrence has no closed path program')
   const geometry = surface.geometry, view = output.emission.surfaceGeometry, signature = surface.pathData
+  if (geometry.kind === 'curated-icon') {
+    const program = geometry.program
+    const moveCount = program.events.filter(event => event.command.toUpperCase() === 'M').length
+    const segments = (visit: (part: TypedPathSegment, arc?: readonly [number, number, number, number, number, number, number]) => boolean, work: () => boolean, selected?: number): boolean => {
+      let command = '', args: readonly number[] = [], chunk = -1
+      const reader = createPathBoundsRead(part => visit(part, command === 'A' ? [args[0]!, args[1]!, args[2]!, args[3]!, args[4]!, args[5]!, args[6]!] : undefined))
+      for (const event of program.events) {
+        if (event.command === 'M') chunk++
+        if (selected !== undefined && selected !== chunk) continue
+        if (!consumePathCharacters(event.literal.length, work)) return false
+        command = event.command; args = event.args
+        if (!reader.command(command, args)) return false
+      }
+      if ((selected === undefined || selected === chunk) && !consumePathCharacters(program.tail.length, work)) return false
+      return reader.bounds !== undefined
+    }
+    return Object.freeze({ kind: 'owned', signature, moveCount,
+      segments(visit, work) { verify(); const result = segments(visit, work); verify(); return result },
+      subpaths(visit, work) {
+        verify()
+        // The original ring reader declines relative syntax before charging.
+        if (moveCount > 16 || program.events.some(event => event.command !== event.command.toUpperCase())) return false
+        let chunk = -1
+        for (const [at, event] of program.events.entries()) {
+          if (event.command !== 'M') continue
+          chunk++
+          const next = program.events.findIndex((part, index) => index > at && part.command === 'M'), last = program.events[(next < 0 ? program.events.length : next) - 1]
+          const x = event.args[0], y = event.args[1]
+          if (x === undefined || y === undefined) return false
+          const selected = chunk, read: PaintPathRingSegments = (part, pay) => segments(part, pay, selected)
+          if (!visit({ x, y }, last?.command === 'Z', read)) { verify(); return false }
+        }
+        verify(); return true
+      },
+    })
+  }
   const point = (index: number) => ({ x: view.points.x[index]!, y: view.points.y[index]! })
   const literal = (write: NodePathLiteralWrite): void => {
     if (geometry.kind === 'semantic-path') visitSemanticPathRefs(geometry.program, point, formatSvgNumber, write)

@@ -1,3 +1,5 @@
+import { rectangleFromSize } from '../../shared/rectangle.ts'
+import { iconPathLiteral, type CuratedIconPath } from '../../shared/curated-icon-programs.ts'
 import { collectNodePathLiteral, documentPathLiteral, squareHeaderPathLiteral, roundedHeaderPathLiteral } from '../../scene/node-path-literals.ts'
 import type { CommonHeaderSourceRead } from './common-header.ts'
 import type { SemanticNodePathProgram } from '../../shape-outline.ts'
@@ -31,7 +33,7 @@ export interface WrittenGraphWrapper {
   readonly declaredOwner: Readonly<{ index: number; id: string; role: string }>
   readonly publicIdentity?: Readonly<{ id: string; role: string }>
   /** Actually emitted closed wrapper fields, not computed CSS. */
-  readonly presentation: Readonly<{ kind: GraphWrapper['kind']; className: string; image?: Readonly<{ source: string; width: string; height: string; pos: 't' | 'b'; constraint: 'on' | 'off' }>; label?: string; shape?: string; semanticShape?: string; href?: string; floatingNoteId?: string; parentId?: string; from?: string; to?: string; target?: string; side?: 'left' | 'right' }>
+  readonly presentation: Readonly<{ kind: GraphWrapper['kind']; className: string; icon?: Readonly<{ source: string; x: number; y: number; scale: number }>; image?: Readonly<{ source: string; width: string; height: string; pos: 't' | 'b'; constraint: 'on' | 'off' }>; label?: string; shape?: string; semanticShape?: string; href?: string; floatingNoteId?: string; parentId?: string; from?: string; to?: string; target?: string; side?: 'left' | 'right' }>
 }
 /** Immutable enclosing-wrapper chain avoids copying ancestors per occurrence. */
 export interface GraphEmittedAncestor { readonly wrapper: WrittenGraphWrapper; readonly parent?: GraphEmittedAncestor }
@@ -42,7 +44,7 @@ export type GraphEmittedEvent = Readonly<{ order: number; source: GeometryContex
   | Readonly<{ kind: 'leaf' | 'connector' | 'surface'; operationIndex: number; observed: GeometryContext; written: boolean }>
 )
 export interface WrittenGraphSurface {
-  readonly kind: 'line' | 'top-band' | 'circle' | 'ellipse' | 'polygon' | 'document-path' | 'semantic-path' | 'image-landscape'
+  readonly kind: 'line' | 'top-band' | 'circle' | 'ellipse' | 'polygon' | 'document-path' | 'semantic-path' | 'image-landscape' | 'curated-icon'
   readonly declaredOwner: number
   readonly sourceIndex: number
   /** Original semantic body in source geometry, distinct from written polygon operands. */
@@ -55,7 +57,7 @@ export interface WrittenGraphSurface {
   /** Post-format operands actually serialized, never recovered by parsing d. */
   readonly geometry: Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }> | Readonly<{ kind: 'top-band'; x: number; y: number; right: number; bottom: number; radius: number; topStart?: number; topEnd?: number; shoulderY?: number }>
     | Readonly<{ kind: 'circle'; cx: number; cy: number; r: number }> | Readonly<{ kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }>
-    | Readonly<{ kind: 'polygon'; pointStart: number; pointCount: number; closed: true }> | DocumentNodePathRefs | Readonly<{ kind: 'image-landscape'; vertices: readonly [number, number, number, number, number] }> | Readonly<{ kind: 'semantic-path'; program: SemanticNodePathProgram<number> }>
+    | Readonly<{ kind: 'curated-icon'; program: CuratedIconPath; pose: number }> | Readonly<{ kind: 'polygon'; pointStart: number; pointCount: number; closed: true }> | DocumentNodePathRefs | Readonly<{ kind: 'image-landscape'; vertices: readonly [number, number, number, number, number] }> | Readonly<{ kind: 'semantic-path'; program: SemanticNodePathProgram<number> }>
   /** Document paths retain explicit command refs, never a fake polyline row. */
   readonly primitive?: Readonly<{ kind: 'box' | 'path' | 'ellipse'; index: number }>
   readonly paint: LeafPaint
@@ -124,11 +126,17 @@ function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean) {
 function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument): { svg: string; observation: WrittenGraphWrapper } {
   const kind = wrapper.kind
   const className = kind === 'edge-label' || kind === 'subgraph' || kind === 'concurrency-region' ? kind : wrapper.className!
-  const presentation = Object.freeze({ kind, className, ...(wrapper.image ? { image: Object.freeze({ ...wrapper.image, width: String(wrapper.image.width), height: String(wrapper.image.height) }) } : {}),
+  const pose = wrapper.icon?.box, boxes = recorded.geometry.boxes
+  if (pose !== undefined && (boxes.owner[pose] !== wrapper.owner || boxes.role[pose] !== 'region')) throw new TypeError('Icon transform requires its current source pose')
+  const icon = wrapper.icon && pose !== undefined ? Object.freeze({ source: wrapper.icon.source, x: boxes.x[pose]!, y: boxes.y[pose]!, scale: boxes.width[pose]! / 24 }) : undefined
+  const presentation = Object.freeze({ kind, className, ...(icon ? { icon } : {}), ...(wrapper.image ? { image: Object.freeze({ ...wrapper.image, width: String(wrapper.image.width), height: String(wrapper.image.height) }) } : {}),
     ...(wrapper.label !== undefined ? { label: sanitizeDisplayLines(wrapper.label) } : {}), ...(wrapper.shape !== undefined ? { shape: wrapper.shape } : {}), ...(wrapper.semanticShape ? { semanticShape: wrapper.semanticShape } : {}), ...(wrapper.href ? { href: wrapper.href } : {}), ...(wrapper.floatingNoteId !== undefined ? { floatingNoteId: wrapper.floatingNoteId } : {}), ...(wrapper.parentId ? { parentId: wrapper.parentId } : {}), ...(wrapper.from !== undefined ? { from: wrapper.from } : {}), ...(wrapper.to !== undefined ? { to: wrapper.to } : {}), ...(wrapper.target !== undefined ? { target: wrapper.target } : {}), ...(wrapper.side !== undefined ? { side: wrapper.side } : {}) })
-  const publicIdentity = kind === 'edge-label' || kind === 'image' ? undefined : Object.freeze({ id: wrapper.publicId!, role: kind === 'subgraph' || kind === 'concurrency-region' ? 'group' : kind })
+  const publicIdentity = kind === 'edge-label' || kind === 'image' || kind === 'icon' ? undefined : Object.freeze({ id: wrapper.publicId!, role: kind === 'subgraph' || kind === 'concurrency-region' ? 'group' : kind })
   let svg: string
-  if (kind === 'image') {
+  if (kind === 'icon') {
+    if (!icon) throw new TypeError('Missing source icon pose')
+    svg = `<g class="flowchart-icon" data-icon="${escapeAttr(icon.source)}" transform="translate(${icon.x} ${icon.y}) scale(${icon.scale})">`
+  } else if (kind === 'image') {
     if (!presentation.image) throw new TypeError('Missing actual image source metadata')
     const image = presentation.image
     svg = `<g class="flowchart-image-placeholder" data-image-src="${escapeAttr(image.source)}" data-image-width="${escapeAttr(image.width)}" data-image-height="${escapeAttr(image.height)}" data-image-pos="${image.pos}" data-image-constraint="${image.constraint}">`
@@ -137,7 +145,7 @@ function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument): {
   else if (kind === 'note') svg = `<g class="${presentation.className}" data-id="${escapeAttr(publicIdentity!.id)}" data-target="${escapeAttr(presentation.target!)}" data-side="${presentation.side}" data-role="note">`
   else svg = `<g class="${presentation.className}" data-id="${escapeAttr(publicIdentity!.id)}" data-label="${escapeAttr(presentation.label!)}" data-shape="${escapeAttr(presentation.shape!)}"${presentation.semanticShape ? ` data-semantic-shape="${escapeAttr(presentation.semanticShape)}"` : ''}${presentation.href ? ` data-href="${escapeAttr(presentation.href)}" role="link" tabindex="0"` : ''}${presentation.floatingNoteId !== undefined ? ` data-floating-note-id="${escapeAttr(presentation.floatingNoteId)}"` : ''} data-role="${publicIdentity!.role}">`
   const owner = recorded.identities[wrapper.owner]!
-  return { svg, observation: Object.freeze({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, ...(wrapper.sourceChannels ? { sourceChannels: wrapper.sourceChannels } : {}), diagnosticIdentity: Object.freeze({ id: wrapper.diagnosticId, role: kind === 'image' ? 'icon' : owner.role }), declaredOwner: Object.freeze({ index: wrapper.owner, id: owner.id, role: owner.role }), ...(publicIdentity ? { publicIdentity } : {}), presentation }) }
+  return { svg, observation: Object.freeze({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, ...(wrapper.sourceChannels ? { sourceChannels: wrapper.sourceChannels } : {}), diagnosticIdentity: Object.freeze({ id: wrapper.diagnosticId, role: kind === 'image' || kind === 'icon' ? 'icon' : owner.role }), declaredOwner: Object.freeze({ index: wrapper.owner, id: owner.id, role: owner.role }), ...(publicIdentity ? { publicIdentity } : {}), presentation }) }
 }
 function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, backdrop: boolean) {
   assertRecordedGraphSource(recorded)
@@ -225,6 +233,13 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       const start = surfaceSlab.appendPoint({ owner: op.owner, role, x: facts.x1, y: facts.y1 })
       surfaceSlab.appendPoint({ owner: op.owner, role, x: facts.x2, y: facts.y2 })
       primitive = Object.freeze({ kind: 'path', index: surfaceSlab.appendPath({ owner: op.owner, pointStart: start, pointCount: 2 }) })
+    } else if (op.kind === 'curated-icon') {
+      tag = 'path'
+      const boxes = view.boxes, pose = op.pose
+      if (boxes.owner[pose] !== op.owner || boxes.role[pose] !== 'region') throw new TypeError('Curated artwork requires its current source pose')
+      const writtenPose = surfaceSlab.appendBox({ owner: op.owner, role: 'region', ...rectangleFromSize(boxes.x[pose]!, boxes.y[pose]!, boxes.width[pose]!, boxes.height[pose]!) })
+      geometry = attribute('d', iconPathLiteral(op.program), value => { pathData = value })
+      facts = Object.freeze({ kind: 'curated-icon', program: op.program, pose: writtenPose }); primitive = undefined
     } else if (op.kind === 'image-landscape') {
       tag = 'path'
       const point = (at: number): number => {

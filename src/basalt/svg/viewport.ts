@@ -1,5 +1,5 @@
 import { mapSemanticPathProgram } from './semantic-path.ts'
-import { shapePaintBounds, pointEnvelopeBounds, pathEnvelopePaintBounds, preparedTextSourceBounds, paintedStrokeExtent, expandSceneBounds, geometryBounds, unionSceneBounds, arcEllipseBounds, ribbonCubicPointBounds, connectorPaintEnvelope } from '../../scene/bounds.ts'
+import { createPathBoundsRead, shapePaintBounds, pointEnvelopeBounds, pathEnvelopePaintBounds, preparedTextSourceBounds, paintedStrokeExtent, expandSceneBounds, geometryBounds, unionSceneBounds, arcEllipseBounds, ribbonCubicPointBounds, connectorPaintEnvelope } from '../../scene/bounds.ts'
 import { writtenShapeFields } from '../../scene/marks.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
 import type { Geometry, MarkerDescriptor, ScenePoint } from '../../scene/ir.ts'
@@ -44,7 +44,7 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
     const x = p.x[at]!, y = p.y[at]!
     return { x: formatted ? n(x) : x, y: formatted ? n(y) : y }
   }
-  const shape = (kind: 'leaf' | 'surface', index: number): Readonly<{ owner: number; geometry?: Geometry; pathEnvelope?: Rectangle; paint: LeafPaint }> | undefined => {
+  const shape = (kind: 'leaf' | 'surface', index: number): Readonly<{ owner: number; geometry?: Geometry; pathEnvelope?: Rectangle; paintBounds?: Rectangle; paint: LeafPaint }> | undefined => {
     if (kind === 'leaf') {
       const op = leaves.operations[index]
       if (!op || op.kind !== 'rect') return undefined
@@ -54,6 +54,14 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
     }
     const op = recorded.surfaces[index]
     if (!op) return undefined
+    if (op.kind === 'curated-icon') {
+      const boxes = view.boxes, pose = op.pose, reader = createPathBoundsRead()
+      if (boxes.owner[pose] !== op.owner || boxes.role[pose] !== 'region') return undefined
+      for (const event of op.program.events) if (!reader.command(event.command, event.args)) return undefined
+      const scale = boxes.width[pose]! / 24
+      const paintBounds = reader.bounds && pathEnvelopePaintBounds(reader.bounds, op.paint, undefined, undefined, { kind: 'matrix', a: scale, b: 0, c: 0, d: scale, e: boxes.x[pose]!, f: boxes.y[pose]! })
+      return paintBounds ? { owner: op.owner, paintBounds, paint: op.paint } : undefined
+    }
     if (op.kind === 'image-landscape') {
       const points = op.vertices.map(at => point(at, op.owner, 'shape-vertex', true))
       if (points.some(p => !p)) return undefined
@@ -211,7 +219,7 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
       if (shapePaints(op.paint) && !include(bandBounds(event.index))) return undefined
     } else if (event.kind === 'surface' || op.kind === 'rect') {
       const part = shape(event.kind, event.index)
-      if (!part || shapePaints(part.paint) && !include(part.pathEnvelope ? pathEnvelopePaintBounds(part.pathEnvelope, part.paint) : part.geometry ? shapePaintBounds(writtenShapeFields({ geometry: part.geometry }).geometry, part.paint) : undefined)) return undefined
+      if (!part || shapePaints(part.paint) && !include(part.paintBounds ?? (part.pathEnvelope ? pathEnvelopePaintBounds(part.pathEnvelope, part.paint) : part.geometry ? shapePaintBounds(writtenShapeFields({ geometry: part.geometry }).geometry, part.paint) : undefined))) return undefined
     } else {
       const textOp = leaves.operations[event.index]
       if (!textOp || textOp.kind !== 'prepared-text') return undefined

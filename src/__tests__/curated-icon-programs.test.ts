@@ -76,3 +76,77 @@ test('actual known-icon source producer preserves body, artwork pose, child iden
   expect(isUnknownIconNode(unknown)).toBe(true)
   expect(() => renderKnownIconNode(writtenMarks, { frame: () => unknown, body: () => { throw new Error('unreachable') }, artwork: () => { throw new Error('unreachable') } }, unknown, unknown, style, colors, true)).toThrow('Known icon source requires')
 })
+
+import { writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
+import { readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
+import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
+import { renderMermaidSVG } from '../index.ts'
+import { paintPathRings } from '../scene/paint-certification.ts'
+import type { TypedPathSegment } from '../scene/bounds.ts'
+
+test('known artwork in actual final SVG retains literal paths, source viewport and original bounded path reads', () => {
+  const names = ['book', 'book-open', 'skull', 'skull-outline', ...Object.keys(MDI_ICON_PROGRAMS).map(name => `mdi:${name}`), 'logos:aws-lambda']
+  for (const name of names) {
+    const source = `flowchart LR\nA[Start] --> B@{ icon: "${name}", form: "circle", label: "Read the docs" }`
+    const output = writeCertifiedColdRouteGraphSvg(source, {}, {}).output
+    expect(output.svg).toBe(renderMermaidSVG(source))
+    const binding = readConstructedGraphPaintInputs(output)
+    expect(binding.creation.uncertain).toBe(false)
+    const glyphs = output.surfaces.flatMap((surface, index) => surface.geometry.kind === 'curated-icon' ? [{ surface, index }] : [])
+    const programs = resolveMindmapIconArtwork(name)!.programs
+    expect(glyphs.length).toBe(programs.length)
+    for (const [at, { surface, index }] of glyphs.entries()) {
+      expect(surface.geometry.kind).toBe('curated-icon')
+      const d = surface.pathData!
+      expect(d).toBe(iconPathLiteral(programs[at]!))
+      const read = readWrittenGraphPath(output, index)
+      expect(read.signature).toBe(d)
+      expect(read.moveCount).toBe((d.match(/[Mm]/g) ?? []).length)
+      for (const limit of [0, 1, Math.floor(d.length / 2), d.length - 1, d.length, d.length + 1]) {
+        for (const stop of [false, true]) {
+          const run = (owned: boolean) => {
+            let operations = 0
+            const parts: TypedPathSegment[] = [], work = () => ++operations <= limit
+            const visit = (part: TypedPathSegment) => { parts.push(part); return !stop }
+            return { complete: owned ? read.segments(visit, work) : visitTypedPathSegments(d, visit, work), parts, operations }
+          }
+          expect(run(true)).toEqual(run(false))
+        }
+        for (const refine of [false, true]) {
+          const run = (owned: boolean) => { let operations = 0; const result = paintPathRings(owned ? read : { kind: 'legacy', d }, () => ++operations <= limit, () => refine); return { result, operations } }
+          expect(run(true)).toEqual(run(false))
+        }
+      }
+      expect(() => readWrittenGraphPath({ ...output }, index)).toThrow('authentic')
+    }
+    const icons = output.emission.tape.filter(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')
+    expect(icons.length).toBe(1)
+    const icon = icons[0]!
+    if (icon.kind !== 'open') throw new Error('Expected actual icon wrapper')
+    expect(icon.wrapper.publicIdentity).toBeUndefined()
+    expect(icon.wrapper.presentation.icon?.source).toBe(name)
+    expect(Object.isFrozen(programs[0]!.events)).toBe(true)
+  }
+  const source = 'flowchart TD\nA@{ icon: "fa:user", form: "square", label: "Unknown fallback" }'
+  const fallback = writeCertifiedColdRouteGraphSvg(source, {}, {}).output
+  expect(fallback.svg).toBe(renderMermaidSVG(source))
+  expect(fallback.surfaces.some(surface => surface.geometry.kind === 'curated-icon')).toBe(false)
+  expect(() => writeCertifiedColdRouteGraphSvg('flowchart LR\nA@{ shape: diamond, icon: "book", form: "square", label: "Mixed" }', {}, {})).toThrow()
+})
+
+test('known media keeps original grouped/top-label/transformed text source policy and refuses unrelated media', () => {
+  for (const form of ['square', 'rounded', 'circle']) for (const pos of ['t', 'b']) {
+    const source = `---\ntitle: Original icon title\n---\nflowchart TD\nsubgraph P[Actual grouped artwork]\nA@{ icon: "fa&<book fa-book", form: "${form}", label: "Read<br/>Actual docs", pos: "${pos}", h: 72 }\nend\nA --> B[Done]`
+    const options = { style: { roles: { node: { textTransform: 'uppercase' as const, fontSize: 17 }, group: { cornerRadius: 7 } } } }
+    const output = writeCertifiedColdRouteGraphSvg(source, options, {}).output
+    expect(output.svg).toBe(renderMermaidSVG(source, options))
+    expect(output.svg).toContain('data-icon="fa&amp;&lt;book fa-book"')
+    expect(output.surfaces.filter(surface => surface.geometry.kind === 'curated-icon')).toHaveLength(2)
+    expect(readConstructedGraphPaintInputs(output).creation.uncertain).toBe(false)
+    expect(output.viewport.sourcePolicy).toBeDefined()
+  }
+  for (const source of [
+    'flowchart LR\nA@{ shape: diamond, icon: "book", label: "Mixed" }',
+    'flowchart LR\nA@{ icon: "book", img: "https://example.test/image.svg", label: "Mixed" }',
+  ]) expect(() => writeCertifiedColdRouteGraphSvg(source, {}, {})).toThrow()
+})
