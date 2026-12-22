@@ -265,7 +265,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       if (stroke.dash !== undefined && !/^(?:4 4|8 4)$/.test(stroke.dash)) refuse()
     }
     if (recipe.style === 'invisible' ? stroke !== undefined || resources !== undefined : !stroke) refuse()
-    if (resources) ;
+
     for (const marker of [resources?.start, resources?.end]) if (marker && originalMarkers.get(marker.id) !== marker) throw new TypeError('Connector marker does not belong to its definitions')
     operations.push(({ identity, ...(bound ? { sourcePath: bound.path } : {}), metadata: ({ ...metadata, classNames: metadata.classNames }), route, ...(stroke ? { stroke } : {}), ...(resources?.start ? { markerStart: resources.start.id } : {}), ...(resources?.end ? { markerEnd: resources.end.id } : {}) }))
     const token = ({ kind: 'connector' as const, index: operations.length - 1 })
@@ -285,7 +285,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     for (const field of ['visibility', 'conditionalPaint', 'surfaceFragment', 'overlapGroup', 'channels', 'transform', 'childPaints']) if ((fields as unknown as Record<string, unknown>)[field] !== undefined) refuse()
     if (fields.owner && (fields.owner.id !== identities.entries[owner]!.id || fields.owner.role !== identities.entries[owner]!.role)) refuse()
     const attributes = fields.attributes
-    if (attributes) ;
+
     if (fields.identity !== undefined) refuse()
     const identity = identities.intern({ id: fields.id, role: fields.role, ...(attributes?.className ? { classNames: attributes.className.split(' ') } : {}), ...(identities.entries[owner]!.id !== fields.id || identities.entries[owner]!.role !== fields.role ? { parent: owner } : {}) })
     if (token.kind === 'shape' && token.fields.solidFill !== undefined && (!options.document || token.fields.solidFill !== true || !(['state-start', 'state-end', 'state-fork', 'state-join'].includes(nodeShapes.get(owner) ?? '') || nativePrograms.has(sourceBox ?? -1) && ['fork', 'f-circ', 'fr-circ'].includes(nativePrograms.get(sourceBox ?? -1)!.semanticShape ?? '')))) refuse()
@@ -431,7 +431,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     // no Scene node or caller attribute bag enters the pending registry.
     for (const key of ['visibility', 'conditionalPaint', 'surfaceFragment', 'overlapGroup', 'channels', ...(groupRotation ? [] : ['transform'])]) if ((fields as unknown as Record<string, unknown>)[key] !== undefined) refuse()
     if (fields.identity !== undefined) refuse()
-    if (fields.attributes) ;
+
     const common = { id: fields.id, role: fields.role, paint: fields.paint, ...(fields.owner ? { owner: ({ ...fields.owner }) } : {}), ...(fields.attributes ? { attributes: ({ ...fields.attributes }) } : {}) }
     if (token.kind === 'shape') {
       const original = token.fields, geometry = captureNodeGeometry(original.geometry)
@@ -903,7 +903,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   }
   const boundTitle = (title: RouteTitle, fields: Parameters<DrawingFactory<GraphToken | null>['text']>[0]): GraphToken => {
     if (!native || title !== native.title || fields.id !== 'diagram-title' || fields.role !== 'title' || fields.block !== title.block || fields.text !== title.text || fields.x !== slab.points.x[title.anchor] || fields.y !== slab.points.y[title.anchor] || fields.anchor !== 'middle') refuse()
-    if (fields.attributes) ;
+
     for (const key of ['fontSize', 'fontWeight', 'letterSpacing'] as const) if (fields[key] !== undefined && fields[key] !== title.block[key]) refuse()
     const sourceCapture = sourceFields(write => visitTextMarkFields(fields, write))
     return storePending({ sourceCapture, kind: 'bound-leaf', leaf: ({ kind: 'prepared-text', owner: title.owner, id: fields.id, role: fields.role, point: title.anchor, block: title.block, anchor: fields.anchor, paint: fields.paint, ...(fields.attributes?.className ? { className: fields.attributes.className } : {}) }) })
@@ -1338,8 +1338,8 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         wrapper = ({ kind: 'note', owner, diagnosticId: recipe.id, publicId: recipe.publicId, className: 'state-note', target: recipe.target, side: recipe.side })
       } else if (item.kind === 'subgraph-group') {
         const recipe = item.metadata
-        if (recipe.label !== undefined) ;
-        if (recipe.parentId !== undefined) ;
+
+
         wrapper = ({ kind: recipe.kind, owner: identities.find(recipe.publicId, 'group')!, diagnosticId: recipe.id, publicId: recipe.publicId, ...(recipe.label !== undefined ? { label: recipe.label } : {}), ...(recipe.parentId ? { parentId: recipe.parentId } : {}) })
       } else {
         const recipe = item.metadata, actual = item.connector.connector
