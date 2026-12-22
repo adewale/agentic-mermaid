@@ -444,3 +444,140 @@ A missed write turns cache hits into misses or stale reads, and on
 budget-limited diagrams that can change output. A correct counter touches
 about four places in `model.ts` and their undo closures, for 0.69 ms per
 `flowchart-50` render.
+
+## Round 4, 22 December 2026, 22:35–23:25 UTC
+
+Target: integrated `basalt-backend`, `14a195775` to `4d7dd9c41` (38 source
+commits).
+
+**Correctness reviewer: nothing wrong introduced by this range.** Its checks:
+- **Public output.** All 656 real diagrams give byte-identical public SVG
+  between the two revisions, cold and warm, under five option sets:
+  - default;
+  - `style: 'blueprint'`;
+  - `style: 'look:tufte'`;
+  - padding with `idPrefix` and compact;
+  - custom colours with `['dracula', 'hand-drawn']`.
+
+  170 flowcharts rewritten as Swimlane also match.
+- **Staged against public.** The staged sync and async APIs match the public
+  render on all 656 diagrams under the same option sets. That covered 864
+  sync renders (427 cache hits), 1,296 async renders, and 8,640 renders that
+  mix the staged and original paths in either order.
+- **Hostile input.** Markup, control characters, `javascript:` links,
+  generated-looking IDs, `security: 'strict'` and non-default styles all
+  match across both paths.
+- **Caller mutation.** Mutating 70–90 fields of public layout results does
+  not reach later renders.
+
+### R4-1. The staged path re-checks fixed facts up to 13 times per render (important; decision 8)
+
+- **Where.**
+  - `src/basalt/graph/public-staging.ts`: 15 calls of
+    `assertOriginalGraphicalStaging(request)`.
+  - `src/graphical-staging-eligibility.ts:15-17`.
+  - `src/render-options-snapshot.ts:94-107` (`bindCapturedGraphicalRenderer`
+    and its `admitted` state).
+  - `src/browser-lazy/native-graphical.ts:11-15`, a closure that throws on
+    `undefined`.
+  - `src/graphical-staging-slot.ts`, which only re-exports.
+  - Introduced by `a6ecf25b1`, `ce99443fe`, `cedfd241f` and `63e16c9e4`.
+- **Claim.** Eligibility is decided once at the top of `renderStagedGraph`.
+  Every later check guards against "graphical hooks changed during the
+  request", but every input is fixed for the life of a request:
+  - the frozen request and plan, with the captured family and backend;
+  - the frozen family descriptor;
+  - the hook constants;
+  - the default backend, enrolled once (`registerBuiltInBackend` throws on
+    a second registration);
+  - the request's own render options;
+  - the drawing function. `inheritDirectDrawing` (`src/scene/drawing.ts:301`)
+    is not public, and its one production caller
+    (`src/browser-lazy/family.ts:30`) passes a fresh function, so
+    `current` is never rewritten.
+
+  The result is a stability check repeated through the pipeline, plus a
+  closure chain that keeps an admission state. Decision 8 removes both.
+- **Evidence.**
+  - Cross-examination ran an attack from a trusted host text-measurement
+    callback during a staged render. It tried to reassign the default
+    backend, register a backend as `default`, re-register `flowchart`, and
+    render nested on both paths.
+  - Every mutation was refused. The eligibility check ran 32 times and never
+    returned false, and the output was byte-identical.
+  - The three test scenarios that reach "drift" do so only by calling the
+    internal `inheritDirectDrawing` on a lowering that already has a drawing
+    function, which production never does. They are
+    `children/basalt/public-staging.ts:79-99`,
+    `children/basalt/public-staging-async.ts:94` and
+    `children/basalt/lazy-native-acquisition.ts:18-28`.
+- **Suggested change.**
+  - Keep the one eligibility check, and delete
+    `assertOriginalGraphicalStaging` with its call sites and those test
+    scenarios.
+  - Have `bindCapturedGraphicalRenderer` return `selected` as is, and have
+    `resolveNativeGraphicalRendererFor` return `renderStagedGraph`.
+  - Fold `graphical-staging-slot.ts` into its owner.
+  - The same unreachable drift comparison
+    (`directDrawingOf === originalDirectDrawingOf`) exists in older code,
+    `src/scene/positioned.ts` and `src/positioning.ts:79`, and goes when
+    the original pipeline retires.
+- **Confirm.**
+  - No `assertOriginalGraphicalStaging` remains.
+  - The staging and lazy-native tests pass, and the staged and public
+    digests are unchanged (G1 and G4).
+
+Response:
+
+### R4-2. The icon names `constructor` and `__proto__` crash the renderer (minor; already present at `14a195775`)
+
+- **Where.**
+  - `src/architecture/icons.ts:82`, `COMPATIBILITY_ALIASES[raw]`.
+  - `src/mindmap/icons.ts:32`, `LOCAL_ICONS[localName]`.
+  - Plain object literals are read by bracket lookup, so inherited names
+    resolve.
+- **Claim.** A crash on authored input is an invariant break.
+  - **Reachable names.** Names are lowercased first, and architecture names
+    must match `/^[a-z0-9][a-z0-9:_/-]*$/`. That leaves `constructor` in
+    architecture, and `constructor` and `__proto__` in mindmap.
+  - **Wrong public data.** The public `resolveArchitectureIcon('constructor')`
+    returns `canonicalName: "mdi:function Object() { [native code] }"` with
+    `path: undefined`.
+  - **Further reach.** The same false hit reaches the mindmap renderer,
+    flowchart icon measurement, treeview, and the agent body's
+    unknown-icon warning.
+- **Evidence.** These sources crash at both `14a195775` and `4d7dd9c41`,
+  reproduced by both reviewers and the owner's session:
+  - `architecture-beta\n service a(constructor)[A]\n service b(server)[B]\n a:R --> L:b`;
+  - `flowchart LR\n A@{ icon: "constructor", label: "x" } --> B`;
+  - a mindmap node with `::icon(fa fa-__proto__)`.
+- **Suggested change.** Guard both lookups with `Object.hasOwn`, as
+  line 85 of the architecture resolver already does for `MDI_PATHS`. Do not
+  reject these names at admission: they should draw as unresolved icons.
+- **Confirm.** A table-driven resolver case:
+  - `resolveArchitectureIcon('constructor')` is `null`;
+  - the mindmap resolver returns `null` for `constructor` and
+    `fa fa-__proto__`;
+  - the three sources render with the text fallback.
+
+Response:
+
+### R4-3. `profile.mjs` profiled the direct entry point, not the staged public API (minor)
+
+- **Where.** `eval/basalt/probe/profile.mjs`. Its `basalt` arm called
+  `writeCertifiedColdRouteGraphSvg`, which skips paint certification, and
+  only the Basalt arm turned caches off.
+- **Status.** Fixed by the owner's session in `0899cf5a8`:
+  - `basalt` is now the staged public API;
+  - the direct entry point is `basalt-direct`;
+  - every arm runs with caches off;
+  - `real:<id>` profiles a real diagram.
+
+Response: fixed in `0899cf5a8`.
+
+**Memory note from the design reviewer.** After the full corpus and a GC,
+staged heap is about 4.8 MB above public. Most of that is compiled code for
+the second pipeline: `Structure`, function executables and code blocks
+together account for about 4.3k of the 5.5k-object difference. The gap does
+not grow with the corpus (4.5 MB on 22 diagrams), and data objects differ
+little. It leaves only when cutover deletes the original path.
