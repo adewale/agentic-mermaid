@@ -1,5 +1,5 @@
 import { freezeOwnedDrawingData } from './owned-data.ts'
-import type { SceneNode, SceneDoc, ConnectorMark } from './ir.ts'
+import type { SceneNode, SceneDoc, ConnectorMark, MarkerDescriptor } from './ir.ts'
 import type { ScenePaintGeometryInspection, ScenePaintGeometry } from './inspection.ts'
 import { scanSvgStartTags, decodedSvgAttributeValue } from '../svg-structure.ts'
 import { serializeMarkerResource } from './marker-resources.ts'
@@ -54,6 +54,68 @@ export function directPaintMarkupCost(value: unknown, pay: (count?: number) => b
     if (!Number.isSafeInteger(cost) || cost > maxOperations) return undefined
   }
   return cost
+}
+
+/** Original occurrence and marker-reference reservation, independent of a
+ * Scene representation. Source adapters keep their actual lazy property reads. */
+export function reserveDirectPaintOccurrence(labelCount: number, pay: (count?: number) => boolean): boolean { return pay(2 * (1 + labelCount)) }
+export function retainDirectPaintMarkerReferences(
+  read: { start(): MarkerDescriptor | undefined; mid(): readonly MarkerDescriptor[]; end(): MarkerDescriptor | undefined },
+  references: MarkerDescriptor[], pay: (count?: number) => boolean,
+): void {
+  const reference = (marker: MarkerDescriptor | undefined): void => { if (marker && pay(2)) references.push(marker) }
+  reference(read.start())
+  for (const marker of read.mid()) { if (!pay()) break; reference(marker) }
+  reference(read.end())
+}
+export interface DirectPaintDefinitionTag<R> {
+  readonly name: string
+  readonly attributeCount: number
+  marker(): { readonly id: string | undefined; readonly ended: boolean; bytes(): R }
+}
+export interface DirectPaintDefinitionsRead<R> {
+  readonly characters: number
+  tags(): Iterable<DirectPaintDefinitionTag<R>>
+}
+/** Character and tag work stays in the original order. A typed emitter can
+ * supply its actual closed events; the existing lexical adapter remains below. */
+export function captureDirectPaintDefinitions<R>(
+  read: DirectPaintDefinitionsRead<R>, resources: Map<string, R | undefined>,
+  pay: (count?: number) => boolean, uncertain: () => void,
+): boolean {
+  if (!pay(read.characters * 8)) return false
+  for (const tag of read.tags()) {
+    if (!pay(tag.attributeCount + 1)) break
+    if (tag.name !== 'marker') continue
+    const marker = tag.marker()
+    if (!marker.id || !marker.ended || resources.has(marker.id)) { uncertain(); continue }
+    const bytes = marker.bytes()
+    if (!pay(2)) break
+    resources.set(marker.id, bytes)
+  }
+  return true
+}
+/** Existing resource verification controller. Expected literal programs are
+ * produced by the same original resource writer, never caller-supplied costs. */
+export function verifyDirectPaintMarkerResources<R, E>(
+  references: readonly MarkerDescriptor[], resources: ReadonlyMap<string, R | undefined>,
+  pay: (count?: number) => boolean, maxOperations: number, owned: boolean, uncertain: () => void,
+  read: { expected(marker: MarkerDescriptor): E; characters(expected: E): number; same(actual: R | undefined, expected: E): boolean },
+): void {
+  const checked = new Map<string, MarkerDescriptor>()
+  for (const marker of references) {
+    if (!pay()) break
+    try {
+      if (!pay(2)) break
+      const prior = checked.get(marker.id)
+      if (prior && sameDirectPaintData(prior, marker, pay, owned)) continue
+      const cost = directPaintMarkupCost(marker, pay, maxOperations)
+      if (cost === undefined || !pay(cost * 2)) { uncertain(); break }
+      const expected = read.expected(marker)
+      if (!pay(read.characters(expected) * 3) || !read.same(resources.get(marker.id), expected)) uncertain()
+      else if (pay(2)) checked.set(marker.id, marker)
+    } catch { uncertain() }
+  }
 }
 
 export const MAX_OCCLUSION_OPERATIONS = 400_000
@@ -261,7 +323,6 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
     try { return owned ? freezeOwnedDrawingData(value, pay) : copy(value) as T } catch { return undefined }
   }
   const same = (a: unknown, b: unknown): boolean => sameDirectPaintData(a, b, pay, owned)
-  const markupCost = (value: unknown): number | undefined => directPaintMarkupCost(value, pay, maxOperations)
   return {
     snapshot,
     same,
@@ -296,24 +357,16 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       // Reserve the actual occurrence's custody records before inspection.
       // Every inline label can add one primitive; noninline labels only make
       // this a conservative upper bound. Failed reservations are conditional.
-      if (!pay(2 * (1 + (node.kind === 'connector' ? node.labels.length : 0)))) return false
+      if (!reserveDirectPaintOccurrence(node.kind === 'connector' ? node.labels.length : 0, pay)) return false
       if (node.kind === 'connector') {
-        const reference = (marker: typeof node.markers.start): void => { if (marker && pay(2)) references.push(marker) }
-        reference(node.markers.start)
-        for (const marker of node.markers.mid) { if (!pay()) break; reference(marker) }
-        reference(node.markers.end)
+        retainDirectPaintMarkerReferences({ start: () => node.markers.start, mid: () => node.markers.mid, end: () => node.markers.end }, references, pay)
       } else if (node.kind === 'document' && node.element === 'definitions') {
-        if (!pay(svg.length * 8)) return false
-        for (const tag of scanSvgStartTags(svg)) {
-          if (!pay(tag.attributes.length + 1)) break
-          if (tag.name !== 'marker') continue
-          const id = decodedSvgAttributeValue(tag, 'id')
-          const end = svg.indexOf('</marker>', tag.end)
-          if (!id || end < 0 || resources.has(id)) { uncertain = true; continue }
-          const bytes = svg.slice(tag.start, end + 9).replace(/(^|\n)[ \t]+(?=<)/g, '$1')
-          if (!pay(2)) break
-          resources.set(id, bytes)
-        }
+        if (!captureDirectPaintDefinitions({ characters: svg.length, *tags() {
+          for (const tag of scanSvgStartTags(svg)) yield { name: tag.name, attributeCount: tag.attributes.length, marker() {
+            const id = decodedSvgAttributeValue(tag, 'id'), end = svg.indexOf('</marker>', tag.end)
+            return { id, ended: end >= 0, bytes: () => svg.slice(tag.start, end + 9).replace(/(^|\n)[ \t]+(?=<)/g, '$1') }
+          } }
+        } }, resources, pay, markUncertain)) return false
       }
       return !budget.exhausted
     },
@@ -324,20 +377,11 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       return { node: captured, conditional: false }
     },
     finish(inspection: ScenePaintGeometryInspection, header: Omit<SceneDoc, 'parts'>): void {
-      const checked = new Map<string, (typeof references)[number]>()
-      for (const marker of references) {
-        if (!pay()) break
-        try {
-          if (!pay(2)) break
-          const prior = checked.get(marker.id)
-          if (prior && same(prior, marker)) continue
-          const cost = markupCost(marker)
-          if (cost === undefined || !pay(cost * 2)) { uncertain = true; break }
-          const expected = serializeMarkerResource(marker, { indent: 0 }).replace(/(^|\n)[ \t]+(?=<)/g, '$1')
-          if (!pay(expected.length * 3) || resources.get(marker.id) !== expected) uncertain = true
-          else if (pay(2)) checked.set(marker.id, marker)
-        } catch { uncertain = true }
-      }
+      verifyDirectPaintMarkerResources(references, resources, pay, maxOperations, owned, markUncertain, {
+        expected: marker => serializeMarkerResource(marker, { indent: 0 }).replace(/(^|\n)[ \t]+(?=<)/g, '$1'),
+        characters: expected => expected.length,
+        same: (actual, expected) => actual === expected,
+      })
       // Paid in observe before these immutable occurrences were created.
       // Conditional fallback occurrences already prohibit P, even if rewrapped.
       for (const primitive of inspection.primitives) if (primitive.visibility !== 'conditional') emittedOccurrences.add(primitive)

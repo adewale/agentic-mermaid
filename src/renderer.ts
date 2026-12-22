@@ -1,3 +1,4 @@
+import { pathGeometry } from './scene/node-path-literals.ts'
 import { connectorPolylineGeometry, visitConnectorPolylineGeometryFields, visitConnectorPathGeometryFields } from './scene/connector-geometry.ts'
 import { pathGeometry, visitPathGeometryFields } from './scene/node-path-literals.ts'
 import { visitGroupMarkFields, drawPathArtworkProgram, type MarkFieldWrite } from './scene/marks.ts'
@@ -6,7 +7,7 @@ import type { SceneOwner, SceneRole, Geometry, MarkPaint } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphConnectorSourceProgram, type GraphConnectorGeometryProgram, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, visitGraphMarkerDefinitionsParts, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphHeaderBandRecipe, type GraphConnectorRecipe, type GraphConnectorSourceProgram, type GraphConnectorGeometryProgram, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -220,7 +221,9 @@ function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderSt
 export function drawGraphMarkerDefinitions<T>(marks: DrawingFactory<T>, markerResources: readonly MarkerDescriptor[], colors: DiagramColors): T {
   if (marks.graphMarkerDefinitions) return marks.graphMarkerDefinitions({ id: 'defs', markerResources, colors })
   const shadow = buildShadowDefs(colors)
-  return marks.definitions({ id: 'defs', markerResources }, ['<defs>', serializeMarkerResources(markerResources), ...(shadow ? [shadow] : []), '</defs>'].join('\n'))
+  let svg = ''
+  visitGraphMarkerDefinitionsParts(serializeMarkerResources(markerResources), shadow || undefined, part => { svg += part }, part => { svg += part }, part => { svg += part })
+  return marks.definitions({ id: 'defs', markerResources }, svg)
 }
 /** Existing final draw-order identity allocation, shared before paint writes. */
 export function graphEdgeOccurrences<Ref>(references: readonly Ref[], metadata: (reference: Ref) => ReturnType<GraphEdgeDrawingFactory<never, Ref>['metadata']>, pointCount: (reference: Ref) => number, nodeAndGroupIds: ReadonlySet<string>) {
@@ -293,6 +296,11 @@ function groupSurface(fill: string, colors: DiagramColors, backdrop?: string): s
 export function graphGroupChildIds(id: string) {
   return { frame: `group-rect:${id}`, header: `group-header:${id}`, outline: `group-outline:${id}`, divider: `group-divider:${id}`, label: `group-label:${id}`, separator: (index: number) => `region-separator:${id}:${index}` }
 }
+/** Original group-header Shape constructor input, shared with the closed
+ * pending path operation without constructing its compatibility d string. */
+export function graphHeaderBandFields<G extends { readonly kind: 'path' }>(recipe: GraphHeaderBandRecipe, geometry: G) {
+  return { id: recipe.id, role: 'group-header' as const, geometry, paint: recipe.paint }
+}
 const positionedGroupFactory = {
   metadata: (group: PositionedGroup) => group,
   frame: (group: PositionedGroup) => group,
@@ -303,7 +311,7 @@ const positionedGroupFactory = {
   band<T>(marks: DrawingFactory<T>, _group: PositionedGroup, recipe: Parameters<GraphGroupDrawingFactory<T, PositionedGroup>['band']>[2]): T {
     if (marks.graphHeaderBand) return marks.graphHeaderBand(recipe)
     const d = recipe.side ? sideRoundedRectPath(recipe.x, recipe.y, recipe.width, recipe.height, recipe.radius, recipe.side) : topRoundedRectPath(recipe.x, recipe.y, recipe.width, recipe.height, recipe.radius)
-    return marks.shape({ id: recipe.id, role: 'group-header', geometry: { kind: 'path', d }, paint: recipe.paint })
+    return marks.shape(graphHeaderBandFields(recipe, pathGeometry(d)))
   },
 }
 /** Whole existing group program, preserving root order and inherited backdrop. */

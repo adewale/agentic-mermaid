@@ -32,7 +32,7 @@ import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import { directDrawingOf, drawingHeaderFields, type DrawingProducer } from '../scene/drawing.ts'
 import { createOwnedDirectPaintRecorder } from '../scene/inspection.ts'
-import { createDirectPaintEmission, directEmissionWorkOf, createPaintWork, readDirectPaintHeader, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
+import { createDirectPaintEmission, directEmissionWorkOf, hasDirectEmissionOccurrence, createPaintWork, readDirectPaintHeader, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
 import { certifyDirectPaint, paintPathRings } from '../scene/paint-certification.ts'
 import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.ts'
 import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
@@ -44,7 +44,7 @@ import { scanSvgStartTags } from '../svg-structure.ts'
 import type { DiagramColors } from '../theme.ts'
 import { writeGraphDocument, writeFinalGraphSvg, isConstructedGraphSvg, readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
 import { lowerGraphScene, lowerGraphDrawing, graphDrawingAppearance } from '../renderer.ts'
-import { recordGraphDocument, recordRouteGraphDocument, writeRouteGraphSvg, isRecordedGraphDocument, recordGraphConnectors, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
+import { recordGraphDocument, recordRouteGraphDocument, writeRouteGraphSvg, isRecordedGraphDocument, recordGraphConnectors, writeGraphConnectors, readRecordedGraphEmissionWork } from '../basalt/svg/graph-connectors.ts'
 import { recordGraphNode, writeGraphNode } from '../basalt/svg/graph-node.ts'
 import { shapeOutline } from '../shape-outline.ts'
 import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
@@ -1391,6 +1391,57 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       expect(binding.creation.complete).toBe(false)
       expect(binding.creation.uncertain).toBe(false)
     }
+  })
+
+  test('actual source emission counters bind the emitted resource program and retain the original allowance', () => {
+    const fixtures = [
+      { source: 'flowchart LR', options: {} },
+      { source: 'flowchart LR\nA[Alpha]', options: {} },
+      { source: 'flowchart LR\nsubgraph outer [Actual outer]\nsubgraph inner [Actual inner]\nA[Alpha] -->|Read| B(Beta)\nend\nend', options: { shadow: true } },
+      { source: 'flowchart LR\nA@{shape:docs,label:"Sheets"} --> B@{shape:delay,label:"Delay"}', options: {} },
+      { source: 'flowchart LR\nA@{icon:"book",label:"Known"} --> B@{icon:"fa:user",label:"Fallback"} --> I@{img:"https://example.test/a.png",label:"Image"}', options: {} },
+
+      { source: 'flowchart LR\nA o--o B\nA x--x B', options: {} },
+      { source: 'flowchart LR\nA named@-->|"Read<br/>界"| B\nnamed@{ curve: basis }', options: { shadow: true, compact: true, idPrefix: 'source-' } },
+      { source: '---\ntitle: Actual title\n---\nflowchart LR\nA -->|Caption| B', options: { style: { roles: { edge: { bendRadius: 7.125 } } } } },
+      { source: 'flowchart LR\nA -->|Actual retained block| B', options: {}, points: 28005 },
+      { source: 'flowchart LR\nA -->|Actual retained block| B', options: { style: { roles: { edge: { bendRadius: .125 } } } }, points: 19995, sourceRefuses: true },
+    ] satisfies Array<{ source: string; options: RenderOptions; points?: number; sourceRefuses?: true }>
+    for (const fixture of fixtures) {
+      const { source, options } = fixture, value = nativeRouteRequest(source, options)
+      if (fixture.points !== undefined) {
+        const count = fixture.points, route = value.state.pathPoints(value.state.edges[0]!.path), first = route[0]!, last = route.at(-1)!
+        value.state.setRoute(0, Array.from({ length: count }, (_, at) => ({ x: first.x + (last.x - first.x) * at / (count - 1), y: first.y + (last.y - first.y) * at / (count - 1) + (at > 0 && at < count - 1 && at % 2 ? 1 : 0) })))
+      }
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+      const binding = readConstructedGraphPaintInputs(output), oracle = currentGraphWriterOracle(value, source, options, recorded)
+      if (fixture.sourceRefuses) {
+        expect(() => drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)).toThrow('bounded SVG path data')
+        expect(binding.sourceEmission.exhausted).toBe(true)
+        expect(binding.sourceEmission.outsideOriginalLimits[0]?.kind).toBe('path-data-length')
+        expect(binding.sourceEmission.complete).toBe(false)
+        continue
+      }
+      const original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true), expected = directEmissionWorkOf(original.paint)
+      if (!expected) throw new Error('Expected the actual original source allowance')
+      expect(binding.sourceEmission.header).toEqual(original.header)
+      expect(binding.sourceEmission.missingCaptureFacts).toBe(0)
+      expect(binding.sourceEmission.outsideOriginalLimits).toEqual([])
+      expect(binding.sourceEmission.operations).toBe(expected.operations)
+      expect(binding.sourceEmission.exhausted).toBe(expected.exhausted)
+      expect(binding.sourceEmission.uncertain).toBe(expected.uncertain)
+      expect(binding.sourceEmission.complete).toBe(false)
+      expect(binding.sourceEmission.observations.map(value => ({ key: value.key, observed: value.observed }))).toEqual(original.paint.primitives.map(value => ({ key: value.key, observed: hasDirectEmissionOccurrence(value) })))
+    }
+    const first = nativeRouteRequest('flowchart LR\nA --> B'), second = nativeRouteRequest('flowchart LR\nC --> D')
+    const firstRecord = recordRouteGraphDocument(first.state, first.canvas, first.request), secondRecord = recordRouteGraphDocument(second.state, second.canvas, second.request), components = writeGraphConnectors(firstRecord)
+    expect(firstRecord.geometry.boxes.x.length).toBe(secondRecord.geometry.boxes.x.length)
+    expect(() => readRecordedGraphEmissionWork(secondRecord, components)).toThrow('actual written components')
+    expect(() => readRecordedGraphEmissionWork(firstRecord, { ...components })).toThrow('actual written components')
+    const checkpoint = first.state.checkpoint(), row = first.state.nodes[0]!, box = first.state.box(row.box)
+    first.state.geometry.setBox(row.box, { owner: row.owner, role: 'node', ...box, x: box.x + 1, right: box.right + 1 })
+    first.state.rollback(checkpoint)
+    expect(() => readRecordedGraphEmissionWork(firstRecord, components)).toThrow()
   })
 
   test('resources, final occurrences and prepared companion labels match the old renderer on the same current geometry', () => {
