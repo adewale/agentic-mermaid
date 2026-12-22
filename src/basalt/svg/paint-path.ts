@@ -1,3 +1,4 @@
+import { mapGroupLanePathProgram, visitGroupLanePathLiteral } from '../../scene/group-lane-path.ts'
 import { visitGraphConnectorPathLiteral } from './connector-literal.ts'
 import { consumePathCharacters, createPathBoundsRead, type TypedPathSegment, typedPathArgumentCount } from '../../scene/bounds.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
@@ -58,7 +59,14 @@ export function readWrittenGraphPath(output: WrittenGraphDocument, surfaceIndex:
   }
   const point = (index: number) => ({ x: view.points.x[index]!, y: view.points.y[index]! })
   const literal = (write: NodePathLiteralWrite): void => {
-    if (geometry.kind === 'image-landscape') {
+    if (geometry.kind === 'group-lane-path') {
+      const frame = (at: number): Rectangle => {
+        const b = view.boxes
+        if (b.owner[at] !== surface.declaredOwner || b.role[at] !== 'group') throw new TypeError('Written lane path lost its actual owner-bound frame')
+        return { x: b.x[at]!, y: b.y[at]!, width: b.width[at]!, height: b.height[at]!, right: b.right[at]!, bottom: b.bottom[at]! }
+      }
+      visitGroupLanePathLiteral(mapGroupLanePathProgram(geometry.program, frame, frame), (part, kind) => write(kind === 'number' ? formatSvgNumber(Number(part)) : part, kind))
+    } else if (geometry.kind === 'image-landscape') {
       const a = point(geometry.vertices[0]), b = point(geometry.vertices[1]), c = point(geometry.vertices[2]), d = point(geometry.vertices[3]), e = point(geometry.vertices[4])
       imageLandscapePathLiteral(write, String, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, e.x, e.y)
     } else if (geometry.kind === 'semantic-path') visitSemanticPathRefs(geometry.program, point, formatSvgNumber, write)

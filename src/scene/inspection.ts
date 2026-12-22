@@ -302,6 +302,16 @@ export function directPaintOccurrenceMatrix(parent: AffineMatrix | undefined, tr
   return !parent && !transform() ? IDENTITY_PAINT_MATRIX : Object.freeze(composeMatrices(parent ?? IDENTITY_MATRIX, transformMatrix(transform())))
 }
 
+/** Original parent decision, including an identity parent for own transforms. */
+export function directPaintParentTransform(parent: AffineMatrix | undefined, transform: () => SceneTransform | undefined): SceneTransform | undefined {
+  const [a, b, c, d, e, f] = parent ?? IDENTITY_MATRIX
+  return parent || transform() ? { kind: 'matrix', a, b, c, d, e, f } : undefined
+}
+
+function retainTurnedPaintOutline(primitive: ScenePaintGeometry, matrix: AffineMatrix, own: Rectangle | undefined): void {
+  if (own && finite(own)) turnedOutlines.set(primitive, Object.freeze([{ x: own.x, y: own.y }, { x: own.right, y: own.y }, { x: own.right, y: own.bottom }, { x: own.x, y: own.bottom }].map(point => Object.freeze(transformPoint(point, matrix)))))
+}
+
 /** Feed direct occurrences directly without allocating intermediate entries. */
 export function createOwnedDirectPaintRecorder(header: PaintInspectionHeader) {
   const recorder = createPaintRecorder(header, undefined, true)
@@ -362,8 +372,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
     const owner = explicitOwner ?? node.owner ?? ancestors.at(-1) ?? node.identity ?? { id: node.id, role: node.role }
     const source = direct ? directPaintSource(node) : undefined
     const hidden = groupOpacity === 0 || nonPainting(node)
-    const [a, b, c, d, e, f] = parent ?? IDENTITY_MATRIX
-    const parentTransform: SceneTransform | undefined = parent || node.transform ? { kind: 'matrix', a, b, c, d, e, f } : undefined
+    const parentTransform = directPaintParentTransform(parent, () => node.transform)
     const matrix = directPaintOccurrenceMatrix(parent, () => node.transform)
     const bounds = hidden ? undefined : nodePaintBounds(node, parentTransform, documentFont)
     const measured = !!bounds && finite(bounds)
@@ -385,7 +394,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
     // box would misstate it, so such a primitive keeps only its bounds.
     if (measured && (matrix[1] !== 0 || matrix[2] !== 0) && (node.kind === 'text' || node.kind === 'shape') && node.paint.vectorEffect !== 'non-scaling-stroke') {
       const own = nodePaintBounds({ ...node, transform: undefined }, undefined, documentFont)
-      if (own && finite(own)) turnedOutlines.set(primitive, Object.freeze([{ x: own.x, y: own.y }, { x: own.right, y: own.y }, { x: own.right, y: own.bottom }, { x: own.x, y: own.bottom }].map(point => Object.freeze(transformPoint(point, matrix)))))
+      retainTurnedPaintOutline(primitive, matrix, own)
     }
     retain(primitive, { direct: source, node: source ? undefined : node, matrix, untransformed: untransformed && !node.transform }, () => node.kind === 'text' && !hidden ? node.measurement === 'prepared' ? 'prepared' : 'fallback' : undefined)
     if (node.kind === 'connector') node.labels.forEach((label, labelIndex) => {
@@ -411,8 +420,10 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
   }
   return {
     leaf,
-    read(occurrence: Omit<ScenePaintGeometry, 'order'>, source: DirectPaintReadSource, matrix: AffineMatrix, untransformed: boolean): ScenePaintGeometry {
-      return retain(Object.freeze({ ...occurrence, order: primitives.length }), { reads: source, matrix, untransformed }, () => occurrence.kind === 'text' && occurrence.coverage !== 'non-painting' ? occurrence.text?.measurement === 'prepared' ? 'prepared' : 'fallback' : undefined)
+    read(occurrence: Omit<ScenePaintGeometry, 'order'>, source: DirectPaintReadSource, matrix: AffineMatrix, untransformed: boolean, ownBounds?: () => Rectangle | undefined): ScenePaintGeometry {
+      const primitive = Object.freeze({ ...occurrence, order: primitives.length })
+      if (occurrence.coverage === 'measured' && (matrix[1] !== 0 || matrix[2] !== 0) && (source.kind === 'text' || source.kind === 'shape') && source.paint.vectorEffect !== 'non-scaling-stroke' && ownBounds) retainTurnedPaintOutline(primitive, matrix, ownBounds())
+      return retain(primitive, { reads: source, matrix, untransformed }, () => occurrence.kind === 'text' && occurrence.coverage !== 'non-painting' ? occurrence.text?.measurement === 'prepared' ? 'prepared' : 'fallback' : undefined)
     },
     finish: (): ScenePaintGeometryInspection => Object.freeze({ version: 1, family: header.family, bounds: Object.freeze({ width: header.width, height: header.height }), primitives: Object.freeze(primitives), coverage: Object.freeze(coverage) }),
   }

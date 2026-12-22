@@ -266,7 +266,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       // These existing templates interpolate raw Float64 operands, unlike
       // ordinary numeric attributes. Keep the actual written boundary.
       pathData = groupLanePathData(mapGroupLanePathProgram(op.program, frame, frame))
-      geometry = attribute('d', pathData)
+      geometry = attribute('d', pathData, value => { pathData = value })
       const observe = (at: number): number => surfaceSlab.appendBox({ owner: op.owner, role: 'group', ...frame(at) })
       facts = Object.freeze({ kind: 'group-lane-path', program: mapGroupLanePathProgram(op.program, observe, observe) })
     } else if (op.kind === 'curated-icon') {
