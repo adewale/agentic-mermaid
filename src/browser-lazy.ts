@@ -4,7 +4,7 @@ import type { FamilyDescriptor } from './agent/families.ts'
 import type { RenderOptions } from './types.ts'
 import { detectBrowserBuiltinFamilyFromFirstLine, type BrowserBuiltinFamilyId } from './browser-lazy/generated/catalog.ts'
 import { mermaidFirstLine } from './mermaid-source-wrapper.ts'
-import { captureGraphicalSelection, type FamilyStagedGraphicalResolver } from './graphical-staging-slot.ts'
+import { captureGraphicalSelection, type FamilyStagedGraphicalResolver } from './render-options-snapshot.ts'
 
 type FamilyModule = { default: FamilyDescriptor; resolveNativeGraphicalRenderer?: FamilyStagedGraphicalResolver }
 type FamilyLoader = () => Promise<FamilyModule>
