@@ -58,7 +58,7 @@ test('actual known-icon source producer preserves body, artwork pose, child iden
         if (drawn.kind !== 'group') throw new Error('Missing actual artwork group')
         const normalized: Record<PropertyKey, unknown> = {}
         groupSource(drawn.open, drawn.close, drawn.children, (key, value) => { normalized[key] = value })
-        expect(normalized).toEqual(drawn)
+        expect<unknown>(normalized).toEqual(drawn)
         return drawn
       },
     }

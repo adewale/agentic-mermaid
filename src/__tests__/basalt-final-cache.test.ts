@@ -183,7 +183,7 @@ test('a live original cache entry builds fresh drawing-only columns and preserve
       expect(drawing.geometry.identity).not.toBe(fresh.geometry.identity)
       expect(drawing.nodes.map(row => row.source.id)).toEqual(original.nodes.map(row => row.id))
       expect(drawing.nodes.map(row => [drawing.geometry.boxes.x[row.box], drawing.geometry.boxes.y[row.box], drawing.geometry.boxes.width[row.box], drawing.geometry.boxes.height[row.box]])).toEqual(original.nodes.map(row => [row.x, row.y, row.width, row.height]))
-      expect(drawing.nodes.map(row => row.labelBlock)).toEqual(original.nodes.map(row => row.labelBlock))
+      expect<unknown>(drawing.nodes.map(row => row.labelBlock)).toEqual(original.nodes.map(row => row.labelBlock))
       for (const [at, row] of drawing.edges.entries()) {
         const start = drawing.geometry.paths.pointStart[row.path]!, count = drawing.geometry.paths.pointCount[row.path]!
         expect(Array.from({ length: count }, (_, index) => drawing.point(start + index))).toEqual(original.edges[at]!.points)

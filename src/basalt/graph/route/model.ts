@@ -981,7 +981,7 @@ export function restoreCachedRouteDrawing(operation: object, request: ResolvedRe
   const groupIds = new Map<string, number>(), nodeIds = new Map<string, number>()
   const frame = (at: number, semanticOwner: number, role: 'node' | 'group' | 'region') => geometry.appendBox({ owner: semanticOwner, role, ...rectangleFromSize(fields.number(at, 'x'), fields.number(at, 'y'), fields.number(at, 'width'), fields.number(at, 'height')) })
   const block = (at: number, key: string, optional = false): PixelTextBlock | undefined => {
-    const value = fields.value(at, key)
+    const value = fields.value(at, key) as PixelTextBlock
     if (value === undefined && optional) return undefined
     if (!isRetainedPixelText(value) || !isImmutablePixelTextPart(value)) throw new TypeError('Final source requires its genuine immutable preparation')
     return value
@@ -1064,7 +1064,7 @@ export function restoreCachedRouteDrawing(operation: object, request: ResolvedRe
     }
     for (const row of notes) if (geometry.boxes.owner[row.box] !== row.owner || geometry.boxes.role[row.box] !== 'region') throw new TypeError('Final note drawing association changed')
   }
-  const drawing: RouteDrawingInputs = Object.freeze({ geometry, identities, nodes, groups, edges, notes,
+  const drawing: RouteDrawingInputs = Object.freeze<RouteDrawingInputs>({ geometry, identities, nodes, groups, edges, notes,
     point(at) { return { x: geometry.points.x[at]!, y: geometry.points.y[at]! } }, verify,
     withJournal<T>(run: () => T): T { verify(); const checkpoint = geometry.checkpoint(); try { const result = run(); geometry.commit(checkpoint); return result } catch (error) { geometry.rollback(checkpoint); throw error } },
   })
