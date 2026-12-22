@@ -15,7 +15,7 @@ import { visitConnectorTerminalProjectionFields } from '../../scene/connector-te
 import { shouldDeferConnectorTerminalProjection, withDeferredTerminalProjections, payDeferredTerminalProjection } from '../../scene/deferred-terminal-projection.ts'
 import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, visitConnectorPolylineGeometryFields } from '../../scene/connector-geometry.ts'
 import { semanticChildId } from '../../scene/identity.ts'
-import { resolveMindmapIconArtwork } from '../../mindmap/icons.ts'
+import { resolveMindmapIconArtwork } from './icon-artwork.ts'
 import { type SemanticNodePathProgram } from '../../shape-outline.ts'
 import { mapSemanticPathProgram } from './semantic-path.ts'
 import { plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, graphHeaderBandFields, graphStateNoteLeaderFields, isOrdinaryImageNode, isUnknownIconNode, isKnownIconNode, isClassicNumericNodeBody, isNumericGraphNodeBody, isSemanticPathNodeBody, type GraphNodeDrawingMetadata, graphGroupChildIds } from '../../renderer.ts'

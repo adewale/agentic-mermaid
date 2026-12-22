@@ -28,7 +28,7 @@ test('existing registry literals and their owned numeric commands retain source 
   expect(resolveMindmapIcon('fa:user')).toBeNull()
 })
 
-import { resolveMindmapIconArtwork } from '../mindmap/icons.ts'
+import { resolveMindmapIconArtwork } from '../basalt/svg/icon-artwork.ts'
 import { isKnownIconNode, isUnknownIconNode, renderKnownIconNode, renderNode } from '../renderer.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
@@ -70,7 +70,7 @@ test('actual known-icon source producer preserves body, artwork pose, child iden
     }
     expect(isKnownIconNode(node)).toBe(true)
     expect(isUnknownIconNode(node)).toBe(false)
-    const numeric = renderKnownIconNode(writtenMarks, factory, node, node, style, colors, true)
+    const numeric = renderKnownIconNode(writtenMarks, factory, node, node, style, colors, true, resolveMindmapIconArtwork)
     expect(numeric).toEqual(renderNode(writtenMarks, node, 'Inter', style, colors, true))
     if (!actual) throw new Error('Artwork producer was not called')
     const source = resolveMindmapIconArtwork(icon)!
@@ -80,7 +80,7 @@ test('actual known-icon source producer preserves body, artwork pose, child iden
   const unknown = layoutGraphSync(parseMermaid('flowchart TD\nA@{ icon: "fa:user", form: "square", label: "Unregistered" }')).nodes[0]!
   expect(isKnownIconNode(unknown)).toBe(false)
   expect(isUnknownIconNode(unknown)).toBe(true)
-  expect(() => renderKnownIconNode(writtenMarks, { frame: () => unknown, path: sourcePathShape, body: () => { throw new Error('unreachable') }, artwork: () => { throw new Error('unreachable') } }, unknown, unknown, style, colors, true)).toThrow('Known icon source requires')
+  expect(() => renderKnownIconNode(writtenMarks, { frame: () => unknown, path: sourcePathShape, body: () => { throw new Error('unreachable') }, artwork: () => { throw new Error('unreachable') } }, unknown, unknown, style, colors, true, resolveMindmapIconArtwork)).toThrow('Known icon source requires')
 })
 
 import { writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
