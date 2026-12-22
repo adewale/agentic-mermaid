@@ -7,12 +7,13 @@ import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
 import type { MermaidGraph, PositionedNode, PositionedGroup } from '../../types.ts'
 import { createRouteCandidateRead } from '../graph/candidate-read.ts'
 import { withPlacementRouteProductions, type ProducedRouteGeometry } from '../graph/production.ts'
+import type { RouteDrawingInputs } from '../graph/route/model.ts'
 import type { RouteProductionOptions } from '../graph/produce.ts'
 
 type PlacementFacts = ReturnType<ReturnType<typeof createRouteCandidateRead>['facts']>
 type NodeText = Pick<PositionedNode, 'label' | 'labelContent' | 'labelBlock' | 'icon' | 'iconFallbackBlock'>
 type GroupText = Pick<PositionedGroup, 'label' | 'labelContent' | 'labelBlock' | 'concurrencyRegion' | 'headerMinHeight' | 'headerHeight'>
-export interface SwimlanePlacement extends PlacementFacts { readonly text: { readonly nodes: readonly NodeText[]; readonly groups: readonly GroupText[] } }
+export interface SwimlanePlacement extends PlacementFacts { readonly drawing: RouteDrawingInputs; readonly text: { readonly nodes: readonly NodeText[]; readonly groups: readonly GroupText[] } }
 
 /** Actual family-placement lifecycle. The temporary ordinary routes influence
  * source candidate selection, then only this live node/group read is consumed
@@ -51,7 +52,7 @@ export function withSwimlanePlacement<T>(graph: MermaidGraph, options: RouteProd
         nodeBlock(at, block) { nodes[at]!.labelBlock = block }, iconBlock(at, block) { nodes[at]!.iconFallbackBlock = block },
         edgeBlock(edge, block) { edge.labelBlock = block }, groupBlock(at, block) { groups[at]!.labelBlock = block }, groupHeader(at, height) { groups[at]!.headerHeight = height },
       }, style)
-      return use({ ...value, text: { nodes, groups } })
+      return use({ ...value, drawing, text: { nodes, groups } })
     }
   })
 }

@@ -112,7 +112,7 @@ export interface RouteDrawingInputs {
   readonly identities: IdentityTable
   readonly nodes: readonly (Pick<RouteNode, 'owner' | 'box' | 'labelBlock' | 'inlineStyle' | 'classNames' | 'iconFallbackBlock'> & { readonly source: Readonly<Pick<MermaidNode, 'id' | 'label' | 'labelContent' | 'shape' | 'semanticShape' | 'borders' | 'floatingNoteId' | 'href' | 'icon' | 'image' | 'imageFrame' | 'iconForm'>> })[]
   readonly groups: readonly (Pick<RouteGroup, 'owner' | 'box' | 'children' | 'labelBlock' | 'headerHeight' | 'inlineStyle'> & { readonly source: Readonly<Pick<MermaidSubgraph, 'id' | 'label' | 'labelContent' | 'concurrencyRegion' | 'headerMinHeight' | 'titleOffset'> & Pick<PositionedGroup, 'poolLane' | 'sideHeader'>> })[]
-  readonly edges: readonly Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'label' | 'labelPositionPresent' | 'presentation' | 'labelBlock'>[]
+  readonly edges: readonly (Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'label' | 'labelPositionPresent' | 'labelBlock'> & { readonly presentation: Pick<PositionedEdge, keyof RouteEdge['presentation']> })[]
   readonly notes: readonly Omit<RouteNote, 'sourceIndex'>[]
   point(at: number): { x: number; y: number }
   transferConstruction(at: number, target: object): void
