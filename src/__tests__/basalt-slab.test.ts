@@ -225,7 +225,7 @@ function bruteForce(model: ReturnType<typeof rows>, band: ReturnType<typeof rect
     : band.x <= b.right && b.x <= band.right && band.y <= b.bottom && b.y <= band.bottom).map(({ kind, index }) => ({ kind, index }))
 }
 
-describe('Basalt uniform-grid query bounds', () => {
+describe('Basalt ordered query bounds', () => {
   test('keeps zero-size interior and touching rules, empty paths, and repeated queries after rollback', () => {
     const slab = createGeometrySlab('raw-pixel', identities())
     const index = createSpatialIndex(slab)
@@ -258,7 +258,7 @@ describe('Basalt uniform-grid query bounds', () => {
     }
   })
 
-  test('role-scoped cells exclude large containers and retain exact rounding fallback through nested undo', () => {
+  test('role-scoped queries exclude large containers and retain exact rounding fallback through nested undo', () => {
     const slab = createGeometrySlab('raw-pixel', identities()), index = createSpatialIndex(slab)
     slab.appendBox({ owner: 0, role: 'region', ...rectangleFromSize(-1e9, -1e9, 2e9, 2e9) })
     slab.appendBox({ owner: 1, role: 'group', ...rectangleFromSize(-1000, -1000, 2000, 2000) })
