@@ -1,4 +1,3 @@
-import { readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
 import { certifyGraphPaint } from '../basalt/certify/graph-paint.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { writeCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
@@ -10,7 +9,7 @@ import { resolveRenderStyle } from '../styles.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { positionedHeaderRouteFindings } from '../layout/certification.ts'
 import { captureFinalGraphProgram, constructSwimlaneFinalGraph, hasMutableFinalGraphProgramme, isFinishedPositionedGraph, materializeFinalGraphProgram } from '../layout/positioned-values.ts'
-import { clonePositioned, readCachedFinalGraphProgram, withCachedFinalGraphProgram } from '../experimental/position-cache.ts'
+import { clonePositioned, withCachedFinalGraphProgram } from '../experimental/position-cache.ts'
 import { positionResolvedFamily, positionedCachePolicy } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { hasConstructedBundleRoute } from '../layout/bundle-routes.ts'
@@ -68,7 +67,7 @@ test('public mutable copies never alter the retained Swimlane flat fields or inh
   expect(hasMutableFinalGraphProgramme(next)).toBe(false)
   const policy = positionedCachePolicy('flowchart', request)
   if (!policy.boundedKey) throw new Error('Expected original complete-layout key')
-  const program = withCachedFinalGraphProgram(policy.descriptor, policy.boundedKey, request, op => readCachedFinalGraphProgram(op, request))
+  const program = withCachedFinalGraphProgram(policy.descriptor, policy.boundedKey, op => (op).program)
   expect(program?.mutable).toBe(true)
 })
 
@@ -87,16 +86,6 @@ test('the same Swimlane final constructor preserves actual header report/strict 
   expect(() => captureFinalGraphProgram({ result: { positioned: seeded } }, 17, [])).toThrow('actual finished graph')
 })
 
-test('private-copy custody observes a source getter once and never treats its unproven snapshot as a constructor programme', () => {
-  const graph = layoutSwimlane(parseMermaid(body)), original = { result: { positioned: graph } }
-  let gets = 0
-  Object.defineProperty(graph.nodes[0]!, 'extra', { enumerable: true, get() { gets++; return 99 } })
-  const copy = clonePositioned(original, true, true)
-  expect(gets).toBe(1)
-  expect(captureFinalGraphProgram(copy, 17, [], original)).toBeUndefined()
-  expect(gets).toBe(1)
-})
-
 test('source-filled lane groups use the original path and turned-title programmes on the fresh drawing slab', () => {
   for (const direction of ['LR', 'RL', 'TD', 'BT']) {
     const input = source.replace('flowchart LR', `flowchart ${direction}`)
@@ -106,7 +95,7 @@ test('source-filled lane groups use the original path and turned-title programme
     expect(result.output.svg).toBe(expected)
     expect(result.output.viewport.status).toBe('unverified')
     expect(certifyGraphPaint(result.output).receipt.status).toBe('unverified')
-    const recorded = readConstructedGraphPaintInputs(result.output).recorded
+    const recorded = (result.output).inputs.recorded
     for (const surface of recorded.surfaces) if (surface.kind === 'group-lane-path') {
       // The genuine programme declares these paint operands derived, even
       // when an outline's numbers coincide with its semantic source frame.

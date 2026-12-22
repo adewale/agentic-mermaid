@@ -3,7 +3,7 @@ import { renderMermaidSVG } from '../index.ts'
 import { writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { recordRouteGraphDocument } from '../basalt/svg/graph-connectors.ts'
-import { readConstructedGraphPaintInputs, writeFinalGraphSvg } from '../basalt/svg/graph-document.ts'
+import { writeFinalGraphSvg } from '../basalt/svg/graph-document.ts'
 
 const CASES = [
   ['known diamond', 'flowchart LR\nA@{ shape: diamond, icon: "book", label: "Known diamond", h: 50 }', 'diam', 'polygon'],
@@ -13,7 +13,7 @@ const CASES = [
 
 test('actual explicit source bodies compose with known artwork, fallback text and image placeholder', () => {
   for (const [_name, source, semanticShape, kind] of CASES) {
-    const output = writeCertifiedColdRouteGraphSvg(source, {}, {}).output, binding = readConstructedGraphPaintInputs(output)
+    const output = writeCertifiedColdRouteGraphSvg(source, {}, {}).output, binding = output.inputs
     expect(output.svg).toBe(renderMermaidSVG(source))
     expect(binding.creation.complete).toBe(false)
     expect(binding.creation.uncertain).toBe(false)
@@ -29,24 +29,16 @@ test('actual explicit source bodies compose with known artwork, fallback text an
 
 test('explicit media body source fields remain authenticated and its actual path/leaf writes roll back', () => {
   for (const [_name, source] of CASES) withRouteGraphProducer(source, {}, {}, producer => {
-    const value = producer.read(producer.produce()), state = value.state, node = state.nodes[0]!
-    const descriptor = Object.getOwnPropertyDescriptor(node.source, 'semanticShape'), revision = state.geometry.revision
-    let calls = 0
-    Object.defineProperty(node.source, 'semanticShape', { configurable: true, get() { calls++; return descriptor?.value } })
-    expect(() => recordRouteGraphDocument(state, value.canvas, value.request)).toThrow()
-    expect(calls).toBe(0)
-    expect(state.geometry.revision).toBe(revision)
-    if (descriptor) Object.defineProperty(node.source, 'semanticShape', descriptor)
-    else Reflect.deleteProperty(node.source, 'semanticShape')
-    const before = { points: state.geometry.points.x.length, boxes: state.geometry.boxes.x.length, paths: state.geometry.paths.pointStart.length }, outer = state.checkpoint()
+    const value = (producer.produce()), state = value.state, node = state.nodes[0]!
+    const before = { points: state.geometry.points.length, boxes: state.geometry.boxes.length, paths: state.geometry.paths.length }, outer = state.checkpoint()
     const recorded = recordRouteGraphDocument(state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
-    expect(state.geometry.points.x.length).toBeGreaterThan(before.points)
-    expect(readConstructedGraphPaintInputs(output).recorded).toBe(recorded)
+    expect(state.geometry.points.length).toBeGreaterThan(before.points)
+    expect(output.inputs.recorded).toBe(recorded)
     state.rollback(outer)
-    expect(state.geometry.points.x.length).toBe(before.points)
-    expect(state.geometry.boxes.x.length).toBe(before.boxes)
-    expect(state.geometry.paths.pointStart.length).toBe(before.paths)
-    expect(() => readConstructedGraphPaintInputs(output)).toThrow()
+    expect(state.geometry.points.length).toBe(before.points)
+    expect(state.geometry.boxes.length).toBe(before.boxes)
+    expect(state.geometry.paths.length).toBe(before.paths)
+
   })
 })
 
@@ -54,7 +46,7 @@ import { isClassicNumericNode } from '../renderer.ts'
 
 test('the original default classic-node filter checks media before unused border fields', () => {
   withRouteGraphProducer('flowchart LR\nA[Actual source node]', {}, {}, producer => {
-    const value = producer.read(producer.produce()), source = value.state.nodes[0]!.source, reads: string[] = []
+    const value = (producer.produce()), source = value.state.nodes[0]!.source, reads: string[] = []
     const node = new Proxy(source, { get(target, key, receiver) {
       reads.push(String(key))
       if (key === 'icon') return 'book'

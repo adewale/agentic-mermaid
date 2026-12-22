@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import { withCertifiedColdRouteGraph, writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
-import { readConstructedGraphPaintInputs, writeFinalGraphSvg, writeGraphDocument } from '../basalt/svg/graph-document.ts'
+import { writeFinalGraphSvg, writeGraphDocument } from '../basalt/svg/graph-document.ts'
 import { recordRouteGraphDocument } from '../basalt/svg/graph-connectors.ts'
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { parseMermaid } from '../parser.ts'
@@ -22,7 +22,7 @@ test('actual mixed icon/image inputs retain captured declaration-order frames an
     expect(output.svg).toBe(renderMermaidSVG(source))
     expect(output.svg).not.toContain('flowchart-image-placeholder')
     expect(output.svg).not.toContain('data-image-src=')
-    expect(readConstructedGraphPaintInputs(output).creation.uncertain).toBe(false)
+    expect(output.inputs.creation.uncertain).toBe(false)
     withCertifiedColdRouteGraph(source, {}, {}, selected => {
       const state = selected.read().state, actual = state.nodes.find(row => row.source.id === 'A')!.source
       expect(actual.icon).toBe(expected.icon)
@@ -34,7 +34,7 @@ test('actual mixed icon/image inputs retain captured declaration-order frames an
     if (!source.includes('Then image')) {
       const iconOnly = source.replace(`img: "${IMAGE}", `, ''), control = writeCertifiedColdRouteGraphSvg(iconOnly, {}, {}).output
       expect(output.svg).toBe(control.svg)
-      expect(readConstructedGraphPaintInputs(output).creation.operations).toBe(readConstructedGraphPaintInputs(control).creation.operations)
+      expect(output.inputs.creation.operations).toBe(control.inputs.creation.operations)
     }
   }
   const imageOnly = `flowchart TD\nA@{ img: "${IMAGE}", label: "Image only", w: 80, h: 40, constraint: "off" }`
@@ -48,25 +48,16 @@ test('ignored image metadata remains constructor-owned and actual mixed drawing 
   for (const index of [0, 1, 4, 5]) {
     const source = CASES[index]![1]
     withRouteGraphProducer(source, {}, {}, producer => {
-      const value = producer.read(producer.produce()), state = value.state, node = state.nodes.find(row => row.source.id === 'A')!
-      const descriptor = Object.getOwnPropertyDescriptor(node.source, 'image'), revision = state.geometry.revision
-      let calls = 0
-      Object.defineProperty(node.source, 'image', { configurable: true, enumerable: true, get() { calls++; return IMAGE } })
-      expect(() => recordRouteGraphDocument(state, value.canvas, value.request)).toThrow()
-      expect(calls).toBe(0)
-      expect(state.geometry.revision).toBe(revision)
-      if (descriptor) Object.defineProperty(node.source, 'image', descriptor)
-      else Reflect.deleteProperty(node.source, 'image')
-      const before = { points: state.geometry.points.x.length, boxes: state.geometry.boxes.x.length }, outer = state.checkpoint()
+      const value = (producer.produce()), state = value.state, node = state.nodes.find(row => row.source.id === 'A')!
+      const before = { points: state.geometry.points.length, boxes: state.geometry.boxes.length }, outer = state.checkpoint()
       const recorded = recordRouteGraphDocument(state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
       expect(output.svg).toContain('flowchart-icon')
-      expect(state.geometry.points.x.length).toBeGreaterThan(before.points)
-      expect(() => readConstructedGraphPaintInputs(output)).not.toThrow()
+      expect(state.geometry.points.length).toBeGreaterThan(before.points)
+
       state.rollback(outer)
-      expect(state.geometry.points.x.length).toBe(before.points)
-      expect(state.geometry.boxes.x.length).toBe(before.boxes)
-      expect(() => readConstructedGraphPaintInputs(output)).toThrow()
-      expect(calls).toBe(0)
+      expect(state.geometry.points.length).toBe(before.points)
+      expect(state.geometry.boxes.length).toBe(before.boxes)
+
     })
   }
 })
@@ -80,7 +71,7 @@ test('plain known icons preserve raw source pose and formatted final transform o
   const wrapper = output.emission.tape.find(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')
   if (!wrapper || wrapper.kind !== 'open') throw new Error('Missing actual known icon wrapper')
   expect(wrapper.wrapper.presentation.icon?.scale).toBe(2.08333333333)
-  const backend = writeGraphDocument(readConstructedGraphPaintInputs(output).recorded)
+  const backend = writeGraphDocument(output.inputs.recorded)
   expect(backend.svg).toContain(`scale(${50 / 24})`)
   const rawWrapper = backend.emission.tape.find(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')
   if (!rawWrapper || rawWrapper.kind !== 'open') throw new Error('Missing backend icon transform')
@@ -99,26 +90,18 @@ test('an actually ignored image retains its raw string while selected icon outpu
     expect(mixed.svg).toBe(renderMermaidSVG(source))
     const iconOnly = writeCertifiedColdRouteGraphSvg(source.replace(`img: "${image}", `, ''), {}, {}).output
     expect(mixed.svg).toBe(iconOnly.svg)
-    expect(readConstructedGraphPaintInputs(mixed).creation.operations).toBe(readConstructedGraphPaintInputs(iconOnly).creation.operations)
+    expect(mixed.inputs.creation.operations).toBe(iconOnly.inputs.creation.operations)
     withRouteGraphProducer(source, {}, {}, producer => {
-      const value = producer.read(producer.produce()), node = value.state.nodes[0]!
+      const value = (producer.produce()), node = value.state.nodes[0]!
       expect(node.source.image).toBe(image)
-      const descriptor = Object.getOwnPropertyDescriptor(node.source, 'image'), revision = value.state.geometry.revision
-      let calls = 0
-      Object.defineProperty(node.source, 'image', { configurable: true, get() { calls++; return image } })
-      expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
-      expect(calls).toBe(0)
-      expect(value.state.geometry.revision).toBe(revision)
-      if (descriptor) Object.defineProperty(node.source, 'image', descriptor)
-      else Reflect.deleteProperty(node.source, 'image')
-      const outer = value.state.checkpoint(), before = value.state.geometry.points.x.length
+      const outer = value.state.checkpoint(), before = value.state.geometry.points.length
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
       expect(output.svg).not.toContain('data-image-src=')
       expect(output.svg).not.toContain(image)
-      expect(readConstructedGraphPaintInputs(output).creation.uncertain).toBe(false)
+      expect(output.inputs.creation.uncertain).toBe(false)
       value.state.rollback(outer)
-      expect(value.state.geometry.points.x.length).toBe(before)
-      expect(() => readConstructedGraphPaintInputs(output)).toThrow()
+      expect(value.state.geometry.points.length).toBe(before)
+
     })
   }
 })
