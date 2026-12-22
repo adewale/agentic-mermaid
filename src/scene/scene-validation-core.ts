@@ -93,10 +93,12 @@ export interface SceneValidationOptions {
 }
 
 export class SceneValidationError extends Error {
+  readonly diagnostics: readonly SceneValidationDiagnostic[]
   readonly code = 'SCENE_VALIDATION_FAILED'
 
-  constructor(readonly diagnostics: readonly SceneValidationDiagnostic[]) {
+  constructor(diagnostics: readonly SceneValidationDiagnostic[]) {
     super(`Scene validation failed: ${diagnostics.map(item => `${item.path}: ${item.message}`).join('; ')}`)
+    this.diagnostics = diagnostics
     this.name = 'SceneValidationError'
   }
 }

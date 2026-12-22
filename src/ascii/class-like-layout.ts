@@ -71,7 +71,9 @@ export interface BoxBus {
 }
 export interface BoxText extends Readonly<TerminalBounds> { readonly lines: readonly string[]; readonly text: MeasuredTerminalText }
 export class TerminalBoxRouteUnavailable extends Error {
-  constructor(message: string, readonly relationIndex: number) { super(message) }
+  readonly relationIndex: number
+  constructor(message: string, relationIndex: number) { super(message)
+    this.relationIndex = relationIndex }
 }
 const allocatedRoute = Symbol('allocated terminal box route')
 const allocatedRoutes = new WeakSet<object>()

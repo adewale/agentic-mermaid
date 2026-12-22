@@ -2657,9 +2657,11 @@ export function paintFailureIsDrawable(certification: PaintLayoutCertification):
 }
 
 export class PaintLayoutCertificationError extends Error {
+  readonly certification: PaintLayoutCertification
   readonly code = 'PAINT_LAYOUT_CERTIFICATION_FAILED'
-  constructor(readonly certification: PaintLayoutCertification) {
+  constructor(certification: PaintLayoutCertification) {
     super(`Final paint certification failed: ${certification.issues.map(issue => `${issue.id ?? 'scene'}: ${issue.message}`).join('; ')}`)
+    this.certification = certification
     this.name = 'PaintLayoutCertificationError'
   }
 }

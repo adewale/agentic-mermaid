@@ -609,12 +609,14 @@ const ROUTE_CELL_LIMIT = 4096
  * index never enumerates an unbounded or non-advancing range of buckets.
  */
 class RouteSpace {
+  private readonly commits: readonly RouteCommit[]
   private readonly commitCells = new Map<string, number[]>()
   private readonly edgeCells = new Map<string, number[]>()
   private readonly commitWide: number[] = []
   private readonly edgeWide: number[] = []
   private readonly edges: number[] = []
-  constructor(private readonly commits: readonly RouteCommit[]) {
+  constructor(commits: readonly RouteCommit[]) {
+    this.commits = commits
     commits.forEach((commit, index) => this.bucket(this.commitCells, this.commitWide, commit, commit, 0, index))
   }
 

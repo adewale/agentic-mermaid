@@ -10,7 +10,7 @@ import { prepareDisplayText, type DisplayTextInput, type PreparedDisplayText } f
 // ============================================================================
 
 import type * as marks from './scene/marks.ts'
-import { MONO_FONT, measureMonospaceTextWidth, measureMultilineText, measureTextWidth } from './text-metrics'
+import { MONO_FONT, measureMonospaceTextWidth, measureMultilineText, measureTextWidth } from './text-metrics.ts'
 import type { InternalStyleFace, StyleInput } from './scene/style-registry.ts'
 import type { TextTransform } from './types.ts'
 import { FORMAT_TAG_SOURCE } from './shared/inline-format.ts'

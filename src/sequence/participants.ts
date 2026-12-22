@@ -64,12 +64,15 @@ export interface SequenceParticipantFoldOptions {
 
 /** The participants a sequence of events creates, in upstream's order. */
 export class SequenceParticipantFold {
+  private readonly options: SequenceParticipantFoldOptions
   private readonly records = new Map<string, SequenceParticipantRecord>()
   private readonly order: string[] = []
   private readonly boxes: SequenceParticipantBox[] = []
   private currentBox: number | undefined
 
-  constructor(private readonly options: SequenceParticipantFoldOptions = {}) {}
+  constructor(options: SequenceParticipantFoldOptions = {}) {
+    this.options = options
+  }
 
   apply(event: ParticipantEvent): void {
     if (event.kind === 'links') {

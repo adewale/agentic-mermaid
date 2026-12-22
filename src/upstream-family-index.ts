@@ -1,4 +1,4 @@
-import rawIndex from './upstream-mermaid-family-index.json'
+import rawIndex from './upstream-mermaid-family-index.json' with { type: 'json' }
 import { compareCodePointStrings } from './shared/deterministic-order.ts'
 
 export type AgenticHeaderStatus = 'builtin' | 'unsupported' | 'inventory-only'

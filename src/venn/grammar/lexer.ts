@@ -2,28 +2,49 @@
 // See LICENSES/pele-MIT.txt.
 import { isDigit, isHex, isSpace, isWord } from '../../shared/grammar-char.ts'
 
-export const enum T {
-  END,
-  ERROR,
-  EOF,
-  NEWLINE,
-  VENN,
-  TITLE,
-  SET,
-  UNION,
-  TEXT,
-  INDENT_TEXT,
-  STYLE,
-  BRACKET_LABEL,
-  NUMERIC,
-  HEXCOLOR,
-  RGBCOLOR,
-  RGBACOLOR,
-  IDENTIFIER,
-  STRING,
-  COMMA,
-  COLON,
-}
+export const T = {
+  0: 'END',
+  1: 'ERROR',
+  2: 'EOF',
+  3: 'NEWLINE',
+  4: 'VENN',
+  5: 'TITLE',
+  6: 'SET',
+  7: 'UNION',
+  8: 'TEXT',
+  9: 'INDENT_TEXT',
+  10: 'STYLE',
+  11: 'BRACKET_LABEL',
+  12: 'NUMERIC',
+  13: 'HEXCOLOR',
+  14: 'RGBCOLOR',
+  15: 'RGBACOLOR',
+  16: 'IDENTIFIER',
+  17: 'STRING',
+  18: 'COMMA',
+  19: 'COLON',
+  END: 0,
+  ERROR: 1,
+  EOF: 2,
+  NEWLINE: 3,
+  VENN: 4,
+  TITLE: 5,
+  SET: 6,
+  UNION: 7,
+  TEXT: 8,
+  INDENT_TEXT: 9,
+  STYLE: 10,
+  BRACKET_LABEL: 11,
+  NUMERIC: 12,
+  HEXCOLOR: 13,
+  RGBCOLOR: 14,
+  RGBACOLOR: 15,
+  IDENTIFIER: 16,
+  STRING: 17,
+  COMMA: 18,
+  COLON: 19,
+} as const
+export type T = (typeof T)[Exclude<keyof typeof T, number>]
 
 export const TOKEN_NAMES = ['$end', 'INVALID', 'EOF', 'NEWLINE', 'VENN', 'TITLE', 'SET', 'UNION', 'TEXT', 'INDENT_TEXT', 'STYLE', 'BRACKET_LABEL', 'NUMERIC', 'HEXCOLOR', 'RGBCOLOR', 'RGBACOLOR', 'IDENTIFIER', 'STRING', 'COMMA', 'COLON']
 
@@ -60,6 +81,8 @@ export function vennTextEnd(src: string, at: number): number {
 // Reads tokens one at a time, as Mermaid's Jison lexer for venn diagrams does: every rule
 // ignores case, the first rule that matches wins, and a keyword must end at a word boundary.
 export class VennLexer {
+  private readonly src: string
+  private readonly host: IndentHost
   // The text and position of the token `next` returned last.
   text = ''
   start = 0
@@ -68,9 +91,12 @@ export class VennLexer {
   private ended = false
 
   constructor(
-    private readonly src: string,
-    private readonly host: IndentHost,
-  ) {}
+    src: string,
+    host: IndentHost,
+  ) {
+    this.src = src
+    this.host = host
+  }
 
   /** Exclusive end of the current token, before any grammar lookahead. */
   get end(): number { return this.at }
