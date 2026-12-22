@@ -6,6 +6,10 @@ import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { getInstalledFamilyDescriptor } from '../shared/family-router.ts'
 import type { ValidDiagramMeta } from './types.ts'
 
+export type RenderWrapperMetadata = Pick<ValidDiagramMeta, 'wrapperSource' | 'frontmatter'> & {
+  readonly initDirectives: readonly { readonly raw: string }[]
+}
+
 interface CanonicalWrapper {
   metadata: MermaidFrontmatterMap
   config: MermaidFrontmatterMap
@@ -15,7 +19,7 @@ interface CanonicalWrapper {
 /** Canonical output owns configuration values; verbatim output owns authored
  * bytes. Multiple init layers must stay separate: sanitize-before-merge and
  * type-preserving assignment cannot be reconstructed from the folded map. */
-export function canonicalWrapperConfig(meta: ValidDiagramMeta, family?: string): CanonicalWrapper {
+export function canonicalWrapperConfig(meta: RenderWrapperMetadata, family?: string): CanonicalWrapper {
   const captured = meta.wrapperSource !== undefined
   const raw = captured ? mermaidAuthoredFrontmatter(meta.wrapperSource!) : mergeFrontmatterMaps({}, meta.frontmatter ?? {})
   const top: MermaidFrontmatterMap = {}

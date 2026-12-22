@@ -39,7 +39,12 @@ function parsedDiagramRenderSource(input: ParsedDiagram, family: ReturnType<type
   // and config, init directives), so a parsed diagram draws what its saved
   // source draws.
   const body = ownedParsedRenderBody(input) ?? input.canonicalSource
-  const wrapper = wrapperPrefix(input.meta, 'verbatim', body, input.kind)
+  return canonicalRenderSource(body, input.meta, input.kind)
+}
+
+/** Shared composition for source-owned families after their input is admitted. */
+export function canonicalRenderSource(body: string, meta: Parameters<typeof wrapperPrefix>[0], kind: string): string {
+  const wrapper = wrapperPrefix(meta, 'verbatim', body, kind)
   return body.startsWith(wrapper) ? body : wrapper + body
 }
 

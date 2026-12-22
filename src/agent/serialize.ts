@@ -1,5 +1,5 @@
 import { configDirective } from '../shared/pinned-mermaid-config/merge.js'
-import { canonicalWrapperConfig } from './wrapper-portability.ts'
+import { type RenderWrapperMetadata, canonicalWrapperConfig } from './wrapper-portability.ts'
 import { restoreBodyComments } from './body-comments.ts'
 // ============================================================================
 // serializeMermaid: ValidDiagram → canonical Mermaid source.
@@ -82,7 +82,7 @@ function serializedInitLayers(meta: ValidDiagramMeta, body: string): ValidDiagra
 }
 
 /** The wrapper text to emit before the diagram body for the given policy. */
-export function wrapperPrefix(meta: ValidDiagramMeta, mode: 'verbatim' | 'canonical' = 'verbatim', bodySource = '', family?: string): string {
+export function wrapperPrefix(meta: RenderWrapperMetadata, mode: 'verbatim' | 'canonical' = 'verbatim', bodySource = '', family?: string): string {
   if (mode === 'verbatim' && meta.wrapperSource !== undefined) {
     const frontmatter = matchMermaidFrontmatter(meta.wrapperSource)
     // Mermaid requires a content line between delimiters, even if blank.
@@ -100,7 +100,7 @@ export function wrapperPrefix(meta: ValidDiagramMeta, mode: 'verbatim' | 'canoni
  * those authored bytes itself, so actual rendered output—not descriptor
  * identity—decides whether each directive still needs the shared envelope.
  */
-function postWrapperInitDirectives(meta: ValidDiagramMeta, bodySource: string): string {
+function postWrapperInitDirectives(meta: RenderWrapperMetadata, bodySource: string): string {
   // Without authored directives there is nothing to restore or deduplicate.
   if (meta.initDirectives.length === 0) return ''
   // Count what the emitted text already owns through the shared grammar, not
@@ -138,7 +138,7 @@ function postWrapperInitDirectives(meta: ValidDiagramMeta, bodySource: string): 
  * Unparseable directives fail canonical export; verbatim mode preserves
  * their authored source for repair.
  */
-export function renderMeta(meta: ValidDiagramMeta, family?: string): string {
+export function renderMeta(meta: RenderWrapperMetadata, family?: string): string {
   const parts: string[] = []
   const canonical = canonicalWrapperConfig(meta, family)
   if (Object.keys(canonical.metadata).length || Object.keys(canonical.config).length) {
