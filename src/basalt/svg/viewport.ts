@@ -221,7 +221,7 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
       if (!textPaints(block.lineBlocks.some(line => line.runs.some(run => run.text.trim() !== '')), op.paint)) continue
       const extent = paintedStrokeExtent(op.paint, false)
       if (extent === undefined) return undefined
-      const metrics = preparedTextLayout(block, block.fontSize, block.lineHeight, .35)
+      const metrics = preparedTextLayout(block, block.fontSize, block.lineHeight, op.baselineShift ?? .35)
       const bounds = preparedTextSourceBounds(block, metrics, points.x[at]!, points.y[at]!, block.fontSize, op.anchor, true, header.colors.font)
       if (!include(expandSceneBounds(bounds, extent))) return undefined
     }
