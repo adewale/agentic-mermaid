@@ -10,6 +10,8 @@ export interface PhaseACompatibilityCharge {
   readonly unfinished: boolean
 }
 type Pay = (count?: number) => boolean
+/** Only the original Phase A limits may leave capture unfinished. */
+export class PhaseALimitError extends RangeError {}
 export function phaseACompatibilityCharge(program: (pay: Pay) => void): PhaseACompatibilityCharge {
   const payments: number[] = []
   let units = 0, unfinished = false
@@ -19,7 +21,7 @@ export function phaseACompatibilityCharge(program: (pay: Pay) => void): PhaseACo
     else payments.push(count, 1)
     return true
   }
-  try { program(pay) } catch { unfinished = true }
+  try { program(pay) } catch (error) { if (!(error instanceof PhaseALimitError)) throw error; unfinished = true }
   return { units, payments, unfinished }
 }
 export function payPhaseACompatibilityCharge(charge: PhaseACompatibilityCharge, pay: Pay): boolean {
@@ -30,7 +32,7 @@ export function payPhaseACompatibilityCharge(charge: PhaseACompatibilityCharge, 
 /** Constructor-owned values supply historical key/property visit counts.
  * No descriptor, prototype, function or immutability validation is replayed. */
 export function phaseAData(value: unknown, pay: Pay, depth = 0, child?: (value: unknown, depth: number, key: string) => void): void {
-  if (depth > 64) throw new RangeError('Phase A capture depth exceeded')
+  if (depth > 64) throw new PhaseALimitError('Phase A capture depth exceeded')
   if (value === null || typeof value !== 'object') return
   pay()
   // The original constructor shortcut determines a charge only.
@@ -52,7 +54,7 @@ export function phaseAFields(program: (write: (key: PropertyKey, value: unknown)
 ): void {
   const fields = new Map<string, unknown>()
   program((key, value) => { if (typeof key !== 'symbol') fields.set(String(key), value) })
-  if (depth > 64) throw new RangeError('Phase A capture depth exceeded')
+  if (depth > 64) throw new PhaseALimitError('Phase A capture depth exceeded')
   pay()
   const keys = [...fields.keys()], index = (key: string): number | undefined => { const number = Number(key); return String(number >>> 0) === key && number !== 0xffff_ffff ? number : undefined }
   const numeric = keys.filter(key => index(key) !== undefined).sort((a, b) => index(a)! - index(b)!)
@@ -61,7 +63,7 @@ export function phaseAFields(program: (write: (key: PropertyKey, value: unknown)
   for (const key of ordered) { pay(); field(key, fields.get(key), depth + 1) }
 }
 export function phaseAProjectedPoints(count: number, points: (visit: (point: object) => boolean) => boolean, pay: Pay, depth: number): void {
-  if (depth > 64) throw new RangeError('Phase A capture depth exceeded')
+  if (depth > 64) throw new PhaseALimitError('Phase A capture depth exceeded')
   pay(); pay(count + 1)
   points(point => { pay(); phaseAData(point, pay, depth + 1); return true })
   pay() // original array length slot
