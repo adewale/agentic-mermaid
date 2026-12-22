@@ -36,7 +36,8 @@ export interface RetainedDirectDrawing {
 }
 const directResidency = new WeakMap<PositionedSnapshot, DirectResidency>()
 let directUse = 0
-const directOwners = new WeakMap<object, { key: string; snapshot: PositionedSnapshot; request: object; fresh: boolean; use: number | undefined }>()
+export interface DirectDrawingOwner { key: string; snapshot: PositionedSnapshot; request: object; fresh: boolean; use: number | undefined }
+const directOwners = new WeakMap<object, DirectDrawingOwner>()
 const MAX_WEIGHT = 16 * 1024 * 1024
 const DRAWING_WEIGHT = 8 * 1024 * 1024
 const DRAWING_REPLACEMENT_AGE = 128
@@ -313,9 +314,20 @@ export function cachedPositioned(family: object, key: string, alreadyObserved = 
   transferGraphLayoutDecisions(actual.result, copy)
   return copy
 }
-/** One synchronous read of the SAME source cache entry. The opaque operation
- * lives only for this request callback; it never authorizes arbitrary fields. */
+/** Read the same flat source entry without materializing compatibility rows. */
 export function withCachedFinalGraphProgram<T>(family: object, key: string, use: (operation: CachedFinalGraphProgram) => T): T | undefined {
+  return withFinalGraphSnapshot(family, key, snapshot => use(snapshot))
+}
+
+/** The original private drawing operation, without a compatibility layout. */
+export function withCachedFinalGraphOwner<T>(family: object, key: string, request: object, use: (program: CachedFinalGraphProgram, owner: DirectDrawingOwner) => T): T | undefined {
+  return withFinalGraphSnapshot(family, key, (snapshot, isolated) => {
+    if (!directResidency.has(snapshot)) directResidency.set(snapshot, { locallyRepeated: false })
+    return use(snapshot, { key: isolated, snapshot, request, fresh: false, use: undefined })
+  })
+}
+
+function withFinalGraphSnapshot<T>(family: object, key: string, use: (program: CachedFinalGraphProgram, isolated: string) => T): T | undefined {
   const isolated = isolatedKey(family, key)
   let snapshot = lookupPositioned(isolated)
   observeCache('positioned-layout', snapshot ? 'hit' : 'miss')
@@ -325,7 +337,7 @@ export function withCachedFinalGraphProgram<T>(family: object, key: string, use:
   if (!snapshot) snapshot = lookupPositioned(isolated)
   if (!snapshot) return undefined
   if (!('program' in snapshot)) throw new TypeError('Retained graph has no complete flat final program')
-  return use(snapshot)
+  return use(snapshot, isolated)
 }
 /** A finished graph layout result needs no private copy: nothing edits it, so
  * every consumer may share it (layout/positioned-values.ts). */
@@ -430,6 +442,10 @@ export function cachedDirectDrawing(request: object, layout: FamilyLayoutResult,
     directOwners.delete(layout)
     return undefined
   }
+  return cachedDirectDrawingForOwner(request, entry)
+}
+
+export function cachedDirectDrawingForOwner(request: object, entry: DirectDrawingOwner | undefined): RetainedDirectDrawing | undefined {
   if (!entry || entry.request !== request || residentPositioned(entry.key, entry.fresh) !== entry.snapshot) return undefined
   if (pendingDrawing !== undefined) {
     if (pendingDrawing === entry.key) pendingDrawing = undefined
@@ -459,7 +475,10 @@ function drawingMayEnter(key: string, weight: number, residency: { locallyRepeat
   return oldestUse !== undefined && directUse - oldestUse >= DRAWING_REPLACEMENT_AGE
 }
 export function retainDirectDrawing(request: object, layout: FamilyLayoutResult, drawing: RetainedDirectDrawing): RetainedDirectDrawing | undefined {
-  const entry = directOwners.get(layout)
+  return retainDirectDrawingForOwner(request, directOwners.get(layout), drawing)
+}
+
+export function retainDirectDrawingForOwner(request: object, entry: DirectDrawingOwner | undefined, drawing: RetainedDirectDrawing): RetainedDirectDrawing | undefined {
   if (!entry || entry.request !== request) return
   const residency = directResidency.get(entry.snapshot)!
   // A nested use can finish this key before the outer certificate arrives.
@@ -520,8 +539,7 @@ export interface FinishedDirectDrawing {
 
 /** A nested private lookup can consume a pending drawing or replace its
  * geometry. A stale operation must neither publish nor refresh recency. */
-function finishEntry(request: object, layout: FamilyLayoutResult, drawing: RetainedDirectDrawing): DrawingEntry | undefined {
-  const owner = directOwners.get(layout)
+function finishEntry(request: object, owner: DirectDrawingOwner | undefined, drawing: RetainedDirectDrawing): DrawingEntry | undefined {
   if (!owner || owner.request !== request || residentPositioned(owner.key, true) !== owner.snapshot) return
   const current = drawings.peek(owner.key)
   if (!current || current.drawing !== drawing || current.owner !== owner.snapshot) return
@@ -531,13 +549,17 @@ function finishEntry(request: object, layout: FamilyLayoutResult, drawing: Retai
 }
 
 export function finishedDirectDrawing(request: object, layout: FamilyLayoutResult, drawing: RetainedDirectDrawing, identity: string): FinishedDirectDrawing | undefined {
-  const finished = finishEntry(request, layout, drawing)?.finished
+  return finishedDirectDrawingForOwner(request, directOwners.get(layout), drawing, identity)
+}
+
+export function finishedDirectDrawingForOwner(request: object, owner: DirectDrawingOwner | undefined, drawing: RetainedDirectDrawing, identity: string): FinishedDirectDrawing | undefined {
+  const finished = finishEntry(request, owner, drawing)?.finished
   return finished?.identity === identity ? finished : undefined
 }
 
 /** The enrolled direct producer publishes only its completed source field
  * program. This is an internal cache write, never a public restore/receipt API. */
-export function retainProducedFinalGraphProgram(publication: FinalGraphPublicationData): void {
+export function retainProducedFinalGraphProgram(publication: FinalGraphPublicationData): DirectDrawingOwner | undefined {
   const { descriptor: family, key, program, decisionOwner } = publication
   const fixedWeight = key.length * 2 + estimatedResidency(graphLayoutDecisionsOf(decisionOwner), MAX_WEIGHT) + 1024
   const fieldWeight = finalProgramResidency(program, MAX_WEIGHT, immutableTextWeight)
@@ -547,7 +569,7 @@ export function retainProducedFinalGraphProgram(publication: FinalGraphPublicati
   transferGraphLayoutDecisions(decisionOwner, retained)
   directResidency.set(retained, { locallyRepeated: false })
   const isolated = publishPositionedSnapshot(family, key, retained, weight)
-
+  return { key: isolated, snapshot: retained, request: publication.request, fresh: true, use: undefined }
 }
 function publishPositionedSnapshot(family: object, key: string, retained: PositionedSnapshot, weight: number): string {
   const isolated = isolatedKey(family, key)
@@ -561,9 +583,13 @@ function publishPositionedSnapshot(family: object, key: string, retained: Positi
 /** Charge the secured bytes to this exact drawing. First use can occupy
  * spare space only. A refusal leaves the original drawing intact. */
 export function retainFinishedDirectDrawing(request: object, layout: FamilyLayoutResult, drawing: RetainedDirectDrawing, finished: FinishedDirectDrawing): void {
-  const current = finishEntry(request, layout, drawing)
+  retainFinishedDirectDrawingForOwner(request, directOwners.get(layout), drawing, finished)
+}
+
+export function retainFinishedDirectDrawingForOwner(request: object, entry: DirectDrawingOwner | undefined, drawing: RetainedDirectDrawing, finished: FinishedDirectDrawing): void {
+  const current = finishEntry(request, entry, drawing)
   if (!current) return
-  const owner = directOwners.get(layout)!
+  const owner = entry!
   const weight = current.baseWeight + estimatedResidency(finished, DRAWING_WEIGHT)
   const fits = weight <= DRAWING_WEIGHT && (owner.fresh
     ? drawings.canFit(owner.key, weight)
