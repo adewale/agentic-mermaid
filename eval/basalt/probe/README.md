@@ -43,12 +43,13 @@ on unchanged source, the A/A control read 1.00 (0.97–1.03), so a change of a
 few percent is visible when the two intervals do not overlap. `aaBand` (1.13
 in that run) is the per-input noise; a diagram above it is slower, not noisy.
 
-Warm caveat: until Basalt is staged behind the public API, a repeated public
-render returns from the finished-drawing cache, while `writeCertifiedRouteGraphSvg`
-rebuilds its SVG from the cached final program. `paired warm` therefore measures
-Basalt's cached tier against the finished-drawing tier (about 10× in December),
-not G7. Once the public API shares the finished-drawing cache, warm renders of
-both paths are cache hits; then run `paired warm` through the public API.
+The Basalt arm now calls the synchronous public SVG API under the internal
+staging scope, including its original request resolution, paint/security and
+finished-drawing cache. The first untimed call verifies native selection; an
+ineligible legacy fallback is a reported failure. This supersedes the earlier
+unlike-tier warm comparison. Async/lazy native selection is still unqualified.
+Separate-process `check` now measures this same staged public boundary for
+memory. Historical helper-only figures are not directly comparable.
 
 `cold.mjs check` runs each path in its own process and is the tool for memory.
 Its time ratio drifts between the two processes: treat a change smaller than

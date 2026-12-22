@@ -3,7 +3,7 @@
 //   bun eval/basalt/probe/cold.mjs <public|basalt> <fixtures|quick|corpus> > out.json
 //   bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>
 //   bun eval/basalt/probe/cold.mjs paired <cold|warm> [quick|corpus]   time only, see below
-// `basalt` is writeCertifiedColdRouteGraphSvg(source, {}, {}).output.svg. The ELK
+// `basalt` is the synchronous public SVG API under the internal native scope. The ELK
 // and position caches are off so repeated renders time the work. Fixtures get a
 // never-seen label per call; real Flow/State diagrams take the minimum of three
 // renders after one untimed render. `quick` is the five slowest real diagrams of
@@ -21,12 +21,9 @@
 // (1 untimed then 5 rounds). `warm` leaves every cache on and times repeated
 // renders of the same source, as G7 and Trident do: 15 untimed calls per path,
 // then 20 rounds of three, giving 20 timings per path (40 for public). Warm
-// Basalt is the cached lifecycle writeCertifiedRouteGraphSvg. Until Basalt is
-// staged behind the public API, `warm` compares unlike tiers: a repeated public
-// render returns from the finished-drawing cache, while Basalt rebuilds its SVG
-// from the cached final program. Read it as the cost of Basalt's cached tier, not
-// as G7. Memory is not measured here, because both paths share the process: use
-// `check` for memory.
+// Basalt uses the actual public request and existing drawing/finished cache.
+// Its untimed call verifies native selection; ineligible fallbacks are failures.
+// Memory is not measured here because both paths share the process: use `check`.
 import { readFileSync } from 'node:fs'
 
 const [path, mode, third] = process.argv.slice(2)
@@ -72,10 +69,22 @@ if (path === 'paired') {
   }
   if (mode === 'cold') { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
   const { renderMermaidSVG } = await import('../../../src/index.ts')
-  const candidate = await import('../../../src/basalt/graph/candidate.ts')
-  const basalt = mode === 'cold'
-    ? source => candidate.writeCertifiedColdRouteGraphSvg(source, {}, {}).output.svg
-    : source => candidate.writeCertifiedRouteGraphSvg(source, {}, {}).output.svg
+  const { withBasaltPublicSvg } = await import('../../../src/basalt/graph/public-staging.ts')
+  const { stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/graphical-staging-slot.ts')
+  const basalt = source => withBasaltPublicSvg(() => renderMermaidSVG(source))
+  // Verify actual native selection outside the timed arms; equal output alone
+  // could otherwise measure an ineligible request's legacy fallback.
+  const selectedBasalt = source => withBasaltPublicSvg(() => {
+    const selected = stagedGraphicalRenderer()
+    let native = false
+    const svg = withStagedGraphicalRenderer((request, diagnostics) => {
+      const output = selected(request, diagnostics)
+      native = output !== undefined
+      return output
+    }, () => renderMermaidSVG(source))
+    if (!native) throw new Error('Internal native staging did not select this public request')
+    return svg
+  })
   const [untimed, rounds] = mode === 'cold' ? [1, 5] : [15, 20]
   const diagrams = await selectDiagrams(third ?? 'quick')
   const median = values => { const v = [...values].sort((x, y) => x - y), h = v.length >> 1; return v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2 }
@@ -83,13 +92,13 @@ if (path === 'paired') {
   const rows = [], errors = {}
   for (const diagram of diagrams) {
     try {
-      const a = renderMermaidSVG(diagram.source), b = basalt(diagram.source)
+      const a = renderMermaidSVG(diagram.source), b = selectedBasalt(diagram.source)
       for (let i = 1; i < untimed; i++) { renderMermaidSVG(diagram.source); basalt(diagram.source) }
       const t = { a: [], b: [], aa: [] }
       const arms = [['a', renderMermaidSVG], ['b', basalt], ['aa', renderMermaidSVG]]
       for (let round = 0; round < rounds; round++) for (let k = 0; k < 3; k++) { const [arm, render] = arms[(k + round) % 3]; t[arm].push(time(render, diagram.source)) }
       const pub = median(t.a), aa = median(t.aa)
-      rows.push({ id: diagram.id, publicMs: +pub.toFixed(3), basaltMs: +median(t.b).toFixed(3), ratio: median(t.b) / pub, aa: aa / pub, same: a === b })
+      rows.push({ id: diagram.id, publicMs: +pub.toFixed(3), basaltMs: +median(t.b).toFixed(3), ratio: median(t.b) / pub, aa: aa / pub, same: a === b, timingsMs: t })
     } catch (error) { errors[diagram.id] = String(error?.message ?? error).slice(0, 120) }
   }
   // Seeded bootstrap over inputs, so the interval is reproducible for a given run.
@@ -107,7 +116,7 @@ if (path === 'paired') {
   const band = Math.exp(spread[Math.min(spread.length - 1, Math.floor(spread.length * 0.95))] ?? 0)
   const slower = rows.filter(r => r.ratio > band).sort((x, y) => y.ratio - x.ratio)
   console.log(JSON.stringify({
-    mode, set: third ?? 'quick', inputs: rows.length, failures: Object.keys(errors).length, errors,
+    boundary: 'staged synchronous public SVG API', rows, mode, set: third ?? 'quick', inputs: rows.length, failures: Object.keys(errors).length, errors,
     identicalOutput: rows.filter(r => r.same).length,
     timeRatio: +geo(rows.map(r => r.ratio)).toFixed(3), interval95: interval(rows.map(r => r.ratio)),
     aaRatio: +geo(rows.map(r => r.aa)).toFixed(3), aaInterval95: interval(rows.map(r => r.aa)), aaBand: +band.toFixed(3),
@@ -123,9 +132,9 @@ if (!['public', 'basalt'].includes(path) || !['fixtures', 'quick', 'corpus'].inc
 // Read at module load by src/elk-instance.ts and src/experimental-performance.ts.
 process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
 process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
-const render = path === 'public'
-  ? (await import('../../../src/index.ts')).renderMermaidSVG
-  : (m => source => m.writeCertifiedColdRouteGraphSvg(source, {}, {}).output.svg)(await import('../../../src/basalt/graph/candidate.ts'))
+const { renderMermaidSVG } = await import('../../../src/index.ts')
+const render = path === 'public' ? renderMermaidSVG
+  : (m => source => m.withBasaltPublicSvg(() => renderMermaidSVG(source)))(await import('../../../src/basalt/graph/public-staging.ts'))
 const out = {}
 let peakRss = 0
 const record = (id, run) => {
