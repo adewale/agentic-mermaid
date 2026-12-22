@@ -2,18 +2,21 @@ import { expect, test } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
 import { layoutSwimlane, layoutSwimlaneGeometry } from '../swimlane/layout.ts'
 
+import { createSwimlaneStorage } from '../basalt/swimlane/storage.ts'
 import { positionedSwimlaneAccess } from '../swimlane/positioned-access.ts'
 import type { PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph } from '../types.ts'
 
 const body = 'flowchart LR\nsubgraph One[First actual lane]\nA[Alpha]\nend\nsubgraph Two[Second actual lane]\nB[Beta]\nend\nA handoff@-->|caption| B'
 
-test('the source edge programme preserves spread descriptors, symbols and raw metadata references', () => {
+test.each(['native', 'owned'])('the %s initial edge preserves spread descriptors, symbols and raw metadata references', mode => {
   const graph = parseMermaid(body), source = graph.edges[0]!, symbol = Symbol('actual source payload'), payload = { retained: 'actual metadata' }
   Object.defineProperty(source, '__proto__', { enumerable: true, value: payload })
   Object.defineProperty(source, symbol, { enumerable: true, value: payload })
   let gets = 0
   Object.defineProperty(source, 'sourcePayload', { enumerable: true, get() { gets++; return payload } })
-  const result = layoutSwimlane(graph).edges[0]!
+  const native = mode === 'native' ? layoutSwimlane(graph) : undefined
+  const owned = mode === 'owned' ? createSwimlaneStorage(graph) : undefined
+  const result = native ? native.edges[0]! : owned!.edges[0]!
   expect(gets).toBe(1)
   expect(Object.getPrototypeOf(result)).toBe(Object.prototype)
   expect(Object.hasOwn(result, '__proto__')).toBe(true)
@@ -24,7 +27,8 @@ test('the source edge programme preserves spread descriptors, symbols and raw me
   expect(Object.keys(result).indexOf('sourcePayload')).toBeLessThan(Object.keys(result).indexOf('edgeIndex'))
   expect(Object.hasOwn(result, 'inlineStyle')).toBe(true)
   expect(Object.hasOwn(result, 'classNames')).toBe(true)
-  expect(result.points.length).toBeGreaterThan(1)
+  expect(Reflect.ownKeys(result).at(-1)).toBe(symbol)
+  expect((native ? native.edges[0]!.points : owned!.points(owned!.edges[0]!)).length).toBeGreaterThan(1)
 })
 
 test('non-enumerable and inherited source labels keep preparation distinct from spread-copy presence', () => {

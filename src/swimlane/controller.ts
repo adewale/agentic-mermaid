@@ -8,27 +8,21 @@ import { graphClassNames } from '../shared/graph-classes.ts'
 import { graphTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 
-const ownSourceKeys = Reflect.ownKeys, sourceDescriptor = Object.getOwnPropertyDescriptor, sourceGet = Reflect.get, defineSourceData = Object.defineProperty
-
 export type SwimlaneFieldWrite = (key: PropertyKey, value: unknown) => void
 
-/** The original initial edge field programme, before any route is produced. */
+/** Visit the ordinary initial edge data, before any route is produced. */
 export function swimlaneEdgeFields(graph: MermaidGraph, edge: MermaidGraph['edges'][number], edgeIndex: number, style: ResolvedRenderStyle, write: SwimlaneFieldWrite): void {
-  // Object spread reads enumerable own string and symbol values in this order.
-  for (const key of ownSourceKeys(edge)) if (sourceDescriptor(edge, key)?.enumerable) write(key, sourceGet(edge, key))
-  write('edgeIndex', edgeIndex)
-  write('points', [])
-  if (graph.linkCurves?.size) write('curve', edge.curve ?? graph.linkCurves.get(edgeIndex) ?? graph.linkCurves.get('default'))
-  if (edge.label !== undefined) write('labelBlock', graphTextBlock(resolveLabelContent(edge.label, edge.labelContent), style, 'edge'))
-  write('inlineStyle', resolveEdgeInlineStyle(edgeIndex, graph))
-  write('classNames', edge.id ? graphClassNames(graph.classAssignments.get(edge.id)) : [])
+  const initial = positionedSwimlaneEdge(graph, edge, edgeIndex, style)
+  for (const key of Object.keys(initial)) write(key, initial[key])
+  for (const key of Object.getOwnPropertySymbols(initial)) write(key, initial[key])
 }
 
-/** Compatibility materialization belongs to the original source adapter. */
-export function positionedSwimlaneEdge(graph: MermaidGraph, edge: MermaidGraph['edges'][number], edgeIndex: number, style: ResolvedRenderStyle): PositionedEdge {
-  const result = {}
-  swimlaneEdgeFields(graph, edge, edgeIndex, style, (key, value) => defineSourceData(result, key, { value, enumerable: true, configurable: true, writable: true }))
-  return result as PositionedEdge
+/** One initial edge record, shared by the source adapter and numeric fields. */
+export function positionedSwimlaneEdge(graph: MermaidGraph, edge: MermaidGraph['edges'][number], edgeIndex: number, style: ResolvedRenderStyle): PositionedEdge & Record<PropertyKey, unknown> {
+  return { ...edge, edgeIndex, points: [],
+    ...(graph.linkCurves?.size ? { curve: edge.curve ?? graph.linkCurves.get(edgeIndex) ?? graph.linkCurves.get('default') } : {}),
+    ...(edge.label !== undefined ? { labelBlock: graphTextBlock(resolveLabelContent(edge.label, edge.labelContent), style, 'edge') } : {}),
+    inlineStyle: resolveEdgeInlineStyle(edgeIndex, graph), classNames: edge.id ? graphClassNames(graph.classAssignments.get(edge.id)) : [] }
 }
 
 export const SWIMLANE_ROUTING_FAILURE = 'Swimlane routing: '
