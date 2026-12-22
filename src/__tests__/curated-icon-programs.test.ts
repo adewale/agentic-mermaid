@@ -150,3 +150,37 @@ test('known media keeps original grouped/top-label/transformed text source polic
     'flowchart LR\nA@{ icon: "book", img: "https://example.test/image.svg", label: "Mixed" }',
   ]) expect(() => writeCertifiedColdRouteGraphSvg(source, {}, {})).toThrow()
 })
+
+import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
+import { recordRouteGraphDocument } from '../basalt/svg/graph-connectors.ts'
+import { writeFinalGraphSvg } from '../basalt/svg/graph-document.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
+
+test('genuine known-icon custody refuses authored getters without invoking them and invalidates borrowed pose reads', () => {
+  const source = 'flowchart LR\nA --> B@{ icon: "book", form: "circle", label: "Actual docs" }'
+  withRouteGraphProducer(source, {}, {}, producer => {
+    const produced = producer.read(producer.produce()), state = produced.state, node = state.nodes.find(node => node.source.id === 'B')!
+    const original = Object.getOwnPropertyDescriptor(node.source, 'icon'), revision = state.geometry.revision
+    let calls = 0
+    Object.defineProperty(node.source, 'icon', { configurable: true, enumerable: true, get() { calls++; return 'book' } })
+    expect(() => recordRouteGraphDocument(state, produced.canvas, produced.request)).toThrow()
+    expect(calls).toBe(0)
+    expect(state.geometry.revision).toBe(revision)
+    if (original) Object.defineProperty(node.source, 'icon', original)
+    else Reflect.deleteProperty(node.source, 'icon')
+    const recorded = recordRouteGraphDocument(state, produced.canvas, produced.request), output = writeFinalGraphSvg(recorded)
+    const index = output.surfaces.findIndex(surface => surface.geometry.kind === 'curated-icon')
+    if (index < 0) throw new Error('Expected actual bound glyph occurrence')
+    const read = readWrittenGraphPath(output, index), glyph = recorded.surfaces.find(surface => surface.kind === 'curated-icon')
+    if (!glyph || glyph.kind !== 'curated-icon') throw new Error('Expected actual source pose')
+    const b = state.geometry.boxes, at = glyph.pose, owner = b.owner[at]!
+    const prior = { x: b.x[at]!, y: b.y[at]!, width: b.width[at]!, height: b.height[at]! }, checkpoint = state.checkpoint()
+    state.geometry.setBox(at, { owner, role: 'region', ...rectangleFromSize(prior.x + 1, prior.y, prior.width, prior.height) })
+    expect(() => read.segments(() => true, () => true)).toThrow()
+    expect(() => readConstructedGraphPaintInputs(output)).toThrow()
+    state.rollback(checkpoint)
+    expect(b.x[at]).toBe(prior.x)
+    expect(() => read.segments(() => true, () => true)).toThrow()
+    expect(calls).toBe(0)
+  })
+})
