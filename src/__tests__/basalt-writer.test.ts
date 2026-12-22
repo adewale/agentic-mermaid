@@ -968,7 +968,7 @@ describe('Basalt authentic same-slab rectangle documents', () => {
       'flowchart LR\nA["Protected var(--_node-fill) url(#bm-shadow) & <b>Read</b> 界 é"]\nB["Second<br/>retained line"]\nclassDef hot fill:#ccffcc,stroke:#116633,stroke-width:3px,stroke-dasharray:5px 2px,color:#003300\nclass A hot\nstyle B rx:12px,ry:6\nclick A "https://example.com/a?x=1&y=2"',
       '---\ntitle: "A wider source title\\nSecond source row"\n---\nflowchart TD\nA[Alpha]\naccTitle: Accessible & protected\naccDescr: Description var(--_node-fill)',
       '---\ntitle: Empty state title\n---\nstateDiagram-v2',
-      'flowchart LR\nI@{icon:"book",form:"square",h:50,label:"<b>Read</b><br/>Known"} -->|Protected var(--_text)| F@{icon:"fa:user",label:"Fallback"}\nF o--o P@{img:"https://example.test/image.svg",label:"Image"}\nF x--x P',
+      'flowchart LR\nI@{ icon: "book", form: "square", h: 50, label: "<b>Read</b><br/>Known" }\nF@{ icon: "fa:user", label: "Fallback" }\nP@{ img: "https://example.test/image.svg", label: "Image" }\nI -->|Protected var(--_text)| F\nF o--o P\nF x--x P',
     ]
     const options = [{}, { compact: true, idPrefix: 'native-', shadow: true, font: 'IBM Plex Sans', style: { roles: { node: { cornerRadius: 7.25, paddingX: 20 } } } }, { security: 'strict', transparent: true, font: 'Inter' }, { padding: 13.141592653589793, style: { roles: { node: { paddingX: 13.125, paddingY: 7.75 } } } }] satisfies RenderOptions[]
     for (const source of sources) for (const selected of options) {
@@ -980,6 +980,11 @@ describe('Basalt authentic same-slab rectangle documents', () => {
       const revision = recorded.geometry.revision, ordinary = writeFinalGraphSvg(recorded, finishing), captured = writeFinalGraphSvg(recorded, finishing, true)
       expect(ordinary.backendSvg).toBeUndefined()
       expect(captured.backendSvg).toBe(backend)
+      if (source.includes('I@{ icon:')) {
+        expect(captured.surfaces.some(surface => surface.kind === 'curated-icon')).toBe(true)
+        expect(captured.surfaces.some(surface => surface.kind === 'image-landscape')).toBe(true)
+        for (const kind of ['flowchart-icon"', 'flowchart-icon-fallback', 'flowchart-image-placeholder']) expect(captured.backendSvg).toContain(kind)
+      }
       expect(captured.svg).toBe(ordinary.svg)
       expect(captured.source.identity).toBe(recorded.geometry.identity)
       expect(captured.source.revision).toBe(revision)
