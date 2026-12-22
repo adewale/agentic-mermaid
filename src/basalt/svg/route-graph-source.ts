@@ -73,9 +73,18 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
 export function prepareProjectedRouteRectangleDrawing(operation: RouteTitleProjection, request: ResolvedRenderRequest): RouteRectangleDrawing {
   return prepareDrawing(operation.state.drawing, operation.state.groupRoots, operation.canvas, request, operation.title)
 }
+export interface FinalRouteDrawingData {
+  readonly drawing: RouteDrawingInputs
+  readonly groupRoots: readonly number[]
+  readonly canvas: number
+  readonly title?: RouteTitle
+}
+export function prepareFinalRouteRectangleDrawing(input: FinalRouteDrawingData, request: ResolvedRenderRequest): RouteRectangleDrawing {
+  return prepareDrawing(input.drawing, input.groupRoots, input.canvas, request, input.title)
+}
 export function prepareCachedRouteRectangleDrawing(operation: CachedFinalGraphProgram, request: ResolvedRenderRequest): RouteRectangleDrawing {
   const restored = restoreCachedRouteDrawing(operation, request)
-  return prepareDrawing(restored.owner.drawing, restored.groupRoots, restored.canvas, request, restored.title)
+  return prepareFinalRouteRectangleDrawing({ drawing: restored.owner.drawing, groupRoots: restored.groupRoots, canvas: restored.canvas, title: restored.title }, request)
 }
 
 /** One genuine source program over numeric frame references. No legacy graph
