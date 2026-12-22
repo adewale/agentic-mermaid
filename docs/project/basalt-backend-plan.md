@@ -1030,6 +1030,33 @@ if a family's Basalt path is not faster than its current one.
     - Report progress against this list in the progress log's
       "Resume here", one line per blocker.
 
+    - **Owner's session work, from 22 December 22:50 UTC (owner decision).**
+      The owner's session has taken the items below. Each arrives as a
+      `basalt/<name>` branch with its evidence. Please do not start them in
+      a lane; integrate or reject the branches as they arrive.
+      - `speed-regression`: bisect and fix the slowdown between `5dd81a84c`
+        and `78441ff2b`. Paired cold corpus went from 1.139 (1.126–1.153)
+        to 1.181 (1.166–1.196).
+      - `route-speed`: the remaining G7 gap in `src/basalt/graph/route/**`
+        and `src/basalt/core/**`.
+      - `duplicate-work`: which work the staged path repeats from the
+        public layout. A design proposal for making new renders faster
+        than the public path.
+      - `g8-shared-core`: the shared core growth that every family
+        carries.
+      - `cutover-preview`: a measurement-only build with flowchart and
+        state on Basalt and the old path unreachable. It records the
+        payload, heap and speed that cutover would deliver, and lists the
+        code to delete.
+      - `retained-heap`: the extra 6.4 MB of heap after GC with caches
+        off.
+      - `freeze-residue`: defensive freezing, weak references and witness
+        objects left in the shared render path.
+      - `cache-receipts`: the eleven warm cache hits that became misses,
+        and the conservative receipts per runtime.
+      - `g5-g6`: G5 (Trident) and G6 (`quality:impact`, `track`) with
+        Basalt selected for flowchart and state.
+
 13. G7 has two parts (owner decision, 22 December 2026). It replaces "a
     lower warm median".
     - **Why.** A repeat render of a source returns from the finished-drawing
