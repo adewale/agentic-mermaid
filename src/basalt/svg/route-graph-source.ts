@@ -15,7 +15,7 @@ import { safeCssFontFamily } from '../../shared/css-font.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { xmlCarriableText } from '../../shared/text-controls.ts'
 import { readRouteLayoutInputs, readRouteLaneInputs, readRouteNoteInputs, readRouteDrawingInputs, restoreCachedRouteDrawing, type RouteDrawingInputs, type RouteNoteInputs, type RouteStorage } from '../graph/route/model.ts'
-import type { RouteTitle } from '../graph/route/title.ts'
+import { readProjectedRouteTitle, type RouteTitle } from '../graph/route/title.ts'
 import { slabUsesIdentityTable } from '../core/slab.ts'
 import { captureLeafPaint } from './leaves.ts'
 
@@ -173,6 +173,18 @@ function prepareDrawingEdgeMetadata(row: RouteDrawingInputs['edges'][number], id
  * rows are written. The original authentic state alone supplies slab/table.
  * Supplied request authenticity does not attest prior measurement pairing. */
 export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RouteRectangleDrawing {
+  return prepareRouteDrawing(state, canvas, request)
+}
+
+/** Only the actual source title operation can enter the already-titled path.
+ * The ordinary writer keeps its untitled guard and never accepts a recipe. */
+export function prepareProjectedRouteRectangleDrawing(operation: unknown, request: ResolvedRenderRequest): RouteRectangleDrawing {
+  const projected = readProjectedRouteTitle(operation, request)
+  const prepared = prepareRouteDrawing(projected.state, projected.canvas, request, projected.title)
+  return Object.freeze({ ...prepared, ...(projected.title ? { title: projected.title } : {}) })
+}
+
+function prepareRouteDrawing(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, projectedTitle?: RouteTitle): RouteRectangleDrawing {
   const inputs = readRouteLayoutInputs(state), noteInputs = readRouteNoteInputs(state), plan = resolvedRenderExecutionPlanOf(request)
   if ((plan.family.id !== 'flowchart' && plan.family.id !== 'state') || request.output !== 'svg' || !isOriginalEnrolledDefaultBackend(plan.backend?.backend)) refused()
   if (request.source.originalText !== state.placement.identities.source || !slabUsesIdentityTable(state.geometry, state.placement.identities) || inputs.geometry.identity !== state.geometry.identity) refused()
@@ -189,7 +201,7 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
   const sourceTitle = frontmatterTitle(request.source.frontmatter)
   if (sourceTitle !== undefined && (appearance.style.groupFont && safeCssFontFamily(appearance.style.groupFont) === undefined || appearance.style.groupTextColor !== undefined && safeCssPaint(appearance.style.groupTextColor) === undefined)) refused()
   const priorTitle = state.placement.identities.find('diagram-title', 'title')
-  if (priorTitle !== undefined) for (let at = 0; at < state.geometry.points.owner.length; at++) if (state.geometry.points.active[at] && state.geometry.points.owner[at] === priorTitle && state.geometry.points.role[at] === 'text-anchor') throw new TypeError('Direct graph writer requires an untitled final canvas')
+  if (priorTitle !== undefined) for (let at = 0; at < state.geometry.points.owner.length; at++) if (state.geometry.points.active[at] && state.geometry.points.owner[at] === priorTitle && state.geometry.points.role[at] === 'text-anchor' && (projectedTitle?.owner !== priorTitle || projectedTitle.anchor !== at)) throw new TypeError('Direct graph writer requires an untitled final canvas')
   const guards: Array<() => void> = []
   const capture = (value: object, key: string): unknown => { const expected = dataField(value, key); guards.push(() => { const actual = dataField(value, key); if (actual.owner !== expected.owner || actual.present !== expected.present || !Object.is(actual.value, expected.value)) refused() }); return expected.value }
   const graphNodeCount = state.graph.nodes.size, sourceCount = state.nodes.length, edgeCount = state.edges.length, sourceEdgeCount = state.graph.edges.length

@@ -90,6 +90,99 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Actual conditional viewport outcomes retained
+
+- Integrated841019fdb ase55f83377. Source viewport consumes authentic emitted
+  components, existing paid work observations and original occurrence context;
+  conditional/nonpainting occurrences follow the original decision. Emission
+  work is retained once inside the existing component authority, reauthenticated
+  before reuse. Numeric envelope arithmetic and lane-path/-90 helpers are unchanged.
+- Original128px stroke/28,005-point exhaustion exposed four admitted final-byte
+  mismatches: source fixed viewport versus direct expansion. Clean c627/9dd
+  now matches all four for bytes/extrema/policy/full receipts/work; four original
+  rounded-path refusals remain separately confirmed at backend AND public gates.
+  The generic runner still exits1 for its old huge-only refusal classifier;
+  an explicit structured domain assertion exits0. No refusal is relabeled a pass.
+- Primary235:227 admitted full receipts/evidence/prefix exact plus8 old refusals;
+  source216 raw joins/208 admitted output and64 known-failure cases remain exact.
+  Full-native SHA0c197dbdb30e781770d125236852a946aa83179a5846eb162fd76c4aa46e4689.
+  Root118 tests/23,880 assertions across writer/Swimlane/viewport/cache pass,
+  lint4 and serial core then pinned repo pass; conditional-viewport-integration-*
+  retains results. No new public selection or performance qualification.
+- Final security/digest checkpoint07ca is HELD despite curated208/64 matches.
+  Independent final-options-proxy-review demonstrates false request association:
+  caller options return actual- for the retained snapshot, foreign- for writing,
+  and completion accepts the foreign IDs. Repair must capture actual consumed
+  values at original Get sites, preserving low-level behavior and rejecting
+  unstable recipes. No new gate/status promotion is adopted from07ca.
+- Soft-hyphen constructor repair is also held for actual allocation provenance.
+  coalesced-proxy-origin-review proves a privately immutable normal-prototype
+  Proxy can return the native filter yet dispatch foreign species to a borrowed
+  mutable array. Array birth alone cannot grant immutable custody. Existing
+  owner-slot provenance repair is active; unknown overrides remain unqualified.
+
+### 2026-12-22 — Warm Swimlane and original cold viewport search integrated
+
+- Integrated843/b3/35 as2c9a4155a/f36d24d63/458868790. Original closed lane
+  paths and raw-pivot -90 headers now write genuine warm Swimlane fields.
+  Root review rejected coordinate-equality frame reuse: all actual declared
+  derived operands now remain separate, including naturally coincident bodies/
+  outlines. Same closed literal driver feeds the existing bounds controller;
+  original wide-stroke envelopes and rotated prepared-text bounds are retained.
+- Clean35b/9dd:130 warm comparisons exact, including12 repaired wide-stroke
+  cases; source constructor/copy30/30 and four logical weights exact. Two direct
+  custom-profile cache-bypass refusals remain separate. Original b3 proof58
+  and12 failed wide-stroke cases are retained. No cold Swimlane or paint claim.
+- Integratedac9/6c/819 as7eaffa95f/3cd30abd4/af0c5f3fa. Original viewport
+  wrapping/search uses actual direct candidates, titles before fit comparison,
+  fresh per-trial marker execution and root-live handles. Only the winner
+  prepares/draws/publishes; ended marker eligibility is never renewed. State
+  keeps ordinary no-search behavior. The non-viewport cache branch is unchanged.
+- Root found raw callback search escaped its budget:787.40625-wide raw result
+  versus473.796875 closed result for the same accepted172px wrap.6c owns the
+  whole search budget while inheriting existing callers; independent main
+  replay now agrees. Old ac9 report stays unchanged. Clean6c/9dd8-input/112-check
+  proof compares raw dimensions/full route receipts, cold/closed/warm SVG,
+  cost/uncertified metadata, selected backend decisions and logical work.
+  Warm hits do no parser/stage/producer work. Source controller14/14 retained.
+- Root runtimeaf0:143 tests/24,323 assertions across7 suites plus cache20/1,054
+  pass; public SVG656/656 exact and lint16 pass. Initial core found duplicate
+  Rectangle type import, lost rotated-field narrowing and optional expected
+  decision-array type. Erased3c48afff4 fixes these; final core then pinned repo
+  pass. Evidence warm-lane-cold-viewport-integration-*, public-svg-warm-lane-*,
+  viewport-raw-budget-{review,repaired-review,integration} retains failures.
+- Cold Swimlane is still guarded and its source controller port is active.
+  Soft-hyphen preparation also reveals an existing ordinary-producer refusal:
+  newly coalesced cluster arrays lack immutable custody. A constructor repair
+  must preserve unknown method/species behavior; the actual Proxy-origin
+  counterexample is retained. No guard waiver or passed-family claim.
+- Conditional viewport repair841 is qualified on its lane, not integrated here:
+  source235/227 admitted plus8 old refusals and64 known-failure controls match;
+  four exhausted-capture pressure outputs now match, four old rounded-path
+  refusals remain separate. Final security/digest binding and new lane paint
+  readers remain incomplete. G8 remains blocked over23 other families;
+  no A1 cutover, A2/A3, performance or public selection claim.
+
+### 2026-12-22 — Genuine deferred title operation and winning-only writer
+
+- Integrated22b31e550 as2b010b73d. The existing title owner performs the real
+  title operation and retains its actual state/request/source/revision in a
+  private class. Callers cannot supply a title, verifier or receipt. Projected
+  preparation reads only that operation; the ordinary three-argument writer
+  retains its untitled guard. No ownership map or eligibility renewal is added.
+- Only consumption prepares/predeclares drawing, runs actual conformance and
+  invokes the shared original record/final writer body. Forged/Proxy operations,
+  wrong requests, changed geometry and enclosing rollback refuse; title failure
+  preserves earlier canvas/routes. Root105 tests/22,705 assertions across four
+  owning suites, lint5 and serial core then pinned repo pass. Evidence is
+  deferred-title-integration-*. No public rendering/cutover or timing claim.
+- Cold direct viewport remains guarded pending the actual search/producer join.
+  Each source trial has its own real marker execution; handle lifetime across
+  search must not renew eligibility after that execution ends. Rejected trials
+  do not prepare, draw or publish SVG/cache. State keeps its ordinary no-search
+  behavior. Whole lane path/rotated-text binding and final paint binding remain
+  active on the other lanes.
+
 ### 2026-12-22 — Full painted-read consumer integrated with explicit final gap
 
 - Integratede732/d4 as3a1629291/48efeebee. Authentic written occurrences now
