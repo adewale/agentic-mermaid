@@ -245,7 +245,7 @@ cross-examination; corrections are noted in each.
   - G1 is 656/656 and G3 seeded defects still fail.
   - Writer tests pass.
 
-Response: **Implemented; joined gates pending.** 4889c87fd removes sourcePointRefs and 57 own-slab/recipe refusal sites. Original command return sites supply actual source indices; derived endpoints/controls still append in original order. Owning 86 tests / 28,585 assertions and 14 clean raw geometry/revision/index/SVG/full-receipt/work/refusal controls pass, including caps and pressure. Closed programme/resource gates remain. Combined canonical checks and broad replay follow the remaining R2 units.
+Response: **Implemented; joined gates pending.** 4889c87fd removes sourcePointRefs and 60 own-slab/recipe refusal sites across 4889c87fd and 68f26d9d7. Original command return sites supply actual source indices; derived endpoints/controls still append in original order. Owning 86 tests / 28,585 assertions and 14 clean raw geometry/revision/index/SVG/full-receipt/work/refusal controls pass, including caps and pressure. Closed programme/resource gates remain. Combined canonical checks and broad replay follow the remaining R2 units.
 
 ### R2-2. Route accessors build new projections on every read (important; speed)
 
@@ -295,7 +295,7 @@ Response: **In progress.** Oracle will share the consumed node-shape definition 
   fails before the change and passes after. Budget-exhaustion tests still
   pass.
 
-Response: **In progress.** Contracts owns a separate follow-up after R2-1. Only explicit Phase A depth/node/payment limits may become uncertain; unrelated programming exceptions must propagate. Existing atomic charges and exhaustion stay unchanged.
+Response: **Fixed in source; joined gates pending.** 7f64ccc00 catches only the explicit PhaseALimitError subtype (same RangeError messages). TypeError and unrelated RangeError propagate by identity after original payments. The retained red regression passes; eight owning controls / 1,149 assertions and 56 payment-boundary comparisons preserve depth, atomic exhaustion, caps and known failed output. Final 14-case complete geometry/receipt/work/refusal proof remains exact against clean360. No hidden programming error is converted into uncertainty.
 
 ### R2-4. The cold Swimlane path builds and discards a whole cache program (minor)
 

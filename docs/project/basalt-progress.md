@@ -9,14 +9,14 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
   source checkpoint: `cdddc1ac8`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
-- Current priority: repair declaration generation, qualify the joined recorder
-  and paint changes, then measure remaining routing overhead. Point/path reads
+- Current priority: finish route projection reuse, qualify the combined recorder,
+  paint and build changes, then measure remaining routing overhead. Point/path reads
   are borrowed values; at quiet `06cc981cc`, flowchart50 sampled self is 0.47%.
   Index and route metadata work remain significant; no later timing is claimed.
-- Active lanes: declaration-build memory diagnosis, R2 recorder/error handling,
-  and R2 cold Swimlane encoding cleanup. Dependency repair and conditional paint
-  are joined. Core and pinned repository checks pass after the test-only
-  optional-anchor repair. The combined replay waits for these concrete R2 units.
+- Active lane: R2 route projection reuse. Recorder/error and cold Swimlane changes
+  are joined; those workers are paused. The declaration fix passes its isolated
+  maintained build proof and is installed in main. Core/repository checks passed
+  before R2; the combined source checks/replay wait for the projection unit.
   Marker-peer rebuild diagnosis rejected the proposed cache change. Root integrates.
   Three writers maximum; preserve worktrees and cherry-pick code only.
 - Exact `cdddc1ac8` passes public SVG 656/656 in default and `look:tufte`
@@ -44,7 +44,8 @@ Read lane `STATUS.md`, inspect `git status`, and check remote heads before
 resuming. Evidence stays outside Git; the entries below record commands,
 revisions, outcomes and limits. Normal remote advances with qualified production source and this log.
 Final recipe-input retirement has passed joined focused/replay and type checks.
-CI is red; declaration generation and existing payload ceilings remain open.
+CI is red; declaration generation is repaired locally, awaiting CI verification.
+Existing payload ceilings remain open.
 
 ## Delivery rules
 
@@ -82,6 +83,38 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Maintained declaration repair and final recorder cleanup
+
+`44f147b30` pins a narrow Bun patch for tsup 8.5.1: cached compiler options retain
+the resolved tsconfig directory, so same-project entrypoints share a TypeScript
+programme. Actual seven-entry baseline fails OOM; the fixed API and ordinary
+CLI ESM/DTS builds pass with the original heap, compiler options, resolve and
+plugins. All seven entry declarations are emitted; all 13 declaration artifacts
+are byte-identical between API and CLI builds. Five programmes / 6,172 loaded
+instances become one / 1,342 paths. A real two-tsconfig/four-entry build preserves
+distinct exactOptional rules; an intentional type error still fails TS2322.
+Deleting/reinstalling tsup with the frozen lock reapplies the exact patch.
+Evidence: `/workspace/basalt-evidence/dts-programs/` and corrected seven-entry logs
+in `dts-oom-7d739/`. Superseded 15-entry CLI probes remain labelled as such.
+No limits, entrypoints or checks are omitted. Node 24.24 CI/full browser build
+verification is pending; the maintained patch is version-specific.
+
+Main's frozen-lock/script-disabled install first fails on sandbox EROFS temporary
+storage. The original log is retained; unchanged elevated replay installs the
+one patched package and its exact lines are verified, with no tracked changes.
+
+`7f64ccc00` catches only explicit PhaseALimitError (still RangeError, same messages).
+Unexpected TypeError/RangeError propagates by identity after original payments.
+The retained red regression passes after the change; eight owning controls /
+1,149 assertions cover depth, atomic exhaustion, caps and a known failure.
+`68f26d9d7` removes remaining own-icon/label-declaration comparisons and an
+unreachable companion helper. Required closed programme/presence/resource gates
+and finite/CSS/XML emission safety remain. Final 14-case complete proof remains
+exact against clean360, including geometry/revisions/indices, SVG, all receipts,
+work and refusals. Fifty-six ordinary/depth/payment-boundary comparisons preserve
+every atomic payment/exhaustion outcome. The recorder lane is stopped. Combined
+canonical checks and broad replay follow the remaining R2 projection source.
 
 ### 2026-12-22 — R2 direct recorder and cold Swimlane joins
 
