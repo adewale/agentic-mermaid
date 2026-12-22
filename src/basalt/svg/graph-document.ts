@@ -121,7 +121,7 @@ function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean) {
     part => { characters += part.length; if (root !== undefined) root += part },
     (name, value) => attributes.push(Object.freeze({ name, value })))
   const style = buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport)
-  const rootRead: PaintRootRead = Object.freeze({
+  const rootRead: PaintRootRead = Object.freeze<PaintRootRead>({
     attribute(name) { const value = attributes.find(attribute => attribute.name === name)?.value; return value === undefined ? undefined : decodeXML(value) },
     attributes(visit) { for (const attribute of attributes) if (!visit(attribute.name)) return false; return true },
   })

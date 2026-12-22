@@ -9,7 +9,7 @@ import { diagramTitleFields } from '../../styles.ts'
 import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
 import { isOriginalEnrolledDefaultBackend } from '../../scene/backend.ts'
 import { isSafeActionHref } from '../../output-security.ts'
-import { isImmutablePixelTextPart, isRetainedPixelText } from '../../shared/prepared-text.ts'
+import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../shared/prepared-text.ts'
 import { iconFallbackToken } from '../../shared/icon-fallback.ts'
 import { safeCssFontFamily } from '../../shared/css-font.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
@@ -107,7 +107,7 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
     const block = row.labelBlock
     if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block) || block.fontSize !== appearance.style.nodeLabelFontSize || block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined) refused()
     if (!Number.isFinite(boxes.x[row.box]! + boxes.width[row.box]! / 2) || !Number.isFinite(boxes.y[row.box]! + boxes.height[row.box]! / 2)) refused()
-    const iconFallbackBlock = icon !== undefined ? capture(row, 'iconFallbackBlock') : undefined
+    const iconFallbackBlock = (icon !== undefined ? capture(row, 'iconFallbackBlock') : undefined) as PixelTextBlock
     if (icon !== undefined && (!isRetainedPixelText(iconFallbackBlock) || !isImmutablePixelTextPart(iconFallbackBlock) || iconFallbackBlock.fontSize !== 10 || iconFallbackBlock.fontWeight !== 400 || iconFallbackBlock.prepared.source !== iconFallbackToken(icon) || iconFallbackBlock.text !== iconFallbackToken(icon) || iconFallbackBlock.fontFamily && safeCssFontFamily(iconFallbackBlock.fontFamily) === undefined)) refused()
     const metadata: GraphNodeDrawingMetadata = Object.freeze({ id, label, shape, ...(semanticShape !== undefined ? { semanticShape } : {}), ...(borders !== undefined ? { borders } : {}), labelBlock: block, ...(icon !== undefined ? { icon, iconFallbackBlock: isRetainedPixelText(iconFallbackBlock) ? iconFallbackBlock : undefined } : {}), ...(image !== undefined ? { image } : {}), ...(imageFrame !== undefined ? { imageFrame } : {}), ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(href ? { href } : {}), ...(floatingNoteId !== undefined ? { floatingNoteId } : {}) })
     if (!isClassicNumericNode(metadata) && !isNumericSemanticNode(metadata) && !isSemanticPathNode(metadata) && !isOrdinaryImageNode(metadata) && !isUnknownIconNode(metadata)) refused()
