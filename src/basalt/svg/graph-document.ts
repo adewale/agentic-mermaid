@@ -1,3 +1,4 @@
+import type { PaintRootRead } from '../../scene/direct-paint-emission.ts'
 import type { SemanticNodePathProgram } from '../../shape-outline.ts'
 import { mapSemanticPathProgram, semanticPathData } from './semantic-path.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
@@ -90,6 +91,8 @@ export interface WrittenGraphDocument {
 export interface GraphSourceHeaderRead {
   readonly characters: number
   readonly attributes: readonly Readonly<{ name: string; value: string }>[]
+  /** Decoded actual source attributes for the same root/style controller. */
+  readonly root: PaintRootRead
 }
 export interface ConstructedGraphPaintInputs {
   readonly recorded: RecordedGraphDocument
@@ -118,7 +121,11 @@ function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean) {
     part => { characters += part.length; if (root !== undefined) root += part },
     (name, value) => attributes.push(Object.freeze({ name, value })))
   const style = buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport)
-  const header: GraphSourceHeaderRead = Object.freeze({ characters: characters + '\n'.length + style.length, attributes: Object.freeze(attributes) })
+  const rootRead: PaintRootRead = Object.freeze<PaintRootRead>({
+    attribute(name) { const value = attributes.find(attribute => attribute.name === name)?.value; return value === undefined ? undefined : decodeXML(value) },
+    attributes(visit) { for (const attribute of attributes) if (!visit(attribute.name)) return false; return true },
+  })
+  const header: GraphSourceHeaderRead = Object.freeze({ characters: characters + '\n'.length + style.length, attributes: Object.freeze(attributes), root: rootRead })
   return { root, style, header, attribute(name: 'xmlns' | 'width' | 'height' | 'viewBox' | 'style'): string {
     const field = attributes.find(attribute => attribute.name === name)
     if (!field) throw new TypeError('Common graph header lost its actual root attribute')

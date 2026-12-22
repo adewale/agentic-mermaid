@@ -31,7 +31,7 @@ import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import { directDrawingOf, drawingHeaderFields, type DrawingProducer } from '../scene/drawing.ts'
 import { createOwnedDirectPaintRecorder } from '../scene/inspection.ts'
-import { createDirectPaintEmission, directEmissionWorkOf, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
+import { createDirectPaintEmission, directEmissionWorkOf, createPaintWork, readDirectPaintHeader, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
 import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
@@ -1078,7 +1078,7 @@ describe('Basalt authentic same-slab rectangle documents', () => {
     expect(value.request.renderOptions.padding).toBe(3.141592653589793)
   })
   test('late unsupported content and source accessors refuse before paint or identity publication', () => {
-    for (const source of ['flowchart TD\nA\nB@{ icon: "fa:user", label: "Unjoined media" }', 'flowchart TD\nsubgraph S\nA@{ icon: "fa:user", label: "Unjoined media" }\nend', 'stateDiagram-v2\nA\nnote right of A : Note']) {
+    for (const source of ['flowchart TD\nA\nB@{ icon: "book", label: "Unjoined media" }', 'flowchart TD\nsubgraph S\nA@{ icon: "book", label: "Unjoined media" }\nend', 'stateDiagram-v2\nA\nnote right of A : Note']) {
       const value = nativeRouteRequest(source), revision = value.state.geometry.revision, ids = value.state.placement.identities.entries.length, boxes = value.state.geometry.boxes.owner.length, points = value.state.geometry.points.owner.length
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow('empty or flat')
       expect(value.state.geometry.revision).toBe(revision)
@@ -1294,11 +1294,29 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     const prelude = sceneNodeSerialization(expected), binding = readConstructedGraphPaintInputs(final)
     expect(binding.recorded).toBe(recorded)
     expect(binding.header.characters).toBe(prelude.length)
-    expect(readConstructedGraphPaintInputs(backend).header).toEqual(binding.header)
+    const backendHeader = readConstructedGraphPaintInputs(backend).header
+    expect(backendHeader.attributes).toEqual(binding.header.attributes)
+    expect(backendHeader.characters).toBe(binding.header.characters)
     expect(backend.svg.startsWith(prelude)).toBe(true)
     expect(binding.header.attributes.find(attribute => attribute.name === 'viewBox')?.value).toBe(`0 0 ${final.viewport.sourceFrame.width} ${final.viewport.sourceFrame.height}`)
     expect(Object.isFrozen(binding)).toBe(true)
     expect(Object.isFrozen(binding.header.attributes)).toBe(true)
+    expect(Object.isFrozen(binding.header.root)).toBe(true)
+    const sourceHeader = { family: 'flowchart', width: recorded.header.width, height: recorded.header.height, colors: recorded.header.colors, transparent: recorded.header.transparent }
+    for (const limit of [1, MAX_OCCLUSION_OPERATIONS]) {
+      const work = createPaintWork(limit), originalEmission = createDirectPaintEmission(limit, true)
+      let uncertain = false
+      const read = readDirectPaintHeader(sourceHeader, binding.header.characters, () => binding.header.root, undefined, work, () => { uncertain = true })
+      const originalHeader = originalEmission.header(sourceHeader, prelude)
+      const inspection = createOwnedDirectPaintRecorder(originalHeader).finish()
+      originalEmission.finish(inspection, originalHeader)
+      const original = directEmissionWorkOf(inspection)
+      if (!original) throw new Error('Expected original header work')
+      expect(read).toEqual(originalHeader)
+      expect(work.operations).toBe(original.operations)
+      expect(work.exhausted).toBe(original.exhausted)
+      expect(uncertain).toBe(original.uncertain)
+    }
     expect(() => readConstructedGraphPaintInputs({ ...final })).toThrow('authentic')
     const foreign = nativeRouteRequest('flowchart TD\nX[Omega]', options), other = recordRouteGraphDocument(foreign.state, foreign.canvas, foreign.request)
     expect(foreign.state.nodes[0]!.box).toBe(value.state.nodes[0]!.box)
@@ -1334,7 +1352,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     ]
     for (const source of sources) {
       const value = nativeRouteRequest(source, {}, {}, state => placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin)), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded), binding = readConstructedGraphPaintInputs(output)
-      const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing, oracle, 'flowchart', undefined, true)
+      const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       const semantic = (occurrence: { key: string; id: string; role: string; kind: string; owner: { id: string; role: string }; ancestors: readonly { id: string; role: string }[]; order: number }) => ({ key: occurrence.key, id: occurrence.id, role: occurrence.role, kind: occurrence.kind, owner: occurrence.owner, ancestors: occurrence.ancestors, order: occurrence.order })
       expect(binding.program.occurrences.map(semantic)).toEqual(original.paint.primitives.map(semantic))
       expect(binding.program.occurrences[0]?.element).toBe('open')
@@ -1595,7 +1613,7 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
     }
   })
   test('late media and unfinalized State-note facts refuse the whole request before paint publication', () => {
-    for (const source of ['flowchart TD\nA{Decision}\nB@{ icon: "fa:user", label: "Unjoined media" }', 'flowchart TD\nA@{ icon: "fa:user", label: "Unjoined media" }', 'stateDiagram-v2\nA\nnote right of A : Note']) {
+    for (const source of ['flowchart TD\nA{Decision}\nB@{ icon: "book", label: "Unjoined media" }', 'flowchart TD\nA@{ icon: "book", label: "Unjoined media" }', 'stateDiagram-v2\nA\nnote right of A : Note']) {
       const value = nativeRouteRequest(source), revision = value.state.geometry.revision, points = value.state.geometry.points.x.length, paths = value.state.geometry.paths.owner.length, owners = value.state.placement.identities.entries.length
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
       expect(value.state.geometry.revision).toBe(revision)
@@ -2068,7 +2086,7 @@ describe('Basalt closed numeric semantic and partial-border programs', () => {
     expect(writeFinalGraphSvg(recorded).svg).toContain('data-semantic-shape="h-cyl"')
   })
   test('late media and metadata replacement refuse atomically without widening paired requests', () => {
-    const source = 'flowchart LR\nA@{ shape: lin-cyl, label: "Disk" } --> B@{ icon: "fa:user", label: "Unjoined media" }', value = nativeRouteRequest(source), revision = value.state.geometry.revision, owners = value.state.placement.identities.entries.length
+    const source = 'flowchart LR\nA@{ shape: lin-cyl, label: "Disk" } --> B@{ icon: "book", label: "Unjoined media" }', value = nativeRouteRequest(source), revision = value.state.geometry.revision, owners = value.state.placement.identities.entries.length
     expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow()
     expect(value.state.geometry.revision).toBe(revision); expect(value.state.placement.identities.entries.length).toBe(owners)
     const actual = nativeRouteRequest('flowchart LR\nA@{ shape: lin-cyl, label: "Disk" }'), row = actual.state.nodes[0]!, old = row.source.semanticShape
@@ -2201,7 +2219,7 @@ describe('Basalt whole ordinary image placeholder program', () => {
     value.state.rollback(outer)
     expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
     expect(written.svg).toContain('data-image-src="https://example.com/a.png"')
-    for (const unsupported of ['flowchart TD\nA@{ icon: "fa:user", label: "Icon" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", icon: "fa:user", label: "Mixed" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", shape: cloud, label: "Different program" }']) {
+    for (const unsupported of ['flowchart TD\nA@{ icon: "book", label: "Icon" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", icon: "fa:user", label: "Mixed" }', 'flowchart TD\nA@{ img: "https://example.com/a.png", shape: cloud, label: "Different program" }']) {
       const value = nativeRouteRequest(unsupported), revision = value.state.geometry.revision
       expect(() => recordRouteGraphDocument(value.state, value.canvas, value.request)).toThrow(); expect(value.state.geometry.revision).toBe(revision)
     }

@@ -57,6 +57,8 @@ test('whole media-aware fallback programs keep title/style/form/empty labels and
   const profile: TextMeasurementProfile = { id: 'fallback-actual-profile', version: '1.0.0', measure: ({ text, fontSize }) => Array.from(text).length * fontSize * .8 }
   const cases: Array<[string, RenderOptions]> = [
     [real, { embedFontImport: false }],
+    ['flowchart TD\nA@{ icon: "unknown:a😀", form: "circle", label: "Actual icon", h: 47.125 }', {}],
+    ['flowchart TD\nA@{ icon: "unknown:a\u202E", form: "rounded", label: "Actual icon", h: 47.125 }', {}],
     [`---\ntitle: Actual fallback title\n---\n${real}`, { embedFontImport: false, compact: true, idPrefix: 'fallback-', shadow: true, padding: 13.125, style: { roles: { node: { fontSize: 18, textTransform: 'uppercase' } } } }],
     ['flowchart TD\nA@{ icon: "fa:user", form: "circle", label: "", pos: "b", h: 60 }', {}],
     ['flowchart LR\nA@{ icon: "unknown:badge", form: "rounded", label: "Above<br/>main label", pos: "t", h: 47.125 }\nstyle A fill:#ccffee,stroke:#663399,stroke-width:128px', { padding: 13.141592653589793 }],
