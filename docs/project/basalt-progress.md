@@ -101,10 +101,14 @@ assertions pass on exact elevated replay, lint/diff pass, and the joined repo
 check includes build-config consumers. The audited frozen-lock main install
 with scripts disabled succeeds (33 packages, no tracked changes).
 
-DTS still fails. Moving the five-field publication interface does not repair
-the unchanged seven-entry/default-heap build. That speculative patch is saved
-outside Git and reverted. No heap increase or declaration omission is accepted.
-The lane now diagnoses actual programme roots/source closure.
+DTS is still red in CI. Correction: local `tsup --dts-only` replaces the configured
+declaration object, dropping its seven-entry map and `resolve: ['elkjs']`. The
+local OOM runs therefore probe 15 JavaScript entries and do not reproduce CI's
+exact declaration configuration. This includes the unsuccessful interface-move
+experiment, saved outside Git and reverted. Earlier descriptions of those runs
+as exact seven-entry reproductions were wrong. Logs remain, reclassified. The
+next probe uses the supported build API with the entire configured declaration
+object preserved and only `only: true` added. No limit or declaration omission.
 
 Owner round 2 is merged at `360daf6d7`. It reports no correctness findings in
 its reviewed range and four actionable design findings. Recorder self-checks,
@@ -159,8 +163,8 @@ are pending behind the declaration diagnosis. Plain initial Swimlane edge
 failed: the seven-entry declaration worker exhausted its default heap after
 ESM success; dependency audit found GHSA-wp8c-jm64-5g84 in jsdom's parse5 7.3;
 browser payloads still exceed 66 ceilings across 23 families. No budgets or
-heap limits were raised. Local unchanged DTS-only reproduction also fails with
-the same worker error before a TypeScript diagnostic. Lanes own the declaration
+heap limits were raised. A local CLI-override probe also fails with the same
+worker error; it is not an exact CI reproduction (see correction above). Lanes own the declaration
 boundary diagnosis and an isolated parent-dependency upgrade. No full-suite pass
 is claimed: unit/E2E/installed quickstarts were skipped after artifact failure.
 
