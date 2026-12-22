@@ -169,7 +169,7 @@ function rectOverlap(a: { x: number; y: number; w: number; h: number }, b: { x: 
   return ox > TOL && oy > TOL
 }
 
-function rectContains(outer: Pick<RenderedLayoutNode, 'x' | 'y' | 'w' | 'h'>, inner: Pick<RenderedLayoutNode, 'x' | 'y' | 'w' | 'h'>, axes: ContainmentAxes = 'both'): boolean {
+function rectContains(outer: { x: number; y: number; w: number; h: number }, inner: { x: number; y: number; w: number; h: number }, axes: ContainmentAxes = 'both'): boolean {
   return frameContains(rectangleFromSize(outer.x, outer.y, outer.w, outer.h), rectangleFromSize(inner.x, inner.y, inner.w, inner.h), TOL, axes)
 }
 
