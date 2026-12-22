@@ -17,10 +17,20 @@ const shapes = new WeakMap<object, RouteNodeShape>()
  * by object identity (`shapeRoutingProfile`) then hit instead of rebuilding
  * their key and revision on every read. Callers never write to it. */
 export function routeNodeShape(node: Pick<RouteLayoutNode, 'source' | 'inlineStyle'>, frame: Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>): RouteNodeShape {
+  return shapeAt(node, frame.x, frame.y, frame.width, frame.height)
+}
+
+type BoxColumns = { readonly [Key in 'x' | 'y' | 'width' | 'height']: ArrayLike<number> }
+/** routeNodeShape for a slab box row, read in place without a frame object. */
+export function routeNodeShapeAt(node: Pick<RouteLayoutNode, 'source' | 'inlineStyle'>, boxes: BoxColumns, row: number): RouteNodeShape {
+  return shapeAt(node, boxes.x[row]!, boxes.y[row]!, boxes.width[row]!, boxes.height[row]!)
+}
+
+function shapeAt(node: Pick<RouteLayoutNode, 'source' | 'inlineStyle'>, x: number, y: number, width: number, height: number): RouteNodeShape {
   const source = node.source, last = shapes.get(node)
-  if (last && Object.is(last.x, frame.x) && Object.is(last.y, frame.y) && Object.is(last.width, frame.width) && Object.is(last.height, frame.height)
+  if (last && Object.is(last.x, x) && Object.is(last.y, y) && Object.is(last.width, width) && Object.is(last.height, height)
     && last.id === source.id && last.shape === source.shape && last.semanticShape === source.semanticShape && last.borders === source.borders && last.inlineStyle === node.inlineStyle) return last
-  const shape = { x: frame.x, y: frame.y, width: frame.width, height: frame.height,
+  const shape = { x, y, width, height,
     id: source.id, shape: source.shape, semanticShape: source.semanticShape, borders: source.borders, inlineStyle: node.inlineStyle }
   shapes.set(node, shape)
   return shape
