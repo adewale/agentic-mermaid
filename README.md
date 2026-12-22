@@ -42,4 +42,4 @@ Basalt ÷ base **4.73** (noise band ±5%), head ÷ base 1.18, Mermaid 13 ÷ base
 | 2026-12-22 03:40 | `304b7c308` | 3.81 | — | 1.05 | 0.070 | 0.030 | 216/216 | — | 6542 | — / — / — | — / — |
 
 Entries before 10:15 UTC on 22 December have no memory, A/A or Quick columns.
-The 03:15 entry compared output by byte length only; later entries compare hashes.
+The first entry compared output by byte length only; later entries compare hashes.
