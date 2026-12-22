@@ -2,7 +2,7 @@ import { graphCandidatePolicy, groupsNarrowerThanTitlesBy } from '../../layout-e
 import { selectLayoutCandidateValues } from '../../layout/certification.ts'
 import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { resolveRenderStyle } from '../../styles.ts'
-import { readRouteDrawingInputs } from '../graph/route/model.ts'
+import { readRouteDrawingInputs, type RouteDrawingInputs } from '../graph/route/model.ts'
 import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
 import type { MermaidGraph, PositionedNode, PositionedGroup } from '../../types.ts'
 import { createRouteCandidateRead } from '../graph/candidate-read.ts'
@@ -12,7 +12,7 @@ import type { RouteProduction, RouteProductionOptions } from '../graph/produce.t
 type PlacementFacts = ReturnType<ReturnType<typeof createRouteCandidateRead>['facts']>
 type NodeText = Pick<PositionedNode, 'label' | 'labelContent' | 'labelBlock' | 'icon' | 'iconFallbackBlock'>
 type GroupText = Pick<PositionedGroup, 'label' | 'labelContent' | 'labelBlock' | 'concurrencyRegion' | 'headerMinHeight' | 'headerHeight'>
-export interface SwimlanePlacement extends PlacementFacts { readonly text: { readonly nodes: readonly NodeText[]; readonly groups: readonly GroupText[] } }
+export interface SwimlanePlacement extends PlacementFacts { readonly drawing: RouteDrawingInputs; readonly text: { readonly nodes: readonly NodeText[]; readonly groups: readonly GroupText[] } }
 
 /** Actual family-placement lifecycle. The temporary ordinary routes influence
  * source candidate selection, then only this live node/group read is consumed
@@ -51,7 +51,7 @@ export function withSwimlanePlacement<T>(graph: MermaidGraph, options: RouteProd
         edgeBlock(edge, block) { edge.labelBlock = block }, groupBlock(at, block) { groups[at]!.labelBlock = block }, groupHeader(at, height) { groups[at]!.headerHeight = height },
       }, style)
       drawing.verify()
-      return use({ ...value, text: { nodes, groups } })
+      return use({ ...value, drawing, text: { nodes, groups } })
     })
   })
 }

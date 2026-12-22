@@ -1,3 +1,6 @@
+import { LayoutCertificationError } from '../layout/certification-error.ts'
+import { mergeUncertifiedLayout } from '../layout/uncertified-layout.ts'
+import type { CertificationFinding } from '../layout/certification.ts'
 import type { MermaidGraph, PositionedEdge } from '../types.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import { resolveEdgeInlineStyle } from '../color-resolver.ts'
@@ -52,4 +55,29 @@ export function produceSwimlane<Result>(graph: Pick<MermaidGraph, 'edges'>, prod
       return produce(pairs, { kept: 'all', dropped: new Set() })
     }
   }
+}
+
+
+export interface SwimlaneFinalParts<Node, Group, Edge, Title> {
+  readonly width: number; readonly height: number
+  readonly nodes: Node[]; readonly groups: Group[]; readonly edges: Edge[]
+  readonly title?: Title
+  readonly fields: Array<readonly [string, unknown]>
+}
+/** The original whole final-assembly read order and header safety policy.
+ * Materialization and mutable-source enrollment remain with each real owner. */
+export function assembleSwimlaneFinal<Node, Group, Edge, Title>(read: {
+  width(): number; height(): number; nodes(): Node[]; groups(): Group[]; edges(): Edge[]; title?: () => Title
+}, safety: 'report' | 'strict' | undefined, inspect: (parts: SwimlaneFinalParts<Node, Group, Edge, Title>) => CertificationFinding[]) {
+  const width = read.width(), height = read.height(), nodes = read.nodes(), groups = read.groups(), edges = read.edges()
+  const fields: Array<readonly [string, unknown]> = [['width', width], ['height', height], ['nodes', nodes], ['groups', groups], ['edges', edges]]
+  let title: Title | undefined
+  if (read.title) { title = read.title(); fields.push(['title', title]) }
+  const parts = { width, height, nodes, groups, edges, ...(fields.length > 5 ? { title } : {}), fields }
+  const findings = inspect(parts)
+  if (findings.length && (safety === 'strict' || findings.some(finding => !finding.drawable))) {
+    throw new LayoutCertificationError([{ strategy: 'swimlane:header-bands', violations: findings.map(finding => finding.text) }])
+  }
+  const uncertified = mergeUncertifiedLayout(undefined, 'swimlane:header-bands', findings.map(finding => finding.drawable!))
+  return { ...parts, uncertified }
 }

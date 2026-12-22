@@ -1,3 +1,5 @@
+import { produceSwimlaneGeometry } from '../../swimlane/storage.ts'
+import type { SwimlaneOptions } from '../../../swimlane/access.ts'
 import { drawnStateNoteLeader } from '../../../state-note-connector.ts'
 import { readCachedFinalGraphProgram } from '../../../experimental/position-cache.ts'
 import { finalGraphProgramFields } from '../../../layout/positioned-values.ts'
@@ -124,9 +126,11 @@ export interface RouteFinalInputs extends Omit<RouteLaneInputs, 'nodes' | 'group
 export interface RouteDrawingInputs {
   readonly geometry: GeometrySlab<'raw-pixel'>
   readonly identities: IdentityTable
+  /** Actual final-only constructor context, never caller-nominated. */
+  readonly assembly?: Readonly<{ canvas: number; title?: RouteTitle; groupRoots: readonly number[] }>
   readonly nodes: readonly (Pick<RouteNode, 'owner' | 'box' | 'labelBlock' | 'inlineStyle' | 'classNames' | 'iconFallbackBlock'> & { readonly source: Readonly<Pick<MermaidNode, 'id' | 'label' | 'labelContent' | 'shape' | 'semanticShape' | 'borders' | 'floatingNoteId' | 'href' | 'icon' | 'image' | 'imageFrame' | 'iconForm'>> })[]
   readonly groups: readonly (Pick<RouteGroup, 'owner' | 'box' | 'children' | 'labelBlock' | 'headerHeight' | 'inlineStyle'> & { readonly source: Readonly<Pick<MermaidSubgraph, 'id' | 'label' | 'labelContent' | 'concurrencyRegion' | 'headerMinHeight' | 'titleOffset'>> })[]
-  readonly edges: readonly Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'label' | 'labelPositionPresent' | 'presentation' | 'labelBlock'>[]
+  readonly edges: readonly (Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'label' | 'labelPositionPresent' | 'labelBlock'> & { readonly presentation: Readonly<Pick<PositionedEdge, keyof RouteEdge['presentation']>> & { readonly edgeIndex: number } })[]
   readonly notes: readonly Omit<RouteNote, 'sourceIndex'>[]
   point(at: number): { x: number; y: number }
   transferConstruction(at: number, target: object): void
@@ -1076,7 +1080,7 @@ export function restoreCachedRouteDrawing(operation: object, request: ResolvedRe
     }
     for (const row of notes) if (geometry.boxes.owner[row.box] !== row.owner || geometry.boxes.role[row.box] !== 'region') throw new TypeError('Final note drawing association changed')
   }
-  const drawing: RouteDrawingInputs = Object.freeze<RouteDrawingInputs>({ geometry, identities, nodes, groups, edges, notes,
+  const drawing: RouteDrawingInputs = Object.freeze<RouteDrawingInputs>({ geometry, identities, nodes, groups, edges, notes, assembly: Object.freeze({ canvas, ...(title ? { title } : {}), groupRoots: roots }),
     point(at) { return { x: geometry.points.x[at]!, y: geometry.points.y[at]! } }, verify,
     transferConstruction(at, target) {
       verify(); const edge = edges[at]
@@ -1092,4 +1096,13 @@ export function restoreCachedRouteDrawing(operation: object, request: ResolvedRe
     const start = geometry.paths.pointStart[edge.path]!, count = geometry.paths.pointCount[edge.path]!
     return hasConstructedGeometryRoute(constructions[at]!, edge.presentation, Array.from({ length: count }, (_, index) => drawing.point(start + index)))
   } })
+}
+
+
+/** A whole real Swimlane production. Failure publishes no reader entry;
+ * successful construction grants only the existing drawing capability. */
+export function createSwimlaneStorage(graph: MermaidGraph, options: SwimlaneOptions = {}, diagramTitle?: string) {
+  const produced = produceSwimlaneGeometry(graph, options, diagramTitle), actual = produced.result(), drawing = produced.drawing(), owner = Object.freeze({})
+  layoutReaders.set(owner, { drawing() { drawing.verify(); return drawing } })
+  return Object.freeze({ owner, canvas: actual.canvas, ...(actual.title ? { title: actual.title } : {}), groupRoots: drawing.assembly!.groupRoots, uncertifiedLayout: actual.uncertifiedLayout })
 }
