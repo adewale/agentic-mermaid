@@ -7,7 +7,7 @@ import { preparedTextLayout } from '../../scene/text-layout.ts'
 import { directPaintOccurrenceMatrix } from '../../scene/inspection.ts'
 import type { MarkPaint, SceneTransform } from '../../scene/ir.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
-import { readRecordedGraphConnectorPaint, type GraphEvent, type GraphSourcePaintOccurrence } from './graph-connectors.ts'
+import { readRecordedGraphConnectorPaint, type GraphEvent, type GraphSourcePaintOccurrence, type GraphGeometrySignatureField } from './graph-connectors.ts'
 import { readConstructedGraphPaintInputs, type WrittenGraphDocument } from './graph-document.ts'
 import { readWrittenGraphPath, readWrittenGraphConnectorPath } from './paint-path.ts'
 
@@ -124,6 +124,29 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     if (!actual) return undefined
     return { reads, bounds, hidden }
   }
+  const geometrySignature = (geometry: PaintGeometryRead, fields: readonly GraphGeometrySignatureField[]): string => {
+    const scalar = (field: PaintBoundsScalar): number | undefined => {
+      if (geometry.kind === 'rect') { if (field === 'x') return geometry.x(); if (field === 'y') return geometry.y(); if (field === 'width') return geometry.width(); if (field === 'height') return geometry.height(); if (field === 'rx') return geometry.rx(); if (field === 'ry') return geometry.ry() }
+      if (geometry.kind === 'circle') { if (field === 'cx') return geometry.cx(); if (field === 'cy') return geometry.cy(); if (field === 'r') return geometry.r() }
+      if (geometry.kind === 'ellipse') { if (field === 'cx') return geometry.cx(); if (field === 'cy') return geometry.cy(); if (field === 'rx') return geometry.rx(); if (field === 'ry') return geometry.ry() }
+      if (geometry.kind === 'line') { if (field === 'x1') return geometry.x1(); if (field === 'y1') return geometry.y1(); if (field === 'x2') return geometry.x2(); if (field === 'y2') return geometry.y2() }
+      throw new TypeError('Original geometry signature field disagrees with its actual primitive')
+    }
+    const values: string[] = []
+    for (const field of fields) {
+      let value: string | undefined
+      if (field === 'kind') value = JSON.stringify(geometry.kind)
+      else if (field === 'd') {
+        if (geometry.kind !== 'path') throw new TypeError('Original path signature has no actual path')
+        const path = geometry.path(); value = JSON.stringify(path.kind === 'owned' ? path.signature : path.d)
+      } else if (field === 'points') {
+        if (geometry.kind !== 'polygon' && geometry.kind !== 'polyline') throw new TypeError('Original point signature has no actual vertices')
+        value = JSON.stringify(geometry.points())
+      } else value = JSON.stringify(scalar(field))
+      if (value !== undefined) values.push(JSON.stringify(field) + ':' + value)
+    }
+    return '{' + values.join(',') + '}'
+  }
   const occurrence = (entry: GraphSourcePaintOccurrence): void => {
     const parent = entry.context.parentMatrix, groupOpacity = entry.context.groupOpacity
     const parentTransform: SceneTransform | undefined = parent ? { kind: 'matrix', a: parent[0], b: parent[1], c: parent[2], d: parent[3], e: parent[4], f: parent[5] } : undefined
@@ -148,8 +171,8 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
       if (!children.length || children.some(child => !child)) { gap(entry.id, 'Actual source shape has an unfinished scalar/command binding'); reads = Object.freeze({ kind: 'document' }) }
       else {
         const pieces = children.filter((child): child is NonNullable<typeof child> => child !== undefined), first = pieces[0]!
-        const summary = events[0]?.compound?.sourcePaint ?? first.paint, paints = pieces.map(piece => piece.paint)
-        hidden = groupOpacity === 0 || [summary, ...paints].every(paint => !shapePaints(paint))
+        const summary = events[0]?.compound?.sourcePaint ?? first.paint, paints = events[0]?.compound?.sourceChildPaints
+        hidden = groupOpacity === 0 || [summary, ...paints ?? []].every(paint => !shapePaints(paint))
         let geometry = first.geometry
         if (pieces.length > 1) {
           const components = Object.freeze(pieces.map(piece => piece.geometry)), local = (): Rectangle | undefined => {
@@ -157,11 +180,15 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
             for (const child of pieces) { const next = child.geometry.bounds(); if (!next) return undefined; result = unionSceneBounds(result, next) }
             return result
           }
-          geometry = Object.freeze({ kind: 'compound', bounds: local, children: components, outline: () => ['compound', ...components.flatMap(child => child.outline())],
+          geometry = Object.freeze({ kind: 'compound', bounds: local, children: components, outline: () => ['compound', '{"kind":"compound","children":[' + components.map((child, at) => {
+              const fields = events[at]?.compound?.sourceGeometryFields
+              if (!fields) throw new TypeError('Actual compound child lost its original source signature programme')
+              return geometrySignature(child, fields)
+            }).join(',') + ']}'],
             paintedBounds: (paint: MarkPaint, transform?: SceneTransform) => shapePaintReadBounds({ kind: () => 'compound', bounds: local, stroke: (box, extent, _cap, nonScaling, matrix) => paintedBox(box, extent, nonScaling, matrix) }, paint, paints, undefined, transform),
           })
         }
-        reads = Object.freeze({ kind: 'shape', geometry, paint: summary, ...(pieces.length > 1 ? { childPaints: Object.freeze(paints) } : {}) })
+        reads = Object.freeze({ kind: 'shape', geometry, paint: summary, ...(paints ? { childPaints: paints } : {}) })
         if (!hidden) bounds = geometry.paintedBounds(summary, parentTransform)
       }
     } else {

@@ -31,7 +31,7 @@ import type { SceneNode } from '../scene/ir.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import { directDrawingOf, drawingHeaderFields, type DrawingProducer } from '../scene/drawing.ts'
-import { createOwnedDirectPaintRecorder } from '../scene/inspection.ts'
+import { createOwnedDirectPaintRecorder, paintPrimitiveReadSource, scenePrimitiveMatrix, scenePrimitiveUntransformed } from '../scene/inspection.ts'
 import { createDirectPaintEmission, directEmissionWorkOf, hasDirectEmissionOccurrence, createPaintWork, readDirectPaintHeader, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
 import { certifyDirectPaint, paintPathRings } from '../scene/paint-certification.ts'
 import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.ts'
@@ -1407,12 +1407,16 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       'flowchart LR\nA@{icon:"book",label:"Known book"} --> B@{icon:"fa:user",label:"Fallback"}\nB --> I@{img:"https://example.test/a.png",label:"Image"}',
       { source: '---\ntitle: Genuine note title\n---\nstateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote right of A : Actual prepared note', notes: true },
       { source: 'flowchart LR\nA[Wide actual target] -->|Covered| B', captionCover: true },
+      { source: 'flowchart LR\nA -->|Actual retained caption| B', points: 28005 },
     ]
     for (const fixture of sources) {
       const source = typeof fixture === 'string' ? fixture : fixture.source
       const options = {}, value = nativeRouteRequest(source, options, {}, typeof fixture !== 'string' ? state => {
         if ('notes' in fixture) placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin)
-        else { const body = state.box(state.nodes[0]!.box); state.setLabel(0, { x: body.x + body.width / 2, y: body.y + body.height / 2 }) }
+        else if ('points' in fixture) {
+          const count = fixture.points, route = state.pathPoints(state.edges[0]!.path), first = route[0]!, last = route.at(-1)!
+          state.setRoute(0, Array.from({ length: count }, (_, at) => ({ x: first.x + (last.x - first.x) * at / (count - 1), y: first.y + (last.y - first.y) * at / (count - 1) + (at > 0 && at < count - 1 && at % 2 ? 1 : 0) })))
+        } else { const body = state.box(state.nodes[0]!.box); state.setLabel(0, { x: body.x + body.width / 2, y: body.y + body.height / 2 }) }
       } : undefined)
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
       const read = inspectWrittenGraphPaint(output), oracle = currentGraphWriterOracle(value, source, options, recorded)
@@ -1420,6 +1424,16 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       expect(read.gaps).toEqual([])
       expect(read.complete).toBe(false)
       expect(read.inspection).toEqual(original.paint)
+      for (const [at, primitive] of read.inspection.primitives.entries()) {
+        const expected = original.paint.primitives[at]!
+        expect(scenePrimitiveMatrix(primitive)).toEqual(scenePrimitiveMatrix(expected))
+        expect(scenePrimitiveUntransformed(primitive)).toBe(scenePrimitiveUntransformed(expected))
+        const actualRead = paintPrimitiveReadSource(primitive), expectedRead = paintPrimitiveReadSource(expected)
+        if (actualRead?.kind === 'shape' && expectedRead?.kind === 'shape') {
+          expect(actualRead.geometry.outline()).toEqual(expectedRead.geometry.outline())
+          expect(actualRead.childPaints).toEqual(expectedRead.childPaints)
+        }
+      }
       const actual = certifyWrittenGraphPaint(output), expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
       expect(actual.checks).toEqual(expected.checks)
       expect(actual.coverage).toEqual(expected.coverage)
@@ -1427,6 +1441,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       expect(actual.repairs).toEqual(expected.repairs)
       expect(actual.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE')).toEqual(expected.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE'))
       expect(actual.status).not.toBe('passed')
+      if (typeof fixture !== 'string' && 'points' in fixture) expect(expected.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
       if (typeof fixture !== 'string' && 'captionCover' in fixture) { expect(expected.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED'); expect(actual.status).toBe('failed') }
       expect(() => inspectWrittenGraphPaint({ ...output })).toThrow('authentic written document')
       const checkpoint = value.state.checkpoint(), point = value.state.geometry.appendPoint({ owner: value.state.nodes[0]?.owner ?? 0, role: 'shape-vertex', x: 0, y: 0 })

@@ -1,3 +1,4 @@
+import type { PaintBoundsScalar } from '../../scene/bounds.ts'
 import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'
 import type { PaintLabelVisitor } from '../../scene/paint-certification.ts'
 import { directPaintGroupContext, sceneGroupOpacity, type DirectPaintGroupRead } from '../../scene/inspection.ts'
@@ -53,6 +54,20 @@ import { captureCommonHeader, compileCommonHeaderSource, type CompiledCommonHead
 
 export type GraphCompoundChildCount = 1 | 2 | 3 | 4 | 5 | 6 | 7
 function compoundCount(count: number): GraphCompoundChildCount { switch (count) { case 1: case 2: case 3: case 4: case 5: case 6: case 7: return count; default: return refuse() } }
+
+function sourceGeometrySignatureFields(geometry: Geometry): readonly GraphGeometrySignatureField[] {
+  const fields: GraphGeometrySignatureField[] = []
+  for (const field of Object.keys(geometry)) switch (field) {
+    case 'kind': case 'd': case 'points': case 'x': case 'y': case 'width': case 'height': case 'cx': case 'cy': case 'r': case 'rx': case 'ry': case 'x1': case 'y1': case 'x2': case 'y2': fields.push(field); break
+    default: refuse()
+  }
+  return Object.freeze(fields)
+}
+function sourcePathSignatureFields(operation: object): readonly GraphGeometrySignatureField[] {
+  const fields: GraphGeometrySignatureField[] = []
+  visitPathGeometryFields(operation, key => { fields.push(key) })
+  return Object.freeze(fields)
+}
 
 type Command = Readonly<{ kind: 'line'; end: number }> | Readonly<{ kind: 'quadratic'; control: number; end: number }> | Readonly<{ kind: 'cubic'; control1: number; control2: number; end: number }>
 type Route = Readonly<{ kind: 'polyline'; points: readonly number[] }> | Readonly<{ kind: 'path'; syntax: 'rounded' | 'cubic'; start: number; commands: readonly Command[] }>
@@ -128,7 +143,7 @@ type PendingImageChildren = readonly [
   Readonly<{ node: Readonly<ShapeMarkFields<Extract<Geometry, { kind: 'circle' }>>>; indent: 0 }>,
   Readonly<{ node: Readonly<ShapeMarkFields<PendingImagePath>>; indent: 0 }>,
 ]
-type PendingGraphItem = Readonly<{ sourceCapture?: boolean; sourceContext?: DirectPaintGroupRead }> & (
+type PendingGraphItem = Readonly<{ sourceCapture?: boolean; sourceContext?: DirectPaintGroupRead; sourceGroupCaptured?: boolean }> & (
   | { kind: 'leaf'; token: LabelToken }
   | { kind: 'bound-leaf'; leaf: BoundGraphLeaf }
   | { kind: 'bound-note'; reference: number; token: LabelToken }
@@ -169,7 +184,8 @@ export interface DocumentNodePathRefs {
 }
 export type GraphSurface = Readonly<{ owner: number; identity?: number; paint: LeafPaint; className?: string; sourceBox?: number; diagnosticIdentity?: Readonly<{ id: string; role: string }>; sourceSolidFill?: true; compound?: Readonly<{ childIndex: number; childCount: GraphCompoundChildCount }> }> &
   (Readonly<{ kind: 'curated-icon'; program: CuratedIconPath; pose: number }> | Readonly<{ kind: 'image-landscape'; vertices: readonly [number, number, number, number, number] }> | Readonly<{ kind: 'semantic-path'; program: SemanticNodePathProgram<number> }> | DocumentNodePathRefs | Readonly<{ kind: 'line'; start: number; end: number }> | Readonly<{ kind: 'top-band'; box: number; radius: number }> | Readonly<{ kind: 'circle' | 'ellipse'; ellipse: number }> | Readonly<{ kind: 'polygon'; path: number }>)
-export interface GraphCompoundOccurrence { readonly diagnosticIdentity: Readonly<{ id: string; role: string }>; readonly childIndex: number; readonly childCount: GraphCompoundChildCount; /** Original whole-shape policy paint; never an emitted child-paint claim. */ readonly sourcePaint: LeafPaint }
+export type GraphGeometrySignatureField = 'kind' | 'd' | 'points' | PaintBoundsScalar
+export interface GraphCompoundOccurrence { readonly sourceGeometryFields: readonly GraphGeometrySignatureField[]; readonly sourceChildPaints?: readonly LeafPaint[]; readonly diagnosticIdentity: Readonly<{ id: string; role: string }>; readonly childIndex: number; readonly childCount: GraphCompoundChildCount; /** Original whole-shape policy paint; never an emitted child-paint claim. */ readonly sourcePaint: LeafPaint }
 /** Compound occurrence grouping is source custody, not a new SVG wrapper. */
 export interface GraphLabelObligation {
   readonly id: string
@@ -602,7 +618,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     const context = source.paintContext
     if (!context) sourceUncertain = true
     const at = graphHandles.get(handle)!
-    pending[at] = { ...pending[at]!, sourceContext: Object.freeze({ matrix: groupReserved && context?.transform ? Object.freeze(transformMatrix(context.transform)) : undefined, opacity: sceneGroupOpacity(captured ? context?.paint?.opacity : undefined), conditional: !captured || context?.visibility === 'conditional' }) }
+    pending[at] = { ...pending[at]!, sourceGroupCaptured: captured === true, sourceContext: Object.freeze({ matrix: groupReserved && context?.transform ? Object.freeze(transformMatrix(context.transform)) : undefined, opacity: sceneGroupOpacity(captured ? context?.paint?.opacity : undefined), conditional: !captured || context?.visibility === 'conditional' }) }
   }
   type AtomicNodeGeometry = Exclude<Geometry, { kind: 'compound' | 'path' | 'polyline' }>
   const captureAtomicNodeGeometry = (geometry: Geometry): AtomicNodeGeometry => {
@@ -1285,11 +1301,18 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         case 'node-group': case 'note-group': case 'subgraph-group': case 'edge-label-group': case 'bound-image': case 'glyph-group': return undefined
       }
     }
-    const sourceGroups: DirectPaintGroupRead[] = []
-    const sourceOccurrence = (leaf: SourceLeaf, key: string, ancestors: readonly Readonly<SceneOwner>[], eventStart: number, eventEnd: number): void => {
-      const owner = leaf.owner ?? ancestors.at(-1) ?? leaf.identity ?? { id: leaf.id, role: leaf.role }
+    const sourceGroups: DirectPaintGroupRead[] = [], sourceContexts: Readonly<ReturnType<typeof directPaintGroupContext>>[] = []
+    const emptySourceContext = Object.freeze(directPaintGroupContext([]))
+    const pushSourceGroup = (group: DirectPaintGroupRead): void => {
+      sourceGroups.push(group)
       const context = directPaintGroupContext(sourceGroups)
       if (context.parentMatrix) Object.freeze(context.parentMatrix)
+      sourceContexts.push(Object.freeze(context))
+    }
+    const popSourceGroup = (): void => { sourceGroups.pop(); sourceContexts.pop() }
+    const sourceOccurrence = (leaf: SourceLeaf, key: string, ancestors: readonly Readonly<SceneOwner>[], eventStart: number, eventEnd: number): void => {
+      const owner = leaf.owner ?? ancestors.at(-1) ?? leaf.identity ?? { id: leaf.id, role: leaf.role }
+      const context = sourceContexts.at(-1) ?? emptySourceContext
       sourceOccurrences.push(Object.freeze({ context: Object.freeze(context), kind: leaf.kind, id: leaf.id, role: leaf.role, ...(leaf.element ? { element: leaf.element } : {}),
         key, order: sourceOccurrences.length, ...(leaf.sourceCapture === undefined ? {} : { sourceCapture: leaf.sourceCapture }), owner: Object.freeze({ id: owner.id, role: owner.role }), ancestors, eventStart, eventEnd }))
     }
@@ -1347,7 +1370,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         const pieces = geometry.kind === 'compound' ? geometry.children : [geometry]
         const childCount = compoundCount(pieces.length), sourcePaint = captureLeafPaint(fields.paint)
         for (const [childIndex, piece] of pieces.entries()) {
-          const compound = geometry.kind === 'compound' ? Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount, sourcePaint }) : undefined
+          const compound = geometry.kind === 'compound' ? Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount, sourcePaint, sourceGeometryFields: sourceGeometrySignatureFields(piece), ...(fields.childPaints ? { sourceChildPaints: fields.childPaints } : {}) }) : undefined
           let event: Readonly<{ kind: 'leaf' | 'surface'; index: number }>
           if (childIndex === 0 && item.sourceBody === 'full-frame') {
             // Source provenance selects reuse; equality only rejects drift.
@@ -1393,7 +1416,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         const wrapper: GraphWrapper = Object.freeze({ kind: 'icon', owner, diagnosticId: recipe.id, className: 'flowchart-icon', icon: Object.freeze({ source: recipe.icon, box: pose }) })
         events.push(Object.freeze({ kind: 'open', wrapper, indent, sourceBox: item.box }))
         const childAncestors = Object.freeze([...ancestors, Object.freeze({ id: recipe.id, role: 'icon' as const })])
-        if (item.sourceContext) sourceGroups.push(item.sourceContext)
+        if (item.sourceContext) pushSourceGroup(item.sourceContext)
         for (const [index, child] of item.children.entries()) {
           const glyph = readPending(child.handle)
           if (glyph.kind !== 'bound-glyph' || glyph.owner !== owner || glyph.pose !== recipe) refuse()
@@ -1404,7 +1427,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           events.push(Object.freeze({ kind: 'surface', index: surfaces.length - 1, indent, inline: true, sourceBox: item.box }))
           sourceOccurrence({ kind: 'shape', id: glyph.id, role: 'icon', owner: identities.entries[owner]!, ...(glyph.sourceCapture === undefined ? {} : { sourceCapture: glyph.sourceCapture }) }, `${key}.${index}`, childAncestors, eventStart, events.length)
         }
-        if (item.sourceContext) sourceGroups.pop()
+        if (item.sourceContext) popSourceGroup()
         events.push(Object.freeze({ kind: 'close', indent, inline: true, sourceBox: item.box })); return
       }
       if (item.kind === 'bound-icon') {
@@ -1433,16 +1456,16 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         surfaces.push(Object.freeze({ kind: 'image-landscape', owner: imageOwner, identity: identities.intern({ id: pathFields.id, role: pathFields.role, parent: imageOwner }), diagnosticIdentity: Object.freeze({ id: pathFields.id, role: pathFields.role }), sourceBox: item.box, paint: captureLeafPaint(pathFields.paint), vertices: Object.freeze([vertex(v[0]), vertex(v[1]), vertex(v[2]), vertex(v[3]), vertex(v[4])] as const) }))
         events.push(Object.freeze({ kind: 'surface', index: surfaces.length - 1, indent, inline: true, sourceBox: item.box }), Object.freeze({ kind: 'close', indent, inline: true, sourceBox: item.box }))
         const imageAncestors = Object.freeze([...ancestors, Object.freeze({ id: recipe.id, role: 'icon' as const })]), semanticOwner = identities.entries[imageOwner]!
-        if (item.sourceContext) sourceGroups.push(item.sourceContext)
+        if (item.sourceContext) pushSourceGroup(item.sourceContext)
         for (const [at, child] of item.children.entries()) sourceOccurrence({ kind: 'shape', id: child.node.id, role: child.node.role, owner: semanticOwner, ...(item.sourceChildCaptures ? { sourceCapture: item.sourceChildCaptures[at] } : {}) }, `${key}.${at}`, imageAncestors, eventStart + 1 + at, eventStart + 2 + at)
-        if (item.sourceContext) sourceGroups.pop()
+        if (item.sourceContext) popSourceGroup()
         return
       }
       if (item.kind === 'bound-semantic-path') {
         if (owner !== item.owner || nativeBoxes.get(item.box) !== owner) refuse()
         const pathOwner = owner, fields = item.fields, geometry = fields.geometry, sourcePaint = captureLeafPaint(fields.paint)
         const append = (program: SemanticNodePathProgram<Readonly<{ x: number; y: number }>>, childIndex?: number): void => {
-          const identity = identities.intern({ id: fields.id, role: 'node', parent: pathOwner }), compound = childIndex === undefined ? undefined : Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount: 3 as const, sourcePaint })
+          const identity = identities.intern({ id: fields.id, role: 'node', parent: pathOwner }), compound = childIndex === undefined ? undefined : Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount: 3 as const, sourcePaint, sourceGeometryFields: sourcePathSignatureFields(program), ...(fields.childPaints ? { sourceChildPaints: fields.childPaints } : {}) })
           const vertex = (value: Readonly<{ x: number; y: number }>) => slab.appendPoint({ owner: pathOwner, role: 'shape-vertex', x: value.x, y: value.y })
           const refs = mapSemanticPathProgram(program, vertex, value => point(value, pathOwner, true))
           surfaces.push(Object.freeze({ kind: 'semantic-path', owner: pathOwner, sourceBox: item.box, ...(childIndex ? {} : { identity }), diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), paint: childIndex === undefined ? sourcePaint : fields.childPaints![childIndex]!, program: refs, ...(compound ? { compound } : {}) }))
@@ -1483,7 +1506,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           for (const [childIndex, child] of geometry.children.entries()) {
             const { childPaints, ...common } = fields
             const piece: LabelToken = { kind: 'shape', fields: { ...common, geometry: child, paint: childPaints?.[childIndex] ?? fields.paint } }
-            const compound = Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount, sourcePaint })
+            const compound = Object.freeze({ diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), childIndex, childCount, sourcePaint, sourceGeometryFields: sourceGeometrySignatureFields(child), ...(fields.childPaints ? { sourceChildPaints: fields.childPaints } : {}) })
             events.push(Object.freeze({ ...appendLeaf(piece, owner, compound), indent, compound }))
           }
         } else {
@@ -1532,11 +1555,11 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         wrapper = Object.freeze({ kind: 'edge-label', owner: identities.intern({ id: recipe.id, role: 'edge-label', from, to, classNames: ['edge-label'] }), diagnosticId: text(recipe.id), label: text(recipe.label), from: recipe.from, to: recipe.to })
       }
       events.push(Object.freeze({ kind: 'open', wrapper, indent }))
-      const sourceIdentity: Readonly<SceneOwner> = Object.freeze({ id: wrapper.publicId ?? wrapper.diagnosticId, role: wrapper.kind === 'subgraph' || wrapper.kind === 'concurrency-region' ? 'group' : wrapper.kind === 'image' ? 'icon' : wrapper.kind })
+      const sourceIdentity: Readonly<SceneOwner> = Object.freeze({ id: item.sourceGroupCaptured === false ? wrapper.diagnosticId : wrapper.publicId ?? wrapper.diagnosticId, role: wrapper.kind === 'subgraph' || wrapper.kind === 'concurrency-region' ? 'group' : wrapper.kind === 'image' ? 'icon' : wrapper.kind })
       const childAncestors = Object.freeze([...ancestors, sourceIdentity])
-      if (item.sourceContext) sourceGroups.push(item.sourceContext)
+      if (item.sourceContext) pushSourceGroup(item.sourceContext)
       for (const [at, child] of item.children.entries()) flatten(child.handle, `${key}.${at}`, indent + child.indent, childOwner ?? wrapper.owner, childAncestors)
-      if (item.sourceContext) sourceGroups.pop()
+      if (item.sourceContext) popSourceGroup()
       events.push(Object.freeze({ kind: 'close', indent }))
     }
     for (const [at, token] of document.parts.entries()) flatten(requireHandle(token), `scene.${at}`)
