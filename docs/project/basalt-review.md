@@ -141,7 +141,7 @@ Response: **Fixed; broader routing performance remains open.** `2e264bc97`–`e8
   - Rows visited per query are of the order of the hits.
   - G1, G3 and G4 are unchanged.
 
-Response: **In progress.** `49fbdac98` joins incremental kind/role buckets, actual write/undo updates, logical rows, ordered deduplicated hits and cached metadata. The rounding fallback remains. Joined focused checks pass: 94 tests, 52,164 assertions. At clean `19573724f`, public 656/656 in two styles and ordinary 217×2×3-runtime receipts/events/revisions are exact prior `5ac`. Core/repository checks pass. At `06cc981cc`, core/index is 11.83% sampled flowchart50 self and contract-lanes 7.21%. Index195/501 timings are within noise (0.997/1.067); the under-3% target and isolated index benefit remain unestablished. `33bfdfe5e` deduplicates cell rows before bounds testing; `97f85bf71` removes obsolete point-projection maps after auditing real writes. Two diagnostic inputs perform 20.8%/11.7% fewer bounds tests with the same hits; full97/975 replay stays exact. No later timing claim. Marker-peer dependency invalidation is under a bounded read-only diagnosis.
+Response: **In progress.** `49fbdac98` joins incremental kind/role buckets, actual write/undo updates, logical rows, ordered deduplicated hits and cached metadata. The rounding fallback remains. Joined focused checks pass: 94 tests, 52,164 assertions. At clean `19573724f`, public 656/656 in two styles and ordinary 217×2×3-runtime receipts/events/revisions are exact prior `5ac`. Core/repository checks pass. At `06cc981cc`, core/index is 11.83% sampled flowchart50 self and contract-lanes 7.21%. Index195/501 timings are within noise (0.997/1.067); the under-3% target and isolated index benefit remain unestablished. `33bfdfe5e` deduplicates cell rows before bounds testing; `97f85bf71` removes obsolete point-projection maps after auditing real writes. Two diagnostic inputs perform 20.8%/11.7% fewer bounds tests with the same hits; full97/975 replay stays exact. No later timing claim. Marker-peer diagnosis found no effective label-only rebuild; the proposed cache change was rejected without modifying it.
 
 ### R1-4. The graph writer re-validates its own recipes and runs the old custody walkers (important)
 
@@ -172,7 +172,7 @@ Response: **In progress.** `49fbdac98` joins incremental kind/role buckets, actu
   - G3 seeded defects still fail.
   - Receipts are unchanged on the corpus.
 
-Response: **Partly fixed; final input retirement pending.** `9f3a110cd` and `178d0a567` remove repeated recipe checks and marker copies, split genuine responsibilities, and replace budget-only walks with decision11 Phase A charges. Original atomic reservation order, exhaustion/uncertainty and resource equality remain; actual surface safety moves to emission. Eleven component comparisons and full178 replay preserve receipts. Read-only integration review found no concrete defect in the admitted programme. The positioned-only production adapter is being retired with genuine route/slab test migrations; no speed/size target is claimed yet.
+Response: **Input retirement fixed; R2-1 residual self-checks remain.** `9f3a110cd` and `178d0a567` remove repeated recipe checks and marker copies, split genuine responsibilities, and replace budget-only walks with decision11 Phase A charges. Original atomic reservation order, exhaustion/uncertainty and resource equality remain; actual surface safety moves to emission. Eleven component comparisons and full178 replay preserve receipts. Read-only integration review found no concrete defect in the admitted programme. The positioned-only adapter and unused node-subtree writer are removed at b8bd11fbb with genuine route/slab tests. Joined 86 tests / 28,585 assertions and 11 raw byte/work/full-receipt/refusal comparisons pass; core and pinned repository checks pass after a test-only optional-anchor repair. Remaining slab/recipe self-checks are assigned under R2-1; no speed/size target is claimed yet.
 
 ### R1-5. The SVG document shell and the display-text escaper exist three times (minor)
 
@@ -245,7 +245,7 @@ cross-examination; corrections are noted in each.
   - G1 is 656/656 and G3 seeded defects still fail.
   - Writer tests pass.
 
-Response:
+Response: **In progress.** Positioned-only recording is retired at b8bd11fbb. Contracts owns removal of sourcePointRefs and own-slab/recipe comparisons, with actual path-index bindings, unchanged emitted observations and exact Phase A charges. Original command provenance must preserve reused endpoint rows and appended derived controls.
 
 ### R2-2. Route accessors build new projections on every read (important; speed)
 
@@ -273,7 +273,7 @@ Response:
     0.5% in the same profile.
   - G1 and G4 are unchanged.
 
-Response:
+Response: **Accepted.** Root will share the consumed node-shape definition and create edge projections at row creation/replacement, preserving routeCertificate presence and fresh live box frames. The cloneObject target and G1/G4 remain required; no timing result is claimed.
 
 ### R2-3. Catch-all handlers turn programming errors into "uncertain" receipts (minor)
 
@@ -295,7 +295,7 @@ Response:
   fails before the change and passes after. Budget-exhaustion tests still
   pass.
 
-Response:
+Response: **Accepted.** Contracts owns a separate follow-up after R2-1. Only explicit Phase A depth/node/payment limits may become uncertain; unrelated programming exceptions must propagate. Existing atomic charges and exhaustion stay unchanged.
 
 ### R2-4. The cold Swimlane path builds and discards a whole cache program (minor)
 
@@ -318,4 +318,4 @@ Response:
   - `basalt-swimlane-cold.test.ts` and the cache-hit against cold byte
     comparison pass.
 
-Response:
+Response: **In progress.** Oracle owns the cold receipt-only path through the existing assessFinalProjection. Cache-hit encoding and dynamic field order stay unchanged. Cold/cache byte and complete receipt proof will precede integration.

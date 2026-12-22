@@ -13,9 +13,10 @@ integration decisions and evidence; it is not a second backlog.
   and paint changes, then measure remaining routing overhead. Point/path reads
   are borrowed values; at quiet `06cc981cc`, flowchart50 sampled self is 0.47%.
   Index and route metadata work remain significant; no later timing is claimed.
-- Active lanes: declaration-build memory diagnosis, isolated jsdom audit repair,
-  and conditional finished-paint qualification. Recorder input retirement is
-  joined at `b8bd11fbb`; joined typechecks await the single compiler slot.
+- Active lanes: declaration-build memory diagnosis, R2 recorder/error handling,
+  and R2 cold Swimlane encoding cleanup. Dependency repair and conditional paint
+  are joined. Core and pinned repository checks pass after the test-only
+  optional-anchor repair. The combined replay waits for these concrete R2 units.
   Marker-peer rebuild diagnosis rejected the proposed cache change. Root integrates.
   Three writers maximum; preserve worktrees and cherry-pick code only.
 - Exact `cdddc1ac8` passes public SVG 656/656 in default and `look:tufte`
@@ -42,8 +43,8 @@ integration decisions and evidence; it is not a second backlog.
 Read lane `STATUS.md`, inspect `git status`, and check remote heads before
 resuming. Evidence stays outside Git; the entries below record commands,
 revisions, outcomes and limits. Normal remote advances with qualified production source and this log.
-Final recipe-input retirement has passed joined focused/replay checks; canonical
-joined typechecks remain pending. CI is red; see the newest integration entry.
+Final recipe-input retirement has passed joined focused/replay and type checks.
+CI is red; declaration generation and existing payload ceilings remain open.
 
 ## Delivery rules
 
@@ -81,6 +82,35 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Joined checks pass; round 2 accepted
+
+`ed3b74440` removes three key-to-itself reference WeakMaps. The lane's 35 tests /
+3,090 assertions and six clean controls preserve geometry, revisions, aliases,
+SVG, work, complete receipts and refusals. Independent oracle review finds no
+concrete regression in actual slots, staged values, private-copy publication or
+rollback. Evidence: `direct-route-references-comparison.*`. Joined core first
+finds two optional-anchor assertion typing errors; `a01c0533f` reverses assertion
+sides without changing identity checks. Core retry and pinned repository checks
+pass; red and green `joined-paint-recorder-*` logs remain.
+
+`0c6d86722` deletes the dead nominal publication build projection and its three
+obsolete tests. The runtime classes were already removed under decision 8;
+type-only imports never enter the hook. Remaining ten projection tests / 272
+assertions pass on exact elevated replay, lint/diff pass, and the joined repo
+check includes build-config consumers. The audited frozen-lock main install
+with scripts disabled succeeds (33 packages, no tracked changes).
+
+DTS still fails. Moving the five-field publication interface does not repair
+the unchanged seven-entry/default-heap build. That speculative patch is saved
+outside Git and reverted. No heap increase or declaration omission is accepted.
+The lane now diagnoses actual programme roots/source closure.
+
+Owner round 2 is merged at `360daf6d7`. It reports no correctness findings in
+its reviewed range and four actionable design findings. Recorder self-checks,
+exception narrowing and discarded cold Swimlane encoding have bounded owners;
+shared route projections follow. The prepared broader paint replay waits for
+the combined source. No G7 improvement, full G8 or cutover is inferred.
 
 ### 2026-12-22 — Conditional paint and dependency repair joined
 
