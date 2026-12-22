@@ -896,7 +896,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   })
   const generationProducer = (): RouteProducerAccess => {
     const expected = generation, check = () => currentGeneration(expected)
-    return Object.freeze({
+    return Object.freeze<RouteProducerAccess>({
       publishJunctionExpansion() { check(); producer.publishJunctionExpansion() },
       setRoute(at, values) { check(); producer.setRoute(at, values) },
       setLabel(at, value) { check(); producer.setLabel(at, value) },
