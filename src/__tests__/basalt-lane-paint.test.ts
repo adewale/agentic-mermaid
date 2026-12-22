@@ -34,12 +34,18 @@ for (const { direction, padding, shadow } of cases) {
     // can round differently from the actual direct header on fractional input.
     if (padding === 13.125) expect(output.svg).toBe(expectedSvg)
     expect(read.gaps).toEqual([])
-    expect(read.inspection).toEqual(original.paint)
+    expect(read.inspection.coverage).toEqual(original.paint.coverage)
+    expect(read.inspection.primitives.length).toBe(original.paint.primitives.length)
     for (const [at, primitive] of read.inspection.primitives.entries()) {
       const prior = original.paint.primitives[at]!
+      const { bounds, ...metadata } = primitive, { bounds: sourceBounds, ...sourceMetadata } = prior
+      expect(metadata).toEqual(sourceMetadata)
+      if (primitive.kind !== 'text') expect(bounds).toEqual(sourceBounds)
       expect(scenePrimitiveMatrix(primitive)).toEqual(scenePrimitiveMatrix(prior))
       expect(scenePrimitiveUntransformed(primitive)).toBe(scenePrimitiveUntransformed(prior))
-      expect(scenePrimitiveTurnedOutline(primitive)).toEqual(scenePrimitiveTurnedOutline(prior))
+      // Written cursor/advance operands now determine the text band. The
+      // unchanged matrix remains separate from that local emitted footprint.
+      if (primitive.kind !== 'text') expect(scenePrimitiveTurnedOutline(primitive)).toEqual(scenePrimitiveTurnedOutline(prior))
       const actual = paintPrimitiveReadSource(primitive), expected = paintPrimitiveReadSource(prior)
       if (actual?.kind === 'shape' && expected?.kind === 'shape') expect(actual.geometry.outline()).toEqual(expected.geometry.outline())
     }

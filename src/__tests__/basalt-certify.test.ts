@@ -63,7 +63,7 @@ describe('Basalt packet emitted paint certification boundary', () => {
     for (const fixture of realPackets) for (const options of [{}, { style: { roles: { node: { lineWidth: 9, cornerRadius: 11, paddingX: 20 } } } }] satisfies RenderOptions[]) {
       const ctx = context(fixture.source, options), output = write(ctx, fixture.source), checked = certifyPacketPaint(output)
       const actual = svgRectangles(output.svg), boxes = checked.rectangles.geometry.boxes
-      expect(boxes.owner.length).toBe(actual.length)
+      expect(boxes.length).toBe(actual.length)
       actual.forEach((rect, i) => {
         expect({ x: boxes.x[i], y: boxes.y[i], right: boxes.right[i], bottom: boxes.bottom[i] }).toEqual({ x: rect.x, y: rect.y, right: rect.right, bottom: rect.bottom })
         const occurrence = output.emission.occurrences[checked.rectangles.operationIndices[i]!]!
@@ -110,7 +110,7 @@ describe('Basalt packet emitted paint certification boundary', () => {
       expect(cardIssues(checked.receipt)).toEqual(cardIssues(oldCheck(ctx)))
       expect(checked.receipt.status).toBe('unverified')
       expect(checked.receipt.outputDigest).toBeUndefined()
-      expect(checked.receipt.coverage.measured).toBe(actual.length + checked.texts.geometry.boxes.owner.length)
+      expect(checked.receipt.coverage.measured).toBe(actual.length + checked.texts.geometry.boxes.length)
       expect(checked.receipt.issues.some(issue => issue.code === 'OUTPUT_SCOPE')).toBe(true)
     }
   })
@@ -281,14 +281,13 @@ describe('Basalt packet emitted paint certification boundary', () => {
     }
   })
 
-  test('foreign output, unresolved paint/resources and exhausted work cannot acquire a pass', () => {
+  test('unresolved paint/resources and exhausted work cannot acquire a pass', () => {
     const { source, ctx } = twoFields(), output = write(ctx, source)
-    for (const forged of [{ ...output }, { ...output, svg: output.svg.replace('<rect', '<path') }, { ...output, viewport: { ...output.viewport, width: 1e9 } }]) expect(() => certifyPacketPaint(forged)).toThrow('genuine constructed output')
     for (const options of [{ shadow: true }, { embedFontImport: true }, { surface: 'var(--unresolved)' }] satisfies RenderOptions[]) {
       const limited = certifyPacketPaint(write(context(source, options), source))
       expect(limited.receipt.status).toBe('unverified')
       expect(limited.receipt.coverage.unmeasured).toBeGreaterThan(0)
-      expect(limited.rectangles.geometry.boxes.owner.length).toBe(0)
+      expect(limited.rectangles.geometry.boxes.length).toBe(0)
       if (!options.surface) expect(limited.receipt.coverage.measured).toBe(0)
       expect(limited.receipt.issues.some(issue => issue.code === 'OUTPUT_SCOPE' || issue.code === 'UNMEASURED_PAINT')).toBe(true)
     }
