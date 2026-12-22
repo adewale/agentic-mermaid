@@ -15,7 +15,7 @@ test('style-scoped admission counts actual shell and body bytes across UTF-16 ch
   const padding = 'x'.repeat(limit - new TextEncoder().encode(base.svg).length - 4)
   for (const extra of ['', 'x']) {
     const budget = createFinalSvgByteBudget(stage)
-    const written = writeSvgDocument(header, [{ kind: 'text', value: padding + '\ud83c' }, { kind: 'text', value: '\udf10' + extra }, { kind: 'plain', value: '</svg>' }], options, budget.append)
+    const written = writeSvgDocument(header, [{ kind: 'text', value: padding + '\ud83c' }, { kind: 'text', value: '\udf10' + extra }, { kind: 'plain', value: '</svg>' }], options, budget.start)
     expect(new TextEncoder().encode(written.svg).length).toBe(limit + extra.length)
     const outcome = (run: () => void): string => { try { run(); return 'admitted' } catch (error) { return String(error) } }
     expect(outcome(budget.assert)).toBe(outcome(() => assertFinalSvgByteBudget(written.svg, stage)))

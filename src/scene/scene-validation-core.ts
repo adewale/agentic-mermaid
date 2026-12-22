@@ -164,11 +164,17 @@ function finalSvgByteBudgetError(stage: string): RangeError {
 }
 
 /** Count an actual emission programme now; preserve its later admission point. */
-export function createFinalSvgByteBudget(stage = 'final SVG'): { append(value: string): void; assert(): void } {
-  const counter = createBoundedUtf8ByteCounter(MAX_FINAL_SVG_BYTES)
+export function createFinalSvgByteBudget(stage = 'final SVG'): { start(characters: number): ((value: string) => void) | undefined; assert(): void } {
+  let counter: ReturnType<typeof createBoundedUtf8ByteCounter> | undefined
   return {
-    append: counter.append,
-    assert() { if (counter.finish() > MAX_FINAL_SVG_BYTES) throw finalSvgByteBudgetError(stage) },
+    start(characters) {
+      // Use the same UTF-16 upper bound as ordinary string admission. Small
+      // documents need no UTF-8 counter or character inspection at all.
+      if (characters * 3 <= MAX_FINAL_SVG_BYTES) return undefined
+      counter = createBoundedUtf8ByteCounter(MAX_FINAL_SVG_BYTES)
+      return counter.append
+    },
+    assert() { if (counter && counter.finish() > MAX_FINAL_SVG_BYTES) throw finalSvgByteBudgetError(stage) },
   }
 }
 
