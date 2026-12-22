@@ -1,4 +1,5 @@
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
+import { decodeXML } from 'entities'
 import { graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from '../../shared/graphical-output.ts'
 import { applyOutputSecurityFindings, hasOnlyXmlCharacters, isSafeActionHref, type SecurityFindings, type OutputSecurityDiagnostic } from '../../output-security.ts'
 import { assertFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
@@ -23,7 +24,7 @@ import { rectangleFromEdges } from '../../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { namespaceCommonShadowCss, writeSvgDocument, type SvgDocumentChunk } from './document.ts'
-import { createCommonColorPhaseResolver, createCommonPaletteCssResolver } from '../../theme.ts'
+import { createCommonPaletteCssResolver } from '../../theme.ts'
 import { boundedUtf8ByteLength } from '../../shared/utf8.ts'
 import { createGraphPhaseBytes, type GraphPhaseBytes, type GraphPhaseHeader } from './phase-bytes.ts'
 import { readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
@@ -179,13 +180,13 @@ function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument, fi
   const owner = recorded.identities[wrapper.owner]!
   return { svg, ...(captureBackend ? { backendSvg: backendSvg ?? svg } : {}), observation: ({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, ...(wrapper.sourceChannels ? { sourceChannels: wrapper.sourceChannels } : {}), diagnosticIdentity: ({ id: wrapper.diagnosticId, role: kind === 'image' || kind === 'icon' ? 'icon' : owner.role }), declaredOwner: ({ index: wrapper.owner, id: owner.id, role: owner.role }), ...(publicIdentity ? { publicIdentity } : {}), presentation }) }
 }
-function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, backdrop: boolean, captureBackend = false, phases?: GraphPhaseBytes) {
+function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, backdrop: boolean, captureBackend = false, phases?: GraphPhaseBytes, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>) {
 
-  const components = writeGraphConnectors(recorded, { idPrefix: prefix, boundary: final ? 'final' : 'backend' }, captureBackend, phases)
+  const components = writeGraphConnectors(recorded, { idPrefix: prefix, boundary: final ? 'final' : 'backend' }, captureBackend, phases, commonColors)
   let xmlValid = components.xmlValid
   const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
   const escape = (value: string): string => escapeAttr(value, xml)
-  const palette = createCommonPaletteCssResolver(recorded.colors), chunks: Chunk[] = []
+  const palette = commonColors ?? createCommonPaletteCssResolver(recorded.colors), chunks: Chunk[] = []
   const surfaces: WrittenGraphSurface[] = [], tape: GraphEmittedEvent[] = []
   const surfaceSlab = createGeometrySlab('raw-pixel', recorded.geometry.identities)
   const source = components.source
@@ -202,17 +203,20 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     if (captureBackend) {
       backendAttribute = ` ${name}="${raw}"`
     }
-    if (final && (name === 'fill' || name === 'stroke')) { value = palette.attribute(String(value)) ?? value; if (safeCssPaint(String(value)) === undefined) throw new TypeError('Unsafe resolved graph paint') }
+    const color = final && commonColors && (name === 'fill' || name === 'stroke') ? commonColors.css(escapeAttr(String(value))) : undefined
+    if (final && (name === 'fill' || name === 'stroke')) { value = color === undefined ? palette.attribute(String(value)) ?? value : decodeXML(color); if (safeCssPaint(String(value)) === undefined) throw new TypeError('Unsafe resolved graph paint') }
     const written = typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
     observed?.(written)
-    const encoded = escape(written)
-    if (phases) phases.attribute(name, raw!, encoded)
+    const encoded = color ?? escape(written)
+    if (color !== undefined) xml(written)
+    if (phases) phases.attribute(name, raw!, encoded, undefined, color)
     return ` ${name}="${encoded}"`
   }
   if (backdrop && !recorded.header.transparent) {
     const width = Number(formatSvgNumber(recorded.header.width)), height = Number(formatSvgNumber(recorded.header.height)), fill = final ? palette.attribute('var(--bg)') ?? 'var(--bg)' : 'var(--bg)'
-    phases?.attribute('fill', 'var(--bg)', escapeAttr(fill))
-    plain(`\n<rect width="${width}" height="${height}" fill="${escape(fill)}" data-backdrop="page" />`, captureBackend ? `\n<rect width="${width}" height="${height}" fill="var(--bg)" data-backdrop="page" />` : undefined)
+    const encodedFill = escape(fill)
+    phases?.attribute('fill', 'var(--bg)', encodedFill, undefined, encodedFill)
+    plain(`\n<rect width="${width}" height="${height}" fill="${encodedFill}" data-backdrop="page" />`, captureBackend ? `\n<rect width="${width}" height="${height}" fill="var(--bg)" data-backdrop="page" />` : undefined)
     tape.push(({ kind: 'backdrop', order: tape.length, source, width, height, fill }))
   }
   for (const event of recorded.events) {
@@ -355,7 +359,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string; strokeDasharray?: string } = {}
     for (const [key, name] of [['fill', 'fill'], ['stroke', 'stroke'], ['strokeWidth', 'stroke-width'], ['strokeDasharray', 'stroke-dasharray']] as const) {
       const value = op.paint[key]
-      if (value !== undefined) { attrs += attribute(name, value); if (captureBackend) backendAttrs += backendAttribute; writtenPaint[key] = formatSvgNumericAttribute(name, final && (key === 'fill' || key === 'stroke') ? palette.attribute(value) ?? value : value) }
+      if (value !== undefined) { attrs += attribute(name, value, written => { writtenPaint[key] = written }); if (captureBackend) backendAttrs += backendAttribute }
     }
     const identity = op.identity !== undefined ? recorded.identities[op.identity]! : undefined
     const publicIdentity = identity && hasDomSvgIdentityRole(identity.role) ? ({ id: identity.id, role: identity.role }) : undefined
@@ -405,8 +409,8 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean' || options.pageBackdrop !== undefined && typeof options.pageBackdrop !== 'boolean' || options.title !== undefined && typeof options.title !== 'string' || options.description !== undefined && typeof options.description !== 'string') throw new TypeError('Invalid graph finishing option')
   const compiled = recorded.paint.program.header
   const sourceRootStyle = compiled.source.attributes.find(attribute => attribute.name === 'style')!.value, sourceCss = compiled.style.slice(7, -8)
-  const colorPhase = createCommonColorPhaseResolver(recorded.colors, [sourceRootStyle, sourceCss]), phases = createGraphPhaseBytes(colorPhase)
-  const output = body(recorded, true, prefix, options.pageBackdrop ?? false, captureBackend, phases), recipe = recorded.header, colors = createCommonPaletteCssResolver(recipe.colors)
+  const colors = createCommonPaletteCssResolver(recorded.colors, [sourceRootStyle, sourceCss]), colorPhase = colors.css, phases = createGraphPhaseBytes(colorPhase)
+  const output = body(recorded, true, prefix, options.pageBackdrop ?? false, captureBackend, phases, colors), recipe = recorded.header
   const length = (value: string): number => boundedUtf8ByteLength(value, Number.MAX_SAFE_INTEGER)
   const rawHeader = { characters: 0, bytes: 0 }
   const sourcePart = (part: string): void => { rawHeader.characters += part.length; rawHeader.bytes += length(part) }
@@ -417,16 +421,15 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
   const width = common.attribute('width'), height = common.attribute('height')
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
-  const css = colors.css(common.style.slice(7, -8)), rootStyle = colors.css(common.attribute('style'))
   const colorRoot = colorPhase(sourceRootStyle), colorCss = colorPhase(sourceCss)
   const coloredHeader = { ...rawHeader }
-  const replace = (target: typeof rawHeader, before: string, after: string): void => { target.characters += after.length - before.length; target.bytes += length(after) - length(before) }
+  const replace = (target: typeof rawHeader, before: string, after: string): void => { if (before === after) return; target.characters += after.length - before.length; target.bytes += length(after) - length(before) }
   replace(coloredHeader, sourceRootStyle, colorRoot); replace(coloredHeader, sourceCss, colorCss)
   if (policy?.expanded) replace(coloredHeader, common.attribute('viewBox'), `${policy.viewport.x} ${policy.viewport.y} ${policy.viewport.width} ${policy.viewport.height}`)
   const namespacedHeader = { ...coloredHeader }
   replace(namespacedHeader, colorCss, namespaceCommonShadowCss(colorCss, prefix))
   const written = writeSvgDocument({ xmlns: common.attribute('xmlns'), width, height, viewBox,
-    style: rootStyle, css, viewport: policy,
+    style: colorRoot, css: colorCss, viewport: policy,
   }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description, observe: xml }, (characters, root, accessibility, style, accessibilityAttributes) => {
     const headers: GraphPhaseHeader[] = [
       { stage: 'backend/family SVG output', ...rawHeader, body: 'backend' },

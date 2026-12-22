@@ -1,4 +1,5 @@
 import { phaseAMarkerCharge } from './phase-a-work.ts'
+import { decodeXML } from 'entities'
 import { MARKER_ELEMENT_ABSENCE, MARKER_CONTAINER_ABSENCE, CONNECTOR_OWN_ABSENCE } from './graph-records.ts'
 import type { Command, Route, RecordedGraphConnectors, WrittenMarkerElement, WrittenMarkerDefinition, WrittenMarkerBinding, WrittenGraphConnectors, SourceMarkerLiteral, SourceDefinitionsLiteral, SourceOriginalLimit } from './graph-records.ts'
 import { hasOnlyXmlCharacters } from '../../output-security.ts'
@@ -21,7 +22,7 @@ import { createGeometrySlab } from '../core/slab.ts'
 import { refuse } from './graph-presentation.ts'
 import type { GraphPhaseBytes } from './phase-bytes.ts'
 
-export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean; boundary?: 'backend' | 'final' }> = {}, captureBackend = false, phases?: GraphPhaseBytes): WrittenGraphConnectors {
+export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean; boundary?: 'backend' | 'final' }> = {}, captureBackend = false, phases?: GraphPhaseBytes, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>): WrittenGraphConnectors {
   if (Object.keys(options).some(key => !['idPrefix', 'compact', 'boundary'].includes(key))) refuse()
   let xmlValid = true
   const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
@@ -29,8 +30,8 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
   if (options.boundary !== undefined && options.boundary !== 'backend' && options.boundary !== 'final') refuse()
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean') refuse()
   const resourceId = (id: string): string => id.startsWith(prefix) ? id : prefix + id
-  const colors = createCommonPaletteCssResolver(recorded.colors), output: string[] = [], backendOutput: string[] | undefined = captureBackend ? [] : undefined
-  let backendAttributes = ''
+  const colors = commonColors ?? createCommonPaletteCssResolver(recorded.colors), output: string[] = [], backendOutput: string[] | undefined = captureBackend ? [] : undefined
+  let backendAttributes = '', strokeColor = ''
   const written = createGeometrySlab('raw-pixel', recorded.geometry.identities)
   const observations: Array<WrittenGraphConnectors['observation']['operations'][number]> = []
   const attributeValue = (name: string, value: string | number): string => {
@@ -38,13 +39,17 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     return typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
   }
   const attribute = (name: string, value: string | number, backendValue = value): string => {
-    const text = attributeValue(name, value)
+    const color = final && commonColors && (name === 'fill' || name === 'stroke') ? commonColors.css(escapeAttr(String(value))) : undefined
+    const text = color === undefined ? attributeValue(name, value) : decodeXML(color)
+    if (color !== undefined && safeCssPaint(text) === undefined) refuse()
     const raw = captureBackend || phases ? escapeAttr(typeof backendValue === 'number' ? formatSvgNumber(backendValue) : formatSvgNumericAttribute(name, backendValue)) : undefined
     if (captureBackend) {
       backendAttributes += ` ${name}="${raw}"`
     }
-    const encoded = escapeAttr(text, xml)
-    if (phases) phases.attribute(name, raw!, encoded, value === backendValue ? raw : escapeAttr(String(value)))
+    const encoded = color ?? escapeAttr(text, xml)
+    if (color !== undefined) xml(text)
+    if (name === 'stroke') strokeColor = text
+    if (phases) phases.attribute(name, raw!, encoded, value === backendValue ? raw : escapeAttr(String(value)), color)
     return ` ${name}="${encoded}"`
   }
   const markerValue = (name: string, value: string | number): string => final ? attributeValue(name, value) : String(value)
@@ -59,12 +64,14 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     const id = resourceId(marker.id), numbers: Record<string, number> = {}
     const sourceTags: DirectPaintDefinitionTag<SourceMarkerLiteral>[] = []
     let sourceCharacters = 0, trimmedCharacters = 0, sourceMarker: SourceMarkerLiteral | undefined
-    type Attribute = Readonly<{ name: string; emitted: string; source(write: (part: string) => void): void; points?: readonly Readonly<{ x: number; y: number }>[] }>
+    type Attribute = Readonly<{ name: string; emitted: string; encoded?: string; source(write: (part: string) => void): void; points?: readonly Readonly<{ x: number; y: number }>[] }>
     const attribute = (name: string, value: string | number): Attribute => {
-      const emitted = markerValue(name, name === 'id' ? resourceId(String(value)) : value)
+      const encoded = final && commonColors && (name === 'fill' || name === 'stroke') ? commonColors.css(escapeAttr(String(value))) : undefined
+      const emitted = encoded === undefined ? markerValue(name, name === 'id' ? resourceId(String(value)) : value) : decodeXML(encoded)
+      if (encoded !== undefined && safeCssPaint(emitted) === undefined) refuse()
       if (typeof value === 'number') numbers[name] = Number(emitted)
       const source = `${name}="${escapeAttr(String(value))}"`
-      return { name, emitted, source: write => write(source) }
+      return { name, emitted, ...(encoded === undefined ? {} : { encoded }), source: write => write(source) }
     }
     const facts: WrittenMarkerElement[] = [], backendLines: string[] | undefined = captureBackend ? [] : undefined
     const line = (tag: 'marker' | 'polygon' | 'circle' | 'line', attrs: readonly Attribute[], indent: string, closed: boolean): string => {
@@ -76,11 +83,12 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
       }, attr => {
         let raw = ''
         attr.source(part => { sourceCharacters += part.length; trimmedCharacters += part.length; if (backendLines) backendLine += part; if (phases) raw += part })
-        const encoded = escapeAttr(attr.emitted, xml)
+        const encoded = attr.encoded ?? escapeAttr(attr.emitted, xml)
+        if (attr.encoded !== undefined) xml(attr.emitted)
         if (phases) {
           // The actual source callback encloses the entire encoded operand.
           const value = raw.slice(attr.name.length + 2, -1)
-          phases.attribute(attr.name, value, encoded, attr.name === 'id' ? escapeAttr(id) : value)
+          phases.attribute(attr.name, value, encoded, attr.name === 'id' ? escapeAttr(id) : value, attr.encoded)
         }
         svg += `${attr.name}="${encoded}"`
       })
@@ -195,7 +203,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     svg += attribute('role', accessibility.role) + attribute('aria-roledescription', accessibility.roleDescription) + attribute('aria-label', accessibility.label) + ' />'
     output.push(svg)
     backendOutput?.push(`<${op.route.kind}${backendAttributes} />`)
-    const width = formatSvgNumericAttribute('stroke-width', op.stroke!.width), color = final ? colors.attribute(op.stroke!.color) ?? op.stroke!.color : op.stroke!.color
+    const width = formatSvgNumericAttribute('stroke-width', op.stroke!.width), color = strokeColor
     observations.push(({ diagnosticId: meta.id, declaredOwner: op.identity, ...(op.sourcePath !== undefined ? { sourcePath: op.sourcePath } : {}), written: true, ...(op.route.kind === 'path' ? { pathData: formatSvgNumericAttribute('d', value) } : {}), className, fill: 'none', ownAttributes: CONNECTOR_OWN_ABSENCE, publicIdentity: ({ id: meta.publicId, role: 'edge', from: meta.from, to: meta.to }), route, stroke: ({ color, width, numericWidth: cssPixelLength(width)!, ...(op.stroke!.dash ? { dash: formatSvgNumericAttribute('stroke-dasharray', op.stroke!.dash) } : {}) }), ...(markerStartBinding ? { markerStart: markerStartBinding.id, markerStartBinding } : {}), ...(markerEndBinding ? { markerEnd: markerEndBinding.id, markerEndBinding } : {}) }))
   }
   for (const op of recorded.noteLeaders) {
@@ -214,10 +222,10 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     svg += attribute('role', accessibility.role) + attribute('aria-roledescription', accessibility.roleDescription) + attribute('aria-label', accessibility.label) + ' />'
     output.push(svg)
     backendOutput?.push(`<polyline${backendAttributes} />`)
-    const width = formatSvgNumericAttribute('stroke-width', op.paint.strokeWidth), color = final ? colors.attribute(op.paint.stroke) ?? op.paint.stroke : op.paint.stroke
+    const width = formatSvgNumericAttribute('stroke-width', op.paint.strokeWidth), color = strokeColor
     observations.push(({ diagnosticId: op.id, sourceKind: 'state-note-leader', declaredOwner: op.owner, targetOwner: op.targetOwner, targetKind: op.targetKind, sourcePath: op.path, written: true, className: 'state-note-connector', fill: 'none', ownAttributes: CONNECTOR_OWN_ABSENCE, publicIdentity: ({ id: op.id, role: 'edge', from: op.from, to: op.to }), route: ({ kind: 'polyline', points: (refs) }), stroke: ({ color, width, numericWidth: cssPixelLength(width)!, dash: '4 3' }) }))
   }
-  const labelLeaves = recorded.labelList ? writeLeaves(recorded.labelList, final ? recorded.colors : undefined, captureBackend, phases) : undefined
+  const labelLeaves = recorded.labelList ? writeLeaves(recorded.labelList, final ? recorded.colors : undefined, captureBackend, phases, commonColors) : undefined
   const backendLabels: string[] | undefined = captureBackend ? [] : undefined
   const labels = recorded.labelGroups.map(group => {
     let pending = `<g class="edge-label" data-from="${escapeAttr(group.from, xml)}" data-to="${escapeAttr(group.to, xml)}" data-label="${escapeDisplayAttr(group.label, xml)}">`

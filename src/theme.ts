@@ -723,13 +723,18 @@ export function resolveInlineColorAttribute(value: string, colors: DiagramColors
   return createCommonPaletteCssResolver(colors).attribute(value)
 }
 
-/** Common document/paint values only: no family-local SVG stylesheet input.
+/** Common document/paint values. Actual common contexts use the original
+ * complete color phase; standalone callers retain their context-free policy.
  * Callers supply typed source-owned CSS values, not markup to inspect.
  */
-export function createCommonPaletteCssResolver(colors: DiagramColors): {
+export function createCommonPaletteCssResolver(colors: DiagramColors, styleContexts?: readonly string[]): {
   css: (value: string) => string
   attribute: (value: string) => string | undefined
 } {
+  if (styleContexts) {
+    const css = createCommonColorPhaseResolver(colors, styleContexts)
+    return { css, attribute: value => decodeXML(css(escapeAttr(value))) }
+  }
   const resolution = colorResolution(colors)
   return {
     css: value => resolution ? resolution.resolveCss(value, resolution.vars, 10) : value,

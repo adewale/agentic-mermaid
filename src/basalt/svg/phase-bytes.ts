@@ -34,8 +34,8 @@ export function createGraphPhaseBytes(resolveColor: (value: string) => string) {
     change,
     /** Values are the actual encoded operands. Every delta includes the real
      * quote boundaries; no high/low surrogate can pair outside an operand. */
-    attribute(name: string, raw: string, final: string, namespaced = raw): void {
-      const color = isSvgCssValueAttribute(name) ? resolveColor(raw) : xmlCarriableText(raw)
+    attribute(name: string, raw: string, final: string, namespaced = raw, resolvedColor?: string): void {
+      const color = resolvedColor ?? (isSvgCssValueAttribute(name) ? resolveColor(raw) : xmlCarriableText(raw))
       change(` ${name}="${raw}"`, ` ${name}="${color}"`, ` ${name}="${namespaced === raw ? color : namespaced}"`, ` ${name}="${final}"`)
     },
     headers(value: readonly GraphPhaseHeader[]): void { headers = value },
