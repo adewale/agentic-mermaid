@@ -4,6 +4,7 @@ import { applyOutputSecurityFindings, hasOnlyXmlCharacters, isSafeActionHref, ty
 import { assertFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
+import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { iconPathLiteral, type CuratedIconPath } from '../../shared/curated-icon-programs.ts'
 import { collectNodePathLiteral, documentPathLiteral, squareHeaderPathLiteral, roundedHeaderPathLiteral, imageLandscapePathLiteral } from '../../scene/node-path-literals.ts'
@@ -391,11 +392,30 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
  * This binds security/digest to the actual bytes; incomplete paint bindings
  * retain their unknown verdict and are never upgraded by this gate. */
 export function finishWrittenGraphSvg(output: WrittenGraphDocument): FinishedWrittenGraphSvg {
+  return finishGraphSvg(output)
+}
+
+/** Internal selected-route continuation, before refusal or output publication. */
+export function finishWrittenGraphSvgWithLayout(output: WrittenGraphDocument, layout: Readonly<{
+  uncertifiedLayout?: PaintLayoutCertification['geometry']
+  layoutCost?: PaintLayoutCertification['layoutCost']
+}>): FinishedWrittenGraphSvg {
+  return finishGraphSvg(output, layout)
+}
+
+function finishGraphSvg(output: WrittenGraphDocument, layout?: Readonly<{
+  uncertifiedLayout?: PaintLayoutCertification['geometry']
+  layoutCost?: PaintLayoutCertification['layoutCost']
+}>): FinishedWrittenGraphSvg {
   const input = output.inputs, entry = output
   const request = input.recorded.drawing!.request
-  if (entry.completion) return entry.completion
+  if (entry.completion) {
+    if (entry.completion.paint.geometry !== (layout?.uncertifiedLayout || undefined)
+      || entry.completion.paint.layoutCost !== (layout?.layoutCost || undefined)) throw new TypeError('Written graph already finished with different layout evidence')
+    return entry.completion
+  }
   validateDirectSceneHeader(input.recorded.data.finalHeader!)
-  const paint = certifyWrittenGraphPaint(output)
+  const paint = composeGeometryCertification(certifyWrittenGraphPaint(output), layout?.uncertifiedLayout, layout?.layoutCost)
   if (paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
   assertFinalSvgByteBudget(output.svg, 'constructed final SVG output')
   const secured = applyOutputSecurityFindings(output.svg, graphicalOutputSecurityMode(request) ?? 'default', output.security)

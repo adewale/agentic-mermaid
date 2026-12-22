@@ -2,9 +2,13 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { SaxesParser } from 'saxes'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt, createMermaidRenderer } from '../index.ts'
-import { writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
+import { finishCertifiedRouteGraphSvg, withCertifiedRouteCandidates, writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
+import { finishWrittenGraphSvg } from '../basalt/svg/graph-document.ts'
+import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
-import { writeRouteGraphSvgWithTitleCheck } from '../basalt/svg/graph-connectors.ts'
+import { writeRouteGraphSvg, writeRouteGraphSvgWithTitleCheck } from '../basalt/svg/graph-connectors.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
+import type { ResolvedRenderRequest } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
 import type { LayoutOptimizationEvidence } from '../layout/optimization-budget.ts'
 import type { TextMeasurementProfile } from '../text-measurement-profile.ts'
@@ -41,6 +45,68 @@ test('closed selected requests finish once with authentic output and separate pr
     expect(titles(value.output.svg)).toBe(source.startsWith('---') ? 1 : 0)
     if (options.graphLayout?.quality === 'balanced') expect(value.layout.certification?.strategy).toBe('prefer-model-order')
   }
+})
+
+test('selected finishing includes the original bounded layout cost in its final paint receipt', () => {
+  const source = ['flowchart TD', ...Array.from({ length: 79 }, (_, at) => `n${at} --> n${at + 1}`),
+    ...Array.from({ length: 20 }, (_, at) => `n${at} --> n${79 - at}`)].join('\n')
+  const expected = renderMermaidSVGWithReceipt(source, { embedFontImport: false })
+  const expectedPaint = expected.receipt.layoutCertification
+  if (!expectedPaint || expectedPaint.unit !== 'px') throw new Error('Expected actual graphical paint receipt')
+  const value = writeCertifiedColdRouteGraphSvg(source, { embedFontImport: false }, {})
+  const before = certifyWrittenGraphPaint(value.output), finished = finishCertifiedRouteGraphSvg(value)
+  expect(finished.svg).toBe(expected.svg)
+  expect(finished.paint.layoutCost).toEqual(expectedPaint.layoutCost)
+  expect(finished.paint.layoutCost).toBeDefined()
+  expect(finished.paint.layoutCost).toBe(value.layout.layoutCost)
+  expect(finished.paint.geometry).toBeUndefined()
+  expect(finished.paint.checks).toEqual(before.checks)
+  expect(finished.paint.issues).toEqual(before.issues)
+  expect(finished.paint.status).toBe(before.status)
+  expect(finished.paint.outputDigest).toBe(finished.outputDigest)
+  expect(finishCertifiedRouteGraphSvg(value)).toBe(finished)
+  expect(() => finishWrittenGraphSvg(value.output)).toThrow('different layout evidence')
+})
+
+test('selected geometry is composed once and cannot be hidden by an earlier low-level finish', () => {
+  const source = 'flowchart LR\nActualVetoAlpha --> ActualVetoBeta'
+  for (const lowLevelFirst of [false, true]) {
+    let request: ResolvedRenderRequest | undefined
+    withCertifiedRouteCandidates(source, { embedFontImport: false }, {}, producer => {
+      request = producer.request
+      return { candidates: [{ strategy: 'actual-overlap-report', produce() {
+        const handle = producer.produce(), { state } = handle, a = state.nodes[0]!, b = state.nodes[1]!, box = state.box(a.box)
+        state.geometry.setBox(b.box, { owner: b.owner, role: 'node', ...rectangleFromSize(box.x, box.y, box.width, box.height) })
+        return handle
+      } }] }
+    }, selected => {
+      if (!request) throw new Error('Expected actual selected request')
+      const read = selected.read(), source = { identity: read.state.geometry.identity, revision: read.state.geometry.revision }
+      const value = { output: writeRouteGraphSvg(read.state, read.canvas, request), layout: { source, uncertifiedLayout: read.uncertifiedLayout } }
+      expect(read.uncertifiedLayout?.violations.some(row => row.kind === 'nodeOverlaps')).toBe(true)
+      if (lowLevelFirst) {
+        const first = finishWrittenGraphSvg(value.output)
+        expect(() => finishCertifiedRouteGraphSvg(value)).toThrow('different layout evidence')
+        expect(value.output.completion).toBe(first)
+      } else {
+        const before = certifyWrittenGraphPaint(value.output), finished = finishCertifiedRouteGraphSvg(value)
+        expect(finished.paint.geometry).toBe(read.uncertifiedLayout)
+        expect(finished.paint.status).toBe(before.status)
+        expect(finished.paint.checks).toEqual(before.checks)
+        expect(finished.paint.issues).toEqual(before.issues)
+        expect(finishCertifiedRouteGraphSvg(value)).toBe(finished)
+        expect(() => finishWrittenGraphSvg(value.output)).toThrow('different layout evidence')
+      }
+    })
+  }
+})
+
+test('selected finishing preserves the original strict paint refusal before digest publication', () => {
+  const source = 'flowchart LR\nA[Alpha] --> B[Beta]', options = { layoutSafety: 'strict' as const, shadow: true, embedFontImport: false }
+  const value = writeCertifiedColdRouteGraphSvg(source, options, {})
+  expect(() => finishCertifiedRouteGraphSvg(value)).toThrow('Final paint certification failed')
+  expect(() => renderMermaidSVGWithReceipt(source, options)).toThrow('Final paint certification failed')
+  expect(value.output.completion).toBeUndefined()
 })
 
 test('title-check failure rolls back the existing writer phase without claiming identity predeclarations rolled back', () => {
