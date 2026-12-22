@@ -12,6 +12,7 @@ import { curvedFaceBand } from './curved-face-band.ts'
 import { renderedEndpointContact } from '../rendered-endpoint-diagnostics.ts'
 import { labelRectangle } from '../shared/edge-label-geometry.ts'
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
+import type { Rectangle } from '../shared/rectangle.ts'
 import { PAINT_MARGIN } from '../scene/paint-margin.ts'
 import { classifyRoutes } from './route-classification.ts'
 export { classifyRoutes } from './route-classification.ts'
@@ -703,30 +704,48 @@ export function nonNegativeOriginOffset(minX: number, minY: number, padding: num
 /** Translate all positioned geometry together so the public canvas origin is non-negative.
  * Optional label paint padding retains opaque halos beyond the measured pill. */
 export function translateGeometryToNonNegativeOrigin(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], padding: number, style?: LabelMetricsStyle, labelPaintPadding = 0): void {
+  translateGraphOriginGeometry<PositionedNode, PositionedEdge, PositionedGroup>(nodes, edges, groups, padding, style, labelPaintPadding, {
+    coordinate: (subject, field) => subject[field], children: group => group.children,
+    points: edge => edge.points, block: edge => edge.labelBlock, label: edge => edge.labelPosition,
+    pill: labelRectangle, move(subject, field, delta) { subject[field] += delta }, translate: translateRoute,
+  })
+}
+
+/** The same source origin loop over actual geometry reads and publications. */
+export function translateGraphOriginGeometry<Node, Edge, Group>(nodes: readonly Node[], edges: readonly Edge[], groups: readonly Group[], padding: number, style: LabelMetricsStyle | undefined, labelPaintPadding: number, read: {
+  coordinate(subject: Node | Group, field: 'x' | 'y'): number
+  children(group: Group): readonly Group[]
+  points(edge: Edge): readonly Point[]
+  block(edge: Edge): unknown
+  label(edge: Edge): Point | undefined
+  pill(edge: Edge, style: LabelMetricsStyle): Rectangle | null
+  move(subject: Node | Group, field: 'x' | 'y', delta: number): void
+  translate(edge: Edge, dx: number, dy: number): void
+}): void {
   let minX = Infinity
   let minY = Infinity
-  const visitGroup = (group: PositionedGroup): void => {
-    minX = Math.min(minX, group.x)
-    minY = Math.min(minY, group.y)
-    for (const child of group.children) visitGroup(child)
+  const visitGroup = (group: Group): void => {
+    minX = Math.min(minX, read.coordinate(group, 'x'))
+    minY = Math.min(minY, read.coordinate(group, 'y'))
+    for (const child of read.children(group)) visitGroup(child)
   }
   for (const node of nodes) {
-    minX = Math.min(minX, node.x)
-    minY = Math.min(minY, node.y)
+    minX = Math.min(minX, read.coordinate(node, 'x'))
+    minY = Math.min(minY, read.coordinate(node, 'y'))
   }
   for (const group of groups) visitGroup(group)
   for (const edge of edges) {
-    for (const point of edge.points) {
+    for (const point of read.points(edge)) {
       minX = Math.min(minX, point.x)
       minY = Math.min(minY, point.y)
     }
-    const pill = style && edge.labelBlock ? labelRectangle(edge, style) : null
+    const pill = style && read.block(edge) ? read.pill(edge, style) : null
     if (pill) {
       minX = Math.min(minX, pill.x - labelPaintPadding)
       minY = Math.min(minY, pill.y - labelPaintPadding)
-    } else if (edge.labelPosition) {
-      minX = Math.min(minX, edge.labelPosition.x)
-      minY = Math.min(minY, edge.labelPosition.y)
+    } else if (read.label(edge)) {
+      minX = Math.min(minX, read.label(edge)!.x)
+      minY = Math.min(minY, read.label(edge)!.y)
     }
   }
   // A pass may move geometry toward the origin after the padding was laid
@@ -734,17 +753,17 @@ export function translateGeometryToNonNegativeOrigin(nodes: PositionedNode[], ed
   const offset = nonNegativeOriginOffset(minX, minY, padding)
   if (!offset) return
   const { dx, dy } = offset
-  const moveGroup = (group: PositionedGroup): void => {
-    group.x += dx
-    group.y += dy
-    for (const child of group.children) moveGroup(child)
+  const moveGroup = (group: Group): void => {
+    read.move(group, 'x', dx)
+    read.move(group, 'y', dy)
+    for (const child of read.children(group)) moveGroup(child)
   }
   for (const node of nodes) {
-    node.x += dx
-    node.y += dy
+    read.move(node, 'x', dx)
+    read.move(node, 'y', dy)
   }
   for (const group of groups) moveGroup(group)
-  for (const edge of edges) translateRoute(edge, dx, dy)
+  for (const edge of edges) read.translate(edge, dx, dy)
 }
 
 /** Proper crossings and positive-length collinear overlap; endpoint touching stays legal. */

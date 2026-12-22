@@ -638,7 +638,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
         // The other route of a pair side by side, still to come, runs between
         // its fixed ports: the caption keeps a stub off that line too.
         const partner = [...reciprocal.values(), ...alongLane.values()].find(pair => pair.includes(edge))?.find(other => other !== edge)
-        const pending = partner && edges.indexOf(partner) > order ? [{ ...partner, points: grownLine(terminals[edges.indexOf(partner)]!, stubGap / 2) }] : []
+        const pending = partner && edges.indexOf(partner) > order ? [access.copy(partner, grownLine(terminals[edges.indexOf(partner)]!, stubGap / 2))] : []
         const seatOn = (points: readonly Point[]) => captionSeat<Node, Group, Edge>(edge, points, nodes, headers, [...edges.slice(0, order), ...pending], taken, graph.direction, style, swimlaneFrames, joined(edge), access)
         seat = seatOn(route)
         if (!seat) {
@@ -650,7 +650,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
         }
       }
       if (chosen?.caption) reserved.set(edge, routerBox(chosen.caption))
-      access.route(edge, (route ?? fail(`${edge.source} -> ${edge.target} has no clear route`)).map(point => ({ x: point.x, y: point.y })))
+      access.route(edge, (route ?? fail(`${edge.source} -> ${edge.target} has no clear route`)).map(point => ({ x: point.x, y: point.y })), byId.get(edge.source)!, byId.get(edge.target)!)
       // Aligned ports can differ by rounding; a run between them stays
       // exactly straight.
       for (let index = 1; index < access.points(edge).length; index++) {
