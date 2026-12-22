@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
-import { bendCount, steepArrivals } from '../layout/route-geometry.ts'
+import { bendCount, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
+import { hasDirectLaneBlocker } from '../layout/route-lanes.ts'
 import { forwardLinkFlags } from '../layout/forward-links.ts'
 import { createLayoutRouteEdges, routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { buildRoutePortHints, layoutGraphSync } from '../layout-engine.ts'
@@ -1792,6 +1793,102 @@ describe('directLaneBlockers (unit)', () => {
   const probe = edge('A', 'B', [{ x: 0, y: 50 }, { x: 100, y: 50 }])
   const ctx = (over: Partial<{ nodes: unknown[]; edges: unknown[] }> = {}) =>
     ({ nodes: [], edges: [], axis, style, ...over }) as Parameters<typeof directLaneBlockers>[4]
+
+  it('keeps repeated readonly proofs live across context and policy replacement', () => {
+    const current = ctx()
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
+    current.nodes = [node('X', 40, 40, 20, 20)]
+    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([{ kind: 'node', id: 'X' }])
+    current.nodes = []
+    const group: PositionedGroup = { id: 'G', label: 'G', x: 30, y: 40, width: 40, height: 80, headerHeight: 20, children: [] }
+    current.groups = [group]
+    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([{ kind: 'group-header', id: 'G' }])
+    group.concurrencyRegion = true
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
+    current.groups = []
+
+    const forward = { ...probe, edgeIndex: 0 }
+    const feedback = edge('B', 'A', [{ x: 300, y: 200 }, { x: 320, y: 200 }], { edgeIndex: 1, label: 'No', labelPosition: { x: 50, y: 50 } })
+    current.edges = [forward, feedback]
+    current.classes = ['primary-forward', 'feedback']
+    expect(hasDirectLaneBlocker(forward, 50, 0, 100, current, axis)).toBe(false)
+    current.fixedLabels = true
+    expect(hasDirectLaneBlocker(forward, 50, 0, 100, current, axis)).toBe(true)
+    current.fixedLabels = false
+    current.finalLabelClearance = true
+    expect(hasDirectLaneBlocker(forward, 50, 0, 100, current, axis)).toBe(true)
+    current.finalLabelClearance = false
+    current.classes = undefined
+    expect(hasDirectLaneBlocker(forward, 50, 0, 100, current, axis)).toBe(true)
+    current.edges = []
+    const labelled = { ...probe, label: 'Many' }
+    current.style = { ...style, edgeLabelFontSize: 1 }
+    expect(hasDirectLaneBlocker(labelled, 50, 0, 100, current, axis)).toBe(false)
+    current.style = { ...style, edgeLabelFontSize: 100 }
+    expect(hasDirectLaneBlocker(labelled, 50, 0, 100, current, axis)).toBe(true)
+  })
+
+  it('keeps caller-owned index invalidation and channel replacement at each query', () => {
+    const current = ctx({ nodes: Array.from({ length: 32 }, (_, index) => node(`far${index}`, index * 5, 400, 1, 1)) })
+    current.nodeLaneIndexes = {}
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
+    current.nodes = [node('X', 40, 40, 20, 20), ...current.nodes.slice(1)]
+    current.nodeLaneIndexes = {}
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(true)
+    current.nodes = []
+    current.nodeLaneIndexes = undefined
+    const peer = edge('P', 'Q', [{ x: 20, y: 50 }, { x: 80, y: 50 }])
+    current.edges = [peer]
+    current.routeChannelGeometry = new WeakMap()
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(true)
+    setRoutePoints(current, peer, [{ x: 20, y: 500 }, { x: 80, y: 500 }])
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
+    current.routeChannelGeometry = new WeakMap()
+    setRoutePoints(current, peer, [{ x: 20, y: 50 }, { x: 80, y: 50 }])
+    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([{ kind: 'channel', id: 'P->Q' }])
+  })
+
+  it('preserves actual context Get order on repeated calls and after a throw', () => {
+    const trace: string[] = [], sentinel = new Error('actual context failed')
+    let fail = false
+    const current = new Proxy(ctx(), {
+      get(target, key, receiver) { trace.push(String(key)); if (key === 'groups' && fail) throw sentinel; return Reflect.get(target, key, receiver) },
+      ownKeys() { throw new Error('Unexpected context key enumeration') },
+      getOwnPropertyDescriptor() { throw new Error('Unexpected context descriptor read') },
+      getPrototypeOf() { throw new Error('Unexpected context prototype read') },
+    })
+    const expected = ['axis', 'nodeLaneIndexes', 'nodes', 'nodes', 'groups', 'routeChannelGeometry', 'routeIndex', 'edges']
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([])
+      expect(trace.splice(0)).toEqual(expected)
+    }
+    fail = true
+    let thrown: unknown
+    try { directLaneBlockers(probe, 50, 0, 100, current) } catch (error) { thrown = error }
+    expect(thrown).toBe(sentinel)
+    expect(trace.splice(0)).toEqual(expected.slice(0, 5))
+    fail = false
+    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([])
+    expect(trace).toEqual(expected)
+    for (const malformed of [null, undefined]) expect(() => Reflect.apply(directLaneBlockers, undefined, [probe, 50, 0, 100, malformed, axis])).toThrow(/nodeLaneIndexes/)
+  })
+
+  it('keeps nested readonly queries on the same context live', () => {
+    const backing = ctx(), nested: boolean[] = []
+    let entered = false
+    const current = new Proxy(backing, { get(target, key, receiver) {
+      if (key === 'nodes' && !entered) {
+        entered = true
+        nested.push(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis))
+        target.nodes = [node('X', 40, 40, 20, 20)]
+      }
+      return Reflect.get(target, key, receiver)
+    } })
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(true)
+    expect(nested).toEqual([false])
+    backing.nodes = []
+    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([])
+  })
 
   it('reports every distinct blocker in discovery order for certificate evidence', () => {
     const labeled = { ...probe, label: 'this label cannot fit on the short lane' }

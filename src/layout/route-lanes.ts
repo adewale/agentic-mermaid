@@ -80,6 +80,18 @@ function positionedLaneProofRead(ctx: LaneContext): LaneProofRead<PositionedNode
   }
 }
 
+const positionedBlockerReads = new WeakMap<LaneContext, LaneProofRead<PositionedNode, PositionedEdge, PositionedGroup>>()
+
+/** Reuse only the readonly translation callbacks. Every getter, index query
+ * and policy lookup still reads the live context at its original callsite.
+ * Write-extended straightening keeps its fresh adapter. */
+function positionedBlockerRead(ctx: LaneContext): LaneProofRead<PositionedNode, PositionedEdge, PositionedGroup> {
+  if (ctx === null || (typeof ctx !== 'object' && typeof ctx !== 'function')) return positionedLaneProofRead(ctx)
+  let read = positionedBlockerReads.get(ctx)
+  if (!read) positionedBlockerReads.set(ctx, read = positionedLaneProofRead(ctx))
+  return read
+}
+
 function movableGeometryReciprocalLabel<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, at: Edge, otherAt: Edge): boolean {
   if (read.fixedLabels || read.finalLabelClearance) return false
   const edge = read.edge(at), other = read.edge(otherAt)
@@ -236,7 +248,7 @@ export function directLaneBlockers(
   ctx: LaneContext,
   axis: Axis = ctx.axis,
 ): RouteBlocker[] {
-  return directLaneGeometryBlockers(positionedLaneProofRead(ctx), edge, c, mainLo, mainHi, axis)
+  return directLaneGeometryBlockers(positionedBlockerRead(ctx), edge, c, mainLo, mainHi, axis)
 }
 
 export function directLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, c: number, mainLo: number, mainHi: number, axis: Axis): RouteBlocker[] {
@@ -248,7 +260,7 @@ export function directLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRea
 export function hasDirectLaneBlocker(
   edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, carriesLabel = true,
 ): boolean {
-  return hasDirectLaneGeometryBlocker(positionedLaneProofRead(ctx), edge, c, mainLo, mainHi, axis, carriesLabel)
+  return hasDirectLaneGeometryBlocker(positionedBlockerRead(ctx), edge, c, mainLo, mainHi, axis, carriesLabel)
 }
 
 export function hasDirectLaneGeometryBlocker<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, carriesLabel = true): boolean {
