@@ -10,6 +10,12 @@ export type GroupLanePathProgram<Frame, Band = Frame> =
   | Readonly<{ kind: 'pool-lane-outline'; frame: Frame; band: Band; radius: number; corners: GroupLaneCorners; metadata: Readonly<Pick<PositionedGroup, 'poolLane' | 'sideHeader'>> }>
   | Readonly<{ kind: 'side-band'; frame: Frame; radius: number; side: 'left' | 'right' }>
 
+/** Rebind only the fixed template's actual frame operands. */
+export function mapGroupLanePathProgram<A, B, C, D>(program: GroupLanePathProgram<A, B>, frame: (value: A) => C, band: (value: B) => D): GroupLanePathProgram<C, D> {
+  if (program.kind === 'pool-lane-outline') return Object.freeze({ ...program, frame: frame(program.frame), band: band(program.band) })
+  return Object.freeze({ ...program, frame: frame(program.frame) })
+}
+
 export function groupLanePathData(program: GroupLanePathProgram<GroupLaneFrame, Rectangle>): string {
   const frame = program.frame
   if (program.kind === 'corner-rounded-rect') return cornerRoundedRectPath(frame.x, frame.y, frame.width, frame.height, program.radius, program.corners)

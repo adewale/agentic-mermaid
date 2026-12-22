@@ -1,3 +1,4 @@
+import { serializeTransform } from '../../scene/transforms.ts'
 import { escapeAttr, renderMultilineText, type PreparedTextEmission } from '../../multiline-utils.ts'
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
 import { authoredStrokeDasharray } from '../../graph-shape-style.ts'
@@ -29,6 +30,8 @@ export interface PreparedTextOperation extends LeafBase {
   readonly kind: 'prepared-text'
   readonly primitive: Readonly<{ kind: 'point'; index: number }>
   readonly text: number
+  /** Actual source side-header rotation about this same raw anchor. */
+  readonly rotation?: -90
   readonly baselineShift?: 0
   readonly dataIcon?: string
   readonly anchor: 'start' | 'middle' | 'end'
@@ -42,8 +45,9 @@ export interface LeafPaintList<Unit extends PixelGeometryUnit> extends PaintList
   readonly texts: readonly PixelTextBlock[]
 }
 export interface WrittenLeafOperation {
-  /** Actual absence of own attributes, not computed CSS presentation. */
-  readonly ownAttributes: typeof ABSENT_OWN_SVG_PRESENTATION
+  /** Actual own attribute presence/absence, not computed CSS presentation. */
+  readonly ownAttributes: Omit<typeof ABSENT_OWN_SVG_PRESENTATION, 'transform'> & Readonly<{ transform: 'absent' | 'present' }>
+  readonly transform?: Readonly<{ kind: 'rotate'; angle: -90; cx: number; cy: number; serialized: string }>
   readonly kind: 'rect' | 'prepared-text'
   readonly owner: number
   readonly primitive: LeafOperation['primitive']
@@ -126,7 +130,7 @@ function captureLeafPaintList<Unit extends PixelGeometryUnit>(slab: GeometrySlab
   const retained = Object.freeze([...texts])
   for (const block of retained) if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block)) throw new TypeError('Writer requires genuine immutable prepared pixel text')
   const captured = operations.map(input => {
-    keys(input, input.kind === 'rect' ? ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'rx', 'ry', 'diagnosticIdentity'] : ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'text', 'anchor', 'diagnosticIdentity', 'baselineShift', 'dataIcon'])
+    keys(input, input.kind === 'rect' ? ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'rx', 'ry', 'diagnosticIdentity'] : ['kind', 'owner', 'identity', 'className', 'paint', 'primitive', 'text', 'anchor', 'diagnosticIdentity', 'baselineShift', 'dataIcon', 'rotation'])
     reference(input.owner, roster.length)
     if (input.identity !== undefined) {
       reference(input.identity, roster.length)
@@ -153,9 +157,10 @@ function captureLeafPaintList<Unit extends PixelGeometryUnit>(slab: GeometrySlab
     if (!['start', 'middle', 'end'].includes(input.anchor)) throw new TypeError('Unsupported text anchor')
     if (input.baselineShift !== undefined && input.baselineShift !== 0) throw new TypeError('Unsupported text baseline')
     if (input.dataIcon !== undefined) carriable(input.dataIcon)
+    if (input.rotation !== undefined && input.rotation !== -90) throw new TypeError('Unsupported text rotation')
     const block = retained[input.text]!
     if (block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined) throw new TypeError('Writer font family must be non-fetching safe CSS')
-    return Object.freeze({ ...base, kind: 'prepared-text' as const, primitive: Object.freeze({ kind: 'point' as const, index: input.primitive.index }), text: input.text, anchor: input.anchor, ...(input.baselineShift !== undefined ? { baselineShift: input.baselineShift } : {}), ...(input.dataIcon !== undefined ? { dataIcon: input.dataIcon } : {}) })
+    return Object.freeze({ ...base, kind: 'prepared-text' as const, primitive: Object.freeze({ kind: 'point' as const, index: input.primitive.index }), text: input.text, anchor: input.anchor, ...(input.baselineShift !== undefined ? { baselineShift: input.baselineShift } : {}), ...(input.dataIcon !== undefined ? { dataIcon: input.dataIcon } : {}), ...(input.rotation !== undefined ? { rotation: input.rotation } : {}) })
   })
   const list = Object.freeze({ geometry, identities: roster, texts: retained, operations: Object.freeze(captured) })
   ownedLists.add(list)
@@ -204,6 +209,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       publicIdentity = Object.freeze({ id: entry.id, role: entry.role })
       return attribute('data-id', entry.id) + attribute('data-role', entry.role)
     }
+    let transform: WrittenLeafOperation['transform']
     let svg: string, primitive: LeafOperation['primitive']
     const textEmission: PreparedTextEmission[] = []
     if (op.kind === 'rect') {
@@ -220,7 +226,14 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (block.fontFamily) attrs += attribute('font-family', block.fontFamily)
       attrs += attribute('font-size', block.fontSize) + attribute('font-weight', block.fontWeight)
       if (block.letterSpacing !== 0) attrs += attribute('letter-spacing', block.letterSpacing)
-      attrs += paint() + identity()
+      attrs += paint()
+      if (op.rotation !== undefined) {
+        const value = { kind: 'rotate' as const, angle: op.rotation, cx: x, cy: y }
+        const serialized = serializeTransform(value)
+        transform = Object.freeze({ ...value, serialized })
+        attrs += attribute('transform', serialized)
+      }
+      attrs += identity()
       svg = renderMultilineText(block, x, y, block.fontSize, attrs.slice(1), op.baselineShift ?? 0.35, block.prepared.display === 'literal', emission => textEmission.push(emission))
       // Read the actual emitter's root spelling. Descendant records remain
       // attached below; their presence does not constitute a glyph/ink proof.
@@ -230,7 +243,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     }
     leaves.push(svg)
     const declared = list.identities[op.owner]!
-    observed.push(Object.freeze({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : {}), declaredOwner: Object.freeze({ index: op.owner, id: declared.id, role: declared.role }), ...(publicIdentity ? { publicIdentity } : {}), ...(emittedClass !== undefined ? { className: emittedClass } : {}), complete: op.kind === 'rect', numbers: Object.freeze(numbers), paint: Object.freeze(writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: Object.freeze(textEmission), typography: Object.freeze({ fontSize: typography.fontSize!, fontWeight: typography.fontWeight!, ...(typography.fontFamily !== undefined ? { fontFamily: typography.fontFamily } : {}), ...(typography.letterSpacing !== undefined ? { letterSpacing: typography.letterSpacing } : {}) }) } : {}) }))
+    observed.push(Object.freeze({ ownAttributes: transform ? Object.freeze({ ...ABSENT_OWN_SVG_PRESENTATION, transform: 'present' as const }) : ABSENT_OWN_SVG_PRESENTATION, ...(transform ? { transform } : {}), kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : {}), declaredOwner: Object.freeze({ index: op.owner, id: declared.id, role: declared.role }), ...(publicIdentity ? { publicIdentity } : {}), ...(emittedClass !== undefined ? { className: emittedClass } : {}), complete: op.kind === 'rect', numbers: Object.freeze(numbers), paint: Object.freeze(writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: Object.freeze(textEmission), typography: Object.freeze({ fontSize: typography.fontSize!, fontWeight: typography.fontWeight!, ...(typography.fontFamily !== undefined ? { fontFamily: typography.fontFamily } : {}), ...(typography.letterSpacing !== undefined ? { letterSpacing: typography.letterSpacing } : {}) }) } : {}) }))
   }
   assertLeafPaintListCurrent(list)
   return Object.freeze({ svg: leaves.join('\n'), leaves: Object.freeze(leaves), source: Object.freeze({ identity: list.geometry.identity, revision: list.geometry.revision }), observation: Object.freeze({ geometry: emitted.snapshot(), operations: Object.freeze(observed) }), limitations: Object.freeze(['Leaf output only; document shell, style/font resources, accessibility injection, namespaces and final security policy are not implemented by this leaf emitter.', 'Prepared text observations include actual root/line/fragment attributes; descendant glyph ink and independent paint certification remain unverified.', 'Retained prepared-block ownership does not establish measurement execution/profile provenance.']) })

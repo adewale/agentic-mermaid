@@ -108,11 +108,25 @@ function prepareDrawingGroupMetadata(row: RouteDrawingInputs['groups'][number], 
     const rawStyle = capture(row, 'inlineStyle')
     if (rawStyle !== undefined && (!rawStyle || typeof rawStyle !== 'object')) refused()
     const inlineStyle = rawStyle ? Object.freeze(Object.fromEntries(['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'color'].flatMap(key => { const value = optionalString(capture(rawStyle, key)); return value === undefined ? [] : [[key, value]] }))) : undefined
+    const rawPool = capture(row.source, 'poolLane'), rawSide = capture(row.source, 'sideHeader')
+    let poolLane: GraphGroupDrawingMetadata['poolLane'], sideHeader: GraphGroupDrawingMetadata['sideHeader']
+    if (rawPool !== undefined) {
+      if (!rawPool || typeof rawPool !== 'object') refused()
+      const openSide = capture(rawPool, 'openSide')
+      if (openSide !== undefined && openSide !== 'bottom' && openSide !== 'right') refused()
+      poolLane = Object.freeze({ ...(openSide !== undefined ? { openSide } : {}) })
+    }
+    if (rawSide !== undefined) {
+      if (!rawSide || typeof rawSide !== 'object') refused()
+      const side = capture(rawSide, 'side'), width = capture(rawSide, 'width')
+      if (side !== 'left' && side !== 'right' || typeof width !== 'number' || !Number.isFinite(width) || width < 0) refused()
+      sideHeader = Object.freeze({ side, width })
+    }
     const block = row.labelBlock
     if (!isRetainedPixelText(block) || !isImmutablePixelTextPart(block) || block.fontSize !== appearance.style.groupHeaderFontSize || block.fontFamily && safeCssFontFamily(block.fontFamily) === undefined || !Number.isFinite(row.headerHeight) || row.headerHeight < 0) refused()
     for (const value of [inlineStyle?.color, inlineStyle?.fill, inlineStyle?.stroke, appearance.style.groupFillColor, appearance.style.groupHeaderFillColor, appearance.style.groupBorderColor, appearance.style.groupTextColor]) if (value !== undefined && safeCssPaint(value) === undefined) refused()
     captureLeafPaint({ fill: inlineStyle?.fill ?? appearance.style.groupFillColor ?? 'var(--_group-fill)', stroke: inlineStyle?.stroke ?? appearance.style.groupBorderColor ?? 'var(--_node-stroke)', strokeWidth: inlineStyle?.['stroke-width'] ?? String(appearance.style.groupLineWidth) })
-    return Object.freeze({ id, label, labelBlock: block, headerHeight: row.headerHeight, ...(concurrencyRegion ? { concurrencyRegion: true as const } : {}), ...(inlineStyle ? { inlineStyle } : {}) })
+    return Object.freeze({ id, label, labelBlock: block, headerHeight: row.headerHeight, ...(concurrencyRegion ? { concurrencyRegion: true as const } : {}), ...(inlineStyle ? { inlineStyle } : {}), ...(poolLane ? { poolLane } : {}), ...(sideHeader ? { sideHeader } : {}) })
 }
 
 
@@ -194,7 +208,7 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
     if (!source || typeof source !== 'object') refused()
     const id = string(capture(source, 'id')), label = string(capture(source, 'label')), concurrencyRegion = capture(source, 'concurrencyRegion')
     if (groupsBySourceId.get(id) !== source || sealed.id !== id || groupIds.has(id) || groupFrames.has(row.box) || frames.has(row.box) || placedGroups.has(row.placed) || concurrencyRegion !== undefined && concurrencyRegion !== true || concurrencyRegion !== sealed.concurrencyRegion) refused()
-    for (const key of ['poolLane', 'sideHeader', 'headerMinHeight', 'titleOffset']) if (capture(source, key) !== undefined) refused()
+    for (const key of ['headerMinHeight', 'titleOffset']) capture(source, key)
     const declared = state.placement.identities.entries[row.owner], placed = state.placement.nodes[row.placed]
     if (declared?.id !== id || declared.role !== 'group' || boxes.owner[row.box] !== row.owner || boxes.role[row.box] !== 'group' || placed?.owner !== row.owner || placed.box !== row.box) refused()
     groupIds.add(id); groupFrames.add(row.box); placedGroups.add(row.placed)
@@ -304,7 +318,7 @@ export function prepareCachedRouteRectangleDrawing(operation: object, request: R
   const groups = source.groups.map((row, reference) => {
     const id = string(capture(row.source, 'id')), label = string(capture(row.source, 'label')), concurrency = capture(row.source, 'concurrencyRegion')
     if (concurrency !== undefined && concurrency !== true || frames.has(row.box) || boxes.owner[row.box] !== row.owner || boxes.role[row.box] !== 'group' || source.identities.entries[row.owner]?.id !== id || source.identities.entries[row.owner]?.role !== 'group') refused()
-    for (const key of ['poolLane', 'sideHeader', 'headerMinHeight', 'titleOffset']) if (capture(row.source, key) !== undefined) refused()
+    for (const key of ['headerMinHeight', 'titleOffset']) capture(row.source, key)
     return Object.freeze({ reference, owner: row.owner, box: row.box, metadata: prepareDrawingGroupMetadata(row, id, label, concurrency, appearance, capture), children: row.children })
   })
   const endpointOwners = new Set([...nodes.map(node => node.owner), ...groups.map(group => group.owner)])

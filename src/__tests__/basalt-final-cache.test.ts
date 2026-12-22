@@ -395,10 +395,10 @@ test('a miss observer filling the same key preserves the source fallback hit wit
   }
 })
 
-test('finished viewport hits avoid cold production; unjoined swimlane drawing and cold unsupported requests stay explicit', () => {
+test('finished viewport and joined source Swimlane hits avoid cold production; cold unsupported requests stay explicit', () => {
   const cases: Array<[string, RenderOptions, boolean]> = [
     ['flowchart LR\nWarmViewportAlpha -->|caption| WarmViewportBeta', { graphLayout: { viewport: { width: 800, height: 600 } } }, true],
-    ['---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph LaneOne\nWarmLaneAlpha\nend\nsubgraph LaneTwo\nWarmLaneBeta\nend\nWarmLaneAlpha -->|caption| WarmLaneBeta', {}, false],
+    ['---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph LaneOne\nWarmLaneAlpha\nend\nsubgraph LaneTwo\nWarmLaneBeta\nend\nWarmLaneAlpha -->|caption| WarmLaneBeta', {}, true],
   ]
   for (const [source, inputOptions, joined] of cases) {
     const options = { embedFontImport: false, ...inputOptions }, expected = renderMermaidSVG(source, options)
