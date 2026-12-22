@@ -779,6 +779,11 @@ if a family's Basalt path is not faster than its current one.
    is that the stability closures returned by `retainDataFields` re-resolve
    every retained field, up the prototype chain, on each slab read.
 
+   Correction, 22 December. The 55% above was too broad, and so was the
+   stability-closure explanation. Most of the anonymous `model.ts` time is
+   the callback that projects stored points into coordinates. The
+   integrator's corrected figures are in decision 8.
+
    Asked of the integrator:
    - Profile the Basalt path on `flowchart-50` and the five worst diagrams.
    - Record the shares by stage and by check in `basalt-progress.md`.
@@ -810,9 +815,12 @@ if a family's Basalt path is not faster than its current one.
    input once at admission, trust it afterwards, and make output safe in the
    one writer. Pele and Mermaid 13 are the examples to follow.
 
-   Why. Re-checking admitted data on every read is 45–55% of the Basalt
-   path's time on the slowest inputs (decision 7 and the integrator's
-   profile of 22 December). Routing and layout kernels are under 5%. The
+   Why. The integrator's corrected profile of 22 December (`e9998c5e2`,
+   six inputs) measures the defensive machinery directly. Descriptor
+   lookups, the field resolver and Proxy traps over the slab together take
+   16–53% of the Basalt path's CPU time. On five of the six inputs they take
+   39–53%. On `pele-100` they take 16%: there, converting stored points into
+   coordinates dominates at 52%. ELK layout is 1–4% of wall time. The
    branch adds 25,159 and removes 6,890 lines of non-test `src/` since
    `9dd3e47`, and no old path has been deleted yet.
 
