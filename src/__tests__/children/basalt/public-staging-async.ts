@@ -16,7 +16,7 @@ import { DeferredDependencyError } from '../../../layout/certification-error.ts'
 import { executeResolvedGraphicalRequest } from '../../../graphical-render.ts'
 import { inheritDirectDrawing, originalDirectDrawingOf, sceneLowering } from '../../../scene/drawing.ts'
 
-const scenario = process.argv[2]!, native = process.argv[3] === 'native'
+const scenario = process.argv[2]!, lazy = process.argv[3] === 'lazy', native = lazy || process.argv[3] === 'native'
 const getRenderer = slot.stagedGraphicalRenderer
 const getter = spyOn(slot, 'stagedGraphicalRenderer'), writes = spyOn(writer, 'writeFinalGraphSvg')
 const checks = spyOn(checker, 'certifyWrittenGraphPaint'), stages = spyOn(pipeline, 'runRouteGraphStages')
@@ -40,7 +40,7 @@ function deferElk(after?: () => void) {
   probe.mockImplementation(first(lazySolver.elkSolver, () => probe.mockRestore()))
   return probe
 }
-function captured<T>(run: () => T): T { return native ? withBasaltPublicSvg(run) : run() }
+function captured<T>(run: () => T): T { return lazy ? slot.withBasaltAsyncPublicSvg(run) : native ? withBasaltPublicSvg(run) : run() }
 
 if (scenario === 'normal' || scenario === 'deferred') {
   if (scenario === 'deferred') deferElk()
@@ -90,7 +90,7 @@ if (scenario === 'normal' || scenario === 'deferred') {
   const changed = sceneLowering((factory, context) => { replacements++; return original(factory, context) })
   deferElk(() => { queueMicrotask(() => inheritDirectDrawing(changed, lower)) })
   try {
-    await assert.rejects(withBasaltPublicSvg(() => renderMermaidSVGWithReceiptAsync(source, options)), /Unsupported internal Basalt staging/)
+    await assert.rejects(captured(() => renderMermaidSVGWithReceiptAsync(source, options)), /Unsupported internal Basalt staging/)
     assert.ok(deferred instanceof DeferredDependencyError)
     assert.equal(replacements, 0)
     assert.equal(writes.mock.calls.length, 0, 'no original bytes published after admitted hook drift')

@@ -21,7 +21,7 @@ export function withBasaltPublicSvg<T>(run: () => T): T {
   return withStagedGraphicalRenderer(renderStagedGraph, run)
 }
 
-function renderStagedGraph(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {
+export function renderStagedGraph(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {
   if (!originalGraphicalStagingEligible(request)) return undefined
   return withRenderStageContinuation('layout', closeLayout => withResolvedCertifiedRouteGraph(request, value => {
     closeLayout()
