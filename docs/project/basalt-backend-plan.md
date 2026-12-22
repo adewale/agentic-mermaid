@@ -35,6 +35,10 @@ names Scene paint backends (`src/scene/backend.ts`), so code and documents say
   identity table, one measured-text table, one spatial index and one paint
   list, shared by placement, routing, drawing and certification. The SVG is
   written once by a single writer that is safe by construction.
+- **The quality bar.** Work a professional who builds renderers or layout
+  engines would be impressed by: a design visible in the code, invariants
+  in types, small code, plain hot loops, honest numbers and a readable record
+  (owner decision 9).
 - **Correctness by construction.** Input is checked once, at admission, and
   trusted afterwards; output is made safe by the one writer. No defensive
   copies, freezing, descriptor checks or re-verification inside the pipeline,
@@ -846,6 +850,44 @@ if a family's Basalt path is not faster than its current one.
    - receipts and every other public contract.
 
    Removing certification as a feature, and Phase B, are not authorised.
+
+**Owner decision, 22 December 2026: the quality bar**
+
+9. Basalt is to be work that an engineer who builds renderers, compilers or
+   layout engines for a living would be impressed by. Exact output and
+   passing gates are necessary, not sufficient. Measured against that
+   reader:
+   - **The design is visible.** Someone new to the code can follow a diagram
+     from admission through slab, routing, paint and writer to certification
+     in an afternoon, from the code itself. Each module has one job, its name
+     says what that job is, and data flows one way.
+   - **Types carry the invariants.** Admitted data, layout-grid units, pixels
+     and cells are distinct types. Code relies on them instead of checking
+     at run time (§4.5).
+   - **The code is small for what it does.** It has no defensive layers, no
+     speculative options or flags, no wrapper that only forwards and no
+     second version of a function. A cutover deletes more than it adds.
+     Comments say why, not what.
+   - **The hot loops are plain.** Typed arrays, integer ids and loops that
+     do not allocate, of the kind found in Pele, Mermaid 13's core and
+     elkjs. Profiles are dominated by real work: layout, routing, text
+     measurement and writing bytes.
+   - **The numbers are honest.** Every speed claim gives the command, the
+     revision, the machine, the noise band and the before and after. No
+     claim is made without them.
+   - **The record reads well.** Each `basalt-progress.md` entry says what
+     changed, why, what it measured and where the evidence is, in plain
+     sentences short enough to read in a minute. Long qualification detail
+     belongs in the evidence files, not the log. A "Resume here" a stranger
+     can act on.
+   - **An outside review before each cutover.** A fresh reviewer, given the
+     family's Basalt code and none of the lane's conclusions, reads it as
+     that professional would. They report what they would object to:
+     unclear structure, needless code, defensive checks, misleading names
+     and unproven claims. Each finding is fixed or answered in the progress
+     log before the family cuts over.
+
+   Where this bar and the pace of feature work conflict, the bar wins.
 
 ## 11. Sources
 
