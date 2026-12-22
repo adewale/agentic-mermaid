@@ -376,7 +376,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
   const byId = new Map<string, Node | Group>(nodes.map(node => [node.id, node]))
   const collect = (group: Group): void => { byId.set(group.id, group); group.children.forEach(collect) }
   groups.forEach(collect)
-  const ports = (id: string, other: string, end: 'source' | 'target'): Terminal => {
+  const ports = (id: string, other: string, end: 'source' | 'target'): Terminal<Node | Group> => {
     const node = byId.get(id)
     if (!node) throw new Error(`Swimlane edge ${end} "${id}" has no node or lane`)
     const side = portSide(id, other, end)
@@ -384,7 +384,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
       : { x: access.frame(node).x + access.frame(node).width / 2, y: access.frame(node).y + access.frame(node).height / 2 }
     const port = 'shape' in node ? actual : side === 'E' ? { x: access.frame(node).x + access.frame(node).width, y: actual.y }
       : side === 'W' ? { x: access.frame(node).x, y: actual.y } : side === 'S' ? { x: actual.x, y: access.frame(node).y + access.frame(node).height } : { x: actual.x, y: access.frame(node).y }
-    return terminal(access.frame(node), port, side, stubGap)
+    return terminal(access.frame(node), port, side, stubGap, node)
   }
   // Containers are transparent responsibility regions. Nodes and header ink
   // remain obstacles even when a connector crosses an unrelated lane.
@@ -422,7 +422,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
   // route met at the face's centre, and the two routes turn along the gap,
   // the one through the lower thirds on the side of the task later along
   // that axis and the other on the earlier task's side, so they never cross.
-  const reciprocalEnds = new Map<Edge, { source: Terminal; target: Terminal }>()
+  const reciprocalEnds = new Map<Edge, { source: Terminal<Node | Group>; target: Terminal<Node | Group> }>()
   for (const pair of reciprocal.values()) {
     const a = byId.get(pair[0]!.source) as Node, b = byId.get(pair[0]!.target) as Node
     const towardB: RouterDirection = horizontal ? (owners.get(b.id)! > owners.get(a.id)! ? 'S' : 'N') : (owners.get(b.id)! > owners.get(a.id)! ? 'E' : 'W')
@@ -442,7 +442,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
     }
     const frames = new Map([[a, facing(a, towardB)], [b, facing(b, OPPOSITE[towardB])]]), middle = (frames.get(a)! + frames.get(b)!) / 2
     const later = access.frame(b)[axis] + access.frame(b)[size] / 2 > access.frame(a)[axis] + access.frame(a)[size] / 2 ? b : a
-    const contact = (node: Node, side: RouterDirection, third: number): Terminal => {
+    const contact = (node: Node, side: RouterDirection, third: number): Terminal<Node> => {
       const other = node === a ? b : a, half = access.frame(node)[size] / 2
       const start = access.frame(other)[axis] + access.frame(other)[size] / 2 > access.frame(node)[axis] + half ? access.frame(node)[axis] + half : access.frame(node)[axis]
       const along = shared ? lo + (hi - lo) * third / 3 : start + half * third / 3
@@ -452,7 +452,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
       // so its run along the flow lies in the gap, not along the lane's edge;
       // from the far lane it leads on into its own half of the gap. A route
       // straight across needs no lead.
-      const plain = terminal(access.frame(node), port, side, stubGap), at = horizontal ? port.y : port.x
+      const plain = terminal(access.frame(node), port, side, stubGap, node), at = horizontal ? port.y : port.x
       const runsBeside = shared ? node : (third === 1) === (later === node) ? node : other
       const exit = Math.abs(frames.get(node)! - at) + Math.max(CLEARANCE, clearance)
       const lead = runsBeside === node ? exit : Math.max(exit, Math.abs(middle + Math.sign(frames.get(runsBeside)! - middle) * Math.max(6, clearance) / 2 - at))
@@ -472,11 +472,11 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
     const towardB: RouterDirection = horizontal ? (access.frame(b).x > access.frame(a).x ? 'E' : 'W') : (access.frame(b).y > access.frame(a).y ? 'S' : 'N')
     const axis = horizontal ? 'y' : 'x', size = horizontal ? 'height' : 'width'
     const lo = Math.max(access.frame(a)[axis], access.frame(b)[axis]), hi = Math.min(access.frame(a)[axis] + access.frame(a)[size], access.frame(b)[axis] + access.frame(b)[size])
-    const contact = (node: Node, side: RouterDirection, third: number): Terminal => {
+    const contact = (node: Node, side: RouterDirection, third: number): Terminal<Node> => {
       const along = lo + (hi - lo) * (2 * third - 1) / 4
       const port = pointOnRoutingBoundary(shapeRoutingProfile(access.shape(node)).boundary, side, along)
         ?? (horizontal ? { x: side === 'E' ? access.frame(node).x + access.frame(node).width : access.frame(node).x, y: along } : { x: along, y: side === 'S' ? access.frame(node).y + access.frame(node).height : access.frame(node).y })
-      return terminal(access.frame(node), port, side, stubGap)
+      return terminal(access.frame(node), port, side, stubGap, node)
     }
     pair.forEach((edge, index) => {
       const forwardEdge = edge.source === a.id, side = forwardEdge ? towardB : OPPOSITE[towardB]
@@ -536,7 +536,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
     const straight = routeStraight({ start: source.port, end: target.port, exit: source.side, entry: OPPOSITE[target.side], stub: [source.stub, target.stub], clearance: 0,
       obstacles: [...obstacles, ...regions, ...captions], axisObstacles: across, frames: frameRules[0]!, avoid: { segments: others, separation, gap: stubGap } }, { start: middle(from), end: middle(to) })
     if (!straight) return
-    const ends = { source: terminal(access.frame(from), straight[0]!, source.side, stubGap), target: terminal(access.frame(to), straight[1]!, target.side, stubGap) }
+    const ends = { source: terminal(access.frame(from), straight[0]!, source.side, stubGap, from), target: terminal(access.frame(to), straight[1]!, target.side, stubGap, to) }
     terminals[order] = { ...ends, stubs: [stubOf(ends.source), stubOf(ends.target)] }
   })
   // Every caption must find a clear seat on its own route. Where the routes
@@ -650,7 +650,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
         }
       }
       if (chosen?.caption) reserved.set(edge, routerBox(chosen.caption))
-      access.route(edge, (route ?? fail(`${edge.source} -> ${edge.target} has no clear route`)).map(point => ({ x: point.x, y: point.y })), byId.get(edge.source)!, byId.get(edge.target)!)
+      access.route(edge, (route ?? fail(`${edge.source} -> ${edge.target} has no clear route`)).map(point => ({ x: point.x, y: point.y })), source.subject, target.subject)
       // Aligned ports can differ by rounding; a run between them stays
       // exactly straight.
       for (let index = 1; index < access.points(edge).length; index++) {
@@ -823,15 +823,15 @@ function occurrenceNodeSizes<Edge extends SwimlaneEdgeData>(graph: MermaidGraph,
 /** Where a route meets its endpoint: the contact point, the side it leaves
  * or enters by, the stub that clears the endpoint's bounding box, and a
  * longer lead preferred where it is clear. */
-type Terminal = { port: Point; side: RouterDirection; stub: number; lead?: number }
+type Terminal<Subject extends object = object> = { port: Point; side: RouterDirection; stub: number; lead?: number; subject: Subject }
 /** Outlines whose faces are flat, so an end may move along one. */
 const STRAIGHT_FACES = new Set(['rectangle', 'rounded', 'subroutine'])
 const OPPOSITE: Record<RouterDirection, RouterDirection> = { E: 'W', W: 'E', N: 'S', S: 'N' }
 const STEP: Record<RouterDirection, Point> = { E: { x: 1, y: 0 }, W: { x: -1, y: 0 }, N: { x: 0, y: -1 }, S: { x: 0, y: 1 } }
 
-function terminal(box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>, port: Point, side: RouterDirection, gap: number): Terminal {
+function terminal<Subject extends object>(box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>, port: Point, side: RouterDirection, gap: number, subject: Subject): Terminal<Subject> {
   const inset = side === 'E' ? box.x + box.width - port.x : side === 'W' ? port.x - box.x : side === 'S' ? box.y + box.height - port.y : port.y - box.y
-  return { port, side, stub: Math.max(0, inset) + gap }
+  return { port, side, stub: Math.max(0, inset) + gap, subject }
 }
 
 /** The outline, `margin` out, of the straight line between two fixed
@@ -883,10 +883,10 @@ function routerBox(box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>, margin 
  * neighbouring lanes across their gap (layoutLanes). The shared router
  * reaches the channel from each port around every card, header and other
  * caption. */
-type HandoffChannel = { source: Terminal; target: Terminal; stretches: { via: Point[]; caption?: Rectangle }[][]; direction: Direction; region?: Rectangle }
+type HandoffChannel<Subject extends object = object> = { source: Terminal<Subject>; target: Terminal<Subject>; stretches: { via: Point[]; caption?: Rectangle }[][]; direction: Direction; region?: Rectangle }
 
-function handoffChannels<Node extends SwimlaneNodeData, Group extends SwimlaneGroupData<Group>, Edge extends SwimlaneEdgeData>(byId: ReadonlyMap<string, Node | Group>, allPairs: ReadonlyMap<string, Edge[]>, headers: Rectangle[], owners: ReadonlyMap<string, number>, horizontal: boolean, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, loops: ReadonlyMap<string, SelfLoopPlan<Edge>>, access: SwimlaneAccess<Node, Group, Edge, unknown>): Map<Edge, HandoffChannel> {
-  const channels = new Map<Edge, HandoffChannel>()
+function handoffChannels<Node extends SwimlaneNodeData, Group extends SwimlaneGroupData<Group>, Edge extends SwimlaneEdgeData>(byId: ReadonlyMap<string, Node | Group>, allPairs: ReadonlyMap<string, Edge[]>, headers: Rectangle[], owners: ReadonlyMap<string, number>, horizontal: boolean, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, loops: ReadonlyMap<string, SelfLoopPlan<Edge>>, access: SwimlaneAccess<Node, Group, Edge, unknown>): Map<Edge, HandoffChannel<Node | Group>> {
+  const channels = new Map<Edge, HandoffChannel<Node | Group>>()
   // A task's self-loops stay beside it; the outside channels carry the rest.
   for (const [id, plan] of loops) selfLoopChannels<Node, Group, Edge>(byId.get(id) as Node, plan, style, stubGap, channels, access)
   const pairs = [...allPairs.values()].filter(pair => !loops.has(pair[0]!.source) || pair[0]!.source !== pair[0]!.target)
@@ -929,12 +929,12 @@ function handoffChannels<Node extends SwimlaneNodeData, Group extends SwimlaneGr
       // Inner channels turn out later than outer ones on the same side, so
       // their turns nest too, where the longer lead is clear.
       const outer = pair.filter((_, other) => channel(other) % 2 === channelIndex % 2 && channel(other) > channelIndex).length
-      const contact = (box: Node | Group, side: RouterDirection): Terminal => {
+      const contact = (box: Node | Group, side: RouterDirection): Terminal<Node | Group> => {
         const node = access.shape(box)
         const at = node[cross] + node[crossSize] * fraction
         const port = pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, at)
           ?? (alongX ? { x: side === 'E' ? node.x + node.width : node.x, y: at } : { x: at, y: side === 'S' ? node.y + node.height : node.y })
-        const plain = terminal(node, port, side, stubGap)
+        const plain = terminal(node, port, side, stubGap, box)
         return outer ? { ...plain, lead: plain.stub + outer * stubGap } : plain
       }
       const start = contact(source, alongX ? positive ? 'E' : 'W' : positive ? 'S' : 'N')
@@ -1141,7 +1141,7 @@ function selfLoopGeometry<Edge extends SwimlaneEdgeData>(plan: SelfLoopPlan<Edge
 
 /** Each loop leaves and returns through its own contacts, along its own
  * channel; the space the loops enclose is reserved from other routes. */
-function selfLoopChannels<Node extends SwimlaneNodeData, Group extends SwimlaneGroupData<Group>, Edge extends SwimlaneEdgeData>(node: Node, plan: SelfLoopPlan<Edge>, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, channels: Map<Edge, HandoffChannel>, access: SwimlaneAccess<Node, Group, Edge, unknown>): void {
+function selfLoopChannels<Node extends SwimlaneNodeData, Group extends SwimlaneGroupData<Group>, Edge extends SwimlaneEdgeData>(node: Node, plan: SelfLoopPlan<Edge>, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, channels: Map<Edge, HandoffChannel<Node | Group>>, access: SwimlaneAccess<Node, Group, Edge, unknown>): void {
   const { turns, corner, a, b, loops } = selfLoopGeometry<Edge>(plan, access.frame(node).width, access.frame(node).height, style, stubGap)
   const cx = access.frame(node).x + access.frame(node).width / 2, cy = access.frame(node).y + access.frame(node).height / 2
   const at = (u: number, v: number): Point => {
@@ -1149,9 +1149,9 @@ function selfLoopChannels<Node extends SwimlaneNodeData, Group extends SwimlaneG
     return { x: cx + x, y: cy + y }
   }
   const boundary = shapeRoutingProfile(access.shape(node)).boundary
-  const contact = (side: RouterDirection, point: Point, lead: number): Terminal => {
+  const contact = (side: RouterDirection, point: Point, lead: number): Terminal<Node> => {
     const port = pointOnRoutingBoundary(boundary, side, side === 'E' || side === 'W' ? point.y : point.x) ?? point
-    return { ...terminal(access.frame(node), port, side, stubGap), lead: terminal(access.frame(node), port, side, lead).stub }
+    return { ...terminal(access.frame(node), port, side, stubGap, node), lead: terminal(access.frame(node), port, side, lead, node).stub }
   }
   const exit = turned('E', turns), entry = turned(corner ? 'S' : 'W', turns), last = loops.at(-1)!
   // Other routes keep their spacing from the loops' outer runs; the inner
