@@ -94,6 +94,24 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — First performance cuts, functional checks complete
+
+- `09eea8d45` compiles the admitted own-field path: each read still checks its
+  live own data descriptor/value, prototype and exact-key constraints. Initially
+  inherited/missing fields retain the full resolver. Independent review found
+  no admitted-input trap-order or safety change; 152 custody/final/note/route/
+  layout tests and 7640 assertions pass.
+- Integrated `5d76050ed` as `d49df6217`: only the two readonly blocker queries
+  reuse live adapters by context. No geometry/index/eligibility is cached and
+  write-extended adapters stay fresh. Cache audit, 564/6160 route-contract checks,
+  15/64 focused controls and all 656 frozen SVG comparisons pass at clean `5d`.
+- Combined candidate/viewport 25/129, lint and serial core/repo pass. Logs:
+  `own-field-check-*`, `blocker-adapter-integration-*` and
+  `own-blocker-combined-candidate.log` under `profile-f182`; oracle evidence is
+  `public-cost-*` under payload artifacts. No after timing or speed claim yet.
+  Constructor-born presentation compilation and the affected corpus/runtime
+  replay remain active; feature implementation remains paused.
+
 ### 2026-12-22 — Owner performance priority and quiet before profiles
 
 - Remote advanced during the checked integration push. Fetched and preserved
