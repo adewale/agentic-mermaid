@@ -1,7 +1,10 @@
+import { visitGroupMarkFields } from './scene/marks.ts'
+import type { SvgSemanticIdentity } from './scene/identity.ts'
+import type { SceneOwner, SceneRole } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphImagePlaceholderRecipe, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphImagePlaceholderRecipe, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -77,6 +80,17 @@ export function graphDrawingAppearance(ctx: Pick<RenderContext<PositionedGraph>,
     ?? (options as RenderOptions & { stateVisual?: ResolvedStateVisualConfig }).stateVisual
   return { font: colors.font ?? 'Inter', transparent: options.transparent ?? false, stateVisual,
     style: resolveRenderStyle(options, stateVisual?.styleDefaults, resolved.styleFace) }
+}
+
+/** The original shell field schema over this producer's actual identity.
+ * Created only for the selected typed consumer, with immutable operation
+ * references replacing its scalar open/close slots during accounting. */
+function graphGroupFieldProgram(id: string, role: SceneRole, identity: SvgSemanticIdentity, channels?: SemanticChannels, owner?: SceneOwner, join = '\n'): GraphGroupFieldProgram {
+  if (identity.classNames) Object.freeze(identity.classNames)
+  Object.freeze(identity)
+  const fields = Object.freeze({ id, role, channels }), subject = Object.freeze(owner ?? { id: identity.id, role: identity.role })
+  const program: GraphGroupFieldProgram = (open, close, children, write) => visitGroupMarkFields(fields, open, close, children, join, identity, subject, undefined, write)
+  return Object.freeze(program)
 }
 
 /** The actual common header, independent of any positioned graph carrier. */
@@ -308,7 +322,7 @@ function renderGroupFromSource<T, Ref>(marks: DrawingFactory<T>, access: GraphGr
   // the parent composite draws dashed separators between them instead. Nested
   // composites inside a region still render normally.
   if (group.concurrencyRegion) {
-    if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'concurrency-region', id: `group:${group.id}`, publicId: group.id, ...(parentId ? { parentId } : {}), poolLane: false, sideHeader: false, children: childRefs.map(child => ({ indent: 0, node: renderGroupFromSource(marks, access, child, context, group.id) })) })
+    if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'concurrency-region', id: `group:${group.id}`, publicId: group.id, ...(parentId ? { parentId } : {}), poolLane: false, sideHeader: false, children: childRefs.map(child => ({ indent: 0, node: renderGroupFromSource(marks, access, child, context, group.id) })) }, graphGroupFieldProgram(`group:${group.id}`, 'group', { id: group.id, role: 'group', classNames: ['concurrency-region'] }))
     return marks.group({
       id: `group:${group.id}`,
       role: 'group',
@@ -441,7 +455,7 @@ function renderGroupFromSource<T, Ref>(marks: DrawingFactory<T>, access: GraphGr
     children.push({ indent: 0, node: renderGroupFromSource(marks, access, child, { ...context, backdrop: surface }, group.id) })
   }
 
-  if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'subgraph', id: `group:${group.id}`, publicId: group.id, label: group.label, ...(parentId ? { parentId } : {}), poolLane: Boolean(group.poolLane), sideHeader: Boolean(group.sideHeader), children })
+  if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'subgraph', id: `group:${group.id}`, publicId: group.id, label: group.label, ...(parentId ? { parentId } : {}), poolLane: Boolean(group.poolLane), sideHeader: Boolean(group.sideHeader), children }, !group.poolLane && !group.sideHeader ? graphGroupFieldProgram(`group:${group.id}`, 'group', { id: group.id, role: 'group', classNames: ['subgraph'] }) : undefined)
   return marks.group({
     id: `group:${group.id}`,
     role: 'group',
@@ -582,7 +596,7 @@ export function renderStateNoteFromSource<T, Ref>(marks: DrawingFactory<T>, sour
   children.push({ indent: 2, node: source.shape(marks, reference, { id: `${sceneId}:rect`, role: 'note', geometry: { kind: 'polygon', points: noteOutline(x, y, w, h) }, paint: { fill: rawFill, stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox) } }) })
   const anchor = source.anchor(reference)
   children.push({ indent: 2, node: source.text(marks, reference, { id: `${sceneId}:text`, role: 'label', text: displayText, block: textBlock, x: anchor.x, y: anchor.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint: { fill: rawTextColor } }) })
-  if (marks.graphStateNoteGroup) return marks.graphStateNoteGroup({ id: sceneId, publicId: note.id, target: note.target, side: note.side, children })
+  if (marks.graphStateNoteGroup) return marks.graphStateNoteGroup({ id: sceneId, publicId: note.id, target: note.target, side: note.side, children }, graphGroupFieldProgram(sceneId, 'note', { id: note.id, role: 'note', classNames: ['state-note'] }))
   return marks.group({ id: sceneId, role: 'note', open: `<g class="state-note" data-id="${escapeAttr(note.id)}" data-target="${escapeAttr(note.target)}" data-side="${note.side}">`, close: '</g>', children })
 }
 
@@ -794,7 +808,7 @@ function renderGraphEdgeLabel<T, Ref>(marks: DrawingFactory<T>, source: GraphEdg
   if (marks.graphEdgeLabelGroup) return marks.graphEdgeLabelGroup({ id: sceneId, connectorSceneId, connector: connector as T,
     from: edge.source, to: edge.target, label: edge.label!,
     children: [{ indent: 2, node: halo }, { indent: 2, node: pill }, { indent: 2, node: content }],
-  })
+  }, graphGroupFieldProgram(sceneId, 'edge-label', { id: sceneId, role: 'edge-label', from: edge.source, to: edge.target, classNames: ['edge-label'] }))
   // Semantic wrapper: links label to its edge via data-from/data-to
   return marks.group({
     id: sceneId,
@@ -821,7 +835,7 @@ function renderGraphEdgeLabel<T, Ref>(marks: DrawingFactory<T>, source: GraphEdg
  * - data-label: display label text
  * - data-shape: shape type (rectangle, diamond, circle, etc.)
  */
-export type GraphNodeDrawingMetadata = Pick<PositionedNode, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle' | 'href' | 'floatingNoteId' | 'icon' | 'image' | 'imageFrame'> & { readonly classNames?: readonly string[] }
+export type GraphNodeDrawingMetadata = Pick<PositionedNode, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle' | 'href' | 'floatingNoteId' | 'icon' | 'iconFallbackBlock' | 'image' | 'imageFrame'> & { readonly classNames?: readonly string[] }
 
 export type ClassicNumericNodeShape = Exclude<NodeShape, 'service' | 'state-note'>
 const CLASSIC_NUMERIC_NODE_SHAPES: ReadonlySet<string> = new Set(['rectangle', 'rounded', 'diamond', 'stadium', 'circle', 'ellipse', 'doublecircle', 'hexagon', 'cylinder', 'asymmetric', 'trapezoid', 'trapezoid-alt', 'lean-r', 'lean-l', 'subroutine', 'state-start', 'state-end', 'state-fork', 'state-join', 'state-choice', 'state-history'])
@@ -850,6 +864,10 @@ export function isSemanticPathNode(node: Pick<GraphNodeDrawingMetadata, 'shape' 
 /** Ordinary image-only source form; mixed media/semantic forms stay separate. */
 export function isOrdinaryImageNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
   return node.semanticShape === 'image' && node.icon === undefined && typeof node.image === 'string' && node.image.length > 0 && node.imageFrame !== undefined && ['rectangle', 'rounded', 'circle'].includes(node.shape) && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
+}
+/** The unresolved icon's existing prepared-text program, not opaque artwork. */
+export function isUnknownIconNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
+  return node.semanticShape === 'icon' && typeof node.icon === 'string' && node.icon.length > 0 && !resolveMindmapIcon(node.icon) && node.image === undefined && node.imageFrame !== undefined && ['rectangle', 'rounded', 'circle'].includes(node.shape) && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
 }
 /** Source provenance, never a coordinate-equality rule. Semantic symbol and
  * cylinder/stack bodies remain derived even when Float64 makes them coincide. */
@@ -975,6 +993,22 @@ export function renderOrdinaryImageNode<T, Frame>(marks: DrawingFactory<T>, fact
   const placement = flowchartImagePlacement(frame, node.imageFrame, node.labelBlock), centre = { x: frame.x + frame.width / 2, y: placement.labelCenterY }, image = node.image, imageFrame = node.imageFrame, block = node.labelBlock
   return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, centre, ink => drawImagePlaceholder(marks, node.id, image, imageFrame, block, frame, ink, recipe => factory.placeholder(marks, reference, recipe)))
 }
+/** Same source body/media/main-label program with the genuine fallback block. */
+export function renderUnknownIconNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphIconFallbackNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+  if (!isUnknownIconNode(node) || !node.imageFrame || !node.labelBlock || !node.iconFallbackBlock) throw new TypeError('Unknown icon source requires its original frame and prepared blocks')
+  const frame = factory.frame(reference), shape = factory.body(marks, reference, nodeOutlineFields({ ...frame, shape: node.shape, semanticShape: node.semanticShape, inlineStyle: node.inlineStyle, borders: node.borders }, node.id, style), node.shape === 'circle' ? 'derived' : 'full-frame')
+  const area = flowchartImagePlacement(frame, node.imageFrame, node.labelBlock), size = Math.min(area.image.width, area.image.height)
+  const cx = area.image.x + area.image.width / 2, y = area.image.y + (area.image.height - size) / 2
+  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, { x: frame.x + frame.width / 2, y: area.labelCenterY }, ink => factory.fallback(marks, reference, iconFallbackFields(node, cx, y, size, true, ink)))
+}
+function iconFallbackFields(node: Pick<GraphNodeDrawingMetadata, 'id' | 'icon' | 'iconFallbackBlock'>, cx: number, y: number, size: number, hasArea: boolean, ink: string): Parameters<DrawingFactory<never>['text']>[0] {
+  const token = iconFallbackToken(node.icon!)
+  return { id: `node:${node.id}:icon`, role: 'icon', owner: { id: node.id, role: 'node' }, text: token,
+    block: node.iconFallbackBlock,
+    // The token's line is centred in the area (its baseline 0.35em below).
+    x: cx, y: hasArea ? y + size / 2 + 10 * 0.35 : y + size / 2, fontSize: 10, anchor: 'middle', paint: { fill: ink }, baselineShift: 0,
+    attributes: { className: 'flowchart-icon-fallback', data: { icon: node.icon! } } }
+}
 function renderFrameNodeLabel<T>(marks: DrawingFactory<T>, node: GraphNodeDrawingMetadata, frame: Readonly<{ x: number; y: number; width: number; height: number }>, shape: T, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean, labelCentre?: Readonly<{ x: number; y: number }>, media?: (ink: string) => T): T {
   const ink = nodeTextInk(node, style, colors)
   let label: T | null = null
@@ -1028,7 +1062,7 @@ function renderNodeGroup<T>(marks: DrawingFactory<T>, node: GraphNodeDrawingMeta
       ...(floatingNoteId !== undefined ? { floatingNoteId } : {}), children, channels,
       ...(label && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: frame.x, y: frame.y, width: frame.width, height: frame.height } } } : {}),
     }
-    return marks.graphNodeGroup(recipe)
+    return marks.graphNodeGroup(recipe, graphGroupFieldProgram(recipe.id, recipe.role, { id: recipe.publicId, role: recipe.role, classNames: classAttr.split(' ') }, channels))
   }
   // data-semantic-shape names the Mermaid v11 `@{ shape }` id when the drawn
   // geometry is a mapping of it, so agents can explain the semantic shape
@@ -1066,12 +1100,7 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
         paint: { fill: ink, stroke: ink, strokeWidth: '0.8' },
       })
     }
-    const token = iconFallbackToken(node.icon)
-    return marks.text({ id: `node:${node.id}:icon`, role: 'icon', owner: { id: node.id, role: 'node' }, text: token,
-      block: node.iconFallbackBlock,
-      // The token's line is centred in the area (its baseline 0.35em below).
-      x: cx, y: area ? y + size / 2 + 10 * 0.35 : y + size / 2, fontSize: 10, anchor: 'middle', paint: { fill: ink }, baselineShift: 0,
-      attributes: { className: 'flowchart-icon-fallback', data: { icon: node.icon } } })
+    return marks.text(iconFallbackFields(node, cx, y, size, Boolean(area), ink))
   }
   if (node.image && node.imageFrame) {
     const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
@@ -1088,15 +1117,16 @@ function drawImagePlaceholder<T>(marks: DrawingFactory<T>, id: string, source: s
   const left = area.x + (area.width - glyph) / 2, top = area.y + (area.height - glyph * 0.72) / 2
   const x0 = left + glyph * .08, y0 = top + glyph * .62, x1 = left + glyph * .36, y1 = top + glyph * .34, x2 = left + glyph * .52, y2 = top + glyph * .48, x3 = left + glyph * .7, y3 = top + glyph * .3, x4 = left + glyph * .92
   const sunX = left + glyph * .72, sunY = top + glyph * .14, sunRadius = glyph * .07
-  if (typed) return typed({ id: `node:${id}:image`, source, imageFrame, frame: area, sun: { cx: sunX, cy: sunY, r: sunRadius }, landscape: [{ x: x0, y: y0 }, { x: x1, y: y1 }, { x: x2, y: y2 }, { x: x3, y: y3 }, { x: x4, y: y0 }], ink })
+  const children = [{ id: `node:${id}:image:frame`, role: 'icon' }, { id: `node:${id}:image:sun`, role: 'icon' }, { id: `node:${id}:image:landscape`, role: 'icon' }] as const
+  if (typed) return typed({ id: `node:${id}:image`, children, source, imageFrame, frame: area, sun: { cx: sunX, cy: sunY, r: sunRadius }, landscape: [{ x: x0, y: y0 }, { x: x1, y: y1 }, { x: x2, y: y2 }, { x: x3, y: y3 }, { x: x4, y: y0 }], ink })
   const d = `M${x0} ${y0}L${x1} ${y1}L${x2} ${y2}L${x3} ${y3}L${x4} ${y0}`
   const paint = { fill: 'none', stroke: ink, strokeWidth: '1.2' }, owner = { id, role: 'node' as const }
   return marks.group({ id: `node:${id}:image`, role: 'icon', owner,
     open: `<g class="flowchart-image-placeholder" data-image-src="${escapeAttr(source)}" data-image-width="${imageFrame.width}" data-image-height="${imageFrame.height}" data-image-pos="${imageFrame.pos}" data-image-constraint="${imageFrame.constraint}">`, close: '</g>', join: '',
     children: [
-      { indent: 0, node: marks.shape({ id: `node:${id}:image:frame`, role: 'icon', owner, geometry: { kind: 'rect', x: area.x, y: area.y, width: area.width, height: area.height, rx: 2 }, paint: { fill: 'none', stroke: ink, strokeWidth: '1', strokeDasharray: '4 3' } }) },
-      { indent: 0, node: marks.shape({ id: `node:${id}:image:sun`, role: 'icon', owner, geometry: { kind: 'circle', cx: sunX, cy: sunY, r: sunRadius }, paint }) },
-      { indent: 0, node: marks.shape({ id: `node:${id}:image:landscape`, role: 'icon', owner, geometry: { kind: 'path', d }, paint }) },
+      { indent: 0, node: marks.shape({ id: children[0].id, role: children[0].role, owner, geometry: { kind: 'rect', x: area.x, y: area.y, width: area.width, height: area.height, rx: 2 }, paint: { fill: 'none', stroke: ink, strokeWidth: '1', strokeDasharray: '4 3' } }) },
+      { indent: 0, node: marks.shape({ id: children[1].id, role: children[1].role, owner, geometry: { kind: 'circle', cx: sunX, cy: sunY, r: sunRadius }, paint }) },
+      { indent: 0, node: marks.shape({ id: children[2].id, role: children[2].role, owner, geometry: { kind: 'path', d }, paint }) },
     ],
   })
 }

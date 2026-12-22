@@ -1,15 +1,16 @@
 import { semanticPathProgramKind, type SemanticNodePathProgram } from '../../shape-outline.ts'
 import { mapSemanticPathProgram } from './semantic-path.ts'
 import { escapeAttr, escapeDisplayAttr } from '../../multiline-utils.ts'
-import { lowerGraphConnectorDrawing, lowerGraphDrawing, plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, isClassicNumericNodeShape, isClassicNumericNode, isNumericSemanticNode, isSemanticPathNode, isOrdinaryImageNode, numericNodeUsesSourceFrame, type GraphNodeDrawingMetadata, graphGroupChildIds } from '../../renderer.ts'
+import { lowerGraphConnectorDrawing, lowerGraphDrawing, plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, isClassicNumericNodeShape, isClassicNumericNode, isNumericSemanticNode, isSemanticPathNode, isOrdinaryImageNode, isUnknownIconNode, numericNodeUsesSourceFrame, type GraphNodeDrawingMetadata, graphGroupChildIds } from '../../renderer.ts'
 import { isSafeActionHref } from '../../output-security.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
 import { visitDrawingHeaderFields } from '../../scene/drawing.ts'
-import { createPaintWork, MAX_OCCLUSION_OPERATIONS } from '../../scene/direct-paint-emission.ts'
+import { createPaintWork, readDirectPaintHeader, reserveDirectPaintParts, readDirectPaintPart, reserveDirectPaintGroup, MAX_OCCLUSION_OPERATIONS } from '../../scene/direct-paint-emission.ts'
+import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
 import { payOwnedDrawingFields, payOwnedDrawingData } from '../../scene/owned-data.ts'
-import { visitShapeMarkFields } from '../../scene/marks.ts'
-import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphNumericNodeRecipe, GraphSemanticPathNodeRecipe, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphImagePlaceholderRecipe, GraphGroupDrawingFactory, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
-import type { Geometry, MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
+import { visitShapeMarkFields, visitTextMarkFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite } from '../../scene/marks.ts'
+import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphNumericNodeRecipe, GraphSemanticPathNodeRecipe, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphImagePlaceholderRecipe, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
+import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner } from '../../scene/ir.ts'
 import { indentLines } from '../../scene/serialization.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
@@ -33,7 +34,7 @@ import { writeFinalGraphSvg, type WrittenGraphDocument } from './graph-document.
 import { createIdentityTable } from '../core/ids.ts'
 import { createGeometrySlab } from '../core/slab.ts'
 import type { IdentityEntry } from '../core/tables.ts'
-import { captureCommonHeader } from './common-header.ts'
+import { captureCommonHeader, compileCommonHeaderSource, type CompiledCommonHeader } from './common-header.ts'
 
 export type GraphCompoundChildCount = 1 | 2 | 3 | 4 | 5 | 6 | 7
 function compoundCount(count: number): GraphCompoundChildCount { switch (count) { case 1: case 2: case 3: case 4: case 5: case 6: case 7: return count; default: return refuse() } }
@@ -61,6 +62,7 @@ function predeclareRouteDrawing(identities: IdentityTable, input: RouteRectangle
   for (const node of input.nodes) {
     const ids = plainRectangleChildIds(node.metadata.id)
     planned.push({ id: ids.shape, role: 'node', parent: node.owner })
+    if (isUnknownIconNode(node.metadata)) planned.push({ id: `node:${node.metadata.id}:icon`, role: 'icon', parent: node.owner })
     if (graphNodeHasLabel(node.metadata)) planned.push({ id: ids.label, role: 'label', parent: node.owner })
   }
   for (const group of input.groups) {
@@ -111,6 +113,7 @@ type PendingGraphItem =
   | { kind: 'bound-diamond'; owner: number; box: number; id: string; vertices: readonly Readonly<{ x: number; y: number }>[]; paint: LeafPaint }
   | { kind: 'band'; metadata: GraphHeaderBandRecipe }
   | { kind: 'document-path'; metadata: GraphDocumentNodePathRecipe }
+  | { kind: 'bound-icon'; owner: number; box: number; fields: Parameters<DrawingFactory<never>['text']>[0] }
   | { kind: 'bound-image'; owner: number; box: number; recipe: GraphImagePlaceholderRecipe }
   | { kind: 'bound-semantic-path'; owner: number; box: number; fields: GraphSemanticPathNodeRecipe }
   | { kind: 'connector'; metadata: GraphConnectorRecipe }
@@ -226,20 +229,44 @@ const owned = new WeakSet<object>()
 /** Actual charged source field visits so far. Full prefix/resource/occurrence
  * accounting is deliberately unfinished; this cannot authorize a paint pass. */
 export interface GraphCreationPaintWork {
-  readonly scope: 'partial-source-fields'
+  readonly scope: 'partial-source-creation'
   readonly operations: number
   readonly exhausted: boolean
   readonly complete: false
   readonly initialHeaderCaptured: boolean
+  /** Failure/uncertainty in the attempted source captures; completeness is separate. */
+  readonly uncertain: boolean
 }
-const ownedDocuments = new WeakMap<object, GraphCreationPaintWork>()
-export function readRecordedGraphPaintWork(value: unknown): GraphCreationPaintWork {
-  if (!isRecordedGraphDocument(value)) throw new TypeError('Source paint work requires its recorded graph document')
-  const work = ownedDocuments.get(value)
-  if (!work) throw new TypeError('Recorded graph has no source paint work')
+/** One original factory leaf, which may write several concrete children.
+ * Header/definitions/close retain their nonpainting positions. Event spans
+ * reference this recording only; they are not inferred paint or ink coverage. */
+export interface GraphSourcePaintOccurrence {
+  readonly key: string
+  readonly order: number
+  readonly id: string
+  readonly role: SceneOwner['role']
+  readonly kind: 'shape' | 'text' | 'connector' | 'document'
+  readonly element?: 'open' | 'definitions' | 'close'
+  readonly owner: Readonly<SceneOwner>
+  readonly ancestors: readonly Readonly<SceneOwner>[]
+  readonly eventStart: number
+  readonly eventEnd: number
+}
+export interface GraphSourcePaintProgram {
+  readonly header: CompiledCommonHeader
+  readonly capturedHeader?: ReturnType<typeof readDirectPaintHeader>
+  readonly occurrences: readonly GraphSourcePaintOccurrence[]
+}
+const ownedDocuments = new WeakMap<object, Readonly<{ work: GraphCreationPaintWork; program: GraphSourcePaintProgram }>>()
+function recordedPaintInputs(value: unknown) {
+  if (!isRecordedGraphDocument(value)) throw new TypeError('Source paint inputs require their recorded graph document')
+  const inputs = ownedDocuments.get(value)
+  if (!inputs) throw new TypeError('Recorded graph has no source paint inputs')
   assertRecordedGraphSource(value)
-  return work
+  return inputs
 }
+export function readRecordedGraphPaintWork(value: unknown): GraphCreationPaintWork { return recordedPaintInputs(value).work }
+export function readRecordedGraphPaintProgram(value: unknown): GraphSourcePaintProgram { return recordedPaintInputs(value).program }
 function refuse(): never { throw new TypeError('Unsupported graph connector or marker presentation') }
 function only(value: object, keys: readonly string[]): void { if (Object.keys(value).some(key => !keys.includes(key))) refuse() }
 function text(value: string): string { if (typeof value !== 'string' || xmlCarriableText(value) !== value) refuse(); return value }
@@ -296,19 +323,32 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   // producer. Reuse its actual field program at that same point, preserving
   // the original colors object/presence rather than a normalized palette copy.
   const sourceWork = createPaintWork(MAX_OCCLUSION_OPERATIONS)
-  let initialHeaderCaptured = false
+  let initialHeaderCaptured = false, sourceUncertain = false
+  let capturedHeader: ReturnType<typeof readDirectPaintHeader> | undefined
   if (native && options.document) {
     try {
       payOwnedDrawingFields(write => visitDrawingHeaderFields(resolvedRenderExecutionPlanOf(native.request).family.id, width, height, native.colors, transparent, write), sourceWork.pay)
       initialHeaderCaptured = true
-    } catch { /* Original failed capture remains unknown; no receipt is issued. */ }
+    } catch { sourceUncertain = true }
   }
-  const sourceShapeFields = (fields: Readonly<{ id: string; role: 'node'; paint: MarkPaint }>, reference: Readonly<{ kind: 'rect' | 'polygon' }>, geometry: GraphRectangleGeometryProgram | GraphDiamondGeometryProgram): void => {
+  const sourceFields = (program: (write: MarkFieldWrite) => void, field?: Parameters<typeof payOwnedDrawingFields>[3], retain = true): boolean => {
+    if (!native || !options.document) return false
+    try {
+      payOwnedDrawingFields(program, sourceWork.pay, 0, field)
+      if (retain && !sourceWork.pay()) sourceUncertain = true // actual retained fragment
+      return true
+    } catch { sourceUncertain = true; return false }
+  }
+  const sourceParts = (items: readonly unknown[]): void => {
     if (!native || !options.document) return
     try {
-      payOwnedDrawingFields(write => visitShapeMarkFields({ id: fields.id, role: fields.role, geometry: reference, paint: fields.paint }, write), sourceWork.pay, 0,
-        (key, value, depth) => { if (key === 'geometry') payOwnedDrawingFields(geometry, sourceWork.pay, depth); else payOwnedDrawingData(value, sourceWork.pay, depth) })
-    } catch { /* Partial source accounting cannot promote a paint status. */ }
+      const length = reserveDirectPaintParts(items, SCENE_VALIDATION_LIMITS.maxNodes, sourceWork.pay, () => { sourceUncertain = true })
+      if (length !== undefined) for (let at = 0; at < length; at++) readDirectPaintPart(items, at, () => { sourceUncertain = true })
+    } catch { sourceUncertain = true }
+  }
+  const sourceShapeFields = (fields: Readonly<{ id: string; role: 'node'; paint: MarkPaint }>, reference: Readonly<{ kind: 'rect' | 'polygon' }>, geometry: GraphRectangleGeometryProgram | GraphDiamondGeometryProgram): void => {
+    sourceFields(write => visitShapeMarkFields({ id: fields.id, role: fields.role, geometry: reference, paint: fields.paint }, write),
+      (key, value, depth) => { if (key === 'geometry') payOwnedDrawingFields(geometry, sourceWork.pay, depth); else payOwnedDrawingData(value, sourceWork.pay, depth) })
   }
   const endpointRoles = new Map<string, 'node' | 'group'>()
   if (legacy) {
@@ -331,10 +371,10 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   const pendingConnectors = new WeakMap<object, ConnectorToken>()
   const graphHandles = new WeakMap<GraphHandle, number>()
   const pending: PendingGraphItem[] = []
-  const events: GraphEvent[] = [], surfaces: GraphSurface[] = [], noteLeaders: NoteLeader[] = []
+  const events: GraphEvent[] = [], surfaces: GraphSurface[] = [], noteLeaders: NoteLeader[] = [], sourceOccurrences: GraphSourcePaintOccurrence[] = []
   const textIndices = new Map<PixelTextBlock, number>()
   const nodeShapes = new Map<number, string>(), verticalCylinders = new Set<number>(), documentNodes = new Set<number>(), decoratedRectangles = new Map<number, 2 | 3>()
-  let header: CommonDocumentRecipe | undefined
+  let header: CommonDocumentRecipe | undefined, compiledHeader: CompiledCommonHeader | undefined
   const operations: Operation[] = [], markers: Marker[] = [], originalMarkers = new Map<string, MarkerDescriptor>()
   let colors: Readonly<DiagramColors> | undefined
   const sourcePointRefs = new WeakMap<object, number>()
@@ -490,6 +530,21 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     if (!Number.isSafeInteger(child.indent) || child.indent < 0) refuse()
     return { handle: requireHandle(child.node), indent: child.indent }
   })
+  const emptyShellChildren = Object.freeze([])
+  const sourceGroup = (handle: GraphHandle, source: GraphGroupFieldProgram | undefined, children: readonly { node: GraphToken | null; indent: number }[]): void => {
+    if (!native || !options.document) return
+    sourceParts(children)
+    if (!source) { sourceUncertain = true; return }
+    const captured = sourceFields(write => source(handle, handle, emptyShellChildren, write), (key, value, depth) => {
+      if (key === 'open' || key === 'close') {
+        // These scalar string slots are the actual immutable owned group
+        // operation, not a dummy SVG string or a caller-provided cost.
+        if (value !== handle || !graphHandles.has(handle)) refuse()
+      } else payOwnedDrawingData(value, sourceWork.pay, depth)
+    }, false)
+    if (captured && !reserveDirectPaintGroup(sourceWork.pay)) sourceUncertain = true
+    if (!sourceWork.pay()) sourceUncertain = true
+  }
   type AtomicNodeGeometry = Exclude<Geometry, { kind: 'compound' | 'path' | 'polyline' }>
   const captureAtomicNodeGeometry = (geometry: Geometry): AtomicNodeGeometry => {
     if (geometry.kind === 'polygon') {
@@ -553,24 +608,27 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       if (original.solidFill !== undefined && original.solidFill !== true) refuse()
       if (original.childPaints && (geometry.kind !== 'compound' || original.childPaints.length !== geometry.children.length)) refuse()
       const childPaints = original.childPaints?.map(value => captureLeafPaint(value)); if (childPaints) Object.freeze(childPaints)
+      sourceFields(write => visitShapeMarkFields(original, write))
       return storePending({ kind: 'leaf', token: { kind: 'shape', fields: { ...common, geometry, ...(original.solidFill ? { solidFill: true } : {}), ...(childPaints ? { childPaints } : {}) } } })
     }
     const f = token.fields
     for (const key of ['pageFill', 'baselineShift', 'dominantBaseline', 'fontStyle', 'textDecoration', 'spans']) if ((f as unknown as Record<string, unknown>)[key] !== undefined) refuse()
     if (!f.block) refuse()
     if (native) { finite(f.x); finite(f.y); if (!['start', 'middle', 'end'].includes(f.anchor)) refuse(); for (const key of ['fontSize', 'fontWeight', 'letterSpacing'] as const) if (f[key] !== undefined && f[key] !== f.block[key]) refuse() }
+    sourceFields(write => visitTextMarkFields(f, write))
     return storePending({ kind: 'leaf', token: { kind: 'text', fields: { ...common, text: f.text, block: f.block, x: f.x, y: f.y, fontSize: f.fontSize, fontWeight: f.fontWeight, letterSpacing: f.letterSpacing, anchor: f.anchor } } })
   }
-  const factory: DrawingFactory<GraphToken | null> = { graphMarkerDefinitions: recipe => { definitions(recipe); return options.document ? storePending({ kind: 'defs' }) : null },
+  const factory: DrawingFactory<GraphToken | null> = { graphMarkerDefinitions: recipe => { definitions(recipe); sourceFields(write => visitDefinitionsFields({ id: recipe.id, markerResources: recipe.markerResources }, write)); return options.document ? storePending({ kind: 'defs' }) : null },
     graphConnector: recipe => options.document ? storePending({ kind: 'connector', metadata: recipe }) : connector(recipe),
-    graphEdgeLabelGroup: recipe => {
+    graphEdgeLabelGroup: (recipe, source) => {
       if (!options.document) return labelGroup(recipe as GraphEdgeLabelGroupRecipe<LabelToken | ConnectorToken | null>)
       const { children, connector: sourceConnector, ...metadata } = recipe
-      return storePending({ kind: 'edge-label-group', metadata, connector: requireHandle(sourceConnector), children: childHandles(children) })
+      const handle = storePending({ kind: 'edge-label-group', metadata, connector: requireHandle(sourceConnector), children: childHandles(children) })
+      sourceGroup(handle, source, children); return handle
     },
     shape: fields => primitive({ kind: 'shape', fields }), text: fields => primitive({ kind: 'text', fields }),
     connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,
-    documentClose: () => options.document ? storePending({ kind: 'close' }) : refuse(),
+    documentClose: () => { if (!options.document) refuse(); sourceFields(visitDocumentCloseFields); return storePending({ kind: 'close' }) },
     ...(options.document ? {
       graphDocumentNodePath: (recipe: GraphDocumentNodePathRecipe) => {
         only(recipe, ['id', 'role', 'geometry', 'paint'])
@@ -580,22 +638,41 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         const vertex = (value: Readonly<{ x: number; y: number }>) => { only(value, ['x', 'y']); return Object.freeze({ x: finite(value.x), y: finite(value.y) }) }
         return storePending({ kind: 'document-path', metadata: { id: text(recipe.id), role: 'node', paint: captureLeafPaint(recipe.paint), geometry: Object.freeze({ kind: 'document-path', start: vertex(geometry.start), topRight: vertex(geometry.topRight), rightShoulder: vertex(geometry.rightShoulder), firstControl: vertex(geometry.firstControl), middle: vertex(geometry.middle), secondControl: vertex(geometry.secondControl), leftShoulder: vertex(geometry.leftShoulder) }) } })
       },
-      graphDocumentOpen: (recipe: CommonDocumentRecipe) => { if (header) refuse(); header = captureCommonHeader(recipe); return storePending({ kind: 'header' }) },
-      graphNodeGroup: (recipe: GraphNodeGroupRecipe<GraphToken | null>) => {
+      graphDocumentOpen: (recipe: CommonDocumentRecipe) => {
+        if (header) refuse()
+        header = captureCommonHeader(recipe)
+        // The actual root/style operands are prepared once, before later paint
+        // calls, and retained for BOTH backend/final emission. No spare SVG tag
+        // or CSS serialization is built just to account its original prefix.
+        const sourceHeader = compileCommonHeaderSource(header)
+        compiledHeader = sourceHeader
+        if (native) try {
+          payOwnedDrawingData(recipe, sourceWork.pay)
+          capturedHeader = readDirectPaintHeader({ family: resolvedRenderExecutionPlanOf(native.request).family.id, width: recipe.width, height: recipe.height, colors: recipe.colors, transparent: recipe.transparent },
+            sourceHeader.source.characters, () => sourceHeader.source.root, undefined, sourceWork, () => { sourceUncertain = true })
+          payOwnedDrawingFields(write => visitDocumentOpenFields(recipe, write), sourceWork.pay)
+          sourceWork.pay()
+        } catch { sourceUncertain = true }
+        return storePending({ kind: 'header' })
+      },
+      graphNodeGroup: (recipe: GraphNodeGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
         if (recipe.shape === 'state-note') refuse()
         const { children, labelChild, frameChild, labelObligation, ...rest } = recipe
         const metadata = { ...rest, ...(labelObligation ? { labelObligation: Object.freeze({ id: text(labelObligation.id), frame: labelObligation.frame, available: Object.freeze({ ...labelObligation.available }) }) } : {}) }
-        return storePending({ kind: 'node-group', metadata, children: childHandles(children), ...(labelChild !== undefined ? { labelChild: requireHandle(labelChild) } : {}), ...(frameChild !== undefined ? { frameChild: requireHandle(frameChild) } : {}) })
+        const handle = storePending({ kind: 'node-group', metadata, children: childHandles(children), ...(labelChild !== undefined ? { labelChild: requireHandle(labelChild) } : {}), ...(frameChild !== undefined ? { frameChild: requireHandle(frameChild) } : {}) })
+        sourceGroup(handle, source, children); return handle
       },
-      graphStateNoteGroup: (recipe: GraphStateNoteGroupRecipe<GraphToken | null>) => {
+      graphStateNoteGroup: (recipe: GraphStateNoteGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
         if (!native) refuse()
         const { children, ...metadata } = recipe
-        return storePending({ kind: 'note-group', metadata, children: childHandles(children) })
+        const handle = storePending({ kind: 'note-group', metadata, children: childHandles(children) })
+        sourceGroup(handle, source, children); return handle
       },
-      graphSubgraphGroup: (recipe: GraphSubgraphGroupRecipe<GraphToken | null>) => {
+      graphSubgraphGroup: (recipe: GraphSubgraphGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
         if (recipe.poolLane || recipe.sideHeader) refuse()
         const { children, ...metadata } = recipe
-        return storePending({ kind: 'subgraph-group', metadata, children: childHandles(children) })
+        const handle = storePending({ kind: 'subgraph-group', metadata, children: childHandles(children) })
+        sourceGroup(handle, source, children); return handle
       },
       graphHeaderBand: (recipe: GraphHeaderBandRecipe) => {
         const paint = captureLeafPaint(recipe.paint)
@@ -631,7 +708,8 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     frame: rectangles.frame,
     body(marks, at, fields, sourceBody) {
       const owner = nativeBoxes.get(at), node = nativePrograms.get(at)
-      if (!native || marks !== factory || owner === undefined || !node || !isOrdinaryImageNode(node) || slab.boxes.owner[at] !== owner || fields.role !== 'node' || sourceBody !== (node.shape === 'circle' ? 'derived' : 'full-frame') || fields.geometry.kind !== (node.shape === 'circle' ? 'circle' : 'rect')) refuse()
+      if (!native || marks !== factory || owner === undefined || !node || !isOrdinaryImageNode(node) && !isUnknownIconNode(node) || slab.boxes.owner[at] !== owner || fields.role !== 'node' || sourceBody !== (node.shape === 'circle' ? 'derived' : 'full-frame') || fields.geometry.kind !== (node.shape === 'circle' ? 'circle' : 'rect')) refuse()
+      sourceFields(write => visitShapeMarkFields(fields, write))
       return storePending({ kind: 'bound-outline', owner, box: at, sourceBody, fields: Object.freeze({ id: text(fields.id), role: 'node', geometry: captureAtomicNodeGeometry(fields.geometry), paint: captureLeafPaint(fields.paint) }) })
     },
     placeholder(marks, at, recipe) {
@@ -641,8 +719,21 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       const frame = recipe.frame, sun = recipe.sun
       only(frame, ['x', 'y', 'width', 'height', 'right', 'bottom']); only(sun, ['cx', 'cy', 'r'])
       const landscape = recipe.landscape, ink = captureLeafPaint({ fill: recipe.ink }).fill
-      if (ink === undefined) refuse()
-      return storePending({ kind: 'bound-image', owner, box: at, recipe: Object.freeze({ id: text(recipe.id), source: text(recipe.source), imageFrame: recipe.imageFrame, frame: Object.freeze({ x: finite(frame.x), y: finite(frame.y), width: finite(frame.width, true), height: finite(frame.height, true) }), sun: Object.freeze({ cx: finite(sun.cx), cy: finite(sun.cy), r: finite(sun.r, true) }), landscape: Object.freeze([vertex(landscape[0]), vertex(landscape[1]), vertex(landscape[2]), vertex(landscape[3]), vertex(landscape[4])] as const), ink }) })
+      if (ink === undefined || recipe.children.length !== 3) refuse()
+      const child = (at: 0 | 1 | 2) => { const value = recipe.children[at]; only(value, ['id', 'role']); if (value.role !== 'icon') refuse(); return Object.freeze({ id: text(value.id), role: value.role }) }
+      const children = Object.freeze([child(0), child(1), child(2)] as const)
+      return storePending({ kind: 'bound-image', owner, box: at, recipe: Object.freeze({ id: text(recipe.id), children, source: text(recipe.source), imageFrame: recipe.imageFrame, frame: Object.freeze({ x: finite(frame.x), y: finite(frame.y), width: finite(frame.width, true), height: finite(frame.height, true) }), sun: Object.freeze({ cx: finite(sun.cx), cy: finite(sun.cy), r: finite(sun.r, true) }), landscape: Object.freeze([vertex(landscape[0]), vertex(landscape[1]), vertex(landscape[2]), vertex(landscape[3]), vertex(landscape[4])] as const), ink }) })
+    },
+  }
+  const icons: GraphIconFallbackNodeFactory<GraphToken | null, number> = {
+    frame: images.frame, body: images.body,
+    fallback(marks, at, fields) {
+      const owner = nativeBoxes.get(at), node = nativePrograms.get(at)
+      if (!native || marks !== factory || owner === undefined || !node || !isUnknownIconNode(node) || fields.id !== `node:${node.id}:icon` || fields.role !== 'icon' || fields.owner?.id !== node.id || fields.owner.role !== 'node' || fields.block !== node.iconFallbackBlock || !fields.block || fields.text !== fields.block.prepared.source || fields.fontSize !== 10 || fields.baselineShift !== 0 || fields.anchor !== 'middle' || fields.attributes?.className !== 'flowchart-icon-fallback' || fields.attributes.data?.icon !== node.icon) refuse()
+      only(fields, ['id', 'role', 'owner', 'text', 'block', 'x', 'y', 'fontSize', 'anchor', 'paint', 'baselineShift', 'attributes'])
+      only(fields.owner, ['id', 'role']); only(fields.attributes, ['className', 'data']); only(fields.attributes.data!, ['icon'])
+      sourceFields(write => visitTextMarkFields(fields, write))
+      return storePending({ kind: 'bound-icon', owner, box: at, fields: Object.freeze({ ...fields, x: finite(fields.x), y: finite(fields.y), owner: Object.freeze({ id: text(fields.owner.id), role: fields.owner.role }), attributes: Object.freeze({ className: fields.attributes.className, data: Object.freeze({ icon: text(node.icon!) }) }), paint: captureLeafPaint(fields.paint) }) })
     },
   }
   const diamonds = {
@@ -666,6 +757,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       const geometry = captureNumericSourceGeometry(fields.geometry, node)
       const childPaints = fields.childPaints?.map(paint => captureLeafPaint(paint))
       if (childPaints && (geometry.kind !== 'compound' || geometry.children.length !== childPaints.length)) refuse()
+      sourceFields(write => visitShapeMarkFields(fields, write))
       return storePending({ kind: 'bound-outline', owner, box: at, sourceBody, fields: Object.freeze({ id: text(fields.id), role: 'node', geometry, paint: captureLeafPaint(fields.paint), ...(childPaints ? { childPaints: Object.freeze(childPaints) } : {}), ...(fields.solidFill ? { solidFill: true } : {}) }) })
     },
   }
@@ -761,6 +853,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       const anchor = row.label
       if (anchor !== undefined && (fields.x !== slab.points.x[anchor] || fields.y !== slab.points.y[anchor])) refuse()
       const point = anchor ?? slab.appendPoint({ owner: row.owner, role: 'text-anchor', x: finite(fields.x), y: finite(fields.y) })
+      sourceFields(write => visitTextMarkFields(fields, write))
       return storePending({ kind: 'bound-leaf', leaf: Object.freeze({ kind: 'prepared-text', owner: row.owner, id: text(fields.id), role: fields.role, block: fields.block, point, anchor: 'middle', paint: captureLeafPaint(fields.paint), edgeReference: reference }) })
     },
   }
@@ -768,6 +861,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     if (!native || title !== native.title || fields.id !== 'diagram-title' || fields.role !== 'title' || fields.block !== title.block || fields.text !== title.text || fields.x !== slab.points.x[title.anchor] || fields.y !== slab.points.y[title.anchor] || fields.anchor !== 'middle') refuse()
     if (fields.attributes) only(fields.attributes, ['className'])
     for (const key of ['fontSize', 'fontWeight', 'letterSpacing'] as const) if (fields[key] !== undefined && fields[key] !== title.block[key]) refuse()
+    sourceFields(write => visitTextMarkFields(fields, write))
     return storePending({ kind: 'bound-leaf', leaf: Object.freeze({ kind: 'prepared-text', owner: title.owner, id: fields.id, role: fields.role, point: title.anchor, block: title.block, anchor: fields.anchor, paint: captureLeafPaint(fields.paint), ...(fields.attributes?.className ? { className: text(fields.attributes.className) } : {}) }) })
   }
   try {
@@ -776,7 +870,8 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     lowerGraphConnectorDrawing(factory, legacy, { visualLabels: options.visualLabels })
   } else {
     if (native) nativeCheckpoint = native.state.checkpoint()
-    const document = legacy ? lowerGraphDrawing(factory, legacy) : native ? lowerRouteRectangleDrawing(factory, rectangles, diamonds, numerics, semanticPaths, images, groupFactory, noteFactory, edgeFactory, boundTitle, native) : refuse()
+    const document = legacy ? lowerGraphDrawing(factory, legacy) : native ? lowerRouteRectangleDrawing(factory, rectangles, diamonds, numerics, semanticPaths, images, icons, groupFactory, noteFactory, edgeFactory, boundTitle, native) : refuse()
+    sourceParts(document.parts)
     if (readPending(requireHandle(document.parts[0]!)).kind !== 'header' || readPending(requireHandle(document.parts.at(-1)!)).kind !== 'close') refuse()
     if (native) {
       readRouteLayoutInputs(native.state)
@@ -836,6 +931,10 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           for (const child of item.children) validate(child.handle, op.identity)
           return
         }
+        if (item.kind === 'bound-icon') {
+          if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || !isUnknownIconNode(nativePrograms.get(item.box)!)) refuse()
+          identity(item.fields.id, item.fields.role, item.owner); return
+        }
         if (item.kind === 'bound-image') {
           if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || !isOrdinaryImageNode(nativePrograms.get(item.box)!)) refuse()
           for (const id of [item.recipe.id, item.recipe.id + ':frame', item.recipe.id + ':sun', item.recipe.id + ':landscape']) identity(id, 'icon', item.owner)
@@ -846,7 +945,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           identity(item.fields.id, 'node', item.owner); return
         }
         if (item.kind === 'bound-outline') {
-          if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || slab.boxes.owner[item.box] !== owner || !nativePrograms.has(item.box) || !isClassicNumericNode(nativePrograms.get(item.box)!) && !isNumericSemanticNode(nativePrograms.get(item.box)!) && !isOrdinaryImageNode(nativePrograms.get(item.box)!)) refuse()
+          if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || slab.boxes.owner[item.box] !== owner || !nativePrograms.has(item.box) || !isClassicNumericNode(nativePrograms.get(item.box)!) && !isNumericSemanticNode(nativePrograms.get(item.box)!) && !isOrdinaryImageNode(nativePrograms.get(item.box)!) && !isUnknownIconNode(nativePrograms.get(item.box)!)) refuse()
           identity(item.fields.id, 'node', item.owner); return
         }
         if (item.kind === 'bound-diamond') {
@@ -896,8 +995,45 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     }
     for (const token of document.parts) declare(requireHandle(token))
     const leafByHandle = new Map<GraphHandle, number>(), eventByLeaf = new Map<number, number>(), obligations: Array<{ label: GraphHandle; frame?: GraphHandle; owner: number; declaration: NonNullable<GraphNodeGroupRecipe<never>['labelObligation']> }> = []
-    const flatten = (handle: GraphHandle, indent = 0, owner?: number): void => {
-      const item = readPending(handle)
+    type SourceLeaf = Pick<GraphSourcePaintOccurrence, 'id' | 'role' | 'kind' | 'element'> & { owner?: Readonly<SceneOwner>; identity?: Readonly<SceneOwner> }
+    const sourceDocument = (program: (write: MarkFieldWrite) => void): SourceLeaf => {
+      let id: unknown, role: unknown, kind: unknown, element: unknown
+      program((key, value) => { if (key === 'id') id = value; else if (key === 'role') role = value; else if (key === 'kind') kind = value; else if (key === 'element') element = value })
+      if (typeof id !== 'string' || kind !== 'document' || role !== 'prelude' && role !== 'defs' && role !== 'chrome' || element !== 'open' && element !== 'definitions' && element !== 'close') refuse()
+      return { kind, id, role, element }
+    }
+    const sourceLeaf = (item: PendingGraphItem): SourceLeaf | undefined => {
+      switch (item.kind) {
+        case 'header': return sourceDocument(write => visitDocumentOpenFields(header!, write))
+        case 'defs': return sourceDocument(write => visitDefinitionsFields({ id: 'defs' }, write))
+        case 'close': return sourceDocument(visitDocumentCloseFields)
+        case 'leaf': case 'bound-note': return { kind: item.token.kind, id: item.token.fields.id, role: item.token.fields.role, owner: item.token.fields.owner }
+        case 'bound-group': return item.token.kind === 'band' ? { kind: 'shape', id: item.token.recipe.id, role: 'group-header' } : { kind: item.token.kind, id: item.token.fields.id, role: item.token.fields.role, owner: item.token.fields.owner }
+        case 'bound-icon': return { kind: 'text', id: item.fields.id, role: item.fields.role, owner: item.fields.owner }
+        case 'bound-leaf': return { kind: item.leaf.kind === 'prepared-text' ? 'text' : 'shape', id: item.leaf.id, role: item.leaf.role }
+        case 'bound-outline': case 'bound-semantic-path': return { kind: 'shape', id: item.fields.id, role: item.fields.role }
+        case 'bound-diamond': return { kind: 'shape', id: item.id, role: 'node' }
+        case 'band': return { kind: 'shape', id: item.metadata.id, role: 'group-header' }
+        case 'document-path': return { kind: 'shape', id: item.metadata.id, role: item.metadata.role }
+        case 'note-leader': return { kind: 'connector', id: item.recipe.id, role: 'edge' }
+        case 'connector': return { kind: 'connector', id: item.metadata.id, role: 'edge', identity: { id: item.metadata.publicId, role: 'edge' } }
+        case 'bound-connector': { const metadata = connectorTokens.get(item.token)!.metadata; return { kind: 'connector', id: metadata.id, role: 'edge', identity: { id: metadata.publicId, role: 'edge' } } }
+        case 'node-group': case 'note-group': case 'subgraph-group': case 'edge-label-group': case 'bound-image': return undefined
+      }
+    }
+    const sourceOccurrence = (leaf: SourceLeaf, key: string, ancestors: readonly Readonly<SceneOwner>[], eventStart: number, eventEnd: number): void => {
+      const owner = leaf.owner ?? ancestors.at(-1) ?? leaf.identity ?? { id: leaf.id, role: leaf.role }
+      sourceOccurrences.push(Object.freeze({ kind: leaf.kind, id: leaf.id, role: leaf.role, ...(leaf.element ? { element: leaf.element } : {}),
+        key, order: sourceOccurrences.length, owner: Object.freeze({ id: owner.id, role: owner.role }), ancestors, eventStart, eventEnd }))
+    }
+    const emptySourceAncestors: readonly Readonly<SceneOwner>[] = Object.freeze([])
+    const flatten = (handle: GraphHandle, key: string, indent = 0, owner?: number, ancestors = emptySourceAncestors): void => {
+      const item = readPending(handle), eventStart = events.length
+      flattenItem(handle, item, key, indent, owner, ancestors, eventStart)
+      const leaf = sourceLeaf(item)
+      if (leaf) sourceOccurrence(leaf, key, ancestors, eventStart, events.length)
+    }
+    const flattenItem = (handle: GraphHandle, item: PendingGraphItem, key: string, indent: number, owner: number | undefined, ancestors: readonly Readonly<SceneOwner>[], eventStart: number): void => {
       if (item.kind === 'header' || item.kind === 'close') return
       if (item.kind === 'defs') { events.push(Object.freeze({ kind: 'defs', indent })); return }
       if (item.kind === 'bound-note') {
@@ -984,19 +1120,34 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         leafByHandle.set(handle, index); eventByLeaf.set(index, events.length)
         events.push(Object.freeze({ kind: 'leaf', index, indent })); return
       }
+      if (item.kind === 'bound-icon') {
+        if (owner !== item.owner || nativeBoxes.get(item.box) !== owner) refuse()
+        const fields = item.fields, block = fields.block!, identity = identities.find(fields.id, fields.role)
+        if (identity === undefined) refuse()
+        const point = slab.appendPoint({ owner: item.owner, role: 'text-anchor', x: fields.x, y: fields.y })
+        let textIndex = textIndices.get(block)
+        if (textIndex === undefined) { textIndex = texts.length; texts.push(block); textIndices.set(block, textIndex) }
+        labelOperations.push({ kind: 'prepared-text', owner: item.owner, identity, diagnosticIdentity: { id: fields.id, role: fields.role }, primitive: { kind: 'point', index: point }, text: textIndex, anchor: fields.anchor, paint: captureLeafPaint(fields.paint), className: 'flowchart-icon-fallback', baselineShift: 0, dataIcon: fields.attributes!.data!.icon })
+        const index = labelOperations.length - 1
+        leafByHandle.set(handle, index); eventByLeaf.set(index, events.length)
+        events.push(Object.freeze({ kind: 'leaf', index, indent })); return
+      }
       if (item.kind === 'bound-image') {
         if (owner !== item.owner || nativeBoxes.get(item.box) !== owner) refuse()
         const recipe = item.recipe, frame = recipe.imageFrame, imageOwner = item.owner
         const wrapper: GraphWrapper = Object.freeze({ kind: 'image', owner: imageOwner, diagnosticId: recipe.id, className: 'flowchart-image-placeholder', image: Object.freeze({ source: recipe.source, width: frame.width, height: frame.height, pos: frame.pos, constraint: frame.constraint }) })
         events.push(Object.freeze({ kind: 'open', wrapper, indent, sourceBox: item.box }))
         const paint = { fill: 'none', stroke: recipe.ink, strokeWidth: '1.2' }
-        const body = appendLeaf({ kind: 'shape', fields: { id: recipe.id + ':frame', role: 'icon', geometry: { kind: 'rect', ...recipe.frame, rx: 2 }, paint: { fill: 'none', stroke: recipe.ink, strokeWidth: '1', strokeDasharray: '4 3' } } }, imageOwner, undefined, item.box)
+        const body = appendLeaf({ kind: 'shape', fields: { id: recipe.children[0].id, role: recipe.children[0].role, geometry: { kind: 'rect', ...recipe.frame, rx: 2 }, paint: { fill: 'none', stroke: recipe.ink, strokeWidth: '1', strokeDasharray: '4 3' } } }, imageOwner, undefined, item.box)
         events.push(Object.freeze({ ...body, indent, inline: true, sourceBox: item.box }))
-        const sun = appendLeaf({ kind: 'shape', fields: { id: recipe.id + ':sun', role: 'icon', geometry: { kind: 'circle', ...recipe.sun }, paint } }, imageOwner, undefined, item.box)
+        const sun = appendLeaf({ kind: 'shape', fields: { id: recipe.children[1].id, role: recipe.children[1].role, geometry: { kind: 'circle', ...recipe.sun }, paint } }, imageOwner, undefined, item.box)
         events.push(Object.freeze({ ...sun, indent, inline: true, sourceBox: item.box }))
         const vertex = (value: Readonly<{ x: number; y: number }>) => slab.appendPoint({ owner: imageOwner, role: 'shape-vertex', x: value.x, y: value.y }), v = recipe.landscape
-        surfaces.push(Object.freeze({ kind: 'image-landscape', owner: imageOwner, identity: identities.intern({ id: recipe.id + ':landscape', role: 'icon', parent: imageOwner }), diagnosticIdentity: Object.freeze({ id: recipe.id + ':landscape', role: 'icon' }), sourceBox: item.box, paint: captureLeafPaint(paint), vertices: Object.freeze([vertex(v[0]), vertex(v[1]), vertex(v[2]), vertex(v[3]), vertex(v[4])] as const) }))
-        events.push(Object.freeze({ kind: 'surface', index: surfaces.length - 1, indent, inline: true, sourceBox: item.box }), Object.freeze({ kind: 'close', indent, inline: true, sourceBox: item.box })); return
+        surfaces.push(Object.freeze({ kind: 'image-landscape', owner: imageOwner, identity: identities.intern({ ...recipe.children[2], parent: imageOwner }), diagnosticIdentity: recipe.children[2], sourceBox: item.box, paint: captureLeafPaint(paint), vertices: Object.freeze([vertex(v[0]), vertex(v[1]), vertex(v[2]), vertex(v[3]), vertex(v[4])] as const) }))
+        events.push(Object.freeze({ kind: 'surface', index: surfaces.length - 1, indent, inline: true, sourceBox: item.box }), Object.freeze({ kind: 'close', indent, inline: true, sourceBox: item.box }))
+        const imageAncestors = Object.freeze([...ancestors, Object.freeze({ id: recipe.id, role: 'icon' as const })]), semanticOwner = identities.entries[imageOwner]!
+        for (const [at, child] of recipe.children.entries()) sourceOccurrence({ kind: 'shape', id: child.id, role: child.role, owner: semanticOwner }, `${key}.${at}`, imageAncestors, eventStart + 1 + at, eventStart + 2 + at)
+        return
       }
       if (item.kind === 'bound-semantic-path') {
         if (owner !== item.owner || nativeBoxes.get(item.box) !== owner) refuse()
@@ -1091,10 +1242,12 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         wrapper = Object.freeze({ kind: 'edge-label', owner: identities.intern({ id: recipe.id, role: 'edge-label', from, to, classNames: ['edge-label'] }), diagnosticId: text(recipe.id), label: text(recipe.label), from: recipe.from, to: recipe.to })
       }
       events.push(Object.freeze({ kind: 'open', wrapper, indent }))
-      for (const child of item.children) flatten(child.handle, indent + child.indent, childOwner ?? wrapper.owner)
+      const sourceIdentity: Readonly<SceneOwner> = Object.freeze({ id: wrapper.publicId ?? wrapper.diagnosticId, role: wrapper.kind === 'subgraph' || wrapper.kind === 'concurrency-region' ? 'group' : wrapper.kind === 'image' ? 'icon' : wrapper.kind })
+      const childAncestors = Object.freeze([...ancestors, sourceIdentity])
+      for (const [at, child] of item.children.entries()) flatten(child.handle, `${key}.${at}`, indent + child.indent, childOwner ?? wrapper.owner, childAncestors)
       events.push(Object.freeze({ kind: 'close', indent }))
     }
-    for (const token of document.parts) flatten(requireHandle(token))
+    for (const [at, token] of document.parts.entries()) flatten(requireHandle(token), `scene.${at}`)
     for (const binding of obligations) {
       const labelIndex = leafByHandle.get(binding.label), label = readPending(binding.label)
       if (labelIndex === undefined || label.kind !== 'leaf' || label.token.kind !== 'text') continue
@@ -1117,7 +1270,11 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   const result = Object.freeze({ geometry: sourceGeometry, identities: labelList?.identities ?? Object.freeze([...identities.entries]), operations: Object.freeze(operations), noteLeaders: Object.freeze(noteLeaders), markers: Object.freeze(markers), colors, ...(labelList ? { labelList } : {}), labelGroups: Object.freeze(labelGroups), ...(options.document ? { header: header!, events: Object.freeze(events), surfaces: Object.freeze(surfaces) } : {}) })
   owned.add(result)
   if (native) nativeRecords.set(result, native)
-  if (options.document) ownedDocuments.set(result, Object.freeze({ scope: 'partial-source-fields', operations: sourceWork.operations, exhausted: sourceWork.exhausted, complete: false, initialHeaderCaptured }))
+  if (options.document) {
+    if (!compiledHeader) refuse()
+    ownedDocuments.set(result, Object.freeze({ work: Object.freeze({ scope: 'partial-source-creation', operations: sourceWork.operations, exhausted: sourceWork.exhausted, complete: false, initialHeaderCaptured, uncertain: sourceUncertain }),
+      program: Object.freeze({ header: compiledHeader, ...(capturedHeader ? { capturedHeader } : {}), occurrences: Object.freeze(sourceOccurrences) }) }))
+  }
   if (nativeCheckpoint && native) native.state.commit(nativeCheckpoint)
   return result
   } catch (error) { if (nativeCheckpoint && native) native.state.rollback(nativeCheckpoint); throw error }

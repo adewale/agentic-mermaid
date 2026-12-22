@@ -1,3 +1,4 @@
+import type { CommonHeaderSourceRead } from './common-header.ts'
 import type { SemanticNodePathProgram } from '../../shape-outline.ts'
 import { mapSemanticPathProgram, semanticPathData } from './semantic-path.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
@@ -12,8 +13,8 @@ import { rectangleFromEdges } from '../../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
-import { buildStyleBlock, createCommonPaletteCssResolver, visitSvgOpenTagParts } from '../../theme.ts'
-import { isRecordedGraphDocument, assertRecordedGraphSource, readRecordedGraphPaintWork, writeGraphConnectors, type GraphCreationPaintWork, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
+import { createCommonPaletteCssResolver } from '../../theme.ts'
+import { isRecordedGraphDocument, assertRecordedGraphSource, readRecordedGraphPaintWork, readRecordedGraphPaintProgram, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
 import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './viewport.ts'
 
@@ -87,14 +88,12 @@ export interface WrittenGraphDocument {
 }
 /** Actual pre-finishing root operands and character count from the shared
  * common-template program. This is source accounting, not computed paint. */
-export interface GraphSourceHeaderRead {
-  readonly characters: number
-  readonly attributes: readonly Readonly<{ name: string; value: string }>[]
-}
+export type GraphSourceHeaderRead = CommonHeaderSourceRead
 export interface ConstructedGraphPaintInputs {
   readonly recorded: RecordedGraphDocument
   readonly header: GraphSourceHeaderRead
   readonly creation: GraphCreationPaintWork
+  readonly program: GraphSourcePaintProgram
 }
 const outputs = new WeakMap<object, ConstructedGraphPaintInputs>()
 export function isConstructedGraphSvg(value: unknown): value is WrittenGraphDocument { return value !== null && typeof value === 'object' && outputs.has(value) }
@@ -109,17 +108,11 @@ export function readConstructedGraphPaintInputs(value: unknown): ConstructedGrap
 }
 
 function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean) {
-  const recipe = recorded.header, attributes: Array<Readonly<{ name: string; value: string }>> = []
-  // Only the backend needs a raw tag. Final construction consumes the same
-  // actual attribute values and counts their exact encoder pieces directly.
-  let root = emitRoot ? '' : undefined, characters = 0
-  visitSvgOpenTagParts(recipe.width, recipe.height, recipe.colors, recipe.transparent, undefined,
-    part => { characters += part.length; if (root !== undefined) root += part },
-    (name, value) => attributes.push(Object.freeze({ name, value })))
-  const style = buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport)
-  const header: GraphSourceHeaderRead = Object.freeze({ characters: characters + '\n'.length + style.length, attributes: Object.freeze(attributes) })
-  return { root, style, header, attribute(name: 'xmlns' | 'width' | 'height' | 'viewBox' | 'style'): string {
-    const field = attributes.find(attribute => attribute.name === name)
+  const compiled = readRecordedGraphPaintProgram(recorded).header, header = compiled.source
+  let root: string | undefined
+  if (emitRoot) { root = ''; compiled.root(part => { root += part }) }
+  return { root, style: compiled.style, header, attribute(name: 'xmlns' | 'width' | 'height' | 'viewBox' | 'style'): string {
+    const field = header.attributes.find(attribute => attribute.name === name)
     if (!field) throw new TypeError('Common graph header lost its actual root attribute')
     return field.value
   } }
@@ -303,7 +296,7 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
       ...(policy ? { sourcePolicy: policy } : {}),
     }),
     limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The existing viewport policy mixes written header/shapes with raw paint/text; it is not final glyph/shape/shadow ink or computed CSS proof. Unsupported drawing contexts keep a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
-  outputs.set(written, Object.freeze({ recorded, header, creation: readRecordedGraphPaintWork(recorded) }))
+  outputs.set(written, Object.freeze({ recorded, header, creation: readRecordedGraphPaintWork(recorded), program: readRecordedGraphPaintProgram(recorded) }))
   return written
 }
 /** Exact default backend document boundary for the admitted graph subset. */

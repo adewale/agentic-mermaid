@@ -43,6 +43,80 @@ export function createPaintWork(maxOperations: number, prefix?: Pick<DirectEmiss
   })
 }
 
+/** Scalar root read used by the existing lexer and constructor-owned root
+ * program. It does not authorize an output or computed CSS. Attribute order
+ * and decoded values belong to the actual source emitter/lexical adapter. */
+export interface PaintRootRead {
+  attribute(name: 'viewBox' | 'width' | 'height' | 'style'): string | undefined
+  attributes(visit: (name: string) => boolean): boolean
+}
+
+/** Preserve the original root/style checks and their exact shared allowance.
+ * The root is read only AFTER its character reservation succeeds. */
+export function readDirectPaintHeader(
+  header: Omit<SceneDoc, 'parts'>, characters: number, readRoot: () => PaintRootRead | undefined,
+  maxWidth: unknown, work: Pick<PaintWork, 'pay'>, uncertain: () => void,
+): Omit<SceneDoc, 'parts'> {
+  const pay = work.pay
+  if (!pay(characters * 8 + 128)) return header
+  const root = readRoot()
+  if (!root) { uncertain(); return header }
+  const width = formatSvgNumber(header.width), height = formatSvgNumber(header.height)
+  const viewBox = root.attribute('viewBox')
+  if (viewBox !== undefined ? viewBox !== `0 0 ${width} ${height}`
+    : root.attribute('width') !== width || root.attribute('height') !== height) uncertain()
+  if (!root.attributes(name => {
+    if (!pay()) return false
+    if (!['xmlns', 'width', 'height', 'viewBox', 'style', 'role', 'class', 'id'].includes(name)
+      && !name.startsWith('data-') && !name.startsWith('aria-')) uncertain()
+    return true
+  })) return header
+  const captured = Object.freeze({ ...header, width: Number(width), height: Number(height) })
+  const colors = header.colors as unknown as Readonly<Record<string, unknown>>
+  const style = root.attribute('style')
+  const cap = typeof maxWidth === 'number' && Number.isFinite(maxWidth) && maxWidth > 0 && viewBox !== undefined ? `${formatSvgNumber(maxWidth)}px` : undefined
+  if (maxWidth !== undefined && (cap === undefined || style === undefined)) uncertain()
+  if (style === undefined) return captured
+  const seen = new Set<string>()
+  for (const declaration of style.split(';')) {
+    if (!pay(declaration.length + 4)) return captured
+    if (!declaration.trim()) continue
+    const colon = declaration.indexOf(':')
+    const name = declaration.slice(0, colon).trim(), value = declaration.slice(colon + 1).trim()
+    if (colon < 0 || seen.has(name)) { uncertain(); continue }
+    seen.add(name)
+    if (name === 'background' && value === 'var(--bg)') continue
+    if (name === 'max-width' && cap !== undefined && value === cap) continue
+    if (name === '--font') {
+      if (!pay(typeof colors.font === 'string' ? colors.font.length * 4 : 1) || safeCssFontFamily(colors.font) !== value) uncertain()
+      continue
+    }
+    if (!['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border', 'font'].some(key => `--${key}` === name) || colors[name.slice(2)] !== value) uncertain()
+  }
+  if (cap !== undefined && !seen.has('max-width')) uncertain()
+  return captured
+}
+
+/** Original part-roster reservation and slot read. The source counter can
+ * visit genuine owned handles without retaining another child roster; the
+ * lexical drawing adapter retains the very same returned slot values. */
+export function reserveDirectPaintParts(items: readonly unknown[], max: number, pay: PaintWork['pay'], uncertain: () => void): number | undefined {
+  if (!pay()) { uncertain(); return undefined }
+  if (!Array.isArray(items)) { uncertain(); return undefined }
+  const length = Object.getOwnPropertyDescriptor(items, 'length')?.value
+  if (!Number.isSafeInteger(length) || length < 0 || length > max) throw new RangeError('Direct drawing contains too many emitted nodes')
+  if (!pay(length * 4)) { uncertain(); return undefined }
+  return length
+}
+export function readDirectPaintPart<T>(items: readonly T[], index: number, uncertain: () => void): T {
+  const descriptor = Object.getOwnPropertyDescriptor(items, String(index))
+  if (!descriptor || !('value' in descriptor)) { uncertain(); return items[index]! }
+  return descriptor.value as T
+}
+
+/** The original normalized shell's fixed custody comparison reservation. */
+export function reserveDirectPaintGroup(pay: PaintWork['pay']): boolean { return pay(3) }
+
 type Leaf = Exclude<SceneNode, { kind: 'group' }>
 export interface DirectEmissionWork { readonly operations: number; readonly exhausted: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'> }
 const emittedOccurrences = new WeakSet<ScenePaintGeometry>()
@@ -57,6 +131,7 @@ export function directEmissionWorkOf(inspection: ScenePaintGeometryInspection): 
 export function createDirectPaintEmission(maxOperations: number, owned = false) {
   const budget = createPaintWork(maxOperations), pay = budget.pay
   let uncertain = false
+  const markUncertain = () => { uncertain = true }
   const resources = new Map<string, string | undefined>()
   const references: NonNullable<Extract<Leaf, { kind: 'connector' }>['markers']['start']>[] = []
   const failed = Symbol('unsupported-emission')
@@ -189,63 +264,27 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
     same,
     retainFragment(): boolean { return pay() },
     parts<T>(items: readonly T[], max: number): readonly T[] {
-      if (!pay()) { uncertain = true; return items }
-      if (!Array.isArray(items)) { uncertain = true; return items }
-      const length = Object.getOwnPropertyDescriptor(items, 'length')?.value
-      if (!Number.isSafeInteger(length) || length < 0 || length > max) throw new RangeError('Direct drawing contains too many emitted nodes')
-      if (!pay(length * 4)) { uncertain = true; return items }
+      const length = reserveDirectPaintParts(items, max, pay, markUncertain)
+      if (length === undefined) return items
       const retained: T[] = []
-      for (let index = 0; index < length; index++) {
-        const descriptor = Object.getOwnPropertyDescriptor(items, String(index))
-        if (!descriptor || !('value' in descriptor)) { uncertain = true; retained.push(items[index]!) }
-        else retained.push(descriptor.value as T)
-      }
+      for (let index = 0; index < length; index++) retained.push(readDirectPaintPart(items, index, markUncertain))
       return Object.freeze(retained)
     },
     uncertain(): void { uncertain = true },
     /** `maxWidth` is the producer's declared root cap. Only with a viewBox
      * does it scale the whole drawing uniformly instead of cropping it. */
     header(header: Omit<SceneDoc, 'parts'>, svg: string, maxWidth?: unknown): Omit<SceneDoc, 'parts'> {
-      if (!pay(svg.length * 8 + 128)) return header
-      const root = scanSvgStartTags(svg).find(tag => tag.name === 'svg')
-      if (!root) { uncertain = true; return header }
-      const width = formatSvgNumber(header.width), height = formatSvgNumber(header.height)
-      const viewBox = decodedSvgAttributeValue(root, 'viewBox')
-      if (viewBox !== undefined ? viewBox !== `0 0 ${width} ${height}`
-        : decodedSvgAttributeValue(root, 'width') !== width || decodedSvgAttributeValue(root, 'height') !== height) uncertain = true
-      for (const attribute of root.attributes) {
-        if (!pay()) return header
-        if (!['xmlns', 'width', 'height', 'viewBox', 'style', 'role', 'class', 'id'].includes(attribute.name)
-          && !attribute.name.startsWith('data-') && !attribute.name.startsWith('aria-')) uncertain = true
-      }
-      const captured = Object.freeze({ ...header, width: Number(width), height: Number(height) })
-      const colors = header.colors as unknown as Readonly<Record<string, unknown>>
-      const style = decodedSvgAttributeValue(root, 'style')
-      const cap = typeof maxWidth === 'number' && Number.isFinite(maxWidth) && maxWidth > 0 && viewBox !== undefined ? `${formatSvgNumber(maxWidth)}px` : undefined
-      if (maxWidth !== undefined && (cap === undefined || style === undefined)) uncertain = true
-      if (style === undefined) return captured
-      const seen = new Set<string>()
-      for (const declaration of style.split(';')) {
-        if (!pay(declaration.length + 4)) return captured
-        if (!declaration.trim()) continue
-        const colon = declaration.indexOf(':')
-        const name = declaration.slice(0, colon).trim(), value = declaration.slice(colon + 1).trim()
-        if (colon < 0 || seen.has(name)) { uncertain = true; continue }
-        seen.add(name)
-        if (name === 'background' && value === 'var(--bg)') continue
-        if (name === 'max-width' && cap !== undefined && value === cap) continue
-        if (name === '--font') {
-          if (!pay(typeof colors.font === 'string' ? colors.font.length * 4 : 1) || safeCssFontFamily(colors.font) !== value) uncertain = true
-          continue
+      return readDirectPaintHeader(header, svg.length, () => {
+        const root = scanSvgStartTags(svg).find(tag => tag.name === 'svg')
+        return root && {
+          attribute: name => decodedSvgAttributeValue(root, name),
+          attributes: visit => { for (const attribute of root.attributes) if (!visit(attribute.name)) return false; return true },
         }
-        if (!['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border', 'font'].some(key => `--${key}` === name) || colors[name.slice(2)] !== value) uncertain = true
-      }
-      if (cap !== undefined && !seen.has('max-width')) uncertain = true
-      return captured
+      }, maxWidth, budget, () => { uncertain = true })
     },
     group(shell: Extract<SceneNode, { kind: 'group' }>, original?: object) {
       const retained = original && retainedGroupEmission(original)
-      if (!pay(3)) return undefined
+      if (!reserveDirectPaintGroup(pay)) return undefined
       if (!retained || retained.open !== shell.open || retained.opacity !== shell.paint?.opacity) { uncertain = true; return undefined }
       if (retained.style || shell.paint?.fill !== undefined) uncertain = true
       return retained.matrix
