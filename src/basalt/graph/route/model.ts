@@ -206,6 +206,13 @@ function retainDataFields(value: object, keys: readonly PropertyKey[], exactKeys
       if (actualOwn.length !== ownKeys.size || actualOwn.some(key => !ownKeys.has(key)) || actualEnumerable.length !== enumerableKeys.size || actualEnumerable.some(key => !enumerableKeys.has(key))) changedLayoutInputs()
     }
     for (const [key, field] of fields) {
+      if (field.owner === value) {
+        // The admitted own slot still needs its live descriptor. Its owner is
+        // fixed by this lookup, without allocating another resolution walk.
+        const actual = Object.getOwnPropertyDescriptor(value, key)
+        if (!actual || !('value' in actual) || actual.value !== field.value) changedLayoutInputs()
+        continue
+      }
       const actual = resolveDataField(value, key)
       if (actual.present !== field.present || actual.owner !== field.owner || actual.value !== field.value) changedLayoutInputs()
     }
