@@ -961,6 +961,22 @@ if a family's Basalt path is not faster than its current one.
       shipped bundle back under the existing ceilings by moving
       Basalt-only code out of the shipped graph or deleting it. Do not raise
       a budget.
+      - Icon table, ready on `basalt/icon-literals` (`1c2285d7d`).
+        - **What it does:** it restores the literal tables. It derives each
+          icon's commands once, on first use, with the path lexer that
+          already ships (`pathBounds` gains an optional reader). It deletes
+          the generated table and its offline generator.
+        - **Measured** against the lazy build at `2badfbdfe`: it saves
+          2.75–2.87 KB gzip in each of the ten icon-drawing families,
+          including flowchart and state, and costs about 40 B in each of
+          the others. The derived programs equal the generated ones for
+          all 30 paths.
+        - **The alternative.** `basalt/icon-payload` (`de628c6eb`) keeps
+          the generated table and imports it only from Basalt. That also
+          clears today's bundle, but the table ships again when flowchart
+          and state cut over, because Basalt's writer then ships, and the
+          source keeps two copies of the icon data.
+        - The two conflict; take one.
     - **G7.** `cold.mjs paired cold corpus` puts Basalt at 1.04× the public
       render (95% interval 1.02–1.06), against an A/A control of 1.01.
       43 of 216 diagrams are slower than the A/A band of 1.15. The worst
@@ -968,10 +984,32 @@ if a family's Basalt path is not faster than its current one.
       `mermaid-5060` and `stateDiagram.md#14` at about 1.6–1.7×. The
       `paired` mode replaces separate-process comparisons for speed
       decisions: those read Basalt 6% faster on the same source.
+      - Node shape identity, ready on `basalt/shape-identity` (`ffcb7aca5`).
+        - **What it does:** `routeNodeShape` returns the same object for a
+          row while its nine values are unchanged. Before, every read made
+          a new one, so `shapeRoutingProfile`'s identity cache always
+          missed and rebuilt `outlineKey` and two revision walks. That cost
+          was 13.2% and 6.5% of samples on
+          `mermaid-v13-674-flowchart-markers`.
+        - **Measured** back to back against `2badfbdfe`: Basalt / public
+          went from 1.048 (1.029–1.069) to 1.009 (0.993–1.025), and the
+          diagrams beyond the A/A band from 34 to 15. All 216 outputs are
+          byte-identical.
+        - The change is one function in `data.ts`.
     - **Memory.** Peak RSS is 382 MB for Basalt and 377 MB for the branch's
       public render, against 349 MB at `9dd3e47` (+8–9%). Heap after GC is
       69 MB against 62 MB. The programme target requires cold start and
       heap no worse than today.
+      - Unfrozen cache columns, ready on `basalt/unfrozen-columns`
+        (`e4a1c912b`; review finding R3-1).
+        - **What it does:** it removes the ten `Object.freeze` calls on the
+          position cache's final-program columns. In JavaScriptCore those
+          take about four times the memory of plain arrays.
+        - **Measured:** retained heap over the 98 graph fixtures falls by
+          12.6–12.9 MB. All 656 diagrams, cold and warm, give the same
+          output digest.
+        - The change is one line in `src/layout/positioned-values.ts`. No
+          active lane edits that line.
     - **G5 and G6.** These have not been run. They need Trident against the
       baseline candidate, and `quality:impact` and `bun run track`.
     - **G3 is not a blocker.** Receipts kept conservative are allowed; none
