@@ -193,7 +193,7 @@ export function encodeSwimlaneFinalFields(read: ReturnType<typeof createSwimlane
     members: group => group.nodeIds, concurrency: group => group.concurrencyRegion, headerHeight: group => group.headerHeight,
   }, writer)
   const captured = finishFinalFields(writer, root, projection, request, strategy, () => read.uncertifiedLayout)
-  return { ...captured, program: { ...captured.program, mutable: true } }
+  return { ...captured, program: { ...captured.program, mutable: true as const } }
 }
 
 function finishFinalFields(writer: ReturnType<typeof finalFieldWriter>, graph: FinalFieldValue, projection: FinalFieldValue, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined) {

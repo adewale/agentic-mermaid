@@ -13,6 +13,7 @@ import { captureFinalGraphProgram, materializeFinalGraphProgram, isFinishedPosit
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { isImmutablePixelTextPart } from '../shared/prepared-text.ts'
 import { estimatedResidency } from '../experimental/cache-residency.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { PositionedGraph, RenderOptions } from '../types.ts'
 
 const source = '---\ntitle: Actual SDK lane title\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph One[First lane]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA handoff@-->|caption| B'
@@ -77,7 +78,7 @@ test('the Swimlane final-family fold retains report failures and refuses strict 
   const input = source.replace('Actual SDK lane title', 'Actual final family overlap')
   withRouteGraphRequest(input, options, {}, scope => scope.withSwimlane(drawing => {
     const first = drawing.drawing.nodes[0]!, next = drawing.drawing.nodes[1]!, boxes = drawing.geometry.boxes
-    drawing.geometry.setBox(next.box, { owner: next.owner, role: 'node', x: boxes.x[first.box]!, y: boxes.y[first.box]!, width: boxes.width[first.box]!, height: boxes.height[first.box]! })
+    drawing.geometry.setBox(next.box, { owner: next.owner, role: 'node', ...rectangleFromSize(boxes.x[first.box]!, boxes.y[first.box]!, boxes.width[first.box]!, boxes.height[first.box]!) })
     expect(encodeSwimlaneFinalFields(drawing, scope.request, 'flowchart:final').uncertifiedLayout?.violations.some(value => value.kind === 'nodeOverlaps')).toBe(true)
     const strict = resolveRenderRequestForExecution(input, { ...options, layoutSafety: 'strict' }, 'svg')
     expect(() => encodeSwimlaneFinalFields(drawing, strict, 'flowchart:final')).toThrow('nodeOverlaps:')
