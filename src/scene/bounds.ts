@@ -620,6 +620,13 @@ function bundledTextFace(stack: string | undefined): TextInkOverhang {
   return TEXT_INK_OVERHANG.inter!
 }
 
+/** A directly named bundled ink face; an unknown earlier family may resolve
+ * to an installed face that the existing allowance table does not describe. */
+export function hasBundledTextInkFont(stack: string): boolean {
+  const first = stack.split(',')[0]!.trim().replace(/^(["'])(.*)\1$/, '$2').replace(/\s+/g, ' ').toLowerCase()
+  return Object.hasOwn(TEXT_INK_OVERHANG, first)
+}
+
 /** How much a fitted advance stretches glyphs beyond the default estimate's
  * glyph advance the overhang table was measured at; a host measurement that
  * reports wider text stretches the glyphs, and their overhang, by the same

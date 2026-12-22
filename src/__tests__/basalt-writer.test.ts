@@ -1199,7 +1199,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
           expect(shape.childPaints?.[at]).toBe(paint)
         }
       }
-      expect(read.complete).toBe(false)
+      expect(read.complete).toBe(true)
     }
   })
 
@@ -1236,7 +1236,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       const read = inspectWrittenGraphPaint(output), oracle = currentGraphWriterOracle(value, source, options, recorded)
       const original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       expect(read.gaps).toEqual([])
-      expect(read.complete).toBe(false)
+      expect(read.complete).toBe(true)
       expect(read.inspection.coverage).toEqual(original.paint.coverage)
       expect(read.inspection.primitives.length).toBe(original.paint.primitives.length)
       for (const [at, primitive] of read.inspection.primitives.entries()) {
@@ -1259,7 +1259,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       expect(actual.repairs).toEqual(expected.repairs)
       expect(output.emission.document?.root.viewBox).toBe([expected.viewport.x, expected.viewport.y, expected.viewport.width, expected.viewport.height].map(formatSvgNumber).join(' '))
       expect(actual.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE')).toEqual(expected.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE'))
-      expect(actual.status).not.toBe('passed')
+      expect(actual.status).toBe(expected.status)
       if (typeof fixture !== 'string' && 'points' in fixture) expect(expected.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
       if (typeof fixture !== 'string' && 'captionCover' in fixture) { expect(expected.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED'); expect(actual.status).toBe('failed') }
     }
@@ -2109,7 +2109,7 @@ describe('Basalt authentic final output gate', () => {
       expect(result.diagnostics).toEqual(expected.diagnostics)
       expect(result.outputDigest).toBe(canonicalTextDigest(JSON.stringify(output.svg)))
       expect(result.paint.outputDigest).toBe(result.outputDigest)
-      expect(result.paint.status).toBe('unverified')
+      expect(result.paint.status).toBe('font' in options ? 'unverified' : 'passed')
 
       expect(finishWrittenGraphSvg(output)).toEqual(result)
     }
@@ -2186,7 +2186,7 @@ describe('Basalt authentic final output gate', () => {
     const output = writeRouteGraphSvg(value.state, value.canvas, value.request), result = finishWrittenGraphSvg(output)
     expect(result.paint.status).toBe('failed')
     expect(result.paint.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED')
-    expect(inspectWrittenGraphPaint(output).complete).toBe(false)
+    expect(inspectWrittenGraphPaint(output).complete).toBe(true)
     expect(result.paint.limitations).toContain('Written operation binding and final output-security/digest qualification are incomplete')
     expect(result.svg).toBe(output.svg)
     expect(finishWrittenGraphSvg(output)).toEqual(result)
