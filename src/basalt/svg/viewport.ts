@@ -9,7 +9,7 @@ import { preparedTextLayout } from '../../scene/text-layout.ts'
 import { paintViewportFromExtrema, type PaintViewport } from '../../scene/paint-viewport.ts'
 import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import type { LeafPaint } from './leaves.ts'
-import { assertRecordedGraphSource, hasOriginalViewportRouteSource, type RecordedGraphDocument, type GraphWrapper, type GraphCompoundOccurrence } from './graph-connectors.ts'
+import { assertRecordedGraphSource, hasOriginalViewportRouteSource, readRecordedGraphEmissionWork, readRecordedGraphPaintProgram, type WrittenGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type GraphCompoundOccurrence } from './graph-connectors.ts'
 
 /** Existing direct-emission envelope policy: formatted header/shape geometry,
  * raw paint strings, raw marker descriptors and raw prepared text placement.
@@ -25,13 +25,21 @@ export interface GraphSourceViewportPolicy {
 
 /** Whole authentic source program only. No partial envelope is promoted for
  * unsupported/conditional content; source geometry is never changed here. */
-export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): GraphSourceViewportPolicy | undefined {
+export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, components: WrittenGraphConnectors): GraphSourceViewportPolicy | undefined {
   assertRecordedGraphSource(recorded)
   if (!hasOriginalViewportRouteSource(recorded)) return undefined
+  const emission = readRecordedGraphEmissionWork(recorded, components), program = readRecordedGraphPaintProgram(recorded)
+  if (emission.missingCaptureFacts || emission.outsideOriginalLimits.length) return undefined
+  const eligible = new Set<number>()
+  for (const occurrence of program.occurrences) {
+    const observed = emission.observations[occurrence.order]
+    if (observed?.observed !== true || occurrence.context.conditional || !Number.isFinite(occurrence.context.groupOpacity) || occurrence.context.groupOpacity === 0) continue
+    for (let at = occurrence.eventStart; at < occurrence.eventEnd; at++) eligible.add(at)
+  }
   const view = recorded.geometry, leaves = recorded.labelList, header = recorded.header
   if (view.unit !== 'raw-pixel' || leaves.geometry !== view) return undefined
   const n = (value: number): number => Number(formatSvgNumber(value))
-  const width = n(header.width), height = n(header.height)
+  const width = emission.header.width, height = emission.header.height
   let x0 = 0, y0 = 0, x1 = width, y1 = height
   const include = (bounds: Rectangle | undefined): boolean => {
     if (!bounds || ![bounds.x, bounds.y, bounds.right, bounds.bottom].every(Number.isFinite) || bounds.x > bounds.right || bounds.y > bounds.bottom) return false
@@ -143,13 +151,14 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument): Grap
     return extent === undefined ? undefined : expandSceneBounds(local, extent)
   }
   let compound: { metadata: GraphCompoundOccurrence; owner: number; bounds?: Rectangle; childCount: number; paints: LeafPaint[] } | undefined
-  for (const event of recorded.events) {
+  for (const [eventIndex, event] of recorded.events.entries()) {
     if (event.kind === 'defs') continue
     if (event.kind === 'open') {
       if (compound) return undefined
       wrappers.push(event.wrapper); continue
     }
     if (event.kind === 'close') { if (compound || !wrappers.length) return undefined; wrappers.pop(); continue }
+    if (!eligible.has(eventIndex)) { if (compound) return undefined; continue }
     if (event.kind === 'connector') {
       if (compound) return undefined
       if (event.noteLeader) {
