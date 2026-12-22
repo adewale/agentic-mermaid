@@ -1,4 +1,4 @@
-import { paintMetadataInputsStable } from '../../../layout/graph-paint-support.ts'
+import { paintMetadataInputsStable } from '../../../shared/plain-data.ts'
 import { graphGroupMetadata, graphNodeMetadata } from '../../../layout/positioned-values.ts'
 import type { RouteEdge, RouteGroup, RouteNode } from './model.ts'
 
