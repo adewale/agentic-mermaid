@@ -136,6 +136,11 @@ export function escapeDisplayAttr(text: string, observe: XmlScalarObserver | und
   return escapeAttr(sanitizeDisplayLines(text), observe)
 }
 
+/** Display element text keeps quotes and line breaks; only XML &<> escape. */
+export function escapeDisplayText(text: string, observe: XmlScalarObserver | undefined = undefined): string {
+  return escapeXml(sanitizeDisplayLines(text), observe, 'text')
+}
+
 // ============================================================================
 // Inline formatting: <b>, <i>, <u>, <s> → SVG tspan attributes
 // ============================================================================
