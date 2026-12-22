@@ -35,12 +35,20 @@ export function sameDirectPaintData(a: unknown, b: unknown, pay: (count?: number
 }
 // Upper bound for one resource serialization. Fields are already inert and
 // immutable; pay the walk and resulting markup BEFORE calling the writer.
-export function directPaintMarkupCost(value: unknown, pay: (count?: number) => boolean, maxOperations: number): number | undefined {
-  if (!pay()) return undefined
+export function directPaintMarkupScalarCost(value: unknown): number | undefined {
   if (typeof value === 'string') return value.length * 6 + 2
   if (typeof value === 'number') return 32
   if (!value || typeof value !== 'object') return 8
-  let cost = 64
+}
+export function directPaintMarkupObjectCost(): number { return 64 }
+export function directPaintMarkupChildCost(cost: number, key: string, child: number, maxOperations: number): number | undefined {
+  cost += key.length + 16 + child
+  return Number.isSafeInteger(cost) && cost <= maxOperations ? cost : undefined
+}
+export function directPaintMarkupCost(value: unknown, pay: (count?: number) => boolean, maxOperations: number): number | undefined {
+  if (!pay()) return undefined
+  if (typeof value === 'string' || typeof value === 'number' || !value || typeof value !== 'object') return directPaintMarkupScalarCost(value)
+  let cost = directPaintMarkupObjectCost()
   if (!pay()) return undefined
   const keys = Object.getOwnPropertyNames(value)
   if (!pay(keys.length)) return undefined
@@ -50,8 +58,9 @@ export function directPaintMarkupCost(value: unknown, pay: (count?: number) => b
     if (!descriptor || !('value' in descriptor)) return undefined
     const child = directPaintMarkupCost(descriptor.value, pay, maxOperations)
     if (child === undefined) return undefined
-    cost += key.length + 16 + child
-    if (!Number.isSafeInteger(cost) || cost > maxOperations) return undefined
+    const next = directPaintMarkupChildCost(cost, key, child, maxOperations)
+    if (next === undefined) return undefined
+    cost = next
   }
   return cost
 }
@@ -100,7 +109,9 @@ export function captureDirectPaintDefinitions<R>(
 export function verifyDirectPaintMarkerResources<R, E>(
   references: readonly MarkerDescriptor[], resources: ReadonlyMap<string, R | undefined>,
   pay: (count?: number) => boolean, maxOperations: number, owned: boolean, uncertain: () => void,
-  read: { expected(marker: MarkerDescriptor): E; characters(expected: E): number; same(actual: R | undefined, expected: E): boolean },
+  read: { expected(marker: MarkerDescriptor): E; characters(expected: E): number; same(actual: R | undefined, expected: E): boolean;
+    sameData?(a: MarkerDescriptor, b: MarkerDescriptor, pay: (count?: number) => boolean, owned: boolean): boolean;
+    markupCost?(value: MarkerDescriptor, pay: (count?: number) => boolean, maxOperations: number): number | undefined },
 ): void {
   const checked = new Map<string, MarkerDescriptor>()
   for (const marker of references) {
@@ -108,8 +119,8 @@ export function verifyDirectPaintMarkerResources<R, E>(
     try {
       if (!pay(2)) break
       const prior = checked.get(marker.id)
-      if (prior && sameDirectPaintData(prior, marker, pay, owned)) continue
-      const cost = directPaintMarkupCost(marker, pay, maxOperations)
+      if (prior && (read.sameData ?? sameDirectPaintData)(prior, marker, pay, owned)) continue
+      const cost = (read.markupCost ?? directPaintMarkupCost)(marker, pay, maxOperations)
       if (cost === undefined || !pay(cost * 2)) { uncertain(); break }
       const expected = read.expected(marker)
       if (!pay(read.characters(expected) * 3) || !read.same(resources.get(marker.id), expected)) uncertain()
