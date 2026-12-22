@@ -9,8 +9,10 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer` and `basalt/certify-next`. Oracle
-  `basalt/payload-current` is idle after its combined runtime comparison.
+- Current priority: owner decision §10.7, cold-path performance. Feature work
+  is paused at pushed `basalt/writer` (`713092c2e`) and `basalt/certify-next`
+  (`d91c15ba9`, unfinished constructor/model join). Baseline and oracle are
+  reviewing custody cost and public-path cost respectively; no feature edits.
   Completed `basalt/viewport`, `basalt/svg-leaf` and earlier
   `basalt/payload-fix`, completed source Node
   compatibility `basalt/upper-interop`, and isolated `basalt/upper-interop-probe`
@@ -91,6 +93,48 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Owner performance priority and quiet before profiles
+
+- Remote advanced during the checked integration push. Fetched and preserved
+  owner commits `f0fb6274f`/`a2cc43207` in merge `f18269428`; only plan/probe
+  files changed, renderer source remains the qualified `929` source. Owner
+  decision §10.7 now takes priority before more checking code lands.
+- All lane jobs stopped and WIP was pushed before quiet captures. Bun 1.4.4,
+  ELK and position caches disabled; artifacts are in
+  `/workspace/basalt-artifacts/profile-f182/`. The first 27-input quick check
+  reports Basalt/current-public 4.071× with 27 identical outputs, zero failures.
+  Two retained raw repetitions give 3.873×/3.565× against current public and
+  5.843×/4.676× against frozen `9dd` public. G7 remains unmet.
+- A/A geometric-mean ratios: Basalt 0.995, current public 1.081, frozen public
+  1.243. Public-path noise prevents a precise small-regression or cause claim.
+  Sampled post-case peak RSS: Basalt 410.5–557.4 MB, current public
+  304.9–307.2 MB; heap after GC 55.4–56.3 MB versus 58.4–58.6 MB.
+  These are local diagnostic captures, not a Trident release qualification.
+- Profiled each requested input three times on Basalt, current public and
+  frozen public: all 54 output digests match per input/nonce across paths.
+  Raw profiles, run records, summaries and comparator remain outside Git.
+  Bun inlined the named external marker; summaries use the actual outer
+  `withRenderStageObserver` call tree to exclude imports, hashing and GC.
+
+| Input | Route-pipeline CPU % | Descriptor lookup CPU % | Field resolver CPU % | Observed ELK wall % |
+| --- | ---: | ---: | ---: | ---: |
+| generated flowchart-50 | 91.97 | 26.14 | 16.82 | 1.21 |
+| mermaid-3856 | 93.89 | 27.21 | 21.92 | 0.82 |
+| xmiksay-mermaid-397 | 92.66 | 21.04 | 18.29 | 1.77 |
+| pele-100 | 87.60 | 6.99 | 7.01 | 2.04 |
+| mermaid-4813 | 79.08 | 23.57 | 14.63 | 2.82 |
+| frankenmermaid-14 | 85.55 | 25.19 | 21.33 | 3.84 |
+
+The pipeline column attributes samples by the actual pipeline ancestor,
+including custody checks; it is not kernel self time. ELK is the existing
+inclusive stage observation, with a different denominator from sampled CPU.
+`retainDataFields` re-resolves all captured descriptors/prototype chains on
+each verification; `readLayout`, note and final verification nest these walks.
+The public profiles show under 0.3% descriptor self time and 65–81% inclusive
+layout time, so its slowdown needs a separate source investigation. The next
+change must amortize genuine immutable/input checks while retaining mutable,
+prototype, accessor, journal, generation and ABA refusals. No guard is waived.
 
 ### 2026-12-22 — Lane paint and combined runtime comparison qualified
 
@@ -218,8 +262,8 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   Remaining universal codec/constructor dependencies are live, so payload
   architecture pauses; oracle next checks actual direct-candidate determinism
   across runtimes. No ceiling changes, timing or performance claim.
-- Remote watchdog 09:04:45 verified all four active heads within 22 minutes;
-  next due 10:05. The payload lane replaces the completed viewport lane.
+- Remote watchdog 10:07:54 verified main and both paused feature-lane heads
+  within 22 minutes; next due 11:05. Oracle has no active renderer/compiler.
 
 ### 2026-12-22 — Actual conditional viewport outcomes retained
 
