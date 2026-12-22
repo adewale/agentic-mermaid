@@ -897,6 +897,24 @@ if a family's Basalt path is not faster than its current one.
 
    Where this bar and the pace of feature work conflict, the bar wins.
 
+**Owner decision, 22 December 2026: adversarial review**
+
+10. Every three hours, when new work exists, the owner's monitoring session
+    runs an adversarial review: the outside review of decision 9, before
+    cutovers as well as at them.
+    - Two independent reviewers take part. One tries to break correctness
+      and safety. The other judges design, size and speed against decisions
+      8 and 9.
+    - Each then tries to disprove the other's findings, and the survivors
+      are checked against the code.
+    - At most five findings per round, ranked. "No findings" is a valid
+      outcome.
+    - Findings go to `docs/project/basalt-review.md`. The integrator answers
+      each one there as fixed, rejected or deferred, with the reason or
+      commit.
+    - Findings are recommendations, not decisions. Anything that changes
+      direction comes to the owner first.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
