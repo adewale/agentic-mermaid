@@ -19,7 +19,7 @@ test.each(palettes)('final common palette keeps original %s declarations and sco
     expect(finished.svg).toBe(expected.svg)
     expect(value.output.source.identity).toBe(value.output.inputs.recorded.geometry.identity)
     expect(value.output.source.revision).toBe(value.output.inputs.recorded.geometry.revision)
-    expect(finished.paint.status).toBe(expected.receipt.layoutCertification?.status)
+    expect(finished.paint.status).toBe(expected.receipt.layoutCertification!.status)
     const captured = writeFinalGraphSvg(value.output.inputs.recorded, value.output.finishing, true)
     const capturedFinish = finishWrittenGraphSvgWithLayout(captured, value.layout)
     expect(captured.backendSvg).toBe(writeGraphDocument(value.output.inputs.recorded, { pageBackdrop: value.output.finishing?.pageBackdrop }).svg)
