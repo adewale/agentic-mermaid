@@ -128,3 +128,14 @@ export function documentStackGeometry(children: [PathGeometry, PathGeometry, Pat
   visitDocumentStackGeometryFields(children, (key, value) => Object.defineProperty(geometry, key, { value, enumerable: true, configurable: true, writable: true }))
   return geometry
 }
+
+/** The existing image placeholder's five-point landscape spelling. */
+export function imageLandscapePathLiteral(write: NodePathLiteralWrite, format: NodePathNumber,
+  x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, x4: number, y4: number,
+): void {
+  move(write, format, x0, y0)
+  command(write, 'L'); point(write, format, x1, y1)
+  command(write, 'L'); point(write, format, x2, y2)
+  command(write, 'L'); point(write, format, x3, y3)
+  command(write, 'L'); point(write, format, x4, y4)
+}
