@@ -9,7 +9,9 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/route`, `basalt/certify`.
+- Active AM lanes: `basalt/writer`, `basalt/certify-next`; the oracle is
+  isolating source Node compatibility on `basalt/upper-interop-probe`. Original
+  `basalt/route` and `basalt/certify` histories remain intact.
   Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
   Eight partial numeric layout predicates and bounded caption placement are
   integrated. Genuine BASE/audit/producer lane factories, both feedback
@@ -83,6 +85,38 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Closed cache authority retained; integration lane renewed
+
+- Independent review of the UNQUALIFIED extraction reproduced a genuine bug:
+  its exported runtime callbacks could publish a title-less entry for a titled
+  request, and the next real request reused it. Evidence cache-runtime-injection-
+  wip-review.{ts,json,log} is retained. The callback factory was rejected and
+  removed; the original closed constructor/private publication issuer is kept.
+  No affected cache code has been integrated into basalt-backend.
+- Original certify5f05699bc is archived intact after aborting a ten-conflict
+  historical merge. New active worktree basalt-lanes/certify-next / branch
+  basalt/certify-next starts from verified05383 with code-only254/a685 applied
+  cleanly, retaining current lower/media/paint source programs. This is still an
+  UNQUALIFIED lane until complete source/cache proof and import fixes pass.
+- Actual nested same-key miss reentry now matches source: original second
+  unobserved lookup reuses the observer's fill with no outer parse/route work
+  in ordinary mode. Unit Scene assertions legitimately reparse source drawing;
+  those observations stay separate. Source/current/mixed140-key count/probation
+  probe matches140 fill and8 revisit records. Earlier130 comment keys were
+  DISTINCT, not normalized together; their all-hit result reflected original
+ 128+probation capacity, not eviction proof. Full cache/drawing remains open.
+- Isolated upper-interop-probe preserves the original closed owner and records
+  concrete normal-Node import failures. Its initially bounded10-file syntax unit
+  remains explicitly WIP. AST analysis bounded another26 parameter-property
+  constructors in14 runtime-closure files; the exact mechanical24-file source
+  compatibility unit is authorized, without loader or test changes. Error
+  references, own-key order, descriptors and messages are checked; source JSON
+  import attributes and explicit specifiers preserve original data. It is not a
+  lightweight module graph:818 local modules, startup/payload G8 unqualified.
+- Actual passed paint remains required for the original drawing tier. Source
+  receipts cannot be copied to bypass incomplete numeric paint. Contracts owns
+  original resource/prefix binding; no family or performance gate is promoted.
 
 ### 2026-12-22 — Actual connector creation work and lightweight source helpers
 
