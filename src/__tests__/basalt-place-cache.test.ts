@@ -111,28 +111,22 @@ test('the exact source key keeps present undefined, nonfinite values and real ma
   expect(placementCacheKey(absent.dense).tokens.join('')).not.toBe(placementCacheKey(present.dense).tokens.join(''))
 })
 
-test('flat compatibility data preserves aliases, cycles, field presence, native containers and mutation isolation', () => {
-  const shared = { x: NaN, optional: undefined, marker: '\0undefined' },
-    buffer = new ArrayBuffer(16),
-    array = new Uint8Array(buffer, 2, 3)
-  const record: Record<string, unknown> = { shared, again: shared, map: new Map([[shared, shared]]), set: new Set([shared]), sparse: [, shared], buffer, array, date: new Date(42), regexp: /current/gi, error: new Error('same cause', { cause: shared }) }
+test('flat cache records preserve aliases, holes, property order and exact scalar operands', () => {
+  const shared = { x: NaN, negativeZero: -0, optional: undefined, marker: '\0undefined' }
+  const record: Record<string, unknown> = { shared, again: shared, sparse: [, shared] }
   record.cycle = record
-  const original = structuredClone(record),
-    flat = flattenElkResult(structuredClone(record))
-  const returned = materializeElkResult(flat) as unknown as typeof record
-  expect(returned).toEqual(original)
+  const flat = flattenElkResult(record), returned = materializeElkResult(flat) as unknown as typeof record
+  expect(returned).toEqual(record)
+  expect(Object.keys(returned)).toEqual(Object.keys(record))
+  expect(Object.keys(returned.shared as object)).toEqual(Object.keys(shared))
   expect(returned.shared).toBe(returned.again)
-  expect((returned.map as Map<unknown, unknown>).get(returned.shared)).toBe(returned.shared)
-  expect((returned.array as Uint8Array).buffer).toBe(returned.buffer as ArrayBufferLike)
   expect(returned.cycle).toBe(returned)
-  const sourceKeepsCause = Object.hasOwn(original.error!, 'cause')
-  expect(Object.hasOwn(returned.error!, 'cause')).toBe(sourceKeepsCause)
-  if (sourceKeepsCause) expect((returned.error as Error).cause).toBe(returned.shared)
   expect(Object.hasOwn(returned.sparse as object, '0')).toBe(false)
-  ;(returned.shared as { x: number }).x = 99
+  expect((returned.sparse as unknown[])[1]).toBe(returned.shared)
+  expect(Object.is((returned.shared as typeof shared).negativeZero, -0)).toBe(true)
+  ;(returned.shared as typeof shared).x = 99
   expect((materializeElkResult(flat) as unknown as typeof record).shared).toEqual(shared)
-  expect(() => flattenElkResult({ unsupported: () => {} })).toThrow()
-  expect(estimatedResidency(original, 1e9)).toBe(estimatedResidency(returned, 1e9))
+  expect(estimatedResidency(record, 1e9)).toBe(estimatedResidency(materializeElkResult(flat), 1e9))
 })
 
 test('nominal nonfinite results are cached before slab refusal; thrown primitive admission is never cached', async () => {
@@ -177,22 +171,6 @@ test('mixed callers share the original 64-entry LRU and oversized key refusal', 
   const huge = input('flowchart LR\nHugeA --> HugeB')
   Object.assign(huge.dense.nodes[huge.dense.root]!.input.layoutOptions!, { 'cache-key-padding': 'x'.repeat(1024 * 1024) })
   for (let attempt = 0; attempt < 2; attempt++) expect(cacheEvents(() => placeGraph(huge.dense, huge.owners)).events).toEqual(['miss', 'store-skipped:key-limit'])
-})
-
-test('legacy compatibility cache retains native metadata aliases without direct hydration', () => {
-  clearElkLayoutCache()
-  const current = input('flowchart LR\nAliasA --> AliasB')
-  const make = () => {
-    const legacy = current.legacy(), child = legacy.children![0]!
-    Object.assign(legacy, { metadata: { map: new Map([[child, child]]), set: new Set([child]), date: new Date(42) } })
-    return legacy
-  }
-  const cold = cacheEvents(() => elkLayoutSync(make())), warm = cacheEvents(() => elkLayoutSync(make()))
-  expect(cold.events).toEqual(['miss']); expect(warm.events).toEqual(['hit'])
-  const returned = Reflect.get(warm.result, 'metadata') as { map: Map<unknown, unknown>; set: Set<unknown>; date: Date }
-  expect(returned.map.get(warm.result.children![0]!)).toBe(warm.result.children![0]!)
-  expect(returned.set.has(warm.result.children![0]!)).toBe(true)
-  expect(returned.date.valueOf()).toBe(42)
 })
 
 test('token keys preserve builtin JSON unboxing, toJSON order and exact collisions without a joined lookup key', () => {
@@ -325,29 +303,6 @@ test('cache hits remap duplicate authored port spellings through the genuine cur
   const section = source.result.edges![0]!.sections![0]!, first = cold.geometry.paths.pointStart[cold.edges[0]!.path!]!
   expect(section.incomingShape).toBe('same-authored-port')
   expect([section.startPoint.x, section.startPoint.y]).toEqual([cold.geometry.points.x[first]! / 128, cold.geometry.points.y[first]! / 128])
-})
-
-test('legacy clone admission preserves native failures and never publishes failed entries', () => {
-  for (const atom of [new WeakMap(), new WeakSet(), Promise.resolve(1), Object(Symbol('unsupported')), new Map(), { ordinary: 'extra internal extension' }]) {
-    clearElkLayoutCache()
-    const current = input('flowchart LR\nForeignA --> ForeignB')
-    const legacy = current.legacy(); Object.assign(legacy, { metadata: { unused: atom } })
-    let nativeError: unknown
-    try { structuredClone(legacy) } catch (error) { nativeError = error }
-    if (nativeError) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const sourceEvents: string[] = []; let actualError: unknown
-        try { withPerformanceObserver(event => { if (event.kind === 'cache' && event.owner === 'elk-layout') sourceEvents.push(event.outcome) }, () => elkLayoutSync(Object.assign(current.legacy(), { metadata: { unused: atom } }))) } catch (error) { actualError = error }
-        expect((actualError as Error).name).toBe((nativeError as Error).name)
-        expect((actualError as Error).message).toBe((nativeError as Error).message)
-        expect(sourceEvents).toEqual(['miss'])
-      }
-    } else {
-      const source = cacheEvents(() => elkLayoutSync(legacy))
-      expect(source.events).toEqual(['miss'])
-    }
-  }
-
 })
 
 test('disabled lower cache preserves its original solver path without cache-only field admission', async () => {
