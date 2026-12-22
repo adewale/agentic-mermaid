@@ -1,3 +1,4 @@
+import { routeNodeShape } from './data.ts'
 import { createSelfLoopGeometryRouter, type SelfLoopRouterRead } from '../../../layout/route-self-loops.ts'
 import { labelGeometryShafts } from '../../../layout/graph-paint-support.ts'
 import { measureLabelGeometryConflicts } from '../../../layout/label-conflicts.ts'
@@ -21,16 +22,7 @@ export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Se
   const input = (state).lanes, producer = (state)
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
   const owner = (member: Member): number => typeof member === 'number' ? member : member.owner
-  const metadata = (member: Member): Metadata => {
-    if (typeof member !== 'number') return member.metadata
-    const row = input.edges[member]!, edge = row.presentation
-    // Live Get semantics include genuinely inherited data; a staged copy
-    // below instead retains the source's actual enumerable-copy boundary.
-    return { id: edge.id, source: edge.source, target: edge.target, edgeIndex: edge.edgeIndex, style: edge.style,
-      label: edge.label, labelContent: edge.labelContent, labelBlock: row.labelBlock, curve: edge.curve,
-      animate: edge.animate, animation: edge.animation, inlineStyle: edge.inlineStyle, classNames: edge.classNames,
-      hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }
-  }
+  const metadata = (member: Member): Metadata => typeof member === 'number' ? input.edges[member]!.data : member.metadata
   const points = (member: Member): readonly Point[] => {
     if (typeof member !== 'number') return member.points
     return input.pathPoints(input.edges[member]!.path)
@@ -46,7 +38,7 @@ export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Se
   const hasClaim = (member: Member): boolean => 'routeCertificate' in (typeof member === 'number' ? input.edges[member]!.presentation : member.metadata)
   const route = (member: Member) => ({ ...metadata(member), points: points(member), labelPosition: label(member) })
   const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
-  const shape = (at: number) => { const node = input.nodes[at]!; return { ...box(node.box), ...node.source, inlineStyle: node.inlineStyle } }
+  const shape = (at: number) => { const node = input.nodes[at]!; return routeNodeShape(node, box(node.box)) }
   const id = (at: number) => input.nodes[at]!.source.id
   const group = (at: number) => { const row = input.groups[at]!; return { ...box(row.box), id: row.id, headerHeight: row.headerHeight, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle, labelBlock: row.labelBlock } }
   const nodeMap = new Map(nodes.map(at => [id(at), at])), groupMap = new Map<string, number>()

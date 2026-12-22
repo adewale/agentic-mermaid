@@ -12,6 +12,7 @@ import { graphEdgePresentation, joinLayoutSegments, type EdgeSegment } from '../
 import type { MarginInfo } from '../../../layout/geometry.ts'
 import { graphTextBlock } from '../../../graph-text.ts'
 import { createRouteLaneInputs, type RouteLaneInputs, type RouteLaneNode, type RouteLaneGroup } from './lane-inputs.ts'
+import { createRouteEdgeData, type RouteEdgeData } from './data.ts'
 import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, reindexConstructedGeometryRoute, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
 import { bindLayoutRouteEligibility, ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout/route-values.ts'
@@ -43,6 +44,7 @@ export interface RouteEdge {
   readonly path: number
   readonly label?: number
   readonly presentation: ReturnType<typeof graphEdgePresentation> & Pick<PositionedEdge, 'routeCertificate'>
+  data: RouteEdgeData
   readonly labelBlock?: PixelTextBlock
   readonly segments: readonly number[]
 }
@@ -69,7 +71,7 @@ export interface RouteLayoutNode {
   readonly source: Readonly<Pick<MermaidNode, 'id' | 'shape' | 'semanticShape' | 'borders'>>
   readonly inlineStyle?: Readonly<Record<string, string>>
 }
-export type RouteLayoutEdge = Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'sourceIndex' | 'presentation' | 'labelBlock' | 'label'>
+export type RouteLayoutEdge = Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'sourceIndex' | 'presentation' | 'data' | 'labelBlock' | 'label'>
 
 export interface RouteLayoutInputs {
   readonly geometry: GeometryView<'raw-pixel'>
@@ -199,14 +201,14 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     return { points, vertices: points, ...(edge.label === undefined ? {} : { label: pointValues[edge.label]! }) }
   }
   const hasConstructed = (at: number): boolean => hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path))
-  const appendEdge = (value: Omit<RouteEdge, 'path' | 'label' | 'labelPositionPresent'>, points: readonly { x: number; y: number }[], label?: { x: number; y: number }): number => {
+  const appendEdge = (value: Omit<RouteEdge, 'path' | 'label' | 'labelPositionPresent' | 'data'>, points: readonly { x: number; y: number }[], label?: { x: number; y: number }): number => {
     const at = edges.length, pointCount = points.length, path = writePath(value.owner, points)
     const anchor = label ? appendPoint({ owner: value.owner, role: 'text-anchor', ...label }, label) : undefined
     const visible = value.presentation.style !== 'invisible'
     addContributions(visible, pointCount, 1)
     remember(() => { edges.length = at; bundleTokens.length = at; bundleMembers.delete(at); addContributions(visible, pointCount, -1) })
     bundleTokens.push({})
-    const row = { ...value, path, labelPositionPresent: true, ...(anchor !== undefined ? { label: anchor } : {}) }
+    const row = { ...value, path, labelPositionPresent: true, ...(anchor !== undefined ? { label: anchor } : {}), data: createRouteEdgeData(value.presentation, value.labelBlock) }
     edges.push(row); return at
   }
   const storage = {
@@ -287,7 +289,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const leader = writePath(note.owner, values)
       remember(() => { notes[at] = note }); notes[at] = { ...note, leader }
     },
-    addEdge(value: Omit<RouteEdge, 'path' | 'label' | 'labelPositionPresent'>, points: readonly { x: number; y: number }[], label?: { x: number; y: number }): number {
+    addEdge(value: Omit<RouteEdge, 'path' | 'label' | 'labelPositionPresent' | 'data'>, points: readonly { x: number; y: number }[], label?: { x: number; y: number }): number {
       return appendEdge(value, points, label)
     },
     /** Actual initial source-row construction. No caller presentation or
@@ -305,12 +307,14 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     setRouteCertificate(at: number, certificate: NonNullable<RouteEdge['presentation']['routeCertificate']>): void {
       const edge = edges[at]!
       if (Object.hasOwn(edge.presentation, 'routeCertificate') && edge.presentation.routeCertificate === certificate) return
-      remember(() => { edges[at] = edge }); edges[at] = { ...edge, presentation: { ...edge.presentation, routeCertificate: certificate } }
+      const presentation = { ...edge.presentation, routeCertificate: certificate }
+      remember(() => { edges[at] = edge }); edges[at] = { ...edge, presentation, data: createRouteEdgeData(presentation, edge.labelBlock) }
     },
     clearRouteCertificate(at: number): void {
       const edge = edges[at]!
       if (Object.hasOwn(edge.presentation, 'routeCertificate') && edge.presentation.routeCertificate === undefined) return
-      remember(() => { edges[at] = edge }); edges[at] = { ...edge, presentation: { ...edge.presentation, routeCertificate: undefined } }
+      const presentation = { ...edge.presentation, routeCertificate: undefined }
+      remember(() => { edges[at] = edge }); edges[at] = { ...edge, presentation, data: createRouteEdgeData(presentation, edge.labelBlock) }
     },
     isBundled: (at: number): boolean => bundleMembers.has(at),
     hasConstructedBundle: hasConstructed,
@@ -399,7 +403,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
           const token = oldTokens.get(edge)!, witness = constructedGeometryBeforeRewrite(token, edge.presentation, pathPoints(edge.path))
           const presentation = { ...edge.presentation, ...graphEdgePresentation(authored, at), ...(edge.presentation.routeCertificate ? { routeCertificate: { ...edge.presentation.routeCertificate, edgeIndex: at } } : {}) }
           const owner = owners[at]!, identity = placement.identities.entries[owner]!
-          const row = { ...edge, owner, from: identity.from!, to: identity.to!, sourceIndex: at, presentation }
+          const row = { ...edge, owner, from: identity.from!, to: identity.to!, sourceIndex: at, presentation, data: createRouteEdgeData(presentation, edge.labelBlock) }
           tokens.set(row, token)
           if (memberRows.has(edge)) memberRows.add(row)
           const undo = checkpointConstructedGeometry(token); remember(undo)
@@ -410,12 +414,18 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
           const owner = owners[at]!, identity = placement.identities.entries[owner]!, path = writePath(owner, points)
           const route = contraction.routes[at] as readonly [number, number]
           const collector = before.edges.find(edge => edge.sourceIndex === route[0]), distributor = before.edges.find(edge => edge.sourceIndex === route[1])
+          const presentation = graphEdgePresentation(authored, at)
           const row: RouteEdge = { sourceIndex: at, labelPositionPresent: false, owner, from: identity.from!, to: identity.to!, path,
-            presentation: graphEdgePresentation(authored, at), segments: [...(collector?.segments ?? []), ...(distributor?.segments ?? [])] }
+            presentation, data: createRouteEdgeData(presentation, undefined), segments: [...(collector?.segments ?? []), ...(distributor?.segments ?? [])] }
           tokens.set(row, {})
           return row
         },
-        setClaim(edge, certificate) { edge.presentation.routeCertificate = certificate },
+        setClaim(edge, certificate) {
+          const own = Object.hasOwn(edge.presentation, 'routeCertificate'), prior = edge.presentation.routeCertificate, data = edge.data
+          remember(() => { if (own) edge.presentation.routeCertificate = prior; else delete edge.presentation.routeCertificate; edge.data = data })
+          edge.presentation.routeCertificate = certificate
+          edge.data = createRouteEdgeData(edge.presentation, edge.labelBlock)
+        },
         source: edge => edge.presentation.source,
         retain(values) { for (const fan of values) if (fan.length >= 2) fans.push(fan) },
       })
@@ -448,7 +458,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         // Points are copied below through their genuine reference decisions;
         // label values/absence and prepared blocks keep their original refs.
         for (const [at, edge] of edges.entries()) {
-          const presentation = { ...edge.presentation }; remember(() => { edges[at] = edge }); edges[at] = { ...edge, presentation }
+          const presentation = { ...edge.presentation }; remember(() => { edges[at] = edge }); edges[at] = { ...edge, presentation, data: createRouteEdgeData(presentation, edge.labelBlock) }
         }
         storage.beginSourceValueCopy().publish(() => true, () => false)
         for (const [at, witness] of witnesses.entries()) storage.retainBundleAfterRewrite(at, witness)

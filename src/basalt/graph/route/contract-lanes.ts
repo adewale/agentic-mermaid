@@ -1,3 +1,4 @@
+import { routeNodeShape } from './data.ts'
 import type { Point, RouteCertificate, RouteClass } from '../../../types.ts'
 import type { ShapeRoutingInput } from '../../../shape-outline.ts'
 import { axisFor, CLEARANCE, routeGeometrySideUse, allocateGeometryRoutePorts, type Axis } from '../../../layout/route-geometry.ts'
@@ -33,21 +34,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     if (value === undefined) return undefined
     return value
   }
-  const metadata: Array<{ row: RouteLaneInputs['edges'][number]; value: QueryMetadata } | undefined> = []
-  const data = (at: Member) => {
-    const row = input.edges[owner(at)]!, edge = row.presentation
-    // Reuse the admitted row's metadata projection until a real replacement.
-    // Scratch subjects retain the source's actual spread-copy snapshot.
-    if (typeof at !== 'number') return at.metadata
-    const prior = metadata[at]
-    if (prior?.row === row) return prior.value
-    const value = { id: edge.id, source: edge.source, target: edge.target, edgeIndex: edge.edgeIndex,
-      style: edge.style, label: edge.label, labelContent: edge.labelContent, labelBlock: row.labelBlock,
-      hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker,
-      curve: edge.curve, animate: edge.animate, animation: edge.animation, inlineStyle: edge.inlineStyle, classNames: edge.classNames }
-    metadata[at] = { row, value }
-    return value
-  }
+  const data = (at: Member): QueryMetadata => typeof at === 'number' ? input.edges[at]!.data : at.metadata
   const copyMetadata = (at: number, withoutLabel = false): QueryMetadata => {
     const row = input.edges[at]!
     return { ...row.presentation, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}), ...(withoutLabel ? { label: undefined } : {}) }
@@ -57,9 +44,8 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
   const shape = (at: number): ShapeRoutingInput => {
     if (at >= nodes.length) return { ...box(input.groups[at - nodes.length]!.box), shape: 'rectangle' }
-    const node = input.nodes[at]!, row = node.box, boxes = input.geometry.boxes
-    return { x: boxes.x[row]!, y: boxes.y[row]!, width: boxes.width[row]!, height: boxes.height[row]!,
-      shape: node.source.shape, semanticShape: node.source.semanticShape, borders: node.source.borders, inlineStyle: node.inlineStyle }
+    const node = input.nodes[at]!
+    return routeNodeShape(node, box(node.box))
   }
   const id = (at: number) => at < nodes.length ? input.nodes[at]!.source.id : input.groups[at - nodes.length]!.id
   const claimedClasses: RouteClass[] = []

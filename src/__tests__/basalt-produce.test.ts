@@ -106,18 +106,25 @@ test('junction publication retains kept paths and references through nested roll
     expect(lanes.ownsInputs()).toBe(true)
     const setRoute = write.setRoute, savedReferences = lanes.sourceReferences, savedPoint = lanes.point, savedConstruction = lanes.hasConstructed
     const keptAt = state.edges.findIndex(edge => edge.presentation.id === 'kept'), original = state.edges[keptAt]!, references = lanes.sourceReferences(keptAt)
-    const frame = write.checkpoint(), { revision: _beforeRevision, ...before } = slab.snapshot(), beforeRows = state.edges
+    const frame = write.checkpoint(), { revision: _beforeRevision, ...before } = slab.snapshot(), beforeRows = state.edges, beforeData = beforeRows.map(row => row.data)
     write.publishJunctionExpansion()
+    expect(state.edges.some(edge => Object.hasOwn(edge.presentation, 'routeCertificate'))).toBe(true)
+    for (const edge of state.edges) {
+      expect(edge.data.routeCertificate).toBe(edge.presentation.routeCertificate)
+      expect(Object.hasOwn(edge.data, 'routeCertificate')).toBe(Object.hasOwn(edge.presentation, 'routeCertificate'))
+    }
     write.rollback(frame)
     const { revision: _restoredRevision, ...restored } = slab.snapshot()
     expect(restored).toEqual(before)
     expect(state.edges).toBe(beforeRows)
+    for (const [at, edge] of state.edges.entries()) expect(edge.data).toBe(beforeData[at])
     const { revision: _lateBeforeRevision, ...lateBefore } = slab.snapshot()
     const discarded: Array<{ read: RouteStorage['lanes']; write: RouteStorage }> = []
     expect(() => withRouteStageObserver((pass, current) => {
       if (pass !== 'expandJunctionLayout') return
       expect((current).lanes.ownsInputs()).toBe(false)
       expect(current.graph).toBe(producer.graph)
+      for (const edge of current.edges) expect(edge.data.routeCertificate).toBe(edge.presentation.routeCertificate)
       discarded.push({ read: (current).lanes, write: (current) })
       throw new Error('post-seal publication observation')
     }, () => write.publishJunctionExpansion())).toThrow('post-seal publication observation')
@@ -146,6 +153,7 @@ test('junction publication retains kept paths and references through nested roll
     expect(current.sourceReferences(at).vertices).toBe(references.vertices)
     expect(current.sourceReferences(at).label).toBe(references.label)
     expect(row.presentation.routeCertificate?.edgeIndex).toBe(400)
+    expect(row.data.routeCertificate).toBe(row.presentation.routeCertificate)
     expect(row.presentation.routeCertificate?.sourcePortAssignment).toBe(original.presentation.routeCertificate?.sourcePortAssignment)
     expect(row.presentation.routeCertificate?.targetPortAssignment).toBe(original.presentation.routeCertificate?.targetPortAssignment)
     const currentWrite = (state), currentReferences = current.sourceReferences(at)

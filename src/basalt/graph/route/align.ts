@@ -1,3 +1,4 @@
+import { routeNodeShape } from './data.ts'
 import { alignLayerGeometry } from '../../../layout/passes/layer-alignment.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../../../shared/rectangle.ts'
 import { LayoutMetricBudgetError } from '../../../layout/pass.ts'
@@ -21,8 +22,8 @@ export function alignRouteLayers(state: RouteStorage) {
     nodes, edges,
     id: at => state.placement.nodes[state.nodes[at]!.placed]!.id,
     box: at => state.box(state.nodes[at]!.box),
-    shape(at, frame) { const node = state.nodes[at]!, source = node.source; return { ...(frame ?? state.box(node.box)), shape: source.shape, semanticShape: source.semanticShape, borders: source.borders, inlineStyle: node.inlineStyle } },
-    edge: at => ({ ...state.edges[at]!.presentation, labelBlock: state.edges[at]!.labelBlock }),
+    shape(at, frame) { const node = state.nodes[at]!; return routeNodeShape(node, frame ?? state.box(node.box)) },
+    edge: at => state.edges[at]!.data,
     points: at => state.pathPoints(state.edges[at]!.path),
     label: at => { const anchor = state.edges[at]!.label; return anchor === undefined ? undefined : state.point(anchor) },
     setPoints: (at, points) => state.setRoute(at, points),
