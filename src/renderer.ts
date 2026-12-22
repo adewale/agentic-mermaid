@@ -1,5 +1,5 @@
 import { connectorPolylineGeometry, visitConnectorPolylineGeometryFields, visitConnectorPathGeometryFields } from './scene/connector-geometry.ts'
-import { pathGeometry, visitPathGeometryFields } from './scene/node-path-literals.ts'
+import { pathGeometry, visitPathGeometryFields, collectNodePathLiteral, imageLandscapePathLiteral } from './scene/node-path-literals.ts'
 import { visitGroupMarkFields, drawPathArtworkProgram, type MarkFieldWrite, type ConnectorSourceFields } from './scene/marks.ts'
 import { semanticChildId, type SvgSemanticIdentity } from './scene/identity.ts'
 import type { SceneOwner, SceneRole, Geometry, MarkPaint } from './scene/ir.ts'
@@ -92,7 +92,7 @@ function graphGroupFieldProgram(id: string, role: SceneRole, identity: SvgSemant
   Object.freeze(identity)
   const fields = Object.freeze({ id, role, channels, ...(transform ? { transform } : {}) }), subject = Object.freeze(owner ?? { id: identity.id, role: identity.role })
   const program: GraphGroupFieldProgram = (open, close, children, write) => visitGroupMarkFields(fields, open, close, children, join, identity, subject, undefined, write)
-  return Object.freeze(program)
+  return Object.freeze(Object.assign(program, { paintContext: Object.freeze({ ...(transform ? { transform } : {}) }) }))
 }
 
 /** The actual common header, independent of any positioned graph carrier. */
@@ -1198,7 +1198,7 @@ function drawImagePlaceholder<T>(marks: DrawingFactory<T>, id: string, source: s
     program((key, field) => Object.defineProperty(value, key, { value: field, enumerable: true, configurable: true, writable: true }))
     return value
   }
-  const d = `M${x0} ${y0}L${x1} ${y1}L${x2} ${y2}L${x3} ${y3}L${x4} ${y0}`
+  const d = collectNodePathLiteral(write => imageLandscapePathLiteral(write, String, x0, y0, x1, y1, x2, y2, x3, y3, x4, y0))
   return marks.group({ id: imageId, role: 'icon', owner,
     open: `<g class="${imageClass}" data-image-src="${escapeAttr(source)}" data-image-width="${imageFrame.width}" data-image-height="${imageFrame.height}" data-image-pos="${imageFrame.pos}" data-image-constraint="${imageFrame.constraint}">`, close: '</g>', join: '',
     children: [

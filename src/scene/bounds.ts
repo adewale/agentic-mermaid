@@ -213,12 +213,23 @@ export function visitTypedPathSegments(d: string, visit: (segment: TypedPathSegm
   return pathBounds(d, visit, work) !== undefined
 }
 
+export type PaintBoundsScalar = 'x' | 'y' | 'width' | 'height' | 'cx' | 'cy' | 'r' | 'rx' | 'ry' | 'x1' | 'y1' | 'x2' | 'y2'
+/** The original atomic extrema arithmetic, reading operands at each original
+ * use. Scalar consumers borrow columns; no Geometry object is constructed. */
+export function primitivePaintBounds(kind: 'rect' | 'circle' | 'ellipse' | 'line', read: (field: PaintBoundsScalar) => number): Rectangle {
+  switch (kind) {
+    case 'rect': return rectangleFromEdges(read('x'), read('y'), read('x') + read('width'), read('y') + read('height'))
+    case 'circle': return rectangleFromEdges(read('cx') - read('r'), read('cy') - read('r'), read('cx') + read('r'), read('cy') + read('r'))
+    case 'ellipse': return rectangleFromEdges(read('cx') - read('rx'), read('cy') - read('ry'), read('cx') + read('rx'), read('cy') + read('ry'))
+    case 'line': return rectangleFromEdges(Math.min(read('x1'), read('x2')), Math.min(read('y1'), read('y2')), Math.max(read('x1'), read('x2')), Math.max(read('y1'), read('y2')))
+  }
+}
 export function geometryBounds(geometry: Geometry): Rectangle | undefined {
   switch (geometry.kind) {
-    case 'rect': return rectangleFromEdges(geometry.x, geometry.y, geometry.x + geometry.width, geometry.y + geometry.height)
-    case 'circle': return rectangleFromEdges(geometry.cx - geometry.r, geometry.cy - geometry.r, geometry.cx + geometry.r, geometry.cy + geometry.r)
-    case 'ellipse': return rectangleFromEdges(geometry.cx - geometry.rx, geometry.cy - geometry.ry, geometry.cx + geometry.rx, geometry.cy + geometry.ry)
-    case 'line': return rectangleFromEdges(Math.min(geometry.x1, geometry.x2), Math.min(geometry.y1, geometry.y2), Math.max(geometry.x1, geometry.x2), Math.max(geometry.y1, geometry.y2))
+    case 'rect': return primitivePaintBounds('rect', field => field === 'x' ? geometry.x : field === 'y' ? geometry.y : field === 'width' ? geometry.width : geometry.height)
+    case 'circle': return primitivePaintBounds('circle', field => field === 'cx' ? geometry.cx : field === 'cy' ? geometry.cy : geometry.r)
+    case 'ellipse': return primitivePaintBounds('ellipse', field => field === 'cx' ? geometry.cx : field === 'cy' ? geometry.cy : field === 'rx' ? geometry.rx : geometry.ry)
+    case 'line': return primitivePaintBounds('line', field => field === 'x1' ? geometry.x1 : field === 'y1' ? geometry.y1 : field === 'x2' ? geometry.x2 : geometry.y2)
     case 'polygon':
     case 'polyline': return pointEnvelopeBounds(geometry.points)
     case 'compound': {
@@ -397,6 +408,12 @@ function markerLocalInk(geometry: Geometry): { points: ScenePoint[]; reach: numb
 }
 
 /** Individual marker occurrences from the typed connector mark. */
+export interface ConnectorMarkerPlacementRead {
+  readonly endpoints: Readonly<{ starts: readonly ScenePoint[]; ends: readonly ScenePoint[] }>
+  readonly midpoints: readonly ScenePoint[]
+  /** Only used in the original unknown-orientation repaint signature. */
+  geometrySignature(): unknown
+}
 export function connectorMarkerPaintRegions(node: {
   route: Pick<ConnectorMark['route'], 'geometry' | 'closed' | 'contours'>
   stroke: Pick<ConnectorMark['stroke'], 'width'>
@@ -405,6 +422,17 @@ export function connectorMarkerPaintRegions(node: {
 }, parentTransform?: SceneTransform, includeHull = true): ConnectorMarkerPaintRegion[] {
   const geometry = node.route.geometry, endpoints = connectorEndpointAnchors(geometry, node.route.closed)
   const mids = connectorMidpoints(geometry, node.route.closed)
+  return connectorMarkerReadRegions(node, { endpoints, midpoints: mids, geometrySignature: () => geometry }, parentTransform, includeHull)
+}
+/** The original marker placement/ink-envelope controller. Its scalar consumer
+ * supplies genuine endpoint/contour reads, not an alternate connector Geometry. */
+export function connectorMarkerReadRegions(node: {
+  route: { readonly contours: readonly Pick<ConnectorMark['route']['contours'][number], 'startTangent' | 'endTangent'>[] }
+  stroke: Pick<ConnectorMark['stroke'], 'width'>
+  markers: ConnectorMark['markers']
+  transform?: SceneTransform
+}, read: ConnectorMarkerPlacementRead, parentTransform?: SceneTransform, includeHull = true): ConnectorMarkerPaintRegion[] {
+  const endpoints = read.endpoints, mids = read.midpoints
   const transform = composedTransform(parentTransform, node.transform)
   const result: ConnectorMarkerPaintRegion[] = []
   const include = (position: ConnectorMarkerPaintRegion['position'], marker: MarkerDescriptor | undefined, anchor: ScenePoint | undefined, tangent?: ScenePoint): void => {
@@ -415,7 +443,7 @@ export function connectorMarkerPaintRegions(node: {
     const matrix = transformMatrix(transform)
     // Equality is about the actual resource, orientation, unit scale and
     // composed linear transform, rather than an owner or resource count.
-    const repaint = JSON.stringify([{ ...marker, orient: marker.orient ?? 'auto' }, angle ?? ['unknown', geometry], marker.units === 'userSpaceOnUse' ? 1 : strokeWidth, matrix.slice(0, 4)])
+    const repaint = JSON.stringify([{ ...marker, orient: marker.orient ?? 'auto' }, angle ?? ['unknown', read.geometrySignature()], marker.units === 'userSpaceOnUse' ? 1 : strokeWidth, matrix.slice(0, 4)])
     let hull: ScenePoint[] | undefined, padding: number | undefined, placement: AffineMatrix | undefined
     const polygon = marker.geometry?.kind === 'polygon'
     // A marker is drawn at scale one whatever its `scale` hint says, so a
@@ -750,8 +778,14 @@ function composedTransform(parent: SceneTransform | undefined, child: SceneTrans
 /** An open explicit two-point polyline has one segment and no stroke join.
  * Paths/closed contours retain their conservative extent, regardless of their
  * sampled point count. Cap extent remains owned by paintedStrokeExtent. */
+export function readConnectorStrokeHasJoins(kind: () => 'line' | 'polyline' | 'path', count: () => number, closed: () => boolean): boolean {
+  return kind() !== 'line' && !(kind() === 'polyline' && count() === 2 && !closed())
+}
 export function connectorStrokeHasJoins(route: Pick<ConnectorMark['route'], 'geometry' | 'closed'>): boolean {
-  return route.geometry.kind !== 'line' && !(route.geometry.kind === 'polyline' && route.geometry.points.length === 2 && !route.closed)
+  const data: { readonly geometry: ConnectorMark['route']['geometry'] & { readonly points?: readonly ScenePoint[] }; readonly closed: boolean } = route
+  // count is called only after the controller reads kind === polyline; keep
+  // every original route/geometry Get at its original use site.
+  return readConnectorStrokeHasJoins(() => data.geometry.kind, () => data.geometry.points!.length, () => data.closed)
 }
 
 /** Numeric user-unit/px strokes have a typed extent. Relative and unresolved
@@ -774,7 +808,7 @@ export function paintedStrokeExtent(paint: MarkPaint, hasJoins: boolean): number
   return Number.isFinite(extent) ? extent : undefined
 }
 
-function paintedBox(box: Rectangle, extent: number, nonScaling: boolean, transform?: SceneTransform): Rectangle | undefined {
+export function paintedBox(box: Rectangle, extent: number, nonScaling: boolean, transform?: SceneTransform): Rectangle | undefined {
   if (!nonScaling) return transformedBounds(expandSceneBounds(box, extent), transform)
   const world = transformedBounds(box, transform)
   return world ? expandSceneBounds(world, extent) : undefined
@@ -784,12 +818,14 @@ function paintedBox(box: Rectangle, extent: number, nonScaling: boolean, transfo
  * band, nothing past its endpoints, so an axis line that ends on the canvas
  * edge stays on the canvas. Round and square caps, and a zero-length segment,
  * keep the axis-free envelope. */
-function lineStrokeBox(line: Extract<Geometry, { kind: 'line' }>, extent: number, cap: MarkPaint['strokeLinecap']): Rectangle {
-  const box = geometryBounds(line)!
-  const length = Math.hypot(line.x2 - line.x1, line.y2 - line.y1)
+export function lineStrokeReadBounds(box: Rectangle, read: (field: 'x1' | 'y1' | 'x2' | 'y2') => number, extent: number, cap: MarkPaint['strokeLinecap']): Rectangle {
+  const length = Math.hypot(read('x2') - read('x1'), read('y2') - read('y1'))
   if ((cap !== undefined && cap !== 'butt') || length === 0) return expandSceneBounds(box, extent)
-  const x = extent * Math.abs(line.y2 - line.y1) / length, y = extent * Math.abs(line.x2 - line.x1) / length
+  const x = extent * Math.abs(read('y2') - read('y1')) / length, y = extent * Math.abs(read('x2') - read('x1')) / length
   return rectangleFromEdges(box.x - x, box.y - y, box.right + x, box.bottom + y)
+}
+function lineStrokeBox(line: Extract<Geometry, { kind: 'line' }>, extent: number, cap: MarkPaint['strokeLinecap']): Rectangle {
+  return lineStrokeReadBounds(geometryBounds(line)!, field => line[field], extent, cap)
 }
 
 function strokedBox(geometry: Geometry, box: Rectangle, extent: number, cap: MarkPaint['strokeLinecap'], nonScaling: boolean, transform?: SceneTransform): Rectangle | undefined {
@@ -861,15 +897,29 @@ export function connectorPaintEnvelope(local: Rectangle, extent: number, nonScal
   return result
 }
 
+export interface ConnectorPaintBoundsRead {
+  bounds(): Rectangle | undefined
+  hasJoins(): boolean
+  singleCubic(): Rectangle | undefined
+  anchors(): Readonly<{ starts: readonly ScenePoint[]; ends: readonly ScenePoint[] }>
+  midpoints(): readonly ScenePoint[]
+}
 function connectorPaintBounds(node: ConnectorMark, transform?: SceneTransform): Rectangle | undefined {
   const geometry = node.route.geometry
-  const local = geometryBounds(geometry)
-  const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
+  return connectorPaintReadBounds(node, {
+    bounds: () => geometryBounds(geometry), hasJoins: () => connectorStrokeHasJoins(node.route),
+    singleCubic: () => geometry.kind === 'path' && node.stroke.lineCap === 'butt' && !node.stroke.nonScaling ? ribbonCubicStrokeBounds(geometry.d, numericStrokeWidth(node.stroke.width) / 2) : undefined,
+    anchors: () => connectorEndpointAnchors(geometry, node.route.closed), midpoints: () => connectorMidpoints(geometry, node.route.closed),
+  }, transform)
+}
+/** The original whole connector envelope/label controller over explicit reads. */
+export function connectorPaintReadBounds(node: Pick<ConnectorMark, 'stroke' | 'markers' | 'labels'>, read: ConnectorPaintBoundsRead, transform?: SceneTransform): Rectangle | undefined {
+  const local = read.bounds()
+  const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, read.hasJoins())
   if (!local || extent === undefined) return undefined
-  const singleCubic = geometry.kind === 'path' && node.stroke.lineCap === 'butt' && !node.stroke.nonScaling
-    ? ribbonCubicStrokeBounds(geometry.d, numericStrokeWidth(node.stroke.width) / 2) : undefined
-  const anchors = connectorEndpointAnchors(geometry, node.route.closed)
-  const mids = connectorMidpoints(geometry, node.route.closed)
+  const singleCubic = read.singleCubic()
+  const anchors = read.anchors()
+  const mids = read.midpoints()
   const markers: Array<{ marker: MarkerDescriptor; anchor: ScenePoint | undefined }> = [
     ...anchors.starts.flatMap(anchor => node.markers.start ? [{ marker: node.markers.start, anchor }] : []),
     ...anchors.ends.flatMap(anchor => node.markers.end ? [{ marker: node.markers.end, anchor }] : []),
@@ -923,25 +973,40 @@ function paintedPathEnvelope(local: Rectangle, paint: MarkPaint, childPaints?: r
 
 /** Current shape paint bounds over genuine geometry and paint inputs.
  * No mark identity, document, label or admission record is constructed. */
-export function shapePaintBounds(geometry: Geometry, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
+/** Existing shape envelope controller over actual scalar/command reads. The
+ * legacy adapter below retains its original geometry and read order. */
+export interface ShapePaintBoundsRead {
+  kind(): Geometry['kind']
+  bounds(): Rectangle | undefined
+  stroke(local: Rectangle, extent: number, cap: MarkPaint['strokeLinecap'], nonScaling: boolean, transform?: SceneTransform): Rectangle | undefined
+}
+export function shapePaintReadBounds(read: ShapePaintBoundsRead, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
   if (transform && !inverseMatrix(transformMatrix(transform))) return undefined
-  const local = geometryBounds(geometry)
+  const local = read.bounds()
   if (!local) return undefined
-  if (geometry.kind === 'path' || geometry.kind === 'compound') return paintedPathEnvelope(local, paint, childPaints, conditionalPaint, transform)
-  const open = ['polygon', 'polyline', 'path', 'compound'].includes(geometry.kind)
+  if (read.kind() === 'path' || read.kind() === 'compound') return paintedPathEnvelope(local, paint, childPaints, conditionalPaint, transform)
+  const open = ['polygon', 'polyline', 'path', 'compound'].includes(read.kind())
   // A compound's pieces may stroke more widely than its summary paint.
   let base: Rectangle | undefined
   for (const piecePaint of [paint, ...childPaints ?? []]) {
     const extent = paintedStrokeExtent(piecePaint, open)
-    const box = extent === undefined ? undefined : strokedBox(geometry, local, extent, piecePaint.strokeLinecap, piecePaint.vectorEffect === 'non-scaling-stroke', transform)
+    const box = extent === undefined ? undefined : read.stroke(local, extent, piecePaint.strokeLinecap, piecePaint.vectorEffect === 'non-scaling-stroke', transform)
     if (!box) return undefined
     base = base ? unionSceneBounds(base, box) : box
   }
   if (!conditionalPaint) return base
-  const alternate = paintedStrokeExtent(conditionalPaint, ['polygon', 'polyline', 'path', 'compound'].includes(geometry.kind))
+  const alternate = paintedStrokeExtent(conditionalPaint, ['polygon', 'polyline', 'path', 'compound'].includes(read.kind()))
   if (!base || alternate === undefined) return undefined
-  const alternateBounds = strokedBox(geometry, local, alternate, conditionalPaint.strokeLinecap, conditionalPaint.vectorEffect === 'non-scaling-stroke', transform)
+  const alternateBounds = read.stroke(local, alternate, conditionalPaint.strokeLinecap, conditionalPaint.vectorEffect === 'non-scaling-stroke', transform)
   return alternateBounds ? unionSceneBounds(base, alternateBounds) : undefined
+}
+
+export function shapePaintBounds(geometry: Geometry, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
+  return shapePaintReadBounds({
+    kind: () => geometry.kind,
+    bounds: () => geometryBounds(geometry),
+    stroke: (local, extent, cap, nonScaling, matrix) => strokedBox(geometry, local, extent, cap, nonScaling, matrix),
+  }, paint, childPaints, conditionalPaint, transform)
 }
 
 function paintBounds(node: SceneNode, parentTransform: SceneTransform | undefined, documentFont: string | undefined): Rectangle | undefined {

@@ -6,8 +6,8 @@ import type { SceneDoc, SceneNode } from './ir.ts'
 import * as marks from './marks.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { indentLines } from './serialization.ts'
-import { composeMatrices, IDENTITY_MATRIX, transformMatrix } from './transforms.ts'
-import { createOwnedDirectPaintRecorder, multiplySceneOpacity, directPaintAncestors, sceneGroupOpacity, type DirectPaintEntry, type PaintInspectionHeader, type ScenePaintGeometryInspection } from './inspection.ts'
+import { transformMatrix } from './transforms.ts'
+import { createOwnedDirectPaintRecorder, directPaintGroupContext, directPaintAncestors, sceneGroupOpacity, type DirectPaintEntry, type PaintInspectionHeader, type ScenePaintGeometryInspection } from './inspection.ts'
 import { createDirectSceneValidator, sceneAdmissionError, SCENE_VALIDATION_LIMITS, assertFinalSvgByteBudget } from './scene-validation-core.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import { createDirectPaintEmission, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
@@ -126,17 +126,7 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
         groups.push(fragment)
         // Reduce once per occurrence, preserving the original bottom-up
         // floating-point association for both matrices and group opacity.
-        let parentMatrix: ReturnType<typeof transformMatrix> | undefined
-        let groupOpacity = 1
-        let conditional: true | undefined
-        for (let depth = groups.length - 1; depth >= 0; depth--) {
-          const group = groups[depth]!
-          if (group.matrix !== undefined || parentMatrix !== undefined) {
-            parentMatrix = composeMatrices(group.matrix ?? IDENTITY_MATRIX, parentMatrix ?? IDENTITY_MATRIX)
-          }
-          groupOpacity = multiplySceneOpacity(group.opacity, groupOpacity)
-          if (group.conditional) conditional = true
-        }
+        const { parentMatrix, groupOpacity, conditional } = directPaintGroupContext(groups)
         const ancestors = directPaintAncestors(occurrence?.ancestors, fragment.own)
         const owner = fragment.owner?.id === fragment.own.id && fragment.owner.role === fragment.own.role ? ancestors.at(-1) : fragment.owner
         visit(fragment.children, key, { parentMatrix, ancestors, owner, conditional, groupOpacity })

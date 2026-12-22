@@ -236,6 +236,14 @@ export function directEmissionWorkOf(inspection: ScenePaintGeometryInspection): 
  * new contact exemption. Every occurrence retains its own immutable fields and
  * are captured BEFORE the single existing writer call, which emits that copy.
  * Accessors/unsupported data or an exhausted capture keep paint conditional. */
+/** Bind the original paid emission prefix and observed logical occurrences to
+ * an inspection produced from authentic written operations. This reuses the
+ * existing context/occurrence authority; it does not run or reset a budget. */
+export function retainDirectPaintReadEmission(inspection: ScenePaintGeometryInspection, work: DirectEmissionWork, observed: (primitive: ScenePaintGeometry) => boolean): void {
+  for (const primitive of inspection.primitives) if (primitive.visibility !== 'conditional' && observed(primitive)) emittedOccurrences.add(primitive)
+  emissionWork.set(inspection, Object.freeze({ operations: work.operations, exhausted: work.exhausted, uncertain: work.uncertain, header: work.header }))
+}
+
 export function createDirectPaintEmission(maxOperations: number, owned = false) {
   const budget = createPaintWork(maxOperations), pay = budget.pay
   let uncertain = false
@@ -384,8 +392,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       })
       // Paid in observe before these immutable occurrences were created.
       // Conditional fallback occurrences already prohibit P, even if rewrapped.
-      for (const primitive of inspection.primitives) if (primitive.visibility !== 'conditional') emittedOccurrences.add(primitive)
-      emissionWork.set(inspection, Object.freeze({ operations: budget.operations, exhausted: budget.exhausted, uncertain, header }))
+      retainDirectPaintReadEmission(inspection, { operations: budget.operations, exhausted: budget.exhausted, uncertain, header }, () => true)
     },
   }
 }

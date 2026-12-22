@@ -36,6 +36,8 @@ import { createDirectPaintEmission, directEmissionWorkOf, hasDirectEmissionOccur
 import { certifyDirectPaint, paintPathRings } from '../scene/paint-certification.ts'
 import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.ts'
 import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
+import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
+import { inspectWrittenGraphPaint, certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
@@ -1393,6 +1395,47 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     }
   })
 
+  test('the full paint controller consumes actual scalar, compound and command reads', () => {
+    const sources = [
+      'flowchart LR',
+      '---\ntitle: Genuine wrapped title\n---\nflowchart LR\nA[Alpha]\nB(Beta)',
+      'flowchart LR\nA[(Cylinder)]\nB[[Subroutine]]\nC((Circle))',
+      'flowchart LR\nA@{shape:docs,label:"Sheets"}\nB@{shape:delay,label:"Delay"}\nC@{shape:brace,label:"Brace"}',
+      'flowchart LR\nsubgraph outer [Actual header]\nsubgraph inner [Inner header]\nA[Alpha]\nB(Beta)\nend\nend',
+      'flowchart LR\nA -->|Read| B\nA o--o B\nB x--x A',
+      'flowchart LR\nA e1@-->|Actual curve| B\ne1@{curve: basis}',
+      'flowchart LR\nA@{icon:"book",label:"Known book"} --> B@{icon:"fa:user",label:"Fallback"}\nB --> I@{img:"https://example.test/a.png",label:"Image"}',
+      { source: '---\ntitle: Genuine note title\n---\nstateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote right of A : Actual prepared note', notes: true },
+      { source: 'flowchart LR\nA[Wide actual target] -->|Covered| B', captionCover: true },
+    ]
+    for (const fixture of sources) {
+      const source = typeof fixture === 'string' ? fixture : fixture.source
+      const options = {}, value = nativeRouteRequest(source, options, {}, typeof fixture !== 'string' ? state => {
+        if ('notes' in fixture) placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin)
+        else { const body = state.box(state.nodes[0]!.box); state.setLabel(0, { x: body.x + body.width / 2, y: body.y + body.height / 2 }) }
+      } : undefined)
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+      const read = inspectWrittenGraphPaint(output), oracle = currentGraphWriterOracle(value, source, options, recorded)
+      const original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
+      expect(read.gaps).toEqual([])
+      expect(read.complete).toBe(false)
+      expect(read.inspection).toEqual(original.paint)
+      const actual = certifyWrittenGraphPaint(output), expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
+      expect(actual.checks).toEqual(expected.checks)
+      expect(actual.coverage).toEqual(expected.coverage)
+      expect(actual.viewport).toEqual(expected.viewport)
+      expect(actual.repairs).toEqual(expected.repairs)
+      expect(actual.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE')).toEqual(expected.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE'))
+      expect(actual.status).not.toBe('passed')
+      if (typeof fixture !== 'string' && 'captionCover' in fixture) { expect(expected.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED'); expect(actual.status).toBe('failed') }
+      expect(() => inspectWrittenGraphPaint({ ...output })).toThrow('authentic written document')
+      const checkpoint = value.state.checkpoint(), point = value.state.geometry.appendPoint({ owner: value.state.nodes[0]?.owner ?? 0, role: 'shape-vertex', x: 0, y: 0 })
+      expect(point).toBeGreaterThanOrEqual(0)
+      value.state.rollback(checkpoint)
+      expect(() => inspectWrittenGraphPaint(output)).toThrow()
+    }
+  })
+
   test('actual source emission counters bind the emitted resource program and retain the original allowance', () => {
     const fixtures = [
       { source: 'flowchart LR', options: {} },
@@ -1423,6 +1466,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         expect(() => drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)).toThrow('bounded SVG path data')
         expect(binding.sourceEmission.exhausted).toBe(true)
         expect(binding.sourceEmission.outsideOriginalLimits[0]?.kind).toBe('path-data-length')
+        expect(() => inspectWrittenGraphPaint(output)).toThrow('original bounded SVG path data domain')
         expect(binding.sourceEmission.complete).toBe(false)
         continue
       }
