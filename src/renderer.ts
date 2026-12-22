@@ -845,11 +845,11 @@ export function isClassicNumericNodeShape(value: unknown): value is ClassicNumer
 }
 /** This source cohort has no semantic/media or partial-frame program. */
 export function isClassicNumericNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): boolean {
-  return isClassicNumericNodeBody(node) && node.icon === undefined && node.image === undefined && node.imageFrame === undefined
+  return classicNumericBodyKind(node) && node.icon === undefined && node.image === undefined && node.imageFrame === undefined && completeRectangleBorders(node)
 }
-export function isClassicNumericNodeBody(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders'>): boolean {
-  return isClassicNumericNodeShape(node.shape) && node.semanticShape === undefined && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
-}
+function classicNumericBodyKind(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape'>): boolean { return isClassicNumericNodeShape(node.shape) && node.semanticShape === undefined }
+function completeRectangleBorders(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'borders'>): boolean { return node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)) }
+export function isClassicNumericNodeBody(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders'>): boolean { return classicNumericBodyKind(node) && completeRectangleBorders(node) }
 /** Only source programs already yielding numeric primitives. Canonical
  * mappings come from the parser's table; no authored alias is normalized here. */
 const NUMERIC_SEMANTIC_PROGRAMS: ReadonlySet<string> = new Set([
