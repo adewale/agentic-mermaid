@@ -16,9 +16,11 @@ import { layoutDebugEnvIdentity } from './layout/debug-env.ts'
 import type { FamilyLayoutResult, FamilyPositionedProjectionOptions, FamilyPositionedView } from './agent/families.ts'
 import type { FamilyLayoutContext } from './agent/family-registry.ts'
 import type { FamilyId } from './agent/types.ts'
-import { assessRenderedLayoutHardViolations, type FamilyRubricViolation } from './family-rubric.ts'
+import { assessRenderedLayoutHardViolations } from './family-rubric.ts'
 import { LayoutCertificationError } from './layout/certification-error.ts'
-import { mergeUncertifiedLayout, type UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
+import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
+import { finalFamilyReceipt, withFinalFamilyCheck } from './layout/final-family-policy.ts'
+export { finalFamilyReceipt, withFinalFamilyCheck } from './layout/final-family-policy.ts'
 import { graphLayoutDecisionsOf, retainGraphLayoutDecision, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from './layout/backend.ts'
 import { layoutOptimization } from './layout/optimization-context.ts'
 import type { NormalizedMermaidSource } from './mermaid-source.ts'
@@ -31,11 +33,6 @@ import { effectiveFamilyLayoutContext } from './layout/family-layout-context.ts'
 // artifact. Keep this internal evidence outside descriptor-owned return data.
 const retainedProjections = new WeakMap<FamilyLayoutResult, FamilyPositionedView>()
 const borrowedDirectProducers = new WeakMap<FamilyLayoutResult, DrawingProducer>()
-
-/** Final family checks a drawing can fail while still showing every authored
- * element with its meaning. Non-finite or off-canvas geometry loses content
- * and always refuses. */
-const DRAWABLE_FINAL_METRICS: ReadonlySet<string> = new Set(['nodeOverlaps', 'groupBreaches', 'groupOverlaps'])
 
 function graphUncertifiedReceipt(positioned: PositionedDiagram): UncertifiedLayoutReceipt | undefined {
   const receipt = (positioned as { uncertifiedLayout?: UncertifiedLayoutReceipt }).uncertifiedLayout
@@ -235,24 +232,6 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     return result
   })
   return withRequestLayoutOptimization(request, position)
-}
-
-/** Existing final-family report/strict policy. A projection is retained only
- * after fatal findings refuse; previous graph evidence is sampled afterward. */
-export function finalFamilyReceipt(request: ResolvedRenderRequest, strategy: string, violations: readonly FamilyRubricViolation[], retain: () => void, previous: () => UncertifiedLayoutReceipt | undefined): UncertifiedLayoutReceipt | undefined {
-  if (violations.length && (request.renderOptions.layoutSafety === 'strict' || violations.some(value => !DRAWABLE_FINAL_METRICS.has(value.metric)))) {
-    throw new LayoutCertificationError([{ strategy, violations: violations.map(value => `${value.metric}: ${value.detail}`) }])
-  }
-  retain()
-  return mergeUncertifiedLayout(previous(), strategy, violations.map(value => ({ kind: value.metric, targets: value.targets ?? [], detail: value.detail })))
-}
-/** Keep projection, normalization, assessment and receipt failures inside the
- * original error boundary. Existing certification errors keep their identity. */
-export function withFinalFamilyCheck<T>(strategy: string, run: () => T): T {
-  try { return run() } catch (error) {
-    if (error instanceof LayoutCertificationError) throw error
-    throw new LayoutCertificationError([{ strategy, violations: [error instanceof Error ? error.message : String(error)] }])
-  }
 }
 
 /** The existing isolated request allowance. Internal phases may still share

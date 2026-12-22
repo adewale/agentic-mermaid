@@ -1,11 +1,11 @@
+import { LABEL_PILL_PADDING } from './edge-label-constants.ts'
+export { LABEL_PILL_PADDING } from './edge-label-constants.ts'
 import type { Point, PositionedEdge } from '../types.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from './display-text.ts'
 import { ARROW_HEAD } from '../styles.ts'
 import { rectangleFromSize, type Rectangle } from './rectangle.ts'
 
-/** Padding between retained text bounds and the painted graph-label pill. */
-export const LABEL_PILL_PADDING = 8
 export const LABEL_HALO_RADIUS = 4
 
 /** Opaque paint outside the pill, shared by placement and drawing. */
