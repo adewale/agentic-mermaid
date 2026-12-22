@@ -169,6 +169,8 @@ export interface GraphSemanticPathNodeFactory<T, Frame> {
 /** The actual inert image-placeholder source program, never an image fetch. */
 export interface GraphImagePlaceholderRecipe {
   readonly id: string
+  /** Original three shape calls, in source order; not one compound mark. */
+  readonly children: readonly [Readonly<{ id: string; role: 'icon' }>, Readonly<{ id: string; role: 'icon' }>, Readonly<{ id: string; role: 'icon' }>]
   readonly source: string
   readonly imageFrame: Readonly<FlowchartImageFrame>
   readonly frame: Readonly<{ x: number; y: number; width: number; height: number }>
