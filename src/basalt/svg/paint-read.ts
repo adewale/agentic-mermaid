@@ -219,8 +219,8 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
 /** Development full-controller adapter. Incomplete bindings are explicit output
  * gaps; no bounded substitute or final output digest/status is promoted. */
 export function certifyWrittenGraphPaint(output: WrittenGraphDocument): PaintLayoutCertification {
-  const read = inspectWrittenGraphPaint(output), source = readConstructedGraphPaintInputs(output).sourceEmission
-  const result = certifyPaintReads(source.header, read.inspection, readConstructedGraphPaintInputs(output).program.visitLabels, { outputGaps: read.gaps })
+  const read = inspectWrittenGraphPaint(output), input = readConstructedGraphPaintInputs(output), source = input.sourceEmission
+  const result = certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported: !input.recorded.header.colors.shadow })
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
   // Development scope cannot consume an original failure slot or change the
   // original report-safety refusal at the issue cap. Genuine binding gaps
