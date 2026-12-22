@@ -1393,7 +1393,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         const token = item.token
         let event: Readonly<{ kind: 'leaf' | 'surface'; index: number }>
         if (token.kind === 'text' && token.fields.transform) {
-          const fields = token.fields, transform = fields.transform
+          const fields = token.fields, transform = fields.transform!
           if (transform.kind !== 'rotate' || transform.angle !== -90 || transform.cx !== fields.x || transform.cy !== fields.y || !fields.block) refuse()
           const identity = identities.find(fields.id, fields.role) ?? refuse()
           const point = slab.appendPoint({ owner, role: 'text-anchor', x: fields.x, y: fields.y })
