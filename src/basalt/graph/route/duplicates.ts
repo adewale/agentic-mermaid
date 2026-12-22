@@ -41,24 +41,21 @@ export function routeDuplicateLanes(state: RouteStorage, parallel: ReturnType<ty
   }
   // Only actual changed-route pair contributions are recomputed. Trial
   // rollback restores both slab edits and this pass's overlap contributions.
-  const frames: Array<Map<Pair, number>> = []
   const setPoints = (at: number, values: Point[]) => {
     access.setPoints(at, values)
     for (const pair of incident.get(at) ?? []) {
       const value = pairValue(pair.a, pair.b)
       if (value === pair.value) continue
-      for (const frame of frames) if (!frame.has(pair)) frame.set(pair, pair.value)
+      const before = pair.value
+      state.geometry.recordUndo(() => { overlaps += before - pair.value; pair.value = before })
       overlaps += value - pair.value; pair.value = value
     }
   }
   const begin = () => {
-    const geometry = access.begin(), frame = new Map<Pair, number>(); frames.push(frame)
-    return { before: geometry.before, rollback() {
-      if (frames.at(-1) !== frame) throw new Error('Duplicate-lane trial must close in order')
-      geometry.rollback(); frames.pop()
-      for (const [pair, value] of frame) { overlaps += value - pair.value; pair.value = value }
-    } }
+    const geometry = access.begin()
+    return { before: geometry.before, rollback() { geometry.rollback() } }
   }
+
   const overlapCount = (involved?: ReadonlySet<number>) => involved ? pairs.reduce((sum, pair) => sum + (involved.has(pair.a) || involved.has(pair.b) ? pair.value : 0), 0) : overlaps
   const labelAdmission = (proposed: ParallelLaneProposal<number>[], labelStyle: ResolvedRenderStyle, original?: PortLaneRead<number, number, number>) => {
     const frame = begin(), involved = new Set(proposed.map(value => value.edge))
@@ -70,8 +67,6 @@ export function routeDuplicateLanes(state: RouteStorage, parallel: ReturnType<ty
   }
   const metrics = () => ({ crossings: access.crossings!(), parallelOverlaps: overlapCount() })
   const before = metrics()
-  const finite = (value: typeof before) => { if (!Number.isFinite(value.crossings) || !Number.isFinite(value.parallelOverlaps)) throw new TypeError('Non-finite duplicate-lane metric') }
-  finite(before)
   applyParallelDuplicateGeometry({ ...access,
     clearRoute(points, exclude) {
       for (let at = 1; at < points.length; at++) {
@@ -113,7 +108,7 @@ export function routeDuplicateLanes(state: RouteStorage, parallel: ReturnType<ty
       state.retainBundles(proposed.map(value => value.edge))
     },
   }, state.graph, style)
-  const after = metrics(); finite(after)
+  const after = metrics()
   if (after.parallelOverlaps - before.parallelOverlaps > 1e-6) throw new LayoutMetricBudgetError('applyParallelDuplicateLanes', 'parallelOverlaps', before.parallelOverlaps, after.parallelOverlaps, 0)
   const repaired = before.parallelOverlaps - after.parallelOverlaps, allowance = repaired > 1e-6 ? repaired : 0
   if (after.crossings - before.crossings > allowance + 1e-6) throw new LayoutMetricBudgetError('applyParallelDuplicateLanes', 'crossings', before.crossings, after.crossings, allowance)

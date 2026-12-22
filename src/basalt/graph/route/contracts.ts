@@ -8,7 +8,7 @@ import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { createRouteProducerLanes } from './contract-lanes.ts'
 import { createRouteFeedbackProducer } from './feedback.ts'
-import { readRouteLaneInputs, readRouteProducerAccess, type RouteStorage } from './model.ts'
+import { type RouteStorage } from './model.ts'
 import { createRouteSelfLoopRouter } from './self-loops.ts'
 import type { ArrivalProposal } from '../../../layout/passes/arrival-slots.ts'
 
@@ -18,7 +18,7 @@ export interface RouteContractOptions { preserveSelfLoops?: boolean; preserveLab
  * raw producer. The enclosing required stage14 allowance is not part of this
  * private trial. Only its requested scalar/decision outcome escapes. */
 export function settleRouteContractTrial<Result>(state: RouteStorage, proposal: ArrivalProposal<number> | undefined, readOutcome: () => Result): Result {
-  const producer = readRouteProducerAccess(state)
+  const producer = (state)
   return producer.withPointCopy(() => {
     applyDirectRouteContracts(state)
     return readOutcome()
@@ -31,7 +31,7 @@ export function settleRouteContractTrial<Result>(state: RouteStorage, proposal: 
  * enclosing pipeline's metric allowance is separate, just as in the source;
  * source12/13 private settling also invokes this producer without that gate. */
 export function applyDirectRouteContracts(state: RouteStorage, options?: RouteContractOptions) {
-  const input = readRouteLaneInputs(state), producer = readRouteProducerAccess(state), lanes = createRouteProducerLanes(state, options)
+  const input = (state).lanes, producer = (state), lanes = createRouteProducerLanes(state, options)
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), count = nodes.length
   const incidence = routeContractIncidence<number, number>({ nodes, edges, id: lanes.read.id, edge: lanes.edge })
   const terminals = assignTerminalRoster<number>(edges, lanes.edge), feedback = createRouteFeedbackProducer(state, lanes, producer)
@@ -45,8 +45,8 @@ export function applyDirectRouteContracts(state: RouteStorage, options?: RouteCo
     return node !== undefined && isStraightenable(lanes.shape(node)) ? node : undefined
   }
   const caption = { ...lanes.read, nodes, edges, edge: lanes.edge, points: lanes.points, label: lanes.label, ownsInputs: input.ownsInputs, setLabel: producer.setLabel }
-  input.verify()
-  try {
+
+  {
     return applyRouteContractGeometry<number, number, ReturnType<typeof lanes.unlabelled>>({ edges, laneNodes: nodes,
       axis: lanes.axis, classes: input.producerClasses, style: input.style, sideUse: lanes.sideUse, terminals,
       id: lanes.read.id, shape: lanes.shape, edge: lanes.edge, points: lanes.points, label: lanes.label,
@@ -76,7 +76,7 @@ export function applyDirectRouteContracts(state: RouteStorage, options?: RouteCo
       beginRecovery() { const frame = producer.checkpoint(); return { commit: () => producer.commit(frame), rollback: () => producer.rollback(frame) } },
       setPoints: producer.setRoute, setLabel: producer.setLabel, setClaim: producer.setRouteCertificate,
     }, options)
-  } finally { input.verify() }
+  }
 }
 
 /** The required stage14 gate consumes the actual preceding stage10 outcome.

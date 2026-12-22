@@ -15,7 +15,7 @@ export function extractDirectRoutes(placement: DirectPlacement, topology: DenseP
   prepareRouteNodes(state)
   extractSourceRoutes(state)
   const contacts = keepRouteGroupEndsOffCorners(state)
-  state.sealLaneInputs()
+  state.refreshInputs()
   observeRouteStage('extractEdgesRecursively', state)
   return { state, contacts }
 }

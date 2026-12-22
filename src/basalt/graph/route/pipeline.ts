@@ -20,7 +20,7 @@ import { placeRouteCaptions } from './labels.ts'
 import { finishRouteContracts } from './finish.ts'
 import { translateRouteOrigin } from './origin.ts'
 import { placeRouteStateNotes } from './notes.ts'
-import { readRouteLaneInputs, readRouteNoteInputs, type RouteStorage } from './model.ts'
+import { type RouteStorage } from './model.ts'
 
 /** Source17 is required, not a trial proposal. A failed allowance retains
  * actual writes until the enclosing candidate journal decides its lifetime. */
@@ -46,7 +46,7 @@ export function runRouteFinishingStage(state: RouteStorage) {
 /** The real optional note stage reads its constructor-owned authored roster.
  * A disabled stage does not enter the note producer or write geometry. */
 export function runRouteStateNoteStage(state: RouteStorage) {
-  const input = readRouteNoteInputs(state)
+  const input = (state).noteInputs
   if (!input.authored.length) return { ran: false, notes: [] as readonly number[] }
   return { ran: true, notes: placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin) }
 }
@@ -55,7 +55,7 @@ export function runRouteStateNoteStage(state: RouteStorage) {
  * straight-line orchestration of the numeric consumers, not a graph adapter
  * or an alternate layout algorithm. Final canvas/selection/title stay later. */
 export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
-  readRouteLaneInputs(state)
+  (state).lanes
   alignRouteLayers(state)
   observeRouteStage('alignLayerNodes', state)
   equalizeRoutePeers(state)

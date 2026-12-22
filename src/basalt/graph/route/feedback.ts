@@ -3,14 +3,14 @@ import { invalidEndpointApproaches } from '../../../layout/route-geometry.ts'
 import { routePairContact } from '../../../layout/route-lanes.ts'
 import { routeClearanceGeometryFindings } from '../../../route-clearance.ts'
 import { createRouteProducerLanes } from './contract-lanes.ts'
-import { readRouteLaneInputs, readRouteProducerAccess, type RouteStorage } from './model.ts'
+import { type RouteStorage } from './model.ts'
 import type { RouteProducerAccess } from './lane-inputs.ts'
 import { createRouteClearanceRead } from './clearance.ts'
 
 /** A single actual route-contract invocation shares its original producer
  * classes, side use and marker/label authority across all feedback repairs. */
-export function createRouteFeedbackProducer(state: RouteStorage, lanes: ReturnType<typeof createRouteProducerLanes>, producer: RouteProducerAccess = readRouteProducerAccess(state)) {
-  const input = readRouteLaneInputs(state), clearance = createRouteClearanceRead(state), count = input.nodes.length
+export function createRouteFeedbackProducer(state: RouteStorage, lanes: ReturnType<typeof createRouteProducerLanes>, producer: RouteProducerAccess = (state)) {
+  const input = (state).lanes, clearance = createRouteClearanceRead(state), count = input.nodes.length
   const ink = (at: number, points: ReturnType<typeof lanes.points>) => { const edge = lanes.edge(at); return { source: edge.source, target: edge.target, style: edge.style, points } }
   const body = (row: number) => ({ x: input.geometry.boxes.x[row]!, y: input.geometry.boxes.y[row]!, width: input.geometry.boxes.width[row]!, height: input.geometry.boxes.height[row]! })
   const common = { ...lanes, nodes: lanes.read.nodes, id: lanes.read.id, style: lanes.read.style,
@@ -34,8 +34,8 @@ export function createRouteFeedbackProducer(state: RouteStorage, lanes: ReturnTy
  * no final claim and does not stand in for the enclosing contract controller. */
 export function tightenRouteOuterFeedback(state: RouteStorage, at: number, options?: { preserveLabels?: boolean }): boolean {
   const lanes = createRouteProducerLanes(state, options), feedback = createRouteFeedbackProducer(state, lanes)
-  lanes.verify()
-  try { return feedback.tighten(at) } finally { lanes.verify() }
+
+  { return feedback.tighten(at) }
 }
 
 /** The actual source14 nearer-side component, including its private candidate
@@ -44,6 +44,6 @@ export function shortenRouteFeedback(state: RouteStorage, at: number, options?: 
   const lanes = createRouteProducerLanes(state, options), feedback = createRouteFeedbackProducer(state, lanes)
   const edge = lanes.edge(at), source = lanes.node(edge.source), target = lanes.node(edge.target)
   if (source === undefined || target === undefined) return false
-  lanes.verify()
-  try { return feedback.shorten(at, source, target) } finally { lanes.verify() }
+
+  { return feedback.shorten(at, source, target) }
 }

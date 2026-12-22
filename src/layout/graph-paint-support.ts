@@ -263,9 +263,7 @@ export function fixedLabelGeometry(original: LabelDrawing, originalStyle: GraphP
   Object.freeze(nodes)
   Object.freeze(edges)
   const positioned = Object.freeze({ nodes, groups, edges })
-  const stable = (pay: Payment) => labelPaintInputsStable(original.nodes, original.edges, original.groups, originalStyle, pay)
   const rescue = (pay: Payment) => {
-    if (!stable(pay)) return undefined
     const retained = new Map<PositionedEdge, Rectangle[]>()
     const shafts = (edge: PositionedEdge) => {
       if (!writers.has(edge) || !pay(shaftWork(edge, edge.points))) return undefined
@@ -281,7 +279,7 @@ export function fixedLabelGeometry(original: LabelDrawing, originalStyle: GraphP
     }
     // Rescue resets the last-coordinate cache for every subject. No staged
     // routes or channel repairs are available through this view.
-    const measureClearance = () => measureLabelSeatPaint(nodes, edges, groups, style, pay, shafts, stable)?.clear
+    const measureClearance = () => measureLabelSeatPaint(nodes, edges, groups, style, pay, shafts, true)?.clear
     return { shafts, measureClearance }
   }
   return { positioned, style, rescue, commit: (edge: PositionedEdge, point: Point) => writers.get(edge)!(point), revision: () => changes }
@@ -291,10 +289,9 @@ export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: r
   return measureLabelSeatPaint(nodes, edges, groups, style, pay, measuredShafts, pass)
 }
 
-function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: (units: number) => boolean, measuredShafts?: ReturnType<typeof labelShafts>, fixedInputs?: ((pay: Payment) => boolean) | 'graph-rescue') {
+function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: (units: number) => boolean, measuredShafts?: ReturnType<typeof labelShafts>, fixedInputs?: boolean | 'graph-rescue') {
   return measureLabelGeometryPaint({ nodes, edges, groups, id: node => node.id, shape: node => node, edge: edge => edge,
     group: group => group, children: group => group.children,
-    stable: pay => typeof fixedInputs === 'function' ? fixedInputs(pay) : labelPaintInputsStable(nodes, edges, groups, style, pay),
     owned: () => ownsLayoutRouteInputs(edges, style),
     revision: edge => recordRevision(edge, 'labelPosition'), sameRevision: (revision, edge) => sameRevision(revision, edge, 'labelPosition'),
   }, style, pay, measuredShafts, fixedInputs === 'graph-rescue' ? fixedInputs : !!fixedInputs)
@@ -311,7 +308,6 @@ export interface LabelPaintGeometry<Node, Edge, Group, Revision> {
   edge(edge: Edge): LabelPaintRoute
   group(group: Group): LabelPaintGroup
   children(group: Group): readonly Group[]
-  stable(pay: Payment): boolean
   owned(): boolean
   revision(edge: Edge): Revision
   sameRevision(revision: Revision, edge: Edge): boolean
@@ -322,7 +318,7 @@ export interface LabelPaintGeometry<Node, Edge, Group, Revision> {
  * roster does not acquire the execution-owned fast path. */
 export function measureLabelGeometryPaint<Node, Edge, Group, Revision>(access: LabelPaintGeometry<Node, Edge, Group, Revision>, style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: Payment, measuredShafts?: (edge: Edge, points: Point[]) => Rectangle[] | undefined, fixedInputs?: boolean | 'graph-rescue') {
   const { nodes, edges, groups } = access
-  if (!pay(16) || !access.stable(pay)) return undefined
+  if (!pay(16)) return undefined
   const bodies: Rectangle[] = [], headers: Rectangle[] = [], headerGroups: Group[] = []
   const routes = new Map<Edge, NonNullable<ReturnType<typeof edgeInk>>>()
   const orthogonal = new Set<Edge>()
