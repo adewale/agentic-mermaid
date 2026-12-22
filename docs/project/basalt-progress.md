@@ -7,28 +7,29 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `5019874fb`. The code is saved on
-  `basalt/owned-integration-wip`; this log joins the normal integration push.
+  source checkpoint: `7122af6df`; normal pushes include the matching log.
+  Unqualified joins are saved separately on `basalt/owned-integration-wip`.
 - Current priority: owner decisions 8–9 and §4.5. Admission owns caller input;
-  internal stages use plain mutable data and one undo log. Internal guard
-  deletion is integrated. Remaining work includes the final SVG rescan and
-  producer-input rechecks; neither is claimed complete.
-- Active work: `basalt/writer-security` will replace the final string rescan
-  with checks at actual emission. The route-model lane is replacing the
-  measured point-projection callback with a plain loop. Only root integrates.
-  Preserve lane branches/worktrees and cherry-pick code checkpoints only.
-- Exact `5019874fb` passes public SVG 656/656 and the ordinary 217-input replay
-  twice in Bun, Node and Chromium. SVG, geometry, receipts, cache events and
-  private revisions match the preserved checkpoints. The known `OUTPUT_SCOPE`
-  paint downgrade remains; complete paint certification is unfinished.
-- Quiet cold-probe time is 0.33–0.40× `6eddcdcbf`, but still 1.39–1.44× the
-  current public path. Peak RSS is higher. G7 is unmet; no family has cut over.
-  This probe does not consume final paint/security/digest work.
-- A1 is unfinished. Ordinary routing, placement/cache and the admitted writer
-  cohorts are integrated; cold Swimlane, complete paint and whole-public
-  qualification remain open. A2/A3 have not started. Feature checkpoints
-  `basalt/writer` (`713092c2e`) and `basalt/certify-next` (`d91c15ba9`)
-  remain paused and need redesign under decision 8.
+  internal data is mutable, with one undo log. The final SVG security walk is
+  removed. Its checks now live at actual emission. Root is tracing the remaining
+  branch-added shared read-cache ownership bridge before removing it.
+- Active implementation lanes: `basalt/written-paint` binds text/surface checks
+  to emitted operands; `basalt/swimlane-cold-owned` completes the cold Swimlane
+  variant using the original geometry body. Root owns integration and dispatch.
+  Preserve branches/worktrees; cherry-pick code checkpoints only.
+- Exact `7122af6df` passes public SVG 656/656 and ordinary 217-input replay
+  twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
+  are unchanged. The sole event change is one deleted final-security inspection;
+  new event sequences agree across runtimes. `OUTPUT_SCOPE` remains: raw text,
+  transforms/marker bindings and emitted-viewport binding still need completion.
+- Last quiet cold-probe measurement is source `5019874fb`: 0.33–0.40× `6edd`,
+  but 1.39–1.44× current public. Peak RSS is higher; post-GC heap is unchanged.
+  No later speed claim. The probe excludes final paint/security/digest work.
+  G7 is unmet and no family has cut over.
+- A1 remains unfinished: cold Swimlane, complete paint and whole-public gates
+  are open. A2/A3 have not started. The earlier `basalt/writer` (`713092c2e`)
+  intermediate-byte feature stays paused. The old cold Swimlane checkpoint
+  `d91c15ba9` is reference material only, not a current implementation.
 - Original oracle: `9dd3e47360a3a96c0c10aabb943b342bb650a5bb` in
   `/workspace/basalt-lanes/reference`; never mutate/build/install there.
   Bun 1.4.4 is `/workspace/basalt-tools/node_modules/@oven/bun-linux-x64/bin/bun`.
@@ -75,6 +76,34 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Constructive writer security and source aliases qualified
+
+At `7122af6df`, the final SVG security walk is gone. The same policy decision
+consumes checks from actual escaping, prepared text, resolved CSS and emitted
+font imports. Fixed typed templates own structure; finite formatting remains
+at the writer. Original arbitrary-SVG inspection is unchanged. Publication
+versions and remaining candidate/paint source rechecks are also gone; actual
+vertex identity, undo, paint predicates and budgets remain.
+
+Owning suites and independent reviews pass. Combined typechecking caught a
+shared `map(escapeAttr)` call interpreting the array index as an observer.
+The existing sequence-note test demonstrated the failure; a one-line explicit
+mapping repairs it. Sequence/multiline tests and canonical core then repository
+typechecks pass. Initial failures remain in `writer-escaper-sequence-red.log`
+and `owned-writer-combined-core.log` under `/workspace/basalt-evidence/`.
+
+Public SVG is 656/656 exact. Ordinary 217×2×3-runtime SVG, route, optimization,
+consumed paint, diagnostics and revisions are exact. Full event differences
+are retained: precisely one final-security inspection is deleted per render,
+with no other change. New event sequences match across runtimes; natural warm
+cache transitions remain. Evidence: `/workspace/basalt-artifacts/g4-owned-7122/`
+and `public-owned-7122.json`.
+
+Basalt has 10,508 non-test lines. Literal freeze/descriptor/prototype/Reflect/
+Proxy/structuredClone counts are 0/0/1/0/0/0; the prototype check is admission.
+See `owned-writer-counts-7122.json`. Complete paint, speed and payload gates are
+still open; no cutover or new speed claim.
 
 ### 2026-12-22 — Remaining consumer rechecks removed; allocation diagnosis
 
