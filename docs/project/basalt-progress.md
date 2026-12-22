@@ -21,8 +21,8 @@ integration decisions and evidence; it is not a second backlog.
   private-copy execution are integrated. The complete stage 1–19 routing
   sequence is integrated and frozen-source comparisons pass; numeric final
   ordinary cold candidate/canvas/title production and full numeric layout
-  controller and cold balanced search are integrated. Junction contraction, warm
-  caches and end-to-end public qualification remain open. Authenticated final facts and
+  controller, cold balanced search and same-slab junction expansion are integrated.
+  Warm caches, viewport and end-to-end public qualification remain open. Authenticated final facts and
   source layout receipts are separate from the still-unverified paint status.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
@@ -82,6 +82,57 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Same-slab authored publication and raw root authority
+
+- Integrated `01cf30ddc`/`3836e6da8`/`5f1446ef2`/`b0f3888d1` and owning
+  `bd2e1de4f` (final runtime `588cb3ef9`, with erased typing fix `9e4325592`).
+  Actual contracted placement,19 stages and canvas precede a constructor-owned
+  parameterless authored publication on the SAME slab. Original owners, kept
+  paths/anchors/source references and canvas remain; joined routes/claims and
+  construction are reindexed from the real source controller. Removed internal
+  ranges retire; source/lane/final custody is recaptured at a new generation.
+  No second store, reroute/resizing, shadow graph or core/index bank.
+- Publication failure after real appended joins restores old graph/rosters/
+  geometry/source refs; checkpoint crossing/reentry refuse. The diagnostic scope
+  observes only actual stage/disabled/expansion boundaries and restores on nested/
+  reentrant/throw/async cases; inactive by default, no duplicate runner.
+- Independent review confirmed two introduced custody gaps before completion.
+  Saved old sourceReferences resolved authored path41/owner43 instead of old
+  path0/owner444; mutation closures already refused. Generation-bound callbacks
+  repair that crossing; unchanged replay preserves kept arrays/vertices/anchors/
+  port refs/claims/canvas and rollback. Source expansion also creates a fresh
+  UNREGISTERED edge array, whereas initial numeric publication retained owned
+  eligibility. Existing live source-roster slot now holds the actual fresh roster,
+  not a forced false flag. Journal/nested copies restore the right roster.
+  Independent actual frozen marker-scope proof: source41ownedtrue→401false;
+  repaired numeric lane/final/storage match. Nested copy/cache failures restore
+  false; full source/numeric certification and score match on the bounded case.
+  No wrong receipt was observed before repair on that input. Original artifacts
+  remain; late post-seal owner failure control was not independently replayed.
+- Cleanb0 final authority9/9 exact vs actual082: full cert/preference/attempt/
+  score/cost/membership/canvas/geometry and eligibility. Separate per-pass proof
+ 9/9,145 executed checkpoints+26 disabled/no-write+9 actual expansion boundaries
+  exact. Seven enrolled stress families plus kept caption/collision/construction
+  controls; zero affected cases in217 real Flow/State corpus inputs remains a
+  coverage limit. Authored5041 edges refuse before contraction/callback work.
+- Also integrated root/output accounting `778e85604` (root `488669c5e`): shared
+  actual svgOpenTag literal/attribute driver retains raw pre-finishing operands
+  and source character count without a spare raw header. Existing output
+  authority binds original record/root; copies/foreign/stale/restoring-rollback
+  cannot substitute source. Frozen root6 cases exact (4accepted/2same refusals),
+  plus prior64-row writer matrix exact with its original raw-only/refusal counts.
+  Full logical partition/accounting/paint receipt remains incomplete.
+- Initial root153/3887 tests+lint7/public656 pass; core found contextual callback
+  types, repaired by erased Object.freeze<RouteProducerAccess> only. Header
+  root467/24022 tests+lint3/core/repo/public656 pass. Final combined239 tests/
+  24,975 assertions, lint11, canonical core/pinned repository checks and
+  public SVG656/656 all pass at runtime `588cb3ef9`.
+  Evidence: junction-{publication,eligibility}-* review pairs,
+  junction-{numeric-roster,final-authority}-clean.json, root-accounting-* and
+  final-junction-root-integration-* under basalt-evidence; writer reports under
+  basalt-artifacts/writer. No warm/viewport/public selection/paint/G1–G8 cutover
+  or speed claim.
 
 ### 2026-12-22 — Full connector predicate source reads
 
