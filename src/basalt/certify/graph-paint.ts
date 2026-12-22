@@ -1,3 +1,4 @@
+import { writtenMarkerDescriptor } from '../svg/marker-definition.ts'
 import { connectorMarkerPaintRegions, emittedDefaultTextBands, paintedStrokeExtent } from '../../scene/bounds.ts'
 import { MAX_OCCLUSION_OPERATIONS, MAX_OCCLUSION_PAIRS, contains, TOLERANCE, markerInkWitnesses, markerHasInk, type PaintCertificationIssue, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import type { MarkerDescriptor } from '../../scene/ir.ts'
@@ -139,11 +140,8 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
       // All operands are the writer's post-format numbers. Nonrectangular
       // resource clipping/curved contours need a separate measured contract.
       // The shared marker math consumes point objects.
-      const geometry: Extract<NonNullable<MarkerDescriptor['geometry']>, { kind: 'polygon' }> = { kind: 'polygon', points: element.geometry.points.map(point => ({ x: point.x, y: point.y })) }
-
-      const marker: MarkerDescriptor = ({ id: definition.id, shape: definition.declaredShape,
-        size: ({ width: definition.width, height: definition.height }), ref: ({ x: definition.refX, y: definition.refY }),
-        units: definition.units.effective, orient: definition.orient, geometry, paint: element.paint })
+      const marker = writtenMarkerDescriptor(definition)
+      if (!marker) { unknown(); continue }
       const tangent = ({ x: end.x - start.x, y: end.y - start.y })
       const regions = connectorMarkerPaintRegions({ route: { geometry: { kind: 'polyline', points: [start, end] }, closed: false,
         contours: [{ start, end, closed: false, startTangent: tangent, endTangent: tangent }] }, stroke: { width: op.stroke.numericWidth }, markers: { mid: [], [position]: marker } })
