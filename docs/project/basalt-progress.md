@@ -9,14 +9,17 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Current priority: owner decision §10.7, cold-path performance. Feature work
+- Current priority: owner decisions 8–9 and §4.5, correctness by construction.
+  These replace guard compilation and the earlier "no guard is waived" rule.
+  Admission copies consumed caller fields once; internal data is owned and
+  mutable; certification remains on the finished drawing. Feature work
   is paused at pushed `basalt/writer` (`713092c2e`) and `basalt/certify-next`
   (`d91c15ba9`, unfinished constructor/model join). Baseline and oracle are
-  integrating the slab-owned point reader and implementing its core storage
-  operation respectively; no feature edits. Initial presentation construction
-  and stateless callbacks are qualified together at `e9998c5e2` on ordinary
-  Bun/public comparisons; the full G4 record remains `6eddcdcbf`.
-  Latest speed improvement is unconfirmed; G7 remains unmet.
+  deleting route guards and simplifying the SVG writer respectively. Root owns
+  integration, candidate/cache and certification consumers. Core and canonical
+  Flow/State admission are integrated; the joined change is being checked.
+  No current G1/G3/G4 or speed qualification is claimed. Earlier records remain
+  `e9998c5e2` (ordinary Bun/public) and `6eddcdcbf` (full G4). G7 remains unmet.
   Completed `basalt/viewport`, `basalt/svg-leaf` and earlier
   `basalt/payload-fix`, completed source Node
   compatibility `basalt/upper-interop`, and isolated `basalt/upper-interop-probe`
@@ -97,6 +100,26 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Owner-directed deletion, joined checks pending
+
+Decisions 8–9 replace guard compilation. Core, canonical admission, plain route
+and SVG source checkpoints are integrated. Ownership now comes from admission
+and stage types; actual undo uses one slab log. Writer data uses live geometry,
+and its single number formatter refuses non-finite values.
+
+Literal occurrence report, not a test: c566 had freeze/descriptor/prototype/
+Reflect/Proxy/structuredClone counts 795/34/19/21/6/6 in 12,450 Basalt lines.
+The unqualified working copy has 0/0/4/1/0/6 in 10,626 lines. Remaining prototype
+and clone handling is the placement-cache codec. Final SVG rescanning and other
+family serialized admission remain open. Exact counts and property homes are
+in owned-data-current-counts.json and plain-route-property-homes.md under
+/workspace/basalt-evidence/.
+
+Owning checks pass at lane checkpoints. Combined diagnostics found migrations
+and real route leftovers. After repairing the first smoke failure, simple Flow
+and State SVG match frozen original. Failed evidence is retained. Full corpus,
+G3/G4 and speed are not yet qualified; no family cutover.
 
 ### 2026-12-22 — Initial constructor qualified; profile attribution corrected
 

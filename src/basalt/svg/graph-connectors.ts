@@ -1,4 +1,4 @@
-import type { CachedFinalGraphProgram } from '../../shared/position-cache.ts'
+import type { CachedFinalGraphProgram } from '../../experimental/position-cache.ts'
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram, type GroupLaneFrame } from '../../scene/group-lane-path.ts'
 import type { PaintBoundsScalar } from '../../scene/bounds.ts'
 import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'

@@ -6,7 +6,7 @@ import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../sha
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { indistinctGeometryPairs } from '../../layout/route-marker-clearance.ts'
 import { assignTerminalRoster } from '../../layout/terminal-assignment.ts'
-import { readRouteLaneInputs, readRouteLayoutInputs } from '../graph/route/model.ts'
+import type { RouteStorage } from '../graph/route/model.ts'
 
 export interface GraphLayoutCheck {
   readonly status: 'failed' | 'unverified'
@@ -22,15 +22,15 @@ export interface GraphLayoutCheck {
  * from the actual RouteStorage constructor; geometry is read from live slabs.
  * It cannot certify the complete layout, paint, SVG or terminal output.
  */
-export function certifyGraphLayout(storage: unknown, options: { readonly maxOperations?: number } = {}): GraphLayoutCheck {
-  const input = readRouteLayoutInputs(storage), geometry = input.geometry, revision = geometry.revision
+export function certifyGraphLayout(storage: RouteStorage, options: { readonly maxOperations?: number } = {}): GraphLayoutCheck {
+  const input = (storage).layout, geometry = input.geometry, revision = geometry.revision
   const maxOperations = options.maxOperations ?? 100_000
   if (!Number.isSafeInteger(maxOperations) || maxOperations < 0) throw new RangeError('Layout check allowance must be a nonnegative safe integer')
   let operations = 0, exhausted = false, nodePairs = 0, endpoints = 0, nodeOverlaps = 0, offOutlineEndpoints = 0, endpointApproaches = 0, edgeThroughNode = 0, routeNodeCandidates = 0, segments = 0, diagonalSegments = 0, diagonalChecks = 0, labelOffRoute = 0, labels = 0, unverifiedLabels = 0, unexplainedBends = 0, claimChecks = 0, unverifiedClaims = 0, indistinctOccurrences = 0
   let occurrences: 'complete' | 'unverified' = 'unverified'
   const violations: LayoutCertificationViolation[] = []
   const work = (): boolean => { if (operations >= maxOperations) { exhausted = true; return false }; operations++; return true }
-  const issue = (kind: string, targets: readonly string[], detail: string): void => { violations.push(Object.freeze({ kind, targets: Object.freeze([...targets]), detail })) }
+  const issue = (kind: string, targets: readonly string[], detail: string): void => { violations.push(({ kind, targets: ([...targets]), detail })) }
   // Recompute x+width exactly as the old rubric does; authoritative slab right
   // edges are useful for queries but must not change its narrow arithmetic.
   const box = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]! })
@@ -84,35 +84,8 @@ export function certifyGraphLayout(storage: unknown, options: { readonly maxOper
     const bends = Math.max(0, points.length - 2)
     if (bends > 0) {
       claimChecks++
-      let claim: unknown, available = true
-      try { claim = edge.routeCertificate } catch {
-        // Optional claim admission can reject a descriptor without invalidating
-        // the six geometric predicates. Recheck the SAME private occurrence,
-        // all source/storage associations and geometry before accepting unknown.
-        const validated = readRouteLayoutInputs(storage)
-        void edge.label
-        if (validated.geometry !== geometry || validated.geometry.identity !== geometry.identity || geometry.revision !== revision) throw new TypeError('Layout geometry changed during certification')
-        available = false
-      }
-      let known = available && claim === undefined, invariant: 'straight' | undefined
-      if (available && claim !== null && typeof claim === 'object') {
-        let at: object | null = claim
-        const seen = new Set<object>()
-        while (at !== null) {
-          if (seen.has(at) || !work()) break
-          seen.add(at)
-          const field = Object.getOwnPropertyDescriptor(at, 'invariant')
-          if (field) {
-            if ('value' in field) { known = true; invariant = field.value === 'straight' ? 'straight' : undefined }
-            break
-          }
-          if (!work()) break
-          at = Object.getPrototypeOf(at)
-          if (at === null) known = true
-        }
-      }
-      if (!known) unverifiedClaims++
-      else if (hasUnexplainedRouteBends(bends, invariant)) {
+      const invariant = edge.presentation.routeCertificate?.invariant
+      if (hasUnexplainedRouteBends(bends, invariant === 'straight' ? invariant : undefined)) {
         unexplainedBends += bends
         issue('unexplainedBends', [warning], `${id} certified straight with ${bends} bends`)
       }
@@ -153,7 +126,7 @@ export function certifyGraphLayout(storage: unknown, options: { readonly maxOper
       if (anchor === undefined || !block || lineWidth === undefined || points.length < 2) unverifiedLabels++
       else {
         const relation = labelRouteRelation({ source: edge.presentation.source, target: edge.presentation.target, points, labelPosition: point(anchor), style: edge.presentation.style,
-          ...(edge.inlineStrokeWidth !== undefined ? { inlineStyle: { 'stroke-width': edge.inlineStrokeWidth } } : {}) }, block, { lineWidth }, work)
+          ...(edge.presentation.inlineStyle?.['stroke-width'] !== undefined ? { inlineStyle: { 'stroke-width': edge.presentation.inlineStyle?.['stroke-width'] } } : {}) }, block, { lineWidth }, work)
         if (!relation) unverifiedLabels++
         else if (relation.best > relation.allow && !relation.beside) {
           labelOffRoute++
@@ -198,15 +171,10 @@ export function certifyGraphLayout(storage: unknown, options: { readonly maxOper
   // withSoftMetrics=false allowance. Complete source presentation custody is
   // required; ordinary endpoint IDs or claims cannot authorize sharing.
   if (!exhausted) {
-    let lane: ReturnType<typeof readRouteLaneInputs> | undefined
-    try { lane = readRouteLaneInputs(storage) } catch {
-      const validated = readRouteLayoutInputs(storage)
-      for (const edge of input.edges) void edge.label
-      if (validated.geometry !== geometry || geometry.revision !== revision) throw new TypeError('Layout geometry changed during certification')
-    }
-    if (lane) {
+    const lane = storage.lanes
+    {
       const completeInput = lane
-      const abort = Object.freeze({}), visit = (): void => { if (!work()) throw abort }
+      const abort = ({}), visit = (): void => { if (!work()) throw abort }
       try {
         const members: number[] = []
         for (let at = 0; at < completeInput.edges.length; at++) { visit(); members.push(at) }
@@ -225,13 +193,11 @@ export function certifyGraphLayout(storage: unknown, options: { readonly maxOper
         } })
         occurrences = 'complete'
       } catch (error) { if (error !== abort) throw error }
-      finally { completeInput.verify() }
     }
   }
-  readRouteLayoutInputs(storage)
-  if (geometry.revision !== revision) throw new TypeError('Layout geometry changed during certification')
-  return Object.freeze({ status: violations.length ? 'failed' : 'unverified', geometry: Object.freeze({ identity: geometry.identity, revision }), violations: Object.freeze(violations),
-    metrics: Object.freeze({ nodeOverlaps, offOutlineEndpoints, endpointApproaches, edgeThroughNode, diagonalSegments, labelOffRoute, unexplainedBends, indistinctOccurrences }), checks: Object.freeze({ operations, maxOperations, nodePairs, endpoints, routeNodeCandidates, segments, diagonalChecks, labels, unverifiedLabels, claimChecks, unverifiedClaims, occurrences, exhausted }),
-    limitations: Object.freeze(['Only node body overlap, node outline endpoints, exact endpoint approaches, foreign-node polyline crossings, diagonal segments genuinely prepared label/route relations and raw straight-claim bend mismatches and completed indistinct-occurrence pairs are inspected; no passed whole-layout receipt is available.', 'Constructor, optional-claim custody admission and final private source/identity validation are mandatory outside the geometry-search allowance. The spatial index is broad phase only. Groups, complete correspondence, route/route crossings, full route obligations, labels, viewport, paint and terminal certification remain unverified.', 'Hitch coverage and the complete source14 hard violation-record total are unavailable; label container/ink obligations remain unverified; missing preparation, anchor, style or getter-free claim facts remain unverified. The unchanged source14 allowance excludes indistinct occurrences; the separate full G3 occurrence obligation is inspected only when complete custody and allowance are available.', ...(exhausted ? ['The check allowance was exhausted; unvisited obligations remain unverified.'] : [])]),
+
+  return ({ status: violations.length ? 'failed' : 'unverified', geometry: ({ identity: geometry.identity, revision }), violations: (violations),
+    metrics: ({ nodeOverlaps, offOutlineEndpoints, endpointApproaches, edgeThroughNode, diagonalSegments, labelOffRoute, unexplainedBends, indistinctOccurrences }), checks: ({ operations, maxOperations, nodePairs, endpoints, routeNodeCandidates, segments, diagonalChecks, labels, unverifiedLabels, claimChecks, unverifiedClaims, occurrences, exhausted }),
+    limitations: (['Only node body overlap, node outline endpoints, exact endpoint approaches, foreign-node polyline crossings, diagonal segments genuinely prepared label/route relations and raw straight-claim bend mismatches and completed indistinct-occurrence pairs are inspected; no passed whole-layout receipt is available.', 'Admitted input types provide source and claim fields; this allowance counts actual geometry predicates. The spatial index is broad phase only. Groups, complete correspondence, route/route crossings, full route obligations, labels, viewport, paint and terminal certification remain unverified.', 'Hitch coverage and the complete source14 hard violation-record total are unavailable; label container/ink obligations remain unverified; missing preparation, anchor, style or getter-free claim facts remain unverified. The unchanged source14 allowance excludes indistinct occurrences; the separate full G3 occurrence obligation is inspected only when complete custody and allowance are available.', ...(exhausted ? ['The check allowance was exhausted; unvisited obligations remain unverified.'] : [])]),
   })
 }

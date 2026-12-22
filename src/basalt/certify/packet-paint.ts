@@ -8,7 +8,7 @@ import type { GeometryView } from '../core/geometry.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import { createSpatialIndex } from '../core/index.ts'
 import { createGeometrySlab } from '../core/slab.ts'
-import { isConstructedPacketSvg, type ConstructedPacketSvg } from '../svg/final-packet.ts'
+import { type ConstructedPacketSvg } from '../svg/final-packet.ts'
 import { rectangleContains } from './rectangle-cover.ts'
 
 export interface PacketPaintCheck {
@@ -51,7 +51,7 @@ const contains = (a: Rectangle, b: Rectangle, tolerance = 1e-6): boolean => a.x 
  * whole drawing or select strict rendering.
  */
 export function certifyPacketPaint(output: ConstructedPacketSvg, options: { readonly maxOperations?: number; readonly maxOcclusionPairs?: number } = {}): PacketPaintCheck {
-  if (!isConstructedPacketSvg(output)) throw new TypeError('Packet certification requires genuine constructed output')
+
   const maxOperations = options.maxOperations ?? MAX_OCCLUSION_OPERATIONS
   const maxPairs = options.maxOcclusionPairs ?? MAX_OCCLUSION_PAIRS
   for (const [value, maximum] of [[maxOperations, MAX_OCCLUSION_OPERATIONS], [maxPairs, MAX_OCCLUSION_PAIRS]] as const) {
@@ -60,16 +60,14 @@ export function certifyPacketPaint(output: ConstructedPacketSvg, options: { read
   const issues: PaintCertificationIssue[] = []
   let failed = false
   const issue = (value: PaintCertificationIssue, failure = false): void => {
-    const entry = Object.freeze(value)
+    const entry = (value)
     if (issues.length < 64) issues.push(entry)
     else if (failure && !failed) issues[issues.length - 1] = entry
     if (failure) failed = true
   }
   issue({ code: 'OUTPUT_SCOPE', message: 'Packet rectangle/default ASCII text slice only: complete text/profile, final viewport repair, connector and marker checks are unavailable' })
   const observed = output.leaves.observation.geometry
-  if (observed.unit !== 'raw-pixel' || output.emission.writtenGeometry.identity !== observed.identity || output.emission.writtenGeometry.revision !== observed.revision
-    || output.emission.sourceGeometry.identity !== output.leaves.source.identity || output.emission.sourceGeometry.revision !== output.leaves.source.revision) throw new TypeError('Packet emission has mismatched geometry identity or revision')
-  const viewport = Object.freeze({ x: output.viewport.x, y: output.viewport.y, width: output.viewport.width, height: output.viewport.height })
+  const viewport = ({ x: output.viewport.x, y: output.viewport.y, width: output.viewport.width, height: output.viewport.height })
   const canvas = rectangleFromSize(viewport.x, viewport.y, viewport.width, viewport.height)
   const identities = createIdentityTable(''), painted = createGeometrySlab('raw-pixel', identities), occupiedText = createGeometrySlab('raw-pixel', identities), allocatedText = createGeometrySlab('raw-pixel', identities)
   const rows: RectangleRow[] = [], texts: TextRow[] = []
@@ -101,7 +99,7 @@ export function certifyPacketPaint(output: ConstructedPacketSvg, options: { read
         const ownerIndex = identities.find(owner.id, owner.role) ?? identities.intern({ id: owner.id, role: owner.role })
         occupiedText.appendBox({ owner: ownerIndex, role: 'label', ...bounds })
         allocatedText.appendBox({ owner: ownerIndex, role: 'label', ...bands.allocation })
-        texts.push(Object.freeze({ operationIndex: occurrence.operationIndex, id: occurrence.diagnosticIdentity.id, order: occurrence.order, bounds }))
+        texts.push(({ operationIndex: occurrence.operationIndex, id: occurrence.diagnosticIdentity.id, order: occurrence.order, bounds }))
         measured++
         if (!contains(canvas, bounds)) issue({ code: 'UNMEASURED_PAINT', id: occurrence.diagnosticIdentity.id, message: 'Paint bounds reach past a canvas the output does not repair; whether ink is clipped is unverified' })
       } else {
@@ -145,11 +143,11 @@ export function certifyPacketPaint(output: ConstructedPacketSvg, options: { read
     // Same exact solid central interior as the current certifier. Rounded
     // corner envelopes and stroke bands do not become opaque fill witnesses.
     const interior = possibleFill ? rectangleFromEdges(boxes.x[at]! + rx, boxes.y[at]! + ry, boxes.right[at]! - rx, boxes.bottom[at]! - ry) : undefined
-    rows.push(Object.freeze({ operationIndex: occurrence.operationIndex, id: occurrence.diagnosticIdentity.id, role: occurrence.diagnosticIdentity.role, order: occurrence.order, owner, ancestors: occurrence.ancestors, bounds, possibleFill, ...(interior ? { interior } : {}) }))
+    rows.push(({ operationIndex: occurrence.operationIndex, id: occurrence.diagnosticIdentity.id, role: occurrence.diagnosticIdentity.role, order: occurrence.order, owner, ancestors: occurrence.ancestors, bounds, possibleFill, ...(interior ? { interior } : {}) }))
     measured++
     if (!contains(canvas, bounds)) issue({ code: 'UNMEASURED_PAINT', id: occurrence.diagnosticIdentity.id, message: 'Paint bounds reach past a canvas the output does not repair; whether ink is clipped is unverified' })
   }
-  const geometry = painted.snapshot()
+  const geometry = painted
   // Index only the painted envelopes, including stroke, rather than querying
   // the body-box slab and missing a thick-stroke candidate. The exact card
   // predicate below retains the current certifier's order/ownership semantics.
@@ -194,12 +192,12 @@ export function certifyPacketPaint(output: ConstructedPacketSvg, options: { read
     if (issues.length === 64) issues.splice(issues.findLastIndex(issue => issue.code !== 'TEXT_OCCLUDED' && issue.code !== 'LABEL_CONTAINMENT'), 1)
     issue({ code: 'CHECK_BUDGET', message: 'Packet rectangle checking exhausted its operation or candidate-pair allowance' })
   }
-  const receipt: PaintLayoutCertification = Object.freeze({
-    version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : 'unverified', viewport, attempts: 1, repairs: Object.freeze([]),
-    coverage: Object.freeze({ measured, unmeasured: output.leaves.observation.operations.length - measured - nonPainting, preparedText: texts.length, fallbackText: 0, conditional: 0 }),
-    checks: Object.freeze({ primitives: output.leaves.observation.operations.length, labels, occlusionPairs: pairs, maxOcclusionPairs: maxPairs, operations, maxOperations, markers: 0 }),
-    issues: Object.freeze(issues), minimumDeviceScale: MIN_DEVICE_SCALE,
-    limitations: Object.freeze(['Emitted rectangle envelopes, ordered card ownership, declared field-label allocations and full cover of supported default-measured single-line ASCII text are checked. Rounded corners are not treated as solid ink.', 'Text bands reuse the current bundled Inter glyph-allowance model; a different installed face is outside this proof. Custom profiles, shaping, fragments, other faces and resources remain unverified.', 'The constructed packet viewport is fixed and unrepaired. Only explicitly declared packet field-label allocation frames are checked; endpoints, markers and a complete paint certificate remain unverified.', 'Spatial indexing supplies envelope candidates only; no performance or whole-drawing correctness claim.']),
+  const receipt: PaintLayoutCertification = ({
+    version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : 'unverified', viewport, attempts: 1, repairs: ([]),
+    coverage: ({ measured, unmeasured: output.leaves.observation.operations.length - measured - nonPainting, preparedText: texts.length, fallbackText: 0, conditional: 0 }),
+    checks: ({ primitives: output.leaves.observation.operations.length, labels, occlusionPairs: pairs, maxOcclusionPairs: maxPairs, operations, maxOperations, markers: 0 }),
+    issues: (issues), minimumDeviceScale: MIN_DEVICE_SCALE,
+    limitations: (['Emitted rectangle envelopes, ordered card ownership, declared field-label allocations and full cover of supported default-measured single-line ASCII text are checked. Rounded corners are not treated as solid ink.', 'Text bands reuse the current bundled Inter glyph-allowance model; a different installed face is outside this proof. Custom profiles, shaping, fragments, other faces and resources remain unverified.', 'The constructed packet viewport is fixed and unrepaired. Only explicitly declared packet field-label allocation frames are checked; endpoints, markers and a complete paint certificate remain unverified.', 'Spatial indexing supplies envelope candidates only; no performance or whole-drawing correctness claim.']),
   })
-  return Object.freeze({ output, source: output.leaves.source, observation: Object.freeze({ identity: observed.identity, revision: observed.revision }), rectangles: Object.freeze({ geometry, operationIndices: Object.freeze(rows.map(row => row.operationIndex)) }), texts: Object.freeze({ geometry: occupiedText.snapshot(), allocation: allocatedText.snapshot(), operationIndices: Object.freeze(texts.map(row => row.operationIndex)) }), receipt })
+  return ({ output, source: output.leaves.source, observation: ({ identity: observed.identity, revision: observed.revision }), rectangles: ({ geometry, operationIndices: (rows.map(row => row.operationIndex)) }), texts: ({ geometry: occupiedText, allocation: allocatedText, operationIndices: (texts.map(row => row.operationIndex)) }), receipt })
 }

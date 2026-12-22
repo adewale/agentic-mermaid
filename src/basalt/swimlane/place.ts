@@ -2,12 +2,12 @@ import { graphCandidatePolicy, groupsNarrowerThanTitlesBy } from '../../layout-e
 import { selectLayoutCandidateValues } from '../../layout/certification.ts'
 import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { resolveRenderStyle } from '../../styles.ts'
-import { readRouteDrawingInputs } from '../graph/route/model.ts'
+
 import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
 import type { MermaidGraph, PositionedNode, PositionedGroup } from '../../types.ts'
 import { createRouteCandidateRead } from '../graph/candidate-read.ts'
-import { withPlacementRouteProductions } from '../graph/production.ts'
-import type { RouteProduction, RouteProductionOptions } from '../graph/produce.ts'
+import { withPlacementRouteProductions, type ProducedRouteGeometry } from '../graph/production.ts'
+import type { RouteProductionOptions } from '../graph/produce.ts'
 
 type PlacementFacts = ReturnType<ReturnType<typeof createRouteCandidateRead>['facts']>
 type NodeText = Pick<PositionedNode, 'label' | 'labelContent' | 'labelBlock' | 'icon' | 'iconFallbackBlock'>
@@ -21,13 +21,13 @@ export function withSwimlanePlacement<T>(graph: MermaidGraph, options: RouteProd
   use: (placement: SwimlanePlacement) => T): T {
   assertMermaidGraphWork(graph)
   return withPlacementRouteProductions(graph, options, producer => {
-    const { facts, checked, authority } = createRouteCandidateRead(producer)
+    const { facts, authority } = createRouteCandidateRead(producer)
     const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost)
-    const preferNext = (handle: RouteProduction): boolean => checked(handle, value => groupsNarrowerThanTitlesBy(value.input.groupRoots, producer.graph, producer.style, {
+    const preferNext = (handle: ProducedRouteGeometry): boolean => { const value = facts(handle); return groupsNarrowerThanTitlesBy(value.input.groupRoots, producer.graph, producer.style, {
       id: at => value.input.groups[at]!.id,
       width: at => value.geometry.boxes.width[value.input.groups[at]!.box]!,
       children: at => value.input.groups[at]!.children,
-    }))
+    }) }
     const candidates = policy.recipes.map(recipe => ({ strategy: recipe.strategy,
       produce: () => producer.produce(recipe.options(), policy.reuse), preferNext, detoured: () => false,
       ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
@@ -35,8 +35,9 @@ export function withSwimlanePlacement<T>(graph: MermaidGraph, options: RouteProd
     const selection = selectLayoutCandidateValues(authority, candidates, undefined, 'placement', policy.allowUncertified)
     const selected = 'uncertified' in selection ? selection.uncertified.positioned : selection.selected.positioned
     authority.retainMembership(selected)
-    return checked(selected, value => {
-      const drawing = readRouteDrawingInputs(value.produced.state)
+    const value = facts(selected)
+    {
+      const drawing = (value.produced.state).drawing
       const nodes: NodeText[] = drawing.nodes.map(row => ({ label: row.source.label, labelContent: row.source.labelContent,
         labelBlock: row.labelBlock, icon: row.source.icon, iconFallbackBlock: row.iconFallbackBlock }))
       const groups: GroupText[] = value.input.groups.map((row, at) => ({ label: row.label, labelContent: row.labelContent,
@@ -50,8 +51,7 @@ export function withSwimlanePlacement<T>(graph: MermaidGraph, options: RouteProd
         nodeBlock(at, block) { nodes[at]!.labelBlock = block }, iconBlock(at, block) { nodes[at]!.iconFallbackBlock = block },
         edgeBlock(edge, block) { edge.labelBlock = block }, groupBlock(at, block) { groups[at]!.labelBlock = block }, groupHeader(at, height) { groups[at]!.headerHeight = height },
       }, style)
-      drawing.verify()
       return use({ ...value, text: { nodes, groups } })
-    })
+    }
   })
 }

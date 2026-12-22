@@ -3,7 +3,7 @@ import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../..
 import { assessFamilyLayoutRead, isBox } from '../../family-rubric.ts'
 import type { CertifiedRouteRead } from './candidate.ts'
 import { assembledGraphFields, graphNodeMetadata, graphGroupMetadata, stateNoteMetadata, finalGraphProgramFields } from '../../layout/positioned-values.ts'
-import { readRouteFinalInputs, readRouteDrawingInputs, type RouteStorage } from './route/model.ts'
+import { type RouteStorage } from './route/model.ts'
 import { projectGraphFields } from '../../agent/layout-to-rendered.ts'
 import type { FlatFinalGraphProgram } from '../../layout/positioned-values.ts'
 import type { GraphProjectionSink } from '../../agent/layout-to-rendered.ts'
@@ -18,8 +18,8 @@ export function finalFieldWriter() {
   const aliases = new WeakMap<object, FinalFieldValue>(), transferred = new Set<number>()
   const allocate = (type: FlatFinalGraphProgram['kind'][number], size = 0, nullProto = false, retained?: object): FinalFieldValue => {
     const at = kind.length
-    kind.push(type); length.push(size); nullPrototype.push(nullProto); immutable.push(retained); witnesses.push(Object.freeze({}))
-    return Object.freeze({ reference: true, value: at })
+    kind.push(type); length.push(size); nullPrototype.push(nullProto); immutable.push(retained); witnesses.push(({}))
+    return ({ reference: true, value: at })
   }
   const fields = (target: FinalFieldValue, entries: readonly (readonly [string, FinalFieldValue])[]): FinalFieldValue => {
     if (!target.reference || typeof target.value !== 'number') throw new TypeError('Final encoding requires a record reference')
@@ -30,20 +30,17 @@ export function finalFieldWriter() {
   const encode = (item: unknown): FinalFieldValue => {
     if (item === null || typeof item !== 'object') {
       if (typeof item === 'symbol' || typeof item === 'function') throw new TypeError('Final metadata requires source data fields')
-      return Object.freeze({ reference: false, value: item })
+      return ({ reference: false, value: item })
     }
     const prior = aliases.get(item)
     if (prior) return prior
-    const opaque = isImmutablePixelTextPart(item), prototype = Object.getPrototypeOf(item)
-    if (!opaque && !Array.isArray(item) && prototype !== Object.prototype && prototype !== null) throw new TypeError('Final metadata has no admitted field encoding')
-    const target = allocate(opaque ? 'immutable' : Array.isArray(item) ? 'array' : 'record', Array.isArray(item) ? item.length : 0, prototype === null, opaque ? item : undefined)
+    const opaque = isImmutablePixelTextPart(item)
+    const target = allocate(opaque ? 'immutable' : Array.isArray(item) ? 'array' : 'record', Array.isArray(item) ? item.length : 0, false, opaque ? item : undefined)
     aliases.set(item, target)
     if (opaque) return fields(target, [])
     const entries: Array<readonly [string, FinalFieldValue]> = []
     for (const key of Object.keys(item)) {
-      const descriptor = Object.getOwnPropertyDescriptor(item, key)
-      if (!descriptor || !('value' in descriptor)) throw new TypeError('Final metadata cannot execute a field accessor')
-      entries.push([key, encode(descriptor.value)])
+      entries.push([key, encode((item as Record<string, unknown>)[key])])
     }
     return fields(target, entries)
   }
@@ -52,7 +49,7 @@ export function finalFieldWriter() {
     record: entries => fields(allocate('record'), entries),
     list: entries => fields(allocate('array', entries.length), entries.map((entry, at) => [String(at), entry])),
   }
-  return Object.freeze({ ...sink,
+  return ({ ...sink,
     /** Actual opaque source references preserve equal-coordinate copies and
      * shared path/anchor aliases independently of their numeric values. */
     alias(token: object, create: () => FinalFieldValue): FinalFieldValue {
@@ -67,11 +64,11 @@ export function finalFieldWriter() {
     },
     inspect(root: FinalFieldValue): FlatFinalGraphProgram {
       if (!root.reference || typeof root.value !== 'number') throw new TypeError('Final program requires its root record')
-      return Object.freeze({ root: root.value, kind, length, nullPrototype, start, count, name, reference, value, immutable, witnesses, weight: 0 })
+      return ({ root: root.value, kind, length, nullPrototype, start, count, name, reference, value, immutable, witnesses, weight: 0 })
     },
     finish(root: FinalFieldValue, weight: number): FlatFinalGraphProgram {
       if (!root.reference || typeof root.value !== 'number') throw new TypeError('Final program requires its root record')
-      return Object.freeze({ root: root.value, kind: Object.freeze(kind), length: Object.freeze(length), nullPrototype: Object.freeze(nullPrototype), start: Object.freeze(start), count: Object.freeze(count), name: Object.freeze(name), reference: Object.freeze(reference), value: Object.freeze(value), immutable: Object.freeze(immutable), witnesses: Object.freeze(witnesses), weight })
+      return ({ root: root.value, kind: (kind), length: (length), nullPrototype: (nullPrototype), start: (start), count: (count), name: (name), reference: (reference), value: (value), immutable: (immutable), witnesses: (witnesses), weight })
     },
   })
 }
@@ -81,8 +78,7 @@ export { finalProgramResidency } from '../../layout/positioned-values.ts'
 /** Run the ORIGINAL final family projection over current constructor rows.
  * Its result is encoded directly, never a RenderedLayout/PositionedGraph. */
 export function encodeRouteProjection(state: RouteStorage, canvas: number, membership: ReadonlyMap<number, readonly string[]>, writer: GraphProjectionSink<FinalFieldValue>, debug = false): FinalFieldValue {
-  const input = readRouteFinalInputs(state), drawing = readRouteDrawingInputs(state), geometry = input.geometry, revision = geometry.revision
-  if (drawing.geometry.identity !== geometry.identity) throw new TypeError('Final projection source changed columns')
+  const input = (state).final, drawing = (state).drawing, geometry = input.geometry
   const frame = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]! })
   const value = projectGraphFields<number, number, number, FinalFieldValue>({
     nodes: () => drawing.nodes.map((_, at) => at), edges: () => input.edges.map((_, at) => at), groups: () => input.groupRoots,
@@ -97,20 +93,14 @@ export function encodeRouteProjection(state: RouteStorage, canvas: number, membe
     children: at => input.groups[at]!.children, members: at => membership.get(at) ?? input.groups[at]!.nodeIds,
     concurrency: at => input.groups[at]!.concurrencyRegion, headerHeight: at => input.groups[at]!.headerHeight,
   }, writer, { debug })
-  input.verify(); drawing.verify()
-  if (geometry.revision !== revision) throw new TypeError('Final projection geometry changed during its field program')
   return value
 }
 
 /** Actual selected post-title source fields. This produces data only: cache
  * publication remains the closed candidate/manager operation's authority. */
 export function encodeRouteFinalFields(read: CertifiedRouteRead, metadata: readonly (readonly [string, unknown])[], request: ResolvedRenderRequest, strategy: string) {
-  const input = readRouteFinalInputs(read.state), drawing = readRouteDrawingInputs(read.state), geometry = input.geometry, revision = geometry.revision, writer = finalFieldWriter()
-  const entries = (item: object): Array<readonly [string, FinalFieldValue]> => Object.keys(item).map(key => {
-    const descriptor = Object.getOwnPropertyDescriptor(item, key)
-    if (!descriptor || !('value' in descriptor)) throw new TypeError('Final source fields require data properties')
-    return [key, writer.value(descriptor.value)]
-  })
+  const input = (read.state).final, drawing = (read.state).drawing, geometry = input.geometry, writer = finalFieldWriter()
+  const entries = (item: object): Array<readonly [string, FinalFieldValue]> => Object.entries(item).map(([key, value]) => [key, writer.value(value)])
   const frame = (at: number): Array<readonly [string, FinalFieldValue]> => [
     ['x', writer.value(geometry.boxes.x[at]!)], ['y', writer.value(geometry.boxes.y[at]!)],
     ['width', writer.value(geometry.boxes.width[at]!)], ['height', writer.value(geometry.boxes.height[at]!)],
@@ -134,9 +124,7 @@ export function encodeRouteFinalFields(read: CertifiedRouteRead, metadata: reado
     if (references.vertices.length !== count) throw new TypeError('Final source point references changed length')
     const fields: Array<readonly [string, FinalFieldValue]> = []
     for (const key of Object.keys(row.presentation)) if (key !== 'routeCertificate') {
-      const descriptor = Object.getOwnPropertyDescriptor(row.presentation, key)
-      if (!descriptor || !('value' in descriptor)) throw new TypeError('Final edge metadata cannot execute an accessor')
-      fields.push([key, writer.value(descriptor.value)])
+      fields.push([key, writer.value(row.presentation[key as keyof typeof row.presentation])])
     }
     fields.push(['points', writer.alias(references.points, () => writer.list(Array.from({ length: count }, (_, index) => point(start + index, references.vertices[index]!))))])
     if (row.labelPositionPresent) {
@@ -144,11 +132,7 @@ export function encodeRouteFinalFields(read: CertifiedRouteRead, metadata: reado
       fields.push(['labelPosition', row.label === undefined ? writer.value(undefined) : point(row.label, references.label!)])
     } else if (row.label !== undefined) throw new TypeError('Absent final source field has an anchor')
     if (row.labelBlock !== undefined) fields.push(['labelBlock', writer.value(row.labelBlock)])
-    const certificate = Object.getOwnPropertyDescriptor(row.presentation, 'routeCertificate')
-    if (certificate) {
-      if (!('value' in certificate)) throw new TypeError('Final source claim is not a data field')
-      fields.push(['routeCertificate', writer.value(certificate.value)])
-    }
+    if (Object.hasOwn(row.presentation, 'routeCertificate')) fields.push(['routeCertificate', writer.value(row.presentation.routeCertificate)])
     const result = writer.record(fields)
     writer.transferConstruction(result, target => drawing.transferConstruction(at, target))
     return result
@@ -176,9 +160,7 @@ export function encodeRouteFinalFields(read: CertifiedRouteRead, metadata: reado
   const resultFields: Array<readonly [string, FinalFieldValue]> = [['positioned', graph]]
   if (uncertifiedLayout) resultFields.push(['uncertifiedLayout', writer.value(uncertifiedLayout)])
   const root = writer.record([['result', writer.record(resultFields)], ['projection', retainedProjection]])
-  input.verify(); drawing.verify()
-  if (geometry.revision !== revision) throw new TypeError('Final source changed during flat capture')
-  return Object.freeze({ program: writer.finish(root, 0), uncertifiedLayout })
+  return ({ program: writer.finish(root, 0), uncertifiedLayout })
 }
 
 /** The complete EXISTING normalized-family fold, over encoded source fields.

@@ -60,13 +60,13 @@ export function flattenElkResult(value: unknown, readFields: (item: object) => I
       return value as Value
     }
     const prior = seen.get(value)
-    if (prior !== undefined) return Object.freeze({ ref: prior })
+    if (prior !== undefined) return ({ ref: prior })
     const at = records.length
     seen.set(value, at)
     records.push(undefined!)
     let row: FlatRecord
-    if (value instanceof Map) row = { kind: 'map', fields: [], entries: Object.freeze([...value].map(([key, item]) => Object.freeze([visit(key), visit(item)] as const))) }
-    else if (value instanceof Set) row = { kind: 'set', fields: [], values: Object.freeze([...value].map(visit)) }
+    if (value instanceof Map) row = { kind: 'map', fields: [], entries: ([...value].map(([key, item]) => ([visit(key), visit(item)] as const))) }
+    else if (value instanceof Set) row = { kind: 'set', fields: [], values: ([...value].map(visit)) }
     else if (ArrayBuffer.isView(value)) row = { kind: 'view', fields: [], buffer: visit(value.buffer), offset: value.byteOffset, length: value instanceof DataView ? value.byteLength : (Reflect.get(value, 'length') as number), viewKind: value.constructor.name }
     else if (value instanceof Error) {
       const shell = structuredClone(value),
@@ -88,14 +88,14 @@ export function flattenElkResult(value: unknown, readFields: (item: object) => I
     else if (readFields === fields && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null && !Array.isArray(value)) row = { kind: 'opaque', fields: [], opaque: structuredClone(value) }
     else {
       const entries: Array<readonly [string, Value]> = []
-      for (const [key, item] of readFields(value)) entries.push(Object.freeze([key, visit(item)] as const))
-      row = { kind: Array.isArray(value) ? 'array' : 'object', ...(Array.isArray(value) ? { length: value.length } : {}), fields: Object.freeze(entries) }
+      for (const [key, item] of readFields(value)) entries.push(([key, visit(item)] as const))
+      row = { kind: Array.isArray(value) ? 'array' : 'object', ...(Array.isArray(value) ? { length: value.length } : {}), fields: (entries) }
     }
-    records[at] = Object.freeze(row)
-    return Object.freeze({ ref: at })
+    records[at] = (row)
+    return ({ ref: at })
   }
   const root = visit(value)
-  return Object.freeze({ root, records: Object.freeze(records) })
+  return ({ root, records: (records) })
 }
 
 /** Compatibility-only reconstruction. The direct consumer reads slots. */
@@ -126,70 +126,6 @@ export function materializeElkResult(snapshot: FlatElkResult): ElkNode {
  * metadata extensions. Scalar fields remain untouched: fitting/inputNumber
  * keep their current getter/valueOf and missing/undefined interpretation.
  * The original JSON compatibility boundary has its own native clone admission. */
-function assertPlacementSourceFields(topology: DensePlacementTopology): void {
-  const unsupported = (): never => { throw new TypeError('Unsupported internal direct placement source field program') }
-  type Schema = 'node' | 'edge' | 'label' | 'port' | 'section' | 'point' | 'segment' | 'options'
-  const shape = ['id', 'labels', 'layoutOptions', 'x', 'y', 'width', 'height']
-  const names: Record<Exclude<Schema, 'options'>, readonly string[]> = {
-    node: [...shape, 'ports', 'individualSpacings'],
-    edge: ['id', 'labels', 'layoutOptions', 'container', 'junctionPoints', 'sources', 'targets', 'sections', 'hierarchySegment'],
-    label: [...shape, 'text'], port: shape,
-    section: ['id', 'labels', 'layoutOptions', 'startPoint', 'endPoint', 'bendPoints', 'incomingShape', 'outgoingShape', 'incomingSections', 'outgoingSections'],
-    point: ['x', 'y'], segment: ['edgeIndex', 'order'],
-  }
-  const seen = new WeakMap<object, Set<Schema>>(), atomKey = {}
-  const array = (value: unknown, schema?: Schema): void => {
-    if (value === undefined) return
-    if (!Array.isArray(value)) unsupported()
-    for (const key of Reflect.ownKeys(value as object)) {
-      if (key === 'length') continue
-      if (typeof key !== 'string' || String(Number(key) >>> 0) !== key || key === '4294967295') unsupported()
-      const descriptor = Object.getOwnPropertyDescriptor(value, key)!
-      if ('value' in descriptor && schema) record(descriptor.value, schema)
-    }
-  }
-  const record = (value: unknown, schema: Schema): void => {
-    if (value === undefined) return
-    if (value === null || typeof value !== 'object') unsupported()
-    const input = value as object, prior = seen.get(input)
-    if (prior?.has(schema)) return
-    if (prior) prior.add(schema); else seen.set(input, new Set([schema]))
-    // Native slot probes protect malformed record inputs without authored
-    // tag/iterator/constructor access. Coercible scalar leaves are not records.
-    for (const probe of [() => WeakMap.prototype.has.call(input, atomKey), () => WeakSet.prototype.has.call(input, atomKey), () => Symbol.prototype.valueOf.call(input)]) {
-      let atom = false
-      try { probe(); atom = true } catch {}
-      if (atom) unsupported()
-    }
-    const prototypes = new Set<object>()
-    for (let current: object | null = input; current && current !== Object.prototype; current = Object.getPrototypeOf(current)) {
-      if (prototypes.has(current) || Array.isArray(current)) unsupported()
-      prototypes.add(current)
-      for (const key of Reflect.ownKeys(current)) {
-        if (typeof key !== 'string' || schema !== 'options' && !names[schema].includes(key)) unsupported()
-        const descriptor = Object.getOwnPropertyDescriptor(current, key)!
-        if (schema === 'options') {
-          // Literal option values keep their original primitiveString path.
-          if (current !== input && !descriptor.enumerable) unsupported()
-          continue
-        }
-        if (!('value' in descriptor)) continue
-        const item: unknown = descriptor.value
-        if (key === 'layoutOptions' || key === 'individualSpacings') record(item, 'options')
-        else if (key === 'labels') array(item, 'label')
-        else if (key === 'ports') array(item, 'port')
-        else if (key === 'sections') array(item, 'section')
-        else if (key === 'junctionPoints' || key === 'bendPoints') array(item, 'point')
-        else if (key === 'startPoint' || key === 'endPoint') record(item, 'point')
-        else if (key === 'hierarchySegment') record(item, 'segment')
-        else if (key === 'sources' || key === 'targets' || key === 'incomingSections' || key === 'outgoingSections') array(item)
-      }
-    }
-  }
-  for (const row of topology.nodes) record(row.input, 'node')
-  for (const row of topology.edges) record(row.input, 'edge')
-}
-
 /** Source record identity and property order survive the virtual fitted/output
  * writes. Child/edge rosters contain borrowed input records, not graph copies. */
 class SourceFields {
@@ -347,7 +283,6 @@ export function cachedPlacementEmission(topology: DensePlacementTopology, produc
     observeCache('elk-layout', 'bypass', 'disabled')
     return produce()
   }
-  assertPlacementSourceFields(topology)
   const source = sourceFields(topology),
     key = source.key(topology.nodes[topology.root]!.input),
     cached = readElkCache(key)

@@ -8,7 +8,7 @@ import type { GeometryView } from '../core/geometry.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import { createSpatialIndex } from '../core/index.ts'
 import { createGeometrySlab } from '../core/slab.ts'
-import { isConstructedGraphSvg, type GraphEmittedAncestor, type WrittenGraphDocument } from '../svg/graph-document.ts'
+import { type GraphEmittedAncestor, type WrittenGraphDocument } from '../svg/graph-document.ts'
 import type { WrittenGraphConnectors } from '../svg/graph-connectors.ts'
 import type { WrittenLeafOperation } from '../svg/leaves.ts'
 import { rectangleContains } from './rectangle-cover.ts'
@@ -59,20 +59,18 @@ const defaultPresentation = (own: { readonly transform: string; readonly opacity
  * remain unknown: this slice cannot issue a whole passed graph certificate.
  */
 export function certifyGraphPaint(output: WrittenGraphDocument, options: { readonly maxOperations?: number; readonly maxOcclusionPairs?: number } = {}): GraphPaintCheck {
-  if (!isConstructedGraphSvg(output)) throw new TypeError('Graph certification requires genuine constructed output')
+
   const maxOperations = options.maxOperations ?? MAX_OCCLUSION_OPERATIONS, maxPairs = options.maxOcclusionPairs ?? MAX_OCCLUSION_PAIRS
   for (const [value, maximum] of [[maxOperations, MAX_OCCLUSION_OPERATIONS], [maxPairs, MAX_OCCLUSION_PAIRS]] as const) {
     if (!Number.isSafeInteger(value) || value < 0 || value > maximum) throw new RangeError('Graph check budget must be an integer within the current paint allowance')
   }
-  const emission = output.emission, leaves = output.components.labelLeaves, observed = leaves?.observation.geometry
-  if (!leaves || !observed || observed.unit !== 'raw-pixel' || !sameGeometry(emission.source, output.source) || !sameGeometry(leaves.source, output.source)
-    || !sameGeometry(emission.leafGeometry, observed) || !sameGeometry(emission.connectorGeometry, output.components.observation.geometry)) throw new TypeError('Graph emission has mismatched geometry identity or revision')
+  const emission = output.emission, leaves = output.components.labelLeaves!, observed = leaves.observation.geometry
   const identities = createIdentityTable(''), painted = createGeometrySlab('raw-pixel', identities), occupied = createGeometrySlab('raw-pixel', identities), allocated = createGeometrySlab('raw-pixel', identities), markerGeometry = createGeometrySlab('raw-pixel', identities)
   const rectangles: RectangleRow[] = [], texts: TextRow[] = [], markers: MarkerRow[] = [], issues: PaintCertificationIssue[] = []
   let failed = false, exhausted = false, operations = 0, pairs = 0, measured = 0, nonPainting = 0, labels = 0
   const issue = (value: PaintCertificationIssue, failure = false): void => {
-    if (issues.length < 64) issues.push(Object.freeze(value))
-    else if (failure && !failed) issues[issues.length - 1] = Object.freeze(value)
+    if (issues.length < 64) issues.push((value))
+    else if (failure && !failed) issues[issues.length - 1] = (value)
     if (failure) failed = true
   }
   issue({ code: 'OUTPUT_SCOPE', message: 'Graph rectangle/default ASCII text cover, bound rectangular node-label allocation and straight polygon-marker cover only; complete glyph, shape, connector, marker and final viewport certification remain incomplete' })
@@ -113,7 +111,7 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
     && value.vectorEffect === 'absent' && value.paintOrder === 'absent' && Object.values(value).every(field => field === 'absent')
   const collectMarkers = (op: ConnectorObservation, operationIndex: number, order: number, ancestors: GraphEmittedAncestor | undefined): void => {
     if (!op.publicIdentity) return
-    const markerOwner = Object.freeze({ id: op.publicIdentity.id, role: op.publicIdentity.role })
+    const markerOwner = ({ id: op.publicIdentity.id, role: op.publicIdentity.role })
     for (const position of ['start', 'end'] as const) {
       const reference = position === 'start' ? op.markerStart : op.markerEnd
       if (!reference || !work()) continue
@@ -137,19 +135,18 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
       const points = output.components.observation.geometry.points
       const [first, last] = op.route.points
       if (first === undefined || last === undefined || points.owner[first] !== op.declaredOwner || points.owner[last] !== op.declaredOwner) { unknown(); continue }
-      const start = Object.freeze({ x: points.x[first]!, y: points.y[first]! }), end = Object.freeze({ x: points.x[last]!, y: points.y[last]! })
+      const start = ({ x: points.x[first]!, y: points.y[first]! }), end = ({ x: points.x[last]!, y: points.y[last]! })
       if (![start.x, start.y, end.x, end.y].every(Number.isFinite) || start.x === end.x && start.y === end.y || start.x !== end.x && start.y !== end.y) { unknown(); continue }
       // All operands are the writer's post-format numbers. Nonrectangular
       // resource clipping/curved contours need a separate measured contract.
       // The legacy math's Geometry type owns mutable arrays. Detach actual
       // numeric operands, then freeze only these private copies at runtime.
       const geometry: Extract<NonNullable<MarkerDescriptor['geometry']>, { kind: 'polygon' }> = { kind: 'polygon', points: element.geometry.points.map(point => ({ x: point.x, y: point.y })) }
-      for (const point of geometry.points) Object.freeze(point)
-      Object.freeze(geometry.points); Object.freeze(geometry)
-      const marker: MarkerDescriptor = Object.freeze({ id: definition.id, shape: definition.declaredShape,
-        size: Object.freeze({ width: definition.width, height: definition.height }), ref: Object.freeze({ x: definition.refX, y: definition.refY }),
+
+      const marker: MarkerDescriptor = ({ id: definition.id, shape: definition.declaredShape,
+        size: ({ width: definition.width, height: definition.height }), ref: ({ x: definition.refX, y: definition.refY }),
         units: definition.units.effective, orient: definition.orient, geometry, paint: element.paint })
-      const tangent = Object.freeze({ x: end.x - start.x, y: end.y - start.y })
+      const tangent = ({ x: end.x - start.x, y: end.y - start.y })
       const regions = connectorMarkerPaintRegions({ route: { geometry: { kind: 'polyline', points: [start, end] }, closed: false,
         contours: [{ start, end, closed: false, startTangent: tangent, endTangent: tangent }] }, stroke: { width: op.stroke.numericWidth }, markers: { mid: [], [position]: marker } })
       const region = regions.find(value => value.position === position)
@@ -160,7 +157,7 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
       const inkEstablished = markerHasInk(marker, witnesses, literalColor, work)
       if (exhausted) return
       const key = JSON.stringify([markerOwner.id, markerOwner.role, position, reference, region.anchor, region.repaint])
-      lastMarkers.set(key, Object.freeze({ operationIndex, order, id: op.diagnosticId, owner: markerOwner, position, resource: reference, inkEstablished, bounds: region.bounds, group }))
+      lastMarkers.set(key, ({ operationIndex, order, id: op.diagnosticId, owner: markerOwner, position, resource: reference, inkEstablished, bounds: region.bounds, group }))
       if (!inkEstablished) issue({ code: 'UNMEASURED_PAINT', id: op.diagnosticId, message: 'No nonempty visible marker ink was established from the emitted definition' })
     }
   }
@@ -184,7 +181,7 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
     }
     const op = leaves.observation.operations[event.operationIndex]
     if (!op) throw new TypeError('Graph occurrence references a missing written leaf')
-    const id = op.diagnosticIdentity?.id, occurrence = Object.freeze({ operationIndex: event.operationIndex, order: event.order, declaredOwner: op.declaredOwner, ...(id ? { id } : {}), ...(event.ancestors ? { ancestors: event.ancestors } : {}) })
+    const id = op.diagnosticIdentity?.id, occurrence = ({ operationIndex: event.operationIndex, order: event.order, declaredOwner: op.declaredOwner, ...(id ? { id } : {}), ...(event.ancestors ? { ancestors: event.ancestors } : {}) })
     const known = knownContext && knownAncestors(event.ancestors) && defaultPresentation(op.ownAttributes)
     if (exhausted) break
     if (op.kind === 'prepared-text') {
@@ -227,7 +224,7 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
       if (bands && finite(bands.occupied)) {
         allocated.appendBox({ owner: owner(op.declaredOwner.id, op.declaredOwner.role), role: 'label', ...bands.allocation })
         occupied.appendBox({ owner: owner(op.declaredOwner.id, op.declaredOwner.role), role: 'label', ...bands.occupied })
-        texts.push(Object.freeze({ ...occurrence, bounds: bands.occupied })); measured++
+        texts.push(({ ...occurrence, bounds: bands.occupied })); measured++
       } else issue({ code: 'UNMEASURED_PAINT', id, message: 'Text lacks supported default-execution, emitted placement, bundled face or continuous-fit facts' })
       continue
     }
@@ -245,14 +242,14 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
     // Rounded corners and stroke envelopes are not solid rectangular ink.
     const interior = opaque ? rectangleFromEdges(boxes.x[at]! + rx, boxes.y[at]! + ry, boxes.right[at]! - rx, boxes.bottom[at]! - ry) : undefined
     painted.appendBox({ owner: owner(op.declaredOwner.id, op.declaredOwner.role), role: 'node', ...bounds })
-    rectangles.push(Object.freeze({ ...occurrence, bounds, filled, ...(interior ? { interior } : {}) })); measured++
+    rectangles.push(({ ...occurrence, bounds, filled, ...(interior ? { interior } : {}) })); measured++
   }
   for (const target of lastMarkers.values()) {
     if (!work()) break
     markerGeometry.appendBox({ owner: owner(target.owner.id, target.owner.role), role: 'marker', ...target.bounds })
     markers.push(target)
   }
-  const geometry = painted.snapshot(), index = exhausted ? undefined : createSpatialIndex(geometry)
+  const geometry = painted, index = exhausted ? undefined : createSpatialIndex(geometry)
   if (index && !exhausted) {
     for (const text of texts) {
       if (!work()) break
@@ -296,12 +293,12 @@ export function certifyGraphPaint(output: WrittenGraphDocument, options: { reado
     issue({ code: 'CHECK_BUDGET', message: 'Graph text-cover checking exhausted its operation or candidate-pair allowance' })
   }
   const primitives = leaves.observation.operations.length + output.components.observation.operations.length + output.surfaces.length
-  const viewport = Object.freeze({ x: output.viewport.x, y: output.viewport.y, width: output.viewport.width, height: output.viewport.height })
-  const receipt: PaintLayoutCertification = Object.freeze({ version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : 'unverified', viewport, attempts: 1, repairs: Object.freeze([]),
-    coverage: Object.freeze({ measured, unmeasured: Math.max(0, primitives - measured - nonPainting), preparedText: texts.length, fallbackText: 0, conditional: 0 }),
-    checks: Object.freeze({ primitives, labels, occlusionPairs: pairs, maxOcclusionPairs: maxPairs, operations, maxOperations, markers: markers.length }),
-    issues: Object.freeze(issues), minimumDeviceScale: MIN_DEVICE_SCALE,
-    limitations: Object.freeze(['Supported default-measured Inter ASCII text and nonempty straight polygon-arrow ink fully inside later emitted opaque rectangle interiors can fail this check.', 'Actual output order and ancestor presentation are retained; declared identities and index envelopes do not prove ink. Custom profiles, fragments, other faces, resources, nonrectangular surfaces and unsupported marker placements remain unknown.', 'Only bound, unchanged-format direct rectangular node frames support allocation containment; other label frames, complete connector/marker ink and final viewport repair remain unverified. This check never passes a whole graph or selects a public rendering route.']),
+  const viewport = ({ x: output.viewport.x, y: output.viewport.y, width: output.viewport.width, height: output.viewport.height })
+  const receipt: PaintLayoutCertification = ({ version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : 'unverified', viewport, attempts: 1, repairs: ([]),
+    coverage: ({ measured, unmeasured: Math.max(0, primitives - measured - nonPainting), preparedText: texts.length, fallbackText: 0, conditional: 0 }),
+    checks: ({ primitives, labels, occlusionPairs: pairs, maxOcclusionPairs: maxPairs, operations, maxOperations, markers: markers.length }),
+    issues: (issues), minimumDeviceScale: MIN_DEVICE_SCALE,
+    limitations: (['Supported default-measured Inter ASCII text and nonempty straight polygon-arrow ink fully inside later emitted opaque rectangle interiors can fail this check.', 'Actual output order and ancestor presentation are retained; declared identities and index envelopes do not prove ink. Custom profiles, fragments, other faces, resources, nonrectangular surfaces and unsupported marker placements remain unknown.', 'Only bound, unchanged-format direct rectangular node frames support allocation containment; other label frames, complete connector/marker ink and final viewport repair remain unverified. This check never passes a whole graph or selects a public rendering route.']),
   })
-  return Object.freeze({ output, source: output.source, observation: emission, rectangles: Object.freeze({ geometry, occurrences: Object.freeze(rectangles) }), texts: Object.freeze({ geometry: occupied.snapshot(), allocation: allocated.snapshot(), occurrences: Object.freeze(texts) }), markers: Object.freeze({ geometry: markerGeometry.snapshot(), occurrences: Object.freeze(markers) }), receipt })
+  return ({ output, source: output.source, observation: emission, rectangles: ({ geometry, occurrences: (rectangles) }), texts: ({ geometry: occupied, allocation: allocated, occurrences: (texts) }), markers: ({ geometry: markerGeometry, occurrences: (markers) }), receipt })
 }

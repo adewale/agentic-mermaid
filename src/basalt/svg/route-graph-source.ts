@@ -1,4 +1,4 @@
-import type { CachedFinalGraphProgram } from '../../shared/position-cache.ts'
+import type { CachedFinalGraphProgram } from '../../experimental/position-cache.ts'
 
 
 

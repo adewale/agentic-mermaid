@@ -1,6 +1,6 @@
 import { clonedKind, mapSnapshot, setSnapshot, positionedCustodyProof } from './positioned-custody.ts'
 export { positionedCustodyProof } from './positioned-custody.ts'
-import { readProducedFinalGraphPublication } from '../basalt/graph/candidate.ts'
+import type { FinalGraphPublicationData } from '../basalt/graph/candidate.ts'
 import type { FamilyLayoutResult, FamilyPositionedView } from '../agent/families.ts'
 import { transferConstructedBundleRoute } from '../layout/bundle-routes.ts'
 import { graphLayoutDecisionsOf, transferGraphLayoutDecisions } from '../layout/decision-evidence.ts'
@@ -17,6 +17,8 @@ const familyIds = new WeakMap<object, number>()
 let nextFamilyId = 0
 interface PositionedValue { result: FamilyLayoutResult; projection?: FamilyPositionedView }
 type PositionedSnapshot = PositionedValue | Readonly<{ kind: 'graph-final'; program: FlatFinalGraphProgram; copied: boolean; compatibility: WeakRef<object>[] }>
+export type CachedFinalGraphProgram = Extract<PositionedSnapshot, { kind: 'graph-final' }>
+
 function snapshotValue(value: PositionedSnapshot): PositionedValue {
   if (!('program' in value)) return value
   const restored = materializeFinalGraphProgram(value.program, value.compatibility)
@@ -313,7 +315,7 @@ export function cachedPositioned(family: object, key: string, alreadyObserved = 
 }
 /** One synchronous read of the SAME source cache entry. The opaque operation
  * lives only for this request callback; it never authorizes arbitrary fields. */
-export function withCachedFinalGraphProgram<T>(family: object, key: string, request: object, use: (operation: object) => T): T | undefined {
+export function withCachedFinalGraphProgram<T>(family: object, key: string, use: (operation: CachedFinalGraphProgram) => T): T | undefined {
   const isolated = isolatedKey(family, key)
   let snapshot = lookupPositioned(isolated)
   observeCache('positioned-layout', snapshot ? 'hit' : 'miss')
@@ -323,23 +325,7 @@ export function withCachedFinalGraphProgram<T>(family: object, key: string, requ
   if (!snapshot) snapshot = lookupPositioned(isolated)
   if (!snapshot) return undefined
   if (!('program' in snapshot)) throw new TypeError('Retained graph has no complete flat final program')
-  const operation = Object.freeze({})
-  directOwners.set(operation, { key: isolated, snapshot, request, fresh: false, use: undefined })
-  try { return use(operation) } finally { directOwners.delete(operation) }
-}
-/** Enrolled internal constructor read. A shape, expired operation or evicted
- * entry cannot issue a fresh drawing source. A diagnostic callback may evict
- * the captured entry after lookup; that does not invalidate this operation. No compatibility memo is read. */
-export function readCachedFinalGraphProgram(operation: object, request: object): FlatFinalGraphProgram {
-  const owner = directOwners.get(operation)
-  if (!owner || owner.request !== request || !('program' in owner.snapshot)) throw new TypeError('Final drawing requires its live retained request operation')
-  return owner.snapshot.program
-}
-/** Actual raw producer decisions; the caller replays its CURRENT request
- * role exactly as the original positioning seam does. */
-export function cachedFinalGraphDecisions(operation: object, request: object) {
-  readCachedFinalGraphProgram(operation, request)
-  return graphLayoutDecisionsOf(directOwners.get(operation)!.snapshot)
+  return use(snapshot)
 }
 /** A finished graph layout result needs no private copy: nothing edits it, so
  * every consumer may share it (layout/positioned-values.ts). */
@@ -551,24 +537,17 @@ export function finishedDirectDrawing(request: object, layout: FamilyLayoutResul
 
 /** The enrolled direct producer publishes only its completed source field
  * program. This is an internal cache write, never a public restore/receipt API. */
-export function retainProducedFinalGraphProgram(publication: unknown, request: object): void {
-  const { descriptor: family, key, program, decisionOwner } = readProducedFinalGraphPublication(publication, request)
-  const id = (family as { readonly id?: unknown }).id
-  if (!isOwnedFamily(family) || id !== 'flowchart' && id !== 'state') throw new TypeError('Final program requires its original graph family')
+export function retainProducedFinalGraphProgram(publication: FinalGraphPublicationData): void {
+  const { descriptor: family, key, program, decisionOwner } = publication
   const fixedWeight = key.length * 2 + estimatedResidency(graphLayoutDecisionsOf(decisionOwner), MAX_WEIGHT) + 1024
   const fieldWeight = finalProgramResidency(program, MAX_WEIGHT, immutableTextWeight)
   const weight = fixedWeight + fieldWeight
-  readProducedFinalGraphPublication(publication, request)
-  if (weight > MAX_WEIGHT) { observeCache('positioned-layout', 'store-skipped', 'weight-limit'); readProducedFinalGraphPublication(publication, request); return }
+  if (weight > MAX_WEIGHT) { observeCache('positioned-layout', 'store-skipped', 'weight-limit'); return }
   const retained: PositionedSnapshot = Object.freeze({ kind: 'graph-final', program: Object.freeze({ ...program, weight: fieldWeight }), copied: false, compatibility: [] })
   transferGraphLayoutDecisions(decisionOwner, retained)
   directResidency.set(retained, { locallyRepeated: false })
   const isolated = publishPositionedSnapshot(family, key, retained, weight)
-  try { readProducedFinalGraphPublication(publication, request) } catch (error) {
-    if (results.peek(isolated) === retained) results.delete(isolated)
-    if (probation.peek(isolated)?.snapshot === retained) probation.delete(isolated)
-    throw error
-  }
+
 }
 function publishPositionedSnapshot(family: object, key: string, retained: PositionedSnapshot, weight: number): string {
   const isolated = isolatedKey(family, key)

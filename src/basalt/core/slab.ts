@@ -1,4 +1,4 @@
-import type { BoxColumns, BoxInput, BoxRole, EllipseInput, GeometryCheckpoint, GeometrySlab, GeometryUnit, GeometryView, PointColumns, PointInput, PointRole } from './geometry.ts'
+import type { BoxColumns, BoxInput, BoxRole, EllipseColumns, EllipseInput, GeometryCheckpoint, GeometrySlab, GeometryUnit, GeometryView, PathColumns, PointColumns, PointInput, PointRole } from './geometry.ts'
 import type { IdentityTable } from './tables.ts'
 
 /** Transitional writer association; owned slabs carry the admitted table directly. */
@@ -6,9 +6,11 @@ export function slabUsesIdentityTable<Unit extends GeometryUnit>(slab: GeometryS
   return slab.identities === identities
 }
 
-type ColumnTable<Key extends string> = { length: number } & Record<Key, Float64Array>
+type ColumnKey = Exclude<keyof BoxColumns | keyof PointColumns | keyof PathColumns | keyof EllipseColumns, 'length' | 'role'>
 
-class Columns<Key extends string> {
+type ColumnTable<Key extends ColumnKey> = { length: number } & Record<Key, Float64Array>
+
+class Columns<Key extends ColumnKey> {
   readonly view: ColumnTable<Key>
   readonly keys: readonly Key[]
   constructor(keys: readonly Key[]) {
@@ -126,7 +128,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
         for (let i = 0; i < count; i++) if (!Object.is(points.view.x[start + i], values[i]!.x) || !Object.is(points.view.y[start + i], values[i]!.y)) { same = false; break }
         if (same) return
         if (current) {
-          const prior = []
+          const prior: Array<ReturnType<typeof points.read>> = []
           for (let i = 0; i < count; i++) prior.push(points.read(start + i))
           recordUndo(() => { for (let i = 0; i < count; i++) points.write(start + i, prior[i]!) })
         }
@@ -134,7 +136,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
       } else {
         const oldLength = points.length
         if (current) {
-          const oldPath = paths.read(at), prior = []
+          const oldPath = paths.read(at), prior: Array<ReturnType<typeof points.read>> = []
           for (let i = 0; i < oldCount; i++) prior.push(points.read(start + i))
           recordUndo(() => {
             points.truncate(oldLength); pointRoles.length = oldLength

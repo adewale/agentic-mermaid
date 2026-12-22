@@ -84,7 +84,7 @@ test('wrong types, throwing getters, cycles and configuration limits fail at adm
   const withFrontmatter = (frontmatter: unknown) => ({ ...input, meta: { ...input.meta, wrapperSource: undefined, frontmatter } })
   expect(() => admitRouteRenderInput(withFrontmatter(cyclic))).toThrow('acyclic')
   expect(() => admitRouteRenderInput(withFrontmatter({ value: Array(JSON_CONFIG_ADMISSION_LIMITS.maxItemsPerContainer + 1).fill(0) }))).toThrow('array limit')
-  expect(() => withRouteGraphRequest(input, { get nodeSpacing() { throw failure } }, {}, () => {})).toThrow(failure)
+  expect(() => withRouteGraphRequest(input, { get nodeSpacing(): number { throw failure } }, {}, () => {})).toThrow(failure)
   const options: RenderOptions = {}; Object.defineProperty(options, 'graphLayout', { enumerable: true, value: options })
   expect(() => withRouteGraphRequest(input, options, {}, () => {})).toThrow('acyclic')
 })

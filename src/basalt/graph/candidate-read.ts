@@ -14,10 +14,9 @@ import { positionedEdgeWarningIds } from '../../shared/edge-selectors.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
-import type { RouteProduction } from './produce.ts'
 import type { RouteGeometryProducer, ProducedRouteGeometry } from './production.ts'
-import { readRouteFinalInputs } from './route/model.ts'
-import { createRouteAuditLanes, routeClaimDataField } from './route/contract-lanes.ts'
+
+import { createRouteAuditLanes } from './route/contract-lanes.ts'
 import type { RouteTitle } from './route/title.ts'
 
 type Retained = { layoutCost?: LayoutCostReceipt; layoutDecision?: GraphLayoutDecision; certification?: LayoutCertificationReceipt; uncertifiedLayout?: UncertifiedLayoutReceipt; title?: RouteTitle; membership: Map<number, readonly string[]> }
@@ -25,7 +24,7 @@ type Retained = { layoutCost?: LayoutCostReceipt; layoutDecision?: GraphLayoutDe
 /** Complete source predicates over one genuine production. The scalar reads
  * below are ephemeral queries of its live slab, not positioned graph records. */
 function finalRead(produced: ProducedRouteGeometry, retained: Retained) {
-  const input = readRouteFinalInputs(produced.state), geometry = input.geometry
+  const input = (produced.state).final, geometry = input.geometry
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), notes = input.notes.notes.map((_, at) => at)
   const box = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]! })
   const nodeBox = (at: number) => box(input.nodes[at]!.box), groupBox = (at: number) => box(input.groups[at]!.box)
@@ -40,13 +39,7 @@ function finalRead(produced: ProducedRouteGeometry, retained: Retained) {
       hasArrowStart: value.hasArrowStart, hasArrowEnd: value.hasArrowEnd, startMarker: value.startMarker, endMarker: value.endMarker,
       curve: value.curve, animate: value.animate, animation: value.animation, inlineStyle: value.inlineStyle, classNames: value.classNames }
   }
-  const claim = (at: number) => {
-    const value = input.edges[at]!.routeCertificate
-    if (value === undefined) return undefined
-    if (!value || typeof value !== 'object') throw new TypeError('Final assessment requires data route claims')
-    routeClaimDataField(value, 'invariant')
-    return value
-  }
+  const claim = (at: number) => input.edges[at]!.presentation.routeCertificate
   const warnings = () => { const ids = positionedEdgeWarningIds(input.edges.map(row => row.presentation)); return (at: number) => ids.get(edge(at))! }
   const group = (at: number) => ({ ...groupBox(at), id: input.groups[at]!.id, headerHeight: input.groups[at]!.headerHeight, labelBlock: input.groups[at]!.labelBlock, concurrencyRegion: input.groups[at]!.concurrencyRegion })
   const children = (at: number) => input.groups[at]!.children
@@ -58,7 +51,7 @@ function finalRead(produced: ProducedRouteGeometry, retained: Retained) {
     groupBox, groupFrame(at) { const value = groupBox(at); return rectangleFromSize(value.x, value.y, value.width, value.height) },
     groupWidth: at => geometry.boxes.width[input.groups[at]!.box]!, entersOrLeaves: (at, start, end) => routeEntersOrLeavesGroup(groupBox(at), start, end),
     children, membership: at => retained.membership.get(at) ?? input.groups[at]!.nodeIds,
-    retainMembership(at, members) { retained.membership.set(at, Object.freeze(members)) },
+    retainMembership(at, members) { retained.membership.set(at, (members)) },
     concurrency: at => input.groups[at]!.concurrencyRegion, sideHeader: at => input.groups[at]!.sideHeader,
     header(at) {
       const row = input.groups[at]!, block = row.labelBlock
@@ -71,13 +64,7 @@ function finalRead(produced: ProducedRouteGeometry, retained: Retained) {
     width: () => geometry.boxes.width[produced.canvas]!, height: () => geometry.boxes.height[produced.canvas]!,
     title() { const title = retained.title; return title ? { text: title.text, block: title.block, ...input.point(title.anchor) } : undefined },
   }
-  const verify = (revision: number): void => {
-    const current = readRouteFinalInputs(produced.state)
-    current.verify(); current.notes.verify()
-    if (current.geometry !== geometry || current.geometry.revision !== revision) throw new TypeError('Final candidate geometry changed during assessment')
-  }
   const assess = () => {
-    const revision = geometry.revision
     const inside = (at: number): boolean => {
       const visit = (groups: readonly number[]): boolean => groups.some(group => nodeBodyInsideGroup(nodeBox(at), groupBox(group)) || visit(children(group)))
       return visit(input.groupRoots)
@@ -102,42 +89,35 @@ function finalRead(produced: ProducedRouteGeometry, retained: Retained) {
       portRate() { const value = portGeometryCounts(nodes, edges, read.nodeId, shape, edge, points); return value.measured ? value.attached / value.measured : 1 },
       peerDelta: () => peerGeometryBarycenterDelta({ nodes, edges, id: read.nodeId, shape, edge, inside }, produced.graph),
     }, true)
-    verify(revision)
     return result
   }
-  return { input, geometry, read, assess, verify }
+  return { input, geometry, read, assess }
 }
 
 
 /** The existing full source assessment authority over authenticated productions.
  * This owns no request, title projection, publication or final receipt issuer. */
 export function createRouteCandidateRead<Produced extends ProducedRouteGeometry>(producer: RouteGeometryProducer<Produced>) {
-  const retained = new Map<RouteProduction, Retained>()
-  const facts = (handle: RouteProduction) => {
-    const produced = producer.read(handle)
+  const retained = new Map<Produced, Retained>()
+  const facts = (handle: Produced) => {
+    const produced = handle
     let value = retained.get(handle)
     if (!value) { value = { membership: new Map() }; retained.set(handle, value) }
     return { produced, retained: value, ...finalRead(produced, value) }
   }
-  const checked = <Value>(handle: RouteProduction, run: (value: ReturnType<typeof facts>) => Value): Value => {
-    const value = facts(handle), revision = value.geometry.revision
-    const result = run(value)
-    value.verify(revision)
-    return result
-  }
-  const authority: FinalCandidateAuthority<RouteProduction> = {
-    correspondence: handle => checked(handle, value => layoutCorrespondenceFindings(value.input.authored, value.read, value.input.style)),
-    baseGeometry: handle => checked(handle, value => layoutGeometryBaseViolations(value.read)),
-    geometry: handle => checked(handle, value => layoutGeometryFindings(value.read)),
-    assess: handle => checked(handle, value => value.assess()),
-    area: handle => checked(handle, value => value.read.width() * value.read.height()),
-    routeContacts: handle => checked(handle, value => measureRouteContacts(value.read.edges.map(at => ({ points: value.read.points(at), visible: value.read.edge(at).style !== 'invisible', ends: [value.read.edge(at).source, value.read.edge(at).target] })))),
+  const authority: FinalCandidateAuthority<Produced> = {
+    correspondence: handle => { const value = facts(handle); return layoutCorrespondenceFindings(value.input.authored, value.read, value.input.style) },
+    baseGeometry: handle => { const value = facts(handle); return layoutGeometryBaseViolations(value.read) },
+    geometry: handle => { const value = facts(handle); return layoutGeometryFindings(value.read) },
+    assess: handle => { const value = facts(handle); return value.assess() },
+    area: handle => { const value = facts(handle); return value.read.width() * value.read.height() },
+    routeContacts: handle => { const value = facts(handle); return measureRouteContacts(value.read.edges.map(at => ({ points: value.read.points(at), visible: value.read.edge(at).style !== 'invisible', ends: [value.read.edge(at).source, value.read.edge(at).target] }))) },
     retainMetrics: (handle, metrics, unreadable) => layoutOptimization()?.retainComparisonMetrics(handle, metrics, unreadable),
     optionalBudgetExceeded: error => layoutOptimization()?.isOptionalLayoutBudgetExceeded(error),
     withinPreferenceBudget: () => withinLayoutPreferenceBudget(producer.graph),
-    retainMembership: handle => checked(handle, value => retainLayoutMembership(value.input.authored, value.read)),
+    retainMembership: handle => { const value = facts(handle); return retainLayoutMembership(value.input.authored, value.read) },
     retainReceipt(handle, receipt) { const value = facts(handle); value.retained.certification = receipt; return handle },
     retainUncertified(handle, receipt) { const value = facts(handle); delete value.retained.certification; value.retained.uncertifiedLayout = receipt; return handle },
   }
-  return { facts, checked, authority }
+  return { facts, authority }
 }

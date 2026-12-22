@@ -195,20 +195,20 @@ function emitPlacement(topology: DensePlacementTopology, reuse?: LayerReuse): Pl
   solver.emit(graph, {
     shape(element, value, kind, scope) {
       const at = kind === 'graph' ? root : kind === 'node' ? nodeHandles.get(element as LayoutNode)! : kind === 'port' ? portHandles.get(element as LayoutPort)! : labelHandles.get(element as LayoutLabel)!
-      events.push(Object.freeze({ kind, at, scope: scopeHandle(scope), x: value.x, y: value.y, width: value.width, height: value.height }))
+      events.push(({ kind, at, scope: scopeHandle(scope), x: value.x, y: value.y, width: value.width, height: value.height }))
     },
     edge(edge, value, scope) {
       const at = edgeHandles.get(edge)!
       events.push(
-        Object.freeze({
+        ({
           kind: 'edge',
           at,
           scope: scopeHandle(scope),
           container: scopeHandle(edge.containerGraph ?? scope),
           ...(value
             ? {
-                points: Object.freeze([value.startPoint, ...value.bendPoints(), value.endPoint].map(point => Object.freeze({ x: point.x, y: point.y }))),
-                junctions: Object.freeze((value.junctionPoints() ?? []).map(point => Object.freeze({ x: point.x, y: point.y }))),
+                points: ([value.startPoint, ...value.bendPoints(), value.endPoint].map(point => ({ x: point.x, y: point.y }))),
+                junctions: ((value.junctionPoints() ?? []).map(point => ({ x: point.x, y: point.y }))),
                 incomingShape: value.incomingShape as number,
                 outgoingShape: value.outgoingShape as number,
               }
@@ -217,14 +217,14 @@ function emitPlacement(topology: DensePlacementTopology, reuse?: LayerReuse): Pl
       )
     },
   })
-  return Object.freeze({
-    events: Object.freeze(events),
-    parents: Object.freeze(parentHandles),
-    nodeLabels: Object.freeze(nodeLabels.map(value => Object.freeze(value))),
-    nodePorts: Object.freeze(nodePorts.map(value => Object.freeze(value))),
-    ports: Object.freeze(portInputs.map(input => Object.freeze({ ...input, labels: Object.freeze(input.labels) }))),
-    labels: Object.freeze(labelInputs.map(value => Object.freeze(value))),
-    edgeLabels: Object.freeze(edgeLabels.map(value => Object.freeze(value))),
+  return ({
+    events: (events),
+    parents: (parentHandles),
+    nodeLabels: (nodeLabels.map(value => (value))),
+    nodePorts: (nodePorts.map(value => (value))),
+    ports: (portInputs.map(input => ({ ...input, labels: (input.labels) }))),
+    labels: (labelInputs.map(value => (value))),
+    edgeLabels: (edgeLabels.map(value => (value))),
   })
 }
 
@@ -307,48 +307,46 @@ function materializePlacement(topology: DensePlacementTopology, owners: Placemen
       const junctions: number[] = []
       if (value?.points) {
         const points = value.points,
-          pointStart = slab.points.x.length
+          pointStart = slab.points.length
         for (const value of points) point(value)
         path = slab.appendPath({ owner, pointStart, pointCount: points.length })
         for (const junction of value.junctions ?? []) junctions.push(point(junction))
       }
-      placedEdges[at] = Object.freeze({
+      placedEdges[at] = ({
         id: row.input.id,
         owner,
         host: event.scope,
-        sources: Object.freeze([...topology.sources[at]!]),
-        targets: Object.freeze([...topology.targets[at]!]),
+        sources: ([...topology.sources[at]!]),
+        targets: ([...topology.targets[at]!]),
         container: event.container,
-        labels: Object.freeze(edgeLabels[at]!),
+        labels: (edgeLabels[at]!),
         ...(path !== undefined ? { path } : {}),
-        junctions: Object.freeze(junctions),
+        junctions: (junctions),
         ...(value?.points ? { incomingShape: value.incomingShape as number, outgoingShape: value.outgoingShape as number } : {}),
       })
     }
   }
   for (const at of topology.nodes.keys()) if (nodeBoxes[at] === undefined) throw new Error('Direct kernel omitted an authored node')
   for (const at of topology.edges.keys()) if (!placedEdges[at]) throw new Error('Direct kernel omitted an authored edge')
-  return Object.freeze({
+  return ({
     identities: owners.identities,
     geometry: slab,
     root,
-    nodes: Object.freeze(
-      topology.nodes.map((row, at) =>
-        Object.freeze({
+    nodes: (topology.nodes.map((row, at) =>
+        ({
           id: row.input.id,
           owner: nodeOwners[at]!,
           parent: emission.parents[at],
           box: nodeBoxes[at]!,
-          ...(row.children ? { children: Object.freeze([...row.children]) } : {}),
-          ...(row.edges ? { edges: Object.freeze([...row.edges]) } : {}),
-          labels: Object.freeze(nodeLabels[at]!),
-          ports: Object.freeze(nodePorts[at]!),
+          ...(row.children ? { children: ([...row.children]) } : {}),
+          ...(row.edges ? { edges: ([...row.edges]) } : {}),
+          labels: (nodeLabels[at]!),
+          ports: (nodePorts[at]!),
         }),
-      ),
-    ),
-    ports: Object.freeze(portInputs.map((input, at) => Object.freeze({ ...input, box: portBoxes[at]!, point: portPoints[at]!, labels: Object.freeze(input.labels) }))),
-    labels: Object.freeze(labelInputs.map((input, at) => Object.freeze({ ...(input.id !== undefined ? { id: input.id } : {}), ...(input.text !== undefined ? { text: input.text } : {}), frame: input.frame, box: labelBoxes[at]! }))),
-    edges: Object.freeze(placedEdges),
+      )),
+    ports: (portInputs.map((input, at) => ({ ...input, box: portBoxes[at]!, point: portPoints[at]!, labels: (input.labels) }))),
+    labels: (labelInputs.map((input, at) => ({ ...(input.id !== undefined ? { id: input.id } : {}), ...(input.text !== undefined ? { text: input.text } : {}), frame: input.frame, box: labelBoxes[at]! }))),
+    edges: (placedEdges),
   })
 }
 
@@ -363,10 +361,10 @@ function placeSingleNode(topology: DensePlacementTopology, owners: PlacementOwne
   const rootX = row.input.x ?? 0, rootY = row.input.y ?? 0, rootLeft = snapToLayoutGrid(rootX), rootTop = snapToLayoutGrid(rootY), nodeX = rootX + padding, nodeY = rootY + padding
   const rootBox = append(owners.root, 'region', rootLeft, rootTop, snapToLayoutGrid(rootX + outer.width) - rootLeft, snapToLayoutGrid(rootY + outer.height) - rootTop), left = snapToLayoutGrid(nodeX), top = snapToLayoutGrid(nodeY)
   const childBox = append(identity, 'node', left, top, width, height)
-  const labels: PlacedLabel[] = (input.input.labels ?? []).map(value => Object.freeze({ id: value.id, text: value.text, frame: child, box: append(identity, 'label', snapToLayoutGrid(nodeX + (value.x ?? 0)), snapToLayoutGrid(nodeY + (value.y ?? 0)), fitSizeToLayoutGrid(value.width ?? 0), fitSizeToLayoutGrid(value.height ?? 0)) }))
+  const labels: PlacedLabel[] = (input.input.labels ?? []).map(value => ({ id: value.id, text: value.text, frame: child, box: append(identity, 'label', snapToLayoutGrid(nodeX + (value.x ?? 0)), snapToLayoutGrid(nodeY + (value.y ?? 0)), fitSizeToLayoutGrid(value.width ?? 0), fitSizeToLayoutGrid(value.height ?? 0)) }))
   const nodes: PlacedNode[] = []
-  nodes[root] = Object.freeze({ id: row.input.id, owner: owners.root, box: rootBox, children: Object.freeze([child]), edges: Object.freeze([]), labels: Object.freeze([]), ports: Object.freeze([]) })
-  nodes[child] = Object.freeze({ id: input.input.id, owner: identity, parent: root, box: childBox, labels: Object.freeze(labels.map((_, i) => i)), ports: Object.freeze([]) })
+  nodes[root] = ({ id: row.input.id, owner: owners.root, box: rootBox, children: ([child]), edges: ([]), labels: ([]), ports: ([]) })
+  nodes[child] = ({ id: input.input.id, owner: identity, parent: root, box: childBox, labels: (labels.map((_, i) => i)), ports: ([]) })
   if (nodes.length !== topology.nodes.length || topology.nodes.some((_, at) => !nodes[at])) throw new Error('Direct singleton topology has unreachable nodes')
-  return Object.freeze({ identities: owners.identities, geometry: slab, root, nodes: Object.freeze(nodes), labels: Object.freeze(labels), ports: Object.freeze([]), edges: Object.freeze([]) })
+  return ({ identities: owners.identities, geometry: slab, root, nodes: (nodes), labels: (labels), ports: ([]), edges: ([]) })
 }
