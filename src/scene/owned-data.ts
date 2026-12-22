@@ -50,7 +50,7 @@ function visitOwnedProperty(pay: (count?: number) => boolean, visit: () => void)
   visit()
 }
 
-export function freezeOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean = () => true, depth = 0, materializeDeferred = false): T {
+function freezeOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean = () => true, depth = 0, materializeDeferred = false): T {
   return visitOwnedDrawingData(value, pay, depth, materializeDeferred, true)
 }
 /** Account actual owned data without freezing or copying caller/source data.
