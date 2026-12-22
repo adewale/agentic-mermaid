@@ -1,4 +1,5 @@
-import { positionedFinalRead, positionedHeaderRouteFindings, layoutHeaderRouteFindings } from './final-geometry-read.ts'
+import { positionedFinalRead } from './positioned-final-read.ts'
+import { positionedHeaderRouteFindings, layoutHeaderRouteFindings } from './final-geometry-read.ts'
 export { positionedHeaderRouteFindings, layoutHeaderRouteFindings } from './final-geometry-read.ts'
 import { frameContains, PRODUCER_ROUNDOFF, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
 import { assessLayout, hardViolations, measureLayoutRouteContacts, type RubricMetrics, type RubricResult } from '../layout-rubric.ts'

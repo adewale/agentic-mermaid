@@ -33,10 +33,11 @@ import { drawDirect } from '../scene/direct-drawing.ts'
 import { directDrawingOf, drawingHeaderFields, type DrawingProducer } from '../scene/drawing.ts'
 import { createOwnedDirectPaintRecorder, paintPrimitiveReadSource, scenePrimitiveMatrix, scenePrimitiveUntransformed } from '../scene/inspection.ts'
 import { createDirectPaintEmission, directEmissionWorkOf, hasDirectEmissionOccurrence, createPaintWork, readDirectPaintHeader, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
-import { certifyDirectPaint, paintPathRings } from '../scene/paint-certification.ts'
+import { certifyDirectPaint, paintFailureIsDrawable, paintPathRings } from '../scene/paint-certification.ts'
 import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.ts'
 import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
 import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
+import { canonicalTextDigest } from '../render-contract.ts'
 import { inspectWrittenGraphPaint, certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
@@ -44,7 +45,7 @@ import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import type { DiagramColors } from '../theme.ts'
-import { writeGraphDocument, writeFinalGraphSvg, isConstructedGraphSvg, readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
+import { writeGraphDocument, writeFinalGraphSvg, finishWrittenGraphSvg, isConstructedGraphSvg, readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
 import { lowerGraphScene, lowerGraphDrawing, graphDrawingAppearance } from '../renderer.ts'
 import { recordGraphDocument, recordRouteGraphDocument, writeRouteGraphSvg, isRecordedGraphDocument, recordGraphConnectors, writeGraphConnectors, readRecordedGraphEmissionWork } from '../basalt/svg/graph-connectors.ts'
 import { recordGraphNode, writeGraphNode } from '../basalt/svg/graph-node.ts'
@@ -2404,5 +2405,138 @@ describe('Basalt whole ordinary image placeholder program', () => {
     expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
     expect(written.svg).toContain('data-image-src="https://example.com/a.png"')
     expect(() => writeDirectRectangleSvg('flowchart TD\nA@{ img: "https://example.com/a.png", label: "Image" }')).toThrow()
+  })
+})
+
+
+describe('Basalt authentic final output gate', () => {
+  test('binds final bytes, diagnostics and digest to the retained request once', () => {
+    const source = '---\ntitle: Actual secured title\n---\nflowchart LR\nA[Alpha]'
+    for (const options of [{}, { compact: true, idPrefix: 'secured-', font: 'IBM Plex Sans' }, { security: 'strict', transparent: true }] satisfies RenderOptions[]) {
+      const value = nativeRouteRequest(source, options), output = writeRouteGraphSvg(value.state, value.canvas, value.request)
+      const result = finishWrittenGraphSvg(output), expected = applyOutputSecurityPolicy(output.svg, options.security)
+      expect(result.output).toBe(output)
+      expect(result.svg).toBe(renderMermaidSVG(source, options))
+      expect(result.svg).toBe(expected.svg)
+      expect(result.diagnostics).toEqual(expected.diagnostics)
+      expect(result.outputDigest).toBe(canonicalTextDigest(JSON.stringify(output.svg)))
+      expect(result.paint.outputDigest).toBe(result.outputDigest)
+      expect(result.paint.status).toBe('unverified')
+      expect(Object.isFrozen(result)).toBe(true)
+      expect(Object.isFrozen(result.diagnostics)).toBe(true)
+      expect(finishWrittenGraphSvg(output)).toBe(result)
+      expect(() => finishWrittenGraphSvg({ ...output })).toThrow('authentic written document')
+      const checkpoint = value.state.checkpoint()
+      value.state.geometry.appendPoint({ owner: 0, role: 'shape-vertex', x: 1, y: 2 })
+      value.state.rollback(checkpoint)
+      expect(() => finishWrittenGraphSvg(output)).toThrow()
+    }
+  })
+
+  test('refuses backend and substituted finishing projections without publishing a completion', () => {
+    const source = 'flowchart LR\nA[Actual source]'
+    const value = nativeRouteRequest(source), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    expect(() => finishWrittenGraphSvg(writeGraphDocument(recorded))).toThrow('authentic final document')
+    const substituted = writeFinalGraphSvg(recorded, { title: 'Caller title', idPrefix: 'caller-' })
+    expect(() => finishWrittenGraphSvg(substituted)).toThrow('retained request projection')
+    expect(() => finishWrittenGraphSvg(substituted)).toThrow('retained request projection')
+    const accessorProjection = writeFinalGraphSvg(recorded, { get title() { return undefined } })
+    expect(finishWrittenGraphSvg(accessorProjection).output).toBe(accessorProjection)
+    const output = writeFinalGraphSvg(recorded)
+    expect(finishWrittenGraphSvg(output).output).toBe(output)
+  })
+
+  test('binds actual proxy values without rereading a descriptor recipe', () => {
+    const value = nativeRouteRequest('flowchart LR\nA --> B', { idPrefix: 'actual-' })
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    let reads = 0
+    const options = new Proxy({ idPrefix: 'actual-' }, { get(target, key, receiver) {
+      if (key === 'idPrefix') return ++reads === 1 ? 'actual-' : 'foreign-'
+      return Reflect.get(target, key, receiver)
+    } })
+    const output = writeFinalGraphSvg(recorded, options)
+    expect(reads).toBe(1)
+    expect(output.svg).toContain('actual-')
+    expect(finishWrittenGraphSvg(output).svg).toBe(output.svg)
+    const foreign = writeFinalGraphSvg(recorded, new Proxy({ idPrefix: 'actual-' }, { get(target, key, receiver) {
+      return key === 'idPrefix' ? 'foreign-' : Reflect.get(target, key, receiver)
+    } }))
+    expect(foreign.svg).toContain('foreign-')
+    expect(() => finishWrittenGraphSvg(foreign)).toThrow('retained request projection')
+    let titles = 0
+    const unstable = writeFinalGraphSvg(recorded, { get title() { return ++titles === 1 ? undefined : 'Changed while writing' } })
+    expect(unstable.svg).toContain('Changed while writing')
+    expect(() => finishWrittenGraphSvg(unstable)).toThrow('authentic final document')
+  })
+
+  test('retains all original failures at the genuine 64-issue boundary', () => {
+    const source = 'flowchart LR\nA[Wide actual target] -->|C0| B\n' + Array.from({ length: 69 }, (_, at) => `A -->|C${at + 1}| B`).join('\n')
+    const value = nativeRouteRequest(source, {}, {}, state => {
+      const body = state.box(state.nodes[0]!.box)
+      for (let at = 0; at < state.edges.length; at++) state.setLabel(at, { x: body.x + body.width / 2, y: body.y + body.height / 2 })
+    })
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+    const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
+    const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
+    const actual = certifyWrittenGraphPaint(output)
+    expect(expected.issues.length).toBe(64)
+    expect(actual.checks).toEqual(expected.checks)
+    expect(actual.status).toBe(expected.status)
+    expect(actual.issues.filter(issue => issue.id !== 'written-graph') as typeof expected.issues).toEqual(expected.issues)
+    expect(actual.issues.length).toBe(expected.issues.length)
+    expect(paintFailureIsDrawable(actual)).toBe(paintFailureIsDrawable(expected))
+  })
+
+  test('preserves drawable report failures just below the issue cap', () => {
+    const source = 'flowchart LR\n' + Array.from({ length: 63 }, (_, at) => `A${at}[Wide actual target] -->|C${at}| B${at}`).join('\n')
+    const value = nativeRouteRequest(source, {}, {}, state => {
+      for (let at = 0; at < state.edges.length; at++) {
+        const node = state.nodes.find(node => node.source.id === `A${at}`)!, body = state.box(node.box)
+        state.setLabel(at, { x: body.x + body.width / 2, y: body.y + body.height / 2 })
+      }
+    })
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+    const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
+    const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
+    const actual = certifyWrittenGraphPaint(output)
+    expect(expected.issues.length).toBe(63)
+    expect(actual.issues).toEqual(expected.issues)
+    expect(actual.checks).toEqual(expected.checks)
+    expect(paintFailureIsDrawable(expected)).toBe(true)
+    expect(paintFailureIsDrawable(actual)).toBe(true)
+    expect(finishWrittenGraphSvg(output).paint.status).toBe('failed')
+  })
+
+  test('preserves original raw header admission before formatted output', () => {
+    const source = 'flowchart LR\nA[Original raw header]'
+    for (const width of [1_000_000, 1_000_000.000000001]) {
+      const value = nativeRouteRequest(source)
+      const frame = value.state.box(value.canvas)
+      value.state.geometry.setBox(value.canvas, { owner: value.state.geometry.boxes.owner[value.canvas]!, role: 'region', ...rectangleFromSize(frame.x, frame.y, width, frame.height) })
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+      const oracle = currentGraphWriterOracle(value, source, {}, recorded)
+      expect(Number(formatSvgNumber(width))).toBe(width)
+      if (width > 1_000_000) {
+        expect(() => drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)).toThrow('scene.width')
+        expect(() => finishWrittenGraphSvg(output)).toThrow('scene.width')
+      } else {
+        expect(drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true).svg).toBe(writeGraphDocument(recorded).svg)
+        expect(finishWrittenGraphSvg(output).svg).toBe(output.svg)
+      }
+    }
+  })
+
+  test('keeps a genuine known paint failure failed after security and hashing', () => {
+    const value = nativeRouteRequest('flowchart LR\nA[Wide actual target] -->|Covered| B', {}, {}, state => {
+      const row = state.nodes[0]!, body = state.box(row.box)
+      state.setLabel(0, { x: body.x + body.width / 2, y: body.y + body.height / 2 })
+    })
+    const output = writeRouteGraphSvg(value.state, value.canvas, value.request), result = finishWrittenGraphSvg(output)
+    expect(result.paint.status).toBe('failed')
+    expect(result.paint.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED')
+    expect(inspectWrittenGraphPaint(output).complete).toBe(false)
+    expect(result.paint.limitations).toContain('Written operation binding and final output-security/digest qualification are incomplete')
+    expect(result.svg).toBe(output.svg)
+    expect(finishWrittenGraphSvg(output)).toBe(result)
   })
 })

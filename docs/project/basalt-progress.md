@@ -10,7 +10,7 @@ integration decisions and evidence; it is not a second backlog.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
 - Active AM lanes: `basalt/writer`, `basalt/certify-next`, and oracle
-  `basalt/viewport`. The completed `basalt/svg-leaf` and earlier
+  `basalt/payload-current`. Completed `basalt/viewport`, `basalt/svg-leaf` and earlier
   `basalt/payload-fix`, completed source Node
   compatibility `basalt/upper-interop`, and isolated `basalt/upper-interop-probe`
   remain archived with their original evidence. Original
@@ -28,8 +28,9 @@ integration decisions and evidence; it is not a second backlog.
   ordinary cold candidate/canvas/title production and full numeric layout
   controller, cold balanced search and same-slab junction expansion are integrated.
   The lower ELK and ordinary positioned/final caches are integrated. Finished
-  drawing/output retention, cold viewport and Swimlane, and end-to-end public
-  qualification remain open. Authenticated final facts and
+  drawing/output retention, cold Swimlane, complete paint/budget qualification
+  and end-to-end public qualification remain open. Ordinary cold viewport and
+  warm Swimlane writing are integrated. Authenticated final facts and
   source layout receipts are separate from the still-unverified paint status.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
@@ -89,6 +90,58 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Source constructors and repaired final gate qualified together
+
+- Integrated07ca/6c3/f017/183 as5677e140b/3a443f51a/c434237c5/4051c81fd.
+  Final completion binds actual consumed option values, authentic raw-header
+  admission, original paint/refusal, selected nonrewriting security gate and
+  original digest to one genuine output/request. Existing output authority
+  keeps a once-only completion and reauthenticates repeats. No caller descriptor
+  recipe, copied proof, new registry or passed paint status enters this path.
+- Preserve actual failures: proxy recipe falsely authorized foreign namespace;
+  development issue displaced real64th issue and changed63-issue refusal;
+  missing raw-header admission accepted8 old public refusals. All are repaired
+  at their owners. Failed issue lists/counts remain exact; nonfailed paint is
+  still unverified. Header max1e6 is admitted and actual just-above is refused;
+  the initial claimed formatter rounding was disproved and retained separately.
+- Clean183/9dd final manifest:298/298 full receipt/evidence/work comparisons,
+  278/278 admitted final bytes/security diagnostics/digests and14 matching old
+  public refusals. Includes main235/knownfailure64/pressure8, true63/64issue
+  ledgers and actual raw-header boundaries. Manifest SHA
+  74ab2eaecf269eb468ae4b02ca0d3d3b0a2e7b5e9ff6a6ccb93bf892afe6adf4.
+- Integrated934 asd41826fba: coalesced text clusters receive custody only at
+  actual source allocations. Existing owner slot distinguishes array birth from
+  sealed immutable data; unknown Proxy/method/species/from/split paths remain
+  untouched/unqualified. Fresh9/9 viewport126 checks and5/5 text/alias checks
+  across8 constructor outputs match9dd; only intended cluster freezing differs.
+  The real soft-hyphen239px/one-alternative case now works without guard waiver.
+- Integrated988 as746638ec7: shared whole Swimlane controller retains old
+  compatibility output, fresh access factory per retry and exact lane-roster
+  declaration point. No direct storage/capability/guard is introduced. Frozen
+ 34/34 source fields/receipts/cache/aliases/mutability/weights/Get traces exact.
+  Core found two remaining Group.x/y reads; runtime5be4ce175 uses the existing
+  frame reader at those original sites. Default adapter remains identity.
+- Root union:413 tests passed plus one upstream stdin EPERM; exact elevated
+  retry1/5 passes (414 cases across9 files). Source descriptor2/19 recheck passes.
+  Public SVG656/656 exact atd418, lint22 plus frame fix, final core then pinned
+  repo pass. Earlier readonly comparison typing is erased5c3a2fba0; all initial
+  failures stay in source-controller-custody-final-gate-integration-*.
+- No whole paint/P retention or cutover: lane/-90 full read and intermediate
+  raw/transformed byte admission remain open. Cold Swimlane constructor is
+  active. Standard ESM+DTS build at `ffb5fad89` passed; unchanged canonical G8
+  report failed 67 byte ceilings across 24 families. Startup 19381/7543/6685
+  and Flow/State pass their raw/gzip/Brotli ceilings; shared core is
+  568611/183873/153441 bytes. Artifacts: current-ffb-* in
+  /workspace/basalt-artifacts/payload. Integrated header-only dependency split
+  `0e9`/`d382` as `e01f5f7f3`/`c262dae14`: shared download shrinks
+  2141/768/394 raw/gzip/Brotli bytes; the unchanged gate still fails 67/24.
+  Flow gains 195/43/232 bytes of chunk overhead and remains within ceilings.
+  Frozen source/cache 30/30 and four weights match; owning 281 plus exact
+  elevated IPC retry pass. Root header 20/20, lint and serial core/repo pass.
+  `header-leaf-*` retains evidence. No ceiling changes or performance claim.
+- Remote watchdog08:05 verified all four active heads within30minutes; next
+  due09:05. The payload lane now replaces the completed viewport lane.
 
 ### 2026-12-22 — Actual conditional viewport outcomes retained
 

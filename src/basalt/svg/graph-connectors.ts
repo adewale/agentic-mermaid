@@ -1826,6 +1826,22 @@ export function assertRecordedGraphSource(recorded: RecordedGraphConnectors): vo
   nativeRecords.get(recorded)?.verify()
   if (recorded.labelList) assertLeafPaintListCurrent(recorded.labelList)
 }
+/** The actual retained request of a direct source record, never caller metadata. */
+export function readRecordedGraphRequest(recorded: RecordedGraphDocument): ResolvedRenderRequest {
+  assertRecordedGraphSource(recorded)
+  const native = nativeRecords.get(recorded)
+  if (!native) throw new TypeError('Final graph output requires its genuine direct request')
+  return native.request
+}
+
+/** Actual RAW whole-producer return, distinct from its formatted paint header. */
+export function readRecordedGraphDrawingHeader(recorded: RecordedGraphDocument): Omit<SceneDoc, 'parts'> {
+  assertRecordedGraphSource(recorded)
+  const record = owned.get(recorded)
+  if (!nativeRecords.has(recorded) || record?.kind !== 'record' || !record.finalHeader) throw new TypeError('Final graph output requires its genuine raw drawing header')
+  return record.finalHeader
+}
+
 /** Scope of the original joined producer, never inferred from emitted kinds. */
 export function hasOriginalViewportRouteSource(recorded: RecordedGraphDocument): boolean {
   assertRecordedGraphSource(recorded)

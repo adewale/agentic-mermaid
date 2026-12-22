@@ -2,7 +2,7 @@ import { readConnectorEndpointAnchors } from '../../scene/connector-geometry.ts'
 import { createReadPaintRecorder, shapePaints, textPaints, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type DirectPaintReadSource, type ConnectorPaintRead } from '../../scene/inspection.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
 import { paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, preparedTextSourceBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, type PaintBoundsScalar } from '../../scene/bounds.ts'
-import { certifyPaintReads, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
+import { certifyPaintReads, MAX_ISSUES, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { preparedTextLayout } from '../../scene/text-layout.ts'
 import { directPaintOccurrenceMatrix } from '../../scene/inspection.ts'
 import type { MarkPaint, SceneTransform } from '../../scene/ir.ts'
@@ -215,5 +215,14 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
  * gaps; no bounded substitute or final output digest/status is promoted. */
 export function certifyWrittenGraphPaint(output: WrittenGraphDocument): PaintLayoutCertification {
   const read = inspectWrittenGraphPaint(output), source = readConstructedGraphPaintInputs(output).sourceEmission
-  return certifyPaintReads(source.header, read.inspection, readConstructedGraphPaintInputs(output).program.visitLabels, { outputGaps: [...read.gaps, { id: 'written-graph', message: 'Written operation binding and final output-security/digest qualification are incomplete' }] })
+  const result = certifyPaintReads(source.header, read.inspection, readConstructedGraphPaintInputs(output).program.visitLabels, { outputGaps: read.gaps })
+  const message = 'Written operation binding and final output-security/digest qualification are incomplete'
+  // Development scope cannot consume an original failure slot or change the
+  // original report-safety refusal at the issue cap. Genuine binding gaps
+  // still enter the original controller above.
+  const issues = result.status !== 'failed' && result.issues.length < MAX_ISSUES
+    ? Object.freeze([...result.issues, Object.freeze({ code: 'OUTPUT_SCOPE' as const, id: 'written-graph', message })]) : result.issues
+  return Object.freeze({ ...result, status: result.status === 'passed' ? 'unverified' : result.status, issues,
+    limitations: Object.freeze([...result.limitations, message]),
+  })
 }

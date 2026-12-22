@@ -1,6 +1,8 @@
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { applyTextTransform } from '../styles.ts'
+import { createImmutableParts } from '../shared/immutable-parts.ts'
+import { graphemes } from '../shared/graphemes.ts'
 import { beforeAll, describe, expect, it } from 'bun:test'
 import { concatDisplayText, prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText } from '../shared/display-text.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
@@ -618,4 +620,104 @@ describe('formatting across line breaks', () => {
   it('leaves literal text unstyled across lines', () => {
     expect(prepareDisplayText('<b>a\nb</b>', 'literal').lines.flat().every(run => !run.bold)).toBe(true)
   })
+})
+
+
+it('keeps actual source-array birth separate from sealed data, including the frozen Proxy species case', () => {
+  const parts = createImmutableParts(), span = parts.sourceSpan('x', 0, 1), source = parts.array(span)
+  expect(parts.ownsArray(source)).toBe(true)
+  expect(parts.has(source)).toBe(false)
+  expect(Object.isFrozen(source)).toBe(false)
+  parts.freeze(source)
+  expect(parts.has(source)).toBe(true)
+  const mapped = parts.map(source, value => value)
+  expect(parts.ownsArray(mapped)).toBe(true)
+  expect(parts.has(mapped)).toBe(false)
+  const filtered = parts.filter(mapped, () => true)
+  expect(parts.has(filtered)).toBe(true)
+  expect(Object.isFrozen(filtered)).toBe(true)
+  const child = { mutable: true }, unknown = parts.array(child)
+  parts.freeze(unknown)
+  expect(parts.ownsArray(unknown)).toBe(true)
+  expect(parts.has(unknown)).toBe(false)
+  expect(Object.isFrozen(child)).toBe(false)
+  const borrowed = [span], ctor = { [Symbol.species]: function ForeignArray() { return borrowed } }
+  let constructorReads = 0, descriptorReads = 0
+  const proxy = new Proxy([span], {
+    get(value, key, receiver) { if (key === 'constructor') { constructorReads++; return ctor } return Reflect.get(value, key, receiver) },
+    getOwnPropertyDescriptor(value, key) { descriptorReads++; return Reflect.getOwnPropertyDescriptor(value, key) },
+  })
+  parts.freeze(proxy)
+  expect(parts.has(proxy)).toBe(true)
+  expect(parts.ownsArray(proxy)).toBe(false)
+  descriptorReads = 0
+  expect(parts.filter(proxy, () => true)).toBe(borrowed)
+  expect(constructorReads).toBe(1)
+  expect(descriptorReads).toBe(0)
+  expect(Object.isFrozen(borrowed)).toBe(false)
+  expect(parts.has(borrowed)).toBe(false)
+})
+
+it('leaves foreign methods and species results untouched instead of granting source allocation', () => {
+  const parts = createImmutableParts(), span = parts.sourceSpan('x', 0, 1), borrowed = [span], source = parts.array(span)
+  let receivedThis: unknown, calls = 0
+  Object.defineProperty(source, 'map', { value: function (this: unknown) { receivedThis = this; calls++; return borrowed } })
+  expect(parts.map(source, value => value)).toBe(borrowed)
+  expect(receivedThis).toBe(source)
+  expect(calls).toBe(1)
+  expect(parts.ownsArray(borrowed)).toBe(false)
+  expect(Object.isFrozen(borrowed)).toBe(false)
+  const speciesSource = parts.array(span), constructor = { [Symbol.species]: function ForeignArray() { return borrowed } }
+  let reads = 0
+  Object.defineProperty(speciesSource, 'constructor', { get() { reads++; return constructor } })
+  expect(parts.filter(speciesSource, () => true)).toBe(borrowed)
+  expect(reads).toBe(1)
+  expect(parts.ownsArray(borrowed)).toBe(false)
+  expect(Object.isFrozen(borrowed)).toBe(false)
+})
+
+it('retains original factory lookup, this and iterator order while unknown from and split results stay unowned', () => {
+  const parts = createImmutableParts(), borrowed = ['borrowed'], events: string[] = [], original = Object.getOwnPropertyDescriptor(Array, 'from')
+  if (!original) throw new Error('Missing intrinsic Array.from')
+  let output: readonly string[] | undefined, receiver: unknown
+  try {
+    Object.defineProperty(Array, 'from', { configurable: true, get() { events.push('from'); return function (this: unknown) { receiver = this; events.push('call'); return borrowed } } })
+    output = parts.from(() => { events.push('source'); return ['x'] }, value => value)
+  } finally { Object.defineProperty(Array, 'from', original) }
+  expect(output).toBe(borrowed)
+  expect(receiver).toBe(Array)
+  expect(events).toEqual(['from', 'source', 'call'])
+  expect(parts.ownsArray(borrowed)).toBe(false)
+  expect(Object.isFrozen(borrowed)).toBe(false)
+  const arrayBinding = Object.getOwnPropertyDescriptor(globalThis, 'Array')
+  if (!arrayBinding) throw new Error('Missing actual Array binding')
+  function ForeignArray() { return borrowed }
+  Object.defineProperty(ForeignArray, 'from', { value: original.value })
+  try {
+    Object.defineProperty(globalThis, 'Array', { ...arrayBinding, value: ForeignArray })
+    output = parts.from(() => ['x'], value => value)
+  } finally { Object.defineProperty(globalThis, 'Array', arrayBinding) }
+  expect(output).toBe(borrowed)
+  expect(parts.ownsArray(borrowed)).toBe(false)
+  expect(Object.isFrozen(borrowed)).toBe(false)
+  const split = Object.getOwnPropertyDescriptor(String.prototype, Symbol.split)
+  let nativeSplit: string[] | undefined, splitCalls = 0, originalSplitCalls = 0
+  try {
+    Object.defineProperty(String.prototype, Symbol.split, { configurable: true, value() { splitCalls++; return borrowed } })
+    nativeSplit = 'x'.split('')
+    originalSplitCalls = splitCalls
+    output = graphemes('x', parts.from)
+  } finally { if (split) Object.defineProperty(String.prototype, Symbol.split, split); else Reflect.deleteProperty(String.prototype, Symbol.split) }
+  expect(output).toEqual(nativeSplit)
+  expect(splitCalls).toBe(originalSplitCalls * 2)
+  if (!output) throw new Error('Missing actual split result')
+  expect(parts.ownsArray(output)).toBe(false)
+  expect(Object.isFrozen(output)).toBe(false)
+  expect(graphemes.length).toBe(1)
+  let coercions = 0
+  const unknown = { toString() { coercions++; return 'Ω' } }
+  const result = Reflect.apply(graphemes, undefined, [unknown, parts.from])
+  expect(result).toEqual(['Ω'])
+  expect(coercions).toBe(2)
+  expect(parts.ownsArray(result)).toBe(false)
 })
