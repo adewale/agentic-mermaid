@@ -1,7 +1,8 @@
 import type { FlatFinalGraphProgram } from '../../layout/positioned-values.ts'
 import { retainGraphLayoutDecision, graphLayoutDecisionsOf } from '../../layout/decision-evidence.ts'
 import { withCachedFinalGraphOwner, retainProducedFinalGraphProgram, type DirectDrawingOwner } from '../../experimental/position-cache.ts'
-import { finalGraphProgramFields } from '../../layout/positioned-values.ts'
+import { graphFinalSnapshotOperations, finalGraphProgramFields } from '../../layout/final-graph-program.ts'
+import type { FinalGraphSnapshotOperations } from '../../layout/positioned-values.ts'
 import { encodeRouteFinalFields, encodeSwimlaneFinalFields, assessSwimlaneFinalLayout } from './final-cache.ts'
 import { runElkGraphBackend, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../../layout/backend.ts'
 import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidateOrder, withLayoutCost } from '../../layout-engine.ts'
@@ -66,6 +67,7 @@ export interface FinalGraphPublicationData {
   readonly request: ResolvedRenderRequest
   readonly program: FlatFinalGraphProgram
   readonly decisionOwner: object
+  readonly snapshots: FinalGraphSnapshotOperations
 }
 /** Supplied-candidate entry for the maintained source controller. The producer
  * supplies the candidates assessed by the existing layout policy.
@@ -316,7 +318,7 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
     if (hit) return hit.value
     const decisions = {}
     const retain = (program: FlatFinalGraphProgram): DirectDrawingOwner | undefined => policy.boundedKey === undefined ? undefined
-      : retainProducedFinalGraphProgram({ descriptor: policy.descriptor, key: policy.boundedKey, request, program, decisionOwner: decisions })
+      : retainProducedFinalGraphProgram({ descriptor: policy.descriptor, key: policy.boundedKey, request, program, decisionOwner: decisions, snapshots: graphFinalSnapshotOperations })
     const observe = (decision: GraphLayoutDecision) => { retainGraphLayoutDecision(decisions, decision); retainRequestGraphLayoutDecision(request, decision, 'primary') }
     if (scope.layoutKind === 'swimlane') return withGraphLayoutDecisionObserver(observe, () => scope.withSwimlane(drawing => {
       const captured = encodeSwimlaneFinalFields(drawing, request, policy.strategy), owner = retain(captured.program)
