@@ -143,8 +143,8 @@ export function finalProgramResidency(program: FlatFinalGraphProgram, limit: num
 }
 
 /** Stateless function references: never a request or a second geometry. */
-export const graphFinalSnapshotOperations: FinalGraphSnapshotOperations = Object.freeze({
+export const graphFinalSnapshotOperations: FinalGraphSnapshotOperations = {
   capture: captureFinalGraphProgram,
   materialize: materializeFinalGraphProgram,
   residency: finalProgramResidency,
-})
+}
