@@ -90,6 +90,26 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Genuine deferred title operation and winning-only writer
+
+- Integrated22b31e550 as2b010b73d. The existing title owner performs the real
+  title operation and retains its actual state/request/source/revision in a
+  private class. Callers cannot supply a title, verifier or receipt. Projected
+  preparation reads only that operation; the ordinary three-argument writer
+  retains its untitled guard. No ownership map or eligibility renewal is added.
+- Only consumption prepares/predeclares drawing, runs actual conformance and
+  invokes the shared original record/final writer body. Forged/Proxy operations,
+  wrong requests, changed geometry and enclosing rollback refuse; title failure
+  preserves earlier canvas/routes. Root105 tests/22,705 assertions across four
+  owning suites, lint5 and serial core then pinned repo pass. Evidence is
+  deferred-title-integration-*. No public rendering/cutover or timing claim.
+- Cold direct viewport remains guarded pending the actual search/producer join.
+  Each source trial has its own real marker execution; handle lifetime across
+  search must not renew eligibility after that execution ends. Rejected trials
+  do not prepare, draw or publish SVG/cache. State keeps its ordinary no-search
+  behavior. Whole lane path/rotated-text binding and final paint binding remain
+  active on the other lanes.
+
 ### 2026-12-22 — Full painted-read consumer integrated with explicit final gap
 
 - Integratede732/d4 as3a1629291/48efeebee. Authentic written occurrences now
