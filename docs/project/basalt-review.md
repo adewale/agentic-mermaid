@@ -102,7 +102,7 @@ Response: **Fixed (option c, decision 11).** `5f90327bf` replaces both walks wit
   - G1 stays 656/656.
   - Cache-hit and cold renders stay byte-identical.
 
-Response: **Implemented; profile pending.** `2e264bc97`–`e8114b353` retain actual point/path values at writes/copies with one undo log, and readonly hot readers allocate no projections. Independent source review found no concrete alias/undo regression. Actual6337/3739 final-cache reference programmes and reorder/drop/copy/nested rollback pass. At `178d0a567`, public 656×2 styles and ordinary217×2×3-runtime full fields/events/revisions are exact prior195. Core/repository checks pass after test-only followups. Quiet profiling remains pending; no under-2% self-time claim. Drawing-only warm projection is outside the allocation claim.
+Response: **Implemented and measured; consumer cleanup continues.** `2e264bc97`–`e8114b353` retain actual point/path values at writes/copies with one undo log, and readonly hot readers allocate no projections. Independent source review found no concrete alias/undo regression. Actual6337/3739 final-cache reference programmes and reorder/drop/copy/nested rollback pass. At `178d0a567`, public 656×2 styles and ordinary217×2×3-runtime full fields/events/revisions are exact prior195. Core/repository checks pass after test-only followups. At clean `06cc981cc`, flowchart50 point/path reads are 0.47% sampled self (501 projections: 42.45%). Quick27 hashes match; the maintained endpoint is 0.67–0.73×501, but G7 remains unmet. Redundant consumer projection-reference maps are next. Drawing-only warm projection is outside the allocation claim.
 
 ### R1-3. The spatial index behaves close to a full scan (important)
 
@@ -141,7 +141,7 @@ Response: **Implemented; profile pending.** `2e264bc97`–`e8114b353` retain act
   - Rows visited per query are of the order of the hits.
   - G1, G3 and G4 are unchanged.
 
-Response: **In progress.** `49fbdac98` joins incremental kind/role buckets, actual write/undo updates, logical rows, ordered deduplicated hits and cached metadata. The rounding fallback remains. Joined focused checks pass: 94 tests, 52,164 assertions. At clean `19573724f`, public 656/656 in two styles and ordinary 217×2×3-runtime receipts/events/revisions are exact prior `5ac`. Core/repository checks pass. Quiet profiling is pending; no speed target is claimed.
+Response: **In progress.** `49fbdac98` joins incremental kind/role buckets, actual write/undo updates, logical rows, ordered deduplicated hits and cached metadata. The rounding fallback remains. Joined focused checks pass: 94 tests, 52,164 assertions. At clean `19573724f`, public 656/656 in two styles and ordinary 217×2×3-runtime receipts/events/revisions are exact prior `5ac`. Core/repository checks pass. At `06cc981cc`, core/index is 11.83% sampled flowchart50 self and contract-lanes 7.21%. Index195/501 timings are within noise (0.997/1.067); the under-3% target and isolated index benefit remain unestablished. Actual rows/hits and redundant query maps are next.
 
 ### R1-4. The graph writer re-validates its own recipes and runs the old custody walkers (important)
 

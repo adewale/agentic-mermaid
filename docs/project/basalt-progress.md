@@ -9,24 +9,23 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
   source checkpoint: `178d0a567` (production), with test-only followups at `f387cf0ff`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
-- Current priority: decisions 8–11 and §4.5. Admission owns caller input;
-  internal data is mutable, with one undo log. SDK/cache Swimlane, shared SVG
-  shell, incremental index, actual route point values and emitted transforms
-  are functionally qualified. Quiet profiling is next.
-- Active lane: `basalt/recorder-owned` retires the positioned-only writer input
-  and migrates its meaningful tests to genuine slab seeds. Its first recipe /
-  compatibility-charge component is qualified; final input retirement is pending.
-  Root integrates; preserve worktrees and cherry-pick code checkpoints only.
+- Current priority: measured routing overhead at qualified `06cc981cc`.
+  Point/path reads are borrowed values; flowchart50 sampled self is 0.47%.
+  Index and route metadata work remain significant.
+- Active lanes: recorder-owned retires the positioned-only writer input; index
+  work follows actual rows/hits and query maps; route metadata work removes
+  projection-reference bridges and repeated allocations. Root integrates.
+  Three writers maximum; preserve worktrees and cherry-pick code only.
 - Exact `178d0a567` passes public SVG 656/656 in default and `look:tufte`
   styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
   are unchanged. The sole event change is one deleted final-security inspection;
   new event sequences agree across runtimes. `OUTPUT_SCOPE` remains: unfitted text shaping,
   marker-contour/resource and emitted-viewport binding need completion.
-- Last quiet cold-probe measurement is source `5019874fb`: 0.33–0.40× `6edd`,
-  but 1.39–1.44× current public. Peak RSS is higher; post-GC heap is unchanged.
-  No later speed claim. The probe excludes final paint/security/digest work.
-  G7 is unmet and no family has cut over.
+- Quiet source `06cc981cc`: maintained cold probe 0.67–0.73×501,
+  but 0.95–1.12× current public. Including final paint/security/digest gives
+  0.99–1.31× public. Public A/A shifted 29%; no aggregate speed win is claimed.
+  Several real diagrams remain slower. G7 is unmet; no cutover.
 - A1 remains unfinished: cold Swimlane qualification, complete paint and public gates
   are open. A2/A3 have not started. The earlier `basalt/writer` (`713092c2e`)
   intermediate-byte feature stays paused. The old cold Swimlane checkpoint
@@ -78,6 +77,36 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Quiet measurement at `06cc981cc`
+
+All lane jobs stopped from 15:31–15:37 UTC. Fourteen quick captures cover the
+same 27 inputs in forward/reverse order. All 378 hash records match; no render
+fails. Four checkout stamps stay clean/fixed through twelve CPU captures.
+Evidence: `/workspace/basalt-artifacts/profile-point-index/summary.json` and
+sibling raw commands, captures and profiles.
+
+The maintained endpoint excludes final paint/security/digest consumption.
+Current/501 is 0.669/0.733; current/index195 is 0.671/0.687. Index195/501 is
+0.997/1.067, within noise: no isolated index speed benefit is established.
+Current/public is 1.119/0.952. Separately calling `finishWrittenGraphSvg` gives
+0.810/0.645× fully consumed501, but 1.309/0.990× current public. Public A/A is
+1.289; maintained candidate A/A is 1.097. No family or G7 win follows.
+Mermaid3856 remains 1.91–2.87× public; 5060 remains 1.71–2.30×.
+
+Sampled peak RSS: maintained501 845–864 MB, index195 1,051–1,273 MB, current
+330–337 MB. Post-GC heaps: 55.8–57.1 / 56.0–57.6 / 58.4–58.5 MB respectively.
+Fully consumed current peaks at 341–347 MB with 61.7–62.1 MB post-GC heap.
+Peaks fell substantially; retained heap is slightly higher. No GC policy changed.
+
+Profiles cover flowchart50 and five real slow cases at501/current; hashes agree.
+Analysis selects actual outer render-observer samples; anonymous point projection
+requires a real pathPoints ancestor. Flowchart50 point/path projection self falls
+42.45%→0.47%. Current core/index is 11.83% and contract-lanes 7.21%; percentages
+have a smaller total denominator, so these alone do not show regressions.
+Routing is 75.81% of sampled CPU. Next units address actual index work and route
+metadata copies without changing math/receipts. No cutover, peer ratio, warm-cache
+G7 or payload qualification is inferred.
 
 ### 2026-12-22 — Actual point values, recipe charges and transforms qualified
 
