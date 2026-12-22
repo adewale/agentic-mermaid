@@ -519,19 +519,23 @@ export function connectorEndpointMarkerAnchors(
   return { starts, ends }
 }
 
-export function connectorEndpointAnchors(
-  geometry: ConnectorGeometry,
-  compatibilityClosed = false,
-): Readonly<{ starts: readonly ScenePoint[]; ends: readonly ScenePoint[] }> {
+/** Original endpoint selection over actual contour reads. The scalar adapter
+ * supplies original endpoint refs, never a sampled or synthetic polyline. */
+export function readConnectorEndpointAnchors(contours: (visit: (first: () => ScenePoint | undefined, last: () => ScenePoint | undefined, closed: () => boolean) => void) => void): Readonly<{ starts: readonly ScenePoint[]; ends: readonly ScenePoint[] }> {
   const starts: ScenePoint[] = []
   const ends: ScenePoint[] = []
-  for (const subpath of connectorSubpaths(geometry, compatibilityClosed)) {
-    const start = subpath.points[0]
-    const end = subpath.closed ? start : subpath.points.at(-1)
+  contours((first, last, closed) => {
+    const start = first()
+    const end = closed() ? start : last()
     if (start) starts.push(start)
     if (end) ends.push(end)
-  }
+  })
   return { starts, ends }
+}
+export function connectorEndpointAnchors(geometry: ConnectorGeometry, compatibilityClosed = false): Readonly<{ starts: readonly ScenePoint[]; ends: readonly ScenePoint[] }> {
+  return readConnectorEndpointAnchors(visit => {
+    for (const subpath of connectorSubpaths(geometry, compatibilityClosed)) visit(() => subpath.points[0], () => subpath.points.at(-1), () => subpath.closed)
+  })
 }
 
 /** Typed line segments with no synthetic bridge between SVG `M` contours. */

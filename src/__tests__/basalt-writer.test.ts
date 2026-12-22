@@ -31,11 +31,13 @@ import type { SceneNode } from '../scene/ir.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import { directDrawingOf, drawingHeaderFields, type DrawingProducer } from '../scene/drawing.ts'
-import { createOwnedDirectPaintRecorder } from '../scene/inspection.ts'
-import { createDirectPaintEmission, directEmissionWorkOf, createPaintWork, readDirectPaintHeader, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
+import { createOwnedDirectPaintRecorder, paintPrimitiveReadSource, scenePrimitiveMatrix, scenePrimitiveUntransformed } from '../scene/inspection.ts'
+import { createDirectPaintEmission, directEmissionWorkOf, hasDirectEmissionOccurrence, createPaintWork, readDirectPaintHeader, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
 import { certifyDirectPaint, paintPathRings } from '../scene/paint-certification.ts'
 import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.ts'
 import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
+import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
+import { inspectWrittenGraphPaint, certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
@@ -44,7 +46,7 @@ import { scanSvgStartTags } from '../svg-structure.ts'
 import type { DiagramColors } from '../theme.ts'
 import { writeGraphDocument, writeFinalGraphSvg, isConstructedGraphSvg, readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
 import { lowerGraphScene, lowerGraphDrawing, graphDrawingAppearance } from '../renderer.ts'
-import { recordGraphDocument, recordRouteGraphDocument, writeRouteGraphSvg, isRecordedGraphDocument, recordGraphConnectors, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
+import { recordGraphDocument, recordRouteGraphDocument, writeRouteGraphSvg, isRecordedGraphDocument, recordGraphConnectors, writeGraphConnectors, readRecordedGraphEmissionWork } from '../basalt/svg/graph-connectors.ts'
 import { recordGraphNode, writeGraphNode } from '../basalt/svg/graph-node.ts'
 import { shapeOutline } from '../shape-outline.ts'
 import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
@@ -1391,6 +1393,118 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       expect(binding.creation.complete).toBe(false)
       expect(binding.creation.uncertain).toBe(false)
     }
+  })
+
+  test('the full paint controller consumes actual scalar, compound and command reads', () => {
+    const sources = [
+      'flowchart LR',
+      '---\ntitle: Genuine wrapped title\n---\nflowchart LR\nA[Alpha]\nB(Beta)',
+      'flowchart LR\nA[(Cylinder)]\nB[[Subroutine]]\nC((Circle))',
+      'flowchart LR\nA@{shape:docs,label:"Sheets"}\nB@{shape:delay,label:"Delay"}\nC@{shape:brace,label:"Brace"}',
+      'flowchart LR\nsubgraph outer [Actual header]\nsubgraph inner [Inner header]\nA[Alpha]\nB(Beta)\nend\nend',
+      'flowchart LR\nA -->|Read| B\nA o--o B\nB x--x A',
+      'flowchart LR\nA e1@-->|Actual curve| B\ne1@{curve: basis}',
+      'flowchart LR\nA@{icon:"book",label:"Known book"} --> B@{icon:"fa:user",label:"Fallback"}\nB --> I@{img:"https://example.test/a.png",label:"Image"}',
+      { source: '---\ntitle: Genuine note title\n---\nstateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote right of A : Actual prepared note', notes: true },
+      { source: 'flowchart LR\nA[Wide actual target] -->|Covered| B', captionCover: true },
+      { source: 'flowchart LR\nA -->|Actual retained caption| B', points: 28005 },
+    ] as const
+    for (const fixture of sources) {
+      const source = typeof fixture === 'string' ? fixture : fixture.source
+      const options = {}, value = nativeRouteRequest(source, options, {}, typeof fixture !== 'string' ? state => {
+        if ('notes' in fixture) placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin)
+        else if ('points' in fixture) {
+          const count = fixture.points, route = state.pathPoints(state.edges[0]!.path), first = route[0]!, last = route.at(-1)!
+          state.setRoute(0, Array.from({ length: count }, (_, at) => ({ x: first.x + (last.x - first.x) * at / (count - 1), y: first.y + (last.y - first.y) * at / (count - 1) + (at > 0 && at < count - 1 && at % 2 ? 1 : 0) })))
+        } else { const body = state.box(state.nodes[0]!.box); state.setLabel(0, { x: body.x + body.width / 2, y: body.y + body.height / 2 }) }
+      } : undefined)
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+      const read = inspectWrittenGraphPaint(output), oracle = currentGraphWriterOracle(value, source, options, recorded)
+      const original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
+      expect(read.gaps).toEqual([])
+      expect(read.complete).toBe(false)
+      expect(read.inspection).toEqual(original.paint)
+      for (const [at, primitive] of read.inspection.primitives.entries()) {
+        const expected = original.paint.primitives[at]!
+        expect(scenePrimitiveMatrix(primitive)).toEqual(scenePrimitiveMatrix(expected))
+        expect(scenePrimitiveUntransformed(primitive)).toBe(scenePrimitiveUntransformed(expected))
+        const actualRead = paintPrimitiveReadSource(primitive), expectedRead = paintPrimitiveReadSource(expected)
+        if (actualRead?.kind === 'shape' && expectedRead?.kind === 'shape') {
+          expect(actualRead.geometry.outline()).toEqual(expectedRead.geometry.outline())
+          expect(actualRead.childPaints).toEqual(expectedRead.childPaints)
+        }
+      }
+      const actual = certifyWrittenGraphPaint(output), expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
+      expect(actual.checks).toEqual(expected.checks)
+      expect(actual.coverage).toEqual(expected.coverage)
+      expect(actual.viewport).toEqual(expected.viewport)
+      expect(actual.repairs).toEqual(expected.repairs)
+      expect(actual.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE')).toEqual(expected.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE'))
+      expect(actual.status).not.toBe('passed')
+      if (typeof fixture !== 'string' && 'points' in fixture) expect(expected.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
+      if (typeof fixture !== 'string' && 'captionCover' in fixture) { expect(expected.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED'); expect(actual.status).toBe('failed') }
+      expect(() => inspectWrittenGraphPaint({ ...output })).toThrow('authentic written document')
+      const checkpoint = value.state.checkpoint(), point = value.state.geometry.appendPoint({ owner: value.state.nodes[0]?.owner ?? 0, role: 'shape-vertex', x: 0, y: 0 })
+      expect(point).toBeGreaterThanOrEqual(0)
+      value.state.rollback(checkpoint)
+      expect(() => inspectWrittenGraphPaint(output)).toThrow()
+    }
+  })
+
+  test('actual source emission counters bind the emitted resource program and retain the original allowance', () => {
+    const fixtures = [
+      { source: 'flowchart LR', options: {} },
+      { source: 'flowchart LR\nA[Alpha]', options: {} },
+      { source: 'flowchart LR\nsubgraph outer [Actual outer]\nsubgraph inner [Actual inner]\nA[Alpha] -->|Read| B(Beta)\nend\nend', options: { shadow: true } },
+      { source: 'flowchart LR\nA@{shape:docs,label:"Sheets"} --> B@{shape:delay,label:"Delay"}', options: {} },
+      { source: '---\ntitle: Existing State note title\n---\nstateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote right of A : Genuine prepared note', options: {}, notes: true },
+      { source: 'stateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote left of Composite : Group note', options: { shadow: true, idPrefix: 'notes-' }, notes: true },
+
+      { source: 'flowchart LR\nA@{icon:"book",label:"Known"} --> B@{icon:"fa:user",label:"Fallback"} --> I@{img:"https://example.test/a.png",label:"Image"}', options: {} },
+
+      { source: 'flowchart LR\nA o--o B\nA x--x B', options: {} },
+      { source: 'flowchart LR\nA named@-->|"Read<br/>界"| B\nnamed@{ curve: basis }', options: { shadow: true, compact: true, idPrefix: 'source-' } },
+      { source: '---\ntitle: Actual title\n---\nflowchart LR\nA -->|Caption| B', options: { style: { roles: { edge: { bendRadius: 7.125 } } } } },
+      { source: 'flowchart LR\nA -->|Actual retained block| B', options: {}, points: 28005 },
+      { source: 'flowchart LR\nA -->|Actual retained block| B', options: { style: { roles: { edge: { bendRadius: .125 } } } }, points: 19995, sourceRefuses: true },
+    ] satisfies Array<{ source: string; options: RenderOptions; points?: number; sourceRefuses?: true; notes?: true }>
+    for (const fixture of fixtures) {
+      const { source, options } = fixture, value = nativeRouteRequest(source, options, {}, fixture.notes ? state => placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin) : undefined)
+      if (fixture.notes) { expect(value.state.notes.some(note => note.leader !== undefined)).toBe(true); expect(value.state.edges.length).toBeGreaterThan(0) }
+      if (fixture.points !== undefined) {
+        const count = fixture.points, route = value.state.pathPoints(value.state.edges[0]!.path), first = route[0]!, last = route.at(-1)!
+        value.state.setRoute(0, Array.from({ length: count }, (_, at) => ({ x: first.x + (last.x - first.x) * at / (count - 1), y: first.y + (last.y - first.y) * at / (count - 1) + (at > 0 && at < count - 1 && at % 2 ? 1 : 0) })))
+      }
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+      const binding = readConstructedGraphPaintInputs(output), oracle = currentGraphWriterOracle(value, source, options, recorded)
+      if (fixture.sourceRefuses) {
+        expect(() => drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)).toThrow('bounded SVG path data')
+        expect(binding.sourceEmission.exhausted).toBe(true)
+        expect(binding.sourceEmission.outsideOriginalLimits[0]?.kind).toBe('path-data-length')
+        expect(() => inspectWrittenGraphPaint(output)).toThrow('original bounded SVG path data domain')
+        expect(binding.sourceEmission.complete).toBe(false)
+        continue
+      }
+      const original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true), expected = directEmissionWorkOf(original.paint)
+      if (!expected) throw new Error('Expected the actual original source allowance')
+      expect(binding.sourceEmission.header).toEqual(original.header)
+      expect(binding.sourceEmission.missingCaptureFacts).toBe(0)
+      expect(binding.sourceEmission.outsideOriginalLimits).toEqual([])
+      expect(binding.sourceEmission.operations).toBe(expected.operations)
+      expect(binding.sourceEmission.exhausted).toBe(expected.exhausted)
+      expect(binding.sourceEmission.uncertain).toBe(expected.uncertain)
+      expect(binding.sourceEmission.complete).toBe(false)
+      expect(binding.sourceEmission.observations.map(value => ({ key: value.key, observed: value.observed }))).toEqual(original.paint.primitives.map(value => ({ key: value.key, observed: hasDirectEmissionOccurrence(value) })))
+    }
+    const first = nativeRouteRequest('flowchart LR\nA --> B'), second = nativeRouteRequest('flowchart LR\nC --> D')
+    const firstRecord = recordRouteGraphDocument(first.state, first.canvas, first.request), secondRecord = recordRouteGraphDocument(second.state, second.canvas, second.request), components = writeGraphConnectors(firstRecord)
+    expect(firstRecord.geometry.boxes.x.length).toBe(secondRecord.geometry.boxes.x.length)
+    expect(() => readRecordedGraphEmissionWork(secondRecord, components)).toThrow('actual written components')
+    expect(() => readRecordedGraphEmissionWork(firstRecord, { ...components })).toThrow('actual written components')
+    const checkpoint = first.state.checkpoint(), row = first.state.nodes[0]!, box = first.state.box(row.box)
+    first.state.geometry.setBox(row.box, { owner: row.owner, role: 'node', ...box, x: box.x + 1, right: box.right + 1 })
+    first.state.rollback(checkpoint)
+    expect(() => readRecordedGraphEmissionWork(firstRecord, components)).toThrow()
   })
 
   test('resources, final occurrences and prepared companion labels match the old renderer on the same current geometry', () => {

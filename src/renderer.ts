@@ -1,14 +1,14 @@
 import type { Rectangle } from './shared/rectangle.ts'
 import { groupLanePathData, type GroupLanePathProgram, type GroupLaneFrame } from './scene/group-lane-path.ts'
 import { connectorPolylineGeometry, visitConnectorPolylineGeometryFields, visitConnectorPathGeometryFields } from './scene/connector-geometry.ts'
-import { pathGeometry, visitPathGeometryFields } from './scene/node-path-literals.ts'
-import { visitGroupMarkFields, drawPathArtworkProgram, type MarkFieldWrite } from './scene/marks.ts'
+import { pathGeometry, visitPathGeometryFields, collectNodePathLiteral, imageLandscapePathLiteral } from './scene/node-path-literals.ts'
+import { visitGroupMarkFields, drawPathArtworkProgram, type MarkFieldWrite, type ConnectorSourceFields } from './scene/marks.ts'
 import { semanticChildId, type SvgSemanticIdentity } from './scene/identity.ts'
 import type { SceneOwner, SceneRole, Geometry, MarkPaint } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphConnectorSourceProgram, type GraphConnectorGeometryProgram, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, visitGraphMarkerDefinitionsParts, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphHeaderBandRecipe, type GraphConnectorRecipe, type GraphConnectorSourceProgram, type GraphConnectorGeometryProgram, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -94,7 +94,7 @@ function graphGroupFieldProgram(id: string, role: SceneRole, identity: SvgSemant
   Object.freeze(identity)
   const fields = Object.freeze({ id, role, channels, ...(transform ? { transform } : {}) }), subject = Object.freeze(owner ?? { id: identity.id, role: identity.role })
   const program: GraphGroupFieldProgram = (open, close, children, write) => visitGroupMarkFields(fields, open, close, children, join, identity, subject, undefined, write)
-  return Object.freeze(program)
+  return Object.freeze(Object.assign(program, { paintContext: Object.freeze({ ...(transform ? { transform } : {}) }) }))
 }
 
 /** The actual common header, independent of any positioned graph carrier. */
@@ -222,7 +222,9 @@ function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderSt
 export function drawGraphMarkerDefinitions<T>(marks: DrawingFactory<T>, markerResources: readonly MarkerDescriptor[], colors: DiagramColors): T {
   if (marks.graphMarkerDefinitions) return marks.graphMarkerDefinitions({ id: 'defs', markerResources, colors })
   const shadow = buildShadowDefs(colors)
-  return marks.definitions({ id: 'defs', markerResources }, ['<defs>', serializeMarkerResources(markerResources), ...(shadow ? [shadow] : []), '</defs>'].join('\n'))
+  let svg = ''
+  visitGraphMarkerDefinitionsParts(serializeMarkerResources(markerResources), shadow || undefined, part => { svg += part }, part => { svg += part }, part => { svg += part })
+  return marks.definitions({ id: 'defs', markerResources }, svg)
 }
 /** Existing final draw-order identity allocation, shared before paint writes. */
 export function graphEdgeOccurrences<Ref>(references: readonly Ref[], metadata: (reference: Ref) => ReturnType<GraphEdgeDrawingFactory<never, Ref>['metadata']>, pointCount: (reference: Ref) => number, nodeAndGroupIds: ReadonlySet<string>) {
@@ -295,6 +297,11 @@ function groupSurface(fill: string, colors: DiagramColors, backdrop?: string): s
 export function graphGroupChildIds(id: string) {
   return { frame: `group-rect:${id}`, header: `group-header:${id}`, outline: `group-outline:${id}`, divider: `group-divider:${id}`, label: `group-label:${id}`, separator: (index: number) => `region-separator:${id}:${index}` }
 }
+/** Original group-header Shape constructor input, shared with the closed
+ * pending path operation without constructing its compatibility d string. */
+export function graphHeaderBandFields<G extends { readonly kind: 'path' }>(recipe: GraphHeaderBandRecipe, geometry: G) {
+  return { id: recipe.id, role: 'group-header' as const, geometry, paint: recipe.paint }
+}
 const positionedGroupFactory = {
   metadata: (group: PositionedGroup) => group,
   frame: (group: PositionedGroup) => group,
@@ -305,7 +312,7 @@ const positionedGroupFactory = {
   band<T>(marks: DrawingFactory<T>, _group: PositionedGroup, recipe: Parameters<GraphGroupDrawingFactory<T, PositionedGroup>['band']>[2]): T {
     if (marks.graphHeaderBand) return marks.graphHeaderBand(recipe)
     const d = recipe.side ? sideRoundedRectPath(recipe.x, recipe.y, recipe.width, recipe.height, recipe.radius, recipe.side) : topRoundedRectPath(recipe.x, recipe.y, recipe.width, recipe.height, recipe.radius)
-    return marks.shape({ id: recipe.id, role: 'group-header', geometry: { kind: 'path', d }, paint: recipe.paint })
+    return marks.shape(graphHeaderBandFields(recipe, pathGeometry(d)))
   },
 }
 /** Whole existing group program, preserving root order and inherited backdrop. */
@@ -545,6 +552,15 @@ function regionSeparators<T, Ref>(reference: Ref, access: GraphGroupDrawingFacto
 // on the declared side of its state by placeStateNotes.
 // ============================================================================
 
+/** Original conditional note-leader constructor input. Both consumers use
+ * the same declared endpoints, owner roles, dash and diagnostic identity. */
+export function graphStateNoteLeaderFields<G>(recipe: GraphStateNoteLeaderRecipe, geometry: G): ConnectorSourceFields<G> {
+  return {
+    id: recipe.id, role: 'edge', geometry, lineStyle: 'dashed', paint: recipe.paint,
+    endpoints: { from: recipe.from, to: recipe.to, start: { owner: { id: recipe.from, role: recipe.targetRole } }, end: { owner: { id: recipe.to, role: 'note' } } },
+    attributes: { className: 'state-note-connector' },
+  }
+}
 const positionedStateNoteFactory = {
   metadata: (note: PositionedStateNote) => note,
   frame: (note: PositionedStateNote) => note,
@@ -552,11 +568,7 @@ const positionedStateNoteFactory = {
   shape<T>(marks: DrawingFactory<T>, _note: PositionedStateNote, fields: Parameters<DrawingFactory<T>['shape']>[0]): T { return marks.shape(fields) },
   text<T>(marks: DrawingFactory<T>, _note: PositionedStateNote, fields: Parameters<DrawingFactory<T>['text']>[0]): T { return marks.text(fields) },
   leader<T>(marks: DrawingFactory<T>, _note: PositionedStateNote, recipe: GraphStateNoteLeaderRecipe): T {
-    return marks.connector({
-      id: recipe.id, role: 'edge', geometry: { kind: 'polyline', points: recipe.points }, lineStyle: 'dashed', paint: recipe.paint,
-      endpoints: { from: recipe.from, to: recipe.to, start: { owner: { id: recipe.from, role: recipe.targetRole } }, end: { owner: { id: recipe.to, role: 'note' } } },
-      attributes: { className: 'state-note-connector' },
-    })
+    return marks.connector(graphStateNoteLeaderFields(recipe, connectorPolylineGeometry(recipe.points)))
   },
 }
 
@@ -1163,7 +1175,7 @@ function drawImagePlaceholder<T>(marks: DrawingFactory<T>, id: string, source: s
     program((key, field) => Object.defineProperty(value, key, { value: field, enumerable: true, configurable: true, writable: true }))
     return value
   }
-  const d = `M${x0} ${y0}L${x1} ${y1}L${x2} ${y2}L${x3} ${y3}L${x4} ${y0}`
+  const d = collectNodePathLiteral(write => imageLandscapePathLiteral(write, String, x0, y0, x1, y1, x2, y2, x3, y3, x4, y0))
   return marks.group({ id: imageId, role: 'icon', owner,
     open: `<g class="${imageClass}" data-image-src="${escapeAttr(source)}" data-image-width="${imageFrame.width}" data-image-height="${imageFrame.height}" data-image-pos="${imageFrame.pos}" data-image-constraint="${imageFrame.constraint}">`, close: '</g>', join: '',
     children: [

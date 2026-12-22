@@ -1,5 +1,5 @@
-import { paintMetadataInputsStable } from '../shared/plain-data.ts'
-export { paintMetadataInputsStable } from '../shared/plain-data.ts'
+import { paintMetadataInputsStable } from '../shared/paint-metadata.ts'
+export { paintMetadataInputsStable } from '../shared/paint-metadata.ts'
 import { isImmutablePixelTextPart } from '../shared/prepared-text.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { crossesHeaderBesideTitle } from '../graph-group-header.ts'

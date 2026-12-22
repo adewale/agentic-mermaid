@@ -1,6 +1,6 @@
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { iconPathLiteral, type CuratedIconPath } from '../../shared/curated-icon-programs.ts'
-import { collectNodePathLiteral, documentPathLiteral, squareHeaderPathLiteral, roundedHeaderPathLiteral } from '../../scene/node-path-literals.ts'
+import { collectNodePathLiteral, documentPathLiteral, squareHeaderPathLiteral, roundedHeaderPathLiteral, imageLandscapePathLiteral } from '../../scene/node-path-literals.ts'
 import type { CommonHeaderSourceRead } from './common-header.ts'
 import type { SemanticNodePathProgram } from '../../shape-outline.ts'
 import { mapSemanticPathProgram, semanticPathData } from './semantic-path.ts'
@@ -17,7 +17,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
 import { createCommonPaletteCssResolver } from '../../theme.ts'
-import { isRecordedGraphDocument, assertRecordedGraphSource, readRecordedGraphPaintWork, readRecordedGraphPaintProgram, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
+import { isRecordedGraphDocument, assertRecordedGraphSource, readRecordedGraphPaintWork, readRecordedGraphPaintProgram, readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
 import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './viewport.ts'
 
@@ -98,6 +98,7 @@ export interface ConstructedGraphPaintInputs {
   readonly recorded: RecordedGraphDocument
   readonly header: GraphSourceHeaderRead
   readonly creation: GraphCreationPaintWork
+  readonly sourceEmission: GraphSourceEmissionWork
   readonly program: GraphSourcePaintProgram
 }
 const outputs = new WeakMap<object, ConstructedGraphPaintInputs>()
@@ -250,8 +251,9 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
         return surfaceSlab.appendPoint({ owner: op.owner, role: 'shape-vertex', x: n(view.points.x[at]!), y: n(view.points.y[at]!) })
       }
       const vertices = Object.freeze([point(op.vertices[0]), point(op.vertices[1]), point(op.vertices[2]), point(op.vertices[3]), point(op.vertices[4])] as const)
-      const points = vertices.map(at => `${surfaceSlab.points.x[at]} ${surfaceSlab.points.y[at]}`)
-      geometry = attribute('d', `M${points[0]}L${points[1]}L${points[2]}L${points[3]}L${points[4]}`, value => { pathData = value })
+      const coordinates = (at: number) => ({ x: surfaceSlab.points.x[at]!, y: surfaceSlab.points.y[at]! })
+      const a = coordinates(vertices[0]), b = coordinates(vertices[1]), c = coordinates(vertices[2]), d = coordinates(vertices[3]), e = coordinates(vertices[4])
+      geometry = attribute('d', collectNodePathLiteral(write => imageLandscapePathLiteral(write, String, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, e.x, e.y)), value => { pathData = value })
       facts = Object.freeze({ kind: 'image-landscape', vertices }); primitive = undefined
     } else if (op.kind === 'semantic-path') {
       tag = 'path'
@@ -326,7 +328,7 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
       ...(policy ? { sourcePolicy: policy } : {}),
     }),
     limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The existing viewport policy mixes written header/shapes with raw paint/text; it is not final glyph/shape/shadow ink or computed CSS proof. Unsupported drawing contexts keep a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
-  outputs.set(written, Object.freeze({ recorded, header, creation: readRecordedGraphPaintWork(recorded), program: readRecordedGraphPaintProgram(recorded) }))
+  outputs.set(written, Object.freeze({ recorded, header, creation: readRecordedGraphPaintWork(recorded), sourceEmission: readRecordedGraphEmissionWork(recorded, output.components), program: readRecordedGraphPaintProgram(recorded) }))
   return written
 }
 /** Exact default backend document boundary for the admitted graph subset. */

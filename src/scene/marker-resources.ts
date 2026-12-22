@@ -39,48 +39,74 @@ function finite(value: number, field: string): number {
   return value
 }
 
-function paintAttributes(paint: MarkPaint | undefined): string {
-  if (!paint) return ''
-  const attrs: string[] = []
-  if (paint.fill !== undefined) attrs.push(`fill="${escapeAttr(paint.fill)}"`)
-  if (paint.stroke !== undefined) attrs.push(`stroke="${escapeAttr(paint.stroke)}"`)
-  if (paint.strokeWidth !== undefined) attrs.push(`stroke-width="${escapeAttr(paint.strokeWidth)}"`)
-  if (paint.strokeDasharray !== undefined) attrs.push(`stroke-dasharray="${escapeAttr(paint.strokeDasharray)}"`)
-  if (paint.strokeDashoffset !== undefined) attrs.push(`stroke-dashoffset="${escapeAttr(paint.strokeDashoffset)}"`)
-  if (paint.strokeLinecap !== undefined) attrs.push(`stroke-linecap="${escapeAttr(paint.strokeLinecap)}"`)
-  if (paint.strokeLinejoin !== undefined) attrs.push(`stroke-linejoin="${escapeAttr(paint.strokeLinejoin)}"`)
-  if (paint.strokeMiterlimit !== undefined) attrs.push(`stroke-miterlimit="${escapeAttr(paint.strokeMiterlimit)}"`)
-  if (paint.vectorEffect !== undefined) attrs.push(`vector-effect="${escapeAttr(paint.vectorEffect)}"`)
-  if (paint.paintOrder !== undefined) attrs.push(`paint-order="${escapeAttr(paint.paintOrder)}"`)
-  if (paint.opacity !== undefined) attrs.push(`opacity="${escapeAttr(paint.opacity)}"`)
-  return attrs.length > 0 ? ` ${attrs.join(' ')}` : ''
+/** Actual marker serialization events. The producer owns every tag,
+ * attribute and point operand; consumers provide only scalar spelling and
+ * required output collection, never arbitrary SVG or geometry. */
+export type MarkerElementTag = 'rect' | 'circle' | 'ellipse' | 'line' | 'polygon' | 'polyline' | 'path'
+/** Exact tag and roster literals used by original required serialization and
+ * the typed emitter. Attribute values remain owned scalar operations. */
+export function visitMarkerTagParts<A>(tag: 'marker' | MarkerElementTag, attrs: readonly A[], indent: string, closed: boolean, literal: (part: string, indentation?: true) => void, attribute: (value: A) => void): void {
+  literal(indent, true); literal('<'); literal(tag)
+  for (const value of attrs) { literal(' '); attribute(value) }
+  literal(closed ? ' />' : '>')
+}
+export function visitMarkerCloseParts(indent: string, literal: (part: string, indentation?: true) => void): void {
+  literal(indent, true); literal('</marker>')
+}
+export function visitMarkerResourceRosterParts<R>(resources: readonly R[], literal: (part: string) => void, resource: (value: R) => void): void {
+  for (let at = 0; at < resources.length; at++) { if (at) literal('\n'); resource(resources[at]!) }
+}
+export type MarkerPointProgram = <P>(point: (x: number, y: number) => P) => readonly P[]
+export interface MarkerSerializationDriver<A, O> {
+  attribute(name: string, value: string): A
+  number(name: string, value: number): A
+  points(program: MarkerPointProgram): A
+  open(attributes: readonly A[], indent: string): O
+  element(tag: MarkerElementTag, geometry: readonly A[], paint: readonly A[], indent: string): O
+  close(indent: string): O
+}
+function paintAttributeProgram<A, O>(paint: MarkPaint | undefined, driver: MarkerSerializationDriver<A, O>): A[] {
+  if (!paint) return []
+  const attrs: A[] = []
+  if (paint.fill !== undefined) attrs.push(driver.attribute('fill', paint.fill))
+  if (paint.stroke !== undefined) attrs.push(driver.attribute('stroke', paint.stroke))
+  if (paint.strokeWidth !== undefined) attrs.push(driver.attribute('stroke-width', paint.strokeWidth))
+  if (paint.strokeDasharray !== undefined) attrs.push(driver.attribute('stroke-dasharray', paint.strokeDasharray))
+  if (paint.strokeDashoffset !== undefined) attrs.push(driver.attribute('stroke-dashoffset', paint.strokeDashoffset))
+  if (paint.strokeLinecap !== undefined) attrs.push(driver.attribute('stroke-linecap', paint.strokeLinecap))
+  if (paint.strokeLinejoin !== undefined) attrs.push(driver.attribute('stroke-linejoin', paint.strokeLinejoin))
+  if (paint.strokeMiterlimit !== undefined) attrs.push(driver.attribute('stroke-miterlimit', paint.strokeMiterlimit))
+  if (paint.vectorEffect !== undefined) attrs.push(driver.attribute('vector-effect', paint.vectorEffect))
+  if (paint.paintOrder !== undefined) attrs.push(driver.attribute('paint-order', paint.paintOrder))
+  if (paint.opacity !== undefined) attrs.push(driver.attribute('opacity', paint.opacity))
+  return attrs
+}
+function pointListProgram(points: readonly { x: number; y: number }[]): MarkerPointProgram {
+  // Keep the original map controller, finite checks, callback order and
+  // required output roster; each consumer supplies only scalar spelling.
+  return point => points.map(value => point(finite(value.x, 'point.x'), finite(value.y, 'point.y')))
 }
 
-function pointList(points: readonly { x: number; y: number }[]): string {
-  // Preserve the long-standing marker grammar used by every built-in family:
-  // coordinates within a point are space-separated and points use `, `.
-  return points.map(point => `${finite(point.x, 'point.x')} ${finite(point.y, 'point.y')}`).join(', ')
-}
-
-function geometryElements(geometry: Geometry, paint: MarkPaint | undefined, indent: string): string[] {
-  const attrs = paintAttributes(paint)
+function geometryElementProgram<A, O>(geometry: Geometry, paint: MarkPaint | undefined, indent: string, driver: MarkerSerializationDriver<A, O>): O[] {
+  const attrs = paintAttributeProgram(paint, driver)
+  const attribute = driver.number
   switch (geometry.kind) {
     case 'rect':
-      return [`${indent}<rect x="${finite(geometry.x, 'rect.x')}" y="${finite(geometry.y, 'rect.y')}" width="${finite(geometry.width, 'rect.width')}" height="${finite(geometry.height, 'rect.height')}"${geometry.rx !== undefined ? ` rx="${finite(geometry.rx, 'rect.rx')}"` : ''}${geometry.ry !== undefined ? ` ry="${finite(geometry.ry, 'rect.ry')}"` : ''}${attrs} />`]
+      return [driver.element('rect', [attribute('x', finite(geometry.x, 'rect.x')), attribute('y', finite(geometry.y, 'rect.y')), attribute('width', finite(geometry.width, 'rect.width')), attribute('height', finite(geometry.height, 'rect.height')), ...(geometry.rx !== undefined ? [attribute('rx', finite(geometry.rx, 'rect.rx'))] : []), ...(geometry.ry !== undefined ? [attribute('ry', finite(geometry.ry, 'rect.ry'))] : [])], attrs, indent)]
     case 'circle':
-      return [`${indent}<circle cx="${finite(geometry.cx, 'circle.cx')}" cy="${finite(geometry.cy, 'circle.cy')}" r="${finite(geometry.r, 'circle.r')}"${attrs} />`]
+      return [driver.element('circle', [attribute('cx', finite(geometry.cx, 'circle.cx')), attribute('cy', finite(geometry.cy, 'circle.cy')), attribute('r', finite(geometry.r, 'circle.r'))], attrs, indent)]
     case 'ellipse':
-      return [`${indent}<ellipse cx="${finite(geometry.cx, 'ellipse.cx')}" cy="${finite(geometry.cy, 'ellipse.cy')}" rx="${finite(geometry.rx, 'ellipse.rx')}" ry="${finite(geometry.ry, 'ellipse.ry')}"${attrs} />`]
+      return [driver.element('ellipse', [attribute('cx', finite(geometry.cx, 'ellipse.cx')), attribute('cy', finite(geometry.cy, 'ellipse.cy')), attribute('rx', finite(geometry.rx, 'ellipse.rx')), attribute('ry', finite(geometry.ry, 'ellipse.ry'))], attrs, indent)]
     case 'line':
-      return [`${indent}<line x1="${finite(geometry.x1, 'line.x1')}" y1="${finite(geometry.y1, 'line.y1')}" x2="${finite(geometry.x2, 'line.x2')}" y2="${finite(geometry.y2, 'line.y2')}"${attrs} />`]
+      return [driver.element('line', [attribute('x1', finite(geometry.x1, 'line.x1')), attribute('y1', finite(geometry.y1, 'line.y1')), attribute('x2', finite(geometry.x2, 'line.x2')), attribute('y2', finite(geometry.y2, 'line.y2'))], attrs, indent)]
     case 'polygon':
-      return [`${indent}<polygon points="${pointList(geometry.points)}"${attrs} />`]
+      return [driver.element('polygon', [driver.points(pointListProgram(geometry.points))], attrs, indent)]
     case 'polyline':
-      return [`${indent}<polyline points="${pointList(geometry.points)}"${attrs} />`]
+      return [driver.element('polyline', [driver.points(pointListProgram(geometry.points))], attrs, indent)]
     case 'path':
-      return [`${indent}<path d="${escapeAttr(geometry.d)}"${attrs} />`]
+      return [driver.element('path', [driver.attribute('d', geometry.d)], attrs, indent)]
     case 'compound':
-      return geometry.children.flatMap(child => geometryElements(child, paint, indent))
+      return geometry.children.flatMap(child => geometryElementProgram(child, paint, indent, driver))
   }
 }
 
@@ -116,31 +142,45 @@ export function assertRenderableMarker(marker: MarkerDescriptor): asserts marker
   }
 }
 
-export function serializeMarkerResource(
+/** One original marker source program, consumed by required default bytes
+ * and by the closed typed marker writer/accounting boundary. */
+export function visitMarkerResource<A, O>(
   marker: MarkerDescriptor,
-  options: MarkerSerializationOptions = {},
-): string {
+  options: MarkerSerializationOptions,
+  driver: MarkerSerializationDriver<A, O>,
+): O[] {
   assertRenderableMarker(marker)
   const outerIndent = ' '.repeat(options.indent ?? 2)
   const innerIndent = `${outerIndent}  `
   const units = marker.units
   const orient = marker.orient ?? 'auto'
+  const attribute = driver.attribute, number = driver.number
   const attrs = [
-    `id="${escapeAttr(marker.id)}"`,
-    `markerWidth="${finite(marker.size.width, 'size.width')}"`,
-    `markerHeight="${finite(marker.size.height, 'size.height')}"`,
-    `refX="${finite(marker.ref.x, 'ref.x')}"`,
-    `refY="${finite(marker.ref.y, 'ref.y')}"`,
-    `orient="${escapeAttr(String(orient))}"`,
-    ...(units ? [`markerUnits="${escapeAttr(units)}"`] : []),
-    ...(marker.viewBox ? [`viewBox="${finite(marker.viewBox.x, 'viewBox.x')} ${finite(marker.viewBox.y, 'viewBox.y')} ${finite(marker.viewBox.width, 'viewBox.width')} ${finite(marker.viewBox.height, 'viewBox.height')}"`] : []),
-    ...(marker.overflow ? [`overflow="${escapeAttr(marker.overflow)}"`] : []),
+    attribute('id', marker.id),
+    number('markerWidth', finite(marker.size.width, 'size.width')),
+    number('markerHeight', finite(marker.size.height, 'size.height')),
+    number('refX', finite(marker.ref.x, 'ref.x')),
+    number('refY', finite(marker.ref.y, 'ref.y')),
+    attribute('orient', String(orient)),
+    ...(units ? [attribute('markerUnits', units)] : []),
+    ...(marker.viewBox ? [attribute('viewBox', `${finite(marker.viewBox.x, 'viewBox.x')} ${finite(marker.viewBox.y, 'viewBox.y')} ${finite(marker.viewBox.width, 'viewBox.width')} ${finite(marker.viewBox.height, 'viewBox.height')}`)] : []),
+    ...(marker.overflow ? [attribute('overflow', marker.overflow)] : []),
   ]
-  return [
-    `${outerIndent}<marker ${attrs.join(' ')}>`,
-    ...geometryElements(marker.geometry, marker.paint, innerIndent),
-    `${outerIndent}</marker>`,
-  ].join('\n')
+  return [driver.open(attrs, outerIndent), ...geometryElementProgram(marker.geometry, marker.paint, innerIndent, driver), driver.close(outerIndent)]
+}
+export function serializeMarkerResource(
+  marker: MarkerDescriptor,
+  options: MarkerSerializationOptions = {},
+): string {
+  const attribute = (name: string, value: string): string => `${name}="${escapeAttr(value)}"`
+  const lines = visitMarkerResource(marker, options, {
+    attribute, number: (name, value) => `${name}="${value}"`,
+    points(program) { return attribute('points', program((x, y) => `${x} ${y}`).join(', ')) },
+    open(attrs, indent) { let line = ''; visitMarkerTagParts('marker', attrs, indent, false, part => { line += part }, value => { line += value }); return line },
+    element(tag, geometry, paint, indent) { let line = ''; visitMarkerTagParts(tag, [...geometry, ...paint], indent, true, part => { line += part }, value => { line += value }); return line },
+    close(indent) { let line = ''; visitMarkerCloseParts(indent, part => { line += part }); return line },
+  })
+  let result = ''; visitMarkerResourceRosterParts(lines, part => { result += part }, value => { result += value }); return result
 }
 
 export function serializeMarkerResources(
@@ -152,5 +192,6 @@ export function serializeMarkerResources(
     if (ids.has(marker.id)) throw new Error(`Duplicate marker resource "${marker.id}"`)
     ids.add(marker.id)
   }
-  return markers.map(marker => serializeMarkerResource(marker, options)).join('\n')
+  const resources = markers.map(marker => serializeMarkerResource(marker, options))
+  let result = ''; visitMarkerResourceRosterParts(resources, part => { result += part }, value => { result += value }); return result
 }
