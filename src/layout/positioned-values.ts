@@ -234,48 +234,35 @@ export function materializeFinalGraphProgram(program: FlatFinalGraphProgram, com
 /** Field references into the retained source program. Only semantic metadata
  * is copied; coordinate-bearing records are consumed through scalar reads. */
 export function finalGraphProgramFields(program: FlatFinalGraphProgram) {
-  const row = (at: number): void => { if (!Number.isSafeInteger(at) || at < 0 || at >= program.kind.length) throw new TypeError('Final field reference is outside its program') }
   const field = (at: number, key: string): number | undefined => {
-    row(at)
     const start = program.start[at]!, end = start + program.count[at]!
     for (let index = start; index < end; index++) if (program.name[index] === key) return index
     return undefined
   }
   const reference = (at: number, key: string): number | undefined => {
     const index = field(at, key)
-    if (index === undefined || !program.reference[index]) return undefined
-    const value = program.value[index]
-    if (typeof value !== 'number') throw new TypeError('Final field reference is invalid')
-    row(value); return value
+    return index === undefined || !program.reference[index] ? undefined : program.value[index] as number
   }
-  const scalar = (at: number, key: string): unknown => {
+  const scalar = <Value = unknown>(at: number, key: string): Value | undefined => {
     const index = field(at, key)
-    if (index === undefined) return undefined
-    if (program.reference[index]) throw new TypeError('Expected a final scalar field')
-    return program.value[index]
+    return index === undefined ? undefined : program.value[index] as Value
   }
-  const number = (at: number, key: string): number => { const value = scalar(at, key); if (typeof value !== 'number' || !Number.isFinite(value)) throw new TypeError('Final geometry requires its finite source scalar'); return value }
-  const string = (at: number, key: string): string => { const value = scalar(at, key); if (typeof value !== 'string') throw new TypeError('Final identity requires its source string'); return value }
-  const list = (at: number): readonly number[] => {
-    row(at)
-    if (program.kind[at] !== 'array') throw new TypeError('Expected a final source roster')
-    return Object.freeze(Array.from({ length: program.length[at]! }, (_, index) => { const value = reference(at, String(index)); if (value === undefined) throw new TypeError('Final source roster has no member'); return value }))
-  }
+  const number = (at: number, key: string): number => scalar<number>(at, key)!
+  const string = (at: number, key: string): string => scalar<string>(at, key)!
+  const list = (at: number): readonly number[] => Array.from({ length: program.length[at]! }, (_, index) => reference(at, String(index))!)
   const metadataRows = new Map<number, object>()
   const metadata = (at: number): unknown => {
-    row(at)
     if (program.kind[at] === 'immutable') return program.immutable[at]
     const prior = metadataRows.get(at)
     if (prior) return prior
-    if (program.kind[at] !== 'record' && program.kind[at] !== 'array') throw new TypeError('Final metadata has an unsupported encoding')
     const result: Record<string, unknown> | unknown[] = program.kind[at] === 'array' ? new Array(program.length[at]) : program.nullPrototype[at] ? Object.create(null) : {}
     metadataRows.set(at, result)
     const start = program.start[at]!, end = start + program.count[at]!
-    for (let index = start; index < end; index++) Object.defineProperty(result, program.name[index]!, { value: program.reference[index] ? metadata(program.value[index] as number) : program.value[index], enumerable: true })
-    return Object.freeze(result)
+    for (let index = start; index < end; index++) Object.defineProperty(result, program.name[index]!, { value: program.reference[index] ? metadata(program.value[index] as number) : program.value[index], writable: true, enumerable: true, configurable: true })
+    return result
   }
   const value = (at: number, key: string): unknown => { const ref = reference(at, key); return ref === undefined ? scalar(at, key) : metadata(ref) }
-  return Object.freeze({ root: program.root, field, reference, scalar, number, string, list, value })
+  return { root: program.root, field, reference, scalar, number, string, list, value }
 }
 
 /** Final root assembly, in original source order. Only the compatibility
