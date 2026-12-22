@@ -18,7 +18,7 @@ import * as serialization from '../scene/serialization.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { PositionedEdge } from '../types.ts'
-import { projectConnectorPath } from '../scene/connector-geometry.ts'
+import { projectConnectorPath, visitProjectedConnectorPoints, visitCubicBezierPoints } from '../scene/connector-geometry.ts'
 import { hitTestConnector } from '../scene/hit-test.ts'
 import type { ConnectorMark, SceneDoc, ScenePoint } from '../scene/ir.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
@@ -375,4 +375,24 @@ describe('curved connector lowering projections', () => {
       resolved: { renderOptions: {}, styleFace: { edge: { bendRadius: 20 } } },
     })), offset)
   })
+})
+
+
+test('source sample visitors keep junctions, repeated endpoints and finite validation before bounded reads', () => {
+  const points: ScenePoint[] = []
+  expect(visitProjectedConnectorPoints({ x: 1, y: 2 }, [
+    { kind: 'line', end: { x: 3, y: 2 } },
+    { kind: 'cubic', control1: { x: 5, y: 2 }, control2: { x: 7, y: 2 }, end: { x: 9, y: 2 } },
+  ], point => { points.push(point); return true })).toBe(true)
+  expect(points).toEqual([{ x: 1, y: 2 }, { x: 3, y: 2 }, { x: 9, y: 2 }])
+  const repeated: ScenePoint[] = []
+  expect(visitCubicBezierPoints({ x: 4, y: 5 }, { x: 4, y: 5 }, { x: 4, y: 5 }, { x: 4, y: 5 }, point => { repeated.push(point); return true })).toBe(true)
+  expect(repeated).toEqual([{ x: 4, y: 5 }, { x: 4, y: 5 }])
+  expect(repeated[0]).not.toBe(repeated[1]!)
+  const prefix: ScenePoint[] = []
+  expect(visitProjectedConnectorPoints({ x: 1, y: 2 }, [{ kind: 'line', end: { x: 3, y: 2 } }, { kind: 'line', end: { x: 9, y: 2 } }], point => { prefix.push(point); return prefix.length < 2 })).toBe(false)
+  expect(prefix).toEqual([{ x: 1, y: 2 }, { x: 3, y: 2 }])
+  let reads = 0
+  expect(() => visitProjectedConnectorPoints({ x: 1, y: 2 }, [{ kind: 'line', end: { x: Infinity, y: 2 } }], () => { reads++; return false })).toThrow('finite')
+  expect(reads).toBe(0)
 })
