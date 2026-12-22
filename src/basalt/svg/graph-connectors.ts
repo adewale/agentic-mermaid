@@ -21,7 +21,7 @@ import { plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, 
 import { visitDrawingHeaderFields, drawingHeaderFields, } from '../../scene/drawing.ts'
 import { createPaintWork, readDirectPaintHeader, reserveDirectPaintGroup, MAX_OCCLUSION_OPERATIONS, } from '../../scene/direct-paint-emission.ts'
 import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
-import { phaseACompatibilityCharge, payPhaseACompatibilityCharge, phaseAFields, phaseAData, phaseARoster, phaseARecord, phaseAProjectedPoints } from './phase-a-work.ts'
+import { PhaseALimitError, phaseACompatibilityCharge, payPhaseACompatibilityCharge, phaseAFields, phaseAData, phaseARoster, phaseARecord, phaseAProjectedPoints } from './phase-a-work.ts'
 import { normalizeConnectorSource, visitConnectorMarkFields, writtenPoint, visitPathGeometryFields, visitDocumentStackGeometryFields, visitShapeMarkFields, visitTextMarkFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite, } from '../../scene/marks.ts'
 import type { DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphConnectorGeometryProgram, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner, SceneDoc, ConnectorContourSemantics, } from '../../scene/ir.ts'
@@ -159,7 +159,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     try {
       initialHeaderCaptured = captureCharge(() => phaseAFields(write => visitDrawingHeaderFields(resolvedRenderExecutionPlanOf(native.request).family.id, width, height, native.colors, transparent, write), creationPay))
       if (!initialHeaderCaptured) sourceUncertain = true
-    } catch { sourceUncertain = true }
+    } catch (error) { if (!(error instanceof PhaseALimitError)) throw error; sourceUncertain = true }
   }
   const sourceFields = (program: (write: MarkFieldWrite) => void, field?: Parameters<typeof phaseAFields>[3], retain = true): boolean | undefined => {
     if (!native || !options.document) return undefined
@@ -167,14 +167,14 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       if (!captureCharge(() => phaseAFields(program, creationPay, 0, field))) { sourceUncertain = true; return false }
       if (retain && !sourceWork.pay()) sourceUncertain = true // actual retained fragment
       return true
-    } catch { sourceUncertain = true; return false }
+    } catch (error) { if (!(error instanceof PhaseALimitError)) throw error; sourceUncertain = true; return false }
   }
   const sourceParts = (items: readonly unknown[]): void => {
     if (!native || !options.document) return
     try {
-      const charge = phaseACompatibilityCharge(pay => { pay(); if (items.length > SCENE_VALIDATION_LIMITS.maxNodes) throw new RangeError('Direct drawing contains too many emitted nodes'); pay(items.length * 4) })
+      const charge = phaseACompatibilityCharge(pay => { pay(); if (items.length > SCENE_VALIDATION_LIMITS.maxNodes) throw new PhaseALimitError('Direct drawing contains too many emitted nodes'); pay(items.length * 4) })
       if (!payPhaseACompatibilityCharge(charge, sourceWork.pay)) sourceUncertain = true
-    } catch { sourceUncertain = true }
+    } catch (error) { if (!(error instanceof PhaseALimitError)) throw error; sourceUncertain = true }
   }
   const sourceShapeFields = (fields: Readonly<{ id: string; role: 'node'; paint: MarkPaint }>, reference: Readonly<{ kind: 'rect' | 'polygon' }>, geometry: GraphRectangleGeometryProgram | GraphDiamondGeometryProgram): boolean | undefined => {
     return sourceFields(write => visitShapeMarkFields({ id: fields.id, role: fields.role, geometry: reference, paint: fields.paint }, write),
@@ -453,13 +453,13 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
         compiledHeader = sourceHeader
         let sourceCapture: boolean | undefined = native ? false : undefined
         if (native) try {
-          if (!captureCharge(() => phaseAData(recipe, creationPay))) throw new RangeError('Phase A capture exhausted')
+          if (!captureCharge(() => phaseAData(recipe, creationPay))) throw new PhaseALimitError('Phase A capture exhausted')
           capturedHeader = readDirectPaintHeader({ family: resolvedRenderExecutionPlanOf(native.request).family.id, width: recipe.width, height: recipe.height, colors: recipe.colors, transparent: recipe.transparent },
             sourceHeader.source.characters, () => sourceHeader.source.root, undefined, sourceWork, () => { sourceUncertain = true })
-          if (!captureCharge(() => phaseAFields(write => visitDocumentOpenFields(recipe, write), creationPay))) throw new RangeError('Phase A capture exhausted')
+          if (!captureCharge(() => phaseAFields(write => visitDocumentOpenFields(recipe, write), creationPay))) throw new PhaseALimitError('Phase A capture exhausted')
           sourceCapture = true
           creationPay()
-        } catch { sourceUncertain = true }
+        } catch (error) { if (!(error instanceof PhaseALimitError)) throw error; sourceUncertain = true }
         return storePending({ kind: 'header', sourceCapture })
       },
       graphNodeGroup: (recipe: GraphNodeGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
