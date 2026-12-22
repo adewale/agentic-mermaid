@@ -3,15 +3,34 @@ import type { GraphLayoutDecision } from './backend.ts'
 import { nonRegressingAlternative } from './non-regressing-alternative.ts'
 import { canExploreLayout, optionalLayout, selectedLayoutOptimization, layoutOptimizationSelections, restoreLayoutOptimizationSelections } from './optimization-budget.ts'
 
-export interface ViewportSearchBindings {
-  place(graph: MermaidGraph, options: RenderOptions, decisions: GraphLayoutDecision[]): PositionedGraph
+export interface ViewportSearchBindings<Value = PositionedGraph> {
+  place(graph: MermaidGraph, options: RenderOptions, decisions: GraphLayoutDecision[]): Value
   wrap(graph: MermaidGraph, options: RenderOptions): void
   recoverable(error: unknown): boolean
   emit(decision: GraphLayoutDecision): void
 }
-/** Pure optional search. Core geometry and diagnostics stay with their owners;
- * acquiring search never partitions their shared browser modules. */
+export interface ViewportSearchRead<Value, Node> {
+  width(value: Value): number
+  height(value: Value): number
+  nodes(value: Value): readonly Node[]
+  labelWidth(value: Value, node: Node): number | undefined
+  label(value: Value, node: Node): string
+  nonRegressing(first: Value, other: Value): boolean
+}
+
+/** The ordinary source adapter keeps its actual graph and label reads. */
 export function searchFlowchartViewport(graph: MermaidGraph, options: RenderOptions, bindings: ViewportSearchBindings): PositionedGraph {
+  return searchFlowchartViewportRead<PositionedGraph, PositionedGraph['nodes'][number]>(graph, options, bindings, {
+    width: value => value.width, height: value => value.height, nodes: value => value.nodes,
+    labelWidth: (_value, node) => node.labelBlock?.width, label: (_value, node) => node.label,
+    nonRegressing: nonRegressingAlternative,
+  })
+}
+
+/** The original optional search over actual placed values. Graph cloning and
+ * wrapping remain authored-input work, while routed geometry stays with its
+ * owning read boundary. Rejected candidates spend the same shared ledger. */
+export function searchFlowchartViewportRead<Value, Node>(graph: MermaidGraph, options: RenderOptions, bindings: ViewportSearchBindings<Value>, read: ViewportSearchRead<Value, Node>): Value {
   const viewport = options.graphLayout!.viewport!
   const initialSelections = layoutOptimizationSelections()
   const produce = (source: MermaidGraph, selected: RenderOptions) => {
@@ -23,15 +42,15 @@ export function searchFlowchartViewport(graph: MermaidGraph, options: RenderOpti
     } finally { restoreLayoutOptimizationSelections(checkpoint) }
   }
   let best = produce(graph, options)
-  const scale = (positioned: PositionedGraph) => Math.min(1, viewport.width / positioned.width, viewport.height / positioned.height)
+  const scale = (positioned: Value) => Math.min(1, viewport.width / read.width(positioned), viewport.height / read.height(positioned))
   let bestScale = scale(best.positioned), chosenWidth: number | undefined
-  const widest = best.positioned.nodes.reduce((width, node) => Math.max(width, node.labelBlock?.width ?? 0), 0)
+  const widest = read.nodes(best.positioned).reduce((width, node) => Math.max(width, read.labelWidth(best.positioned, node) ?? 0), 0)
   if (bestScale < 1 && widest > 60) {
-    const firstWidth = Math.max(60, widest * Math.min(0.8, viewport.width / best.positioned.width))
+    const firstWidth = Math.max(60, widest * Math.min(0.8, viewport.width / read.width(best.positioned)))
     const widths = [...new Set([firstWidth, Math.max(60, firstWidth * 0.7)].map(width => Math.round(width)))]
     for (const width of widths) {
       if (!canExploreLayout() || bestScale >= 1) break
-      if (!best.positioned.nodes.some(node => (node.labelBlock?.width ?? 0) > width && /\s/u.test(node.label))) continue
+      if (!read.nodes(best.positioned).some(node => (read.labelWidth(best.positioned, node) ?? 0) > width && /\s/u.test(read.label(best.positioned, node)))) continue
       // The only changed input is retained label preparation. Node identities,
       // authored text, edges and parent references retain the original values.
       const alternative: MermaidGraph = { ...graph, nodes: new Map([...graph.nodes].map(([id, node]) => [id, { ...node }])) }
@@ -46,7 +65,7 @@ export function searchFlowchartViewport(graph: MermaidGraph, options: RenderOpti
         continue
       }
       if (!candidate) continue
-      if (!nonRegressingAlternative(best.positioned, candidate.positioned)) continue
+      if (!read.nonRegressing(best.positioned, candidate.positioned)) continue
       const fit = scale(candidate.positioned)
       if (fit > bestScale + 1e-4) { best = candidate; bestScale = fit; chosenWidth = width }
     }
