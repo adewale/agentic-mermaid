@@ -7,8 +7,9 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `a751c9bd0`; current join `cdad15f29` has focused checks
-  and is awaiting joined typechecks/build. Normal pushes include the matching log.
+  source checkpoint: `cdad15f29` (docs `ec97e46c3`): focused checks, both
+  typechecks, full build and both 656-input public replays pass. Normal pushes
+  include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
 - Current priority: CI verification and actual public-API/warm-cache staging.
   Strict/frame/legacy/site joins pass typechecks, full build and broad replay.
@@ -3989,3 +3990,28 @@ first red migration retained for its known fractional direct/Scene viewport
 difference, without normalizing it. Oracle independently reviewed the fix.
 Other unit shards pass; browser E2E is still pending at this checkpoint.
 A1/G7 and earlier intermediate-byte admission gaps remain open.
+
+
+## 2026-12-22 19:12 UTC — qualify joined cache/emitter source
+
+Exact ec97 (source cdad15f29) passes core, pinned repo typecheck, full build
+including seven Node declaration entries/browser/ZenUML, and actual owner test.
+Repo's initial invocation missed nested Bun PATH (exit127 retained); documented
+PATH replay passes. Logs: `/workspace/basalt-evidence/cache-emitter-layout-joined-*.log`.
+Public default and look:tufte each match original9dd 656/656, zero errors/skips.
+Raw scripts/reports: `/workspace/basalt-artifacts/cache-emitter-layout-joined/`.
+Canonical lazy check still fails exactly66 ceilings/23 families; startup, Flow
+and State fit. This is the default graph, not native staging qualification.
+
+CI e92 is complete: browser E2E and all other non-quality/runtime-shard1 lanes
+pass. Quality fails only the existing lazy ceilings; shard1's nine assertions
+are repaired locally by6609460bc. Aggregate jobs reflect those failures.
+Final snapshot: `/workspace/basalt-evidence/ci-e92-final.json`.
+
+Next separate units: resolved request5cadffeba, lazy continuation affbf77b2,
+internal staging and byte admission. Review preserves original small-string
+byte fastpath, checked paint retention before refusal/security, and lazy digest.
+A cached-backend/no-finished hit shares the existing pure finishing body; its
+string/security walk remains a construction-only staging gap. Mid-request
+producer replacement is explicitly refused in staging until its real shared
+controller boundary is implemented. A1/G7 remain open; no cutover.
