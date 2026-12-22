@@ -22,9 +22,11 @@ export interface GraphLayoutDecision {
 }
 
 export class GraphLayoutUnsupportedError extends Error {
+  readonly reason: string
   readonly code = 'GRAPH_LAYOUT_UNSUPPORTED'
-  constructor(readonly reason: string) {
+  constructor(reason: string) {
     super(`Graph layout configuration is unsupported: ${reason}`)
+    this.reason = reason
     this.name = 'GraphLayoutUnsupportedError'
   }
 }

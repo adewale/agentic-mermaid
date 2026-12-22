@@ -9,8 +9,10 @@ export interface OrderedJson {
 
 // Thrown with the offset of the first character that is not valid JSON.
 class WalkError extends Error {
-  constructor(readonly offset: number) {
+  readonly offset: number
+  constructor(offset: number) {
     super('Invalid JSON token')
+    this.offset = offset
   }
 }
 
@@ -25,11 +27,12 @@ interface Frame {
   index: number
 }
 
-const enum State {
-  Value,
-  Key,
-  After,
-}
+const State = {
+  Value: 0,
+  Key: 1,
+  After: 2,
+} as const
+type State = (typeof State)[Exclude<keyof typeof State, number>]
 
 // Walks JSON text that JSON.parse has accepted, to recover the order its keys were written in,
 // which JSON.parse loses for integer-like keys. On text JSON.parse rejected it finds where.
@@ -41,7 +44,7 @@ function propertyOrder(text: string): Map<string, string[]> {
   const n = text.length
   let at = 0
   let pointer = ''
-  let state = State.Value
+  let state: State = State.Value
 
   const skip = (): void => {
     while (at < n) {

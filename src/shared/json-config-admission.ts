@@ -233,14 +233,18 @@ export function formatJsonConfigAdmissionPath(path: readonly (string | number)[]
 }
 
 export class JsonConfigAdmissionError extends TypeError {
+  readonly context: string
+  readonly problems: readonly JsonConfigAdmissionProblem[]
   readonly code = 'JSON_CONFIG_ADMISSION_FAILED'
 
   constructor(
-    readonly context: string,
-    readonly problems: readonly JsonConfigAdmissionProblem[],
+    context: string,
+    problems: readonly JsonConfigAdmissionProblem[],
   ) {
     super(`${context} failed JSON/config admission: ${problems.map(problem =>
       `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`).join('; ')}`)
+    this.context = context
+    this.problems = problems
     this.name = 'JsonConfigAdmissionError'
   }
 }

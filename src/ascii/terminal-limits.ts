@@ -37,9 +37,13 @@ export type TerminalWorkResource = 'stroke-provenance' | 'path-witness' | 'owner
  * size of the cell projection a diagram needs, so exhausting one is a property
  * of the diagram, not an engine defect. No engine imports. */
 export class TerminalWorkLimitError extends RangeError {
+  readonly resource: TerminalWorkResource
+  readonly limit: number
   readonly code = 'TERMINAL_WORK_LIMIT'
-  constructor(readonly resource: TerminalWorkResource, readonly limit: number) {
+  constructor(resource: TerminalWorkResource, limit: number) {
     super(`TERMINAL_WORK_LIMIT: terminal ${resource} work exceeds its ceiling of ${limit}; split the diagram or reduce its relationships, or render it as SVG`)
+    this.resource = resource
+    this.limit = limit
     this.name = 'TerminalWorkLimitError'
   }
 }

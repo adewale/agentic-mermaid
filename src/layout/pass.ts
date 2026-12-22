@@ -24,24 +24,36 @@ export type PassMetrics = Partial<Record<RubricMetric, number>>
 
 /** A broken pass contract must escape candidate fallback unchanged. */
 export class LayoutPassContractError extends Error {
+  readonly pass: string
+  readonly contract: 'ordering' | 'freeze' | 'effects' | 'certificate' | 'measurement' | 'metric-budget'
   readonly code: string = 'LAYOUT_PASS_CONTRACT_VIOLATION'
-  constructor(readonly pass: string, readonly contract: 'ordering' | 'freeze' | 'effects' | 'certificate' | 'measurement' | 'metric-budget', message: string) {
+  constructor(pass: string, contract: 'ordering' | 'freeze' | 'effects' | 'certificate' | 'measurement' | 'metric-budget', message: string) {
     super(message)
+    this.pass = pass
+    this.contract = contract
     this.name = 'LayoutPassContractError'
   }
 }
 
 /** A pass exceeded its declared allowance on the geometry it actually produced. */
 export class LayoutMetricBudgetError extends LayoutPassContractError {
+  readonly metric: RubricMetric
+  readonly before: number
+  readonly after: number
+  readonly allowance: number
   readonly code = 'LAYOUT_METRIC_BUDGET_EXCEEDED'
   constructor(
     pass: string,
-    readonly metric: RubricMetric,
-    readonly before: number,
-    readonly after: number,
-    readonly allowance: number,
+    metric: RubricMetric,
+    before: number,
+    after: number,
+    allowance: number,
   ) {
     super(pass, 'metric-budget', `Layout pass '${pass}' worsened ${metric} from ${before} to ${after} (allowance ${allowance})`)
+    this.metric = metric
+    this.before = before
+    this.after = after
+    this.allowance = allowance
     this.name = 'LayoutMetricBudgetError'
   }
 }

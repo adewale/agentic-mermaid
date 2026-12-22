@@ -17,12 +17,14 @@ export class GitGraphParseError extends LocatedParserError {
 }
 
 export class GitGraphDuplicateCommitError extends GitGraphParseError {
+  readonly id: string
   readonly code = 'GITGRAPH_DUPLICATE_COMMIT_ID'
   constructor(
-    readonly id: string,
+    id: string,
     line: number,
   ) {
     super(`Duplicate gitGraph commit id '${id}' on line ${line}; commit IDs must be unique.`, line)
+    this.id = id
   }
 }
 

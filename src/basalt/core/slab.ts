@@ -28,11 +28,13 @@ function readonlyRoles<Role>(roles: Role[]): readonly Role[] {
 }
 
 class Columns<Key extends string> {
+  readonly keys: readonly Key[]
   #arrays: Record<Key, Float64Array>
   #length = 0
   #capacity = 8
   readonly view: Readonly<Record<Key, NumericColumn>>
-  constructor(readonly keys: readonly Key[]) {
+  constructor(keys: readonly Key[]) {
+    this.keys = keys
     this.#arrays = Object.fromEntries(keys.map(key => [key, new Float64Array(this.#capacity)])) as Record<Key, Float64Array>
     this.view = Object.freeze(Object.fromEntries(keys.map(key => [key, column(() => this.#arrays[key], () => this.#length)]))) as Record<Key, NumericColumn>
   }
