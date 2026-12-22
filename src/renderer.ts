@@ -27,7 +27,7 @@ import { sanitizeDisplayLines } from './shared/text-controls.ts'
 import { iconFallbackToken } from './shared/icon-fallback.ts'
 import { DefaultBackend } from './scene/backend.ts'
 import type { ResolvedStateVisualConfig } from './state/config.ts'
-import { resolveMindmapIcon, resolveMindmapIconArtwork, type MindmapIconGlyph } from './mindmap/icons.ts'
+import { resolveMindmapIcon, resolveMindmapIconSource, type MindmapIconGlyph } from './mindmap/icons.ts'
 import { serializeMarkerResources } from './scene/marker-resources.ts'
 import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoffFromRoute, markerIdPrefix, markerSuffix, graphEdgePathCommands, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
@@ -866,7 +866,7 @@ export function isUnknownIconNode(node: Pick<GraphNodeDrawingMetadata, 'shape' |
 }
 /** Same source media selection, with its actual curated artwork. */
 export function isKnownIconNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
-  return isCurrentIconMediaNode(node) && !!resolveMindmapIconArtwork(node.icon!)
+  return isCurrentIconMediaNode(node) && !!resolveMindmapIconSource(node.icon!, (_glyph, key) => key !== undefined)
 }
 /** Source provenance, never a coordinate-equality rule. Semantic symbol and
  * cylinder/stack bodies remain derived even when Float64 makes them coincide. */
@@ -1019,9 +1019,9 @@ export function renderUnknownIconNode<T, Frame>(marks: DrawingFactory<T>, factor
   return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, { x: frame.x + frame.width / 2, y: area.labelCenterY }, ink => factory.fallback(marks, reference, iconFallbackFields(node, cx, y, size, true, ink)))
 }
 /** Original body/media/main-label program with source-owned glyph events. */
-export function renderKnownIconNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphKnownIconNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+export function renderKnownIconNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphKnownIconNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean, artwork: (raw: string) => Readonly<{ glyph: MindmapIconGlyph; programs: GraphKnownIconArtworkRecipe['programs'] }> | null): T {
   if (!isKnownIconNode(node) || !node.icon || !node.imageFrame || !node.labelBlock) throw new TypeError('Known icon source requires its original frame and prepared block')
-  const selected = resolveMindmapIconArtwork(node.icon)
+  const selected = artwork(node.icon)
   if (!selected) throw new TypeError('Missing curated icon source program')
   const { frame, shape } = renderMediaNodeBody(marks, factory, reference, node, style)
   const area = flowchartImagePlacement(frame, node.imageFrame, node.labelBlock), size = Math.min(area.image.width, area.image.height)
