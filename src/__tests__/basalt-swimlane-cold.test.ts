@@ -46,7 +46,7 @@ test.each(cases)('the whole cold Swimlane producer uses actual source routing an
     expect(actual.fields(edge)).toEqual(Object.keys(expected.edges[at]!))
   })
   const titleAt = actual.title
-  expect(titleAt ? { x: actual.geometry.points.x[titleAt.anchor], y: actual.geometry.points.y[titleAt.anchor], text: titleAt.text, block: titleAt.block } : undefined).toEqual(expected.title)
+  expect<typeof expected.title>(titleAt ? { x: actual.geometry.points.x[titleAt.anchor]!, y: actual.geometry.points.y[titleAt.anchor]!, text: titleAt.text, block: titleAt.block } : undefined).toEqual(expected.title)
   expect(actual.uncertifiedLayout).toEqual(expected.uncertifiedLayout)
 })
 

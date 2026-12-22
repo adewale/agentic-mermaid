@@ -26,7 +26,7 @@ import type { ResolvedRenderStyle } from '../../styles.ts'
 import type { ShapeRoutingInput } from '../../shape-outline.ts'
 
 type Node = SwimlaneNodeData
-type Group = SwimlaneGroupData<Group>
+interface Group extends SwimlaneGroupData<Group> {}
 type Edge = SwimlaneEdgeData & { edgeIndex: number }
 type Body = Node | Group
 type BodyRow = { readonly owner: number; readonly box: number }
@@ -215,7 +215,8 @@ class SwimlaneGeometry {
     this.#titleFields = title ? Object.keys(title) : undefined
     const owner = this.identities.intern({ id: 'swimlane-canvas', role: 'chrome' })
     this.#canvas = this.geometry.appendBox({ owner, role: 'region', ...rectangleFromSize(0, 0, width, height) })
-    if (title) { const owner = this.identities.intern({ id: 'diagram-title', role: 'title' }), anchor = this.geometry.appendPoint({ owner, role: 'text-anchor', x: title.x, y: title.y }); this.#title = { owner, anchor, canvas: this.#canvas, text: title.text, block: title.block } }
+    // layoutSwimlaneGeometry supplies the prepared diagramTitleBand block.
+    if (title) { const owner = this.identities.intern({ id: 'diagram-title', role: 'title' }), anchor = this.geometry.appendPoint({ owner, role: 'text-anchor', x: title.x, y: title.y }); this.#title = { owner, anchor, canvas: this.#canvas, text: title.text, block: title.block! } }
     this.#final = { nodes, groups, edges }
     this.#compact()
     void style
