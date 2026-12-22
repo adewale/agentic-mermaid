@@ -45,7 +45,7 @@ import { measureRenderStage } from './render-stages.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
-import { stagedGraphicalRenderer } from './graphical-staging-slot.ts'
+import { stagedGraphicalRenderer } from './render-options-snapshot.ts'
 
 export interface ResolvedGraphicalExecution {
   readonly svg: string

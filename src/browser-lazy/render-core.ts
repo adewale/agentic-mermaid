@@ -7,7 +7,7 @@ import type { GraphicalSvgArtifact } from '../graphical-render.ts'
 import { captureRenderOptions, capturedRenderBackend, resolveRenderRequestForExecution, type ResolvedRenderRequest } from '../render-contract.ts'
 import { deferredDependency } from '../layout/certification-error.ts'
 import { measureRenderStage } from '../render-stages.ts'
-import { captureGraphicalSelection, type CapturedGraphicalSelection, type FamilyStagedGraphicalResolver, type StagedGraphicalRenderer } from '../graphical-staging-slot.ts'
+import { captureGraphicalSelection, type CapturedGraphicalSelection, type FamilyStagedGraphicalResolver, type StagedGraphicalRenderer } from '../render-options-snapshot.ts'
 
 export async function renderLoadedFamilySvg(
   source: string,

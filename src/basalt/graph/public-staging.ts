@@ -1,7 +1,7 @@
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import { resolvedRenderExecutionPlanOf } from '../../render-contract.ts'
 import type { OutputSecurityDiagnostic } from '../../output-security.ts'
-import { withStagedGraphicalRenderer } from '../../graphical-staging-slot.ts'
+import { withStagedGraphicalRenderer } from '../../render-options-snapshot.ts'
 import { originalGraphicalStagingEligible, assertOriginalGraphicalStaging } from '../../graphical-staging-eligibility.ts'
 import { directDrawingFinishingIdentity, finishBackendGraphicalDrawing, type ResolvedGraphicalExecution } from '../../graphical-render.ts'
 import { cachedDirectDrawingForOwner, retainDirectDrawingForOwner, finishedDirectDrawingForOwner, retainFinishedDirectDrawingForOwner, type RetainedDirectDrawing } from '../../experimental/position-cache.ts'

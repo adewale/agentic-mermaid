@@ -1,4 +1,4 @@
-import { bindCapturedGraphicalRenderer, type StagedGraphicalRenderer } from './graphical-staging-slot.ts'
+import { bindCapturedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
 import { capturedOptionStyle, RenderConfigError } from './render-options-snapshot.ts'
 export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
