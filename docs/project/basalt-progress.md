@@ -9,7 +9,8 @@ integration decisions and evidence; it is not a second backlog.
 Decision12: finish A1 first. Only A1 blockers and CI repairs proceed.
 
 - Public staging: first blocker. Scoped public/cache/finishing consumer active;
-  resolved request and lazy first-emission/cache-owner prerequisites are saved.
+  initial positive cold+warm probe matches full legacy receipts/policy/events;
+  broader lifecycle/refusal controls remain active. Sync only, async gate open.
 - G8: branch regression. main78dc57487 and original9dd pass; current66 ceilings
   over23 families fail. Oracle/contract lanes remove native-only shared imports;
   ceilings stay fixed. Default Flow/State/startup fit; staged graph not measured.
@@ -22,9 +23,9 @@ Decision12: finish A1 first. Only A1 blockers and CI repairs proceed.
 
 Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Qualified source
 `cdad15f29` (docs ec97) passes both typechecks/full build, focused integration,
-and public SVG656/656 in default and look:tufte. Current local source1b40
-adds reviewed lazy/request/byte units, focused43/4809 and core pass;
-WIP b37b365fb is pushed separately. Normal remote2badfbdfe includes owner
+and public SVG656/656 in default and look:tufte. Current local source8fad
+adds reviewed lazy/request/byte and three G8 cuts; focused43/4809 and core pass;
+WIP checkpoints are pushed separately. Normal remote2badfbdfe includes owner
 upstream decisions and qualified source. Evidence entries below carry limits.
 
 CI e92 is complete: only branch lazy ceilings and nine test-oracle mode
@@ -4038,3 +4039,38 @@ Joined owning tests43/4,809 and core pass. Logs:
 phase admissions remain open; no public selection/cutover. Baseline owns staged
 public/cache/finishing consumer; oracle and contracts own independent G8 cuts.
 No timing campaign or wider family work is active.
+
+
+## 2026-12-22 19:31 UTC — measured G8 cuts and canonical UTF8 leaf repair
+
+Joined icon de628 as e78d6dc50, typed-recorder432 as90dccedd1, and Swimlane
+constructor96a as8fad4e33e. Root reviewed all producer/consumer diffs; shared
+math, ownership maps, field order, copy/alias rules and captured builtin identity
+remain original. Lane checks: icons21/2536 +30 literal paths; typed recorder
+39/1291 +3/1328 writer controls; Swimlane22/1278, lint/diff pass.
+
+Icon-only emitted proof saves Flow15,362raw/3,124gzip/2,143Brotli and State
+15,362/3,126/2,131; requests unchanged. Typed-recorder joined proof adds
+313raw/90gzip/69Brotli reduction in common core versus icon-only. Both actual
+reports still fail66ceilings/23families; no G8 pass. Artifacts:
+`/workspace/basalt-artifacts/{icon-payload,g8-icons-read-joined}/`.
+
+First combined browser build failed: runtime-render-contract requires utf8.ts
+to remain its canonical single-function leaf. Root618d839a2 moved the unchanged
+streaming counter to utf8-counter.ts, preserving that build contract without
+relaxing checks. Focused5/614 and lint4 pass; repaired lazy ESM/DTS build passes.
+The subsequent canonical lazy check reaches the unchanged budget failure.
+Initial failed build/report logs are retained beside leaf-fixed logs under
+`/workspace/basalt-evidence/g8-icons-read-joined-*`.
+
+At exact618, public default SVG656/656 matches original9dd, zero errors/skips.
+Core at8fad passes; repo/full build and actual Swimlane emitted delta pending.
+Textual Basalt freeze count is now1 (the existing typed paint primitive freeze
+moved with its writer factory), descriptor0/prototype1/Reflect0/Proxy0/clone0;
+no new custody guard. Prototype remains admission.
+
+Public-stage draft positively executes19 native cold route stages and0 on two
+warm requests, with full SVG/receipts/host policy equal. Warm cache+render-stage
+events and cold stage events match; cold removes three start-tag inspections
+and one final-security inspection. This is ONE small case, not broad gates.
+Stage scope is synchronous; async/lazy native selection remains open.
