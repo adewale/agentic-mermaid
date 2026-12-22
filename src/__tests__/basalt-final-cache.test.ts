@@ -1,3 +1,6 @@
+import { writeCachedRouteGraphSvg } from '../basalt/svg/graph-connectors.ts'
+import { readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
+import { renderMermaidSVG } from '../index.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
 import { withCachedFinalGraphProgram, readCachedFinalGraphProgram, retainOwnedDirectSvgPositioned } from '../experimental/position-cache.ts'
 import { expect, test } from 'bun:test'
@@ -228,4 +231,23 @@ test('a cache observer replacing the resident entry does not invalidate the valu
   if (!held) throw new Error('Expected authentic fresh final consumer')
   // The new consumer owns its rows after the lookup callback has ended.
   expect(() => readRouteDrawingInputs(held!.owner).verify()).not.toThrow()
+})
+
+
+test('the retained final drawing continuation writes the already-checked title once on fresh columns', () => {
+  const note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15'), fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
+  if (!note || !fan) throw new Error('Expected actual source fixtures')
+  for (const source of [nested, fan.source, 'flowchart LR\nsubgraph S[Group]\n A[Alpha]\nend\nB[Beta]\nS S@o--o B\nS x--x B', `---\ntitle: Checked cached title\n---\n${note.source}`]) {
+    const options = { embedFontImport: false }, expected = renderMermaidSVG(source, options)
+    const request = resolveRenderRequestForExecution(source, options, 'svg'), policy = positionedCachePolicy(source.includes('stateDiagram') ? 'state' : 'flowchart', request, request.source, {}, true)
+    if (!policy.boundedKey) throw new Error('Expected original source key')
+    let parses = 0
+    const result = withParserObservation(source.includes('stateDiagram') ? 'state' : 'flowchart', () => parses++, () => withCachedFinalGraphProgram(policy.descriptor, policy.boundedKey!, request, operation => writeCachedRouteGraphSvg(operation, request)))
+    if (!result) throw new Error('Expected actual retained final hit')
+    expect(parses).toBe(0)
+    expect(result.output.svg).toBe(expected)
+    expect(() => readConstructedGraphPaintInputs(result.output)).not.toThrow()
+    expect(result.source.identity).toBe(result.output.emission.source.identity)
+    expect(result.source.revision).toBeLessThan(result.output.emission.source.revision)
+  }
 })
