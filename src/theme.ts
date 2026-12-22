@@ -34,6 +34,7 @@ import { decodedSvgAttributeValue, scanSvgStartTags, projectSvgCss, transformSvg
 import { parseHex, toHex, mixHex, isHexColor, luma255, contrastRatio, ensureContrast, tryParseCssColor, WCAG_AA_NON_TEXT_CONTRAST, WCAG_AA_TEXT_CONTRAST } from './shared/color-math.ts'
 import { requireSafeCssFontFamily } from './shared/css-font.ts'
 import { requireSafeCssPaint, safeCssPaint } from './shared/css-color.ts'
+import { xmlCarriableText } from './shared/text-controls.ts'
 
 export interface DiagramColors {
   /** Background color → CSS variable --bg */
@@ -681,12 +682,16 @@ function cssPaintDefinitions(projection: SvgCssProjection): Map<string, string> 
   const definitions = new Map<string, string>()
   for (const range of projection.styleContexts) {
     const css = projection.source.slice(range.start, range.end)
-    for (const match of css.matchAll(/--([\w-]+)\s*:\s*([^;{}]+)/g)) {
-      const value = match[2]!.trim()
-      if (value === 'none' || value.toLowerCase() === 'currentcolor' || tryParseCssColor(value) || (value.startsWith('var(') && safeCssPaint(value))) definitions.set(match[1]!, value)
-    }
+    appendCssPaintDefinitions(css, definitions)
   }
   return definitions
+}
+
+function appendCssPaintDefinitions(css: string, definitions: Map<string, string>): void {
+  for (const match of css.matchAll(/--([\w-]+)\s*:\s*([^;{}]+)/g)) {
+    const value = match[2]!.trim()
+    if (value === 'none' || value.toLowerCase() === 'currentcolor' || tryParseCssColor(value) || (value.startsWith('var(') && safeCssPaint(value))) definitions.set(match[1]!, value)
+  }
 }
 
 /**
@@ -732,6 +737,21 @@ export function createCommonPaletteCssResolver(colors: DiagramColors): {
   }
 }
 
+/** The original color phase over the common document's actual, source-ordered
+ * CSS contexts. Values remain XML-encoded: this is the transform before late
+ * namespace/formatting, not the decoded paint used by the finished writer. */
+export function createCommonColorPhaseResolver(colors: DiagramColors, styleContexts: readonly string[]): (value: string) => string {
+  const contexts = styleContexts.map(xmlCarriableText)
+  const resolution = colorResolution(colors, undefined, contexts)
+  if (!resolution) return xmlCarriableText
+  const definitions = new Map<string, string>()
+  for (const css of contexts) appendCssPaintDefinitions(resolution.resolveCss(css, resolution.vars, 10), definitions)
+  return value => {
+    const resolved = resolution.resolveCss(xmlCarriableText(value), resolution.vars, 10)
+    return definitions.size ? resolution.resolveCss(resolved, definitions, 5) : resolved
+  }
+}
+
 /** One consumer can reuse immutable palette preparation without retaining it
  * across calls. Mutable, inherited and accessor colors still resolve afresh. */
 export function createInlineColorAttributeResolver(): typeof resolveInlineColorAttribute {
@@ -765,7 +785,7 @@ function resolvedInlineColorAttribute(escaped: string, resolution: ReturnType<ty
   return decodeXML(resolved)
 }
 
-function colorResolution(colors: DiagramColors, svg?: string) {
+function colorResolution(colors: DiagramColors, svg?: string, styleContexts?: readonly string[]) {
   const palette = diagramColorVariables(colors)
   if (!palette) return undefined
   const rc = resolveColors(colors)
@@ -775,6 +795,7 @@ function colorResolution(colors: DiagramColors, svg?: string) {
   // var(--family-token, fallback) prefers the authored token over fallback.
   const projection = svg === undefined ? undefined : projectSvgCss(svg)
   const vars = projection ? cssPaintDefinitions(projection) : new Map<string, string>()
+  if (styleContexts) for (const css of styleContexts) appendCssPaintDefinitions(css, vars)
   for (const [name, value] of palette) if (name.startsWith('_') || value !== undefined && !vars.has(name)) vars.set(name, value)
   // Literal RGB/named pages were normalized for concrete color-mix math;
   // their authored root tokens must not undo that internal normalization.
