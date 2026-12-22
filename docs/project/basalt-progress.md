@@ -28,10 +28,10 @@ integration decisions and evidence; it is not a second backlog.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
   existing source viewport finishing for the whole admitted program including
-  connectors/markers/companion labels/title and attached State notes. Writer is
-  preserving the inert image-placeholder program; closed numeric semantic paths
-  and the numeric semantic/partial-border cohort are integrated. Resolver-null icon fallbacks, known icon artwork and original mixed-media
-  selection are integrated. Explicit semantic-body/media composition remains open. The paired
+  connectors/markers/companion labels/title and attached State notes. Writer supports
+  the inert image-placeholder program; closed numeric semantic paths
+  and the numeric semantic/partial-border cohort are integrated. Resolver-null icon fallbacks, known icon artwork, original mixed-media
+  selection and explicit media/body composition are integrated. The paired
   constructor remains unconnected plain/rounded only.
   Unsupported complete programs stay fixed/unknown; paint stays unverified.
   Trident code/evidence is on `basalt/baseline`; the separate reviewed Fidelity
@@ -83,6 +83,38 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Explicit source body/media composition
+
+- Integrated e48c8dc53/bf3a8e3fa: original numeric and semantic-path body
+  authorities compose with known glyphs, fallback text and image placeholders.
+  Media retains captured frame/label placement; required body/path factory sinks
+  use existing original numeric/path programmes, without stripped metadata,
+  copied geometry or another parser. Original classic predicate property-read
+  order was restored after an actual unused-border accessor RED.
+- Original diamond/cloud/document media cases were genuinely supported. Their
+  obsolete refusal fixtures are now exact positive whole-output checks, including
+  mixed, nested and numeric-peer documents. Real unfinished State-note, source
+  accessor, metadata-replacement, stale and paired-rectangle controls remain;
+  no new unsupported public input was invented to preserve a negative test.
+- Clean bf3 frozen9dd comparisons: explicit3/3 cases with4 path reads/72 query-
+  work checks, mixed38/38 with36 paths/648 checks, known36/36 with48 paths/1152
+  checks, all exact. A bounded partial-border suffix probe found the original
+  parser ignores that metadata suffix and both SVGs already match; no code or
+  speculative variants followed. Source paint status remains separate from
+  still-incomplete numeric creation work/full paint certification.
+- Root e9405b3c9:113 tests/25,320 assertions across7 owning suites, lint6/diff
+  and public SVG656/656 exact pass; canonical core then pinned repo passed.
+  Logs explicit-media-body-integration-* and public-svg-explicit-media-body-*;
+  initial migration81/22,043 and frozen red/final reports remain outside Git.
+- Earlier clean161168b54 whole real direct-cold regression completed217/217
+  exact SVG with zero refusals, differences, classification/original failures
+  or missing cases. All656 canonically classified;439 other-family inputs were
+  outside scope. Artifact closed-svg-corpus-media-1611/results.json retains
+  inputs, original/candidate SVG and receipts. This protects the direct cold
+  path after media/witness/backend changes, not whole warm caches or G1–G8.
+- Cache publication and full paint accounting remain active A1 work. No public
+  cutover, speed claim or A2/A3 promotion.
 
 ### 2026-12-22 — Actual backend conformance at the closed drawing boundary
 
