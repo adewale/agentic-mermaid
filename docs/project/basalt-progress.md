@@ -9,9 +9,10 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/certify-next`; the oracle
-  completed source Node compatibility on `basalt/upper-interop` (the isolated
-  `basalt/upper-interop-probe` remains archived). Original
+- Active AM lanes: `basalt/writer`, `basalt/certify-next`, and oracle
+  `basalt/svg-leaf`. The earlier `basalt/payload-fix`, completed source Node
+  compatibility `basalt/upper-interop`, and isolated `basalt/upper-interop-probe`
+  remain archived with their original evidence. Original
   `basalt/route` and `basalt/certify` histories remain intact.
   Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
   Eight partial numeric layout predicates and bounded caption placement are
@@ -88,6 +89,42 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Mutable Swimlane cache fields and lazy SVG reader
+
+- Integrated074/8a as6f7208cbc/6365d2622. The actual Swimlane final constructor
+  retains original header report/strict checks, field order and mutability.
+  Flat retention reads the actual private clone through the original custody
+  proof; public copies gain neither constructor ownership nor shared freezing.
+-074 introduced eager backend enrollment through new cache/certification
+  imports. Exact detached parent20c enrollment passes,074 fails duplicate
+  default enrollment, and8a passes. The repair moves the unchanged custody/
+  intrinsic closure and final header read/controller to shared leaf modules;
+  original cache/certification exports retain their bindings. No registration
+  suppression, injected constructor callback or new authority registry.
+- Clean repaired8a/9dd:30/30 full-field/public behavior comparisons exact,
+  including aliases, raw Float64 fields, nonfinished/unfrozen state and public
+  mutation isolation. All four actual logical cache weights remain exact.
+  Root6365:157 tests/1,668 assertions across ownership, final/mutable cache and
+  certification suites pass; public SVG656/656 exact, lint5 and serial core
+  then revision-pinned repo pass. Earlier integration204pass/2fail is retained:
+  enrollment was repaired; the original sandbox stdin failure passed its exact
+  elevated replay1/5. Logs swimlane-{mutable,leaf}-integration-* retain outcomes.
+- Integrated7ca as02f3ed409: existing lazy SVG build bridge selects the original
+  private publication class/issuer/reader unchanged, rejecting unknown captures
+  and future constructor imports. Source/Node/default production stays closed.
+  Root owning13/281 and lint2 pass; initial esbuild service-stop failures and
+  exact elevated owning replay remain in svg-leaf-integration-*.
+- Exact clean7ca standard ESM+DTS build and emitted runtime contracts pass.
+  Forbidden SVG inputs fall106 to0; Flowchart gzip480,044 and State477,022
+  fit their existing ceilings; initial7,549 fits8,000. Canonical overall check
+  still fails66 byte ceilings over23 other families. Original failed4708 and
+  new svg-leaf-* artifacts remain separate, with no reference rebuild or timing
+  claim. Combined mutable/leaf source build/report follows; no whole G8 pass.
+- Warm Swimlane writing still requires original lane-group/-90 header emission;
+  cold viewport and cold Swimlane remain unsupported. Full paint consumer e732
+  is pushed on its lane with complete:false; its frozen/full-receipt pressure
+  comparison is pending. No public selection, family cutover, A2 or A3.
+
 ### 2026-12-22 — Note/source prefix accounting repaired; payload gate remains failed
 
 - Integrated4708b4654/68c6140e6/a636027bb. Original marker validation,
@@ -131,8 +168,9 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   nominal class/read declarations, with unknown value capture/export failure
   guards; source/Node/default constructor stays closed. No stubs, assertion or
   ceiling weakening; future Basalt selection needs its own fresh G8 proof.
-  Swimlane mutable constructor/copy prerequisite074 is not integrated pending
-  source review; its lane-header writer remains unsupported. No cutover/A2/A3.
+  The later integration record above adopts repaired mutable constructor/copy
+ 074/8a and reader bridge7ca; lane-header writing remains unsupported.
+  No cutover/A2/A3.
 
 ### 2026-12-22 — Closed upper-cache lifecycle and source Node interoperability
 
