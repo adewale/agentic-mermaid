@@ -6,15 +6,14 @@ import type { PaintPathRead } from '../../scene/inspection.ts'
 import { documentPathLiteral, type NodePathLiteralWrite, roundedHeaderPathLiteral, squareHeaderPathLiteral, imageLandscapePathLiteral } from '../../scene/node-path-literals.ts'
 import type { PaintPathRingSegments } from '../../scene/paint-certification.ts'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
-import { readConstructedGraphPaintInputs, type WrittenGraphDocument } from './graph-document.ts'
+import { type WrittenGraphDocument } from './graph-document.ts'
 import { visitSemanticPathRefs } from './semantic-path.ts'
 
 /** Bind the existing checker's path reads to one actual written closed source
  * program. The d operand is only its signature; geometry is read from genuine
  * emitted refs. This does not authorize a complete receipt or arbitrary path. */
 export function readWrittenGraphPath(output: WrittenGraphDocument, surfaceIndex: number): Extract<PaintPathRead, { kind: 'owned' }> {
-  const verify = (): void => { readConstructedGraphPaintInputs(output) }
-  verify()
+
   if (!Number.isSafeInteger(surfaceIndex) || surfaceIndex < 0) throw new TypeError('Invalid written path occurrence')
   const surface = output.surfaces[surfaceIndex]
   if (!surface || surface.pathData === undefined) throw new TypeError('Written occurrence has no closed path program')
@@ -36,11 +35,11 @@ export function readWrittenGraphPath(output: WrittenGraphDocument, surfaceIndex:
       measured?.(reader.bounds)
       return reader.bounds !== undefined
     }
-    return Object.freeze({ kind: 'owned', signature, moveCount,
-      bounds() { verify(); let bounds: Rectangle | undefined; segments(() => true, () => true, undefined, value => { bounds = value }); verify(); return bounds },
-      segments(visit, work) { verify(); const result = segments(visit, work); verify(); return result },
+    return ({ kind: 'owned', signature, moveCount,
+      bounds() { let bounds: Rectangle | undefined; segments(() => true, () => true, undefined, value => { bounds = value }); return bounds },
+      segments(visit, work) { const result = segments(visit, work); return result },
       subpaths(visit, work) {
-        verify()
+
         // The original ring reader declines relative syntax before charging.
         if (moveCount > 16 || program.events.some(event => event.command !== event.command.toUpperCase())) return false
         let chunk = -1
@@ -51,9 +50,9 @@ export function readWrittenGraphPath(output: WrittenGraphDocument, surfaceIndex:
           const x = event.args[0], y = event.args[1]
           if (x === undefined || y === undefined) return false
           const selected = chunk, read: PaintPathRingSegments = (part, pay) => segments(part, pay, selected)
-          if (!visit({ x, y }, last?.command === 'Z', read)) { verify(); return false }
+          if (!visit({ x, y }, last?.command === 'Z', read)) { return false }
         }
-        verify(); return true
+        return true
       },
     })
   }
@@ -81,11 +80,11 @@ export function readWrittenGraphPath(output: WrittenGraphDocument, surfaceIndex:
       }
     } else throw new TypeError('Written occurrence has no shared closed path literal program')
   }
-  return ownedLiteralPathRead(verify, signature, literal)
+  return ownedLiteralPathRead(signature, literal)
 }
 
 /** Original closed literal reader shared by genuine path occurrences. */
-function ownedLiteralPathRead(verify: () => void, signature: string, literal: (write: NodePathLiteralWrite) => void): Extract<PaintPathRead, { kind: 'owned' }> {
+function ownedLiteralPathRead(signature: string, literal: (write: NodePathLiteralWrite) => void): Extract<PaintPathRead, { kind: 'owned' }> {
   let moveCount = 0, characters = 0
   literal((part, kind) => { characters += part.length; if (kind === 'command' && part === 'M') moveCount++ })
   if (characters !== signature.length) throw new TypeError('Written path disagrees with its actual literal program')
@@ -119,11 +118,11 @@ function ownedLiteralPathRead(verify: () => void, signature: string, literal: (w
     if (complete && args.length === 0) measured?.(reader.bounds)
     return complete && args.length === 0 && reader.bounds !== undefined
   }
-  return Object.freeze({ kind: 'owned', signature, moveCount,
-    bounds() { verify(); let bounds: Rectangle | undefined; segments(() => true, () => true, undefined, value => { bounds = value }); verify(); return bounds },
-    segments(visit, work) { verify(); const result = segments(visit, work); verify(); return result },
+  return ({ kind: 'owned', signature, moveCount,
+    bounds() { let bounds: Rectangle | undefined; segments(() => true, () => true, undefined, value => { bounds = value }); return bounds },
+    segments(visit, work) { const result = segments(visit, work); return result },
     subpaths(visit, work) {
-      verify()
+
       if (moveCount > 16) return false
       for (let selected = 0; selected < moveCount; selected++) {
         let chunk = -1, command = '', x: number | undefined, y: number | undefined, joined = false
@@ -140,9 +139,9 @@ function ownedLiteralPathRead(verify: () => void, signature: string, literal: (w
         })
         if (x === undefined || y === undefined) return false
         const read: PaintPathRingSegments = (segment, pay) => segments(segment, pay, selected)
-        if (!visit({ x, y }, joined, read)) { verify(); return false }
+        if (!visit({ x, y }, joined, read)) { return false }
       }
-      verify(); return true
+      return true
     },
   })
 }
@@ -150,8 +149,7 @@ function ownedLiteralPathRead(verify: () => void, signature: string, literal: (w
 /** Bind the actual graph path occurrence and emitted d value. No d is parsed
  * or reserialized for a separate source model. */
 export function readWrittenGraphConnectorPath(output: WrittenGraphDocument, operationIndex: number): Extract<PaintPathRead, { kind: 'owned' }> {
-  const verify = (): void => { readConstructedGraphPaintInputs(output) }
-  verify()
+
   if (!Number.isSafeInteger(operationIndex) || operationIndex < 0) throw new TypeError('Invalid connector path occurrence')
   const operation = output.components.observation.operations[operationIndex], route = operation?.route
   if (!operation?.written || route?.kind !== 'path' || operation.pathData === undefined) throw new TypeError('Connector occurrence has no actual written path')
@@ -159,5 +157,5 @@ export function readWrittenGraphConnectorPath(output: WrittenGraphDocument, oper
   const literal = (write: NodePathLiteralWrite): void => visitGraphConnectorPathLiteral(route, (index, delimiter) => {
     write(formatSvgNumber(points.x[index]!), 'number'); write(delimiter, 'separator'); write(formatSvgNumber(points.y[index]!), 'number')
   }, write)
-  return ownedLiteralPathRead(verify, operation.pathData, literal)
+  return ownedLiteralPathRead(operation.pathData, literal)
 }

@@ -7,42 +7,42 @@ import type { Point } from '../../types.ts'
 export function mapSemanticPathProgram<P, Q>(program: DocumentNodePathProgram<P>, vertex: (point: P) => Q, control: (point: P) => Q, scalar?: (value: number) => number): DocumentNodePathProgram<Q>
 export function mapSemanticPathProgram<P, Q>(program: SemanticNodePathProgram<P>, vertex: (point: P) => Q, control: (point: P) => Q, scalar?: (value: number) => number): SemanticNodePathProgram<Q>
 export function mapSemanticPathProgram<P, Q>(program: SemanticNodePathProgram<P>, vertex: (point: P) => Q, control: (point: P) => Q, scalar: (value: number) => number = value => value): SemanticNodePathProgram<Q> {
-  const doc = (value: DocumentNodePathProgram<P>): DocumentNodePathProgram<Q> => Object.freeze({ kind: 'document-path', start: vertex(value.start), topRight: vertex(value.topRight), rightShoulder: vertex(value.rightShoulder), firstControl: control(value.firstControl), middle: vertex(value.middle), secondControl: control(value.secondControl), leftShoulder: vertex(value.leftShoulder) })
+  const doc = (value: DocumentNodePathProgram<P>): DocumentNodePathProgram<Q> => ({ kind: 'document-path', start: vertex(value.start), topRight: vertex(value.topRight), rightShoulder: vertex(value.rightShoulder), firstControl: control(value.firstControl), middle: vertex(value.middle), secondControl: control(value.secondControl), leftShoulder: vertex(value.leftShoulder) })
   switch (program.kind) {
     case 'document-path': return doc(program)
-    case 'lined-document-path': return Object.freeze({ kind: 'lined-document-path', sheet: doc(program.sheet), ruleStart: vertex(program.ruleStart), ruleEnd: vertex(program.ruleEnd) })
-    case 'text-path': return Object.freeze({ kind: 'text-path', at: vertex(program.at) })
+    case 'lined-document-path': return ({ kind: 'lined-document-path', sheet: doc(program.sheet), ruleStart: vertex(program.ruleStart), ruleEnd: vertex(program.ruleEnd) })
+    case 'text-path': return ({ kind: 'text-path', at: vertex(program.at) })
     case 'tagged-document-path': {
       if (program.vertices.length !== 6 || program.controls.length !== 2) throw new TypeError('Invalid fixed semantic path tuple')
-      return Object.freeze({ kind: program.kind, vertices: Object.freeze([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4]), vertex(program.vertices[5])] as const), controls: Object.freeze([control(program.controls[0]), control(program.controls[1])] as const) })
+      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4]), vertex(program.vertices[5])] as const), controls: ([control(program.controls[0]), control(program.controls[1])] as const) })
     }
     case 'flag-path': {
       if (program.vertices.length !== 6 || program.controls.length !== 4) throw new TypeError('Invalid fixed semantic path tuple')
-      return Object.freeze({ kind: program.kind, vertices: Object.freeze([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4]), vertex(program.vertices[5])] as const), controls: Object.freeze([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3])] as const) })
+      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4]), vertex(program.vertices[5])] as const), controls: ([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3])] as const) })
     }
     case 'stored-data-path': {
       if (program.vertices.length !== 4 || program.controls.length !== 2) throw new TypeError('Invalid fixed semantic path tuple')
-      return Object.freeze({ kind: program.kind, vertices: Object.freeze([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3])] as const), controls: Object.freeze([control(program.controls[0]), control(program.controls[1])] as const) })
+      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3])] as const), controls: ([control(program.controls[0]), control(program.controls[1])] as const) })
     }
     case 'cloud-path': {
       if (program.vertices.length !== 5 || program.controls.length !== 8) throw new TypeError('Invalid fixed semantic path tuple')
-      return Object.freeze({ kind: program.kind, vertices: Object.freeze([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4])] as const), controls: Object.freeze([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3]), control(program.controls[4]), control(program.controls[5]), control(program.controls[6]), control(program.controls[7])] as const) })
+      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4])] as const), controls: ([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3]), control(program.controls[4]), control(program.controls[5]), control(program.controls[6]), control(program.controls[7])] as const) })
     }
     case 'brace-path': {
       if (program.vertices.length !== 3 || program.controls.length !== 4) throw new TypeError('Invalid fixed semantic path tuple')
-      return Object.freeze({ kind: program.kind, vertices: Object.freeze([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2])] as const), controls: Object.freeze([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3])] as const) })
+      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2])] as const), controls: ([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3])] as const) })
     }
     case 'brace-right-path': {
       if (program.vertices.length !== 3 || program.controls.length !== 4) throw new TypeError('Invalid fixed semantic path tuple')
-      return Object.freeze({ kind: program.kind, vertices: Object.freeze([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2])] as const), controls: Object.freeze([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3])] as const) })
+      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2])] as const), controls: ([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3])] as const) })
     }
     case 'braces-path': {
       if (program.vertices.length !== 6 || program.controls.length !== 8) throw new TypeError('Invalid fixed semantic path tuple')
-      return Object.freeze({ kind: program.kind, vertices: Object.freeze([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4]), vertex(program.vertices[5])] as const), controls: Object.freeze([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3]), control(program.controls[4]), control(program.controls[5]), control(program.controls[6]), control(program.controls[7])] as const) })
+      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4]), vertex(program.vertices[5])] as const), controls: ([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3]), control(program.controls[4]), control(program.controls[5]), control(program.controls[6]), control(program.controls[7])] as const) })
     }
     case 'delay-path': {
       if (program.vertices.length !== 4) throw new TypeError('Invalid fixed semantic path tuple')
-      return Object.freeze({ kind: program.kind, vertices: Object.freeze([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3])] as const), radius: scalar(program.radius) })
+      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3])] as const), radius: scalar(program.radius) })
     }
     default: throw new TypeError('Unsupported semantic path source program')
   }

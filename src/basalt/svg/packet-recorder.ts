@@ -37,8 +37,6 @@ export interface PacketDocument {
   readonly groups: readonly PacketGroupSpan[]
   readonly parts: readonly (Readonly<{ kind: 'leaf'; index: number }> | Readonly<{ kind: 'field'; index: number }>)[]
 }
-const documents = new WeakSet<object>()
-export function isRecordedPacketDocument(document: PacketDocument): boolean { return documents.has(document) }
 
 function unsupported(): never { throw new TypeError('Packet leaf recorder encountered an unsupported primitive or presentation') }
 function requireAbsent(input: object, fields: readonly string[]): void {
@@ -48,9 +46,9 @@ function classHooks(attributes: ShapeFields['attributes']): ShapeFields['attribu
   if (!attributes) return undefined
   requireAbsent(attributes, ['data', 'ariaHidden', 'tabIndex', 'ariaLabel'])
   if (Object.keys(attributes).some(key => key !== 'className')) unsupported()
-  return Object.freeze({ ...(attributes.className !== undefined ? { className: attributes.className } : {}) })
+  return ({ ...(attributes.className !== undefined ? { className: attributes.className } : {}) })
 }
-const ownerCopy = (owner: SceneOwner | undefined): SceneOwner | undefined => owner ? Object.freeze({ id: owner.id, role: owner.role }) : undefined
+const ownerCopy = (owner: SceneOwner | undefined): SceneOwner | undefined => owner ? ({ id: owner.id, role: owner.role }) : undefined
 
 /** Recording adapter for the actual packet producer's typed recipes. Flat
  * field spans retain group semantics around slab-backed leaves, not a second
@@ -62,27 +60,27 @@ export function recordPacketDocument(context: RenderContext<PositionedPacketDiag
       requireAbsent(fields, ['visibility', 'conditionalPaint', 'surfaceFragment', 'solidFill', 'overlapGroup', 'channels', 'transform', 'childPaints'])
       if (fields.geometry.kind !== 'rect') unsupported()
       const geometry = fields.geometry
-      return { kind: 'shape', fields: Object.freeze({ id: fields.id, role: fields.role,
-        ...(fields.identity !== undefined ? { identity: fields.identity === false ? false : Object.freeze({ ...fields.identity }) } : {}),
-        owner: ownerCopy(fields.owner), geometry: Object.freeze({ kind: 'rect', x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height, ...(geometry.rx !== undefined ? { rx: geometry.rx } : {}), ...(geometry.ry !== undefined ? { ry: geometry.ry } : {}) }),
-        paint: Object.freeze({ ...fields.paint }), attributes: classHooks(fields.attributes),
+      return { kind: 'shape', fields: ({ id: fields.id, role: fields.role,
+        ...(fields.identity !== undefined ? { identity: fields.identity === false ? false : ({ ...fields.identity }) } : {}),
+        owner: ownerCopy(fields.owner), geometry: ({ kind: 'rect', x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height, ...(geometry.rx !== undefined ? { rx: geometry.rx } : {}), ...(geometry.ry !== undefined ? { ry: geometry.ry } : {}) }),
+        paint: ({ ...fields.paint }), attributes: classHooks(fields.attributes),
       }) }
     },
     text(fields) {
       requireAbsent(fields, ['visibility', 'pageFill', 'channels', 'transform', 'baselineShift', 'dominantBaseline', 'fontStyle', 'textDecoration', 'spans'])
       if (!fields.block) unsupported()
       for (const field of ['fontSize', 'fontWeight', 'letterSpacing'] as const) if (fields[field] !== undefined && fields[field] !== fields.block[field]) throw new TypeError('Recorded typography disagrees with prepared block')
-      return { kind: 'text', fields: Object.freeze({ id: fields.id, role: fields.role, text: fields.text, block: fields.block, x: fields.x, y: fields.y, fontSize: fields.fontSize, fontWeight: fields.fontWeight, letterSpacing: fields.letterSpacing, anchor: fields.anchor,
-        ...(fields.identity ? { identity: Object.freeze({ ...fields.identity }) } : {}), owner: ownerCopy(fields.owner), paint: Object.freeze({ ...fields.paint }), attributes: classHooks(fields.attributes),
+      return { kind: 'text', fields: ({ id: fields.id, role: fields.role, text: fields.text, block: fields.block, x: fields.x, y: fields.y, fontSize: fields.fontSize, fontWeight: fields.fontWeight, letterSpacing: fields.letterSpacing, anchor: fields.anchor,
+        ...(fields.identity ? { identity: ({ ...fields.identity }) } : {}), owner: ownerCopy(fields.owner), paint: ({ ...fields.paint }), attributes: classHooks(fields.attributes),
       }) }
     },
     packetFieldGroup(input) {
       if (!Number.isSafeInteger(input.start) || !Number.isSafeInteger(input.end) || input.start < 0 || input.end < input.start) unsupported()
       if (Object.keys(input).some(key => !['id', 'fieldId', 'start', 'end', 'label', 'children', 'labelChild', 'labelObligation'].includes(key))) unsupported()
       if (input.labelChild.kind !== 'text' || input.children.filter(child => child === input.labelChild).length !== 1 || input.labelObligation && (input.labelObligation.frame !== 'document' || Object.keys(input.labelObligation).some(key => key !== 'id' && key !== 'frame'))) unsupported()
-      const labelObligation = input.labelObligation ? Object.freeze({ id: input.labelObligation.id, frame: 'document' as const }) : undefined
+      const labelObligation = input.labelObligation ? ({ id: input.labelObligation.id, frame: 'document' as const }) : undefined
       if (labelObligation && (typeof labelObligation.id !== 'string' || xmlCarriableText(labelObligation.id) !== labelObligation.id)) unsupported()
-      const recipe = Object.freeze({ labelChild: input.labelChild, labelObligation, id: input.id, fieldId: input.fieldId, start: input.start, end: input.end, label: input.label, children: Object.freeze([...input.children]) })
+      const recipe = ({ labelChild: input.labelChild, labelObligation, id: input.id, fieldId: input.fieldId, start: input.start, end: input.end, label: input.label, children: ([...input.children]) })
       for (const value of [recipe.id, recipe.fieldId, recipe.label]) if (typeof value !== 'string' || xmlCarriableText(value) !== value) unsupported()
       return { kind: 'group', recipe }
     },
@@ -120,8 +118,8 @@ export function recordPacketDocument(context: RenderContext<PositionedPacketDiag
         }
       }
       if (labelOperation === undefined) unsupported()
-      groups.push(Object.freeze({ owner: group, first, count: operations.length - first, fieldId: recipe.fieldId, start: recipe.start, end: recipe.end, label: recipe.label, labelOperation, labelObligation: recipe.labelObligation }))
-      parts.push(Object.freeze({ kind: 'field', index: groups.length - 1 }))
+      groups.push(({ owner: group, first, count: operations.length - first, fieldId: recipe.fieldId, start: recipe.start, end: recipe.end, label: recipe.label, labelOperation, labelObligation: recipe.labelObligation }))
+      parts.push(({ kind: 'field', index: groups.length - 1 }))
       return
     }
     const fields = token.fields
@@ -143,13 +141,12 @@ export function recordPacketDocument(context: RenderContext<PositionedPacketDiag
       const at = slab.appendPoint({ owner, role: 'text-anchor', x: token.fields.x, y: token.fields.y })
       operations.push({ ...base, kind: 'prepared-text', primitive: { kind: 'point', index: at }, text, anchor: token.fields.anchor })
     }
-    if (parent === undefined) parts.push(Object.freeze({ kind: 'leaf', index: operations.length - 1 }))
+    if (parent === undefined) parts.push(({ kind: 'leaf', index: operations.length - 1 }))
   }
   const open = document.parts[0], close = document.parts.at(-1)
   if (open?.kind !== 'open' || close?.kind !== 'close') unsupported()
   for (let index = 1; index < document.parts.length - 1; index++) visit(document.parts[index]!)
-  const recorded: PacketDocument = Object.freeze({ header: open.recipe, list: createLeafPaintList(slab, identities, texts, operations), groups: Object.freeze(groups), parts: Object.freeze(parts) })
-  documents.add(recorded)
+  const recorded: PacketDocument = ({ header: open.recipe, list: createLeafPaintList(slab, identities, texts, operations), groups: (groups), parts: (parts) })
   return recorded
 }
 

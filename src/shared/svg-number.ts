@@ -19,6 +19,7 @@ const attributeSpellings = new Map<string, string>()
  * grid fields equal the written grid sum. Twelve-digit rounding is not closed
  * under addition; only off-grid values reach it. */
 export function formatSvgNumber(value: number): string {
+  if (!Number.isFinite(value)) throw new RangeError('SVG number must be finite')
   const cached = numberSpellings.get(value)
   if (cached !== undefined) return cached
   const text = String(value)

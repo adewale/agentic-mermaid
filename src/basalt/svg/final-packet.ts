@@ -4,7 +4,7 @@ import { formatSvgNumber } from '../../shared/svg-number.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
 import { buildShadowDefs, buildStyleBlock, createCommonPaletteCssResolver, svgRootStyle } from '../../theme.ts'
-import { isRecordedPacketDocument, type PacketDocument } from './packet-recorder.ts'
+import { type PacketDocument } from './packet-recorder.ts'
 import { writeLeaves, type WrittenIdentity, type WrittenLeafOperation, type WrittenLeaves } from './leaves.ts'
 import type { DiagramColors } from '../../theme.ts'
 
@@ -54,9 +54,7 @@ export interface PacketWrittenOccurrence {
   /** Absence of own SVG attributes, NOT an assertion of computed visibility. */
   readonly ownAttributes: Readonly<{ transform: 'absent'; opacity: 'absent'; display: 'absent'; visibility: 'absent'; paintOrder: 'absent' }>
 }
-const constructed = new WeakSet<object>()
-export function isConstructedPacketSvg(value: unknown): value is ConstructedPacketSvg { return value !== null && typeof value === 'object' && constructed.has(value) }
-const absentOwnAttributes = Object.freeze({ transform: 'absent', opacity: 'absent', display: 'absent', visibility: 'absent', paintOrder: 'absent' } as const)
+const absentOwnAttributes = ({ transform: 'absent', opacity: 'absent', display: 'absent', visibility: 'absent', paintOrder: 'absent' } as const)
 type Chunk = { kind: 'plain' | 'text'; value: string }
 
 const displayText = (value: string) => sanitizeDisplayLines(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -67,7 +65,6 @@ const displayText = (value: string) => sanitizeDisplayLines(value).replace(/&/g,
  * independent glyph/ink sweep has not established containment or repairs.
  */
 export function writeFinalPacketSvg(document: PacketDocument, supplied: PacketFinalOptions = {}): ConstructedPacketSvg {
-  if (!isRecordedPacketDocument(document)) throw new TypeError('Final packet writer requires a recorded document')
   if (Object.keys(supplied).some(key => !['idPrefix', 'title', 'description', 'compact', 'pageBackdrop'].includes(key))) throw new TypeError('Unsupported packet finishing option')
   const options = { idPrefix: supplied.idPrefix ?? '', title: supplied.title, description: supplied.description, compact: supplied.compact ?? false, pageBackdrop: supplied.pageBackdrop ?? false }
   if (typeof options.idPrefix !== 'string' || options.idPrefix && !/^[A-Za-z0-9_.:-]+$/.test(options.idPrefix)) throw new TypeError('Invalid SVG id prefix')
@@ -100,16 +97,16 @@ export function writeFinalPacketSvg(document: PacketDocument, supplied: PacketFi
     body.push({ kind: op.kind === 'prepared-text' ? 'text' : 'plain', value: leaves.leaves[index]! })
     const observation = leaves.observation.operations[index]!
     if (!observation.diagnosticIdentity) throw new TypeError('Packet occurrence lacks its source diagnostic identity')
-    occurrences.push(Object.freeze({ operationIndex: index, order: occurrences.length + (hasBackdrop ? 1 : 0), kind: observation.kind, diagnosticIdentity: observation.diagnosticIdentity, declaredOwner: observation.declaredOwner, ...(observation.publicIdentity ? { publicIdentity: observation.publicIdentity } : {}), ...(observation.className !== undefined ? { className: observation.className } : {}), ancestors, ...(labelObligation ? { labelObligation: Object.freeze({ ...labelObligation, available: Object.freeze({ x: 0 as const, y: 0 as const, width: Number(width), height: Number(height) }) }) } : {}), ownAttributes: absentOwnAttributes }))
+    occurrences.push(({ operationIndex: index, order: occurrences.length + (hasBackdrop ? 1 : 0), kind: observation.kind, diagnosticIdentity: observation.diagnosticIdentity, declaredOwner: observation.declaredOwner, ...(observation.publicIdentity ? { publicIdentity: observation.publicIdentity } : {}), ...(observation.className !== undefined ? { className: observation.className } : {}), ancestors, ...(labelObligation ? { labelObligation: ({ ...labelObligation, available: ({ x: 0 as const, y: 0 as const, width: Number(width), height: Number(height) }) }) } : {}), ownAttributes: absentOwnAttributes }))
   }
   if (shadow) plain(`\n<defs>${shadow}</defs>`)
   if (hasBackdrop) plain(`\n<rect width="${width}" height="${height}" fill="${escapeAttr(backdropFill!)}" data-backdrop="page" />`)
   for (const part of document.parts) {
     plain('\n')
-    if (part.kind === 'leaf') { leaf(part.index, '', Object.freeze([])); continue }
+    if (part.kind === 'leaf') { leaf(part.index, '', ([])); continue }
     const group = document.groups[part.index]!, owner = document.list.identities[group.owner]!
     plain(`<g data-id="${escapeAttr(owner.id)}" data-field-id="${escapeAttr(group.fieldId)}" data-start="${group.start}" data-end="${group.end}" data-field-label="${escapeAttr(group.label)}" data-role="node">`)
-    const ancestors: readonly WrittenIdentity[] = Object.freeze([Object.freeze({ id: owner.id, role: 'node' as const })])
+    const ancestors: readonly WrittenIdentity[] = ([({ id: owner.id, role: 'node' as const })])
     for (let index = group.first; index < group.first + group.count; index++) { plain('\n'); leaf(index, '  ', ancestors, index === group.labelOperation ? group.labelObligation : undefined) }
     plain('\n</g>')
   }
@@ -134,17 +131,16 @@ export function writeFinalPacketSvg(document: PacketDocument, supplied: PacketFi
   return result(output.join(''))
 
   function result(svg: string): ConstructedPacketSvg {
-    const written = Object.freeze({ svg, leaves, viewport: Object.freeze({ status: 'unverified' as const, x: 0 as const, y: 0 as const, width: Number(width), height: Number(height) }), emission: Object.freeze({
+    const written = ({ svg, leaves, viewport: ({ status: 'unverified' as const, x: 0 as const, y: 0 as const, width: Number(width), height: Number(height) }), emission: ({
       identity: Symbol('packet emission'), sourceGeometry: leaves.source,
-      writtenGeometry: Object.freeze({ identity: leaves.observation.geometry.identity, revision: leaves.observation.geometry.revision }),
+      writtenGeometry: ({ identity: leaves.observation.geometry.identity, revision: leaves.observation.geometry.revision }),
       sourcePalette: recipe.colors, fontFamily: recipe.font,
-      root: Object.freeze({ width, height, viewBox: `0 0 ${width} ${height}`, style: rootStyle, className: scope }),
-      scopedCss, styling: Object.freeze({ kind: 'common-packet' as const, shadow: Boolean(shadow), fontImport: css.includes('@import ') }),
-      resourceIds: Object.freeze(shadow ? [shadowId] : []), viewportRelation: 'fixed-unrepaired' as const,
-      ...(hasBackdrop ? { backdrop: Object.freeze({ order: 0 as const, width: Number(width), height: Number(height), fill: backdropFill! }) } : {}),
-      occurrences: Object.freeze(occurrences),
-    }), limitations: Object.freeze(['No independent complete glyph/ink containment or paint sweep; viewport repairs and strict layout certification remain unverified.', 'This experimental writer does not select public rendering or issue an output-security certificate; optional source-owned font imports retain their explicit external-resource behavior.', 'Diagnostic identity and declared ownership are source data; emitted public identities/ancestors are separate facts. Absent own attributes do not establish computed CSS visibility or paint order.']) })
-    constructed.add(written)
+      root: ({ width, height, viewBox: `0 0 ${width} ${height}`, style: rootStyle, className: scope }),
+      scopedCss, styling: ({ kind: 'common-packet' as const, shadow: Boolean(shadow), fontImport: css.includes('@import ') }),
+      resourceIds: (shadow ? [shadowId] : []), viewportRelation: 'fixed-unrepaired' as const,
+      ...(hasBackdrop ? { backdrop: ({ order: 0 as const, width: Number(width), height: Number(height), fill: backdropFill! }) } : {}),
+      occurrences: (occurrences),
+    }), limitations: (['No independent complete glyph/ink containment or paint sweep; viewport repairs and strict layout certification remain unverified.', 'This experimental writer does not select public rendering or issue an output-security certificate; optional source-owned font imports retain their explicit external-resource behavior.', 'Diagnostic identity and declared ownership are source data; emitted public identities/ancestors are separate facts. Absent own attributes do not establish computed CSS visibility or paint order.']) })
     return written
   }
 }
