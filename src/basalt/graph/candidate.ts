@@ -1,4 +1,6 @@
 import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidateOrder } from '../../layout-engine.ts'
+import { writeRouteGraphSvgWithTitleCheck } from '../svg/graph-connectors.ts'
+import type { WrittenGraphDocument } from '../svg/graph-document.ts'
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import type { ParsedDiagram } from '../../agent/types.ts'
 import type { RenderOptions } from '../../types.ts'
@@ -40,6 +42,19 @@ export interface CertifiedRouteRead {
 /** A read is valid only inside its originating request and while the selected
  * geometry revision is unchanged. A receipt is layout evidence, never paint. */
 export interface CertifiedRouteSelection { read(): CertifiedRouteRead }
+
+export interface CertifiedRouteLayoutEvidence {
+  /** Genuine post-title layout, BEFORE drawing rows are appended. */
+  readonly source: Readonly<{ identity: symbol; revision: number }>
+  readonly certification?: LayoutCertificationReceipt
+  readonly uncertifiedLayout?: UncertifiedLayoutReceipt
+  readonly layoutCost?: LayoutCostReceipt
+}
+export interface CertifiedRouteSvgResult {
+  /** Existing writer brand; paint and viewport retain their own statuses. */
+  readonly output: WrittenGraphDocument
+  readonly layout: CertifiedRouteLayoutEvidence
+}
 
 type Retained = { certification?: LayoutCertificationReceipt; uncertifiedLayout?: UncertifiedLayoutReceipt; title?: RouteTitle; membership: Map<number, readonly string[]> }
 
@@ -137,15 +152,22 @@ function finalRead(produced: ProducedRoute, retained: Retained) {
 export function withCertifiedRouteCandidates<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions,
   plan: (producer: RouteGraphProducer) => RouteCandidatePlan, use: (selected: CertifiedRouteSelection) => T): T {
   // The supplied public plan cannot install an internal completion callback.
-  return withRouteCandidateSelection(input, options, resolution, producer => ({ plan: plan(producer) }), use)
+  return withRouteCandidateSelection(input, options, resolution, producer => ({ plan: plan(producer) }), layoutConsumer(use))
 }
 
 type UntitledContinuation = (selected: RouteProduction, authority: FinalCandidateAuthority<RouteProduction>, receipt: (value: RouteProduction) => LayoutCertificationReceipt | undefined, compare: (first: RouteProduction, other: RouteProduction) => boolean) => RouteProduction
 type PreparedCandidatePlan = { plan: RouteCandidatePlan; complete?: UntitledContinuation }
+type SelectedConsumer<T> = (produced: ProducedRoute, checkTitle: (title: RouteTitle | undefined) => CertifiedRouteLayoutEvidence, selectedRead: () => CertifiedRouteSelection) => T
+function layoutConsumer<T>(use: (selected: CertifiedRouteSelection) => T): SelectedConsumer<T> {
+  return (produced, checkTitle, selectedRead) => {
+    checkTitle(applyRouteTitle(produced.state, produced.canvas, produced.request))
+    return use(selectedRead())
+  }
+}
 type PreparedMember = Readonly<{ kind: 'node' | 'edge'; at: number }>
 
 function withRouteCandidateSelection<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions,
-  prepare: (producer: RouteGraphProducer) => PreparedCandidatePlan, use: (selected: CertifiedRouteSelection) => T): T {
+  prepare: (producer: RouteGraphProducer) => PreparedCandidatePlan, consume: SelectedConsumer<T>): T {
   return withRouteGraphProducer(input, options, resolution, producer => {
     const retained = new Map<RouteProduction, Retained>()
     const facts = (handle: RouteProduction) => {
@@ -196,23 +218,35 @@ function withRouteCandidateSelection<T>(input: ParsedDiagram | string, options: 
       return result
     })
     const selected = facts(handle), titleOnly = selected.read.width() === 0 && selected.read.height() === 0
-    selected.retained.title = applyRouteTitle(selected.produced.state, selected.produced.canvas, selected.produced.request)
-    if (selected.retained.title && !titleOnly) {
-      const findings = checked(handle, value => layoutGeometryFindings(value.read))
-      if (findings.length) {
-        if (producer.options.layoutSafety === 'strict' || findings.some(finding => !finding.drawable)) throw new LayoutCertificationError([{ strategy: 'final-title-projection', violations: findings.map(finding => finding.text) }])
-        const prior = selected.retained.uncertifiedLayout ?? selected.retained.certification
-        selected.retained.uncertifiedLayout = mergeUncertifiedLayout(selected.retained.uncertifiedLayout, prior?.strategy ?? 'final-title-projection', findings.map(finding => finding.drawable!), prior?.attempts)
-        delete selected.retained.certification
+    let titleChecked = false
+    const checkTitle = (title: RouteTitle | undefined): CertifiedRouteLayoutEvidence => {
+      if (titleChecked) throw new TypeError('Selected layout title has already been checked')
+      selected.retained.title = title
+      if (selected.retained.title && !titleOnly) {
+        const findings = checked(handle, value => layoutGeometryFindings(value.read))
+        if (findings.length) {
+          if (producer.options.layoutSafety === 'strict' || findings.some(finding => !finding.drawable)) throw new LayoutCertificationError([{ strategy: 'final-title-projection', violations: findings.map(finding => finding.text) }])
+          const prior = selected.retained.uncertifiedLayout ?? selected.retained.certification
+          selected.retained.uncertifiedLayout = mergeUncertifiedLayout(selected.retained.uncertifiedLayout, prior?.strategy ?? 'final-title-projection', findings.map(finding => finding.drawable!), prior?.attempts)
+          delete selected.retained.certification
+        }
       }
-    }
-    const revision = selected.geometry.revision
-    return use(Object.freeze({ read(): CertifiedRouteRead {
-      const value = facts(handle)
+      const value = facts(handle), revision = value.geometry.revision
       value.verify(revision)
-      return Object.freeze({ state: value.produced.state, canvas: value.produced.canvas, title: value.retained.title, layoutCost: value.produced.options.layoutCost,
-        certification: value.retained.certification, uncertifiedLayout: value.retained.uncertifiedLayout, membership: new Map(value.retained.membership) })
-    } }))
+      titleChecked = true
+      return Object.freeze({ source: Object.freeze({ identity: value.geometry.identity, revision }), certification: value.retained.certification,
+        uncertifiedLayout: value.retained.uncertifiedLayout, layoutCost: value.produced.options.layoutCost })
+    }
+    return consume(selected.produced, checkTitle, () => {
+      if (!titleChecked) throw new TypeError('Selected layout title has not completed its actual check')
+      const revision = selected.geometry.revision
+      return Object.freeze({ read(): CertifiedRouteRead {
+        const value = facts(handle)
+        value.verify(revision)
+        return Object.freeze({ state: value.produced.state, canvas: value.produced.canvas, title: value.retained.title, layoutCost: value.produced.options.layoutCost,
+          certification: value.retained.certification, uncertifiedLayout: value.retained.uncertifiedLayout, membership: new Map(value.retained.membership) })
+      } })
+    })
   })
 }
 
@@ -220,25 +254,39 @@ function withRouteCandidateSelection<T>(input: ParsedDiagram | string, options: 
 /** The existing default bounded strategy policy on cold, uncontracted actual
  * productions, including the maintained optional balanced order continuation. */
 export function withCertifiedColdRouteGraph<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions, use: (selected: CertifiedRouteSelection) => T): T {
-  return withRouteCandidateSelection(input, options, resolution, producer => {
-    const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost)
-    const preferNext = (handle: RouteProduction): boolean => {
-      const produced = producer.read(handle), input = readRouteFinalInputs(produced.state), revision = input.geometry.revision
-      const result = groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, {
-        id: at => input.groups[at]!.id, width: at => input.geometry.boxes.width[input.groups[at]!.box]!, children: at => input.groups[at]!.children,
-      })
-      input.verify()
-      if (input.geometry.revision !== revision) throw new TypeError('Final candidate geometry changed during title preference')
-      return result
-    }
-    return { plan: { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
-      detoured: handle => producer.read(handle).titleBandRepairs > 0,
-      ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
-    })) }, complete: (selected, authority, receipt, compare) => improveGraphCandidateOrder<RouteProduction>(producer.graph, producer.options, selected, {
-      receipt, produce: options => producer.produce(options, policy.reuse), preferNext,
-      certify: candidate => certifyLayoutCandidateValue(authority, candidate), nonRegressing: compare,
-      retain: selection => retainLayoutSelection(authority, selection),
-    }) }
+  return withRouteCandidateSelection(input, options, resolution, prepareColdRouteCandidates, layoutConsumer(use))
+}
 
-  }, use)
+/** One closed request from actual selection through final SVG. No selected
+ * object, request, title recipe or skip flag enters from the caller. */
+export function writeCertifiedColdRouteGraphSvg(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions): CertifiedRouteSvgResult {
+  if (arguments.length !== 3) throw new TypeError('Certified graph finishing accepts only source, options and execution resolution')
+  return withRouteCandidateSelection(input, options, resolution, prepareColdRouteCandidates, (produced, checkTitle) => {
+    let layout: CertifiedRouteLayoutEvidence | undefined
+    const output = writeRouteGraphSvgWithTitleCheck(produced.state, produced.canvas, produced.request, title => { layout = checkTitle(title) })
+    if (!layout) throw new TypeError('Selected SVG finished without its actual layout check')
+    return Object.freeze({ output, layout })
+  })
+}
+
+function prepareColdRouteCandidates(producer: RouteGraphProducer): PreparedCandidatePlan {
+  const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost)
+  const preferNext = (handle: RouteProduction): boolean => {
+    const produced = producer.read(handle), input = readRouteFinalInputs(produced.state), revision = input.geometry.revision
+    const result = groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, {
+      id: at => input.groups[at]!.id, width: at => input.geometry.boxes.width[input.groups[at]!.box]!, children: at => input.groups[at]!.children,
+    })
+    input.verify()
+    if (input.geometry.revision !== revision) throw new TypeError('Final candidate geometry changed during title preference')
+    return result
+  }
+  return { plan: { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
+    detoured: handle => producer.read(handle).titleBandRepairs > 0,
+    ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
+  })) }, complete: (selected, authority, receipt, compare) => improveGraphCandidateOrder<RouteProduction>(producer.graph, producer.options, selected, {
+    receipt, produce: options => producer.produce(options, policy.reuse), preferNext,
+    certify: candidate => certifyLayoutCandidateValue(authority, candidate), nonRegressing: compare,
+    retain: selection => retainLayoutSelection(authority, selection),
+  }) }
+
 }

@@ -1087,15 +1087,16 @@ export function recordGraphConnectors(context: RenderContext<PositionedGraph>, s
 export function recordGraphDocument(context: RenderContext<PositionedGraph>, source: string): RecordedGraphDocument { return recordGraph({ kind: 'positioned', context }, source, { visualLabels: true, document: true }) as RecordedGraphDocument }
 /** Authentic same-slab source boundary. Caller-owned stores or structural
  * PositionedGraph projections cannot select geometry or identity context. */
-function constructRouteGraphDocument(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest, boundary: 'record'): RecordedGraphDocument
-function constructRouteGraphDocument(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest, boundary: 'final'): WrittenGraphDocument
-function constructRouteGraphDocument(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest, boundary: 'record' | 'final'): RecordedGraphDocument | WrittenGraphDocument {
+function constructRouteGraphDocument(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest, boundary: 'record', afterTitle?: (title: RouteTitle | undefined) => void): RecordedGraphDocument
+function constructRouteGraphDocument(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest, boundary: 'final', afterTitle?: (title: RouteTitle | undefined) => void): WrittenGraphDocument
+function constructRouteGraphDocument(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest, boundary: 'record' | 'final', afterTitle?: (title: RouteTitle | undefined) => void): RecordedGraphDocument | WrittenGraphDocument {
   const prepared = prepareRouteRectangleDrawing(state, canvas, request)
   predeclareRouteDrawing(state.placement.identities, prepared)
   const checkpoint = state.checkpoint()
   try {
     const title = applyRouteTitle(state, canvas, request)
     prepared.verify()
+    afterTitle?.(title)
     const drawing: RouteRectangleDrawing = Object.freeze({ ...prepared, ...(title ? { title } : {}) })
     const recorded = recordGraph({ kind: 'route', drawing }, request.source.originalText, { visualLabels: true, document: true }) as RecordedGraphDocument
     const result = boundary === 'record' ? recorded : writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
@@ -1112,10 +1113,18 @@ export function recordRouteGraphDocument(state: RouteRectangleDrawing['state'], 
   return constructRouteGraphDocument(state, canvas, request, 'record')
 }
 /** Actual request finishing runs before the title/paint journal is published.
- * Output remains fixed/unrepaired and unverified for whole-layout admission. */
+ * Output retains its independent unverified paint and viewport limitations. */
 export function writeRouteGraphSvg(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest): WrittenGraphDocument {
   if (arguments.length !== 3) throw new TypeError('Direct graph writer does not accept a caller title recipe')
   return constructRouteGraphDocument(state, canvas, request, 'final')
+}
+/** Internal selected-request join. This observes the title actually projected
+ * by this coordinator; it accepts no caller title, skip flag or receipt. A
+ * callback alone does not certify layout: only the closed candidate entry
+ * attaches its genuine pre-append decision to the separate written output. */
+export function writeRouteGraphSvgWithTitleCheck(state: RouteRectangleDrawing['state'], canvas: number, request: ResolvedRenderRequest, afterTitle: (title: RouteTitle | undefined) => void): WrittenGraphDocument {
+  if (arguments.length !== 4 || typeof afterTitle !== 'function') throw new TypeError('Selected graph finishing requires its actual title check')
+  return constructRouteGraphDocument(state, canvas, request, 'final', afterTitle)
 }
 const nativeRecords = new WeakMap<object, RouteRectangleDrawing>()
 /** A borrowed native record is valid only at its captured live revision. */
