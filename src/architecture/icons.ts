@@ -79,7 +79,7 @@ assertRegistryIntegrity()
 function registryName(icon: string): MdiIconName | undefined {
   const raw = icon.trim().toLowerCase()
   if (!raw || raw.length > ARCHITECTURE_ICON_LIMITS.maxNameBytes || !ICON_NAME_GRAMMAR.test(raw)) return undefined
-  const alias = COMPATIBILITY_ALIASES[raw]
+  const alias = Object.hasOwn(COMPATIBILITY_ALIASES, raw) ? COMPATIBILITY_ALIASES[raw] : undefined
   if (alias) return alias
   const candidate = raw.startsWith('mdi:') ? raw.slice(4) : raw.startsWith('mdi/') ? raw.slice(4) : raw
   if (candidate.includes(':') || candidate.includes('/')) return undefined

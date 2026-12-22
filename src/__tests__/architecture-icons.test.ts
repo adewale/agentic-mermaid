@@ -7,6 +7,7 @@ import {
   architectureIconManifest,
   resolveArchitectureIcon,
 } from '../architecture/icons.ts'
+import { resolveMindmapIcon } from '../mindmap/icons.ts'
 
 const sourceFor = (icon: string) => `architecture-beta\n  service api(${icon})[API]`
 
@@ -66,6 +67,19 @@ describe('deterministic offline Architecture Iconify registry (B11/A5)', () => {
     expect(svg).not.toMatch(/\sonload=/)
     expect(svg).toContain('data-icon="evil:&lt;script-onload=alert-1&gt;"')
     expect(svg).toContain('architecture-icon-glyph')
+  })
+
+  // Icon tables are plain object literals: an authored name that matches an
+  // inherited property must resolve as unknown and draw the text fallback.
+  test.each([
+    ['architecture', 'architecture-beta\n  service a(constructor)[A]\n  service b(server)[B]\n  a:R --> L:b'],
+    ['flowchart', 'flowchart LR\n  A@{ icon: "constructor", label: "x" } --> B'],
+    ['mindmap', 'mindmap\n  root\n    A\n    ::icon(fa fa-__proto__)'],
+  ])('treats inherited property names as unknown icons in %s', (_family, source) => {
+    expect(resolveArchitectureIcon('constructor')).toBeNull()
+    expect(resolveMindmapIcon('constructor')).toBeNull()
+    expect(resolveMindmapIcon('fa fa-__proto__')).toBeNull()
+    expect(renderMermaidSVG(source)).toContain('<svg')
   })
 
   test('ships license attribution with the published package surface', () => {
