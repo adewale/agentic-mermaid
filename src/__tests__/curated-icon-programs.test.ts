@@ -1,13 +1,18 @@
 import { expect, test } from 'bun:test'
-import { LOCAL_ICON_PROGRAMS, MDI_ICON_PROGRAMS, iconPathLiteral } from '../shared/curated-icon-programs.ts'
-import { resolveMindmapIcon } from '../mindmap/icons.ts'
-import { resolveArchitectureIcon } from '../architecture/icons.ts'
+import { iconPathLiteral } from '../shared/curated-icon-programs.ts'
+import { resolveMindmapIcon, resolveMindmapIconArtwork } from '../mindmap/icons.ts'
+import { architectureIconManifest, resolveArchitectureIcon } from '../architecture/icons.ts'
 import { createPathBoundsRead, geometryBounds, visitTypedPathSegments } from '../scene/bounds.ts'
 
 test('existing registry literals and their owned numeric commands retain source envelopes and character work', () => {
-  for (const [name, programs] of Object.entries(LOCAL_ICON_PROGRAMS)) expect(resolveMindmapIcon(name)?.paths).toEqual(programs.map(iconPathLiteral))
-  for (const [name, program] of Object.entries(MDI_ICON_PROGRAMS)) expect(resolveArchitectureIcon(name)?.path).toBe(iconPathLiteral(program))
-  const paths = [...Object.values(LOCAL_ICON_PROGRAMS).flat(), ...Object.values(MDI_ICON_PROGRAMS)]
+  const names = ['book', 'skull', ...architectureIconManifest().map(icon => icon.canonicalName)]
+  for (const name of names) {
+    const artwork = resolveMindmapIconArtwork(name)!
+    expect(artwork.programs.map(iconPathLiteral)).toEqual([...artwork.glyph.paths])
+    expect(resolveMindmapIconArtwork(name)!.programs.every((program, index) => program === artwork.programs[index])).toBe(true)
+  }
+  for (const icon of architectureIconManifest()) expect(resolveMindmapIconArtwork(icon.canonicalName)!.glyph.paths).toEqual([icon.path])
+  const paths = names.flatMap(name => resolveMindmapIconArtwork(name)!.programs)
   for (const program of paths) {
     const literal = iconPathLiteral(program), reader = createPathBoundsRead()
     for (const event of program.events) expect(reader.command(event.command, event.args)).toBe(true)
@@ -28,7 +33,6 @@ test('existing registry literals and their owned numeric commands retain source 
   expect(resolveMindmapIcon('fa:user')).toBeNull()
 })
 
-import { resolveMindmapIconArtwork } from '../mindmap/icons.ts'
 import { isKnownIconNode, isUnknownIconNode, renderKnownIconNode, renderNode } from '../renderer.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
@@ -91,7 +95,7 @@ import { paintPathRings } from '../scene/paint-certification.ts'
 import type { TypedPathSegment } from '../scene/bounds.ts'
 
 test('known artwork in actual final SVG retains literal paths, source viewport and original bounded path reads', () => {
-  const names = ['book', 'book-open', 'skull', 'skull-outline', ...Object.keys(MDI_ICON_PROGRAMS).map(name => `mdi:${name}`), 'logos:aws-lambda']
+  const names = ['book', 'book-open', 'skull', 'skull-outline', ...architectureIconManifest().map(icon => icon.canonicalName), 'logos:aws-lambda']
   for (const name of names) {
     const source = `flowchart LR\nA[Start] --> B@{ icon: "${name}", form: "circle", label: "Read the docs" }`
     const output = writeCertifiedColdRouteGraphSvg(source, {}, {}).output
