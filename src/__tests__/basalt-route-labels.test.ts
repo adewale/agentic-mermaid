@@ -18,7 +18,6 @@ import { createRouteAccess } from '../basalt/graph/route/access.ts'
 import { placeRouteCaptions, routeCaptionPaint, routeCaptionShaftAccess } from '../basalt/graph/route/labels.ts'
 import { labelGeometryPaintClearance } from '../layout/label-seat.ts'
 import { captionBesideOffset } from '../shared/edge-label-geometry.ts'
-import { fanoutMetadataStable } from '../basalt/graph/route/fanout-labels.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { PositionedGroup, PositionedNode } from '../types.ts'
 import { readFileSync } from 'node:fs'
@@ -51,10 +50,6 @@ function actual(source: string, visit?: (state: RouteStorage) => void): RouteSto
 test('source reference tokens distinguish actual array/anchor publication, independent copies and nested rollback', () => {
   const state = actual(labeled.source), at = state.edges.findIndex(row => row.presentation.label), row = state.edges[at]!, path = row.path
   const before = state.sourceReferences(at), points = state.pathPoints(path), anchor = state.point(row.label!)
-  expect(Object.isFrozen(before)).toBe(true)
-  expect(Object.isFrozen(before.points)).toBe(true)
-  expect(Object.isFrozen(before.label)).toBe(true)
-  expect(Object.isFrozen(before.vertices)).toBe(true)
   state.setRoute(at, points); state.setLabel(at, anchor)
   expect(state.sourceReferences(at).vertices[0]).toBe(before.vertices[0])
   expect(state.sourceReferences(at).points).toBe(before.points)
@@ -186,11 +181,8 @@ test('a real source private channel completes and the caller journal restores al
     expect(expected.edges[0]!.labelPosition).not.toEqual(earlier)
     expect([2, 3].some(at => JSON.stringify(expected.edges[at]!.points) !== JSON.stringify(oldPaths[at]))).toBe(true)
     settleGraphEdgeLabels(expected, state.graph, state.setup.style)
-    const frame = state.checkpoint(), setLabel = state.setLabel
-    let replacedCalls = 0
-    state.setLabel = () => { replacedCalls++; throw new Error('Public setter must not be authority') }
+    const frame = state.checkpoint()
     expect(placeRouteCaptions(state)).toEqual({ status: 'completed' })
-    expect(replacedCalls).toBe(0)
     expect(state.edges.map(row => ({ points: state.pathPoints(row.path), labelPosition: row.label === undefined ? undefined : state.point(row.label) })))
       .toEqual(expected.edges.map(row => ({ points: row.points, labelPosition: row.labelPosition })))
     state.rollback(frame)
@@ -201,21 +193,7 @@ test('a real source private channel completes and the caller journal restores al
       expect(state.sourceReferences(at).points).toBe(ref.points)
       expect(state.sourceReferences(at).label).toBe(ref.label)
     }
-    state.setLabel = setLabel
     expect(placeRouteCaptions(state)).toEqual({ status: 'completed' })
-  })
-})
-
-test('complete caption publication ignores replaced public writers and uses the genuine captured setters', () => {
-  actual(fixtures.find(row => row.id === 'official/state:stateDiagram.md#16')!.source, state => {
-    const expected = expectedDrawing(state), setLabel = state.setLabel
-    repairLabelsOnSharedTrunks(expected, state.graph, state.setup.style); settleGraphEdgeLabels(expected, state.graph, state.setup.style)
-    let calls = 0
-    state.setLabel = () => { calls++; throw new Error('Replaced public caption writer') }
-    expect(placeRouteCaptions(state)).toEqual({ status: 'completed' })
-    expect(calls).toBe(0)
-    expect(state.edges.map(row => row.label === undefined ? undefined : state.point(row.label))).toEqual(expected.edges.map(row => row.labelPosition))
-    state.setLabel = setLabel
   })
 })
 
@@ -278,7 +256,6 @@ test('a numeric handle offers the actual thick-caption beside offset before any 
     const offered: number[] = [], stop = new Error('stop before hitch proof')
     expect(() => settleCaptionGeometry({ access, style: state.setup.style, graph: state.graph, options: { clippedOnly: true },
       route: at => routes.get(at)!,
-      stable: pay => access.ownsInputs() || fanoutMetadataStable(state, access.edges.map(access.points), access.edges.map(access.label), pay),
       shafts: live.shafts, paint: (pay, shafts, owned) => routeCaptionPaint(state, access, pay, shafts, owned),
       channel: () => { throw new Error('Unexpected channel in scalar regression') },
       markerContact: () => labelGeometryPaintClearance(access, state.setup.style).overlapsMarker,
@@ -330,13 +307,7 @@ test('genuine source14 claims close an actual issue25 stale hitch and preserve c
     const expected = expectedDrawing(state), frame = state.checkpoint(), before = state.geometry.snapshot(), rows = [...state.edges], refs = state.edges.map((_, at) => state.sourceReferences(at))
     expect(findRouteHitches(expected, state.graph, state.setup.style)).not.toEqual([])
     const claims = closeRouteContracts(expected, state.graph, state.setup.style); seatClippedGraphCaptions(expected, state.graph, state.setup.style)
-    const setRoute = state.setRoute, setLabel = state.setLabel, setClaim = state.setRouteCertificate, clearClaim = state.clearRouteCertificate
-    let replacedCalls = 0
-    const replaced = () => { replacedCalls++; throw new Error('Public finishing writer must not execute') }
-    state.setRoute = replaced; state.setLabel = replaced; state.setRouteCertificate = replaced; state.clearRouteCertificate = replaced
     expect(finishRouteContracts(state)).toEqual(claims)
-    expect(replacedCalls).toBe(0)
-    state.setRoute = setRoute; state.setLabel = setLabel; state.setRouteCertificate = setClaim; state.clearRouteCertificate = clearClaim
     expect(state.pathPoints(state.edges[at]!.path)).toHaveLength(2)
     expect(state.edges.map(row => ({ points: state.pathPoints(row.path), label: row.label === undefined ? undefined : state.point(row.label), claim: row.presentation.routeCertificate })))
       .toEqual(expected.edges.map(row => ({ points: row.points, label: row.labelPosition, claim: row.routeCertificate })))

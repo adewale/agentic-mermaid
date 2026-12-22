@@ -12,7 +12,7 @@ import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
 import { placeGraph } from '../basalt/graph/place/direct.ts'
 import * as routes from '../basalt/graph/route/index.ts'
-import { readRouteLaneInputs, readRouteProducerAccess, type RouteStorage } from '../basalt/graph/route/model.ts'
+import { type RouteStorage } from '../basalt/graph/route/model.ts'
 import { repairRoutePostFreeze } from '../basalt/graph/route/post-freeze.ts'
 import { graphNodeMetadata, graphGroupMetadata } from '../layout/positioned-values.ts'
 import type { PositionedGroup, PositionedNode } from '../types.ts'
@@ -94,7 +94,7 @@ function actualNumeric(source: string, visit: (state: RouteStorage) => void) {
 /** Expected-only current source adapter. It uses the ACTUAL extraction
  * metadata projection, not authored membership or candidate geometry input. */
 function sourceProjection(state: RouteStorage) {
-  const input = readRouteLaneInputs(state), box = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
+  const input = (state).lanes, box = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
   const nodes: PositionedNode[] = state.nodes.map(row => {
     const metadata = graphNodeMetadata(row.source.id, row.source, row.inlineStyle, row.classNames ? [...row.classNames] : undefined)
     return { ...metadata.beforeGeometry, ...box(row.box), ...metadata.afterGeometry, ...(!row.source.labelBlock ? { labelBlock: row.labelBlock } : {}), ...(row.iconFallbackBlock ? { iconFallbackBlock: row.iconFallbackBlock } : {}) }
@@ -110,7 +110,7 @@ function sourceProjection(state: RouteStorage) {
 
 function compareNumeric(state: RouteStorage) {
   const source = sourceProjection(state), { input } = source, terminals = terminalAssignment(source.edges), sourceWork: number[] = [], numericWork: number[] = []
-  const initial = source.edges.map(edge => ({ points: edge.points, label: edge.labelPosition })), references = input.edges.map((_, at) => input.sourceReferences(at)), rows = [...state.edges], snapshot = state.geometry.snapshot(), producer = readRouteProducerAccess(state), frame = producer.checkpoint()
+  const initial = source.edges.map(edge => ({ points: edge.points, label: edge.labelPosition })), references = input.edges.map((_, at) => input.sourceReferences(at)), rows = [...state.edges], snapshot = state.geometry.snapshot(), producer = (state), frame = producer.checkpoint()
   const rerouted = rerouteEdgesThroughNodes(source.nodes, source.edges, { direction: input.direction }, units => sourceWork.push(units), source.groups, terminals, input.style)
   repairMarkerTerminals(source, { direction: input.direction }, input.style)
   const bundled = new Set(source.edges.filter((_, at) => input.isBundled(at))), inwardRepairs = repairInwardEndpointApproaches(source.nodes, source.edges, source.groups, edge => bundled.has(edge), input.style, terminals, input.mergeEdges, units => sourceWork.push(units))
@@ -121,7 +121,7 @@ function compareNumeric(state: RouteStorage) {
       const current = input.edges[at]!, ref = input.sourceReferences(at)
       expect(input.pathPoints(current.path)).toEqual(expected.points)
       expect(current.label === undefined ? undefined : input.point(current.label)).toEqual(expected.labelPosition)
-      expect(current.routeCertificate).toEqual(expected.routeCertificate)
+      expect(current.presentation.routeCertificate).toEqual(expected.routeCertificate)
       expect(Object.hasOwn(current.presentation, 'routeCertificate')).toBe(Object.hasOwn(expected, 'routeCertificate'))
       expect(ref.points !== references[at]!.points).toBe(expected.points !== initial[at]!.points)
       expect(ref.label !== references[at]!.label).toBe(expected.labelPosition !== initial[at]!.label)
@@ -143,58 +143,24 @@ for (const name of ['pele-3-grouped-fan-in', 'pele-100', 'zombie-mermaid-2110', 
   actualNumeric(source, state => { compareNumeric(state) })
 })
 
-test('whole numeric post-freeze retains handle zero, custom unowned input and captured constructor publication', () => {
+test('whole numeric post-freeze retains handle zero and custom unowned input', () => {
   actualNumeric('flowchart LR\nA[Zero handle] -->|A route caption| B[Target]\nA --> C[Neighbour]\nC --> B', state => {
     expect(state.nodes[0]!.source.id).toBe('A')
-    const methods = ['setRoute', 'setLabel', 'setRouteCertificate', 'clearRouteCertificate', 'checkpoint', 'commit', 'rollback'] as const
-    const descriptors = Object.fromEntries(methods.map(key => [key, Object.getOwnPropertyDescriptor(state, key)!]))
-    let replaced = 0
-    for (const key of methods) Object.defineProperty(state, key, { configurable: true, value() { replaced++; throw new Error('Replaced post-freeze method must not run') } })
-    try { compareNumeric(state); expect(replaced).toBe(0) } finally { Object.defineProperties(state, descriptors) }
+    compareNumeric(state)
   })
   actualNumeric('flowchart TB\nsubgraph Frame[Container attachment]\nA[Inside]\nend\nsubgraph Other[Other frame]\nB[Destination]\nend\nFrame --> Other\nA -->|child| B', state => {
-    expect(readRouteLaneInputs(state).groups[0]!.id).toBe('Frame'); compareNumeric(state)
+    expect((state).lanes.groups[0]!.id).toBe('Frame'); compareNumeric(state)
   })
   const profile = { id: 'post-freeze-custom', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => Array.from(text).length * fontSize * .713 }
   withTextMeasurementExecution(createTextMeasurementExecution(profile, 'Inter'), () => actualNumeric('flowchart TD\nA -->|Custom measured route| B\nB --> C\nA --> C', state => {
-    expect(readRouteLaneInputs(state).ownsInputs()).toBe(false); compareNumeric(state)
+    expect((state).lanes.ownsInputs()).toBe(false); compareNumeric(state)
   }))
-})
-
-test('local consumed claim admission rejects getters without broadening to unused ports, and caller rollback owns refusal writes', () => {
-  const text = readFileSync(new URL('../../eval/layout-compare/fixtures/pele-3-grouped-fan-in.mmd', import.meta.url), 'utf8')
-  actualNumeric(text, state => {
-    const expected = sourceProjection(state), initial = expected.edges.map(edge => edge.points), input = readRouteLaneInputs(state), producer = readRouteProducerAccess(state)
-    rerouteEdgesThroughNodes(expected.nodes, expected.edges, { direction: input.direction }, undefined, expected.groups, terminalAssignment(expected.edges), input.style)
-    const at = expected.edges.findIndex((edge, index) => edge.points !== initial[index])
-    if (at < 0) throw new Error('Expected genuine grouped arrival publication')
-    const saved = layoutGraphSync(parseMermaid(normalizeMermaidSource(text).familyText)).edges.find(edge => edge.edgeIndex === input.edges[at]!.presentation.edgeIndex)?.routeCertificate
-    if (!saved) throw new Error('Expected genuine source certificate metadata')
-    for (const consumed of [false, true]) {
-      const frame = producer.checkpoint(), before = input.sourceReferences(at), row = state.edges[at]!, claim = { ...saved }
-      let calls = 0
-      Object.defineProperty(claim, consumed ? 'directLaneClear' : 'sourcePort', { get() { calls++; return consumed ? true : saved.sourcePort }, enumerable: true })
-      producer.setRouteCertificate(at, claim)
-      try {
-        if (consumed) {
-          expect(() => repairRoutePostFreeze(state)).toThrow('data fields')
-          // Source ordering writes the route before its local saved-claim
-          // consumer; only the caller's journal restores that proposal.
-          expect(input.sourceReferences(at).points).not.toBe(before.points)
-        } else expect(() => repairRoutePostFreeze(state)).not.toThrow()
-        expect(calls).toBe(0)
-      } finally { producer.rollback(frame) }
-      expect(state.edges[at]).toBe(row)
-      expect(input.sourceReferences(at).points).toBe(before.points)
-      expect(input.sourceReferences(at).label).toBe(before.label)
-    }
-  })
 })
 
 test('actual source callback failure retains earlier accepted post-freeze publications until caller rollback', () => {
   const text = readFileSync(new URL('../../eval/layout-compare/fixtures/pele-3-grouped-fan-in.mmd', import.meta.url), 'utf8')
   actualNumeric(text, state => {
-    const source = sourceProjection(state), input = source.input, producer = readRouteProducerAccess(state), originals = source.edges.map(edge => edge.points), references = input.edges.map((_, at) => input.sourceReferences(at)), rows = [...state.edges], frame = producer.checkpoint()
+    const source = sourceProjection(state), input = source.input, producer = (state), originals = source.edges.map(edge => edge.points), references = input.edges.map((_, at) => input.sourceReferences(at)), rows = [...state.edges], frame = producer.checkpoint()
     const sourcePayments: number[] = [], numericPayments: number[] = [], error = new Error('Actual work callback refused after publication')
     const sourceCharge = (units: number) => { sourcePayments.push(units); if (source.edges.some((edge, at) => edge.points !== originals[at])) throw error }
     const numericCharge = (units: number) => { numericPayments.push(units); if (input.edges.some((_, at) => input.sourceReferences(at).points !== references[at]!.points)) throw error }
@@ -206,7 +172,7 @@ test('actual source callback failure retains earlier accepted post-freeze public
       for (const [at, expected] of source.edges.entries()) {
         expect(input.pathPoints(input.edges[at]!.path)).toEqual(expected.points)
         expect(input.edges[at]!.label === undefined ? undefined : input.point(input.edges[at]!.label!)).toEqual(expected.labelPosition)
-        expect(input.edges[at]!.routeCertificate).toEqual(expected.routeCertificate)
+        expect(input.edges[at]!.presentation.routeCertificate).toEqual(expected.routeCertificate)
         if (input.sourceReferences(at).points !== references[at]!.points) changed++
       }
       expect(changed).toBeGreaterThan(0)

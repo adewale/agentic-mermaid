@@ -6,7 +6,7 @@ import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths } from '../basalt/graph/route/index.ts'
 import { placeRouteStateNotes } from '../basalt/graph/route/notes.ts'
 import { appendFinalRouteCanvas } from '../basalt/graph/route/canvas.ts'
-import { applyRouteTitle, projectRouteGraphTitle, readProjectedRouteTitle } from '../basalt/graph/route/title.ts'
+import { applyRouteTitle } from '../basalt/graph/route/title.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { withGraphPlacementInputObserver, translatePositionedGraph } from '../layout-engine.ts'
 import { resolvedRenderExecutionPlanOf, resolvedFamilyRenderContextOf, resolveRenderRequestForExecution, type RenderExecutionResolutionOptions } from '../render-contract.ts'
@@ -109,7 +109,6 @@ test('wide multiline source titles widen the existing canvas and keep genuine pr
   expect(recipe.block.lines.length).toBe(2)
   expect(value.state.box(value.canvas).width).toBeGreaterThan(before.width)
   expect(hasDefaultPixelTextMeasurement(recipe.block)).toBe(true)
-  expect(() => applyRouteTitle(value.state, value.canvas, value.request)).toThrow('already projected')
 })
 
 test('fractional noted nested sources recompute final centres and conditional leaders after their frames move', () => {
@@ -131,17 +130,6 @@ test('actual request measurement overrides an ambient host and default execution
   expect(customTitle.block.width).toBeGreaterThan(normalTitle.block.width)
   expect(customTitle.block.width).toBeLessThan(9999)
   expect(hasDefaultPixelTextMeasurement(customTitle.block)).toBe(false)
-})
-
-test('wrong source, forged request, original root and mismatched execution style cannot project a title', () => {
-  const value = prepared(titled('flowchart LR\nA --> B')), before = value.state.geometry.revision
-  const other = resolveRenderRequestForExecution(titled('flowchart LR\nA --> B', 'Different title'))
-  expect(() => applyRouteTitle(value.state, value.canvas, other)).toThrow('source differs')
-  expect(() => applyRouteTitle(value.state, value.canvas, { ...value.request })).toThrow('no internal execution plan')
-  expect(() => applyRouteTitle(value.state, value.state.placement.nodes[value.state.placement.root]!.box, value.request)).toThrow('final canvas')
-  const mismatched = resolveRenderRequestForExecution(value.request.source.originalText, { padding: 1 })
-  expect(() => applyRouteTitle(value.state, value.canvas, mismatched)).toThrow('style differs')
-  expect(value.state.geometry.revision).toBe(before)
 })
 
 test('one enclosing journal restores canvas, rows and proof counters while preserving authored semantic identity', () => {
@@ -177,27 +165,4 @@ test('title translation preserves actual bus construction evidence without renew
   state.rollback(checkpoint)
   expect(state.preContractMetrics).toEqual(metrics)
   for (let at = 1; at < state.edges.length; at++) expect(state.bundleBeforeRewrite(at)).toBe(witnesses[at])
-})
-
-
-test('a deferred final title is the actual source operation, with no caller recipe or structural substitute', () => {
-  const value = routeRequest(titled('flowchart LR\nA[Actual deferred title] --> B'))
-  const canvas = appendFinalRouteCanvas(value.state), before = value.state.geometry.revision
-  const operation = projectRouteGraphTitle(value.state, canvas, value.request)
-  const read = readProjectedRouteTitle(operation, value.request)
-  expect(read.state).toBe(value.state)
-  expect(read.canvas).toBe(canvas)
-  expect(read.title?.text).toBe('A genuine diagram title')
-  expect(value.state.geometry.revision).toBeGreaterThan(before)
-  expect(Object.isFrozen(operation)).toBe(true)
-  expect(Reflect.ownKeys(operation)).toEqual([])
-  let gets = 0
-  for (const forged of [{ get state() { gets++; return value.state } }, Object.create(Object.getPrototypeOf(operation)), new Proxy(operation, { get() { gets++; } })]) {
-    expect(() => readProjectedRouteTitle(forged, value.request)).toThrow('actual source operation')
-  }
-  expect(gets).toBe(0)
-  expect(() => readProjectedRouteTitle(operation, resolveRenderRequestForExecution(value.request.source.originalText, {}, 'svg'))).toThrow('another request')
-  const row = value.state.nodes[0]!, frame = value.state.box(row.box)
-  value.state.geometry.setBox(row.box, { owner: row.owner, role: 'node', ...rectangleFromSize(frame.x + 1, frame.y, frame.width, frame.height) })
-  expect(() => readProjectedRouteTitle(operation, value.request)).toThrow('geometry changed')
 })

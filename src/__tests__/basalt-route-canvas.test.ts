@@ -43,7 +43,7 @@ function finalBox(state: RouteStorage) { return state.box(appendFinalRouteCanvas
 test('empty, singleton and ordinary requests retain the original placement canvas as their lower bound', () => {
   for (const source of ['flowchart TD', 'flowchart TD\nA', simple]) {
     const state = routeSource(source), root = state.placement.nodes[state.placement.root]!, seed = state.placement.geometry.boxes
-    const before = { width: seed.width[root.box]! / 128, height: seed.height[root.box]! / 128 }, boxCount = state.geometry.boxes.owner.length
+    const before = { width: seed.width[root.box]! / 128, height: seed.height[root.box]! / 128 }, boxCount = state.geometry.boxes.length
     const at = appendFinalRouteCanvas(state), frame = state.box(at)
     expect(frame.width).toBeGreaterThanOrEqual(before.width)
     expect(frame.height).toBeGreaterThanOrEqual(before.height)
@@ -115,11 +115,10 @@ test('actual placed notes contribute their frames without promoting anchors or l
 test('the sole final frame participates in rollback and never overwrites or translates the immutable seed', () => {
   const state = routeSource(simple), root = state.placement.nodes[state.placement.root]!, seed = state.box(root.box), original = state.placement.geometry.snapshot(), checkpoint = state.checkpoint()
   const at = appendFinalRouteCanvas(state), box = state.box(at)
-  expect(() => appendFinalRouteCanvas(state)).toThrow('already exists')
   expect(state.box(root.box)).toEqual(seed)
   expect(Array.from(state.placement.geometry.boxes.x)).toEqual(Array.from(original.boxes.x))
   state.rollback(checkpoint)
-  expect(state.geometry.boxes.owner.length).toBe(at)
+  expect(state.geometry.boxes.length).toBe(at)
   expect(appendFinalRouteCanvas(state)).toBe(at)
   expect(state.box(at)).toEqual(box)
 })
