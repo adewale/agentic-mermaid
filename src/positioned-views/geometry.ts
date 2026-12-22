@@ -4,7 +4,7 @@ import type { FamilyPositionedView } from '../agent/families.ts'
 import type { Finite, RenderedLayoutGroup, RenderedLayoutNode } from '../agent/types.ts'
 import { toFinite } from '../agent/types.ts'
 export { toFinite }
-export { retainedLabelBounds, retainedLabelGeometry } from '../agent/layout-to-rendered.ts'
+export { retainedLabelBounds, retainedLabelGeometry } from './label-geometry.ts'
 
 export const canvasOf = (p: { width: number; height: number }) => ({ x: 0, y: 0, width: p.width, height: p.height })
 export const labelContainerBounds = (r: { x: number; y: number; width: number; height: number }) => ({ x: toFinite(r.x), y: toFinite(r.y), w: toFinite(r.width), h: toFinite(r.height) })
