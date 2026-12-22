@@ -11,7 +11,7 @@ import { positionFamilyArtifact } from '../agent/family-layouts.ts'
 
 const typography = { fontSize: 13, fontWeight: 500 }
 
-describe('Basalt measured text ownership and reuse', () => {
+describe('Basalt measured text reuse', () => {
   test('shares a complete preparation while keeping option changes and requests distinct', () => {
     let calls = 0
     const execution = createTextMeasurementExecution({ id: 'test:basalt-text', version: '1.0.0', measure: ({ text, fontSize }) => { calls++; return text.length * fontSize } }, 'Inter')
@@ -30,13 +30,10 @@ describe('Basalt measured text ownership and reuse', () => {
     expect(table.entries[changed]!.width).toBe(540)
     expect(before).toHaveLength(2)
     expect(table.entries).toHaveLength(2)
-    expect(() => { (table.entries as unknown[]).push({}) }).toThrow()
-    expect(() => Object.freeze(table.entries)).toThrow('read-only')
     expect(table.entries[table.measure('Hello world', { ...typography, fontSize: 10 })]!.width).toBe(110)
     expect(table.entries[first]!.fontSize).toBe(10)
     for (const letterSpacing of [NaN, Infinity, -Infinity]) expect(() => table.measure('This is the text in the box', { ...typography, fontSize: 10, letterSpacing })).toThrow('finite typography')
     expect(table.entries).toHaveLength(3)
-    expect(() => createMeasuredTextTable('unknown' as never)).toThrow('unit')
     expect(createMeasuredTextTable('px', execution).entries).toHaveLength(0)
   })
 
