@@ -20,9 +20,10 @@ integration decisions and evidence; it is not a second backlog.
   actual14 hard-record/metric allowance and arrivals12/13 with genuine
   private-copy execution are integrated. The complete stage 1–19 routing
   sequence is integrated and frozen-source comparisons pass; numeric final
-  candidate/canvas/title production and warm direct-cache qualification remain
-  open. The source final-candidate lifecycle and authenticated final source facts
-  are integrated; its whole numeric controller/full receipt is being implemented.
+  ordinary cold candidate/canvas/title production and full numeric layout
+  controller are integrated. Balanced search, junction contraction, warm caches
+  and end-to-end public qualification remain open. Authenticated final facts and
+  source layout receipts are separate from the still-unverified paint status.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
   existing source viewport finishing for the whole admitted program including
@@ -81,6 +82,65 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Cold production/controller and full paint source seams
+
+- Integrated cold producer `4e3de8a74` (root `9189da7ff`), actual strategy
+  policy `44ef61d65` (root `ffc9b3b08`), supplied controller `70ab15172`
+  (root `67ce2b3e3`) and cold-default caller `a7dbe8e75` (root `a008a3979`).
+  Canonical request, genuine text/marker scopes, fresh actual placement/store,
+  stages 1–19 and its own final canvas feed authenticated handles. The full
+  maintained correspondence/base/header/rubric/preference/controller retains
+  the actual selected store and membership declaration, then performs the
+  original title projection and recheck. Scoped reads reject stale geometry.
+  Recipe order, deferred option reads, cost truncation, last-unmoved and reuse
+  are shared with source policy. This is ordinary cold, uncontracted Flow/State;
+  optional balanced search is refused explicitly. No public selection change.
+- Source primitive admission is shared AFTER dimension fitting, including
+  absent/present-undefined and existing legacy member/valueOf effects. The
+  initial NaN-input test was incorrectly treated as nonfinite output; corrected
+  source admission is zero with no degradation. Actual existing self-loop
+  output failures exercise two original placement degradations. Real5094 route
+  failure causes no kernel retry. Work count/order and fatal exceptions retain
+  their source policy. Failed setups/controls are preserved, not passed rows.
+- Independent source proofs: cold producer6/6 exact at repaired765 versus082;
+  source kernel/pass/final/public-view656/656 exact. Supplied controller8/8
+  matches actual9dd one-recipe geometry, claims, blocks, membership, complete
+  receipts and title. Repaired default caller10/10 exact, including franken14
+  and pele3. Pre-guard default10 evidence remains explicitly separate.
+- Independent review found a new canonical-source lifetime defect: after one
+  genuine production, a returning group.nodeIds getter was invoked13 times
+  before second-production refusal. No invalid handle was published; reading
+  the existing handle already refused at0. Repair `765deb1c9` (root `fca61839b`)
+  uses the existing model descriptor guards before exposing use(), and before
+  produce/read. First and later mutation controls now execute0 getters.
+  Independent replay at clean `9696d9c59` preserves earlier geometry/rows and
+  handle after restoration; ordinary next production owns a fresh slab.
+  Original failing and repaired review artifacts remain separate.
+- Integrated source-only full paint seams `121dbe23a`/`a60368547` (root
+  `e537ead45`/`9696d9c59`): original capture/predicate allowance and scalar label
+  visits, numeric path state and ring/arc/refinement controller remain one
+  implementation with the existing default lexer and every work charge.
+  First source proof21/21 full receipts exact; next26/26 exact against actual
+  9dd includes full compound child paints, asymmetric closed paths and below/
+  at/above original traversal/token thresholds. Source owning613/2,253 and lint
+  pass. Initial missed exhausted reference and invalid Paint.strokeWidth
+  harness failures are retained and corrected. No written-slab full paint
+  adapter or status promotion yet; logical compound order and complete normalized
+  source-field/emission accounting are prerequisites, not optional estimates.
+- Root initial cold56/2,100 tests, then combined890/6,876 tests and public656
+  comparisons pass. Core found only new test-domain/narrowing mismatches;
+  test-only `d5a2dbeb2`/`7dd1b628e` preserve observation and pointer checks.
+  Default caller controls20/160 and lint pass. Final repaired root `9696d9c59`:
+  898 tests /6,942 assertions across nine files, lint14, canonical core then
+  pinned repository typechecks all pass; public SVG656/656 exact,0failed/not-run.
+  Evidence prefixes: cold-producer-*, numeric-candidate-*, cold-candidate-*,
+  candidate-paint-seam-*, repaired-candidate-path-* under basalt-evidence;
+  source paint receipts are retained under basalt-artifacts/writer.
+- Remaining: balanced search, junction contraction/expansion, warm caches,
+  remaining icon programs, complete written-slab paint and final output/security
+  attachment, end-to-end public admission and G1–G8. Paired constructor remains
+  plain/rounded unconnected. No family cutover, full baseline or speed claim.
 
 ### 2026-12-22 — Authenticated final source facts and inert image placeholders
 
