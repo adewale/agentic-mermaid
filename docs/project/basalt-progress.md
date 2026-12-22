@@ -139,7 +139,19 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   Flow gains 195/43/232 bytes of chunk overhead and remains within ceilings.
   Frozen source/cache 30/30 and four weights match; owning 281 plus exact
   elevated IPC retry pass. Root header 20/20, lint and serial core/repo pass.
-  `header-leaf-*` retains evidence. No ceiling changes or performance claim.
+  `header-leaf-*` retains evidence.
+- Integrated unchanged label/default owner split `f47` plus private-sink repair
+  `8d` as `1e15656c3`/`8c3935351`. Final standard build passes; unchanged
+  runtime/structural checks reach byte gates, which still fail 66 ceilings
+  across 23 families. Shared raw/gzip/Brotli is 557087/179862/150307 bytes,
+  down 11524/4011/3134 from `ffb`; Flow/State remain within ceilings with two
+  additional demand requests. Existing public bindings retain identity; no
+  mutable projection sink is exported. Frozen source/cache 30/30 and four
+  weights, owning 31/933, root request 7/59, lint and serial core/repo pass.
+  `label-private-*` and `label-defaults-integration-*` retain evidence.
+  Remaining universal codec/constructor dependencies are live, so payload
+  architecture pauses; oracle next checks actual direct-candidate determinism
+  across runtimes. No ceiling changes, timing or performance claim.
 - Remote watchdog08:05 verified all four active heads within30minutes; next
   due09:05. The payload lane now replaces the completed viewport lane.
 
