@@ -7,6 +7,12 @@ const runChild = useTestChildren(20_000)
 // Each case runs in a fresh process so module-level caches start empty.
 const program = (name: string): string => join(import.meta.dir, 'children', 'position-cache-ownership', name)
 
+test('flat final owners share original drawing and finished-output retention without layout materialization', async () => {
+  const child = await runChild(process.execPath, [program('flat-final-drawing-owner.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
+  expect(child.stderr).toBe('')
+  expect(child.status).toBe(0)
+})
+
 test('copied direct-drawing snapshots skip drawing and certification replay without exposing cached geometry', async () => {
   const child = await runChild(process.execPath, [program('copied-snapshots-skip-replay.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
   expect(child.stderr).toBe('')
