@@ -84,7 +84,7 @@ if (scenario === 'normal' || scenario === 'deferred') {
   assert.equal(getRenderer(), undefined)
   console.log(JSON.stringify({ off: true }))
 } else if (scenario === 'drift') {
-  const request = contract.resolveRenderRequestForExecution(source, options, 'svg')
+  const request = contract.resolveRenderRequestForExecution(source, options, 'svg', undefined, { expectedFamilyId: descriptor.id, familyDescriptor: descriptor })
   const lower = contract.resolvedRenderExecutionPlanOf(request).family.lowerScene!
   const original = originalDirectDrawingOf(lower)!, restore = sceneLowering(original)
   const changed = sceneLowering((factory, context) => { replacements++; return original(factory, context) })
@@ -100,6 +100,7 @@ if (scenario === 'normal' || scenario === 'deferred') {
 } else if (scenario === 'policy') {
   let policies = 0
   const request = withBasaltPublicSvg(() => contract.resolveRenderRequestForExecution(source, options, 'svg', undefined, {
+    expectedFamilyId: descriptor.id, familyDescriptor: descriptor,
     backendPolicy: { selectBackend() { policies++; return undefined } },
   }, slot.stagedGraphicalRenderer() ?? null))
   deferElk()
