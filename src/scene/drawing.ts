@@ -80,6 +80,9 @@ export interface GraphEdgeDrawingFactory<T, Ref> {
   /** Numeric scratch for the existing command/backoff/midpoint kernels only;
    * it is never retained as an alternative source geometry store. */
   points(reference: Ref): Point[]
+  /** Original command endpoints which reuse a source route vertex. Derived
+   * endpoints and all curve controls remain their actual new paint operands. */
+  sourcePoint?(reference: Ref, segment: number | undefined, index: number): void
   anchor(reference: Ref): Point | undefined
   block(reference: Ref): PixelTextBlock | undefined
   connector(marks: DrawingFactory<T>, reference: Ref, recipe: GraphConnectorRecipe, source: GraphConnectorSourceProgram, geometry: GraphConnectorGeometryProgram): T
