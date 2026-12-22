@@ -30,8 +30,8 @@ integration decisions and evidence; it is not a second backlog.
   existing source viewport finishing for the whole admitted program including
   connectors/markers/companion labels/title and attached State notes. Writer is
   preserving the inert image-placeholder program; closed numeric semantic paths
-  and the numeric semantic/partial-border cohort are integrated. Resolver-null icon fallbacks are integrated; known icon artwork and mixed
-  media remain unsupported. The paired
+  and the numeric semantic/partial-border cohort are integrated. Resolver-null icon fallbacks, known icon artwork and original mixed-media
+  selection are integrated. Explicit semantic-body/media composition remains open. The paired
   constructor remains unconnected plain/rounded only.
   Unsupported complete programs stay fixed/unknown; paint stays unverified.
   Trident code/evidence is on `basalt/baseline`; the separate reviewed Fidelity
@@ -83,6 +83,42 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Original final field programs and known/mixed media
+
+- Integrated code-only c137afa88/bf3d5fc39/f6e9f9f9f: actual final projection
+  field program, ordered residency walk, current private route-witness transfer,
+  original backend decision and actual edge labelPosition own-presence. Source
+  projection/weight proofs and contracted400-absent/1-present controls pass.
+  Complete numeric cold fill/default upper-cache lookup remains open.
+- Integrated 9b237fe9c/224ad7bd1/58b9761fb: original resource/data work controller
+  and shared image child/wrapper fields. Actual three pending image operations
+  supply geometry, roster and source fees once. Frozen source image96 and full
+  source29 comparisons are exact; no complete numeric paint claim is made.
+- Integrated c628e84f1/82280b74c/462c43898/258d6af32/8c685d945: known glyphs
+  bind actual static artwork to their real group; mixed icon/image keeps the
+  original truthy-icon priority and captured declaration-order frame. A genuine
+  h50 repeating-scale difference required existing final numeric formatting
+  before the CSS scope hash; raw pose and backend transform stay raw. Another
+  frozen RED required preserving ignored raw image control characters, with
+  getter-free custody; selected images keep their existing carriage check.
+- Final clean8c mixed proof:38/38 cases,36 paths,648 query/work checks exact;
+  prior known-artwork regression36/36 cases,48 paths,1152 checks exact versus
+  unchanged9dd. Source statuses are retained. Explicit semantic body plus media
+  remains a supported-program gap; full paint remains complete:false.
+- Root resolved only the renderer import union when image224 met glyphc628;
+  an accidentally launched check on that failed cherry-pick is INVALID and its
+  original logs remain. Fresh checks supersede it. Old book/mixed refusal
+  fixtures moved to owning positive coverage; explicit cloud/diamond refusals
+  remain. Unframed bound-glyph children explicitly refuse; their real group
+  consumes them. No expected geometry or source parser was substituted.
+- Clean runtime3b85468da:738 focused tests/28,024 assertions across11 suites,
+  lint19/diff, canonical core then revision-pinned repo typechecks and public
+  source SVG656/656 exact pass. Logs media-final-cache-integration-* and
+  public-svg-media-final-cache-integration-* are outside Git; earlier failing
+  known-glyph-final-fields-integration-* logs are preserved.
+- No public cutover, full paint receipt, whole upper-cache qualification or
+  performance claim. A1 gates remain open; A2/A3 have not started.
 
 ### 2026-12-22 — Authenticated final drawing restoration and static glyph programs
 
