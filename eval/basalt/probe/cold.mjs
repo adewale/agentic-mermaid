@@ -76,7 +76,7 @@ if (path === 'paired') {
   if (mode === 'cold') { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
   const { renderMermaidSVG } = await import('../../../src/index.ts')
   const { withBasaltPublicSvg } = await import('../../../src/basalt/graph/public-staging.ts')
-  const { stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/graphical-staging-slot.ts')
+  const { stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/render-options-snapshot.ts')
   const basalt = source => withBasaltPublicSvg(() => renderMermaidSVG(source))
   // Verify actual native selection outside the timed arms; equal output alone
   // could otherwise measure an ineligible request's legacy fallback.

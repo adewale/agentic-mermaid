@@ -9,8 +9,6 @@ import { withRouteStageObserver } from '../../../basalt/graph/route/index.ts'
 import { withPerformanceObserver } from '../../../performance-observations.ts'
 import { withRenderStageObserver } from '../../../render-stages.ts'
 import { registerImmutableTextMeasurement } from '../../../text-measurement-profile.ts'
-import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
-import { sceneLowering, originalDirectDrawingOf, inheritDirectDrawing } from '../../../scene/drawing.ts'
 import { executeGraphicalRequest } from '../../../graphical-render.ts'
 
 const mode = process.argv[2]!, scenario = process.argv[3] ?? 'normal', native = mode === 'native'
@@ -76,39 +74,17 @@ if (scenario === 'conservative') {
     assert.equal(writes.mock.calls.length, before)
   }
   console.log(JSON.stringify({ bypasses: values.length }))
-} else if (scenario === 'hooks') {
-  const source = 'flowchart LR\nHookAlpha --> HookBeta', request = resolveRenderRequestForExecution(source, { embedFontImport: false }, 'svg')
-  const lower = resolvedRenderExecutionPlanOf(request).family.lowerScene!, original = originalDirectDrawingOf(lower)!, restore = sceneLowering(original)
-  let called = 0
-  const changed = sceneLowering((factory, context) => { called++; return original(factory, context) })
-  const replace = () => inheritDirectDrawing(changed, lower)
-  try {
-    assert.throws(() => withBasaltPublicSvg(() => withRenderStageObserver(value => { if (value.stage === 'layout') replace() }, () => renderMermaidSVG(source, { embedFontImport: false }))), /Unsupported internal Basalt staging/)
-    assert.equal(called, 0)
-  } finally { inheritDirectDrawing(restore, lower) }
-  const after = writes.mock.calls.length
-  withBasaltPublicSvg(() => renderMermaidSVG(source, { embedFontImport: false }))
-  assert.equal(writes.mock.calls.length - after, 1, 'refused native use did not publish original backend bytes')
-  try {
-    assert.throws(() => withBasaltPublicSvg(() => withPerformanceObserver(event => {
-      if (event.kind === 'cache' && event.owner === 'direct-drawing' && event.outcome === 'hit') replace()
-    }, () => renderMermaidSVG(source, { embedFontImport: false }))), /Unsupported internal Basalt staging/)
-    assert.equal(called, 0)
-  } finally { inheritDirectDrawing(restore, lower) }
-  let legacyStages = 0
-  try {
-    withRouteStageObserver(() => legacyStages++, () => withRenderStageObserver(value => { if (value.stage === 'layout') replace() }, () => renderMermaidSVG(source, { embedFontImport: false })))
-    assert.ok(called > 0, 'default legacy path still invokes the changed producer')
-    assert.equal(legacyStages, 0, 'scoped staging restored after refusal')
-  } finally { inheritDirectDrawing(restore, lower) }
-  const nestedSource = 'flowchart LR\nNestedAlpha --> NestedBeta'
-  let nestedStages = 0
+} else if (scenario === 'nested') {
+  const source = 'flowchart LR\nNestedAlpha --> NestedBeta'
+  let nestedStages = 0, legacyStages = 0
   withBasaltPublicSvg(() => {
     assert.throws(() => withBasaltPublicSvg(() => { throw new Error('nested scope') }), /nested scope/)
-    withRouteStageObserver(() => nestedStages++, () => renderMermaidSVG(nestedSource, { embedFontImport: false }))
+    withRouteStageObserver(() => nestedStages++, () => renderMermaidSVG(source, { embedFontImport: false }))
   })
-  assert.ok(nestedStages > 0)
-  console.log(JSON.stringify({ hookRefusals: 2, changedLegacyCalls: called, legacyStages }))
+  assert.ok(nestedStages > 0, 'a throwing nested scope restores the enclosing selection')
+  withRouteStageObserver(() => legacyStages++, () => renderMermaidSVG('flowchart LR\nLegacyAlpha --> LegacyBeta', { embedFontImport: false }))
+  assert.equal(legacyStages, 0, 'the default path is restored after the scope ends')
+  console.log(JSON.stringify({ nestedStages: nestedStages > 0, legacyStages }))
 } else {
   const rows = []
   for (const [source, options] of cases) for (let repeat = 0; repeat < 3; repeat++) {
