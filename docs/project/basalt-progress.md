@@ -9,8 +9,9 @@ integration decisions and evidence; it is not a second backlog.
 - Integration: `basalt-backend` in `/workspace/agentic-mermaid`.
 - Worktrees: `/workspace/basalt-lanes/<lane>`. Each lane has `STATUS.md` with
   its last pushed commit, verification, limitations and next action.
-- Active AM lanes: `basalt/writer`, `basalt/certify-next`; the oracle is
-  isolating source Node compatibility on `basalt/upper-interop-probe`. Original
+- Active AM lanes: `basalt/writer`, `basalt/certify-next`; the oracle
+  completed source Node compatibility on `basalt/upper-interop` (the isolated
+  `basalt/upper-interop-probe` remains archived). Original
   `basalt/route` and `basalt/certify` histories remain intact.
   Origin/note/canvas/title checkpoints are integrated; `basalt/origin` is paused.
   Eight partial numeric layout predicates and bounded caption placement are
@@ -24,8 +25,9 @@ integration decisions and evidence; it is not a second backlog.
   sequence is integrated and frozen-source comparisons pass; numeric final
   ordinary cold candidate/canvas/title production and full numeric layout
   controller, cold balanced search and same-slab junction expansion are integrated.
-  The lower ELK cache is integrated; positioned/finished-output caches, viewport
-  and end-to-end public qualification remain open. Authenticated final facts and
+  The lower ELK and ordinary positioned/final caches are integrated. Finished
+  drawing/output retention, cold viewport and Swimlane, and end-to-end public
+  qualification remain open. Authenticated final facts and
   source layout receipts are separate from the still-unverified paint status.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
@@ -85,6 +87,58 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Closed upper-cache lifecycle and source Node interoperability
+
+- Integrated code-only181c5a931/452fed7ab/2d58136a3. The original closed
+  source/options/resolution entry selects and checks the actual production,
+  captures final fields/real family report before drawing and publishes only
+  through its private live constructor capability. Caller programs, receipts,
+  generic writer/prepare callbacks and proof-reader enrollment cannot publish.
+  The rejected runtime-injection factory is absent. Cache retains flat immutable
+  data/decisions, never producing closures/state; genuine witnesses and original
+  field order/presence are preserved.
+- One existing source key/quota/LRU/probation manager serves source-filled and
+  numeric-filled requests, fresh numeric drawing reads and reverse legacy reads.
+  Actual same-key observer reentry uses the original unobserved second lookup,
+  with no extra parser/routes in ordinary mode. Source debug Scene assertions
+  remain a distinct observation. Count/probation140-fill/8-revisit records match
+  source/current/mixed; comment-only keys were DISTINCT (originalText retained).
+- Clean source598/frozen9dd:108 mixed ordinary S cases and separate first-direct
+  profile6 cases match bytes, receipts/cost/optimization, current role decisions,
+  cache events and profile queries including actual conformance/title work.
+  Clean2d adds12 exact viewport-warm cases. The identical cold viewport/Swimlane
+  guard is deferred until actual producer use; cold unsupported still refuses
+  before text/parser. Genuine legacy Swimlane snapshots without flat programs
+  stay unsupported, with no brand/freeze/fallback workaround.
+- Integrated226f6cfb6:36 actual import-closure source files use erasable syntax
+  and explicit module/JSON imports. Error field ordering/descriptors/references/
+  messages and exported token ordinals/reverse keys/prototypes/extensibility
+  match original snapshots. Only two local widening annotations were needed.
+  Normal Node import and unchanged7Node/5Bun controls12/12 pass;695 owning tests/
+  21,792 assertions pass. Earlier pipe EPERM and concurrent20s deadline remain,
+  followed by exact serialized execution/sandbox-only escalated replays.
+  No loader or test semantics were changed. This is source compatibility, not
+  a lightweight import graph: the probe observed818 modules; G8 is not run.
+- Root initial joined41d:99 affected tests pass/7Node fail, public default SVG
+  656/656 exact, lint44 pass. Core found only two Arrow includes inference errors.
+  Actual current lower-cache ElkScalarToken introduced one additional parameter
+  property absent from the probe base. b6a95ee4a makes its single field explicit
+  and adds erased numeric-array assertions. Normal Node import, all7 exact
+  failed controls (14 assertions), lower-cache replay and lint2 now pass.
+  Canonical core then revision-pinned repo typechecks pass. Initial failed logs
+  stay under upper-cache-interop-integration-*; corrected replay/final-core logs
+  are separate. No claim that the initial106-test run was wholly green.
+- Genuine P drawing retention still requires full actual paint certification;
+  copied source receipts are forbidden. Cold viewport, Swimlane and full P/G8/
+  public cutover remain open. Full source cache evidence is upper-next-mixed-s,
+  upper-next-first-profile-s, upper-next-viewport-s and upper-count-lru-*.
+- Writer resource/prefix checkpoint68c6140e6 is NOT integrated: source216 joins/
+  208 backend/final cases and native200/208 are retained, but8 State-note/title
+  contexts actually overpay82 operations. The failed native ledger is being
+  traced; no constant correction or relabeling. Note-leader accounting and full
+  native checker also remain unfinished; creation stays complete:false.
+- No family cutover, speed claim, A2 or A3 promotion.
 
 ### 2026-12-22 — Closed cache authority retained; integration lane renewed
 
