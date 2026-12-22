@@ -1,6 +1,4 @@
-import { graphEdgePresentation, joinLayoutSegments, routeEntersBox, slideGroupCornerContact, type EdgeSegment } from '../../../layout/passes/elk-edges.ts'
-import { graphTextBlock } from '../../../graph-text.ts'
-import { resolveLabelContent } from '../../../shared/display-text.ts'
+import { routeEntersBox, slideGroupCornerContact, type EdgeSegment } from '../../../layout/passes/elk-edges.ts'
 import { rectangleFromEdges } from '../../../shared/rectangle.ts'
 import type { RouteStorage } from './model.ts'
 
@@ -39,14 +37,7 @@ export function extractSourceRoutes(state: RouteStorage): void {
   const bounds = state.groups.map(group => state.box(group.box))
   const margins = bounds.length ? { leftX: Math.min(...bounds.map(box => box.x)) - 20, rightX: Math.max(...bounds.map(box => box.right)) + 20 } : undefined
   let marginEdgeIndex = 0
-  for (const [sourceIndex, row] of segments) {
-    const presentation = Object.freeze(graphEdgePresentation(graph, sourceIndex)), route = joinLayoutSegments(row.parts, Boolean(presentation.label), margins, marginEdgeIndex)
-    if (route.rerouted) marginEdgeIndex++
-    const identity = placement.identities.entries[row.owner]!
-    if (identity.from === undefined || identity.to === undefined) throw new Error('Source route requires explicit semantic endpoint owners')
-    const labelBlock = presentation.label === undefined ? undefined : graphTextBlock(resolveLabelContent(presentation.label, presentation.labelContent), state.setup.style, 'edge')
-    state.addEdge({ sourceIndex, owner: row.owner, from: identity.from, to: identity.to, presentation, labelBlock, segments: Object.freeze(row.handles) }, route.points, route.labelPosition)
-  }
+  for (const [sourceIndex, row] of segments) marginEdgeIndex = state.extractSourceEdge(sourceIndex, row, margins, marginEdgeIndex)
 }
 
 /** Same group-corner contact rule over actual slab writes. Proposals stage

@@ -2317,3 +2317,62 @@ test('unknown mutable presentation keys and enumerability remain live and stale 
     expect(() => stale.presentation).toThrow('references changed')
   })
 })
+
+test('unknown admission keeps its original mutable and Proxy presentation baseline after private replacements', async () => {
+  const { createRouteStorage, readRouteLayoutInputs, readRouteProducerAccess } = await import('../basalt/graph/route/model.ts')
+  routeSource('flowchart LR\nA -->|original baseline| B', original => {
+    for (const proxied of [false, true]) {
+      const state = createRouteStorage(original.placement, original.topology, original.graph, original.setup), edge = original.edges[0]!, { path, label, ...metadata } = edge
+      for (const node of original.nodes) state.addNode(node)
+      const supplied = { ...metadata.presentation }, descriptors: PropertyKey[] = []
+      const presentation = proxied ? new Proxy(supplied, { getOwnPropertyDescriptor(target, key) { descriptors.push(key); return Reflect.getOwnPropertyDescriptor(target, key) } }) : supplied
+      state.addEdge({ ...metadata, presentation }, original.pathPoints(path), label === undefined ? undefined : original.point(label))
+      state.sealLaneInputs()
+      const producer = readRouteProducerAccess(state), input = readRouteLayoutInputs(state)
+      producer.clearRouteCertificate(0)
+      expect(state.edges[0]!.presentation).not.toBe(presentation)
+      descriptors.length = 0
+      expect(readRouteLayoutInputs(state)).toBe(input)
+      if (proxied) expect(descriptors).toContain('source')
+      supplied.source = 'mutated original'
+      expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+      expect(() => readRouteLaneInputs(state)).toThrow('references changed')
+      supplied.source = metadata.presentation.source
+      expect(readRouteLayoutInputs(state)).toBe(input)
+      producer.withPointCopy(() => {
+        supplied.target = 'mutated inside copy'
+        expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+        supplied.target = metadata.presentation.target
+        expect(readRouteLayoutInputs(state)).toBe(input)
+      })
+      expect(readRouteLayoutInputs(state)).toBe(input)
+    }
+  })
+})
+
+test('initial model-created presentations keep raw source, nested styles and inherited missing facts live before any private edit', async () => {
+  const { readRouteLayoutInputs } = await import('../basalt/graph/route/model.ts')
+  routeSource('flowchart LR\nA -->|initial owned caption| B\nlinkStyle 0 stroke-width:2', state => {
+    const input = readRouteLaneInputs(state), read = input.edges[0]!, original = state.edges[0]!, field = state.graph.edges[0]!, target = Object.getOwnPropertyDescriptor(field, 'target')!
+    expect(Object.hasOwn(original.presentation, 'routeCertificate')).toBe(false)
+    let getters = 0
+    Object.defineProperty(field, 'target', { configurable: true, get() { getters++; return target.value } })
+    try { expect(() => readRouteLayoutInputs(state)).toThrow('references changed'); expect(getters).toBe(0) }
+    finally { Object.defineProperty(field, 'target', target) }
+    const style = original.presentation.inlineStyle!, width = style['stroke-width']!
+    style['stroke-width'] = '100'
+    expect(() => readRouteLayoutInputs(state)).toThrow('references changed')
+    style['stroke-width'] = width
+    const before = Object.getOwnPropertyDescriptor(Object.prototype, 'animate')
+    Object.defineProperty(Object.prototype, 'animate', { configurable: true, get() { getters++; return true } })
+    try { expect(() => read.presentation).toThrow(); expect(getters).toBe(0) }
+    finally { if (before) Object.defineProperty(Object.prototype, 'animate', before); else Reflect.deleteProperty(Object.prototype, 'animate') }
+    const frame = state.checkpoint(), anchor = read.label
+    state.setLabel(0, { x: 0.25, y: 0.75 }); state.clearRouteCertificate(0)
+    expect(read.routeCertificate).toBeUndefined()
+    state.rollback(frame)
+    expect(state.edges[0]).toBe(original)
+    expect(read.label).toBe(anchor)
+    expect(readRouteLaneInputs(state)).toBe(input)
+  })
+})
