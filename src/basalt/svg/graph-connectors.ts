@@ -38,10 +38,10 @@ import { xmlCarriableText } from '../../shared/text-controls.ts'
 import { buildShadowDefs, createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
 import type { PositionedGraph, RenderContext } from '../../types.ts'
 import type { GeometryView } from '../core/geometry.ts'
-import { prepareRouteRectangleDrawing, prepareCachedRouteRectangleDrawing, lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-graph-source.ts'
-import type { RouteStorage } from '../graph/route/model.ts'
+import { prepareRouteRectangleDrawing, prepareProjectedRouteRectangleDrawing, prepareCachedRouteRectangleDrawing, lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-graph-source.ts'
+import { readRouteProducerAccess, type RouteStorage } from '../graph/route/model.ts'
 import type { RouteTitle } from '../graph/route/title.ts'
-import { applyRouteTitle } from '../graph/route/title.ts'
+import { applyRouteTitle, readProjectedRouteTitle, type RouteTitleProjection } from '../graph/route/title.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { graphGroupHeader } from '../../graph-group-header.ts'
 import { frontmatterTitle } from '../../mermaid-source.ts'
@@ -1697,9 +1697,7 @@ function constructRouteGraphDocument(state: RouteStorage, canvas: number, reques
     prepared.verify()
     afterTitle?.(title)
     if (boundary === 'final') { assertDrawingBackendConformance(request); prepared.verify() }
-    const drawing: RouteRectangleDrawing = Object.freeze({ ...prepared, ...(title ? { title } : {}) })
-    const recorded = recordGraph({ kind: 'route', drawing }, request.source.originalText, { visualLabels: true, document: true }) as RecordedGraphDocument
-    const result = boundary === 'record' ? recorded : writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
+    const result = finishRouteGraphDrawing(prepared, request, boundary, title)
     prepared.verify()
     state.commit(checkpoint)
     return result
@@ -1708,6 +1706,34 @@ function constructRouteGraphDocument(state: RouteStorage, canvas: number, reques
     throw error
   }
 }
+/** Shared original final drawing work; projection stays in its source owner. */
+function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'record', title: RouteTitle | undefined): RecordedGraphDocument
+function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'final', title: RouteTitle | undefined): WrittenGraphDocument
+function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'record' | 'final', title: RouteTitle | undefined): RecordedGraphDocument | WrittenGraphDocument
+function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'record' | 'final', title: RouteTitle | undefined): RecordedGraphDocument | WrittenGraphDocument {
+  const drawing: RouteRectangleDrawing = Object.freeze({ ...prepared, ...(title ? { title } : {}) })
+  const recorded = recordGraph({ kind: 'route', drawing }, request.source.originalText, { visualLabels: true, document: true }) as RecordedGraphDocument
+  return boundary === 'record' ? recorded : writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
+}
+
+/** The winning viewport trial already performed its actual title phase.
+ * Only this operation can continue; drawing and conformance are still unpaid. */
+export function writeProjectedRouteGraphSvg(operation: RouteTitleProjection, request: ResolvedRenderRequest): WrittenGraphDocument {
+  if (arguments.length !== 2) throw new TypeError('Projected graph finishing accepts only its actual title operation and request')
+  const projected = readProjectedRouteTitle(operation, request), prepared = prepareProjectedRouteRectangleDrawing(operation, request)
+  predeclareRouteDrawing(projected.state.placement.identities, prepared)
+  const producer = readRouteProducerAccess(projected.state), checkpoint = producer.checkpoint()
+  try {
+    assertDrawingBackendConformance(request)
+    readProjectedRouteTitle(operation, request)
+    prepared.verify()
+    const written = finishRouteGraphDrawing(prepared, request, 'final', projected.title)
+    prepared.verify()
+    producer.commit(checkpoint)
+    return written
+  } catch (error) { producer.rollback(checkpoint); throw error }
+}
+
 export function recordRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RecordedGraphDocument {
   if (arguments.length !== 3) throw new TypeError('Direct graph writer does not accept a caller title recipe')
   return constructRouteGraphDocument(state, canvas, request, 'record')
