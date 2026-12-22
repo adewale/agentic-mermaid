@@ -8,7 +8,7 @@ import type { ResolvedStateVisualConfig } from '../../../state/config.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../../shared/rectangle.ts'
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
-import { readRouteLayoutInputs, readRouteNoteInputs, type RouteStorage } from './model.ts'
+import { readRouteLayoutInputs, readRouteNoteInputs, readRouteFinalInputs, readRouteProducerAccess, type RouteStorage } from './model.ts'
 import { refreshRouteStateNoteDrawing } from './notes.ts'
 import { translateRouteRows } from './origin.ts'
 
@@ -75,4 +75,52 @@ export function applyRouteTitle(state: RouteStorage, canvas: number, request: Re
     state.rollback(checkpoint)
     throw error
   }
+}
+
+
+/** One actual title phase, retained only while its final geometry stays live.
+ * This is source-operation ownership, not layout or paint certification. */
+class ProjectedRouteTitle {
+  readonly #state: RouteStorage
+  readonly #canvas: number
+  readonly #request: ResolvedRenderRequest
+  readonly #title: RouteTitle | undefined
+  readonly #input: ReturnType<typeof readRouteFinalInputs>
+  readonly #revision: number
+
+  constructor(state: RouteStorage, canvas: number, request: ResolvedRenderRequest) {
+    const input = readRouteFinalInputs(state), producer = readRouteProducerAccess(state), checkpoint = producer.checkpoint()
+    try {
+      const title = applyRouteTitle(state, canvas, request)
+      input.verify()
+      this.#state = state
+      this.#canvas = canvas
+      this.#request = request
+      this.#title = title
+      this.#input = input
+      this.#revision = input.geometry.revision
+      producer.commit(checkpoint)
+    } catch (error) { producer.rollback(checkpoint); throw error }
+    Object.freeze(this)
+  }
+
+  static read(value: unknown, request: ResolvedRenderRequest) {
+    if (value === null || typeof value !== 'object' || !(#state in value)) throw new TypeError('Final title requires its actual source operation')
+    if (value.#request !== request) throw new TypeError('Final title belongs to another request')
+    value.#input.verify()
+    const current = readRouteFinalInputs(value.#state)
+    if (current.geometry.identity !== value.#input.geometry.identity || current.geometry.revision !== value.#revision) throw new TypeError('Final title geometry changed after projection')
+    return Object.freeze({ state: value.#state, canvas: value.#canvas, request: value.#request, title: value.#title })
+  }
+}
+
+export type RouteTitleProjection = ProjectedRouteTitle
+
+/** No caller title, prepared drawing, receipt or verifier enters this owner. */
+export function projectRouteGraphTitle(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RouteTitleProjection {
+  return new ProjectedRouteTitle(state, canvas, request)
+}
+
+export function readProjectedRouteTitle(value: unknown, request: ResolvedRenderRequest) {
+  return ProjectedRouteTitle.read(value, request)
 }
