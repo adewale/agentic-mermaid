@@ -135,6 +135,26 @@ export function reportedPaintFailure(request: ResolvedRenderRequest, certificati
     && resolvedRenderExecutionPlanOf(request).backend?.inputName === 'default' && paintFailureIsDrawable(certification)
 }
 
+/** The exact finishing inputs of a retained backend drawing. Internal native
+ * staging uses the same identity before looking up its already-secured output. */
+export function directDrawingFinishingIdentity(
+  request: ResolvedRenderRequest,
+  colors: DiagramColors,
+  certification: PaintLayoutCertification | undefined,
+  preparedText: boolean,
+  injectAccessibility = true,
+): string {
+  const plan = resolvedRenderExecutionPlanOf(request), family = plan.family, options = request.renderOptions
+  const trustedProducer = !family.id.startsWith('family:')
+    && (plan.mode !== 'scene' || !plan.backend || isBuiltInBackend(plan.backend.backend))
+  return JSON.stringify([
+    trustedProducer, colors,
+    certification?.repairs.length && plan.backend?.inputName === 'default' ? certification.viewport : null,
+    preparedText ? null : request.appearance.font, options.idPrefix ?? '', request.source.accessibility.title ?? null, request.source.accessibility.descr ?? null, family.id === 'c4' ? 'C4 architecture diagram' : null,
+    injectAccessibility, options.compact ?? false, graphicalOutputSecurityMode(request) ?? null, graphicalOutputSecurityPolicy(family, plan.backend?.backend) === applyWrittenOutputSecurityPolicy,
+  ])
+}
+
 /** Render an exact descriptor layout result; this function never positions. */
 export function renderPositionedMermaidSVG(
   request: ResolvedRenderRequest,
@@ -200,12 +220,8 @@ function renderPositionedWithTextMeasurement(
   // Everything below is a pure function of the backend bytes and these inputs.
   // A retained drawing keeps its finished output, so a repeat with the same
   // inputs skips finishing and the security gate its exact bytes passed.
-  const finishingIdentity = drawing ? JSON.stringify([
-    trustedProducer, context.colors,
-    layoutCertification?.repairs.length && executionPlan.backend?.inputName === 'default' ? layoutCertification.viewport : null,
-    preparedText ? null : request.appearance.font, idPrefix, accessibility.title ?? null, accessibility.descr ?? null, fallbackName ?? null,
-    layout.injectAccessibility ?? true, effectiveOptions.compact ?? false, outputSecurity ?? null, securityPolicy === applyWrittenOutputSecurityPolicy,
-  ]) : undefined
+  const finishingIdentity = drawing
+    ? directDrawingFinishingIdentity(request, context.colors, layoutCertification, preparedText, layout.injectAccessibility ?? true) : undefined
   // Only a cache hit drew from the compact object itself. A new drawing
   // can publish to its retained copy after the security gate below.
   const retained = drawing && directDrawingForFinish(request, layout, drawing, layoutCertification)
