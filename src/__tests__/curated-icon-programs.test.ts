@@ -42,7 +42,7 @@ import { escapeAttr } from '../multiline-utils.ts'
 
 test('actual known-icon source producer preserves body, artwork pose, child identities and label order', () => {
   const style = resolveRenderStyle({}), colors = { bg: '#fff', fg: '#111' }
-  for (const [icon, form] of [['fa fa-book', 'circle'], ['book-open', 'rounded'], ['skull-outline', 'square'], ['mdi:cloud', 'square'], ['logos:aws-lambda', 'circle']]) {
+  for (const [icon, form] of [['fa fa-book', 'circle'], ['book-open', 'rounded'], ['skull-outline', 'square'], ['mdi:cloud', 'square'], ['logos:aws-lambda', 'circle']] as const) {
     const graph = layoutGraphSync(parseMermaid(`flowchart LR\nA[Start] --> B@{ icon: "${icon}", form: "${form}", label: "Read the docs" }`)), node = graph.nodes.find(node => node.id === 'B')!
     let actual: GraphKnownIconArtworkRecipe | undefined
     const factory: GraphKnownIconNodeFactory<SceneNode, PositionedNode> = {
