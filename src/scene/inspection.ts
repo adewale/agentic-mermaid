@@ -308,7 +308,7 @@ export function directPaintParentTransform(parent: AffineMatrix | undefined, tra
   return parent || transform() ? { kind: 'matrix', a, b, c, d, e, f } : undefined
 }
 
-function retainTurnedPaintOutline(primitive: ScenePaintGeometry, matrix: AffineMatrix, own: Rectangle | undefined): void {
+export function retainTurnedPaintOutline(primitive: ScenePaintGeometry, matrix: AffineMatrix, own: Rectangle | undefined): void {
   if (own && finite(own)) turnedOutlines.set(primitive, Object.freeze([{ x: own.x, y: own.y }, { x: own.right, y: own.y }, { x: own.right, y: own.bottom }, { x: own.x, y: own.bottom }].map(point => Object.freeze(transformPoint(point, matrix)))))
 }
 
@@ -322,14 +322,6 @@ export function createOwnedDirectPaintRecorder(header: PaintInspectionHeader) {
     },
     finish: recorder.finish,
   }
-}
-
-/** Scalar/command consumer of the same inspection occurrence and coverage
- * controller. The drawing adapter owns the source/output association; this
- * helper neither accepts Scene geometry nor manufactures emission custody. */
-export function createReadPaintRecorder(header: PaintInspectionHeader) {
-  const recorder = createPaintRecorder(header, undefined, true)
-  return { read: recorder.read, finish: recorder.finish }
 }
 
 export function inspectDirectPaintGeometry(header: PaintInspectionHeader, entries: Iterable<DirectPaintEntry>): ScenePaintGeometryInspection {
@@ -353,8 +345,8 @@ function directPaintSource(node: Exclude<SceneNode, { kind: 'group' }>): DirectP
   }
 }
 
-function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDetails, direct = false) {
-  const documentFont = header.colors?.font
+/** One occurrence collector for legacy leaves and actual written reads. */
+export function createPaintOccurrenceRecorder(header: PaintInspectionHeader) {
   const primitives: ScenePaintGeometry[] = []
   const coverage = { measured: 0, unmeasured: 0, nonPainting: 0, preparedText: 0, fallbackText: 0 }
   const retain = (primitive: ScenePaintGeometry, binding: PrimitiveEvidence, text: () => 'prepared' | 'fallback' | undefined): ScenePaintGeometry => {
@@ -368,6 +360,12 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
     else if (measurement === 'fallback') coverage.fallbackText++
     return primitive
   }
+  return { primitives, retain, finish: (): ScenePaintGeometryInspection => Object.freeze({ version: 1, family: header.family, bounds: Object.freeze({ width: header.width, height: header.height }), primitives: Object.freeze(primitives), coverage: Object.freeze(coverage) }) }
+}
+
+function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDetails, direct = false) {
+  const documentFont = header.colors?.font
+  const { primitives, retain, finish } = createPaintOccurrenceRecorder(header)
   const leaf = (node: Exclude<SceneNode, { kind: 'group' }>, key: string, parent: AffineMatrix | undefined, ancestors: readonly SceneOwner[], conditional: boolean, groupOpacity: number, explicitOwner?: SceneOwner, untransformed = parent === undefined): ScenePaintGeometry => {
     const owner = explicitOwner ?? node.owner ?? ancestors.at(-1) ?? node.identity ?? { id: node.id, role: node.role }
     const source = direct ? directPaintSource(node) : undefined
@@ -420,12 +418,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
   }
   return {
     leaf,
-    read(occurrence: Omit<ScenePaintGeometry, 'order'>, source: DirectPaintReadSource, matrix: AffineMatrix, untransformed: boolean, ownBounds?: () => Rectangle | undefined): ScenePaintGeometry {
-      const primitive = Object.freeze({ ...occurrence, order: primitives.length })
-      if (occurrence.coverage === 'measured' && (matrix[1] !== 0 || matrix[2] !== 0) && (source.kind === 'text' || source.kind === 'shape') && source.paint.vectorEffect !== 'non-scaling-stroke' && ownBounds) retainTurnedPaintOutline(primitive, matrix, ownBounds())
-      return retain(primitive, { reads: source, matrix, untransformed }, () => occurrence.kind === 'text' && occurrence.coverage !== 'non-painting' ? occurrence.text?.measurement === 'prepared' ? 'prepared' : 'fallback' : undefined)
-    },
-    finish: (): ScenePaintGeometryInspection => Object.freeze({ version: 1, family: header.family, bounds: Object.freeze({ width: header.width, height: header.height }), primitives: Object.freeze(primitives), coverage: Object.freeze(coverage) }),
+    finish,
   }
 }
 

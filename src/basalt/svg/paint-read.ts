@@ -1,6 +1,7 @@
+import { createReadPaintRecorder } from './paint-recorder.ts'
 import { writtenMarkerDescriptor } from './marker-definition.ts'
 import { readConnectorContour, connectorPathContours, readConnectorEndpointAnchors } from '../../scene/connector-geometry.ts'
-import { createReadPaintRecorder, shapePaints, textPaints, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type DirectPaintReadSource, type ConnectorPaintRead } from '../../scene/inspection.ts'
+import { shapePaints, textPaints, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type DirectPaintReadSource, type ConnectorPaintRead } from '../../scene/inspection.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
 import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, writtenPreparedTextBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, hasBundledTextInkFont, type PaintBoundsScalar } from '../../scene/bounds.ts'
 import { certifyPaintReads, MAX_ISSUES, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
