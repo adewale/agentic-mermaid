@@ -6,38 +6,38 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Decision12: finish A1 first. Only A1 blockers and CI repairs proceed.
+Decision12/13: finish A1 first; only A1 blockers and CI repairs proceed.
 
-- Public staging: first blocker. Scoped public/cache/finishing consumer active;
-  initial positive cold+warm probe matches full legacy receipts/policy/events;
-  broader lifecycle/refusal controls remain active. Sync only, async gate open.
-- G8: branch regression. main78dc57487 and original9dd pass; current66 ceilings
-  over23 families fail. Oracle/contract lanes remove native-only shared imports;
-  ceilings stay fixed. Default Flow/State/startup fit; staged graph not measured.
-- G7: owner paired cold corpus at efcf is1.04x public (95%1.02–1.06), A/A1.01;
-  43/216 exceed band1.15. Paired timing now governs speed; staged warm not run.
-- Memory: owner peak382MB native/377MB current public vs349MB original9dd;
-  post-GC69MB vs62MB. Open; separate-process check remains the memory tool.
-- G5/G6: full peer/quality gates not run; retained original Fidelity is partial.
+- Public staging: sync consumer qualified at077; async selection/retry and
+  cache-off assessment joined atce99443fe. Joined qualification is running.
+- G8: branch regression remains. Emitted077 fails58 ceilings/23 families;
+  original9dd/main pass. Literal-only icons now joined; current emitted delta
+  pending. Native lazy graph still has an all-family admission import backedge.
+- G7: actual staged public quick077 has warm ratio0.384 [0.283,0.518], cold
+  ratio1.338 [1.214,1.464],27 exact SVGs each. NOT full G7. Decision13 requires
+  new-render interval below1 plus no real case beyond A/A, repeat no regression.
+- Memory: plain snapshot columns0376 and shape identityb8 joined; independent
+  review passes. Matched98-fixture retained-heap pair prepared, not yet run.
+- G5/G6: full peer/quality gates not run; original Fidelity remains partial.
 - G3: conservative receipts allowed; never more favourable than original9dd.
 
-Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Qualified source
-`cdad15f29` (docs ec97) passes both typechecks/full build, focused integration,
-and public SVG656/656 in default and look:tufte. Current local source8fad
-adds reviewed lazy/request/byte and three G8 cuts; focused43/4809 and core pass;
-WIP checkpoints are pushed separately. Normal remote2badfbdfe includes owner
-upstream decisions and qualified source. Evidence entries below carry limits.
+Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Current source
+`ce99443fe` includes upstream decision13, producer-owned snapshot operations,
+async capture, cache-off assessment, memory/shape fixes and literal-only icons.
+Core at e131 passes; joined typechecks/build pending. Exact077 public SVG656/656
+matches original9dd in default and look:tufte, no errors/skips. First replay was
+invalidated by root changing HEAD during capture; rejected logs retained, clean
+077 replays passed. Evidence entries below record revision-specific limits.
 
-CI e92 is complete: only branch lazy ceilings and nine test-oracle mode
-assertions fail (plus aggregate jobs). Test-only660 fixes those assertions;
-owning16/1174 pass. All browser/package/semantic/other unit lanes pass.
-Do not call CI green until a later run verifies the new head.
+CI e92 is complete: branch lazy ceilings and nine test-oracle mode assertions
+fail (plus aggregate jobs). Test-only660 fixes those assertions; owning16/1174
+pass. Other browser/package/semantic/unit lanes pass. No later full CI verdict.
 
-No cutover. A1 unfinished; A2/A3 not started. Internal staging also has open
-phase-byte admissions, mid-request producer replacement refusal, and a shared
-old raw-backend finishing bridge when no finished slot exists. These are gates,
-not silent fallback or claimed parity. Original oracle9dd3e47360a3a96c0c10aabb943b342bb650a5bb
-is `/workspace/basalt-lanes/reference`: never mutate/build/install it.
+No cutover. A1 unfinished; A2/A3 not started. Open: native lazy bootstrap,
+phase-byte admissions, mid-request hook replacement refusal, and the shared
+old raw-backend finishing bridge when no finished slot exists. Original oracle
+9dd3e47360a3a96c0c10aabb943b342bb650a5bb is
+`/workspace/basalt-lanes/reference`: never mutate/build/install it.
 
 At most3 writers; root integrates code only and coordinates ONE compiler/build.
 Bun1.4.4: `/workspace/basalt-tools/node_modules/@oven/bun-linux-x64/bin/bun`;
@@ -4074,3 +4074,48 @@ warm requests, with full SVG/receipts/host policy equal. Warm cache+render-stage
 events and cold stage events match; cold removes three start-tag inspections
 and one final-security inspection. This is ONE small case, not broad gates.
 Stage scope is synchronous; async/lazy native selection remains open.
+
+
+## 2026-12-22 20:54 UTC — staging, owner offers and decision13 integrated
+
+Public staging at077 passed both public656 cohorts (default and look:tufte),
+core/pinned repo and Node/browser/ZenUML build at the recorded predecessor
+source; exact077 browser ESM/DTS also passed. Canonical emitted077 lazy gate
+fails58 ceilings/23 families. Logs: `public-staging-joined-*`,
+`public-staging-077-lazy-check.log`; artifacts `public-staging-joined-final/`.
+Two initial cohort runs were rejected after root mutated HEAD while they ran;
+raw source-guard failures are retained in `public-staging-joined/`. Clean exact
+077 replays passed. No gate is inferred from the rejected runs.
+
+The paired tool now calls actual staged public API in both arms, verifies native
+selection once outside timing, and retains raw A/B/A samples. Quiet quick077:
+warm27 exact/zero errors, ratio0.384 [95%0.283,0.518], A/A0.989
+[0.959,1.023], band1.179,0 slower/22 faster; cold27 exact/zero errors,
+ratio1.338 [1.214,1.464], A/A1.011 [0.923,1.105], band1.601,7 slower/0
+faster. Artifact `paired-staged-public-077/`. This is not the full corpus/G7.
+Upstream ee747ec19 decision13 is merged: cold/new-render speed must improve;
+repeat renders must not regress. Old raw-helper timings are historical only.
+
+Owner offered fixes joined:0376 keeps ten final-program columns plain readonly
+arrays; b8 preserves one shape object until any of nine consumed values changes
+(Object.is keeps signed zero); e131 derives icon commands once from the sole
+trusted literal registry through the existing lexer. Generated command table
+and generator are deleted. Independent memory/shape review found no defect;
+owning26/1314, ownership34/93 and raw geometry5/110 pass. Icon owning58/3489,
+30 command programmes and19 complete raw captures match. Core e131 passes.
+Matched98-fixture heap proof is prepared, unrun; current bundle/build pending.
+
+Cache-off assessment joined51df (lane9d863): all three selected miss branches
+use the same final projection receipt without encoding an unused cache graph
+root when boundedKey is absent. Cache-on paths unchanged. Owning30/1204 plus
+seeded strict/report1/6 and lint pass.45 before/after captures exact, including
+456 uncached and152 cached route snapshots, plus57 custom-measurement snapshots
+and13 actual queries. Artifact `cache-off-final-assessment/summary.json`.
+
+Async capture joinedce994 (lane7531): capture renderer/null before lazy awaits,
+carry it in the private execution plan, retain actual Deferred identity and
+request on retry, forbid a post-admission decline to legacy. No public option
+or package export. Focused9/24, lint8 pass; existing sync7/8 initially passed,
+cost control timed out under concurrent core compilation, exact unchanged30s
+retry passed14.4s. Failure retained. Evidence `async-stage-selection/`.
+Joined review/typechecks/build now pending. No native lazy G8 or cutover claim.

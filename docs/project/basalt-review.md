@@ -378,7 +378,11 @@ cross-examination; the third is below the findings.
   - The same 98-fixture heap measurement falls by about 12 MB.
   - G1 is 656/656 and G4 holds.
 
-Response:
+Response: Accepted. Local0376 removes the ten column freezes in the moved
+`layout/final-graph-program.ts`; readonly types/constructor ownership remain.
+Independent joined review found no defect; owning65 tests pass. A matched
+98-fixture retained-heap pair is prepared, not yet run; G1/G4 requalification
+at the latest joined source remains pending.
 
 ### R3-2. The grid spatial index costs more than it saves on real diagrams (minor; follow-up to R1-3)
 
@@ -417,7 +421,10 @@ Response:
   - The 216-diagram digest is unchanged, with G1, G3 and G4 exact.
   - `cold.mjs paired cold corpus` is no slower.
 
-Response:
+Response: Deferred until the shape-identity and actual staged public baseline
+is qualified and measured. No scan change is landed. Any follow-up must preserve
+kind/index order, scope, undo, path bounds and rounding sets, and pass the
+actual public paired cold corpus; query-only timings do not establish G7.
 
 Not kept: label-measurement caches guarded by revision walks (`labels.ts:30-35`,
 `finish.ts`, `fanout-labels.ts`, `self-loops.ts`). The proposed counter,
