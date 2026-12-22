@@ -12,7 +12,9 @@ integration decisions and evidence; it is not a second backlog.
 - Current priority: owner decision §10.7, cold-path performance. Feature work
   is paused at pushed `basalt/writer` (`713092c2e`) and `basalt/certify-next`
   (`d91c15ba9`, unfinished constructor/model join). Baseline and oracle are
-  reviewing custody cost and public-path cost respectively; no feature edits.
+  implementing the initial private presentation constructor and investigating
+  public-path cost respectively; no feature edits. The first three performance
+  cuts are qualified together at `6eddcdcbf`; G7 remains unmet.
   Completed `basalt/viewport`, `basalt/svg-leaf` and earlier
   `basalt/payload-fix`, completed source Node
   compatibility `basalt/upper-interop`, and isolated `basalt/upper-interop-probe`
@@ -93,6 +95,64 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Combined performance cuts measured; G7 remains open
+
+- Integrated private presentation compilation `4d89047e1` as `6eddcdcbf`.
+  Only actual model-created frozen literals use compiled facts; unknown
+  `addEdge` presentations, raw source, nested styles and inherited/missing
+  fields retain their live checks. Existing guard/journal state carries the
+  facts; rollback, generation and occurrence checks remain active.
+- Root ran `bun test --timeout 30000` on custody/post-freeze/final/note/route/
+  layout/candidate/viewport suites: 181 passed, 7812 assertions. Focused lint,
+  diff check and canonical core then pinned repository typechecks passed.
+  Initial lint used two incorrect paths; the corrected invocation checked
+  all three changed files. Logs: `presentation-integration-*` under
+  `/workspace/basalt-artifacts/profile-f182/`.
+- Clean `6eddcdcbf` matched frozen `9dd` public SVG on all 656 inputs, zero
+  differences/refusals. G4 ran 217 ordinary inputs twice in Bun 1.4.4, native
+  Node 24.19 and headless Chromium 154: 1302 calls, zero runtime/repetition/
+  trace differences. Stable results/cache events match `929` and `8d`;
+  original SVG/route/ledger match `9dd`. The development `OUTPUT_SCOPE` paint
+  downgrade remains explicit; all other paint fields match. Evidence:
+  `g4-6edd/{summary.json,comparison.log}` and
+  `payload/public-cost-combined-public656.json` under Basalt artifacts.
+- All workers stopped for quiet captures, 10:58–11:09 UTC. Preserved `f182`
+  separately; its driver changes only four import locations in maintained
+  `cold.mjs`. Back-to-back `check quick` ratios fell from 4.699 to 3.611
+  against each revision's public renderer. Raw 27-input Basalt after/before
+  is 0.794 (about 21% less time); all outputs match and every capture has zero
+  failures. Public after/before is 0.942, within observed noise.
+- Two candidate/frozen-original ratios are 4.867 and 4.632; candidate/current
+  public is 3.863 in the first raw capture. Public/frozen: 1.260 and 1.130.
+  A/A: Basalt 0.916, public 0.864, frozen 0.963. These local diagnostics show
+  a remaining large slowdown, not release qualification or a precise small
+  public improvement. Sampled post-case peak RSS: Basalt 421.1–457.0 MB,
+  public 303.6–304.4 MB. Heap after GC: 56.3–57.0 versus 58.6–58.7 MB.
+- Repeated all six profiles, three renders on candidate/public/frozen: all
+  54 digests match. Raw captures, exact provenance, profiles and analysis are
+  `/workspace/basalt-artifacts/profile-6edd/`; generated reports stay outside
+  Git. Table attribution uses the same actual observer call tree and separate
+  CPU/wall denominators as before.
+
+| Input | Route-pipeline CPU % | Descriptor CPU % | Resolver CPU % | Model closure CPU % | ELK wall % |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| generated flowchart-50 | 93.41 | 23.67 | 16.17 | 9.92 | 0.87 |
+| mermaid-3856 | 95.14 | 22.19 | 21.83 | 9.52 | 0.64 |
+| xmiksay-mermaid-397 | 92.49 | 12.67 | 13.64 | 18.69 | 1.73 |
+| pele-100 | 89.02 | 5.19 | 5.95 | 21.30 | 2.32 |
+| mermaid-4813 | 81.66 | 16.95 | 12.79 | 8.91 | 3.08 |
+| frankenmermaid-14 | 88.66 | 24.07 | 17.02 | 6.05 | 3.34 |
+
+The initial presentation factory still publishes through the unknown-input path,
+and model verification repeats its original baseline checks. Next: move that
+actual literal birth into its owning constructor and compile only immutable
+facts, keeping arbitrary caller inputs fully checked. Public-path investigation
+continues before another edit; feature work and family cutover remain paused.
+At 11:03 UTC remote heads confirmed main `6edd`, custody `4d89047e1`, public
+`5d76050ed` and both paused feature checkpoints. The owner's watch was consulted:
+latest 10:27 at `a2cc43207` reports 4.24× frozen original, A/A 0.96, public
+1.30× and 216/216 matching outputs.
 
 ### 2026-12-22 — First performance cuts, functional checks complete
 
