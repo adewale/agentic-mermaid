@@ -9,7 +9,7 @@ import { isImmutablePixelTextPart, isRetainedPixelText, transferRetainedPixelTex
 import { estimatedResidency } from './cache-residency.ts'
 import { WeightedLru } from './weighted-lru.ts'
 import { isOwnedFamily } from './owned-family.ts'
-import { captureFinalGraphProgram, materializeFinalGraphProgram, type FlatFinalGraphProgram, finalProgramResidency, freezePositionedGraph, isFinishedPositionedGraph } from '../layout/positioned-values.ts'
+import { captureFinalGraphProgram, materializeFinalGraphProgram, type FlatFinalGraphProgram, finalProgramResidency, freezePositionedGraph, isFinishedPositionedGraph, hasMutableFinalGraphProgramme } from '../layout/positioned-values.ts'
 
 const familyIds = new WeakMap<object, number>()
 let nextFamilyId = 0
@@ -129,7 +129,7 @@ function setSnapshot(value: object): unknown[] {
 
 /** A complete value/alias witness permits original immutable substitutions.
  * A failed witness never changes the structuredClone snapshot. */
-function positionedCustodyProof(source: unknown, copy: unknown, immutableText: boolean) {
+export function positionedCustodyProof(source: unknown, copy: unknown, immutableText: boolean) {
   const originals = new WeakMap<object, object>(), snapshots = new WeakMap<object, object>()
   const replacements = new WeakMap<object, object>(), metadata: Array<[object, object]> = []
   let hasReplacements = false
@@ -492,9 +492,9 @@ function retainSnapshot(family: object, key: string, value: FamilyLayoutResult, 
   // The same original Flow/State key has one final representation, whether
   // its next consumer is private drawing, complete layout or projection.
   const familyId = (family as { readonly id?: unknown }).id
-  if (finishedGraph && isOwnedFamily(family) && (familyId === 'flowchart' || familyId === 'state')) {
+  if ((finishedGraph || hasMutableFinalGraphProgramme(value.positioned)) && isOwnedFamily(family) && (familyId === 'flowchart' || familyId === 'state')) {
     const compatibility: WeakRef<object>[] = []
-    const program = captureFinalGraphProgram(snapshot, weight - fixedWeight, compatibility)
+    const program = captureFinalGraphProgram(retained, weight - fixedWeight, compatibility, snapshot)
     if (program) retained = Object.freeze({ kind: 'graph-final', program, copied: copy, compatibility })
   }
   transferGraphLayoutDecisions(value, retained)
