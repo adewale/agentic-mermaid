@@ -1,4 +1,4 @@
-import { groupLanePathData, mapGroupLanePathProgram } from '../../scene/group-lane-path.ts'
+import { visitGroupLanePathLiteral, mapGroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { mapSemanticPathProgram } from './semantic-path.ts'
 import { createPathBoundsRead, shapePaintBounds, pointEnvelopeBounds, pathEnvelopePaintBounds, preparedTextSourceBounds, transformedBounds, paintedStrokeExtent, expandSceneBounds, geometryBounds, unionSceneBounds, arcEllipseBounds, ribbonCubicPointBounds, connectorPaintEnvelope } from '../../scene/bounds.ts'
 import { writtenShapeFields } from '../../scene/marks.ts'
@@ -70,7 +70,7 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, compo
         return { x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]!, right: boxes.right[at]!, bottom: boxes.bottom[at]! }
       }
       let valid = true
-      groupLanePathData(mapGroupLanePathProgram(op.program, frame, frame), (command, args) => { if (!reader.command(command, args)) valid = false })
+      visitGroupLanePathLiteral(mapGroupLanePathProgram(op.program, frame, frame), () => {}, (command, args) => { if (!reader.command(command, args.map(n))) valid = false })
       return valid && reader.bounds ? { owner: op.owner, pathEnvelope: reader.bounds, paint: op.paint } : undefined
     }
     if (op.kind === 'curated-icon') {

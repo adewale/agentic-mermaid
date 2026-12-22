@@ -768,7 +768,7 @@ export function transformedBounds(box: Rectangle, transform?: SceneTransform): R
   return corners.every(point => Number.isFinite(point.x) && Number.isFinite(point.y)) ? pointEnvelopeBounds(corners) : undefined
 }
 
-function composedTransform(parent: SceneTransform | undefined, child: SceneTransform | undefined): SceneTransform | undefined {
+export function composedTransform(parent: SceneTransform | undefined, child: SceneTransform | undefined): SceneTransform | undefined {
   if (!parent) return child
   if (!child) return parent
   const [a, b, c, d, e, f] = composeMatrices(transformMatrix(parent), transformMatrix(child))

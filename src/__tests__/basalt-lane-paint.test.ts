@@ -1,0 +1,63 @@
+import { expect, test } from 'bun:test'
+import '../index.ts'
+import { renderMermaidSVG } from '../index.ts'
+import { positionFamilyForDirectRender } from '../positioning.ts'
+import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf } from '../render-contract.ts'
+import { writeCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
+import { inspectWrittenGraphPaint, certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
+import { readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
+import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
+import { lowerGraphDrawing } from '../renderer.ts'
+import { drawDirect } from '../scene/direct-drawing.ts'
+import type { DrawingProducer } from '../scene/drawing.ts'
+import { sceneBackendContext } from '../scene/positioned.ts'
+import { certifyDirectPaint } from '../scene/paint-certification.ts'
+import { formatSvgNumber } from '../shared/svg-number.ts'
+import { paintPrimitiveReadSource, scenePrimitiveMatrix, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed } from '../scene/inspection.ts'
+import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
+import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
+import type { DiagramColors } from '../theme.ts'
+
+const body = 'subgraph One[Long actual first lane header]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA handoff@-->|caption| B\nstyle One stroke:#663399,stroke-width:128px\nstyle Two stroke:#336699,stroke-width:96px'
+
+for (const direction of ['LR', 'RL', 'TD', 'BT']) for (const padding of [13.125, 13.141592653589793]) {
+  test(`actual ${direction} lane paint retains original evidence and work at padding ${padding}`, () => {
+    const source = `---\nconfig:\n  layout: swimlane\n---\nflowchart ${direction}\n${body}`
+    const options: RenderOptions = { padding, embedFontImport: false }
+    const expectedSvg = renderMermaidSVG(source, options)
+    const request = resolveRenderRequestForExecution(source, options, 'svg'), layout = positionFamilyForDirectRender(request)
+    const context: RenderContext<PositionedGraph> = { positioned: layout.positioned as PositionedGraph, colors: request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(request) }
+    const original = drawDirect(lowerGraphDrawing as DrawingProducer, context, 'flowchart', sceneBackendContext(request).style, true)
+    const output = writeCertifiedRouteGraphSvg(source, options, {}).output, read = inspectWrittenGraphPaint(output)
+    // Unit preload deliberately exercises Scene assertions. Its raw header
+    // can round differently from the actual direct header on fractional input.
+    if (padding === 13.125) expect(output.svg).toBe(expectedSvg)
+    expect(read.gaps).toEqual([])
+    expect(read.inspection).toEqual(original.paint)
+    for (const [at, primitive] of read.inspection.primitives.entries()) {
+      const prior = original.paint.primitives[at]!
+      expect(scenePrimitiveMatrix(primitive)).toEqual(scenePrimitiveMatrix(prior))
+      expect(scenePrimitiveUntransformed(primitive)).toBe(scenePrimitiveUntransformed(prior))
+      expect(scenePrimitiveTurnedOutline(primitive)).toEqual(scenePrimitiveTurnedOutline(prior))
+      const actual = paintPrimitiveReadSource(primitive), expected = paintPrimitiveReadSource(prior)
+      if (actual?.kind === 'shape' && expected?.kind === 'shape') expect(actual.geometry.outline()).toEqual(expected.geometry.outline())
+    }
+    const actual = certifyWrittenGraphPaint(output), expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(context.positioned, 'flowchart'))
+    expect(actual.checks).toEqual(expected.checks)
+    expect(actual.coverage).toEqual(expected.coverage)
+    expect(actual.viewport).toEqual(expected.viewport)
+    expect(output.emission.document?.root.viewBox).toBe([expected.viewport.x, expected.viewport.y, expected.viewport.width, expected.viewport.height].map(formatSvgNumber).join(' '))
+    if (direction === 'TD' && padding !== 13.125) {
+      expect(output.emission.document?.root.viewBox).toBe('-243 -243 1868.06371639 638')
+      expect(expectedSvg).toContain('viewBox="-243 -243 1868.06371638 638"')
+    }
+    expect(actual.issues.filter(issue => issue.id !== 'written-graph') as typeof expected.issues).toEqual(expected.issues)
+    expect(actual.status).toBe(expected.status === 'failed' ? 'failed' : 'unverified')
+    for (const [at, surface] of output.surfaces.entries()) if (surface.kind === 'group-lane-path') {
+      const path = readWrittenGraphPath(output, at)
+      expect(path.signature).toBe(surface.pathData!)
+      expect(path.bounds()).toBeDefined()
+    }
+    expect(readConstructedGraphPaintInputs(output).sourceEmission.complete).toBe(false)
+  })
+}

@@ -1,10 +1,10 @@
 import { readConnectorEndpointAnchors } from '../../scene/connector-geometry.ts'
 import { createReadPaintRecorder, shapePaints, textPaints, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type DirectPaintReadSource, type ConnectorPaintRead } from '../../scene/inspection.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
-import { paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, preparedTextSourceBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, type PaintBoundsScalar } from '../../scene/bounds.ts'
+import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, preparedTextSourceBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, type PaintBoundsScalar } from '../../scene/bounds.ts'
 import { certifyPaintReads, MAX_ISSUES, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { preparedTextLayout } from '../../scene/text-layout.ts'
-import { directPaintOccurrenceMatrix } from '../../scene/inspection.ts'
+import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../scene/inspection.ts'
 import type { MarkPaint, SceneTransform } from '../../scene/ir.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
 import { readRecordedGraphConnectorPaint, type GraphEvent, type GraphSourcePaintOccurrence, type GraphGeometrySignatureField } from './graph-connectors.ts'
@@ -63,7 +63,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
         paintedBounds: (paint: MarkPaint, transform?: SceneTransform) => shapePaintReadBounds({ kind: () => 'polygon', bounds: () => pointEnvelopeBounds(points()), stroke: (local, extent, _cap, nonScaling, matrix) => paintedBox(local, extent, nonScaling, matrix) }, paint, undefined, undefined, transform),
       }) }
     }
-    if (geometry.kind === 'semantic-path' || geometry.kind === 'document-path' || geometry.kind === 'top-band' || geometry.kind === 'image-landscape' || geometry.kind === 'curated-icon') {
+    if (geometry.kind === 'semantic-path' || geometry.kind === 'document-path' || geometry.kind === 'top-band' || geometry.kind === 'image-landscape' || geometry.kind === 'curated-icon' || geometry.kind === 'group-lane-path') {
       if (at === undefined) return undefined
       const path = readWrittenGraphPath(output, at)
       return { paint: original.paint, geometry: Object.freeze({ kind: 'path', bounds: path.bounds, path: () => path, outline: () => ['path', path.signature],
@@ -151,19 +151,24 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     const parent = entry.context.parentMatrix, groupOpacity = entry.context.groupOpacity
     const parentTransform: SceneTransform | undefined = parent ? { kind: 'matrix', a: parent[0], b: parent[1], c: parent[2], d: parent[3], e: parent[4], f: parent[5] } : undefined
     const events = recorded.events.slice(entry.eventStart, entry.eventEnd)
-    let reads: DirectPaintReadSource, hidden = groupOpacity === 0, bounds: Rectangle | undefined, measurement: 'prepared' | undefined
+    let reads: DirectPaintReadSource, hidden = groupOpacity === 0, bounds: Rectangle | undefined, measurement: 'prepared' | undefined, ownTransform: SceneTransform | undefined, ownBounds: (() => Rectangle | undefined) | undefined
     if (entry.kind === 'document') { reads = Object.freeze({ kind: 'document' }); hidden = true }
     else if (entry.kind === 'text') {
       const event = events[0], op = event?.kind === 'leaf' ? recorded.labelList.operations[event.index] : undefined
       if (!op || op.kind !== 'prepared-text') { gap(entry.id, 'Actual source text has no scalar/block binding'); reads = Object.freeze({ kind: 'text', paint: {} }) }
       else {
         const block = recorded.labelList.texts[op.text]!, at = op.primitive.index, points = recorded.geometry.points
+        if (op.rotation !== undefined) ownTransform = Object.freeze({ kind: 'rotate', angle: op.rotation, cx: points.x[at]!, cy: points.y[at]! })
         reads = Object.freeze({ kind: 'text', paint: op.paint }); measurement = 'prepared'
         hidden = groupOpacity === 0 || !textPaints(block.lineBlocks.some(line => line.runs.some(run => run.text.trim() !== '')), op.paint)
         if (!hidden) {
           const extent = paintedStrokeExtent(op.paint, false), metrics = preparedTextLayout(block, block.fontSize, block.lineHeight, op.baselineShift ?? .35)
           const local = preparedTextSourceBounds(block, metrics, points.x[at]!, points.y[at]!, block.fontSize, op.anchor, true, header.colors.font)
-          if (extent !== undefined) bounds = paintedBox(local, extent, false, parentTransform)
+          if (extent !== undefined) {
+            const transform = composedTransform(directPaintParentTransform(parent, () => ownTransform), ownTransform)
+            bounds = paintedBox(local, extent, false, transform)
+            ownBounds = () => paintedBox(local, extent, false, undefined)
+          }
         }
       }
     } else if (entry.kind === 'shape') {
@@ -202,7 +207,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
       ...(measured(bounds) && !hidden ? { bounds: Object.freeze(bounds) } : {}), ...(!hidden && !measured(bounds) ? { reason: 'missing-paint-geometry' } : {}),
       ...(entry.context.conditional || !Number.isFinite(groupOpacity) || observation?.observed !== true ? { visibility: 'conditional' as const } : {}), ...(groupOpacity < 1 ? { groupOpacity } : {}), ...(entry.kind === 'text' ? { text: Object.freeze({ measurement: measurement ?? 'unavailable' }) } : {}),
     })
-    recorder.read(primitive, reads, directPaintOccurrenceMatrix(parent, () => undefined), parent === undefined)
+    recorder.read(primitive, reads, directPaintOccurrenceMatrix(parent, () => ownTransform), parent === undefined && ownTransform === undefined, ownBounds)
   }
   for (const entry of input.program.occurrences) occurrence(entry)
   const inspection = recorder.finish()

@@ -1,4 +1,4 @@
-import { collectNodePathLiteral, rawNodePathNumber, squareHeaderPathLiteral, roundedHeaderPathLiteral } from './node-path-literals.ts'
+import { collectNodePathLiteral, rawNodePathNumber, squareHeaderPathLiteral, roundedHeaderPathLiteral, type NodePathLiteralWrite } from './node-path-literals.ts'
 // ============================================================================
 // The default backend's SVG writer: each shape, text and connector mark's
 // element is written from its typed fields, so paint certification, which
@@ -274,24 +274,44 @@ export function topRoundedRectPath(x: number, y: number, width: number, height: 
 export type LanePathCommand = 'M' | 'H' | 'V' | 'A' | 'Z'
 export type LanePathObserver = (command: LanePathCommand, args: readonly number[]) => void
 /** Literal spelling shared by the fixed source lane templates. */
-export function groupLanePathCommand(command: LanePathCommand, args: readonly number[], observe?: LanePathObserver): string {
+export function visitGroupLanePathCommand(command: LanePathCommand, args: readonly number[], write: NodePathLiteralWrite, observe?: LanePathObserver): void {
   observe?.(command, args)
-  if (command === 'M') return `M${args[0]},${args[1]}`
-  if (command === 'H') return `H${args[0]}`
-  if (command === 'V') return `V${args[0]}`
-  if (command === 'A') return `A${args[0]},${args[1]} ${args[2]} ${args[3]} ${args[4]} ${args[5]},${args[6]}`
-  return 'Z'
+  if (command !== 'M' && command !== 'H' && command !== 'V' && command !== 'A') { write('Z', 'command'); return }
+  write(command, 'command')
+  const n = (at: number) => write(`${args[at]}`, 'number'), comma = () => write(',', 'separator'), space = () => write(' ', 'separator')
+  if (command === 'M') { n(0); comma(); n(1) }
+  else if (command === 'H' || command === 'V') n(0)
+  else if (command === 'A') { n(0); comma(); n(1); space(); n(2); space(); n(3); space(); n(4); space(); n(5); comma(); n(6) }
+}
+export function groupLanePathCommand(command: LanePathCommand, args: readonly number[], observe?: LanePathObserver): string {
+  return collectNodePathLiteral(write => visitGroupLanePathCommand(command, args, write, observe))
+}
+
+/** The original lane controller; default output and owned reads share it. */
+export function visitLanePathLiteral(program: (command: LanePathObserver) => void, write: NodePathLiteralWrite, observe?: LanePathObserver): void {
+  let first = true
+  program((command, args) => {
+    if (!first) write(' ', 'separator')
+    first = false
+    visitGroupLanePathCommand(command, args, write, observe)
+  })
+}
+
+export function visitSideRoundedRectPath(x: number, y: number, width: number, height: number, radius: number, side: 'left' | 'right', command: LanePathObserver): void {
+  const r = clampRadius(radius, width, height / 2)
+  const cmd = (name: LanePathCommand, ...args: number[]) => command(name, args)
+  if (r === 0) { cmd('M', x, y); cmd('H', x + width); cmd('V', y + height); cmd('H', x); cmd('Z'); return }
+  if (side === 'left') {
+    cmd('M', x + r, y); cmd('H', x + width); cmd('V', y + height); cmd('H', x + r); cmd('A', r, r, 0, 0, 1, x, y + height - r); cmd('V', y + r); cmd('A', r, r, 0, 0, 1, x + r, y); cmd('Z')
+  } else {
+    cmd('M', x, y); cmd('H', x + width - r); cmd('A', r, r, 0, 0, 1, x + width, y + r); cmd('V', y + height - r); cmd('A', r, r, 0, 0, 1, x + width - r, y + height); cmd('H', x); cmd('Z')
+  }
 }
 
 /** A band down the left or right side of a rounded frame: its outer corners
  * follow the frame's, its inner ones are square. */
 export function sideRoundedRectPath(x: number, y: number, width: number, height: number, radius: number, side: 'left' | 'right', observe: LanePathObserver | undefined = undefined): string {
-  const r = clampRadius(radius, width, height / 2)
-  const cmd = (command: LanePathCommand, ...args: number[]) => groupLanePathCommand(command, args, observe)
-  if (r === 0) return [cmd('M', x, y), cmd('H', x + width), cmd('V', y + height), cmd('H', x), cmd('Z')].join(' ')
-  return side === 'left'
-    ? [cmd('M', x + r, y), cmd('H', x + width), cmd('V', y + height), cmd('H', x + r), cmd('A', r, r, 0, 0, 1, x, y + height - r), cmd('V', y + r), cmd('A', r, r, 0, 0, 1, x + r, y), cmd('Z')].join(' ')
-    : [cmd('M', x, y), cmd('H', x + width - r), cmd('A', r, r, 0, 0, 1, x + width, y + r), cmd('V', y + height - r), cmd('A', r, r, 0, 0, 1, x + width - r, y + height), cmd('H', x), cmd('Z')].join(' ')
+  return collectNodePathLiteral(write => visitLanePathLiteral(command => visitSideRoundedRectPath(x, y, width, height, radius, side, command), write, observe))
 }
 
 
