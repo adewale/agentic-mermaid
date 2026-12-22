@@ -16,7 +16,7 @@ import type { RouteLaneInputs, RouteProducerAccess } from './lane-inputs.ts'
 type Subject = Scratch & { owner: number }
 type Member = number | Subject
 type QueryMetadata = RouteLaneInputs['edges'][number]['presentation'] & { readonly labelBlock?: RouteLaneInputs['edges'][number]['labelBlock'] }
-type Scratch = { points: Point[]; label: Point | undefined; metadata: QueryMetadata }
+type Scratch = { points: readonly Point[]; label: Point | undefined; metadata: QueryMetadata }
 const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
 
 
@@ -130,7 +130,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
       const subject: Subject = { owner: at, points: [], label: label(at), metadata: copyMetadata(at, true) }
       return subject
     },
-    copy(at: number, changes: { points?: Point[]; labelPosition?: Point | undefined }): Subject {
+    copy(at: number, changes: { points?: readonly Point[]; labelPosition?: Point | undefined }): Subject {
 
       const metadata = copyMetadata(at), currentPoints = points(at), currentLabel = label(at)
       const subject: Subject = { owner: at, metadata, points: changes.points ?? currentPoints, label: Object.hasOwn(changes, 'labelPosition') ? changes.labelPosition : currentLabel }
@@ -151,9 +151,9 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     },
     sharedTrunk: (at: number) => stablePoints(() => Boolean(sharedTrunkGeometryConflict<Member>(at, edges, data, points, input.style, label(at)))),
     pill: (at: number) => labelRectangle({ ...data(at), labelPosition: label(at) }, input.style),
-    crossings: (at: number, proposed: Point[], limit?: number) => stablePoints(() => countGeometryRouteCrossings(read, proposed, at, limit)),
-    addsCrossings(at: number, proposed: Point[]) { const prior = countGeometryRouteCrossings(read, points(at), at); return countGeometryRouteCrossings(read, proposed, at, prior) > prior },
-    markerBlocker: (at: Member, proposed: Point[], peerOwner: Member = at) => geometryCandidateMarkerBlocker<Member>(at, { ...data(at), points: points(at) }, proposed, markers(), input.style, peerOwner),
+    crossings: (at: number, proposed: readonly Point[], limit?: number) => stablePoints(() => countGeometryRouteCrossings(read, proposed, at, limit)),
+    addsCrossings(at: number, proposed: readonly Point[]) { const prior = countGeometryRouteCrossings(read, points(at), at); return countGeometryRouteCrossings(read, proposed, at, prior) > prior },
+    markerBlocker: (at: Member, proposed: readonly Point[], peerOwner: Member = at) => geometryCandidateMarkerBlocker<Member>(at, { ...data(at), points: points(at) }, proposed, markers(), input.style, peerOwner),
     findLabelSlot: (at: Member, start: Point, end: Point) => stablePoints(() => searchLabelGeometrySlot(read, at, start, end)),
     labelSlots(at: number) {
       const fixed = input.ownsInputs() ? { obstacles: undefined } : undefined
