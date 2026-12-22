@@ -1,4 +1,4 @@
-import { observeRouteStage } from './pipeline.ts'
+import { observeRouteStage } from './observation.ts'
 export { alignRouteLayers } from './align.ts'
 import type { MermaidGraph } from '../../../types.ts'
 import type { DirectPlacement } from '../place/direct.ts'
@@ -47,4 +47,4 @@ export { placeRouteCaptions } from './labels.ts'
 export { translateRouteOrigin } from './origin.ts'
 export { runRouteGraphStages, runRouteFinishingStage, runRouteStateNoteStage } from './pipeline.ts'
 
-export { withRouteStageObserver } from './pipeline.ts'
+export { withRouteStageObserver } from './observation.ts'

@@ -1,3 +1,4 @@
+import { observeRouteStage } from './observation.ts'
 import { retainGraphProductionSource } from '../source-inputs.ts'
 import { expandJunctionRoutes, type JunctionContraction } from '../../../layout/junction-contraction.ts'
 import { graphEdgePresentation } from '../../../layout/passes/elk-edges.ts'
@@ -416,10 +417,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const bundleJustifiesBends = (at: number): boolean => bundleMembers.has(at) && hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path))
   const bendContribution = (at: number): number => edges[at]!.presentation.style === 'invisible' || bundleJustifiesBends(at) ? 0 : routePointBends(geometry.paths.pointCount[edges[at]!.path]!)
   const eligibility = bindLayoutRouteEligibility(geometry, setup.style)
-  // A source private copy has its own actual, unregistered roster. Ownership
-  // remains a live execution/style/profile query, including in nested scopes.
-  let pointCopyRoster: readonly number[] | undefined
-  const ownsInputs = (style: typeof setup.style): boolean => pointCopyRoster === undefined ? eligibility(style) : ownsLayoutRouteInputs(pointCopyRoster, style)
+  // Private copies and the authored expansion each publish a fresh actual
+  // unregistered source roster. Eligibility remains a live context query.
+  let sourceRoster: readonly number[] | undefined
+  const ownsInputs = (style: typeof setup.style): boolean => sourceRoster === undefined ? eligibility(style) : ownsLayoutRouteInputs(sourceRoster, style)
   const sourceReferences = (at: number): Readonly<{ points: object; vertices: readonly object[]; label?: object }> => {
     const edge = edges[at]
     if (!edge) throw new RangeError('Unknown source route occurrence')
@@ -778,7 +779,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     const frame = producer.checkpoint(), before = {
       graph, graphNodes, graphEdges, verifyGraph, nodes, groups, edges, bundleTokens, bundleMembers,
       layoutNodes, layoutEdges, nodeGuards, edgeGuards, generation, inputs, noteInputs, verifyStorage,
-      sealedLanes, laneSealed, laneError, sealedFinal, finalError, bends, straight, publishedProducer,
+      sealedLanes, laneSealed, laneError, sealedFinal, finalError, bends, straight, publishedProducer, sourceRoster,
     }
     let closed = false
     remember(() => {
@@ -787,7 +788,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       layoutNodes = before.layoutNodes; layoutEdges = before.layoutEdges; nodeGuards = before.nodeGuards; edgeGuards = before.edgeGuards
       generation = before.generation; inputs = before.inputs; noteInputs = before.noteInputs; verifyStorage = before.verifyStorage
       sealedLanes = before.sealedLanes; laneSealed = before.laneSealed; laneError = before.laneError; sealedFinal = before.sealedFinal; finalError = before.finalError
-      bends = before.bends; straight = before.straight; publishedProducer = before.publishedProducer
+      bends = before.bends; straight = before.straight; publishedProducer = before.publishedProducer; sourceRoster = before.sourceRoster
       storage.graph = graph
       // Restore the original public roster identities, not new proxies.
       storage.nodes = publicBefore.nodes; storage.groups = publicBefore.groups; storage.edges = publicBefore.edges
@@ -833,7 +834,9 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       graph = authored; graphNodes = authored.nodes; graphEdges = authored.edges; verifyGraph = retainDataFields(graph, ['nodes', 'edges'])
       nodes = before.nodes.filter(row => !junctions.has(row.source.id))
       groups = before.groups.map(row => { const source = originalGroups.get(row.source.id); if (!source) throw new TypeError('Expanded group has no authored source'); return Object.freeze({ ...row, source }) })
-      edges = expanded; bundleTokens = expanded.map(row => tokens.get(row)!); bundleMembers = new Set(expanded.flatMap((row, at) => memberRows.has(row) ? [at] : []))
+      edges = expanded
+      sourceRoster = Object.freeze(edges.map((_, at) => at))
+      bundleTokens = expanded.map(row => tokens.get(row)!); bundleMembers = new Set(expanded.flatMap((row, at) => memberRows.has(row) ? [at] : []))
       bends = 0; straight = 0
       for (const [at, edge] of edges.entries()) { addContributions(edge.presentation.style !== 'invisible', geometry.paths.pointCount[edge.path]!, 1); if (bundleJustifiesBends(at) && edge.presentation.style !== 'invisible') bends -= routePointBends(geometry.paths.pointCount[edge.path]!) }
       const indices = new Map(edges.map((edge, at) => [edge, at]))
@@ -849,6 +852,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       producerSeal()
       readRouteLaneInputs(storage).verify(); keepPublicNotes(); verifyJunctionSource?.()
       publishedProducer = generationProducer()
+      observeRouteStage('expandJunctionLayout', storage)
       producer.commit(frame); junctionPublished = true; closed = true
     } finally { if (!closed) producer.rollback(frame) }
   }
@@ -859,7 +863,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     checkpoint: storage.checkpoint, commit: storage.commit, rollback: storage.rollback,
     withPointCopy<T>(run: () => T, stage?: () => void): T {
       const input = readRouteLaneInputs(storage), witnesses = edges.map((_, at) => producer.bundleBeforeRewrite(at))
-      const frame = producer.checkpoint(), previous = pointCopyRoster
+      const frame = producer.checkpoint(), previous = sourceRoster
       const synchronous = <Value>(callback: () => Value): Value => {
         const value = callback()
         if (value !== null && typeof value === 'object' && 'then' in value && typeof value.then === 'function') {
@@ -871,7 +875,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       try {
         if (stage) synchronous(stage)
         input.verify()
-        pointCopyRoster = Object.freeze(edges.map((_, at) => at))
+        sourceRoster = Object.freeze(edges.map((_, at) => at))
         // This is the source's metadata spread, not another geometry model.
         // Points are copied below through their genuine reference decisions;
         // label values/absence and prepared blocks keep their original refs.
@@ -890,7 +894,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
           // unwind children of this scope; the caller's earlier writes stay.
           while (frames.at(-1) !== frame && frames.includes(frame)) producer.rollback(frames.at(-1)!)
           if (frames.at(-1) === frame) producer.rollback(frame)
-        } finally { pointCopyRoster = previous }
+        } finally { sourceRoster = previous }
       }
     },
   })

@@ -171,6 +171,7 @@ test('junction publication invalidates contracted readers and saved writers whil
     runRouteGraphStages(state, input.tracks)
     const canvas = appendFinalRouteCanvas(state), slab = state.geometry, dimensions = [slab.boxes.width[canvas], slab.boxes.height[canvas]]
     const layout = readRouteLayoutInputs(state), lanes = readRouteLaneInputs(state), final = readRouteFinalInputs(state), notes = readRouteNoteInputs(state), write = readRouteProducerAccess(state)
+    expect(lanes.ownsInputs()).toBe(true)
     const setRoute = write.setRoute, savedReferences = lanes.sourceReferences, savedPoint = lanes.point, savedConstruction = lanes.hasConstructed
     const keptAt = state.edges.findIndex(edge => edge.presentation.id === 'kept'), original = state.edges[keptAt]!, references = lanes.sourceReferences(keptAt)
     const frame = write.checkpoint(), before = slab.snapshot()
@@ -190,6 +191,24 @@ test('junction publication invalidates contracted readers and saved writers whil
     expect(readRouteLaneInputs(state)).toBe(lanes)
     expect(readRouteProducerAccess(state)).toBe(write)
     slab.rollback(seeded)
+    const { revision: _lateBeforeRevision, ...lateBefore } = slab.snapshot()
+    const discarded: Array<{ read: ReturnType<typeof readRouteLaneInputs>; write: ReturnType<typeof readRouteProducerAccess> }> = []
+    expect(() => withRouteStageObserver((pass, current) => {
+      if (pass !== 'expandJunctionLayout') return
+      expect(readRouteLaneInputs(current).ownsInputs()).toBe(false)
+      expect(current.graph).toBe(producer.graph)
+      discarded.push({ read: readRouteLaneInputs(current), write: readRouteProducerAccess(current) })
+      throw new Error('post-seal publication observation')
+    }, () => write.publishJunctionExpansion())).toThrow('post-seal publication observation')
+    const { revision: _lateAfterRevision, ...lateAfter } = slab.snapshot()
+    expect(lateAfter).toEqual(lateBefore)
+    expect(readRouteLaneInputs(state)).toBe(lanes)
+    expect(lanes.ownsInputs()).toBe(true)
+    expect(readRouteProducerAccess(state)).toBe(write)
+    const invalid = discarded[0]
+    if (!invalid) throw new Error('Expected actual newly sealed view before failure')
+    expect(() => invalid.read.verify()).toThrow('generation')
+    expect(() => invalid.write.setRoute(0, [])).toThrow('generation')
     state.sealLaneInputs = () => { throw new Error('Replaced public seal must not execute') }
     state.retainBundles = () => { throw new Error('Replaced public bundle publisher must not execute') }
     write.publishJunctionExpansion()
@@ -207,6 +226,7 @@ test('junction publication invalidates contracted readers and saved writers whil
     expect(() => setRoute(0, [])).toThrow('generation')
     expect(() => write.beginSourceValueCopy()).toThrow('generation')
     const current = readRouteLaneInputs(state), row = state.edges.find(edge => edge.presentation.id === 'kept')!, at = state.edges.indexOf(row)
+    expect(current.ownsInputs()).toBe(false)
     expect(row.path).toBe(original.path)
     expect(row.label).toBe(original.label)
     expect(row.owner).toBe(original.owner)
@@ -217,8 +237,17 @@ test('junction publication invalidates contracted readers and saved writers whil
     expect(row.presentation.routeCertificate?.edgeIndex).toBe(400)
     expect(row.presentation.routeCertificate?.sourcePortAssignment).toBe(original.presentation.routeCertificate?.sourcePortAssignment)
     expect(row.presentation.routeCertificate?.targetPortAssignment).toBe(original.presentation.routeCertificate?.targetPortAssignment)
+    const currentWrite = readRouteProducerAccess(state), currentReferences = current.sourceReferences(at)
+    expect(() => currentWrite.withPointCopy(() => {
+      expect(current.ownsInputs()).toBe(false)
+      currentWrite.withPointCopy(() => expect(current.ownsInputs()).toBe(false))
+      throw new Error('nested authored private trial')
+    })).toThrow('nested authored private trial')
+    expect(current.ownsInputs()).toBe(false)
+    expect(current.sourceReferences(at).points).toBe(currentReferences.points)
     expect(() => readRouteProducerAccess(state).publishJunctionExpansion()).toThrow('pending')
     expect(state.graph).toBe(producer.graph)
+    expect(() => invalid.read.verify()).toThrow('generation')
   })
 })
 
