@@ -984,6 +984,18 @@ if a family's Basalt path is not faster than its current one.
       `mermaid-5060` and `stateDiagram.md#14` at about 1.6–1.7×. The
       `paired` mode replaces separate-process comparisons for speed
       decisions: those read Basalt 6% faster on the same source.
+      - Node shape identity, ready on `basalt/shape-identity` (`ffcb7aca5`).
+        - **What it does:** `routeNodeShape` returns the same object for a
+          row while its nine values are unchanged. Before, every read made
+          a new one, so `shapeRoutingProfile`'s identity cache always
+          missed and rebuilt `outlineKey` and two revision walks. That cost
+          was 13.2% and 6.5% of samples on
+          `mermaid-v13-674-flowchart-markers`.
+        - **Measured** back to back against `2badfbdfe`: Basalt / public
+          went from 1.048 (1.029–1.069) to 1.009 (0.993–1.025), and the
+          diagrams beyond the A/A band from 34 to 15. All 216 outputs are
+          byte-identical.
+        - The change is one function in `data.ts`.
     - **Memory.** Peak RSS is 382 MB for Basalt and 377 MB for the branch's
       public render, against 349 MB at `9dd3e47` (+8–9%). Heap after GC is
       69 MB against 62 MB. The programme target requires cold start and
