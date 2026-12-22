@@ -59,7 +59,7 @@ export function flattenGroupBounds(groups: PositionedGroup[]): Array<{ x: number
   return bounds
 }
 
-export function polylineLength(points: Point[]): number {
+export function polylineLength(points: readonly Point[]): number {
   let totalLength = 0
   for (let i = 1; i < points.length; i++) {
     const dx = points[i]!.x - points[i - 1]!.x
@@ -69,7 +69,7 @@ export function polylineLength(points: Point[]): number {
   return totalLength
 }
 
-export function pointAtPathDistance(points: Point[], distance: number): { point: Point; segmentIndex: number; pathDistance: number } {
+export function pointAtPathDistance(points: readonly Point[], distance: number): { point: Point; segmentIndex: number; pathDistance: number } {
   if (points.length === 0) return { point: { x: 0, y: 0 }, segmentIndex: 0, pathDistance: 0 }
   if (points.length === 1) return { point: points[0]!, segmentIndex: 0, pathDistance: 0 }
 
@@ -103,7 +103,7 @@ export function pointAtPathDistance(points: Point[], distance: number): { point:
  * Calculate the midpoint along a polyline path.
  * Walks the path to find the point at half the total length.
  */
-export function calculatePathMidpoint(points: Point[]): Point {
+export function calculatePathMidpoint(points: readonly Point[]): Point {
   return pointAtPathDistance(points, polylineLength(points) / 2).point
 }
 
