@@ -4043,3 +4043,22 @@ regression, and paired same-process measurements replace separate-process speed
 decisions. Resume now tracks each named blocker. Oracle has a bounded G8 code
 removal unit; baseline owns public staging; contracts independently reviews the
 lazy continuation. No wider family ports or unneeded campaigns are active.
+
+
+## 2026-12-22 19:17 UTC — lazy request and byte prerequisites joined
+
+Local source1b40f31da adds reviewed request factor be609b058 (lane5cad), lazy
+continuation1b40f31da (laneaff), and precompact admission675f5523d/9fac6ce83
+(lanes397/0e4). Contracts independently reviewed request/title/rollback/cache
+ordering with no findings. First actual emission captures backend and final
+bytes in one walk; warm consumer runs before restore/emission/checker.
+Precompact scalar verdict executes after paint refusal and before final/security
+admission. Small strings preserve the original length proof without UTF8 scans;
+large strings count actual chunks, including surrogate boundaries. No retained
+string sidecar, packet counting, new registry or public flag.
+
+Joined owning tests43/4,809 pass; core is running. Log:
+`/workspace/basalt-evidence/request-lazy-bytes-joined-focused.log`. Earlier
+phase admissions remain open; no public selection/cutover. Baseline owns staged
+public/cache/finishing consumer; oracle and contracts own independent G8 cuts.
+No timing campaign or wider family work is active.
