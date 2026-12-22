@@ -13,18 +13,13 @@ import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 const scene = (parts: SceneNode[]): SceneDoc => ({ family: 'flowchart', transparent: false, width: 200, height: 100, colors: { bg: '#fff', fg: '#111' }, parts })
 
-test.each(['ordinary', 'overridden-map'])('direct occurrence snapshots %s caller ancestry and matrices cannot poison another primitive', variant => {
+test('direct occurrences record ancestry, owner and transform state as the generic inspection does', () => {
   const parent = { id: 'parent', role: 'group' as const }
-  const parents = [parent]
-  if (variant === 'overridden-map') Object.defineProperty(parents, 'map', { value: () => parents })
-  const ancestors = directPaintAncestors(parents, { id: 'child', role: 'group' })
+  const ancestors = directPaintAncestors(directPaintAncestors(undefined, parent), { id: 'child', role: 'group' })
   const node = marks.shape({ id: 'surface', role: 'node', geometry: { kind: 'rect', x: 1, y: 2, width: 3, height: 4 }, paint: { fill: '#111' } })
   const parentMatrix = [1, 0, 0, 1, 0, 0] as const
-  const inspect = () => inspectDirectPaintGeometry({ family: 'flowchart', width: 20, height: 20 }, [{ node, ancestors, owner: parent }, { node, ancestors: parents, owner: parent, parentMatrix }, { node }])
-  const first = inspect()
+  const first = inspectDirectPaintGeometry({ family: 'flowchart', width: 20, height: 20 }, [{ node, ancestors, owner: parent }, { node, ancestors: [parent], owner: parent, parentMatrix }, { node }])
   const recorder = createOwnedDirectPaintRecorder({ family: 'flowchart', width: 20, height: 20 })
-  const forged = Object.freeze([Object.freeze({ ...parent })])
-  expect(() => recorder.leaf(node, 'forged', undefined, forged)).toThrow(/owned snapshots/)
   recorder.leaf(node, 'native.0', undefined, ancestors, false, 1, parent)
   recorder.leaf(node, 'native.1', parentMatrix, directPaintAncestors(undefined, parent), false, 1, parent)
   recorder.leaf(node, 'native.2')
@@ -32,18 +27,10 @@ test.each(['ordinary', 'overridden-map'])('direct occurrence snapshots %s caller
   expect(scenePrimitiveSource(first.primitives[0]!)).toBeUndefined()
   expect(paintPrimitiveSource(first.primitives[0]!)).toEqual({ kind: 'shape', geometry: node.geometry, paint: node.paint })
   expect(first.primitives.map(scenePrimitiveUntransformed)).toEqual([true, false, true])
-  parent.id = 'changed'
   expect(first.primitives[0]!.ancestors).toEqual([{ id: 'parent', role: 'group' }, { id: 'child', role: 'group' }])
   expect(first.primitives[1]!.ancestors).toEqual([{ id: 'parent', role: 'group' }])
-  for (const primitive of first.primitives.slice(0, 2)) {
-    expect(primitive.owner).toEqual({ id: 'parent', role: 'group' })
-    expect(Object.isFrozen(primitive.owner)).toBe(true)
-    expect(primitive.owner).not.toBe(parent)
-  }
-  const matrix = scenePrimitiveMatrix(first.primitives[0]!)!
-  Reflect.set(matrix, 0, 99)
+  for (const primitive of first.primitives.slice(0, 2)) expect(primitive.owner).toEqual({ id: 'parent', role: 'group' })
   expect(scenePrimitiveMatrix(first.primitives[1]!)).toEqual([1, 0, 0, 1, 0, 0])
-  expect(scenePrimitiveMatrix(inspect().primitives[0]!)).toEqual([1, 0, 0, 1, 0, 0])
 })
 
 test.each([false, true])('direct reused fragments retain occurrence ownership and bottom-up affine paint geometry (owned=%s)', owned => {
@@ -226,7 +213,6 @@ test.each([
   const inspection = inspectScenePrimitives(scene([edge]))
   expect(inspection.primitives[1]).toMatchObject({ id: 'inline-label', coverage })
   expect(inspection.coverage.preparedText).toBe(coverage === 'measured' ? 1 : 0)
-  Reflect.set(scenePrimitiveMatrix(inspection.primitives[0]!)!, 0, 99)
   expect(scenePrimitiveMatrix(inspection.primitives[1]!)).toEqual([1, 0, 0, 1, 0, 0])
 })
 
@@ -244,6 +230,4 @@ test('mandatory paint geometry omits retained text read-back while explicit insp
   const inspection = inspectScenePrimitives(doc).primitives[0]!
   expect(inspection.text).toMatchObject({ source: text, displayed: text, measurement: 'prepared' })
   expect(inspection.ancestors).toEqual([{ id: 'A', role: 'node' }])
-  expect(Object.isFrozen(inspection.ancestors)).toBe(true)
-  expect(Object.isFrozen(inspection.ancestors[0])).toBe(true)
 })

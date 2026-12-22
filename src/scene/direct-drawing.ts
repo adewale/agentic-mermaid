@@ -75,7 +75,7 @@ function groupSvg(
   // On uncertainty the ordinary join and exact UTF-8 check run here, even
   // for a group the producer will eventually discard.
   if (length * 3 > SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode) return
-  return Object.freeze({ open, close, join, children, indents: Object.freeze(indents), length, newlines })
+  return { open, close, join, children, indents, length, newlines }
 }
 
 function indentAfterBreaks(text: string, pad: string): string {
@@ -162,7 +162,10 @@ export function drawDirect(
   // producer. Borrowed producers may inspect even an unused group's .svg.
   const privateGroups = owned && !external
   const ownedFragments = new WeakSet<object>()
-  const ownFragment = <T extends Fragment>(fragment: T): T => { if (emission.retainFragment()) ownedFragments.add(fragment); return Object.freeze(fragment) }
+  // A fragment goes back to the producer that drew it. Built-in producers are
+  // trusted; an extension or borrowed producer gets a frozen fragment so it
+  // cannot change bytes or children after they were validated and inspected.
+  const ownFragment = <T extends Fragment>(fragment: T): T => { if (emission.retainFragment()) ownedFragments.add(fragment); return privateGroups ? fragment : Object.freeze(fragment) }
   const leaf = (node: LeafNode): Fragment => {
     const captured = emission.leaf(node)
     const svg = validator.node(captured.node)
@@ -177,7 +180,7 @@ export function drawDirect(
     documentOpen: (fields, svg) => {
       const captured = emission.snapshot(fields)
       if (captured) {
-        emittedHeader = Object.freeze({ family, width: captured.width, height: captured.height, colors: captured.colors, transparent: captured.transparent })
+        emittedHeader = { family, width: captured.width, height: captured.height, colors: captured.colors, transparent: captured.transparent }
         emittedHeader = emission.header(emittedHeader, svg, captured.maxWidth)
       }
       else emission.uncertain()
@@ -237,7 +240,7 @@ export function drawDirect(
         svg = fragments.join(shell.join)
         validator.serialization(svg)
       }
-      return ownFragment({ kind: 'group', svg, children: Object.freeze(children), matrix, own, owner: capturedShell?.owner,
+      return ownFragment({ kind: 'group', svg, children: privateGroups ? children : Object.freeze(children), matrix, own, owner: capturedShell?.owner,
         conditional: !capturedShell || shell.visibility === 'conditional', opacity: sceneGroupOpacity(capturedShell?.paint?.opacity),
         nodeCount, depth, prepared: !/<\s*text/i.test(shell.open + shell.close) && prepared })
     },
@@ -270,11 +273,11 @@ export function drawDirect(
   assertFinalSvgByteBudget(svg, 'direct drawing output')
   // The document shell was already emitted. Late aliases cannot rewrite the
   // palette or viewport used by inspection and by later public certification.
-  const capturedHeader = emittedHeader ?? Object.freeze({ ...header, colors: Object.freeze({ bg: 'none', fg: 'none' }) })
+  const capturedHeader = emittedHeader ?? { ...header, colors: { bg: 'none', fg: 'none' } }
   const finalHeader = emission.snapshot({ family: document.family, width: document.width, height: document.height, colors: document.colors, transparent: document.transparent })
-  const paintHeader = Object.freeze({ ...capturedHeader, family: finalHeader?.family ?? family })
+  const paintHeader = { ...capturedHeader, family: finalHeader?.family ?? family }
   if (!finalHeader || !emission.same({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, paintHeader)) emission.uncertain()
   const paint = inspectPaint(paintHeader, parts, emission.observe)
   emission.finish(paint, paintHeader)
-  return Object.freeze({ svg, header: paintHeader, preparedText, paint })
+  return { svg, header: paintHeader, preparedText, paint }
 }
