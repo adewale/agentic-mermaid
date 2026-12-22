@@ -1,5 +1,6 @@
 // CPU-profile workload and summary for Agentic Mermaid's SVG render.
-//   bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture] [renders]
+//   bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture] [renders] [public|basalt]
+// `basalt` profiles writeCertifiedColdRouteGraphSvg with the ELK and position caches off.
 //   bun eval/basalt/probe/profile.mjs summary <file.cpuprofile> [rows]
 import { readFileSync } from 'node:fs'
 import { fixtures } from './fixtures.mjs'
@@ -8,8 +9,15 @@ const [mode, first, second] = process.argv.slice(2)
 if (mode === 'run') {
   const template = fixtures[first ?? 'flowchart-50']
   if (!template) throw Error(`Unknown fixture; choose one of ${Object.keys(fixtures).join(', ')}`)
-  const { renderMermaidSVG } = await import('../../../src/index.ts')
-  for (let i = 0; i < Number(second ?? 60); i++) renderMermaidSVG(template.replace('@@', `p${i}`))
+  const path = process.argv[5] ?? 'public'
+  if (path === 'basalt') {
+    process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
+    process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
+  }
+  const render = path === 'basalt'
+    ? (m => source => m.writeCertifiedColdRouteGraphSvg(source, {}, {}))(await import('../../../src/basalt/graph/candidate.ts'))
+    : (await import('../../../src/index.ts')).renderMermaidSVG
+  for (let i = 0; i < Number(second ?? 60); i++) render(template.replace('@@', `p${i}`))
 } else if (mode === 'summary' && first) {
   const profile = JSON.parse(readFileSync(first, 'utf8'))
   const frames = new Map(profile.nodes.map(node => [node.id, node.callFrame]))
@@ -32,6 +40,6 @@ if (mode === 'run') {
   print('self time by function', byFunction)
   print('self time by file', byFile)
 } else {
-  console.error('Usage: profile.mjs run [fixture] [renders] | profile.mjs summary <file.cpuprofile> [rows]')
+  console.error('Usage: profile.mjs run [fixture] [renders] [public|basalt] | profile.mjs summary <file.cpuprofile> [rows]')
   process.exit(2)
 }
