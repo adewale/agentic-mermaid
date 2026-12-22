@@ -85,6 +85,7 @@ export function flattenElkResult(value: unknown, readFields: (item: object) => I
       (typeof Blob !== 'undefined' && value instanceof Blob)
     )
       row = { kind: 'opaque', fields: [], opaque: structuredClone(value) }
+    else if (readFields === fields && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null && !Array.isArray(value)) row = { kind: 'opaque', fields: [], opaque: structuredClone(value) }
     else {
       const entries: Array<readonly [string, Value]> = []
       for (const [key, item] of readFields(value)) entries.push(Object.freeze([key, visit(item)] as const))
@@ -119,6 +120,74 @@ export function materializeElkResult(snapshot: FlatElkResult): ElkNode {
     else for (const [key, value] of row.fields) Object.defineProperty(target, key, { value: resolve(value), enumerable: true, configurable: true, writable: true })
   }
   return resolve(snapshot.root) as ElkNode
+}
+
+/** Admit the maintained direct builder's field program, not arbitrary JS
+ * metadata extensions. Scalar fields remain untouched: fitting/inputNumber
+ * keep their current getter/valueOf and missing/undefined interpretation.
+ * The original JSON compatibility boundary has its own native clone admission. */
+function assertPlacementSourceFields(topology: DensePlacementTopology): void {
+  const unsupported = (): never => { throw new TypeError('Unsupported internal direct placement source field program') }
+  type Schema = 'node' | 'edge' | 'label' | 'port' | 'section' | 'point' | 'segment' | 'options'
+  const shape = ['id', 'labels', 'layoutOptions', 'x', 'y', 'width', 'height']
+  const names: Record<Exclude<Schema, 'options'>, readonly string[]> = {
+    node: [...shape, 'ports', 'individualSpacings'],
+    edge: ['id', 'labels', 'layoutOptions', 'container', 'junctionPoints', 'sources', 'targets', 'sections', 'hierarchySegment'],
+    label: [...shape, 'text'], port: shape,
+    section: ['id', 'labels', 'layoutOptions', 'startPoint', 'endPoint', 'bendPoints', 'incomingShape', 'outgoingShape', 'incomingSections', 'outgoingSections'],
+    point: ['x', 'y'], segment: ['edgeIndex', 'order'],
+  }
+  const seen = new WeakMap<object, Set<Schema>>(), atomKey = {}
+  const array = (value: unknown, schema?: Schema): void => {
+    if (value === undefined) return
+    if (!Array.isArray(value)) unsupported()
+    for (const key of Reflect.ownKeys(value as object)) {
+      if (key === 'length') continue
+      if (typeof key !== 'string' || String(Number(key) >>> 0) !== key || key === '4294967295') unsupported()
+      const descriptor = Object.getOwnPropertyDescriptor(value, key)!
+      if ('value' in descriptor && schema) record(descriptor.value, schema)
+    }
+  }
+  const record = (value: unknown, schema: Schema): void => {
+    if (value === undefined) return
+    if (value === null || typeof value !== 'object') unsupported()
+    const input = value as object, prior = seen.get(input)
+    if (prior?.has(schema)) return
+    if (prior) prior.add(schema); else seen.set(input, new Set([schema]))
+    // Native slot probes protect malformed record inputs without authored
+    // tag/iterator/constructor access. Coercible scalar leaves are not records.
+    for (const probe of [() => WeakMap.prototype.has.call(input, atomKey), () => WeakSet.prototype.has.call(input, atomKey), () => Symbol.prototype.valueOf.call(input)]) {
+      let atom = false
+      try { probe(); atom = true } catch {}
+      if (atom) unsupported()
+    }
+    const prototypes = new Set<object>()
+    for (let current: object | null = input; current && current !== Object.prototype; current = Object.getPrototypeOf(current)) {
+      if (prototypes.has(current) || Array.isArray(current)) unsupported()
+      prototypes.add(current)
+      for (const key of Reflect.ownKeys(current)) {
+        if (typeof key !== 'string' || schema !== 'options' && !names[schema].includes(key)) unsupported()
+        const descriptor = Object.getOwnPropertyDescriptor(current, key)!
+        if (schema === 'options') {
+          // Literal option values keep their original primitiveString path.
+          if (current !== input && !descriptor.enumerable) unsupported()
+          continue
+        }
+        if (!('value' in descriptor)) continue
+        const item: unknown = descriptor.value
+        if (key === 'layoutOptions' || key === 'individualSpacings') record(item, 'options')
+        else if (key === 'labels') array(item, 'label')
+        else if (key === 'ports') array(item, 'port')
+        else if (key === 'sections') array(item, 'section')
+        else if (key === 'junctionPoints' || key === 'bendPoints') array(item, 'point')
+        else if (key === 'startPoint' || key === 'endPoint') record(item, 'point')
+        else if (key === 'hierarchySegment') record(item, 'segment')
+        else if (key === 'sources' || key === 'targets' || key === 'incomingSections' || key === 'outgoingSections') array(item)
+      }
+    }
+  }
+  for (const row of topology.nodes) record(row.input, 'node')
+  for (const row of topology.edges) record(row.input, 'edge')
 }
 
 /** Source record identity and property order survive the virtual fitted/output
@@ -274,6 +343,7 @@ function sourceOutput(topology: DensePlacementTopology, emission: PlacementEmiss
 }
 
 export function cachedPlacementEmission(topology: DensePlacementTopology, produce: () => PlacementEmission): PlacementEmission {
+  assertPlacementSourceFields(topology)
   if (!ELK_CACHE_ENABLED) {
     observeCache('elk-layout', 'bypass', 'disabled')
     return produce()
