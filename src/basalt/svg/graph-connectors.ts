@@ -39,7 +39,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { xmlCarriableText } from '../../shared/text-controls.ts'
 import { buildShadowDefs, createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
 import type { PositionedGraph, RenderContext } from '../../types.ts'
-import type { GeometryView } from '../core/geometry.ts'
+import type { GeometryView, GeometrySlab } from '../core/geometry.ts'
 import { prepareRouteRectangleDrawing, prepareProjectedRouteRectangleDrawing, prepareCachedRouteRectangleDrawing, lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-graph-source.ts'
 import { type RouteStorage } from '../graph/route/model.ts'
 import type { RouteTitle } from '../graph/route/title.ts'
@@ -225,7 +225,7 @@ export interface RecordedGraphConnectors {
   data: OwnedGraphRecord
   drawing?: RouteRectangleDrawing
   paint?: { work: GraphCreationPaintWork; program: GraphSourcePaintProgram }
-  readonly geometry: GeometryView<'raw-pixel'>
+  readonly geometry: GeometrySlab<'raw-pixel'>
   readonly identities: readonly IdentityEntry[]
   readonly operations: readonly Operation[]
   /** Note-owned actual leaders are not members of the graph-edge roster. */
@@ -590,7 +590,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
     if (!Number.isSafeInteger(child.indent) || child.indent < 0) refuse()
     return { handle: requireHandle(child.node), indent: child.indent }
   })
-  const emptyShellChildren = ([])
+  const emptyShellChildren: readonly never[] = []
   const sourceGroup = (handle: GraphHandle, source: GraphGroupFieldProgram | undefined, children: readonly unknown[]): void => {
     if (!native || !options.document) return
     sourceParts(children)
@@ -850,7 +850,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       if (recipe.scale < 0 || recipe.size < 0) refuse()
       const captured = ({ ...recipe, children: (recipe.children.map((child, index) => { only(child, ['id', 'role']); if (child.id !== semanticChildId(recipe.id, 'path', index) || child.role !== 'icon') refuse(); return ({ id: text(child.id), role: child.role }) })), programs: ([...recipe.programs]), ink: text(recipe.ink) })
       let count = 0
-      return source<GraphToken | null, GraphHandle>({
+      return source<GraphToken | null, undefined>({
         shape(fields) {
           const program = captured.programs[count], child = captured.children[count++]
           if (!program || !child || fields.id !== child.id || fields.role !== 'icon' || fields.geometry.kind !== 'path' || fields.geometry.d !== program || fields.owner?.id !== node.id || fields.owner.role !== 'node') refuse()
@@ -869,7 +869,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           sourceGroup(handle, groupSource, fields.children)
           return handle
         },
-      }, ({ kind: 'graph-ref' as const }), ({ kind: 'graph-ref' as const }))
+      }, undefined, undefined)
     },
   }
   const icons: GraphIconFallbackNodeFactory<GraphToken | null, number> = {
@@ -890,7 +890,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       if (!native || marks !== factory || owner === undefined || slab.boxes.owner[at] !== owner || !nativeDiamondBoxes.has(at) || fields.vertices.length !== 4) refuse()
       const vertices = (fields.vertices.map(vertex => ({ x: finite(vertex.x), y: finite(vertex.y) })))
       const handle = storePending({ kind: 'bound-diamond', owner, box: at, id: text(fields.id), vertices, paint: captureLeafPaint(fields.paint) })
-      const sourceCapture = sourceShapeFields(fields, ({ kind: 'polygon' as const, reference: handle }), geometry)
+      const sourceCapture = sourceShapeFields(fields, ({ kind: 'polygon' as const }), geometry)
       pending[handle.index] = { ...readPending(handle), sourceCapture }
       return handle
     },
@@ -1505,7 +1505,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         events.push(({ kind: 'connector', index: item.token.index, indent })); return
       }
       if (item.kind === 'connector') {
-        const actual = connector(item.metadata); pendingConnectors.set(handle, actual)
+        const actual = connector(item.metadata); handle.connector = actual
         events.push(({ kind: 'connector', index: actual.index, indent })); return
       }
       if (item.kind === 'document-path') {
@@ -1525,7 +1525,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         if (token.kind === 'shape' && token.fields.geometry.kind === 'compound') {
           const fields = token.fields, geometry = token.fields.geometry
           if (geometry.kind !== 'compound') refuse()
-          const childCount = geometry.children.length === 2 ? 2 : geometry.children.length === 3 ? 3 : 5, sourcePaint = captureLeafPaint(fields.paint)
+          const childCount: 2 | 3 | 5 = geometry.children.length === 2 ? 2 : geometry.children.length === 3 ? 3 : 5, sourcePaint = captureLeafPaint(fields.paint)
           if (childCount === 2 && geometry.children[0]!.kind === 'rect' && decoratedRectangles.get(owner) !== 2) throw new TypeError('Only the declared decorated rectangle admits this two-child compound')
           if (childCount === 3 && nodeShapes.get(owner) !== 'subroutine' && decoratedRectangles.get(owner) !== 3) throw new TypeError('Only the actual subroutine or window-pane producer admits this three-child compound')
           if (childCount === 5 && !verticalCylinders.has(owner)) throw new TypeError('Only the actual vertical cylinder producer admits this five-child compound')
@@ -1784,8 +1784,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean') refuse()
   const resourceId = (id: string): string => id.startsWith(prefix) ? id : prefix + id
   const colors = createCommonPaletteCssResolver(recorded.colors), output: string[] = []
-  const identities = { source: '', entries: recorded.identities, find: () => undefined, intern: (): never => { throw new Error('Written connector identities are fixed') } }
-  const written = createGeometrySlab('raw-pixel', identities)
+  const written = createGeometrySlab('raw-pixel', recorded.geometry.identities)
   const observations: Array<WrittenGraphConnectors['observation']['operations'][number]> = []
   const attributeValue = (name: string, value: string | number): string => {
     if (final && (name === 'fill' || name === 'stroke')) { value = colors.attribute(String(value)) ?? value; if (safeCssPaint(String(value)) === undefined) refuse() }
@@ -1962,6 +1961,6 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     chunks.push(structural(pending))
     return chunks.join('')
   })
-  const result = ({ emission: { kind: 'components' as const, recorded, definitions: sourceDefinitions, markerLiterals, emission: {}, outsideOriginalLimits }, definitions, connectors: (output), labels: (labels), ...(labelLeaves ? { labelLeaves } : {}), labelGroups: recorded.labelGroups, source: ({ identity: recorded.geometry.identity, revision: recorded.geometry.revision }), observation: ({ boundary: final ? 'final' : 'backend', markerDefinitions: (markerDefinitions), geometry: written, operations: (observations), resourceIds: ([...recorded.markers.map(marker => resourceId(marker.id)), ...(shadow ? [resourceId('bm-shadow')] : [])]) }), limitations: (['Connector leaves, typed marker definitions and optionally selected visual companion-label groups; no graph document shell, node/group surfaces or public output selection.', 'Written route commands retain actual formatted endpoints and separate off-curve controls. No curve/marker ink, CSS visibility, glyph, viewport or whole-output security certification is claimed.']) })
+  const result: WrittenGraphConnectors = ({ emission: { kind: 'components' as const, recorded, definitions: sourceDefinitions, markerLiterals, emission: {}, outsideOriginalLimits }, definitions, connectors: (output), labels: (labels), ...(labelLeaves ? { labelLeaves } : {}), labelGroups: recorded.labelGroups, source: ({ identity: recorded.geometry.identity, revision: recorded.geometry.revision }), observation: ({ boundary: final ? 'final' : 'backend', markerDefinitions: (markerDefinitions), geometry: written, operations: (observations), resourceIds: ([...recorded.markers.map(marker => resourceId(marker.id)), ...(shadow ? [resourceId('bm-shadow')] : [])]) }), limitations: (['Connector leaves, typed marker definitions and optionally selected visual companion-label groups; no graph document shell, node/group surfaces or public output selection.', 'Written route commands retain actual formatted endpoints and separate off-curve controls. No curve/marker ink, CSS visibility, glyph, viewport or whole-output security certification is claimed.']) })
   return result
 }

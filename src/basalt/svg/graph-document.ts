@@ -162,8 +162,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   const components = writeGraphConnectors(recorded, { idPrefix: prefix, boundary: final ? 'final' : 'backend' })
   const palette = createCommonPaletteCssResolver(recorded.colors), chunks: Chunk[] = []
   const surfaces: WrittenGraphSurface[] = [], tape: GraphEmittedEvent[] = []
-  const identities = { source: '', entries: recorded.identities, find: () => undefined, intern: (): never => { throw new Error('Written graph owners are fixed') } }
-  const surfaceSlab = createGeometrySlab('raw-pixel', identities)
+  const surfaceSlab = createGeometrySlab('raw-pixel', recorded.geometry.identities)
   const source = components.source
   const leafGeometry = ({ identity: components.labelLeaves!.observation.geometry.identity, revision: components.labelLeaves!.observation.geometry.revision })
   const connectorGeometry = ({ identity: components.observation.geometry.identity, revision: components.observation.geometry.revision })
