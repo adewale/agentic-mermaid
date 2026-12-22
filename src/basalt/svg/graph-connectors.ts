@@ -1,3 +1,5 @@
+import { assertBackendConformance } from '../../scene/backend.ts'
+import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { semanticChildId } from '../../scene/identity.ts'
 import { resolveMindmapIconArtwork } from '../../mindmap/icons.ts'
 import type { CuratedIconPath } from '../../shared/curated-icon-programs.ts'
@@ -1415,6 +1417,14 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
 export function recordGraphConnectors(context: RenderContext<PositionedGraph>, source: string, options: Readonly<{ visualLabels: boolean }>): RecordedGraphConnectors { only(options, ['visualLabels']); return recordGraph({ kind: 'positioned', context }, source, { visualLabels: options.visualLabels }) }
 /** Entire admitted drawing, one producer invocation and one request store. */
 export function recordGraphDocument(context: RenderContext<PositionedGraph>, source: string): RecordedGraphDocument { return recordGraph({ kind: 'positioned', context }, source, { visualLabels: true, document: true }) as RecordedGraphDocument }
+/** The original selected backend proves its writer before actual drawing.
+ * The report owns its once-only conformance execution and failure lifetime. */
+function assertDrawingBackendConformance(request: ResolvedRenderRequest): void {
+  const plan = resolvedRenderExecutionPlanOf(request)
+  withTextMeasurementExecution(plan.textMeasurement, () => {
+    if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
+  })
+}
 /** Authentic same-slab source boundary. Caller-owned stores or structural
  * PositionedGraph projections cannot select geometry or identity context. */
 function constructRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, boundary: 'record', afterTitle?: (title: RouteTitle | undefined) => void): RecordedGraphDocument
@@ -1427,6 +1437,7 @@ function constructRouteGraphDocument(state: RouteStorage, canvas: number, reques
     const title = applyRouteTitle(state, canvas, request)
     prepared.verify()
     afterTitle?.(title)
+    if (boundary === 'final') { assertDrawingBackendConformance(request); prepared.verify() }
     const drawing: RouteRectangleDrawing = Object.freeze({ ...prepared, ...(title ? { title } : {}) })
     const recorded = recordGraph({ kind: 'route', drawing }, request.source.originalText, { visualLabels: true, document: true }) as RecordedGraphDocument
     const result = boundary === 'record' ? recorded : writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
@@ -1460,6 +1471,8 @@ export function writeRouteGraphSvgWithTitleCheck(state: RouteStorage, canvas: nu
  * final geometry and its checked title. Standalone title admission is intact. */
 export function writeCachedRouteGraphSvg(operation: object, request: ResolvedRenderRequest) {
   const prepared = prepareCachedRouteRectangleDrawing(operation, request)
+  assertDrawingBackendConformance(request)
+  prepared.verify()
   predeclareRouteDrawing(prepared.source.identities, prepared)
   return prepared.source.withJournal(() => {
     prepared.verify()
