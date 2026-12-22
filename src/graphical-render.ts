@@ -45,6 +45,7 @@ import { measureRenderStage } from './render-stages.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
+import { stagedGraphicalRenderer } from './graphical-staging-slot.ts'
 
 export interface ResolvedGraphicalExecution {
   readonly svg: string
@@ -205,18 +206,6 @@ function renderPositionedWithTextMeasurement(
   }
   assertFinalSvgByteBudget(rawSvg, 'backend/family SVG output')
 
-  // Typed identities and family data attributes keep authored text verbatim
-  // through the Scene; the bytes we emit cannot hold what XML cannot carry,
-  // so those characters are written as the inert ones display text draws.
-  // Only core producers are repaired: a host backend or extension family that
-  // emits such characters stays under the output-security refusal.
-  const trustedProducer = !family.id.startsWith('family:')
-    && (executionPlan.mode !== 'scene' || !executionPlan.backend || isBuiltInBackend(executionPlan.backend.backend))
-  const idPrefix = effectiveOptions.idPrefix ?? ''
-  const accessibility = request.source.accessibility
-  const fallbackName = family.id === 'c4' ? 'C4 architecture diagram' : undefined
-  const outputSecurity = graphicalOutputSecurityMode(request)
-  const securityPolicy = graphicalOutputSecurityPolicy(family, executionPlan.backend?.backend)
   // Everything below is a pure function of the backend bytes and these inputs.
   // A retained drawing keeps its finished output, so a repeat with the same
   // inputs skips finishing and the security gate its exact bytes passed.
@@ -235,7 +224,35 @@ function renderPositionedWithTextMeasurement(
       ...(layoutCertification ? { layoutCertification } : {}),
     })
   }
-  let svg = inlineResolvedColors(trustedProducer ? xmlCarriableText(rawSvg) : rawSvg, context.colors)
+  const finishedDrawing = finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture)
+  if (retained && drawing && finishingIdentity !== undefined && retained === directDrawingForFinish(request, layout, drawing, layoutCertification)) {
+    retainFinishedDirectDrawing(request, layout, retained, {
+      identity: finishingIdentity, svg: finishedDrawing.rendered.svg, diagnostics: Object.freeze(finishedDrawing.diagnostics.map(diagnostic => Object.freeze({ ...diagnostic }))),
+    })
+  }
+  return finishedDrawing.rendered
+}
+
+/** The same original finishing body consumes new or cached backend bytes. */
+export function finishBackendGraphicalDrawing(
+  request: ResolvedRenderRequest, rawSvg: string, preparedText: boolean,
+  layoutCertification: PaintLayoutCertification | undefined, colors: DiagramColors,
+  injectAccessibilityEnabled: boolean, securityDiagnostics: OutputSecurityDiagnostic[], capture?: ScenePartCapture,
+): { rendered: ResolvedGraphicalExecution; diagnostics: readonly OutputSecurityDiagnostic[] } {
+  const executionPlan = resolvedRenderExecutionPlanOf(request), family = executionPlan.family, effectiveOptions = request.renderOptions
+  // Typed identities and family data attributes keep authored text verbatim
+  // through the Scene; the bytes we emit cannot hold what XML cannot carry,
+  // so those characters are written as the inert ones display text draws.
+  // Only core producers are repaired: a host backend or extension family that
+  // emits such characters stays under the output-security refusal.
+  const trustedProducer = !family.id.startsWith('family:')
+    && (executionPlan.mode !== 'scene' || !executionPlan.backend || isBuiltInBackend(executionPlan.backend.backend))
+  const idPrefix = effectiveOptions.idPrefix ?? ''
+  const accessibility = request.source.accessibility
+  const fallbackName = family.id === 'c4' ? 'C4 architecture diagram' : undefined
+  const outputSecurity = graphicalOutputSecurityMode(request)
+  const securityPolicy = graphicalOutputSecurityPolicy(family, executionPlan.backend?.backend)
+  let svg = inlineResolvedColors(trustedProducer ? xmlCarriableText(rawSvg) : rawSvg, colors)
   if (layoutCertification?.repairs.length && executionPlan.backend?.inputName === 'default') svg = expandSvgViewport(svg, layoutCertification.viewport)
   assertFinalSvgByteBudget(svg, 'color-resolved SVG output')
   if (!preparedText) svg = fitUncalibratedSvgText(svg, request.appearance.font)
@@ -244,7 +261,7 @@ function renderPositionedWithTextMeasurement(
     svg = namespaceSvgIds(svg, idPrefix)
     assertFinalSvgByteBudget(svg, 'namespaced SVG output')
   }
-  if ((layout.injectAccessibility ?? true) && (accessibility.title || accessibility.descr || fallbackName)) {
+  if (injectAccessibilityEnabled && (accessibility.title || accessibility.descr || fallbackName)) {
     svg = injectAccessibility(svg, accessibility, idPrefix, fallbackName)
     assertFinalSvgByteBudget(svg, 'accessibility-projected SVG output')
   }
@@ -269,16 +286,9 @@ function renderPositionedWithTextMeasurement(
   securityDiagnostics.push(...secured.diagnostics)
   svg = secured.svg
   assertFinalSvgByteBudget(svg, 'final SVG output')
-  if (retained && drawing && finishingIdentity !== undefined && retained === directDrawingForFinish(request, layout, drawing, layoutCertification)) {
-    retainFinishedDirectDrawing(request, layout, retained, {
-      identity: finishingIdentity, svg, diagnostics: Object.freeze(secured.diagnostics.map(diagnostic => Object.freeze({ ...diagnostic }))),
-    })
-  }
-  return Object.freeze({
-    svg,
-    executionDecision: executionPlan.executionDecision,
+  return { rendered: Object.freeze({ svg, executionDecision: executionPlan.executionDecision!,
     ...(layoutCertification ? { layoutCertification } : {}),
-  })
+  }), diagnostics: secured.diagnostics }
 }
 
 /** Public-renderer adapter: position once, then consume that exact result. */
@@ -287,6 +297,9 @@ export function renderResolvedMermaidSVG(
   securityDiagnostics: OutputSecurityDiagnostic[],
   consumeLayout?: GraphicalLayoutConsumer,
 ): ResolvedGraphicalExecution {
+  const staged = request.output === 'svg' && !consumeLayout ? stagedGraphicalRenderer() : undefined
+  const result = staged?.(request, securityDiagnostics)
+  if (result) return result
   const layout = measureRenderStage('layout', () => positionFamilyForDirectRender(request))
   consumeLayout?.consume(request, layout)
   return renderPositionedMermaidSVG(request, layout, securityDiagnostics)

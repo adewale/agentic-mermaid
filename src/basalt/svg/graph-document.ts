@@ -5,6 +5,7 @@ import { assertFinalSvgByteBudget, createFinalSvgByteBudget, validateDirectScene
 import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
+import { measureRenderStage } from '../../render-stages.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { iconPathLiteral, type CuratedIconPath } from '../../shared/curated-icon-programs.ts'
 import { collectNodePathLiteral, documentPathLiteral, squareHeaderPathLiteral, roundedHeaderPathLiteral, imageLandscapePathLiteral } from '../../scene/node-path-literals.ts'
@@ -122,6 +123,16 @@ export interface FinishedWrittenGraphSvg {
   readonly outputDigest: string
   readonly diagnostics: readonly Readonly<OutputSecurityDiagnostic>[]
 }
+export interface UndigestedWrittenGraphSvg {
+  readonly output: WrittenGraphDocument
+  readonly svg: string
+  readonly paint: PaintLayoutCertification
+  readonly diagnostics: readonly Readonly<OutputSecurityDiagnostic>[]
+}
+type GraphLayoutPaint = Readonly<{
+  uncertifiedLayout?: PaintLayoutCertification['geometry']
+  layoutCost?: PaintLayoutCertification['layoutCost']
+}>
 
 function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean, xml?: (value: string) => void) {
   const compiled = recorded.paint.program.header, header = compiled.source
@@ -412,36 +423,49 @@ export function finishWrittenGraphSvg(output: WrittenGraphDocument): FinishedWri
 }
 
 /** Internal selected-route continuation, before refusal or output publication. */
-export function finishWrittenGraphSvgWithLayout(output: WrittenGraphDocument, layout: Readonly<{
-  uncertifiedLayout?: PaintLayoutCertification['geometry']
-  layoutCost?: PaintLayoutCertification['layoutCost']
-}>): FinishedWrittenGraphSvg {
+export function finishWrittenGraphSvgWithLayout(output: WrittenGraphDocument, layout: GraphLayoutPaint): FinishedWrittenGraphSvg {
   return finishGraphSvg(output, layout)
 }
 
-function finishGraphSvg(output: WrittenGraphDocument, layout?: Readonly<{
-  uncertifiedLayout?: PaintLayoutCertification['geometry']
-  layoutCost?: PaintLayoutCertification['layoutCost']
-}>): FinishedWrittenGraphSvg {
-  const input = output.inputs, entry = output
-  const request = input.recorded.drawing!.request
+function finishGraphSvg(output: WrittenGraphDocument, layout?: GraphLayoutPaint): FinishedWrittenGraphSvg {
+  const entry = output
   if (entry.completion) {
     if (entry.completion.paint.geometry !== (layout?.uncertifiedLayout || undefined)
       || entry.completion.paint.layoutCost !== (layout?.layoutCost || undefined)) throw new TypeError('Written graph already finished with different layout evidence')
     return entry.completion
   }
+  return withGraphSvgPaint(output, layout, (paint, secure) => {
+    const secured = secure(), outputDigest = renderedSvgDigest(secured.svg)
+    const completion = ({ output, svg: secured.svg,
+      paint: ({ ...paint, outputDigest }), outputDigest,
+      diagnostics: secured.diagnostics,
+    })
+    entry.completion = completion
+    return completion
+  }, false)
+}
+
+/** The actual checked paint is available at the original backend-cache
+ * publication point, before refusal/security. Only secure continues finishing;
+ * public request receipts retain their original lazy digest. */
+export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined, use: (paint: PaintLayoutCertification, secure: () => UndigestedWrittenGraphSvg) => T): T {
+  return withGraphSvgPaint(output, layout, use, true)
+}
+
+function withGraphSvgPaint<T>(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined, use: (paint: PaintLayoutCertification, secure: () => UndigestedWrittenGraphSvg) => T, measureSecurity: boolean): T {
+  const input = output.inputs, request = input.recorded.drawing!.request
   validateDirectSceneHeader(input.recorded.data.finalHeader!)
   const paint = composeGeometryCertification(certifyWrittenGraphPaint(output), layout?.uncertifiedLayout, layout?.layoutCost)
-  if (paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
-  entry.admitPrecompact?.()
-  assertFinalSvgByteBudget(output.svg, 'constructed final SVG output')
-  const secured = applyOutputSecurityFindings(output.svg, graphicalOutputSecurityMode(request) ?? 'default', output.security)
-  assertFinalSvgByteBudget(secured.svg, 'final SVG output')
-  const outputDigest = renderedSvgDigest(secured.svg)
-  const completion = ({ output, svg: secured.svg,
-    paint: ({ ...paint, outputDigest }), outputDigest,
-    diagnostics: (secured.diagnostics.map(diagnostic => ({ ...diagnostic }))),
+  return use(paint, () => {
+    if (paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
+    if (output.backendSvg !== undefined) assertFinalSvgByteBudget(output.backendSvg, 'backend/family SVG output')
+    output.admitPrecompact?.()
+    assertFinalSvgByteBudget(output.svg, 'constructed final SVG output')
+    const apply = () => applyOutputSecurityFindings(output.svg, graphicalOutputSecurityMode(request) ?? 'default', output.security)
+    const secured = measureSecurity ? measureRenderStage('svg-security', apply) : apply()
+    assertFinalSvgByteBudget(secured.svg, 'final SVG output')
+    return ({ output, svg: secured.svg, paint,
+      diagnostics: (secured.diagnostics.map(diagnostic => ({ ...diagnostic }))),
+    })
   })
-  entry.completion = completion
-  return completion
 }
