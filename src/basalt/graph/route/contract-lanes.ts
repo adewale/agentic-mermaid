@@ -27,7 +27,6 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), axis = axisFor(input.direction)
   const final = mode === 'caption' || mode === 'audit' || mode === 'producer' && preserveLabels
   const owner = (at: Member) => typeof at === 'number' ? at : at.owner
-  let probePoints: Map<number, readonly Point[]> | undefined
   const claim = (at: number): RouteCertificate | undefined => {
     const value = input.edges[at]!.presentation.routeCertificate
     if (value === undefined) return undefined
@@ -52,13 +51,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     const row = input.edges[at]!
     return { ...row.presentation, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}), ...(withoutLabel ? { label: undefined } : {}) }
   }
-  const points = (at: Member): readonly Point[] => {
-    if (typeof at !== 'number') return at.points
-    if (!probePoints) return input.pathPoints(input.edges[at]!.path)
-    let value = probePoints.get(at)
-    if (!value) { value = input.pathPoints(input.edges[at]!.path); probePoints.set(at, value) }
-    return value
-  }
+  const points = (at: Member): readonly Point[] => typeof at === 'number' ? input.pathPoints(input.edges[at]!.path) : at.points
   const label = (at: Member): Point | undefined => { if (typeof at !== 'number') return at.label; const row = input.edges[at]!.label; return row === undefined ? undefined : input.point(row) }
   const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
   const shape = (at: number) => { if (at >= nodes.length) return { ...box(input.groups[at - nodes.length]!.box), shape: 'rectangle' as const }; const node = input.nodes[at]!; return { ...box(node.box), ...node.source, inlineStyle: node.inlineStyle } }
@@ -111,10 +104,6 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   const warningInputs = input.edges.map(edge => edge.presentation), warningIds = positionedEdgeWarningIds(warningInputs)
   const warnings = warningInputs.map(edge => warningIds.get(edge)!)
   const nodeMap = new Map(nodes.map(at => [id(at), at]))
-  const stablePoints = <T>(run: () => T): T => {
-    const previous = probePoints; probePoints = new Map()
-    try { return run() } finally { probePoints = previous }
-  }
   return { read, axis, sideUse, edges, node: (name: string) => nodeMap.get(name), shape, edge: (at: number) => data(at), points: (at: number) => points(at), claim, bundleExempt,
     warning: (at: number) => warnings[at]!,
     label: (at: number) => label(at),
@@ -135,33 +124,33 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
       return subject
     },
     allocatePorts: classes ? () => allocateGeometryRoutePorts({ nodes, edges, id, shape, edge: data, points }, input.direction, classes) : undefined,
-    blocked: (at: Member, coordinate: number, lo: number, hi: number, axis: Axis, carriesLabel?: boolean) => stablePoints(() => hasDirectLaneGeometryBlocker(read, at, coordinate, lo, hi, axis, carriesLabel)),
+    blocked: (at: Member, coordinate: number, lo: number, hi: number, axis: Axis, carriesLabel?: boolean) => hasDirectLaneGeometryBlocker(read, at, coordinate, lo, hi, axis, carriesLabel),
     hopBlockers(at: number, coordinate: number, lo: number, hi: number, axis: Axis) {
 
       const subject: Subject = { owner: at, points: [], label: label(at), metadata: copyMetadata(at, true) }
-      return stablePoints(() => directLaneGeometryBlockers(read, subject, coordinate, lo, hi, axis))
+      return directLaneGeometryBlockers(read, subject, coordinate, lo, hi, axis)
     },
-    sharedTrunk: (at: number) => stablePoints(() => Boolean(sharedTrunkGeometryConflict<Member>(at, edges, data, points, input.style, label(at)))),
+    sharedTrunk: (at: number) => Boolean(sharedTrunkGeometryConflict<Member>(at, edges, data, points, input.style, label(at))),
     pill: (at: number) => labelRectangle({ ...data(at), labelPosition: label(at) }, input.style),
-    crossings: (at: number, proposed: readonly Point[], limit?: number) => stablePoints(() => countGeometryRouteCrossings(read, proposed, at, limit)),
+    crossings: (at: number, proposed: readonly Point[], limit?: number) => countGeometryRouteCrossings(read, proposed, at, limit),
     addsCrossings(at: number, proposed: readonly Point[]) { const prior = countGeometryRouteCrossings(read, points(at), at); return countGeometryRouteCrossings(read, proposed, at, prior) > prior },
     markerBlocker: (at: Member, proposed: readonly Point[], peerOwner: Member = at) => geometryCandidateMarkerBlocker<Member>(at, { ...data(at), points: points(at) }, proposed, markers(), input.style, peerOwner),
-    findLabelSlot: (at: Member, start: Point, end: Point) => stablePoints(() => searchLabelGeometrySlot(read, at, start, end)),
+    findLabelSlot: (at: Member, start: Point, end: Point) => searchLabelGeometrySlot(read, at, start, end),
     labelSlots(at: number) {
       const fixed = input.ownsInputs() ? { obstacles: undefined } : undefined
-      return (start: Point, end: Point) => stablePoints(() => searchLabelGeometrySlot(read, at, start, end, fixed))
+      return (start: Point, end: Point) => searchLabelGeometrySlot(read, at, start, end, fixed)
     },
-    throughNode: (at: number) => stablePoints(() => routeThroughNodeGeometry(read, at)),
-    spreadConstraint: (at: number, source: number, target: number, axis: Axis) => stablePoints(() => diamondSpreadGeometryTargetPortConstraint(read, at, source, target, axis)),
-    straighten: producer ? (at: number, source: number, target: number, axis: Axis, lane?: number) => stablePoints(() => tryStraightenGeometry({ ...read,
+    throughNode: (at: number) => routeThroughNodeGeometry(read, at),
+    spreadConstraint: (at: number, source: number, target: number, axis: Axis) => diamondSpreadGeometryTargetPortConstraint(read, at, source, target, axis),
+    straighten: producer ? (at: number, source: number, target: number, axis: Axis, lane?: number) => tryStraightenGeometry({ ...read,
       markerBlocker: (member, route, peerOwner) => geometryCandidateMarkerBlocker(member, { ...data(member), points: points(member) }, route, markers(), input.style, peerOwner),
       reducesOpposingInk(member, proposed, current) {
         const others = read.edges.filter(other => other !== member).map(other => ({ style: data(other).style, points: points(other) }))
         return countOpposingRouteOverlaps([{ style: data(member).style, points: proposed }, ...others]) < countOpposingRouteOverlaps([{ style: data(member).style, points: current }, ...others])
       },
-      setPoints(member, route) { producer.setRoute(owner(member), route); probePoints?.clear() },
+      setPoints(member, route) { producer.setRoute(owner(member), route) },
       setLabel(member, position) { producer.setLabel(owner(member), position) },
-    }, at, source, target, axis, lane)) : undefined,
+    }, at, source, target, axis, lane) : undefined,
     spreadSatisfied(at: number, source: number, target: number, axis: Axis) {
       const constraint = diamondSpreadGeometryTargetPortConstraint(read, at, source, target, axis)
       return !!constraint && satisfiesGeometryDiamondSpreadTargetPortConstraint(() => points(at), shape(source), shape(target), constraint)
@@ -169,20 +158,15 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     probe(at: number, source: number, target: number, simplified: readonly Point[], axis: Axis, vertexLane?: number): boolean {
 
       const subject: Subject = { owner: at, points: simplified.map(point => ({ ...point })), label: label(at), metadata: copyMetadata(at) }
-      // The shared narrow phase deliberately reads a route repeatedly. Read
-      // each live slab path once only for this write-free, synchronous probe.
-      const previousPoints = probePoints; probePoints = new Map()
-      try {
-        return tryStraightenGeometry({ ...read,
-          markerBlocker: (member, route, peerOwner) => geometryCandidateMarkerBlocker(member, { ...data(member), points: points(member) }, route, markers(), input.style, peerOwner),
-          reducesOpposingInk(member, proposed, current) {
-            const others = read.edges.filter(other => other !== member).map(other => ({ style: data(other).style, points: points(other) }))
-            return countOpposingRouteOverlaps([{ style: data(member).style, points: proposed }, ...others]) < countOpposingRouteOverlaps([{ style: data(member).style, points: current }, ...others])
-          },
-          setPoints(member, route) { subject.points = route },
-          setLabel(member, position) { subject.label = position },
-        }, subject, source, target, axis, vertexLane, at).applied
-      } finally { probePoints = previousPoints;  }
+      return tryStraightenGeometry({ ...read,
+        markerBlocker: (member, route, peerOwner) => geometryCandidateMarkerBlocker(member, { ...data(member), points: points(member) }, route, markers(), input.style, peerOwner),
+        reducesOpposingInk(member, proposed, current) {
+          const others = read.edges.filter(other => other !== member).map(other => ({ style: data(other).style, points: points(other) }))
+          return countOpposingRouteOverlaps([{ style: data(member).style, points: proposed }, ...others]) < countOpposingRouteOverlaps([{ style: data(member).style, points: current }, ...others])
+        },
+        setPoints(member, route) { subject.points = route },
+        setLabel(member, position) { subject.label = position },
+      }, subject, source, target, axis, vertexLane, at).applied
     },
   }
 }
