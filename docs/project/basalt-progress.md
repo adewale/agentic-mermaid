@@ -83,6 +83,29 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Shared normalized mark fields for source accounting
+
+- Integrated `ea78b15f8` (runtime `7fa68ce0f`): existing shape/text/connector/
+  group/document constructors execute the same ordered normalized field programs
+  available to owned accounting. Only default collectors materialize Scene
+  records. Defaults, optional presence, spread overwrite/symbol order, property
+  descriptors, accessibility, geometry/marker aliases and deferred terminals
+  retain original behavior. Visiting a program does not certify paint.
+- Clean frozen9dd proof26/26 full receipts and actual constructor key/descriptor/
+  alias/backend observations are exact, including near-budget and actual closed
+  path cases. Report SHA256
+  `8829f935011b3699a12680de37bd29a48476cdfd85d8556704a386783ca47cae`.
+  The initial summary-printer failure is retained separately; source did not
+  change for its corrected exit0 report. Source613 tests/2,253 assertions pass.
+- Root590 tests/2,228 assertions across paint, compound and SVG-security pass;
+  one-file lint, canonical core/pinned repository typechecks pass. Public source
+  SVG656/656 exact,0failed/not-run. Logs use `mark-schema-integration-*` and
+  `public-svg-mark-schema-integration-*` under basalt-evidence.
+- This is source preservation, not a completed written-slab accounting/paint
+  adapter. No timing claim: the default field sink dispatch/property-definition
+  cost still needs measurement with the final genuine consumer. Existing paint
+  status and paired/public gates are unchanged.
+
 ### 2026-12-22 — Cold production/controller and full paint source seams
 
 - Integrated cold producer `4e3de8a74` (root `9189da7ff`), actual strategy
