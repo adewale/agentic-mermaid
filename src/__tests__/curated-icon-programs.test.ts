@@ -40,6 +40,12 @@ import type { SceneNode } from '../scene/ir.ts'
 import { semanticChildId } from '../scene/identity.ts'
 import { escapeAttr } from '../multiline-utils.ts'
 
+import { semanticPathData } from '../basalt/svg/semantic-path.ts'
+const sourcePathShape: GraphKnownIconNodeFactory<SceneNode, PositionedNode>['path'] = (marks, _reference, fields) => {
+  const program = fields.geometry
+  return marks.shape({ ...fields, geometry: program.kind === 'document-stack-paths' ? { kind: 'compound', children: program.sheets.map(sheet => ({ kind: 'path' as const, d: semanticPathData(sheet) })) } : { kind: 'path', d: semanticPathData(program) } })
+}
+
 test('actual known-icon source producer preserves body, artwork pose, child identities and label order', () => {
   const style = resolveRenderStyle({}), colors = { bg: '#fff', fg: '#111' }
   for (const [icon, form] of [['fa fa-book', 'circle'], ['book-open', 'rounded'], ['skull-outline', 'square'], ['mdi:cloud', 'square'], ['logos:aws-lambda', 'circle']] as const) {
@@ -47,7 +53,7 @@ test('actual known-icon source producer preserves body, artwork pose, child iden
     let actual: GraphKnownIconArtworkRecipe | undefined
     const factory: GraphKnownIconNodeFactory<SceneNode, PositionedNode> = {
       frame: node => node,
-      body: (marks, _reference, fields) => marks.shape(fields),
+      body: (marks, _reference, fields) => marks.shape(fields), path: sourcePathShape,
       artwork(marks, _reference, recipe, source, groupSource) {
         actual = recipe
         const open = `<g class="flowchart-icon" data-icon="${escapeAttr(recipe.icon)}" transform="translate(${recipe.x} ${recipe.y}) scale(${recipe.scale})">`
@@ -74,7 +80,7 @@ test('actual known-icon source producer preserves body, artwork pose, child iden
   const unknown = layoutGraphSync(parseMermaid('flowchart TD\nA@{ icon: "fa:user", form: "square", label: "Unregistered" }')).nodes[0]!
   expect(isKnownIconNode(unknown)).toBe(false)
   expect(isUnknownIconNode(unknown)).toBe(true)
-  expect(() => renderKnownIconNode(writtenMarks, { frame: () => unknown, body: () => { throw new Error('unreachable') }, artwork: () => { throw new Error('unreachable') } }, unknown, unknown, style, colors, true)).toThrow('Known icon source requires')
+  expect(() => renderKnownIconNode(writtenMarks, { frame: () => unknown, path: sourcePathShape, body: () => { throw new Error('unreachable') }, artwork: () => { throw new Error('unreachable') } }, unknown, unknown, style, colors, true)).toThrow('Known icon source requires')
 })
 
 import { writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
