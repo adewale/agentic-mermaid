@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { withRouteGraphProducer, type ProducedRoute } from '../basalt/graph/produce.ts'
+import { withRouteGraphProducer, withRouteGraphRequest, withResolvedRouteGraphRequest, type ProducedRoute } from '../basalt/graph/produce.ts'
 import { layoutGraphSync, graphCandidatePolicy, graphCandidateProduction, graphPlacementRoutingSetup, prepareGraphPlacement, groupsNarrowerThanTitlesBy, type LayoutPassContext } from '../layout-engine.ts'
 import { withLayoutPassObserver } from '../layout/pass.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
@@ -18,6 +18,8 @@ import { layoutCostReceipt } from '../layout/layout-cost.ts'
 import { parseMermaid } from '../parser.ts'
 import { graphGroupTitleBlocks, groupTitleWidth } from '../layout/graph-measurement.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
+import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
+import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 
 function actual(value: ProducedRoute): ReturnType<typeof expected> {
   const { state, canvas } = value, frame = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
@@ -60,6 +62,39 @@ test('cold canonical production owns real routes, prepared text and its own fina
     expect(first.state.placement.identities.find('diagram-title', 'title')).toBeUndefined()
     expect(first.state.geometry.boxes.role[first.canvas]).toBe('region')
   })
+})
+
+test('resolved graph continuation retains the actual request and resolves host policy only once', () => {
+  const source = 'flowchart LR\nA[Actual resolved text] -->|Actual caption| B[Target]', options = { padding: 13.125 }
+  let selections = 0, measurements = 0
+  const resolution = {
+    backendPolicy: { selectBackend: () => { selections++; return undefined } },
+    textMeasurement: { id: 'test:resolved-route-profile', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => { measurements++; return text.length * fontSize * .8 } },
+  }
+  const request = resolveRenderRequestForExecution(source, options, 'svg', undefined, resolution), execution = resolvedRenderExecutionPlanOf(request).textMeasurement
+  const before = measurements, active = customTextMeasurementActive()
+  expect(selections).toBe(1)
+  const produced = withResolvedRouteGraphRequest(request, scope => {
+    expect(scope.request).toBe(request)
+    expect(measurements).toBe(before)
+    return scope.withProducer(producer => {
+      expect(producer.request).toBe(request)
+      expect(resolvedRenderExecutionPlanOf(producer.request).textMeasurement).toBe(execution)
+      expect(customTextMeasurementActive()).toBe(true)
+      return producer.produce()
+    })
+  })
+  expect(produced.request).toBe(request)
+  expect(measurements).toBeGreaterThan(before)
+  expect(selections).toBe(1)
+  expect(customTextMeasurementActive()).toBe(active)
+  const failure = new Error('actual resolved continuation failure')
+  expect(() => withResolvedRouteGraphRequest(request, scope => scope.withProducer(() => { throw failure }))).toThrow(failure)
+  expect(customTextMeasurementActive()).toBe(active)
+  expect(selections).toBe(1)
+  const raw = withRouteGraphRequest(source, options, resolution, scope => scope.withProducer(producer => producer.produce()))
+  expect(selections).toBe(2)
+  expect(actual(produced)).toEqual(actual(raw))
 })
 
 test('cost-selected junction production publishes authored routes on the routed slab and preserves the source canvas', () => {

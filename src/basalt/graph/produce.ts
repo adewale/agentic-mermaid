@@ -57,6 +57,12 @@ export function withRouteGraphRequest<T>(input: ParsedDiagram | string, options:
   return use(resolveRouteGraphRequest(input, options, resolution))
 }
 
+/** Continue an already admitted graphical request without resolving its host
+ * policy or text measurement profile a second time. */
+export function withResolvedRouteGraphRequest<T>(request: ResolvedRenderRequest, use: (scope: RouteGraphRequest) => T): T {
+  return use(routeGraphRequest(request))
+}
+
 export function withRouteGraphProducer<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions, use: (producer: RouteGraphProducer) => T): T {
   return resolveRouteGraphRequest(input, options, resolution).withProducer(use)
 }
@@ -69,6 +75,10 @@ export function withRouteGraphCandidateSearch<T>(input: ParsedDiagram | string, 
 
 function resolveRouteGraphRequest(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions): RouteGraphRequest {
   const prepared = admitRouteRenderInput(input), request = resolveRenderRequestForExecution(prepared.source, options, 'svg', undefined, { ...resolution, ...prepared.resolutionOptions })
+  return routeGraphRequest(request)
+}
+
+function routeGraphRequest(request: ResolvedRenderRequest): RouteGraphRequest {
   const plan = resolvedRenderExecutionPlanOf(request)
   if (!isOwnedFamily(plan.family) || !isOriginalEnrolledDefaultBackend(plan.backend?.backend)) unsupported()
   const flowchart = plan.family.id === 'flowchart' && plan.family.layout === FLOWCHART_SVG_HOOKS.layout
