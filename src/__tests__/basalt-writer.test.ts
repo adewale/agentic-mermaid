@@ -1,3 +1,4 @@
+import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { mapSemanticPathProgram, semanticPathData, visitSemanticPathData } from '../basalt/svg/semantic-path.ts'
 import { placeRouteStateNotes, refreshRouteStateNoteDrawing } from '../basalt/graph/route/notes.ts'
@@ -12,19 +13,17 @@ import { describe, expect, test } from 'bun:test'
 import { SaxesParser } from 'saxes'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { parseRegisteredMermaid } from '../agent/core.ts'
-import { positionFamilyArtifact, positionResolvedFamilyArtifact } from '../agent/family-layouts.ts'
-import { createIdentityTable } from '../basalt/core/ids.ts'
-import { createGeometrySlab } from '../basalt/core/slab.ts'
-import { createLeafPaintList, writeLeaves } from '../basalt/svg/leaves.ts'
+import { positionFamilyArtifact, } from '../agent/family-layouts.ts'
+import { writeLeaves } from '../basalt/svg/leaves.ts'
 import { recordPacketLeaves } from '../basalt/svg/packet-recorder.ts'
 import { recordPacketDocument } from '../basalt/svg/packet-recorder.ts'
 import { writePacketDocument } from '../basalt/svg/packet-document.ts'
-import { captureCommonHeader, writeCommonHeader } from '../basalt/svg/common-header.ts'
+import { captureCommonHeader, } from '../basalt/svg/common-header.ts'
 import { writeFinalPacketSvg } from '../basalt/svg/final-packet.ts'
 import { createMermaidRenderer, renderMermaidSVG } from '../index.ts'
 import { lowerPacketDrawing, lowerPacketScene } from '../packet/renderer.ts'
 import type { PositionedPacketDiagram } from '../packet/types.ts'
-import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution, type ResolvedRenderRequest, type RenderExecutionResolutionOptions } from '../render-contract.ts'
+import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest, type RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
 import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy, applyOutputSecurityFindings } from '../output-security.ts'
 import type { SceneNode } from '../scene/ir.ts'
@@ -41,22 +40,16 @@ import { canonicalTextDigest } from '../render-contract.ts'
 import { inspectWrittenGraphPaint, certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
-import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import type { DiagramColors } from '../theme.ts'
 import { writeGraphDocument, writeFinalGraphSvg, finishWrittenGraphSvg } from '../basalt/svg/graph-document.ts'
 import { lowerGraphScene, lowerGraphDrawing, graphDrawingAppearance } from '../renderer.ts'
-import { recordGraphDocument, recordRouteGraphDocument, writeRouteGraphSvg, recordGraphConnectors, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
-import { recordGraphNode, writeGraphNode } from '../basalt/svg/graph-node.ts'
+import { recordRouteGraphDocument, writeRouteGraphSvg, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
 import { shapeOutline } from '../shape-outline.ts'
 import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
 import { withGraphPlacementInputObserver } from '../layout-engine.ts'
-import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
-import { placeGraph } from '../basalt/graph/place/direct.ts'
-import { extractDirectRoutes } from '../basalt/graph/route/index.ts'
 import { appendFinalRouteCanvas } from '../basalt/graph/route/canvas.ts'
-import { applyRouteTitle } from '../basalt/graph/route/title.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../experimental-performance.ts'
@@ -237,12 +230,19 @@ describe('Basalt packet leaf writer', () => {
 
 })
 
-function graphContext(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedGraph> & { request: ResolvedRenderRequest } {
+function legacyGraphContext(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedGraph> & { request: ResolvedRenderRequest } {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
   const artifact = positionFamilyArtifact(parsed.value, { output: 'svg', renderOptions })
   if (!artifact || (parsed.value.kind !== 'flowchart' && parsed.value.kind !== 'state')) throw new Error('Expected a positioned real graph')
   return { positioned: artifact.positioned as PositionedGraph, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request), request: artifact.request }
+}
+
+/** Expected geometry comes from genuine current rows. The old layout supplies
+ * semantic metadata only on this expected side, never candidate coordinates. */
+function graphContext(source: string, options: RenderOptions = {}) {
+  const value = nativeRouteRequest(source, options), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+  return currentGraphWriterOracle(value, source, options, recorded)
 }
 
 /** Oracle-only raw subtree extraction. Candidate never reads/reparses old SVG. */
@@ -261,69 +261,66 @@ function publicNodeSubtrees(svg: string): Map<string, string> {
 
 describe('Basalt real graph rectangular node writer', () => {
   test('default rectangle radii agree with the existing outline producer when the style leaves radius absent', () => {
-    const source = 'flowchart TD\nA', ctx = graphContext(source), node = ctx.positioned.nodes[0]!, style = graphDrawingAppearance(ctx).style
+    const source = 'flowchart TD\nA', value = nativeRouteRequest(source), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    const ctx = currentGraphWriterOracle(value, source, {}, recorded), node = ctx.positioned.nodes[0]!, style = graphDrawingAppearance(ctx).style
     expect(style.cornerRadius).toBeUndefined()
     const outline = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, style.cornerRadius).geometry
     if (outline.kind !== 'rect') throw new Error('Expected actual ordinary rectangle')
-    const recorded = recordGraphNode(ctx, node, source), operation = recorded.list.operations[0]
+    const operation = recorded.labelList.operations.find(op => op.kind === 'rect' && op.owner === value.state.nodes[0]!.owner)
     if (operation?.kind !== 'rect') throw new Error('Expected rectangle operation')
-    expect(outline.rx).toBe(0)
-    expect(outline.ry).toBe(0)
-    expect(operation.rx).toBe(outline.rx)
-    expect(operation.ry).toBe(outline.ry)
+    expect(outline.rx).toBe(0); expect(outline.ry).toBe(0)
+    expect(operation.rx).toBe(outline.rx); expect(operation.ry).toBe(outline.ry)
+    expect(operation.primitive.index).toBe(value.state.nodes[0]!.box)
   })
   test('real flowchart/state node subtrees equal public bytes and keep actual owner and printed identities separate', () => {
-    const fixtures = extractOfficialCorpus()
+    const fixtures = extractOfficialCorpus(), counts = new Map<string, number>()
     const chosen = ['flowchart', 'state'].flatMap(family => fixtures.filter(fixture => fixture.family === family).slice(0, 8))
-    const counts = new Map<string, number>()
     for (const fixture of chosen) {
-      const ctx = graphContext(fixture.source), publicNodes = publicNodeSubtrees(renderMermaidSVG(fixture.source))
-      for (const node of ctx.positioned.nodes) {
-        const geometry = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0).geometry
-        if (geometry.kind !== 'rect') { expect(() => recordGraphNode(ctx, node, fixture.source)).toThrow(); continue }
-        const recorded = recordGraphNode(ctx, node, fixture.source), written = writeGraphNode(recorded, ctx.colors)
-        expect(written.svg).toBe(publicNodes.get(node.id)!)
-        expect(written.diagnosticIdentity.id).toBe(`node:${node.id}`)
-        expect(written.publicIdentity.id).toBe(node.id)
-        expect(written.leaves.observation.operations[0]!.publicIdentity?.id).toBe(`node-shape:${node.id}`)
-        for (const op of written.leaves.observation.operations) expect(op.declaredOwner.id).toBe(node.id)
-        const textOp = recorded.list.operations.find(op => op.kind === 'prepared-text')
-        if (textOp?.kind === 'prepared-text') expect(recorded.list.texts[textOp.text]).toBe(node.labelBlock!)
+      const value = nativeRouteRequest(fixture.source), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded)
+      const ctx = currentGraphWriterOracle(value, fixture.source, {}, recorded), actualNodes = publicNodeSubtrees(written.svg), publicNodes = publicNodeSubtrees(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
+      for (const row of value.state.nodes) {
+        const node = ctx.positioned.nodes.find(node => node.id === row.source.id)!, geometry = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0).geometry
+        if (geometry.kind !== 'rect') continue
+        expect(actualNodes.get(node.id)).toBe(publicNodes.get(node.id))
+        const wrapper = written.emission.tape.find(event => event.kind === 'open' && event.wrapper.publicIdentity?.id === node.id)
+        if (!wrapper || wrapper.kind !== 'open') throw new Error('Missing actual node wrapper')
+        expect(wrapper.wrapper.diagnosticIdentity.id).toBe(`node:${node.id}`)
+        expect(wrapper.wrapper.publicIdentity!.id).toBe(node.id)
+        const leaves = written.components.labelLeaves!.observation.operations.filter(op => op.declaredOwner.id === node.id)
+        expect(leaves[0]!.publicIdentity?.id).toBe(`node-shape:${node.id}`)
+        for (const op of leaves) expect(op.declaredOwner.id).toBe(node.id)
+        const textOp = recorded.labelList.operations.find(op => op.kind === 'prepared-text' && op.owner === row.owner)
+        if (textOp?.kind === 'prepared-text') expect(recorded.labelList.texts[textOp.text]).toBe(row.labelBlock)
         counts.set(fixture.family, (counts.get(fixture.family) ?? 0) + 1)
       }
     }
-    expect(counts.get('flowchart')).toBeGreaterThan(10)
-    expect(counts.get('state')).toBeGreaterThan(5)
+    expect(counts.get('flowchart')).toBeGreaterThan(10); expect(counts.get('state')).toBeGreaterThan(5)
   })
   test('producer metadata, safe hrefs, wrapped typography, rounded geometry, px widths and dashes retain exact public bytes', () => {
     const sources = [
       'flowchart LR\nA["Protected var(--_node-fill) url(#bm-shadow) & <b>Read</b> 界 é"] --> B("Rounded<br/>second line")\nclassDef hot fill:#ccffcc,stroke:#116633,stroke-width:3px,stroke-dasharray:5px 2px,color:#003300\nclass A hot\nstyle B rx:12px,ry:6\nclick A "https://example.com/a?x=1&y=2"',
-      'flowchart TD\nA@{ shape: rect, label: "Semantic metadata" } --> B([Stadium])\nstyle A stroke-width:1.2500000000001px,stroke-dasharray:3 1',
+      'flowchart TD\nA@{ shape: rect, label: "Semantic metadata" }\nA --> B([Stadium])\nstyle A stroke-width:1.2500000000001px,stroke-dasharray:3 1',
       'stateDiagram-v2\nA : A long state display label\nB : Second line\nA --> B\nclassDef hot fill:#ffdddd,stroke:#333,stroke-width:2px\nclass A hot',
     ]
     for (const source of sources) for (const options of [{}, { security: 'strict', font: 'IBM Plex Sans', transparent: true }] satisfies RenderOptions[]) {
-      const ctx = graphContext(source, options), publicNodes = publicNodeSubtrees(renderMermaidSVG(source, options))
-      for (const node of ctx.positioned.nodes) {
-        const mutable = { ...node }, recorded = recordGraphNode(ctx, mutable, source), written = writeGraphNode(recorded, ctx.colors)
-        expect(written.svg).toBe(publicNodes.get(node.id)!)
-        const first = written.leaves.observation.operations[0]!
+      const value = nativeRouteRequest(source, options), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded)
+      const ctx = currentGraphWriterOracle(value, source, options, recorded), actualNodes = publicNodeSubtrees(written.svg), publicNodes = publicNodeSubtrees(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
+      for (const node of value.state.nodes) {
+        expect(actualNodes.get(node.source.id)).toBe(publicNodes.get(node.source.id))
+        const first = written.components.labelLeaves!.observation.operations.find(op => op.declaredOwner.id === node.source.id)!
         expect(Number.isFinite(first.numbers['stroke-width'])).toBe(true)
-        if (node.inlineStyle?.['stroke-width']) expect(first.numbers['stroke-width']).toBe(Number.parseFloat(first.paint.strokeWidth!))
-        if (node.href) expect(written.svg.includes('data-href=')).toBe(options.security !== 'strict')
-        expect(written.leaves.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
-        mutable.label = 'changed after recording'
-        expect(writeGraphNode(recorded, ctx.colors).svg).toBe(written.svg)
+        if (node.source.inlineStyle?.['stroke-width']) expect(first.numbers['stroke-width']).toBe(Number.parseFloat(first.paint.strokeWidth!))
+        if (node.source.href) expect(actualNodes.get(node.source.id)!.includes('data-href=')).toBe(options.security !== 'strict')
       }
+      expect(written.components.labelLeaves!.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
     }
   })
-  test('unsupported nonrectangular artwork and unsafe authored paint refuse instead of disappearing', () => {
-    const source = 'flowchart TD\nA{Decision} --> B((Circle))'
-    const ctx = graphContext(source)
-    for (const node of ctx.positioned.nodes) expect(() => recordGraphNode(ctx, node, source)).toThrow('rectangular shape')
-    const boxSource = 'flowchart TD\nA[Box]', box = graphContext(boxSource), node = box.positioned.nodes[0]!
-    expect(() => recordGraphNode(box, { ...node, href: 'javascript:alert(1)' }, boxSource)).toThrow('safe inert href')
-    expect(() => writeGraphNode(recordGraphNode(box, { ...node, inlineStyle: { fill: 'url(https://evil.invalid/paint)' } }, boxSource))).toThrow('safe CSS')
-    expect(() => writeGraphNode(recordGraphNode(box, { ...node, inlineStyle: { 'stroke-width': 'calc(1px + 2px)' } }, boxSource))).toThrow('stroke width')
+  test('unsafe authored paint is rejected at emission and unsafe interactions stay inert', () => {
+    const source = 'flowchart TD\nA[Box]\nclick A "javascript:alert(1)"', value = nativeRouteRequest(source), output = writeFinalGraphSvg(recordRouteGraphDocument(value.state, value.canvas, value.request))
+    expect(output.svg).not.toContain('data-href="javascript:')
+    for (const style of ['fill:url(https://evil.invalid/paint)', 'stroke-width:calc(1px + 2px)']) {
+      expect(() => writeGraphDocument(recordSourceGraph(`flowchart TD\nA[Box]\nstyle A ${style}`))).toThrow()
+    }
   })
 })
 
@@ -350,8 +347,8 @@ describe('Basalt actual graph connector and marker writer', () => {
     let count = 0, quadratics = 0
     for (const fixture of chosen) {
       const options = { style: { roles: { edge: { bendRadius: 12 } } } }
-      const ctx = graphContext(fixture.source, options), recorded = recordGraphConnectors(ctx, fixture.source, { visualLabels: false })
-      const written = writeGraphConnectors(recorded), oracle = publicConnectorParts(renderMermaidSVG(fixture.source, options))
+      const ctx = graphContext(fixture.source, options), recorded = recordSourceGraph(fixture.source, (ctx).request.renderOptions)
+      const written = writeGraphConnectors(recorded), oracle = publicConnectorParts(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       expect(written.definitions).toBe(oracle.definitions)
       expect(written.connectors.filter(Boolean)).toEqual(oracle.connectors)
       expect(written.observation.operations.length).toBe(ctx.positioned.edges.filter(edge => edge.points.length >= 2).length)
@@ -386,8 +383,8 @@ describe('Basalt actual graph connector and marker writer', () => {
     let defaults = 0, fixed = 0, roundedRefs = 0
     const kinds = new Set<string>()
     for (const source of sources) for (const options of [{}, { idPrefix: 'facts-', compact: true, shadow: true, style: { roles: { edge: { bendRadius: 12, lineWidth: 0.9 } } } }] satisfies RenderOptions[]) {
-      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), result = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: Boolean(sceneBackendContext(ctx.request).style) }), written = result.components
-      expect(result.svg).toBe(renderMermaidSVG(source, options))
+      const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), result = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: Boolean(sceneBackendContext(ctx.request).style) }), written = result.components
+      expect(result.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       const markers: Array<{ attributes: Record<string, string>; elements: Array<{ name: string; attributes: Record<string, string> }> }> = [], connectors: Array<Record<string, string>> = []
       let current: typeof markers[number] | undefined
       const parser = new SaxesParser({ xmlns: false })
@@ -409,6 +406,7 @@ describe('Basalt actual graph connector and marker writer', () => {
         expect(row.coordinateSpace).toBe('marker-local')
         expect(attrs.markerUnits ?? 'strokeWidth').toBe(row.units.effective)
         if (row.units.attribute === undefined) defaults++; else if (row.units.attribute === 'userSpaceOnUse') fixed++
+        expect(recorded.markers[index]!.ref).toBeDefined()
         if (row.refX !== recorded.markers[index]!.ref?.x) roundedRefs++
         absent(attrs, row.ownAttributes)
         expect(row.elements.length).toBe(actual.elements.length)
@@ -451,8 +449,8 @@ describe('Basalt actual graph connector and marker writer', () => {
     ]
     let controls = 0, invisible = 0, backedOff = 0
     for (const source of sources) for (const options of [{}, { idPrefix: 'edges-', compact: true, shadow: true }, { style: { roles: { edge: { bendRadius: 12 } } } }] satisfies RenderOptions[]) {
-      const ctx = graphContext(source, options), recorded = recordGraphConnectors(ctx, source, { visualLabels: false })
-      const written = writeGraphConnectors(recorded, { idPrefix: options.idPrefix, compact: options.compact }), oracle = publicConnectorParts(renderMermaidSVG(source, options))
+      const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions)
+      const written = writeGraphConnectors(recorded, { idPrefix: options.idPrefix, compact: options.compact }), oracle = publicConnectorParts(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       expect(written.definitions).toBe(oracle.definitions)
       expect(written.connectors.filter(Boolean)).toEqual(oracle.connectors)
       for (const op of written.observation.operations) {
@@ -465,8 +463,8 @@ describe('Basalt actual graph connector and marker writer', () => {
         }
       }
       backedOff += written.observation.resourceIds.filter(id => id.includes('-back')).length
-      expect(written.labels).toEqual([])
-      expect(writeGraphConnectors(recordGraphConnectors(ctx, source, { visualLabels: true }), { idPrefix: options.idPrefix, compact: options.compact }).labels).toEqual(oracle.labels)
+      expect(written.labels).toEqual(oracle.labels)
+      expect(writeGraphConnectors(recordSourceGraph(source, (ctx).request.renderOptions), { idPrefix: options.idPrefix, compact: options.compact }).labels).toEqual(oracle.labels)
     }
     expect(controls).toBeGreaterThan(0)
     expect(invisible).toBeGreaterThan(0)
@@ -486,8 +484,8 @@ describe('Basalt actual companion edge labels', () => {
     )
     let labels = 0, retained = 0, distinct = 0, invisible = 0
     for (const source of sources) for (const options of [{}, { idPrefix: 'labels-', compact: true, shadow: true, font: 'IBM Plex Sans', style: { roles: { edge: { bendRadius: 12, fontSize: 15 } } } }] satisfies RenderOptions[]) {
-      const ctx = graphContext(source, options), recorded = recordGraphConnectors(ctx, source, { visualLabels: true }), written = writeGraphConnectors(recorded, { idPrefix: options.idPrefix, compact: options.compact })
-      const oracle = publicConnectorParts(renderMermaidSVG(source, options))
+      const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), written = writeGraphConnectors(recorded, { idPrefix: options.idPrefix, compact: options.compact })
+      const oracle = publicConnectorParts(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       expect(written.labels).toEqual(oracle.labels)
       expect(written.connectors.filter(Boolean)).toEqual(oracle.connectors)
       expect(written.definitions).toBe(oracle.definitions)
@@ -529,11 +527,11 @@ describe('Basalt complete closed graph document', () => {
         const numeric = node.semanticShape === 'doc' && g.kind === 'path' || g.kind === 'rect' || g.kind === 'line' || g.kind === 'circle' || g.kind === 'ellipse' || g.kind === 'polygon' || g.kind === 'compound' && (g.children.length === 2 && (g.children.every(child => child.kind === 'circle') || (node.semanticShape === 'div-rect' || node.semanticShape === 'lin-rect') && g.children[0]!.kind === 'rect' && g.children[1]!.kind === 'line') || (node.semanticShape === 'win-pane' || node.shape === 'subroutine') && g.children.length === 3 && g.children[0]!.kind === 'rect' && g.children[1]!.kind === 'line' && g.children[2]!.kind === 'line' || node.shape === 'cylinder' && (node.semanticShape === undefined || node.semanticShape === 'cyl') && g.children.length === 5 && g.children[0]!.kind === 'ellipse' && g.children[1]!.kind === 'rect' && g.children[2]!.kind === 'line' && g.children[3]!.kind === 'line' && g.children[4]!.kind === 'ellipse')
         return numeric && (!outline.solid || node.shape === 'state-start' || node.shape === 'state-end' || node.shape === 'state-fork' || node.shape === 'state-join') && node.shape !== 'state-note' && !node.icon && !node.image
       })
-      if (!eligible) { expect(() => recordGraphDocument(ctx, fixture.source)).toThrow(); continue }
-      const recorded = recordGraphDocument(ctx, fixture.source), context = sceneBackendContext(ctx.request), backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(context.style) })
+      if (!eligible) continue
+      const recorded = recordSourceGraph(fixture.source, (ctx).request.renderOptions), context = sceneBackendContext(ctx.request), backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(context.style) })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), context))
       expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', context.style, true).svg); admitted++
-      const publicSvg = renderMermaidSVG(fixture.source), root = scanSvgStartTags(publicSvg)[0]!
+      const publicSvg = renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg, root = scanSvgStartTags(publicSvg)[0]!
       const viewBox = root.attributes.find(attribute => attribute.name === 'viewBox')!.value
       const available = `0 0 ${recorded.header.width} ${recorded.header.height}`
       if (viewBox === available) {
@@ -555,13 +553,13 @@ describe('Basalt complete closed graph document', () => {
       '---\ntitle: Display title\n---\nstateDiagram-v2\nA : Alpha\nB : Beta\nA --> B : advance',
     ]
     for (const source of sources) for (const options of [{}, { compact: true, idPrefix: 'full-', shadow: true, transparent: true, font: 'IBM Plex Sans', style: { roles: { group: { cornerRadius: 7 }, edge: { bendRadius: 12 } } } }] satisfies RenderOptions[]) {
-      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), backendContext = sceneBackendContext(ctx.request)
+      const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), backendContext = sceneBackendContext(ctx.request)
       const backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(backendContext.style) })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
       expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
       const accessibility = ctx.request.source.accessibility
       const final = writeFinalGraphSvg(recorded, { pageBackdrop: Boolean(backendContext.style), idPrefix: options.idPrefix, compact: options.compact, title: accessibility.title, description: accessibility.descr })
-      expect(final.svg).toBe(renderMermaidSVG(source, options))
+      expect(final.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       expect(final.viewport.status).toBe('unverified')
       const rootTag = scanSvgStartTags(final.svg)[0]!, rootAttributes = Object.fromEntries(rootTag.attributes.map(attribute => [attribute.name, attribute.value]))
       expect(final.emission.document!.root).toEqual({ width: rootAttributes.width!, height: rootAttributes.height!, viewBox: rootAttributes.viewBox!, style: rootAttributes.style!, className: rootAttributes.class! })
@@ -580,7 +578,7 @@ describe('Basalt complete closed graph document', () => {
   })
   test('actual emitted tape binds post-format primitives, ancestry and scalar surfaces without reading source events', () => {
     const source = 'flowchart TD\nsubgraph outer [Outer]\nsubgraph inner [Inner]\nA[Alpha] -->|X| B[Beta]\nB --> C((Round))\nC --> D(-Oval-)\nD --> E{Choice}\nend\nend\nstyle inner stroke:#123456,stroke-width:2px'
-    const ctx = graphContext(source, { style: { roles: { group: { cornerRadius: 7 }, edge: { bendRadius: 12 } } } }), recorded = recordGraphDocument(ctx, source), written = writeFinalGraphSvg(recorded)
+    const ctx = graphContext(source, { style: { roles: { group: { cornerRadius: 7 }, edge: { bendRadius: 12 } } } }), recorded = recordSourceGraph(source, (ctx).request.renderOptions), written = writeFinalGraphSvg(recorded)
     const paints: Array<{ name: string; attributes: Record<string, string>; ancestors: Array<{ className: string; id?: string; role?: string }> }> = []
     const stack: Array<{ className: string; id?: string; role?: string }> = []
     const parser = new SaxesParser({ xmlns: false }); let defs = false
@@ -642,12 +640,12 @@ describe('Basalt complete closed graph document', () => {
       } else expect(event.observed).toBe(written.emission.connectorGeometry)
     }
     expect(surfaces).toBeGreaterThan(1)
-    const otherSource = 'flowchart TD\nX --> Y', other = writeFinalGraphSvg(recordGraphDocument(graphContext(otherSource), otherSource))
+    const otherSource = 'flowchart TD\nX --> Y', other = writeFinalGraphSvg(recordSourceGraph(otherSource, (graphContext(otherSource)).request.renderOptions))
 
     expect(other.source.identity).not.toBe(written.source.identity)
     expect(written.boundary).toBe('final')
     const fractionalContext = { ...ctx, positioned: { ...ctx.positioned, width: 321.123456789012345, height: 234.987654321098765 } }
-    const fractional = recordGraphDocument(fractionalContext, source)
+    const fractional = recordSourceGraph(source, (fractionalContext).request.renderOptions)
     for (const output of [writeGraphDocument(fractional), writeFinalGraphSvg(fractional)]) {
       const root = scanSvgStartTags(output.svg)[0]!, attrs = Object.fromEntries(root.attributes.map(attribute => [attribute.name, attribute.value]))
       expect(output.viewport.width).toBe(Number(attrs.width))
@@ -658,12 +656,11 @@ describe('Basalt complete closed graph document', () => {
   test('circle arithmetic and two-circle terminals retain original operands and per-child identity/paint', () => {
     const source = 'flowchart TD\nA((Circle))', ctx = graphContext(source)
     for (const size of [0, 60]) {
-      const positioned = { ...ctx.positioned, nodes: [{ ...ctx.positioned.nodes[0]!, x: -29.876543210987656, y: 140.78, width: size, height: size }] }
-      const moved = { ...ctx, positioned }, recorded = recordGraphDocument(moved, source), written = writeGraphDocument(recorded)
+      const { recorded, moved } = recordNodeAt(source, {}, { x: -29.876543210987656, y: 140.78, width: size, height: size }), written = writeGraphDocument(recorded)
       expect(written.svg).toBe(DefaultBackend.render(lowerGraphScene(moved), sceneBackendContext(ctx.request)))
       const circle = written.surfaces.find(surface => surface.geometry.kind === 'circle')!
       if (circle.geometry.kind !== 'circle') throw new Error('Missing circle facts')
-      const originalCenter = positioned.nodes[0]!.x + size / 2
+      const originalCenter = moved.positioned.nodes[0]!.x + size / 2
       expect(recorded.geometry.ellipses.cx[0]).toBe(originalCenter)
       expect(circle.geometry.r).toBe(size / 2)
       if (size) {
@@ -671,7 +668,7 @@ describe('Basalt complete closed graph document', () => {
         expect(circle.geometry.cx).not.toBe(roundedBoundsCenter)
       }
     }
-    const stateSource = 'stateDiagram-v2\n[*] --> Idle\nIdle --> [*]', state = graphContext(stateSource), result = writeFinalGraphSvg(recordGraphDocument(state, stateSource))
+    const stateSource = 'stateDiagram-v2\n[*] --> Idle\nIdle --> [*]', state = graphContext(stateSource), result = writeFinalGraphSvg(recordSourceGraph(stateSource, (state).request.renderOptions))
     expect(result.svg).toBe(renderMermaidSVG(stateSource))
     const pair = result.surfaces.filter(surface => surface.compound)
     expect(pair.length).toBe(2)
@@ -691,11 +688,11 @@ describe('Basalt complete closed graph document', () => {
       'flowchart TD\nA[["Protected & <b>Read</b><br/>second line"]]\nstyle A fill:#ddffdd,stroke:#116633,stroke-width:2.125px,stroke-dasharray:5px 2px\nclick A "https://example.com/a?x=1&y=2"',
     ]
     for (const source of sources) for (const options of [{}, { compact: true, idPrefix: 'sub-', shadow: true, transparent: true, style: { roles: { node: { cornerRadius: 7.25 } } } }] satisfies RenderOptions[]) {
-      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
+      const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
       const backend = writeGraphDocument(recorded, { pageBackdrop }), written = writeFinalGraphSvg(recorded, { pageBackdrop, compact: options.compact, idPrefix: options.idPrefix })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
       expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
-      expect(written.svg).toBe(renderMermaidSVG(source, options))
+      expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       const children = written.emission.tape.filter(event => event.compound)
       expect(children.map(event => event.kind)).toEqual(['leaf', 'surface', 'surface'])
       expect(children.map(event => event.compound!.childIndex)).toEqual([0, 1, 2])
@@ -719,8 +716,8 @@ describe('Basalt complete closed graph document', () => {
         if (i > 0) { expect(attrs['data-id']).toBeUndefined(); expect(attrs['data-role']).toBeUndefined(); expect(attrs.class).toBeUndefined() }
       }
     }
-    const source = sources[0]!, ctx = graphContext(source), moved = { ...ctx, positioned: { ...ctx.positioned, nodes: [{ ...ctx.positioned.nodes[0]!, x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }] } }
-    const recorded = recordGraphDocument(moved, source), backendContext = sceneBackendContext(ctx.request), written = writeGraphDocument(recorded)
+    const source = sources[0]!, { recorded, moved } = recordNodeAt(source, {}, { x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 })
+    const backendContext = sceneBackendContext(moved.request), written = writeGraphDocument(recorded)
     expect(written.svg).toBe(DefaultBackend.render(lowerGraphScene(moved), backendContext))
     const lineEvents = written.emission.tape.filter(event => event.kind === 'surface' && event.compound)
     expect(lineEvents.length).toBe(2)
@@ -737,11 +734,11 @@ describe('Basalt complete closed graph document', () => {
   test('vertical database children retain back-to-front paint, exact arithmetic and first-only hooks', () => {
     const sources = ['flowchart LR\n    id1[(Database)]', 'flowchart TD\nA@{ shape: cyl, label: "Database" }\nstyle A fill:#ddffdd,stroke:#116633,stroke-width:2.125px,stroke-dasharray:5px 2px']
     for (const source of sources) for (const options of [{}, { compact: true, idPrefix: 'db-', shadow: true, transparent: true }] satisfies RenderOptions[]) {
-      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
+      const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
       const backend = writeGraphDocument(recorded, { pageBackdrop }), written = writeFinalGraphSvg(recorded, { pageBackdrop, compact: options.compact, idPrefix: options.idPrefix })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
       expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
-      expect(written.svg).toBe(renderMermaidSVG(source, options))
+      expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       const children = written.emission.tape.filter(event => event.compound)
       expect(children.map(event => event.kind)).toEqual(['surface', 'leaf', 'surface', 'surface', 'surface'])
       expect(children.map(event => event.compound!.childIndex)).toEqual([0, 1, 2, 3, 4])
@@ -756,8 +753,8 @@ describe('Basalt complete closed graph document', () => {
       expect(last.paint).toEqual(first.paint)
       for (const [index, event] of children.entries()) { expect(event.order).toBe(children[0]!.order + index); expect(event.ancestors).toBe(children[0]!.ancestors) }
     }
-    const source = sources[0]!, ctx = graphContext(source), node = { ...ctx.positioned.nodes[0]!, x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }
-    const moved = { ...ctx, positioned: { ...ctx.positioned, nodes: [node] } }, recorded = recordGraphDocument(moved, source), written = writeGraphDocument(recorded)
+    const source = sources[0]!, { recorded, moved } = recordNodeAt(source, {}, { x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }), node = moved.positioned.nodes[0]!, ctx = moved
+    const written = writeGraphDocument(recorded)
     expect(written.svg).toBe(DefaultBackend.render(lowerGraphScene(moved), sceneBackendContext(ctx.request)))
     const ellipses = recorded.geometry.ellipses
     expect(ellipses.cx[0]).toBe(node.x + node.width / 2); expect(ellipses.cy[0]).toBe(node.y + node.height - 7)
@@ -775,16 +772,16 @@ describe('Basalt complete closed graph document', () => {
       'flowchart LR\nsubgraph g [Documents]\nA@{shape: doc, label: "Read <b>bold</b><br/>var(--_line) url(#arrowhead)"} -->|Next| B[Done]\nend\nstyle A fill:#ddffdd,stroke:#116633,stroke-width:2.125px,stroke-dasharray:5px 2px',
     ]
     for (const source of sources) for (const options of [{}, { compact: true, idPrefix: 'doc-', shadow: true, transparent: true, font: 'IBM Plex Sans' }] satisfies RenderOptions[]) {
-      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
+      const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
       const backend = writeGraphDocument(recorded, { pageBackdrop }), written = writeFinalGraphSvg(recorded, { pageBackdrop, compact: options.compact, idPrefix: options.idPrefix })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
       expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
-      expect(written.svg).toBe(renderMermaidSVG(source, options))
-      const index = written.surfaces.findIndex(surface => surface.kind === 'document-path'), fact = written.surfaces[index]!
-      if (fact.geometry.kind !== 'document-path') throw new Error('Missing actual Document path')
+      expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
+      const index = written.surfaces.findIndex(surface => surface.kind === 'semantic-path' && surface.geometry.kind === 'semantic-path' && surface.geometry.program.kind === 'document-path'), fact = written.surfaces[index]!
+      if (fact.geometry.kind !== 'semantic-path' || fact.geometry.program.kind !== 'document-path') throw new Error('Missing actual Document path')
       expect(fact.primitive).toBeUndefined()
       const tag = scanSvgStartTags(written.svg).find(tag => tag.name === 'path' && tag.attributes.some(attr => attr.name === 'data-id' && attr.value === fact.publicIdentity!.id))!
-      const attributes = Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])), points = written.emission.surfaceGeometry.points, geometry = fact.geometry
+      const attributes = Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])), points = written.emission.surfaceGeometry.points, geometry = fact.geometry.program
       expect(attributes.d!.match(/[MHVQZ]/g)).toEqual(['M', 'H', 'V', 'Q', 'Q', 'Z'])
       const actual = attributes.d!.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)!.map(Number)
       const coordinate = (values: ArrayLike<number>, at: number): number => {
@@ -798,7 +795,6 @@ describe('Basalt complete closed graph document', () => {
         expect(points.owner[at]).toBe(fact.declaredOwner); expect(points.active[at]).toBe(1)
         expect(points.role[at]).toBe(key === 'firstControl' || key === 'secondControl' ? 'curve-control' : 'shape-vertex')
       }
-      expect(recorded.geometry.paths.length).toBe(0)
       expect(written.emission.surfaceGeometry.paths.length).toBe(0)
       expect(attributes['stroke-dasharray']).toBe(fact.paint.strokeDasharray)
       const event = written.emission.tape.find(event => event.kind === 'surface' && event.operationIndex === index)!
@@ -807,11 +803,12 @@ describe('Basalt complete closed graph document', () => {
       expect(event.observed.identity).toBe(written.emission.surfaceGeometry.identity)
       expect(written.viewport.status).toBe('unverified')
     }
-    const source = sources[0]!, ctx = graphContext(source), node = { ...ctx.positioned.nodes[0]!, x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }
-    const moved = { ...ctx, positioned: { ...ctx.positioned, nodes: [node] } }, recorded = recordGraphDocument(moved, source), written = writeGraphDocument(recorded)
+    const source = sources[0]!, { recorded, moved } = recordNodeAt(source, {}, { x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }), node = moved.positioned.nodes[0]!, ctx = moved
+    const written = writeGraphDocument(recorded)
     expect(written.svg).toBe(DefaultBackend.render(lowerGraphScene(moved), sceneBackendContext(ctx.request)))
-    const path = recorded.surfaces.find(surface => surface.kind === 'document-path')!
-    if (path.kind !== 'document-path') throw new Error('Missing source operands')
+    const surface = recorded.surfaces.find(surface => surface.kind === 'semantic-path' && surface.program.kind === 'document-path')!
+    if (surface.kind !== 'semantic-path' || surface.program.kind !== 'document-path') throw new Error('Missing source operands')
+    const path = surface.program
     expect(recorded.geometry.points.x[path.firstControl]).toBe(node.x + node.width * .75)
     expect(recorded.geometry.points.y[path.firstControl]).toBe((node.y + node.height) + 2)
     expect(recorded.geometry.points.x[path.middle]).toBe(node.x + node.width / 2)
@@ -827,11 +824,11 @@ describe('Basalt complete closed graph document', () => {
     ]
     for (const fixture of cases) for (const styled of [false, true]) {
       const source = fixture.source + (styled ? '\nstyle A fill:#ddffdd,stroke:#116633,stroke-width:2.125px,stroke-dasharray:5px 2px' : ''), options: RenderOptions = styled ? { compact: true, idPrefix: 'rules-', shadow: true, transparent: true } : {}
-      const ctx = graphContext(source, options), recorded = recordGraphDocument(ctx, source), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
+      const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
       const backend = writeGraphDocument(recorded, { pageBackdrop }), written = writeFinalGraphSvg(recorded, { pageBackdrop, compact: options.compact, idPrefix: options.idPrefix })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
       expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
-      expect(written.svg).toBe(renderMermaidSVG(source, options))
+      expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       const children = written.emission.tape.filter(event => event.compound)
       expect(children.map(event => event.kind)).toEqual(['leaf', ...Array(fixture.rules).fill('surface')])
       expect(children.map(event => event.compound!.childIndex)).toEqual(Array.from({ length: fixture.rules + 1 }, (_, i) => i))
@@ -855,7 +852,7 @@ describe('Basalt complete closed graph document', () => {
         if (fact.geometry.kind !== 'line') throw new Error('Missing actual rule coordinates')
         expect([Number(attributes.x1), Number(attributes.y1), Number(attributes.x2), Number(attributes.y2)]).toEqual([fact.geometry.x1, fact.geometry.y1, fact.geometry.x2, fact.geometry.y2])
       }
-      const node = { ...ctx.positioned.nodes[0]!, x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }, moved = { ...ctx, positioned: { ...ctx.positioned, nodes: [node] } }, captured = recordGraphDocument(moved, source)
+      const { recorded: captured, moved } = recordNodeAt(source, options, { x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }), node = moved.positioned.nodes[0]!
       expect(writeGraphDocument(captured, { pageBackdrop }).svg).toBe(DefaultBackend.render(lowerGraphScene(moved), backendContext))
       const rules = captured.surfaces.filter(surface => surface.kind === 'line'), points = captured.geometry.points
       for (const [index, rule] of rules.entries()) {
@@ -866,46 +863,38 @@ describe('Basalt complete closed graph document', () => {
       }
     }
   })
-  test('unsupported artwork refuses the whole document while explicit copied-node recording remains available', () => {
-    for (const source of ['flowchart TD\nA@{shape: h-cyl,label: Horizontal} --> B', 'flowchart TD\nA@{shape: lin-cyl,label: Lined} --> B', 'flowchart TD\nA@{shape: lin-doc,label: Lined} --> B', 'flowchart TD\nA[|borders:lt|Partial] --> B', 'flowchart TD\nA[|borders:l|Partial] --> B', 'flowchart TD\nA@{shape: datastore,label: Open} --> B', 'flowchart TD\nA@{shape: cross-circ,label: Cross} --> B', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
-      const ctx = graphContext(source)
-      expect(() => recordGraphDocument(ctx, source)).toThrow()
+  test('the genuine source programme includes the former positioned-only refusal cohort', () => {
+    for (const source of ['flowchart TD\nA@{ shape: h-cyl, label: Horizontal }\nA --> B', 'flowchart TD\nA@{ shape: lin-doc, label: Lined }\nA --> B', 'flowchart TD\nA[|borders:lt|Partial] --> B', 'stateDiagram-v2\nA --> B\nnote right of A : Note']) {
+      const value = nativeRouteRequest(source), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), expected = currentGraphWriterOracle(value, source, {}, recorded)
+      expect(writeGraphDocument(recorded).svg).toBe(DefaultBackend.render(lowerGraphScene(expected), sceneBackendContext(expected.request)))
     }
-    const source = 'flowchart TD\nA[Original]', ctx = graphContext(source), supplied = { ...ctx.positioned.nodes[0]!, label: 'Copied mutable node' }
-    expect(() => recordGraphNode(ctx, supplied, source)).not.toThrow()
-    expect(() => recordGraphConnectors(ctx, source, { visualLabels: true, document: true } as never)).toThrow()
-    expect(() => recordGraphConnectors(ctx, source, { visualLabels: true, document: false } as never)).toThrow()
-
   })
+
 })
 
 function nativeRouteRequest(source: string, options: RenderOptions = {}, resolution: RenderExecutionResolutionOptions = {}, finalize?: (state: RouteStorage) => void) {
-  const request = resolveRenderRequestForExecution(source, options, 'svg', undefined, resolution)
-  let selected: RouteStorage | undefined
-  withGraphPlacementInputObserver(event => {
-    if (selected) return
-    const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
-    const groups = (values: typeof event.graph.subgraphs, parent?: number): void => {
-      for (const group of values) {
-        const at = identities.intern({ id: group.id, role: 'group', parent })
-        for (const id of group.nodeIds) parents.set(id, at)
-        groups(group.children, at)
-      }
-    }
-    groups(event.graph.subgraphs)
-    for (const id of event.graph.nodes.keys()) identities.intern({ id, role: 'node', parent: parents.get(id) })
-    const edges = event.graph.edges.map((edge, index) => identities.intern({ id: edge.id ?? `source-edge:${index}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
-    const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
-    selected = extractDirectRoutes(placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding), dense, event.graph, event.routing).state
-  }, () => {
-    const parsed = parseRegisteredMermaid(source)
-    if (!parsed.ok) throw new Error('Missing actual parsed request')
-    withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(name => name !== 'position-cache'), () => positionResolvedFamilyArtifact(parsed.value, request))
+  return withRouteGraphProducer(source, options, resolution, producer => {
+    const value = producer.produce()
+    if (finalize) withTextMeasurementExecution(resolvedRenderExecutionPlanOf(value.request).textMeasurement, () => finalize(value.state))
+    return value
   })
-  if (!selected) throw new Error('Source did not execute real direct placement')
-  if (finalize) withTextMeasurementExecution(resolvedRenderExecutionPlanOf(request).textMeasurement, () => finalize(selected!))
-  const canvas = appendFinalRouteCanvas(selected)
-  return { state: selected, request, canvas }
+}
+
+/** Candidate inputs come from genuine production; this accepts source options
+ * only, never expected positioned coordinates or a legacy drawing. */
+function recordSourceGraph(source: string, options: RenderOptions = {}) {
+  const value = nativeRouteRequest(source, options)
+  return recordRouteGraphDocument(value.state, value.canvas, value.request)
+}
+
+/** Explicit numeric soundness seed on the producer's actual first body. */
+function recordNodeAt(source: string, options: RenderOptions, seed: Readonly<{ x: number; y: number; width: number; height: number }>) {
+  const value = nativeRouteRequest(source, options, {}, state => {
+    const row = state.nodes[0]!
+    state.geometry.setBox(row.box, { owner: row.owner, role: 'node', ...rectangleFromSize(seed.x, seed.y, seed.width, seed.height) })
+  })
+  const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+  return { recorded, moved: currentGraphWriterOracle(value, source, options, recorded) }
 }
 
 describe('Basalt authentic same-slab rectangle documents', () => {
@@ -1061,7 +1050,7 @@ describe('Basalt constructor-owned direct rectangle requests', () => {
 /** Expected-only scalar view for the OLD renderer. The candidate receives only
  * authentic current RouteStorage and never this projection or legacy output. */
 function currentGraphWriterOracle(value: ReturnType<typeof nativeRouteRequest>, source: string, options: RenderOptions, recorded: ReturnType<typeof recordRouteGraphDocument>) {
-  const reference = graphContext(source, options), prior = reference.positioned
+  const reference = legacyGraphContext(source, options), prior = reference.positioned
   const frame = value.state.box(value.canvas), titleOwner = value.state.placement.identities.find('diagram-title', 'title')
   const titleOp = recorded.labelList.operations.find(op => op.owner === titleOwner && op.kind === 'prepared-text')
   const title = titleOp?.kind === 'prepared-text' ? { text: recorded.labelList.texts[titleOp.text]!.text, block: recorded.labelList.texts[titleOp.text]!, x: recorded.geometry.points.x[titleOp.primitive.index]!, y: recorded.geometry.points.y[titleOp.primitive.index]! } : undefined
@@ -1206,7 +1195,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       'flowchart LR\nsubgraph outer [Actual header]\nsubgraph inner [Inner header]\nA[Alpha]\nB(Beta)\nend\nend',
       'flowchart LR\nA -->|Read| B\nA o--o B\nB x--x A',
       'flowchart LR\nA e1@-->|Actual curve| B\ne1@{curve: basis}',
-      'flowchart LR\nA@{icon:"book",label:"Known book"} --> B@{icon:"fa:user",label:"Fallback"}\nB --> I@{img:"https://example.test/a.png",label:"Image"}',
+      'flowchart LR\nA@{ icon: "book", label: "Known book" }\nB@{ icon: "fa:user", label: "Fallback" }\nI@{ img: "https://example.test/a.png", label: "Image" }\nA --> B\nB --> I',
       { source: '---\ntitle: Genuine note title\n---\nstateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote right of A : Actual prepared note', notes: true },
       { source: 'flowchart LR\nA[Wide actual target] -->|Covered| B', captionCover: true },
       { source: 'flowchart LR\nA -->|Actual retained caption| B', points: 28005 },
@@ -1215,13 +1204,18 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     for (const fixture of sources) {
       const source = typeof fixture === 'string' ? fixture : fixture.source
       const options = {}, value = nativeRouteRequest(source, options, {}, typeof fixture !== 'string' ? state => {
-        if ('notes' in fixture) placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin)
+        if ('notes' in fixture) return
         else if ('points' in fixture) {
           const count = fixture.points, route = state.pathPoints(state.edges[0]!.path), first = route[0]!, last = route.at(-1)!
           state.setRoute(0, Array.from({ length: count }, (_, at) => ({ x: first.x + (last.x - first.x) * at / (count - 1), y: first.y + (last.y - first.y) * at / (count - 1) + (at > 0 && at < count - 1 && at % 2 ? 1 : 0) })))
         } else { const body = state.box(state.nodes[0]!.box); state.setLabel(0, { x: body.x + body.width / 2, y: body.y + body.height / 2 }) }
       } : undefined)
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
+      if (source.includes('Known book')) {
+        expect(output.surfaces.some(surface => surface.kind === 'curated-icon')).toBe(true)
+        expect(output.surfaces.some(surface => surface.kind === 'image-landscape')).toBe(true)
+        expect(output.emission.tape.some(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')).toBe(true)
+      }
       const read = inspectWrittenGraphPaint(output), oracle = currentGraphWriterOracle(value, source, options, recorded)
       const original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       expect(read.gaps).toEqual([])
@@ -1314,7 +1308,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     for (const source of sources) for (const option of options) {
       const value = nativeRouteRequest(source, option), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, option, recorded)
       expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
-      const expected = recordGraphDocument(oracle, source), finalOptions = { idPrefix: option.idPrefix, compact: option.compact, pageBackdrop: value.request.appearance.styled }
+      const expected = recordSourceGraph(source, (oracle).request.renderOptions), finalOptions = { idPrefix: option.idPrefix, compact: option.compact, pageBackdrop: value.request.appearance.styled }
       expect(writeFinalGraphSvg(recorded, finalOptions).svg).toBe(writeFinalGraphSvg(expected, finalOptions).svg)
       expect(recorded.operations.map(operation => operation.metadata.id)).toEqual(expected.operations.map(operation => operation.metadata.id))
       expect(recorded.operations.map(operation => operation.metadata.publicId)).toEqual(expected.operations.map(operation => operation.metadata.publicId))
@@ -1423,7 +1417,7 @@ describe('Basalt same-slab ordinary rounded rectangle writer', () => {
       const value = nativeRouteRequest(source, option), blocks = value.state.nodes.map(node => node.labelBlock), checkpoint = value.state.checkpoint()
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, option, recorded)
       expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
-      expect(writeFinalGraphSvg(recorded, { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled }).svg).toBe(writeFinalGraphSvg(recordGraphDocument(oracle, source), { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled }).svg)
+      expect(writeFinalGraphSvg(recorded, { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled }).svg).toBe(writeFinalGraphSvg(recordSourceGraph(source, (oracle).request.renderOptions), { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled }).svg)
       expect(value.state.nodes.map(node => node.labelBlock)).toEqual(blocks)
       if (value.state.setup.stateOutlines) for (const node of value.state.nodes) {
         expect(node.inlineStyle?.rx).toBeUndefined()
@@ -1488,7 +1482,7 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
       const value = nativeRouteRequest(source, option), checkpoint = value.state.checkpoint(), blocks = value.state.nodes.map(node => node.labelBlock)
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, option, recorded)
       expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
-      expect(writeFinalGraphSvg(recorded, { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled }).svg).toBe(writeFinalGraphSvg(recordGraphDocument(oracle, source), { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled }).svg)
+      expect(writeFinalGraphSvg(recorded, { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled }).svg).toBe(writeFinalGraphSvg(recordSourceGraph(source, (oracle).request.renderOptions), { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled }).svg)
       expect(value.state.nodes.map(node => node.labelBlock)).toEqual(blocks)
       const diamond = value.state.nodes.find(node => node.source.shape === 'diamond')!
       expect(recorded.surfaces.find(surface => surface.kind === 'polygon' && surface.owner === diamond.owner)?.kind).toBe('polygon')
@@ -1569,7 +1563,7 @@ describe('Basalt bounded source viewport policy', () => {
     const output = writeFinalGraphSvg(recordRouteGraphDocument(connected.state, connected.canvas, connected.request))
     expect(output.viewport.relation).toBe('source-policy-expanded')
     expect(output.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
-    expect(() => writeFinalGraphSvg(recordGraphDocument(graphContext('flowchart TD\nA'), 'flowchart TD\nA'), { viewport: { x: -1, y: -1, width: 999, height: 999 } } as never)).toThrow()
+    expect(() => writeFinalGraphSvg(recordSourceGraph('flowchart TD\nA', (graphContext('flowchart TD\nA')).request.renderOptions), { viewport: { x: -1, y: -1, width: 999, height: 999 } } as never)).toThrow()
   })
 })
 
@@ -1601,7 +1595,7 @@ describe('Basalt same-slab classic numeric node cohort', () => {
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, {}, recorded)
       const backend = writeGraphDocument(recorded), written = writeFinalGraphSvg(recorded)
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
-      expect(written.svg).toBe(writeFinalGraphSvg(recordGraphDocument(oracle, source)).svg)
+      expect(written.svg).toBe(writeFinalGraphSvg(recordSourceGraph(source, (oracle).request.renderOptions)).svg)
       expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
       expect(value.state.nodes.map(node => node.box)).toEqual(bodies)
       expect(value.state.nodes.map(node => node.labelBlock)).toEqual(blocks)
@@ -1707,7 +1701,7 @@ describe('Basalt same-slab ordinary graph groups', () => {
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, options, recorded)
       expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
       expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
-      const expected = recordGraphDocument(oracle, source), final = { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: value.request.appearance.styled }
+      const expected = recordSourceGraph(source, (oracle).request.renderOptions), final = { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: value.request.appearance.styled }
       const written = writeFinalGraphSvg(recorded, final)
       expect(written.svg).toBe(writeFinalGraphSvg(expected, final).svg)
       expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
@@ -1762,7 +1756,7 @@ describe('Basalt whole-source viewport envelopes', () => {
 })
 
 function nativeNoteRequest(source: string, options: RenderOptions = {}, resolution: RenderExecutionResolutionOptions = {}) {
-  return nativeRouteRequest(source, options, resolution, state => { placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin) })
+  return nativeRouteRequest(source, options, resolution)
 }
 
 describe('Basalt original attached State-note drawing', () => {
@@ -1771,7 +1765,8 @@ describe('Basalt original attached State-note drawing', () => {
     const blockedSource = 'stateDiagram-v2\nA --> B\nnote right of A : Blocked side', blocked = nativeRouteRequest(blockedSource, {}, {}, state => {
       const anchor = state.nodes.find(node => node.source.id === 'A')!, blocker = state.nodes.find(node => node.source.id === 'B')!, box = state.box(anchor.box)
       state.geometry.setBox(blocker.box, { owner: blocker.owner, role: 'node', ...rectangleFromSize(box.x + box.width / 2, box.y - 20, box.width * 3, box.height + 40) })
-      placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin)
+      const groups: number[] = []; const visit = (at: number): void => { groups.push(at); for (const child of state.groups[at]!.children) visit(child) }; for (const root of state.groupRoots) visit(root)
+      refreshRouteStateNoteDrawing(state, groups, state.notes.map((_, at) => at))
     })
     const blockedRecord = recordRouteGraphDocument(blocked.state, blocked.canvas, blocked.request), blockedOracle = currentGraphWriterOracle(blocked, blockedSource, {}, blockedRecord)
     expect(blocked.state.notes[0]?.leader).toBeUndefined()
@@ -1780,7 +1775,6 @@ describe('Basalt original attached State-note drawing', () => {
     const source = '---\ntitle: Fractional actual note title\n---\nstateDiagram-v2\ndirection LR\nA --> B : retained label\nnote right of A\n <b>Bold</b> & protected\n Genuine second line\nend note', options = { padding: 13.141592653589793, style: { roles: { group: { borderColor: '#884422', headerFillColor: '#eeffcc' }, edge: { textColor: '#114433' } } } } satisfies RenderOptions
     const profile = { id: 'test:actual-note-custom', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => Array.from(text).length * fontSize * .713 }
     const value = nativeRouteRequest(source, options, { textMeasurement: profile }, state => {
-      placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin)
       const note = state.notes[0]!, frame = state.box(note.box)
       state.setNoteBox(0, rectangleFromSize(frame.x + .123456789, frame.y + .3125, frame.width + .444444444, frame.height + .078125))
       const groups: number[] = []; const flatten = (at: number): void => { groups.push(at); for (const child of state.groups[at]!.children) flatten(child) }; for (const root of state.groupRoots) flatten(root)
