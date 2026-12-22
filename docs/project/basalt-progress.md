@@ -90,6 +90,37 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Actual conditional viewport outcomes retained
+
+- Integrated841019fdb ase55f83377. Source viewport consumes authentic emitted
+  components, existing paid work observations and original occurrence context;
+  conditional/nonpainting occurrences follow the original decision. Emission
+  work is retained once inside the existing component authority, reauthenticated
+  before reuse. Numeric envelope arithmetic and lane-path/-90 helpers are unchanged.
+- Original128px stroke/28,005-point exhaustion exposed four admitted final-byte
+  mismatches: source fixed viewport versus direct expansion. Clean c627/9dd
+  now matches all four for bytes/extrema/policy/full receipts/work; four original
+  rounded-path refusals remain separately confirmed at backend AND public gates.
+  The generic runner still exits1 for its old huge-only refusal classifier;
+  an explicit structured domain assertion exits0. No refusal is relabeled a pass.
+- Primary235:227 admitted full receipts/evidence/prefix exact plus8 old refusals;
+  source216 raw joins/208 admitted output and64 known-failure cases remain exact.
+  Full-native SHA0c197dbdb30e781770d125236852a946aa83179a5846eb162fd76c4aa46e4689.
+  Root118 tests/23,880 assertions across writer/Swimlane/viewport/cache pass,
+  lint4 and serial core then pinned repo pass; conditional-viewport-integration-*
+  retains results. No new public selection or performance qualification.
+- Final security/digest checkpoint07ca is HELD despite curated208/64 matches.
+  Independent final-options-proxy-review demonstrates false request association:
+  caller options return actual- for the retained snapshot, foreign- for writing,
+  and completion accepts the foreign IDs. Repair must capture actual consumed
+  values at original Get sites, preserving low-level behavior and rejecting
+  unstable recipes. No new gate/status promotion is adopted from07ca.
+- Soft-hyphen constructor repair is also held for actual allocation provenance.
+  coalesced-proxy-origin-review proves a privately immutable normal-prototype
+  Proxy can return the native filter yet dispatch foreign species to a borrowed
+  mutable array. Array birth alone cannot grant immutable custody. Existing
+  owner-slot provenance repair is active; unknown overrides remain unqualified.
+
 ### 2026-12-22 — Warm Swimlane and original cold viewport search integrated
 
 - Integrated843/b3/35 as2c9a4155a/f36d24d63/458868790. Original closed lane
