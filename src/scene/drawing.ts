@@ -23,6 +23,11 @@ export function drawingHeaderFields(family: string, width: number, height: numbe
 export type GraphRectangleGeometryProgram = (write: (key: 'kind' | 'x' | 'y' | 'width' | 'height' | 'rx' | 'ry', value: 'rect' | number) => void) => void
 export type GraphDiamondGeometryProgram = (write: (key: 'kind' | 'points', value: 'polygon' | ReturnType<typeof diamondDrawingVertices>) => void) => void
 
+/** The original normalized shell fields. Open/close slots refer to the
+ * actual constructor-owned group emission; they are strings in the legacy
+ * adapter and opaque owned handles in the direct counter. */
+export type GraphGroupFieldProgram = <S, C>(open: S, close: S, children: C, write: marks.MarkFieldWrite) => void
+
 /** One lowering program, with a consumer selected before any marks are built. */
 export interface DrawingDocument<T> extends Omit<SceneDoc, 'parts'> { parts: T[] }
 /** Recipe of the existing common document shell. No custom CSS, overrides or
@@ -218,12 +223,12 @@ export type DrawingFactory<T> = {
 } & {
   commonDocumentOpen?(recipe: CommonDocumentRecipe): T
   graphDocumentOpen?(recipe: CommonDocumentRecipe): T
-  graphSubgraphGroup?(recipe: GraphSubgraphGroupRecipe<T>): T
-  graphStateNoteGroup?(recipe: GraphStateNoteGroupRecipe<T>): T
+  graphSubgraphGroup?(recipe: GraphSubgraphGroupRecipe<T>, source?: GraphGroupFieldProgram): T
+  graphStateNoteGroup?(recipe: GraphStateNoteGroupRecipe<T>, source?: GraphGroupFieldProgram): T
   graphHeaderBand?(recipe: GraphHeaderBandRecipe): T
   graphDocumentNodePath?(recipe: GraphDocumentNodePathRecipe): T
-  graphNodeGroup?(recipe: GraphNodeGroupRecipe<T>): T
-  graphEdgeLabelGroup?(recipe: GraphEdgeLabelGroupRecipe<T>): T
+  graphNodeGroup?(recipe: GraphNodeGroupRecipe<T>, source?: GraphGroupFieldProgram): T
+  graphEdgeLabelGroup?(recipe: GraphEdgeLabelGroupRecipe<T>, source?: GraphGroupFieldProgram): T
   graphMarkerDefinitions?(recipe: GraphMarkerDefinitionsRecipe): T
   graphConnector?(recipe: GraphConnectorRecipe): T
   group(fields: Omit<Parameters<typeof marks.group>[0], 'children'> & { children: Array<{ node: T; indent: number }> }): T

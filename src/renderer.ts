@@ -1,7 +1,10 @@
+import { visitGroupMarkFields } from './scene/marks.ts'
+import type { SvgSemanticIdentity } from './scene/identity.ts'
+import type { SceneOwner, SceneRole } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphImagePlaceholderRecipe, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphImagePlaceholderRecipe, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -77,6 +80,17 @@ export function graphDrawingAppearance(ctx: Pick<RenderContext<PositionedGraph>,
     ?? (options as RenderOptions & { stateVisual?: ResolvedStateVisualConfig }).stateVisual
   return { font: colors.font ?? 'Inter', transparent: options.transparent ?? false, stateVisual,
     style: resolveRenderStyle(options, stateVisual?.styleDefaults, resolved.styleFace) }
+}
+
+/** The original shell field schema over this producer's actual identity.
+ * Created only for the selected typed consumer, with immutable operation
+ * references replacing its scalar open/close slots during accounting. */
+function graphGroupFieldProgram(id: string, role: SceneRole, identity: SvgSemanticIdentity, channels?: SemanticChannels, owner?: SceneOwner, join = '\n'): GraphGroupFieldProgram {
+  if (identity.classNames) Object.freeze(identity.classNames)
+  Object.freeze(identity)
+  const fields = Object.freeze({ id, role, channels }), subject = Object.freeze(owner ?? { id: identity.id, role: identity.role })
+  const program: GraphGroupFieldProgram = (open, close, children, write) => visitGroupMarkFields(fields, open, close, children, join, identity, subject, undefined, write)
+  return Object.freeze(program)
 }
 
 /** The actual common header, independent of any positioned graph carrier. */
@@ -308,7 +322,7 @@ function renderGroupFromSource<T, Ref>(marks: DrawingFactory<T>, access: GraphGr
   // the parent composite draws dashed separators between them instead. Nested
   // composites inside a region still render normally.
   if (group.concurrencyRegion) {
-    if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'concurrency-region', id: `group:${group.id}`, publicId: group.id, ...(parentId ? { parentId } : {}), poolLane: false, sideHeader: false, children: childRefs.map(child => ({ indent: 0, node: renderGroupFromSource(marks, access, child, context, group.id) })) })
+    if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'concurrency-region', id: `group:${group.id}`, publicId: group.id, ...(parentId ? { parentId } : {}), poolLane: false, sideHeader: false, children: childRefs.map(child => ({ indent: 0, node: renderGroupFromSource(marks, access, child, context, group.id) })) }, graphGroupFieldProgram(`group:${group.id}`, 'group', { id: group.id, role: 'group', classNames: ['concurrency-region'] }))
     return marks.group({
       id: `group:${group.id}`,
       role: 'group',
@@ -441,7 +455,7 @@ function renderGroupFromSource<T, Ref>(marks: DrawingFactory<T>, access: GraphGr
     children.push({ indent: 0, node: renderGroupFromSource(marks, access, child, { ...context, backdrop: surface }, group.id) })
   }
 
-  if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'subgraph', id: `group:${group.id}`, publicId: group.id, label: group.label, ...(parentId ? { parentId } : {}), poolLane: Boolean(group.poolLane), sideHeader: Boolean(group.sideHeader), children })
+  if (marks.graphSubgraphGroup) return marks.graphSubgraphGroup({ kind: 'subgraph', id: `group:${group.id}`, publicId: group.id, label: group.label, ...(parentId ? { parentId } : {}), poolLane: Boolean(group.poolLane), sideHeader: Boolean(group.sideHeader), children }, !group.poolLane && !group.sideHeader ? graphGroupFieldProgram(`group:${group.id}`, 'group', { id: group.id, role: 'group', classNames: ['subgraph'] }) : undefined)
   return marks.group({
     id: `group:${group.id}`,
     role: 'group',
@@ -582,7 +596,7 @@ export function renderStateNoteFromSource<T, Ref>(marks: DrawingFactory<T>, sour
   children.push({ indent: 2, node: source.shape(marks, reference, { id: `${sceneId}:rect`, role: 'note', geometry: { kind: 'polygon', points: noteOutline(x, y, w, h) }, paint: { fill: rawFill, stroke: rawStroke, strokeWidth: String(STROKE_WIDTHS.innerBox) } }) })
   const anchor = source.anchor(reference)
   children.push({ indent: 2, node: source.text(marks, reference, { id: `${sceneId}:text`, role: 'label', text: displayText, block: textBlock, x: anchor.x, y: anchor.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint: { fill: rawTextColor } }) })
-  if (marks.graphStateNoteGroup) return marks.graphStateNoteGroup({ id: sceneId, publicId: note.id, target: note.target, side: note.side, children })
+  if (marks.graphStateNoteGroup) return marks.graphStateNoteGroup({ id: sceneId, publicId: note.id, target: note.target, side: note.side, children }, graphGroupFieldProgram(sceneId, 'note', { id: note.id, role: 'note', classNames: ['state-note'] }))
   return marks.group({ id: sceneId, role: 'note', open: `<g class="state-note" data-id="${escapeAttr(note.id)}" data-target="${escapeAttr(note.target)}" data-side="${note.side}">`, close: '</g>', children })
 }
 
@@ -794,7 +808,7 @@ function renderGraphEdgeLabel<T, Ref>(marks: DrawingFactory<T>, source: GraphEdg
   if (marks.graphEdgeLabelGroup) return marks.graphEdgeLabelGroup({ id: sceneId, connectorSceneId, connector: connector as T,
     from: edge.source, to: edge.target, label: edge.label!,
     children: [{ indent: 2, node: halo }, { indent: 2, node: pill }, { indent: 2, node: content }],
-  })
+  }, graphGroupFieldProgram(sceneId, 'edge-label', { id: sceneId, role: 'edge-label', from: edge.source, to: edge.target, classNames: ['edge-label'] }))
   // Semantic wrapper: links label to its edge via data-from/data-to
   return marks.group({
     id: sceneId,
@@ -1048,7 +1062,7 @@ function renderNodeGroup<T>(marks: DrawingFactory<T>, node: GraphNodeDrawingMeta
       ...(floatingNoteId !== undefined ? { floatingNoteId } : {}), children, channels,
       ...(label && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: frame.x, y: frame.y, width: frame.width, height: frame.height } } } : {}),
     }
-    return marks.graphNodeGroup(recipe)
+    return marks.graphNodeGroup(recipe, graphGroupFieldProgram(recipe.id, recipe.role, { id: recipe.publicId, role: recipe.role, classNames: classAttr.split(' ') }, channels))
   }
   // data-semantic-shape names the Mermaid v11 `@{ shape }` id when the drawn
   // geometry is a mapping of it, so agents can explain the semantic shape
