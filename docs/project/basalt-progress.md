@@ -90,6 +90,48 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Warm Swimlane and original cold viewport search integrated
+
+- Integrated843/b3/35 as2c9a4155a/f36d24d63/458868790. Original closed lane
+  paths and raw-pivot -90 headers now write genuine warm Swimlane fields.
+  Root review rejected coordinate-equality frame reuse: all actual declared
+  derived operands now remain separate, including naturally coincident bodies/
+  outlines. Same closed literal driver feeds the existing bounds controller;
+  original wide-stroke envelopes and rotated prepared-text bounds are retained.
+- Clean35b/9dd:130 warm comparisons exact, including12 repaired wide-stroke
+  cases; source constructor/copy30/30 and four logical weights exact. Two direct
+  custom-profile cache-bypass refusals remain separate. Original b3 proof58
+  and12 failed wide-stroke cases are retained. No cold Swimlane or paint claim.
+- Integratedac9/6c/819 as7eaffa95f/3cd30abd4/af0c5f3fa. Original viewport
+  wrapping/search uses actual direct candidates, titles before fit comparison,
+  fresh per-trial marker execution and root-live handles. Only the winner
+  prepares/draws/publishes; ended marker eligibility is never renewed. State
+  keeps ordinary no-search behavior. The non-viewport cache branch is unchanged.
+- Root found raw callback search escaped its budget:787.40625-wide raw result
+  versus473.796875 closed result for the same accepted172px wrap.6c owns the
+  whole search budget while inheriting existing callers; independent main
+  replay now agrees. Old ac9 report stays unchanged. Clean6c/9dd8-input/112-check
+  proof compares raw dimensions/full route receipts, cold/closed/warm SVG,
+  cost/uncertified metadata, selected backend decisions and logical work.
+  Warm hits do no parser/stage/producer work. Source controller14/14 retained.
+- Root runtimeaf0:143 tests/24,323 assertions across7 suites plus cache20/1,054
+  pass; public SVG656/656 exact and lint16 pass. Initial core found duplicate
+  Rectangle type import, lost rotated-field narrowing and optional expected
+  decision-array type. Erased3c48afff4 fixes these; final core then pinned repo
+  pass. Evidence warm-lane-cold-viewport-integration-*, public-svg-warm-lane-*,
+  viewport-raw-budget-{review,repaired-review,integration} retains failures.
+- Cold Swimlane is still guarded and its source controller port is active.
+  Soft-hyphen preparation also reveals an existing ordinary-producer refusal:
+  newly coalesced cluster arrays lack immutable custody. A constructor repair
+  must preserve unknown method/species behavior; the actual Proxy-origin
+  counterexample is retained. No guard waiver or passed-family claim.
+- Conditional viewport repair841 is qualified on its lane, not integrated here:
+  source235/227 admitted plus8 old refusals and64 known-failure controls match;
+  four exhausted-capture pressure outputs now match, four old rounded-path
+  refusals remain separate. Final security/digest binding and new lane paint
+  readers remain incomplete. G8 remains blocked over23 other families;
+  no A1 cutover, A2/A3, performance or public selection claim.
+
 ### 2026-12-22 — Genuine deferred title operation and winning-only writer
 
 - Integrated22b31e550 as2b010b73d. The existing title owner performs the real
