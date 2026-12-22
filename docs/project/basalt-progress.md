@@ -6,42 +6,43 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Decision12/13: finish A1 first; only A1 blockers and CI repairs proceed.
+STOPPED at the plan §9 speed condition after a full quiet measurement. All
+agents/jobs stopped. No cutover; A1 unfinished, A2/A3 not started.
 
-- Public staging: lazy acquisition, phase budgets, palette/cache fixes joined.
-  Actual public cc9 default/tufte656 exact each; new cross-runtime G4 active.
-- G8: emitted35c fails60 fields/23 families; startup7 passes. Prior d2 private
-  native Flow/State graphs fit; final private graph needs measurement.
-- G7: actual staged public quicka600 warm0.402 [0.298,0.542], cold
-  1.232 [1.162,1.305],27 exact SVGs each;5 cold cases beyondA/A1.437.
-  Still blocked, NOT full G7; new-render interval must be below1, no case beyondA/A.
-- Memory: matched077→b8 cache-on98-fixture pair has exact output/cache events;
-  retained heap94.48→82.88MB, RSS317.15→328.56MB. One pair, no overall win claim.
-- G5/G6: full peer/quality gates not run; original Fidelity remains partial.
-- G3: conservative receipts allowed; never more favourable than original9dd.
-- G1 options: palette fixes joined;12 SVGs/44 original phase counts exact.
-- G4:1302 public calls exact across runtimes; vs9dd22 conservative receipts
-  per runtime remain. Eleven warm misses fixed; cc9 Bun434 fields exact vs a600,
-  with only those11 intended event changes (now matching9dd).
+- G7: actual public full217 at60aba cold1.188 [95%1.158,1.219],25 cases beyond
+  A/A1.469; repeat0.499 [.461,.535],0 beyondA/A1.321.217 SVGs exact each,
+  zero errors, clean stamps. Cold speed gate FAILS; repeat passes this run.
+- G8: exact text-leaf move reduces common1,537raw; measured gate now FAIL55
+  fields/22 families, startup7 passes. Prior d2 private Flow/State graphs fit;
+  final combined private graph is not requalified. Budgets unchanged.
+- CI e13 completed: compilation passes, package contract rejects staging chunk
+  and28 generic chunks versus24 expected. Dependent unit/browser jobs skipped.
+  Quality fails payload only; high dependency audit now passes. NOT green.
+- G1/G4: frozencc9 default656+tufte656 exact,217 native/439 original each.
+  Public1302 calls across Bun/bundledNode24/Chromium: zero errors/differences.
+  Compared with9dd,412 paint/receipts exact +22 conservative/runtime,221
+  inspection/event differences retained. Eleven warm misses fixed, matching9dd.
+- Palette:12 SVGs/44 phase counts exact9dd, no numeric observation regression.
+- Memory: one077→b8 pair retained heap94.48→82.88MB, RSS317.15→328.56MB;
+  no overall peak-memory win claim. G5/G6 full peer gates remain unrun.
+- Remaining correctness/transition scope: original DIRECT/group pre-paint
+  admissions, raw-backend finishing bridge for a missing finished slot, and
+  complete family/format cutover. Node source-direct remains unqualified;
+  bundled Node functional evidence is labeled explicitly. Never promote G3.
 
-Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Current source
-`ad4dbf142` includes upstream decision13, producer-owned snapshot operations,
-async capture, cache-off assessment, memory/shape fixes and literal-only icons.
-Both typechecks and FULL build pass at35c (runtimecc9). ad4 changes only timing
-selection217/26; historical216/27 scope retained. Public656/656 matches9dd in default and look:tufte,
-no errors/skips. Earlier077 replay was
-invalidated by root changing HEAD during capture; rejected logs retained, clean
-077 replays passed. Evidence entries below record revision-specific limits.
+Integration: `basalt-backend`, `/workspace/agentic-mermaid`, latest code60aba86dd.
+Both typechecks/full Node/browser/ZenUML build pass at35c (runtimecc9).
+Later changes are benchmark selection, docs, cost assertion and exact text-leaf
+move52d→60aba; leaf product lazy ESM/DTS,46/9882 tests,16 full records and
+independent review pass. No fresh full CI verdict at60aba. All code checkpoints
+are committed; final evidence entry below records the stop and remote save.
 
-CI517 is complete: all unit/browser/package/platform/semantic lanes pass;
-quality fails59 lazy ceilings and high es-toolkit advisory, plus aggregate jobs.
-One lock entry fixes audit; fresh joined-head CI remains pending.
-
-No cutover. A1 unfinished; A2/A3 not started. Open: native lazy bootstrap,
-phase-byte admissions, mid-request hook replacement refusal, and the shared
-old raw-backend finishing bridge when no finished slot exists. Original oracle
-9dd3e47360a3a96c0c10aabb943b342bb650a5bb is
-`/workspace/basalt-lanes/reference`: never mutate/build/install it.
+Do not resume speculative micro-optimizations. If work resumes, first read the
+plan's G1–G8/decision13 and current CI packaging/payload failures. Kind-scoped
+nearNodes/nearEdges queries were traced as equivalent but NOT implemented or
+profiled. Prior direct-helper speeds exclude public certification and are not G7.
+Original9dd3e47360a3a96c0c10aabb943b342bb650a5bb at
+`/workspace/basalt-lanes/reference` stays immutable: never build/install/mutate.
 
 At most3 writers; root integrates code only and coordinates ONE compiler/build.
 Bun1.4.4: `/workspace/basalt-tools/node_modules/@oven/bun-linux-x64/bin/bun`;
@@ -4258,3 +4259,14 @@ Runtimecc9 plus test-only35c passes both typechecks and FULL build; initial pale
 Ownerless52bd joins ascc9:63 public parity rows exact,49 creation/emission facts exact,42 backend captures/retention calls become0,112 unregistered queries unchanged; cache-on7 raw byte records/retention calls unchanged. Original raw byte refusal remains active. Independent review passes. Palette046/024 join asaba272/c216:12 SVGs/44 original phase counts exact, no numeric-observation regression. Frozencc9 default+tufte656 each pass; Bun434 full fields match a600 except11 intended warm hits now matching9dd. Node/Chromium final captures active.
 
 Benchmark913 joins asad4:canonical metadata/wrapper detection restores missing6138; full217 and quick26 now. Timing arms/rounds/statistics unchanged; historical216/27 evidence keeps its old scope. Full new G7 not yet run. Existing cost-case warm-emission assertion is under adjacent review after fresh weighted admission; no receipt/cost checks weakened. Approved bounds native-only leaf move is in a separate lane; not joined. No cutover.
+
+
+## 2026-12-22 22:27 UTC — full speed gate failed; stopped per plan §9
+
+Quiet exact60aba full corrected217 corpus: cold ratio1.188 [1.158,1.219], A/A1.019 [.996,1.043], band1.469,25 slower/2 faster. Repeat.499 [.461,.535], A/A1.016 [.999,1.034], band1.321,0 slower/158 faster. All217 outputs exact each, zero errors, clean before/after stamps; no competing worker/runtime/build/compression jobs. Raw all-arm samples: paired-public-full-60aba/{cold,warm,before,after}.json. G7(a) fails; repeat improvement cannot substitute. Plan §9 explicitly says stop/report if a family is not faster. No profile or kind-scope optimization was pursued after this result. All workers are completed/stopped.
+
+Leaf52d→60aba removes1,537raw common bytes, native-only leaf absent from every static family closure. Normal gate60/23→55/22, startup7. Exact moved bodies/shared math confirmed independently;46/9882 +16 raw cold/warm records exact. emitted-text-leaf/emitted-delta.json. Full public cc9 replay: default+tufte656 each,434 per runtime/1302 total,0errors/cross-runtime diffs; full component proof separately labeled. public-g4-cc9/summary.json records221 retained original event differences and22 conservative receipts/runtime, no upgrades. Eleven intended warm changes now equal9dd.
+
+Fresh CI51184239033 at e13 COMPLETED RED. Actual Node/browser/DTS/ZenUML compilation succeeds; verify-publish-package rejects dist/public-staging-[hash].js and28 generic chunks where24 expected. Unit/browser dependents skipped, not passes. Quality fails only browser-lazy budgets; dependency audit fixed. CLI/MCP/platform/independent semantic jobs pass. Raw logs ci-e13-{158087231489,158087231520}.log; job record ci-e13-current-jobs.json. No inventory/budget waived or weakened. Final integrated leaf is later than this CI head, so no latest-head readiness claim.
+
+All new runtime and benchmark units saved on lane branches and integrated; normal branch push carries this resumable stop record. No PR, release, deployment, public selection flag or cutover.
