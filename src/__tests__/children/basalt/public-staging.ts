@@ -127,6 +127,10 @@ if (scenario === 'conservative') {
       assert.equal(routeStages > 0, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered', 'each cold request genuinely runs native stages')
       assert.equal(checks.mock.calls.length - beforeChecks, emitted, 'one real checker per first emission; none on backend/finished hits')
       for (const [, , drawing] of publications.mock.calls.slice(beforePublications)) assert.equal(Object.hasOwn(drawing.certification, 'outputDigest'), false, 'publish the actual undigested paint, never a stripped finished certificate')
+      if (scenario === 'cache-off' || scenario === 'unregistered') {
+        assert.equal(publications.mock.calls.length, beforePublications, 'an ownerless request cannot publish a retained drawing')
+        for (const entry of writes.mock.results.slice(before)) if (entry.type === 'return') assert.equal(Object.hasOwn(entry.value, 'backendSvg'), false, 'ownerless output omits unused backend capture')
+      } else for (const entry of writes.mock.results.slice(before)) if (entry.type === 'return') assert.equal(typeof entry.value.backendSvg, 'string', 'cache-on output retains the actual raw backend bridge')
     } else assert.equal(routeStages, 0)
     rows.push({ source, options, repeat, result, nested, events, stages, policies, queries: queries.slice(beforeQueries), routeStages, emitted, checked: checks.mock.calls.length - beforeChecks })
   }
