@@ -5,9 +5,7 @@ import { assertMermaidGraphWork } from '../shared/diagram-limits.ts'
 import { graphTextBlock } from '../graph-text.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
-import { positionedHeaderRouteFindings } from '../layout/certification.ts'
-import { LayoutCertificationError } from '../layout/certification-error.ts'
-import { mergeUncertifiedLayout } from '../layout/uncertified-layout.ts'
+import { constructSwimlaneFinalGraph } from '../layout/positioned-values.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
@@ -778,16 +776,11 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       }
     }
   }
-  const positioned: PositionedGraph = { width, height, nodes, groups, edges, ...(titleBand ? { title: positionDiagramTitle(titleBand, width, padding) } : {}) }
   // Final routes against the painted headers, as graph layout certifies
   // subgraph bands: strict safety refuses, report safety draws the routes
   // with an uncertified receipt naming each band they misuse.
-  const findings = positionedHeaderRouteFindings(positioned, style, false)
-  if (findings.length && (options.layoutSafety === 'strict' || findings.some(finding => !finding.drawable))) {
-    throw new LayoutCertificationError([{ strategy: 'swimlane:header-bands', violations: findings.map(finding => finding.text) }])
-  }
-  const uncertified = mergeUncertifiedLayout(undefined, 'swimlane:header-bands', findings.map(finding => finding.drawable!))
-  return uncertified ? { ...positioned, uncertifiedLayout: uncertified } : positioned
+  return constructSwimlaneFinalGraph({ width: () => width, height: () => height, nodes: () => nodes, groups: () => groups, edges: () => edges,
+    ...(titleBand ? { title: () => positionDiagramTitle(titleBand, width, padding) } : {}) }, style, options.layoutSafety)
 }
 
 /** A decision or a start/end circle sized around its text, as Flowchart

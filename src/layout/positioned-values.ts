@@ -1,4 +1,9 @@
 import { estimatedResidency } from '../experimental/cache-residency.ts'
+import { positionedCustodyProof } from '../experimental/position-cache.ts'
+import { positionedHeaderRouteFindings } from './certification.ts'
+import { LayoutCertificationError } from './certification-error.ts'
+import { mergeUncertifiedLayout } from './uncertified-layout.ts'
+import type { resolveRenderStyle } from '../styles.ts'
 // A finished graph is immutable. The old positioning adapter may share its
 // compatibility value while callers hold it; its cache retains flat source
 // fields and only weak compatibility references. Neither a second legacy
@@ -14,7 +19,8 @@ import type { FamilyLayoutResult, FamilyPositionedView } from '../agent/families
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { prepareDisplayText, type LabelContent } from '../shared/display-text.ts'
 
-const finished = new WeakSet<object>()
+type FinalOwner = Readonly<{ kind: 'shared' }> | Readonly<{ kind: 'swimlane'; fields: readonly string[] }>
+const finished = new WeakMap<object, FinalOwner>()
 
 /** Freeze `value` and everything reachable from it. */
 function deepFreeze(value: unknown, seen: Set<object>): void {
@@ -28,7 +34,7 @@ function deepFreeze(value: unknown, seen: Set<object>): void {
  * scene assertions) and may be shared by every consumer. */
 export function finishPositionedGraph<G extends PositionedGraph>(positioned: G): G {
   if (sceneAssertionsEnabled()) freezePositionedGraph(positioned)
-  finished.add(positioned)
+  finished.set(positioned, { kind: 'shared' })
   return positioned
 }
 
@@ -40,8 +46,31 @@ export function freezePositionedGraph(positioned: object): void {
 
 /** Whether `value` is a graph layout's finished, immutable result. */
 export function isFinishedPositionedGraph(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && finished.has(value)
+  return typeof value === 'object' && value !== null && finished.get(value)?.kind === 'shared'
 }
+
+/** The actual Swimlane final root constructor. Its field programme records
+ * emission order, never a second set of geometry values. Header safety and
+ * the report-only spread remain part of this constructor before enrollment. */
+export function constructSwimlaneFinalGraph(read: {
+  width(): number; height(): number; nodes(): PositionedGraph['nodes']; groups(): PositionedGraph['groups']; edges(): PositionedGraph['edges']; title?: () => NonNullable<PositionedGraph['title']>
+}, style: ReturnType<typeof resolveRenderStyle>, safety: 'report' | 'strict' | undefined): PositionedGraph {
+  const fields: Array<readonly [string, unknown]> = [['width', read.width()], ['height', read.height()], ['nodes', read.nodes()], ['groups', read.groups()], ['edges', read.edges()]]
+  if (read.title) fields.push(['title', read.title()])
+  const positioned = finalRecordFromEntries(fields) as unknown as PositionedGraph
+  const findings = positionedHeaderRouteFindings(positioned, style, false)
+  if (findings.length && (safety === 'strict' || findings.some(finding => !finding.drawable))) {
+    throw new LayoutCertificationError([{ strategy: 'swimlane:header-bands', violations: findings.map(finding => finding.text) }])
+  }
+  const uncertified = mergeUncertifiedLayout(undefined, 'swimlane:header-bands', findings.map(finding => finding.drawable!))
+  const result = uncertified ? { ...positioned, uncertifiedLayout: uncertified } : positioned
+  const programme = fields.map(([key]) => key)
+  if (uncertified) programme.push('uncertifiedLayout')
+  finished.set(result, Object.freeze({ kind: 'swimlane', fields: Object.freeze(programme) }))
+  return result
+}
+
+export function hasMutableFinalGraphProgramme(value: object): boolean { return finished.get(value)?.kind === 'swimlane' }
 
 /** The positioned graph's own copy of an authored label reading. The wrapper
  * is the authored graph's; its display plan is immutable (a caller-built plan
@@ -97,6 +126,8 @@ export function graphGroupMetadata(id: string, group: Pick<MermaidSubgraph, 'lab
  * a compatibility graph. Immutable preparations retain their actual custody.
  * This is not a request, producer, or final-reader authorization. */
 export interface FlatFinalGraphProgram {
+  /** Actual producer mutability; this does not authorize a supplied program. */
+  readonly mutable?: true
   readonly root: number
   readonly kind: readonly ('record' | 'array' | 'map' | 'set' | 'immutable')[]
   readonly length: readonly number[]
@@ -121,8 +152,10 @@ type FinalSourceValue = Readonly<{ result: FamilyLayoutResult; projection?: Fami
  * A function, symbol, accessor or unmodelled object declines flat retention.
  * Weight is the existing source estimate, captured before this walk; encoding
  * does not resample values or introduce a second residency algorithm. */
-export function captureFinalGraphProgram(source: FinalSourceValue, weight: number, compatibility: WeakRef<object>[]): FlatFinalGraphProgram | undefined {
-  if (!isFinishedPositionedGraph(source.result.positioned)) throw new TypeError('Final field program requires the actual finished graph')
+export function captureFinalGraphProgram(source: FinalSourceValue, weight: number, compatibility: WeakRef<object>[], original = source): FlatFinalGraphProgram | undefined {
+  const owner = finished.get(original.result.positioned)
+  if (!owner || owner.kind === 'shared' && !isFinishedPositionedGraph(source.result.positioned)) throw new TypeError('Final field program requires the actual finished graph')
+  if (owner.kind === 'swimlane' && original !== source && !positionedCustodyProof(original, source, false)) return undefined
   const ids = new Map<object, number>()
   const kind: FlatFinalGraphProgram['kind'][number][] = [], length: number[] = [], nullPrototype: boolean[] = [], start: number[] = [], count: number[] = []
   const name: string[] = [], reference: boolean[] = [], value: unknown[] = [], immutable: unknown[] = [], witnesses: object[] = []
@@ -149,7 +182,9 @@ export function captureFinalGraphProgram(source: FinalSourceValue, weight: numbe
       const iterator = sourceSetValues.call(item as Set<unknown>)
       for (let next = sourceSetNext.call(iterator); !next.done; next = sourceSetNext.call(iterator)) field('', next.value)
     } else if (type !== 'immutable') {
-      for (const key of Object.keys(item)) {
+      const keys = Object.keys(item)
+      if (owner.kind === 'swimlane' && item === source.result.positioned && (keys.length !== owner.fields.length || keys.some((key, at) => key !== owner.fields[at]))) supported = false
+      for (const key of keys) {
         const descriptor = Object.getOwnPropertyDescriptor(item, key)
         if (!descriptor || !('value' in descriptor)) { supported = false; break }
         field(key, descriptor.value)
@@ -161,7 +196,7 @@ export function captureFinalGraphProgram(source: FinalSourceValue, weight: numbe
   }
   const root = capture(source)
   if (!supported || !root.reference || typeof root.value !== 'number') return undefined
-  return Object.freeze({ root: root.value, kind: Object.freeze(kind), length: Object.freeze(length), nullPrototype: Object.freeze(nullPrototype), start: Object.freeze(start), count: Object.freeze(count), name: Object.freeze(name), reference: Object.freeze(reference), value: Object.freeze(value), immutable: Object.freeze(immutable), witnesses: Object.freeze(witnesses), weight })
+  return Object.freeze({ ...(owner.kind === 'swimlane' ? { mutable: true as const } : {}), root: root.value, kind: Object.freeze(kind), length: Object.freeze(length), nullPrototype: Object.freeze(nullPrototype), start: Object.freeze(start), count: Object.freeze(count), name: Object.freeze(name), reference: Object.freeze(reference), value: Object.freeze(value), immutable: Object.freeze(immutable), witnesses: Object.freeze(witnesses), weight })
 }
 
 /** OLD positioning compatibility adapter only. A cache hit's legacy object
@@ -189,8 +224,10 @@ export function materializeFinalGraphProgram(program: FlatFinalGraphProgram, com
   }
   // Only the original finished-graph capture above creates these records.
   const source = records[program.root] as FinalSourceValue
-  finishPositionedGraph(source.result.positioned as PositionedGraph)
-  freezePositionedGraph(source.result.positioned)
+  if (!program.mutable) {
+    finishPositionedGraph(source.result.positioned as PositionedGraph)
+    freezePositionedGraph(source.result.positioned)
+  }
   return source
 }
 
