@@ -2,6 +2,9 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import '../index.ts'
 import { withRouteGraphRequest, withRouteGraphProducer, type RouteGraphRequest } from '../basalt/graph/produce.ts'
+import { readRouteDrawingInputs } from '../basalt/graph/route/model.ts'
+import { ownsLayoutRouteInputs, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { resolveRenderStyle } from '../styles.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { positionFamilyForDirectRender, retainedFamilyProjection } from '../positioning.ts'
@@ -16,8 +19,9 @@ const bundled = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid
 
 test('actual final source programs rebuild legacy values, property order, preparation and construction after weak records disappear', () => {
   const note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15')
-  if (!note) throw new Error('Expected actual source note input')
-  for (const source of [nested, bundled, `---\ntitle: Final note title\n---\n${note.source}`]) {
+  const fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
+  if (!note || !fan) throw new Error('Expected actual source note and fan inputs')
+  for (const source of [nested, bundled, fan.source, `---\ntitle: Final note title\n---\n${note.source}`]) {
     const request = resolveRenderRequestForExecution(source, { embedFontImport: false }, 'svg'), result = positionFamilyForDirectRender(request)
     const original = { result, projection: retainedFamilyProjection(result) }, compatibility: WeakRef<object>[] = []
     const program = captureFinalGraphProgram(original, 123, compatibility)
@@ -41,6 +45,11 @@ test('actual final source programs rebuild legacy values, property order, prepar
       expect(edge.labelBlock).toBe(before.labelBlock)
       expect(hasConstructedBundleRoute(edge)).toBe(hasConstructedBundleRoute(before))
       for (const [index, point] of edge.points.entries()) expect(edge.labelPosition === point).toBe(before.labelPosition === before.points[index])
+    }
+    if (source === fan.source) {
+      expect(graph.edges.filter(hasConstructedBundleRoute)).toHaveLength(4)
+      expect(ownsLayoutRouteInputs(graph.edges, resolveRenderStyle({}))).toBe(false)
+      expect(withRouteMarkerCache(() => ownsLayoutRouteInputs(graph.edges, resolveRenderStyle({})))).toBe(false)
     }
     const again = materializeFinalGraphProgram(program, compatibility)
     expect(again.result.positioned).toBe(graph)
@@ -92,4 +101,26 @@ test('the existing producer samples a returned then accessor once after the requ
   const value = Object.defineProperty({}, 'then', { get() { reads++; return undefined } })
   expect(withRouteGraphProducer('flowchart TD\nUnchangedProducer', {}, {}, () => value)).toBe(value)
   expect(reads).toBe(1)
+})
+
+
+test('drawing access uses the actual constructor rows and original append journal, never replaced public methods', () => {
+  withRouteGraphProducer('flowchart LR\nDrawingAlpha -->|Actual caption| DrawingBeta', {}, {}, producer => {
+    const value = producer.read(producer.produce()), state = value.state, drawing = readRouteDrawingInputs(state)
+    const oldPointCount = state.geometry.points.owner.length
+    let publicCalls = 0
+    for (const name of ['checkpoint', 'commit', 'rollback'] as const) Reflect.set(state, name, () => { publicCalls++; throw new Error('Replaced public journal') })
+    expect(() => drawing.withJournal(() => {
+      drawing.geometry.appendPoint({ owner: drawing.nodes[0]!.owner, role: 'curve-control', x: 1, y: 2 })
+      throw new Error('Deliberate original journal rollback')
+    })).toThrow('Deliberate original journal rollback')
+    expect(state.geometry.points.owner.length).toBe(oldPointCount)
+    drawing.withJournal(() => { drawing.geometry.appendPoint({ owner: drawing.nodes[0]!.owner, role: 'curve-control', x: 3, y: 4 }) })
+    expect(state.geometry.points.owner.length).toBe(oldPointCount + 1)
+    expect(publicCalls).toBe(0)
+    expect(drawing.geometry).toBe(state.geometry)
+    expect(drawing.identities).toBe(state.placement.identities)
+    expect(drawing.edges[0]!.path).toBe(state.edges[0]!.path)
+    expect(() => readRouteDrawingInputs({ ...state })).toThrow('actual constructor source')
+  })
 })
