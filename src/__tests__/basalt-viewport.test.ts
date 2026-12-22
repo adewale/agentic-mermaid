@@ -84,7 +84,7 @@ test.each<Array<[string, RenderOptions]>[number]>([
   const expected = renderMermaidSVGWithReceipt(source, actualOptions)
   expect(actual.output.svg).toBe(expected.svg)
   expect(actual.layout.layoutOptimization).toEqual(expected.receipt.layoutOptimization)
-  expect(actualDecisions).toEqual(expected.receipt.layoutDecisions?.map(({ role: _role, ...decision }) => decision))
+  expect(actualDecisions).toEqual(expected.receipt.layoutDecisions?.map(({ role: _role, ...decision }) => decision) as GraphLayoutDecision[])
   expect(actual.layout.certification?.hardViolations).toBe(0)
   if (source.includes('AcceptViewportA')) expect(actual.layout.layoutOptimization?.selected).toEqual(['viewport-wrap:172px'])
 })

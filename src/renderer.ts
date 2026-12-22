@@ -1,4 +1,3 @@
-import type { Rectangle } from './shared/rectangle.ts'
 import { groupLanePathData, type GroupLanePathProgram, type GroupLaneFrame } from './scene/group-lane-path.ts'
 import { connectorPolylineGeometry, visitConnectorPolylineGeometryFields, visitConnectorPathGeometryFields } from './scene/connector-geometry.ts'
 import { pathGeometry, visitPathGeometryFields, collectNodePathLiteral, imageLandscapePathLiteral } from './scene/node-path-literals.ts'
