@@ -1334,7 +1334,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     ]
     for (const source of sources) {
       const value = nativeRouteRequest(source, {}, {}, state => placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin)), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded), binding = readConstructedGraphPaintInputs(output)
-      const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing, oracle, 'flowchart', undefined, true)
+      const oracle = currentGraphWriterOracle(value, source, {}, recorded), original = drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       const semantic = (occurrence: { key: string; id: string; role: string; kind: string; owner: { id: string; role: string }; ancestors: readonly { id: string; role: string }[]; order: number }) => ({ key: occurrence.key, id: occurrence.id, role: occurrence.role, kind: occurrence.kind, owner: occurrence.owner, ancestors: occurrence.ancestors, order: occurrence.order })
       expect(binding.program.occurrences.map(semantic)).toEqual(original.paint.primitives.map(semantic))
       expect(binding.program.occurrences[0]?.element).toBe('open')
