@@ -91,6 +91,23 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Direct candidate repeated across three runtimes
+
+- Clean `8d444061d`: 217 real ordinary Flow/State inputs, twice each in
+  Bun 1.4.4, native Node 24.19.0 and headless Chromium 154. All 1302 renders
+  match frozen `9dd` SVG, route receipts and optimization evidence; zero
+  refusals or cross-runtime/repeat differences in consumed paint/security.
+  Ten local ownership/finishing checks pass for every render. Fresh symbols
+  and instances are checked locally, never equated across processes.
+- Original public paint differs in status/issues/limitations: the development
+  adapter explicitly retains OUTPUT_SCOPE/unverified. Other paint fields,
+  including work/coverage/digest, match. No paint-parity or whole G4 claim.
+  Default entry only; this does not qualify the full public Node source entry
+  or a published package. Initial rough-backend over-enrollment and sandbox
+  failures remain with exact retries. Evidence: `basalt-artifacts/g4-8d/`.
+- Both source revisions remain clean/unchanged. Future producer/writer changes
+  require affected replay on their combined revision. No timings were collected.
+
 ### 2026-12-22 — Source constructors and repaired final gate qualified together
 
 - Integrated07ca/6c3/f017/183 as5677e140b/3a443f51a/c434237c5/4051c81fd.
@@ -152,8 +169,8 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   Remaining universal codec/constructor dependencies are live, so payload
   architecture pauses; oracle next checks actual direct-candidate determinism
   across runtimes. No ceiling changes, timing or performance claim.
-- Remote watchdog08:05 verified all four active heads within30minutes; next
-  due09:05. The payload lane now replaces the completed viewport lane.
+- Remote watchdog 09:04:45 verified all four active heads within 22 minutes;
+  next due 10:05. The payload lane replaces the completed viewport lane.
 
 ### 2026-12-22 — Actual conditional viewport outcomes retained
 
