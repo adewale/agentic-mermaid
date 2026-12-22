@@ -1,3 +1,4 @@
+import { collectNodePathLiteral, rawNodePathNumber, squareHeaderPathLiteral, roundedHeaderPathLiteral } from './node-path-literals.ts'
 // ============================================================================
 // The default backend's SVG writer: each shape, text and connector mark's
 // element is written from its typed fields, so paint certification, which
@@ -264,18 +265,10 @@ export function topRoundedRectOperands(x: number, y: number, width: number, heig
 /** Path for a header band with rounded top corners and a square bottom. */
 export function topRoundedRectPath(x: number, y: number, width: number, height: number, radius: number): string {
   const p = topRoundedRectOperands(x, y, width, height, radius), r = p.r
-  if (r === 0) return `M${p.x},${p.y} H${p.right} V${p.bottom} H${p.x} Z`
-
-  return [
-    `M${p.topStart},${p.y}`,
-    `H${p.topEnd}`,
-    `A${r},${r} 0 0 1 ${p.right},${p.shoulderY}`,
-    `V${p.bottom}`,
-    `H${p.x}`,
-    `V${p.shoulderY}`,
-    `A${r},${r} 0 0 1 ${p.topStart},${p.y}`,
-    'Z',
-  ].join(' ')
+  return collectNodePathLiteral(write => {
+    if (r === 0) squareHeaderPathLiteral(write, rawNodePathNumber, p.x, p.y, p.right, p.bottom)
+    else roundedHeaderPathLiteral(write, rawNodePathNumber, p.x, p.y, p.right, p.bottom, r, p.topStart, p.topEnd, p.shoulderY)
+  })
 }
 
 /** A band down the left or right side of a rounded frame: its outer corners

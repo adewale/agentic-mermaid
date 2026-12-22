@@ -1,3 +1,4 @@
+import { collectNodePathLiteral, documentPathLiteral, squareHeaderPathLiteral, roundedHeaderPathLiteral } from '../../scene/node-path-literals.ts'
 import type { CommonHeaderSourceRead } from './common-header.ts'
 import type { SemanticNodePathProgram } from '../../shape-outline.ts'
 import { mapSemanticPathProgram, semanticPathData } from './semantic-path.ts'
@@ -58,6 +59,8 @@ export interface WrittenGraphSurface {
   /** Document paths retain explicit command refs, never a fake polyline row. */
   readonly primitive?: Readonly<{ kind: 'box' | 'path' | 'ellipse'; index: number }>
   readonly paint: LeafPaint
+  /** Actual written d operand for full-checker signatures/character charges; never parsed for geometry. */
+  readonly pathData?: string
 }
 export interface GraphFinalDocumentContext {
   /** Actual shared style-builder argument; not installed/computed face proof. */
@@ -152,9 +155,11 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   const surfaceContext = { identity: surfaceSlab.identity, revision: 0 }
   let ancestors: GraphEmittedAncestor | undefined
   const plain = (value: string): void => { chunks.push({ kind: 'plain', value }) }
-  const attribute = (name: string, value: string | number): string => {
+  const attribute = (name: string, value: string | number, observed?: (value: string) => void): string => {
     if (final && (name === 'fill' || name === 'stroke')) { value = palette.attribute(String(value)) ?? value; if (safeCssPaint(String(value)) === undefined) throw new TypeError('Unsafe resolved graph paint') }
-    return ` ${name}="${escapeAttr(typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value))}"`
+    const written = typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
+    observed?.(written)
+    return ` ${name}="${escapeAttr(written)}"`
   }
   if (backdrop && !recorded.header.transparent) {
     const width = Number(formatSvgNumber(recorded.header.width)), height = Number(formatSvgNumber(recorded.header.height)), fill = final ? palette.attribute('var(--bg)') ?? 'var(--bg)' : 'var(--bg)'
@@ -188,7 +193,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     }
     const op = recorded.surfaces[event.index]!, view = recorded.geometry
     const n = (value: number): number => Number(formatSvgNumber(value))
-    let geometry: string, tag: string, facts: WrittenGraphSurface['geometry'], primitive: WrittenGraphSurface['primitive']
+    let geometry: string, tag: string, facts: WrittenGraphSurface['geometry'], primitive: WrittenGraphSurface['primitive'], pathData: string | undefined
     if (op.kind === 'circle' || op.kind === 'ellipse') {
       tag = op.kind
       const ellipse = view.ellipses
@@ -228,7 +233,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       }
       const vertices = Object.freeze([point(op.vertices[0]), point(op.vertices[1]), point(op.vertices[2]), point(op.vertices[3]), point(op.vertices[4])] as const)
       const points = vertices.map(at => `${surfaceSlab.points.x[at]} ${surfaceSlab.points.y[at]}`)
-      geometry = attribute('d', `M${points[0]}L${points[1]}L${points[2]}L${points[3]}L${points[4]}`)
+      geometry = attribute('d', `M${points[0]}L${points[1]}L${points[2]}L${points[3]}L${points[4]}`, value => { pathData = value })
       facts = Object.freeze({ kind: 'image-landscape', vertices }); primitive = undefined
     } else if (op.kind === 'semantic-path') {
       tag = 'path'
@@ -238,7 +243,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       }
       const program = mapSemanticPathProgram(op.program, index => emitted(index, 'shape-vertex'), index => emitted(index, 'curve-control'), n)
       const read = (index: number) => ({ x: surfaceSlab.points.x[index]!, y: surfaceSlab.points.y[index]! })
-      geometry = attribute('d', semanticPathData(mapSemanticPathProgram(program, read, read), formatSvgNumber))
+      geometry = attribute('d', semanticPathData(mapSemanticPathProgram(program, read, read), formatSvgNumber), value => { pathData = value })
       facts = Object.freeze({ kind: 'semantic-path', program })
       primitive = undefined
     } else if (op.kind === 'document-path') {
@@ -250,8 +255,8 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       }
       const start = emittedPoint(op.start, 'shape-vertex'), topRight = emittedPoint(op.topRight, 'shape-vertex'), shoulder = emittedPoint(op.rightShoulder, 'shape-vertex'), firstControl = emittedPoint(op.firstControl, 'curve-control'), middle = emittedPoint(op.middle, 'shape-vertex'), secondControl = emittedPoint(op.secondControl, 'curve-control'), left = emittedPoint(op.leftShoulder, 'shape-vertex')
       if (topRight.y !== start.y || shoulder.x !== topRight.x || middle.y !== shoulder.y || left.x !== start.x || left.y !== shoulder.y) throw new TypeError('Document path points disagree with its fixed H/V/Q commands')
-      const d = `M${start.x} ${start.y}H${topRight.x}V${shoulder.y}Q${firstControl.x} ${firstControl.y} ${middle.x} ${middle.y}Q${secondControl.x} ${secondControl.y} ${left.x} ${left.y}Z`
-      geometry = attribute('d', d)
+      const d = collectNodePathLiteral(write => documentPathLiteral(write, formatSvgNumber, start.x, start.y, topRight.x, shoulder.y, firstControl.x, firstControl.y, middle.x, middle.y, secondControl.x, secondControl.y, left.x, left.y))
+      geometry = attribute('d', d, value => { pathData = value })
       facts = Object.freeze({ kind: 'document-path', start: start.index, topRight: topRight.index, rightShoulder: shoulder.index, firstControl: firstControl.index, middle: middle.index, secondControl: secondControl.index, leftShoulder: left.index })
       // The explicit command refs are the geometry. No polyline/ink envelope is
       // fabricated for the controls, and no broadphase bound is certified.
@@ -259,10 +264,17 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     } else if (op.kind === 'top-band') {
       tag = 'path'
       const p = topRoundedRectOperands(view.boxes.x[op.box]!, view.boxes.y[op.box]!, view.boxes.width[op.box]!, view.boxes.height[op.box]!, op.radius), { x, y, r } = p
-      facts = Object.freeze({ kind: 'top-band', x: n(x), y: n(y), right: n(p.right), bottom: n(p.bottom), radius: n(r), ...(r > 0 ? { topStart: n(p.topStart), topEnd: n(p.topEnd), shoulderY: n(p.shoulderY) } : {}) })
-      const d = r === 0 ? `M${facts.x},${facts.y} H${facts.right} V${facts.bottom} H${facts.x} Z`
-        : `M${facts.topStart},${facts.y} H${facts.topEnd} A${facts.radius},${facts.radius} 0 0 1 ${facts.right},${facts.shoulderY} V${facts.bottom} H${facts.x} V${facts.shoulderY} A${facts.radius},${facts.radius} 0 0 1 ${facts.topStart},${facts.y} Z`
-      geometry = attribute('d', d)
+      const common = { x: n(x), y: n(y), right: n(p.right), bottom: n(p.bottom), radius: n(r) }
+      const rounded = r > 0 ? { topStart: n(p.topStart), topEnd: n(p.topEnd), shoulderY: n(p.shoulderY) } : undefined
+      facts = Object.freeze({ kind: 'top-band', ...common, ...rounded })
+      const d = collectNodePathLiteral(write => {
+        if (r === 0) squareHeaderPathLiteral(write, formatSvgNumber, common.x, common.y, common.right, common.bottom)
+        else {
+          if (!rounded) throw new TypeError('Top-header path requires its actual rounded operands')
+          roundedHeaderPathLiteral(write, formatSvgNumber, common.x, common.y, common.right, common.bottom, common.radius, rounded.topStart, rounded.topEnd, rounded.shoulderY)
+        }
+      })
+      geometry = attribute('d', d, value => { pathData = value })
       primitive = Object.freeze({ kind: 'box', index: surfaceSlab.appendBox({ owner: op.owner, role: 'group', ...rectangleFromEdges(facts.x, facts.y, facts.right, facts.bottom) }) })
     } else throw new TypeError('Unsupported graph surface')
     let attrs = op.className ? attribute('class', op.className) : ''
@@ -276,7 +288,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     const publicIdentity = identity && hasDomSvgIdentityRole(identity.role) ? Object.freeze({ id: identity.id, role: identity.role }) : undefined
     if (publicIdentity) attrs += attribute('data-id', publicIdentity.id) + attribute('data-role', publicIdentity.role)
     plain(`<${tag}${attrs} />`)
-    surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.sourceBox !== undefined ? { sourceBox: op.sourceBox } : {}), ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: Object.freeze({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, ...(primitive ? { primitive } : {}), paint: Object.freeze(writtenPaint) }))
+    surfaces.push(Object.freeze({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.sourceBox !== undefined ? { sourceBox: op.sourceBox } : {}), ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: Object.freeze({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, ...(pathData !== undefined ? { pathData } : {}), ...(primitive ? { primitive } : {}), paint: Object.freeze(writtenPaint) }))
     tape.push(Object.freeze({ kind: 'surface', order: tape.length, source, ...(event.sourceBox !== undefined ? { sourceBox: event.sourceBox } : {}), ...(event.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(ancestors ? { ancestors } : {}), operationIndex: surfaces.length - 1, observed: surfaceContext, written: true, ...(event.compound ? { compound: event.compound } : {}) }))
   }
   if (ancestors) throw new TypeError('Graph writer retained an unclosed wrapper')
