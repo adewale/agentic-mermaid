@@ -1,3 +1,4 @@
+import { observeRouteStage } from './pipeline.ts'
 export { alignRouteLayers } from './align.ts'
 import type { MermaidGraph } from '../../../types.ts'
 import type { DirectPlacement } from '../place/direct.ts'
@@ -15,6 +16,7 @@ export function extractDirectRoutes(placement: DirectPlacement, topology: DenseP
   extractSourceRoutes(state)
   const contacts = keepRouteGroupEndsOffCorners(state)
   state.sealLaneInputs()
+  observeRouteStage('extractEdgesRecursively', state)
   return { state, contacts }
 }
 
@@ -44,3 +46,5 @@ export { repairRoutePostFreeze } from './post-freeze.ts'
 export { placeRouteCaptions } from './labels.ts'
 export { translateRouteOrigin } from './origin.ts'
 export { runRouteGraphStages, runRouteFinishingStage, runRouteStateNoteStage } from './pipeline.ts'
+
+export { withRouteStageObserver } from './pipeline.ts'

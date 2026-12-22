@@ -5,7 +5,7 @@ import { layoutGraphSync, graphCandidatePolicy, graphCandidateProduction, graphP
 import { withLayoutPassObserver } from '../layout/pass.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import { readRouteLaneInputs, readRouteLayoutInputs, readRouteNoteInputs, readRouteFinalInputs, readRouteProducerAccess } from '../basalt/graph/route/model.ts'
-import { extractDirectRoutes, runRouteGraphStages } from '../basalt/graph/route/index.ts'
+import { extractDirectRoutes, runRouteGraphStages, withRouteStageObserver } from '../basalt/graph/route/index.ts'
 import { appendFinalRouteCanvas } from '../basalt/graph/route/canvas.ts'
 import { assertLayoutGraphWork, assertLayoutGraphWorkBy, DIAGRAM_WORK_LIMITS } from '../shared/diagram-limits.ts'
 import type { PositionedGraph, PositionedGroup, RenderOptions } from '../types.ts'
@@ -176,6 +176,19 @@ test('junction publication invalidates contracted readers and saved writers whil
     expect(() => write.publishJunctionExpansion()).toThrow('checkpoint')
     expect(slab.snapshot()).toEqual(before)
     write.rollback(frame)
+    // Force an actual publication failure after joined ranges were appended.
+    // Core refuses retiring shared source ranges; the constructor must restore
+    // every prior row/token and keep this caller's existing write intact.
+    const seeded = slab.checkpoint(), first = state.edges[0]!
+    slab.appendPath({ owner: first.owner, pointStart: slab.paths.pointStart[first.path]!, pointCount: slab.paths.pointCount[first.path]! })
+    const { revision: _beforeRevision, ...seededBefore } = slab.snapshot(), oldRows = [...state.edges]
+    expect(() => write.publishJunctionExpansion()).toThrow('shared path')
+    const { revision: _afterRevision, ...seededAfter } = slab.snapshot()
+    expect(seededAfter).toEqual(seededBefore)
+    expect(state.edges.every((row, at) => row === oldRows[at])).toBe(true)
+    expect(readRouteLaneInputs(state)).toBe(lanes)
+    expect(readRouteProducerAccess(state)).toBe(write)
+    slab.rollback(seeded)
     state.sealLaneInputs = () => { throw new Error('Replaced public seal must not execute') }
     state.retainBundles = () => { throw new Error('Replaced public bundle publisher must not execute') }
     write.publishJunctionExpansion()
@@ -196,6 +209,27 @@ test('junction publication invalidates contracted readers and saved writers whil
     expect(current.sourceReferences(at).label).toBe(references.label)
     expect(() => readRouteProducerAccess(state).publishJunctionExpansion()).toThrow('pending')
     expect(state.graph).toBe(producer.graph)
+  })
+})
+
+test('actual route stage observation restores scope on throw, rejects async work and suppresses reentrant production', () => {
+  withRouteGraphProducer('flowchart LR\nObservedA --> ObservedB', {}, {}, producer => {
+    const calls: string[] = []
+    withRouteStageObserver((pass, _state, ran) => {
+      calls.push(pass)
+      if (pass === 'extractEdgesRecursively') producer.produce()
+      if (pass === 'applySymmetricParallelEdgeLanes' || pass === 'applyParallelDuplicateLanes' || pass === 'placeStateNotes') expect(ran).toBe(false)
+    }, () => {
+      expect(() => withRouteStageObserver(() => { throw new Error('borrowed observer failure') }, () => producer.produce())).toThrow('borrowed observer failure')
+      producer.produce()
+      expect(() => withRouteStageObserver(() => Promise.resolve(), () => producer.produce())).toThrow('synchronous')
+      expect(() => withRouteStageObserver(() => {}, () => Promise.resolve())).toThrow('synchronous')
+    })
+    expect(calls).toHaveLength(19)
+    expect(calls[0]).toBe('extractEdgesRecursively')
+    expect(calls.at(-1)).toBe('placeStateNotes')
+    producer.produce()
+    expect(calls).toHaveLength(19)
   })
 })
 
