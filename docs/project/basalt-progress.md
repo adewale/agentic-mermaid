@@ -90,6 +90,45 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Full painted-read consumer integrated with explicit final gap
+
+- Integratede732/d4 as3a1629291/48efeebee. Authentic written occurrences now
+  feed the original full paint checker through scalar/command reads, original
+  paid emission work and existing inspection authority. Original extrema,
+  stroke, marker, endpoint, coverage, group reduction and label projection
+  controllers stay shared. No Scene/Geometry hydration, d parser, sampled
+  coordinate mirror, new allowance or passed receipt is introduced.
+- Fresh clean f87(code d4)/9dd:235 cases,227/227 admitted exact for primitive
+  inspection, evidence/order/matrices, all six rectangle fields and receipt
+  fields/issues/failed statuses;8 original huge refusals remain separate.
+ 19 genuine setRoute pressure controls reach28,005 points and the original
+ 400,000-operation exhaustion. Only the explicit written-graph security/digest
+  issue and deferred original passed-to-unverified status are excluded. Full
+  report SHA34158ff99864d3546130ded83179a46cac81824c916b9e386805d71e203e7ca7;
+  prefix227/227 and original216 raw joins/208 admitted output results also pass.
+  Failed48 compound signatures+2 exhausted owners and initial frozen-interface
+  harness error remain retained under /workspace/basalt-artifacts/writer/.
+- Supplemental clean f6f/9dd64/64 full reads/evidence/receipt and output cases
+  exact: genuine hidden markers stay FAILED MARKER_OCCLUDED, partial markers
+  stay UNVERIFIED POTENTIAL_OCCLUSION, covered captions stay FAILED
+  TEXT_OCCLUDED and unrelated-card crossings stay FAILED. Compounds, nested
+  media/groups and authored edge-ID collision controls also match. The explicit
+  final gap/status exclusion remains; report SHA
+  a8a63fe95fe4def50ada14508df1934b7c5454e6cb4193eb383fd20dd73ccd47.
+- Root48efe:793 tests/28,133 assertions across9 affected suites and public
+  SVG656/656 exact; lint14 passes. Initial core fails only because the pressure
+  fixture union inferred optional points; erased7df8c9d90 adds as const to the
+  fixture array. Final core then revision-pinned repo pass. Integration logs
+  full-paint-read-integration-* and public-svg-full-paint-read-* preserve both
+  failed and corrected checks. Type-only import conflict retained ConnectorMark
+  alongside the previously repaired original connector-program imports.
+- complete:false, unknown-orientation marker signature and final-security/
+  digest qualification remain explicit. Actual final binding is next; no whole
+  G3, public selection or passed-paint promotion. Viewport winner continuation
+ 22b and source lane driver843 are saved on their lanes, not integrated here.
+- GitHub watchdog07:07 verified all four then-active branch heads; all were
+  newer than16 minutes. Next check is due by08:07. A1 cutover/A2/A3 remain open.
+
 ### 2026-12-22 — Original viewport search shared; full paint evidence held
 
 - Integratedddf18649a as115544704: the original viewport search loop now reads
