@@ -1,3 +1,6 @@
+import { parseMermaid } from '../parser.ts'
+import { layoutGraphSync } from '../layout-engine.ts'
+import { withGraphLayoutDecisionObserver } from '../layout/backend.ts'
 import { finalFieldWriter, finalProgramResidency, encodeRouteProjection } from '../basalt/graph/final-cache.ts'
 import { withCertifiedColdRouteGraph } from '../basalt/graph/candidate.ts'
 import { estimatedResidency } from '../experimental/cache-residency.ts'
@@ -22,7 +25,7 @@ import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { captureFinalGraphProgram, materializeFinalGraphProgram, isFinishedPositionedGraph, finalGraphProgramFields } from '../layout/positioned-values.ts'
 import { hasConstructedBundleRoute, hasConstructedGeometryRoute } from '../layout/bundle-routes.ts'
 import { isRetainedPixelText, isImmutablePixelTextPart } from '../shared/prepared-text.ts'
-import type { PositionedGraph } from '../types.ts'
+import type { PositionedGraph, RenderOptions } from '../types.ts'
 
 const nested = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-660.mmd', import.meta.url), 'utf8')
 const bundled = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-6337.mmd', import.meta.url), 'utf8')
@@ -300,5 +303,42 @@ test('flat edge witnesses copy only current genuine construction and restore aft
     const source = readRouteDrawingInputs(selected.read().state), row = source.edges[0]!, token = {}, start = source.geometry.paths.pointStart[row.path]!, count = source.geometry.paths.pointCount[row.path]!
     source.transferConstruction(0, token)
     expect(hasConstructedGeometryRoute(token, row.presentation, Array.from({ length: count }, (_, at) => source.point(start + at)))).toBe(false)
+  })
+})
+
+
+test('direct final cache facts retain the actual source backend decision only for explicit policy', () => {
+  const body = 'flowchart TD\nActualPolicyAlpha --> ActualPolicyBeta'
+  const cases: RenderOptions[] = [{}, { graphLayout: {} }, { graphLayout: { quality: 'balanced' } }]
+  for (const options of cases) {
+    const expectedEvents: unknown[] = [], actualEvents: unknown[] = []
+    const expected = withGraphLayoutDecisionObserver(value => expectedEvents.push(value), () => layoutGraphSync(parseMermaid(body), options))
+    withGraphLayoutDecisionObserver(value => actualEvents.push(value), () => withCertifiedColdRouteGraph(body, options, {}, selected => {
+      expect(selected.read().layoutDecision).toEqual(expected.layoutDecision)
+      actualEvents.push('selected-after-title')
+    }))
+    expect(actualEvents).toEqual([...expectedEvents, 'selected-after-title'])
+    expect(expectedEvents).toHaveLength(options.graphLayout ? 1 : 0)
+  }
+})
+
+
+test('final edge field presence follows genuine ordinary writes and joined source deletion, including metadata rollback', () => {
+  const fan = (prefix: string) => Array.from({ length: 20 }, (_, at) => `${prefix}${at}`).join(' & ')
+  const source = `flowchart LR\n${fan('a')} --> ${fan('b')}\nam-junction-0 kept@-->|external caption| a0`
+  withRouteGraphProducer(source, {}, {}, producer => {
+    const options = { ...producer.options, separateHierarchy: true, disableCorankFanIn: true, linkRankFallback: 'unmoved' as const }
+    const produced = producer.read(producer.produce(options)), expected = layoutGraphSync(producer.graph, options), read = readRouteDrawingInputs(produced.state)
+    expect(produced.options.layoutCost?.relaxed).toEqual(['junction-contraction'])
+    expect(read.edges.map(row => row.labelPositionPresent)).toEqual(expected.edges.map(row => Object.hasOwn(row, 'labelPosition')))
+    expect(read.edges.filter(row => !row.labelPositionPresent)).toHaveLength(400)
+    expect(read.edges.filter(row => row.labelPositionPresent)).toHaveLength(1)
+    const at = read.edges.findIndex(row => !row.labelPositionPresent), checkpoint = produced.state.checkpoint()
+    produced.state.setLabel(at, undefined)
+    expect(read.edges[at]!.labelPositionPresent).toBe(true)
+    produced.state.clearRouteCertificate(at)
+    expect(read.edges[at]!.labelPositionPresent).toBe(true)
+    produced.state.rollback(checkpoint)
+    expect(read.edges[at]!.labelPositionPresent).toBe(false)
   })
 })

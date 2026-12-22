@@ -1,3 +1,4 @@
+import { runElkGraphBackend, type GraphLayoutDecision } from '../../layout/backend.ts'
 import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidateOrder } from '../../layout-engine.ts'
 import { withRequestLayoutOptimization } from '../../positioning.ts'
 import type { LayoutOptimizationEvidence } from '../../layout/optimization-budget.ts'
@@ -36,6 +37,7 @@ export interface CertifiedRouteRead {
   readonly canvas: number
   readonly title?: RouteTitle
   readonly layoutCost?: LayoutCostReceipt
+  readonly layoutDecision?: GraphLayoutDecision
   readonly certification?: LayoutCertificationReceipt
   readonly uncertifiedLayout?: UncertifiedLayoutReceipt
   /** Selection-time authored membership, separate from pre-route metadata. */
@@ -59,7 +61,7 @@ export interface CertifiedRouteSvgResult {
   readonly layout: CertifiedRouteLayoutEvidence
 }
 
-type Retained = { certification?: LayoutCertificationReceipt; uncertifiedLayout?: UncertifiedLayoutReceipt; title?: RouteTitle; membership: Map<number, readonly string[]> }
+type Retained = { layoutDecision?: GraphLayoutDecision; certification?: LayoutCertificationReceipt; uncertifiedLayout?: UncertifiedLayoutReceipt; title?: RouteTitle; membership: Map<number, readonly string[]> }
 
 /** Complete source predicates over one genuine production. The scalar reads
  * below are ephemeral queries of its live slab, not positioned graph records. */
@@ -202,27 +204,35 @@ function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, prepare
     retainReceipt(handle, receipt) { const value = facts(handle); value.retained.certification = receipt; return handle },
     retainUncertified(handle, receipt) { const value = facts(handle); delete value.retained.certification; value.retained.uncertifiedLayout = receipt; return handle },
   }
-  const prepared = prepare(producer), actual = prepared.plan
-  let handle = certifyLayoutCandidateValues(authority, actual.candidates, actual.preliminary, producer.options.layoutSafety !== 'strict')
-  if (prepared.complete) handle = prepared.complete(handle, authority, value => facts(value).retained.certification, (first, other) => {
-    // Cache only authenticated read closures for this synchronous scalar
-    // comparison; every path/dimension read still queries its actual slab.
-    const reads = new Map<RouteProduction, { value: ReturnType<typeof facts>; revision: number }>()
-    const read = (handle: RouteProduction) => {
-      let entry = reads.get(handle)
-      if (!entry) { const value = facts(handle); entry = { value, revision: value.geometry.revision }; reads.set(handle, entry) }
-      return entry.value
-    }
-    const result = nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
-      width: value => read(value).read.width(), height: value => read(value).read.height(),
-      edges: value => read(value).read.edges, style: (value, edge) => read(value).read.edge(edge).style,
-      points: (value, edge) => read(value).read.points(edge),
-      members: value => [...read(value).read.nodes.map(at => ({ kind: 'node' as const, at })), ...read(value).read.edges.map(at => ({ kind: 'edge' as const, at }))],
-      block: (value, member) => member.kind === 'node' ? read(value).read.nodeBlock(member.at) : read(value).read.edgeBlock(member.at),
+  const selectUntitled = (): RouteProduction => {
+    const prepared = prepare(producer), actual = prepared.plan
+    let handle = certifyLayoutCandidateValues(authority, actual.candidates, actual.preliminary, producer.options.layoutSafety !== 'strict')
+    if (prepared.complete) handle = prepared.complete(handle, authority, value => facts(value).retained.certification, (first, other) => {
+      // Cache only authenticated read closures for this synchronous scalar
+      // comparison; every path/dimension read still queries its actual slab.
+      const reads = new Map<RouteProduction, { value: ReturnType<typeof facts>; revision: number }>()
+      const read = (handle: RouteProduction) => {
+        let entry = reads.get(handle)
+        if (!entry) { const value = facts(handle); entry = { value, revision: value.geometry.revision }; reads.set(handle, entry) }
+        return entry.value
+      }
+      const result = nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
+        width: value => read(value).read.width(), height: value => read(value).read.height(),
+        edges: value => read(value).read.edges, style: (value, edge) => read(value).read.edge(edge).style,
+        points: (value, edge) => read(value).read.points(edge),
+        members: value => [...read(value).read.nodes.map(at => ({ kind: 'node' as const, at })), ...read(value).read.edges.map(at => ({ kind: 'edge' as const, at }))],
+        block: (value, member) => member.kind === 'node' ? read(value).read.nodeBlock(member.at) : read(value).read.edgeBlock(member.at),
+      })
+      for (const [value, entry] of reads) { producer.read(value); entry.value.verify(entry.revision) }
+      return result
     })
-    for (const [value, entry] of reads) { producer.read(value); entry.value.verify(entry.revision) }
-    return result
-  })
+    return handle
+  }
+  // The original engine records an explicit backend policy after actual
+  // optional selection and before retained text/title projection.
+  const handle = producer.options.graphLayout
+    ? runElkGraphBackend(producer.options, selectUntitled, (value, decision) => { facts(value).retained.layoutDecision = decision })
+    : selectUntitled()
   const selected = facts(handle), titleOnly = selected.read.width() === 0 && selected.read.height() === 0
   let titleChecked = false
   const checkTitle = (title: RouteTitle | undefined): CertifiedRouteLayoutEvidence => {
@@ -250,6 +260,7 @@ function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, prepare
       const value = facts(handle)
       value.verify(revision)
       return Object.freeze({ state: value.produced.state, canvas: value.produced.canvas, title: value.retained.title, layoutCost: value.produced.options.layoutCost,
+        ...(value.retained.layoutDecision ? { layoutDecision: value.retained.layoutDecision } : {}),
         certification: value.retained.certification, uncertifiedLayout: value.retained.uncertifiedLayout, membership: new Map(value.retained.membership) })
     } })
   })
