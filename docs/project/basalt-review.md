@@ -319,3 +319,116 @@ Response: **Fixed in source; joined replay qualified.** 7f64ccc00 catches only t
     comparison pass.
 
 Response: **Fixed in source; joined replay qualified.** 151a23db1 calls the shared projection/final-family assessment on the cold path without constructing discarded cache roots. The original encoder keeps its record order/dynamic fields. Thirteen tests / 350 assertions pass. All seven programmes across 21 cold/fill/warm calls are raw-JSON exact for SVG, full receipts/work, events, measurement queries and retained cache programme. Evidence: /workspace/basalt-artifacts/swimlane-cold-assessment/. No speed claim yet.
+
+## Round 3, 22 December 2026, 19:35–20:05 UTC
+
+Target: integrated `basalt-backend`, `7d739f34d` to `14a195775` (27 source
+commits), plus the two offered lanes `basalt/shape-identity` (`ffcb7aca5`)
+and `basalt/icon-literals` (`1c2285d7d`).
+
+The correctness reviewer reported **no findings**. Its checks:
+- **Public output.** All 656 real diagrams give byte-identical public SVG at
+  both revisions, with default and padding, compact and id-prefix options.
+  Warm and cold renders match.
+- **New path against the public render.** All 216 Flow/State diagrams match
+  through the Basalt cold, cached-miss and cached-hit paths. 648 warm-cache
+  runs that alternate option sets also match.
+- **Both lanes.**
+  - The icons are unchanged across the corpus.
+  - Shapes and edge data shared per row were frozen for 790 Basalt renders,
+    including 179 rewritten as Swimlane, and nothing wrote to them.
+- **Receipts.** None is more favourable than the public certification, in
+  default or strict mode.
+
+The design reviewer reported three findings. Two survived
+cross-examination; the third is below the findings.
+
+### R3-1. Freezing the position cache's final-program columns roughly quadruples their memory (important; memory, decision 12)
+
+- **Where.** `src/layout/positioned-values.ts:195` (`captureFinalGraphProgram`
+  returns ten `Object.freeze`d column arrays), called from
+  `src/experimental/position-cache.ts:417`. Introduced in `bd5b3c4bf`.
+- **Claim.** In this runtime, freezing an array moves its elements into
+  dictionary storage.
+  - A 500,000-element array takes 3.8–4.2 MB plain and 16.0–16.8 MB
+    frozen.
+  - Reading every element is also about 20× slower.
+  - The flat program the plan describes as a compact copy therefore retains
+    more than the object graph it encodes.
+  - The cache's 16 MB `MAX_WEIGHT` is computed from the encoded object
+    graph, so it does not bound what is actually retained.
+- **Evidence.** The 98 Flow/State/graph fixtures in
+  `eval/layout-compare/fixtures`, rendered through `renderMermaidSVG` in one
+  process, then a full GC:
+  - retained heap is 82–87 MB with the cache on, against 53 MB at
+    `9dd3e47`;
+  - with only the ten freezes removed, it falls by 12.6–13.7 MB.
+  - The SVG digest over all 98 diagrams is unchanged.
+- **Nothing relies on the freeze.**
+  - Basalt's own encoder (`finishFinalFields`, `writer.finish`) writes the
+    same columns unfrozen, into the same cache and through the same
+    readers.
+  - No code writes to a column, and no `isFrozen` check reads one.
+  - The three cache test files pass without the freezes.
+- **Suggested change.** Store the columns as plain arrays, typed `readonly`
+  (or `Uint8Array` and `Int32Array` for the numeric ones), not frozen. Then
+  check whether the per-object `WeakRef` (`:169`) and frozen witness
+  (`:171`) still have a consumer once the old adapter goes.
+- **Confirm.**
+  - The same 98-fixture heap measurement falls by about 12 MB.
+  - G1 is 656/656 and G4 holds.
+
+Response:
+
+### R3-2. The grid spatial index costs more than it saves on real diagrams (minor; follow-up to R1-3)
+
+- **Where.** `src/basalt/core/index.ts:43-78` (grid levels kept up in
+  `place` and `remove`) and `:152-182` (`query`).
+- **Claim.** A scan over `rows[kind]` in kind order and ascending index
+  gives the same rows in the same order, without duplicates, which is R1-3's
+  constraint.
+  - **Same output.** It applies the same overlap and scope tests, and
+    removed rows and undo work as they do now.
+  - **Same rows.** The grid's cells only pre-filter, so the scan cannot
+    add a hit.
+  - **Not slower.** Whole cold renders were no slower on any real diagram,
+    and about 15–25% faster on `xmiksay-mermaid-397`.
+  - **Not overhead-free.** With `basalt/shape-identity` applied,
+    `index.ts` is the top file on `mermaid-v13-674-flowchart-markers`
+    (15.7% self). Every query pays a closure per level, a map lookup per
+    cell, a visited stamp and a sort.
+- **Evidence.**
+  - Replacing only `query`'s body with the scan gives one digest over all
+    216 diagrams, cold: SVG, paint status, issues, checks, geometry and
+    `uncertifiedLayout`.
+  - Medians of 7 whole renders, grid against scan:
+    - `xmiksay-397`: 299–338 ms against 256 ms;
+    - `674-markers`: 78–91 ms against 75–80 ms;
+    - `pele-100`: 201–203 ms against 196–221 ms.
+- **Correction from cross-examination.** The design reviewer's query-only
+  timings (for example `pele-100` at 21–26 ms against 8 ms) did not show up
+  end to end. The deletion is about 40–50 lines, not 100. The path-bounds
+  upkeep and `rounding` sets stay, because `boxesRoundTrip` and `emptyPaths`
+  use them.
+- **Suggested change.** Replace the grid with the per-kind scan and delete
+  the grid levels and cell upkeep. Bring back a flat typed-array structure
+  only if a real diagram shows the scan dominating.
+- **Confirm.**
+  - The 216-diagram digest is unchanged, with G1, G3 and G4 exact.
+  - `cold.mjs paired cold corpus` is no slower.
+
+Response:
+
+Not kept: label-measurement caches guarded by revision walks (`labels.ts:30-35`,
+`finish.ts`, `fanout-labels.ts`, `self-loops.ts`). The proposed counter,
+bumped only in `replacePathPoints` and `setLabel`, would miss these writes:
+- source value copies (`retainPath`, `retainPoint`);
+- anchor re-pointing;
+- certificate set and clear;
+- `setClaim` and the bundling row rewrites;
+- undo restores.
+
+A missed write turns cache hits into misses or stale reads, and on
+budget-limited diagrams that can change output. A correct counter touches
+about four places in `model.ts` and their undo closures, for 0.69 ms per
+`flowchart-50` render.
