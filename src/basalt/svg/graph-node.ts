@@ -27,7 +27,6 @@ export interface WrittenGraphNode {
   readonly publicIdentity: Readonly<{ id: string; role: 'node' | 'note' }>
   readonly limitations: readonly string[]
 }
-const recordedNodes = new WeakSet<object>()
 function unsupported(): never { throw new TypeError('Graph node writer requires an admitted rectangular shape and prepared text only') }
 function absent(input: object, fields: readonly string[]): void {
   for (const field of fields) if ((input as Record<string, unknown>)[field] !== undefined) unsupported()
@@ -84,10 +83,9 @@ export function recordGraphNode(context: RenderContext<PositionedGraph>, node: P
       texts.push(block)
     }
   }
-  const recipe = Object.freeze({ id: input.id, publicId: input.publicId, role: input.role, className: input.className, label: input.label, shape: input.shape,
+  const recipe = ({ id: input.id, publicId: input.publicId, role: input.role, className: input.className, label: input.label, shape: input.shape,
     ...(input.semanticShape !== undefined ? { semanticShape: input.semanticShape } : {}), ...(input.href !== undefined ? { href: input.href } : {}), ...(input.floatingNoteId !== undefined ? { floatingNoteId: input.floatingNoteId } : {}) })
-  const result = Object.freeze({ recipe, list: createLeafPaintList(slab, identities, texts, operations) })
-  recordedNodes.add(result)
+  const result = ({ recipe, list: createLeafPaintList(slab, identities, texts, operations) })
   return result
 }
 
@@ -96,13 +94,12 @@ export function recordGraphNode(context: RenderContext<PositionedGraph>, node: P
  * does not authorize computed CSS, shadows, glyph ink or viewport claims.
  */
 export function writeGraphNode(node: RecordedGraphNode, palette?: DiagramColors): WrittenGraphNode {
-  if (!recordedNodes.has(node)) throw new TypeError('Graph writer requires a recorded node')
   const recipe = node.recipe, leaves = writeLeaves(node.list, palette)
   let open = `<g class="${recipe.className}" data-id="${escapeAttr(recipe.publicId)}" data-label="${escapeDisplayAttr(recipe.label)}" data-shape="${escapeAttr(recipe.shape)}"`
   if (recipe.semanticShape) open += ` data-semantic-shape="${escapeAttr(recipe.semanticShape)}"`
   if (recipe.href) open += ` data-href="${escapeAttr(recipe.href)}" role="link" tabindex="0"`
   if (recipe.floatingNoteId !== undefined) open += ` data-floating-note-id="${escapeAttr(recipe.floatingNoteId)}"`
   const svg = [open + ` data-role="${recipe.role}">`, ...leaves.leaves.map(leaf => indentLines(leaf, 2)), '</g>'].join('\n')
-  return Object.freeze({ svg, leaves, diagnosticIdentity: Object.freeze({ id: recipe.id, role: recipe.role }), publicIdentity: Object.freeze({ id: recipe.publicId, role: recipe.role }),
-    limitations: Object.freeze(['Node subtree only: graph shell, group surfaces, connectors, notes, resources and public finishing are not implemented here.', 'Source declared ownership and diagnostic names are distinct from emitted identity; no complete glyph/ink, CSS visibility, paint or viewport certification is claimed.']) })
+  return ({ svg, leaves, diagnosticIdentity: ({ id: recipe.id, role: recipe.role }), publicIdentity: ({ id: recipe.publicId, role: recipe.role }),
+    limitations: (['Node subtree only: graph shell, group surfaces, connectors, notes, resources and public finishing are not implemented here.', 'Source declared ownership and diagnostic names are distinct from emitted identity; no complete glyph/ink, CSS visibility, paint or viewport certification is claimed.']) })
 }

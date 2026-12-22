@@ -10,7 +10,7 @@ import { preparedTextLayout } from '../../scene/text-layout.ts'
 import { paintViewportFromExtrema, type PaintViewport } from '../../scene/paint-viewport.ts'
 import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import type { LeafPaint } from './leaves.ts'
-import { assertRecordedGraphSource, hasOriginalViewportRouteSource, readRecordedGraphEmissionWork, readRecordedGraphPaintProgram, type WrittenGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type GraphCompoundOccurrence } from './graph-connectors.ts'
+import { hasOriginalViewportRouteSource, readRecordedGraphEmissionWork, type WrittenGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type GraphCompoundOccurrence } from './graph-connectors.ts'
 
 /** Existing direct-emission envelope policy: formatted header/shape geometry,
  * raw paint strings, raw marker descriptors and raw prepared text placement.
@@ -27,9 +27,9 @@ export interface GraphSourceViewportPolicy {
 /** Whole authentic source program only. No partial envelope is promoted for
  * unsupported/conditional content; source geometry is never changed here. */
 export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, components: WrittenGraphConnectors): GraphSourceViewportPolicy | undefined {
-  assertRecordedGraphSource(recorded)
+
   if (!hasOriginalViewportRouteSource(recorded)) return undefined
-  const emission = readRecordedGraphEmissionWork(recorded, components), program = readRecordedGraphPaintProgram(recorded)
+  const emission = readRecordedGraphEmissionWork(recorded, components), program = recorded.paint.program
   if (emission.missingCaptureFacts || emission.outsideOriginalLimits.length) return undefined
   const eligible = new Set<number>()
   for (const occurrence of program.occurrences) {
@@ -256,7 +256,7 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, compo
     }
   }
   if (compound || wrappers.length) return undefined
-  assertRecordedGraphSource(recorded)
+
   const decision = paintViewportFromExtrema(width, height, x0, y0, x1, y1)
-  return Object.freeze({ basis: 'existing-paint-envelope', source: Object.freeze({ identity: view.identity, revision: view.revision }), expanded: decision.repaired, extrema: Object.freeze({ x0, y0, x1, y1 }), viewport: decision.viewport })
+  return ({ basis: 'existing-paint-envelope', source: ({ identity: view.identity, revision: view.revision }), expanded: decision.repaired, extrema: ({ x0, y0, x1, y1 }), viewport: decision.viewport })
 }

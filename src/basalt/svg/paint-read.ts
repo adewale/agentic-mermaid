@@ -8,7 +8,7 @@ import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../s
 import type { MarkPaint, SceneTransform } from '../../scene/ir.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
 import { readRecordedGraphConnectorPaint, type GraphEvent, type GraphSourcePaintOccurrence, type GraphGeometrySignatureField } from './graph-connectors.ts'
-import { readConstructedGraphPaintInputs, type WrittenGraphDocument } from './graph-document.ts'
+import { type WrittenGraphDocument } from './graph-document.ts'
 import { readWrittenGraphPath, readWrittenGraphConnectorPath } from './paint-path.ts'
 
 /** Actual logical source occurrences read from one authentic written document.
@@ -21,14 +21,14 @@ export interface WrittenGraphPaintRead {
 }
 
 export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenGraphPaintRead {
-  const input = readConstructedGraphPaintInputs(output), recorded = input.recorded, source = input.sourceEmission
+  const input = output.inputs, recorded = input.recorded, source = input.sourceEmission
   if (source.outsideOriginalLimits.length) throw new TypeError('Written paint is outside the original bounded SVG path data domain')
   const header = source.header, recorder = createReadPaintRecorder(header), gaps: Array<Readonly<{ id: string; message: string }>> = []
   const leafObservations = output.components.labelLeaves?.observation
   if (!leafObservations) throw new TypeError('Written graph lost its actual leaf observations')
   const surfaceIndices = new Map(output.surfaces.map((surface, at) => [surface.sourceIndex, at]))
   const measured = (bounds: Rectangle | undefined): bounds is Rectangle => !!bounds && [bounds.x, bounds.y, bounds.right, bounds.bottom].every(Number.isFinite) && bounds.x <= bounds.right && bounds.y <= bounds.bottom
-  const gap = (id: string, message: string): void => { gaps.push(Object.freeze({ id, message })) }
+  const gap = (id: string, message: string): void => { gaps.push(({ id, message })) }
   if (!input.creation.initialHeaderCaptured) gap('source-context', 'Original creation/header accounting was not captured')
   const scalarGeometry = (kind: 'rect' | 'circle' | 'ellipse' | 'line', read: (field: PaintBoundsScalar) => number, rx?: number, ry?: number): PaintGeometryRead => {
     const bounds = () => primitivePaintBounds(kind, read)
@@ -37,10 +37,10 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
         stroke: (local, extent, cap, nonScaling, matrix) => kind === 'line' && !nonScaling ? transformedBounds(lineStrokeReadBounds(local, read, extent, cap), matrix) : paintedBox(local, extent, nonScaling, matrix),
       }, paint, undefined, undefined, transform),
     }
-    if (kind === 'rect') return Object.freeze({ ...common, kind, x: () => read('x'), y: () => read('y'), width: () => read('width'), height: () => read('height'), rx: () => rx, ry: () => ry })
-    if (kind === 'circle') return Object.freeze({ ...common, kind, cx: () => read('cx'), cy: () => read('cy'), r: () => read('r') })
-    if (kind === 'ellipse') return Object.freeze({ ...common, kind, cx: () => read('cx'), cy: () => read('cy'), rx: () => read('rx'), ry: () => read('ry') })
-    return Object.freeze({ ...common, kind, x1: () => read('x1'), y1: () => read('y1'), x2: () => read('x2'), y2: () => read('y2') })
+    if (kind === 'rect') return ({ ...common, kind, x: () => read('x'), y: () => read('y'), width: () => read('width'), height: () => read('height'), rx: () => rx, ry: () => ry })
+    if (kind === 'circle') return ({ ...common, kind, cx: () => read('cx'), cy: () => read('cy'), r: () => read('r') })
+    if (kind === 'ellipse') return ({ ...common, kind, cx: () => read('cx'), cy: () => read('cy'), rx: () => read('rx'), ry: () => read('ry') })
+    return ({ ...common, kind, x1: () => read('x1'), y1: () => read('y1'), x2: () => read('x2'), y2: () => read('y2') })
   }
   const shape = (event: GraphEvent): { geometry: PaintGeometryRead; paint: MarkPaint } | undefined => {
     if (event.kind === 'leaf') {
@@ -58,7 +58,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     if (geometry.kind === 'ellipse') return { geometry: scalarGeometry('ellipse', field => field === 'cx' ? geometry.cx : field === 'cy' ? geometry.cy : field === 'rx' ? geometry.rx : geometry.ry), paint: original.paint }
     if (geometry.kind === 'polygon') {
       const points = () => Array.from({ length: geometry.pointCount }, (_, index) => { const row = geometry.pointStart + index; return { x: output.emission.surfaceGeometry.points.x[row]!, y: output.emission.surfaceGeometry.points.y[row]! } })
-      return { paint: original.paint, geometry: Object.freeze({ kind: 'polygon', points, bounds: () => pointEnvelopeBounds(points()),
+      return { paint: original.paint, geometry: ({ kind: 'polygon', points, bounds: () => pointEnvelopeBounds(points()),
         outline: () => ['polygon', `{"kind":"polygon","points":${JSON.stringify(points())}}`],
         paintedBounds: (paint: MarkPaint, transform?: SceneTransform) => shapePaintReadBounds({ kind: () => 'polygon', bounds: () => pointEnvelopeBounds(points()), stroke: (local, extent, _cap, nonScaling, matrix) => paintedBox(local, extent, nonScaling, matrix) }, paint, undefined, undefined, transform),
       }) }
@@ -66,7 +66,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     if (geometry.kind === 'semantic-path' || geometry.kind === 'document-path' || geometry.kind === 'top-band' || geometry.kind === 'image-landscape' || geometry.kind === 'curated-icon' || geometry.kind === 'group-lane-path') {
       if (at === undefined) return undefined
       const path = readWrittenGraphPath(output, at)
-      return { paint: original.paint, geometry: Object.freeze({ kind: 'path', bounds: path.bounds, path: () => path, outline: () => ['path', path.signature],
+      return { paint: original.paint, geometry: ({ kind: 'path', bounds: path.bounds, path: () => path, outline: () => ['path', path.signature],
         paintedBounds: (paint: MarkPaint, transform?: SceneTransform) => shapePaintReadBounds({ kind: () => 'path', bounds: path.bounds, stroke: (local, extent, _cap, nonScaling, matrix) => paintedBox(local, extent, nonScaling, matrix) }, paint, undefined, undefined, transform),
       }) }
     }
@@ -85,13 +85,13 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     let geometry: ConnectorPaintRead['route']['geometry']
     if (route.kind === 'polyline') {
       const points = () => route.points.map(point)
-      geometry = Object.freeze({ kind: 'polyline', points, bounds: () => pointEnvelopeBounds(points()), outline: () => ['polyline', `{"kind":"polyline","points":${JSON.stringify(points())}}`],
+      geometry = ({ kind: 'polyline', points, bounds: () => pointEnvelopeBounds(points()), outline: () => ['polyline', `{"kind":"polyline","points":${JSON.stringify(points())}}`],
         paintedBounds: (paint: MarkPaint, transform?: SceneTransform) => shapePaintReadBounds({ kind: () => 'polyline', bounds: () => pointEnvelopeBounds(points()), stroke: (local, extent, _cap, nonScaling, matrix) => paintedBox(local, extent, nonScaling, matrix) }, paint, undefined, undefined, transform),
       })
     } else {
       if (!fact.written) return undefined
       const path = readWrittenGraphConnectorPath(output, index)
-      geometry = Object.freeze({ kind: 'path', path: () => path, bounds: path.bounds, outline: () => ['path', path.signature],
+      geometry = ({ kind: 'path', path: () => path, bounds: path.bounds, outline: () => ['path', path.signature],
         paintedBounds: (paint: MarkPaint, transform?: SceneTransform) => shapePaintReadBounds({ kind: () => 'path', bounds: path.bounds, stroke: (local, extent, _cap, nonScaling, matrix) => paintedBox(local, extent, nonScaling, matrix) }, paint, undefined, undefined, transform),
       })
     }
@@ -105,8 +105,8 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     if (data.markers.mid.length) return undefined
     const unknownOrientation = !!data.markers.start && !data.route.contours[0]?.startTangent || !!data.markers.end && !data.route.contours.at(-1)?.endTangent
     if (unknownOrientation) gap(id, 'Original unknown-orientation marker signature has no scalar binding yet')
-    const reads: ConnectorPaintRead = Object.freeze({ kind: 'connector', lineStyle: data.lineStyle, endpoints: data.endpoints, stroke: data.stroke, markers: data.markers,
-      route: Object.freeze({ geometry, closed: data.route.closed }), hasJoins,
+    const reads: ConnectorPaintRead = ({ kind: 'connector', lineStyle: data.lineStyle, endpoints: data.endpoints, stroke: data.stroke, markers: data.markers,
+      route: ({ geometry, closed: data.route.closed }), hasJoins,
       markerRegions(parent?: SceneTransform) {
         if (unknownOrientation) return []
         return connectorMarkerReadRegions(data, { endpoints: anchors(), midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, parent)
@@ -152,14 +152,14 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     const parentTransform: SceneTransform | undefined = parent ? { kind: 'matrix', a: parent[0], b: parent[1], c: parent[2], d: parent[3], e: parent[4], f: parent[5] } : undefined
     const events = recorded.events.slice(entry.eventStart, entry.eventEnd)
     let reads: DirectPaintReadSource, hidden = groupOpacity === 0, bounds: Rectangle | undefined, measurement: 'prepared' | undefined, ownTransform: SceneTransform | undefined, ownBounds: (() => Rectangle | undefined) | undefined
-    if (entry.kind === 'document') { reads = Object.freeze({ kind: 'document' }); hidden = true }
+    if (entry.kind === 'document') { reads = ({ kind: 'document' }); hidden = true }
     else if (entry.kind === 'text') {
       const event = events[0], op = event?.kind === 'leaf' ? recorded.labelList.operations[event.index] : undefined
-      if (!op || op.kind !== 'prepared-text') { gap(entry.id, 'Actual source text has no scalar/block binding'); reads = Object.freeze({ kind: 'text', paint: {} }) }
+      if (!op || op.kind !== 'prepared-text') { gap(entry.id, 'Actual source text has no scalar/block binding'); reads = ({ kind: 'text', paint: {} }) }
       else {
         const block = recorded.labelList.texts[op.text]!, at = op.primitive.index, points = recorded.geometry.points
-        if (op.rotation !== undefined) ownTransform = Object.freeze({ kind: 'rotate', angle: op.rotation, cx: points.x[at]!, cy: points.y[at]! })
-        reads = Object.freeze({ kind: 'text', paint: op.paint }); measurement = 'prepared'
+        if (op.rotation !== undefined) ownTransform = ({ kind: 'rotate', angle: op.rotation, cx: points.x[at]!, cy: points.y[at]! })
+        reads = ({ kind: 'text', paint: op.paint }); measurement = 'prepared'
         hidden = groupOpacity === 0 || !textPaints(block.lineBlocks.some(line => line.runs.some(run => run.text.trim() !== '')), op.paint)
         if (!hidden) {
           const extent = paintedStrokeExtent(op.paint, false), metrics = preparedTextLayout(block, block.fontSize, block.lineHeight, op.baselineShift ?? .35)
@@ -173,19 +173,19 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
       }
     } else if (entry.kind === 'shape') {
       const children = events.filter(event => event.kind === 'leaf' || event.kind === 'surface').map(shape)
-      if (!children.length || children.some(child => !child)) { gap(entry.id, 'Actual source shape has an unfinished scalar/command binding'); reads = Object.freeze({ kind: 'document' }) }
+      if (!children.length || children.some(child => !child)) { gap(entry.id, 'Actual source shape has an unfinished scalar/command binding'); reads = ({ kind: 'document' }) }
       else {
         const pieces = children.filter((child): child is NonNullable<typeof child> => child !== undefined), first = pieces[0]!
         const summary = events[0]?.compound?.sourcePaint ?? first.paint, paints = events[0]?.compound?.sourceChildPaints
         hidden = groupOpacity === 0 || [summary, ...paints ?? []].every(paint => !shapePaints(paint))
         let geometry = first.geometry
         if (pieces.length > 1) {
-          const components = Object.freeze(pieces.map(piece => piece.geometry)), local = (): Rectangle | undefined => {
+          const components = (pieces.map(piece => piece.geometry)), local = (): Rectangle | undefined => {
             let result: Rectangle | undefined
             for (const child of pieces) { const next = child.geometry.bounds(); if (!next) return undefined; result = unionSceneBounds(result, next) }
             return result
           }
-          geometry = Object.freeze({ kind: 'compound', bounds: local, children: components, outline: () => ['compound', '{"kind":"compound","children":[' + components.map((child, at) => {
+          geometry = ({ kind: 'compound', bounds: local, children: components, outline: () => ['compound', '{"kind":"compound","children":[' + components.map((child, at) => {
               const fields = events[at]?.compound?.sourceGeometryFields
               if (!fields) throw new TypeError('Actual compound child lost its original source signature programme')
               return geometrySignature(child, fields)
@@ -193,41 +193,41 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
             paintedBounds: (paint: MarkPaint, transform?: SceneTransform) => shapePaintReadBounds({ kind: () => 'compound', bounds: local, stroke: (box, extent, _cap, nonScaling, matrix) => paintedBox(box, extent, nonScaling, matrix) }, paint, paints, undefined, transform),
           })
         }
-        reads = Object.freeze({ kind: 'shape', geometry, paint: summary, ...(paints ? { childPaints: paints } : {}) })
+        reads = ({ kind: 'shape', geometry, paint: summary, ...(paints ? { childPaints: paints } : {}) })
         if (!hidden) bounds = geometry.paintedBounds(summary, parentTransform)
       }
     } else {
       const binding = events[0] && connector(events[0], entry.id, parentTransform)
-      if (!binding) { gap(entry.id, 'Actual connector scalar/marker binding is unfinished'); reads = Object.freeze({ kind: 'document' }) }
+      if (!binding) { gap(entry.id, 'Actual connector scalar/marker binding is unfinished'); reads = ({ kind: 'document' }) }
       else { reads = binding.reads; bounds = binding.bounds; hidden = groupOpacity === 0 || binding.hidden }
     }
     const status = hidden ? 'non-painting' : measured(bounds) ? 'measured' : 'unmeasured'
     const observation = source.observations[entry.order]
-    const primitive: Omit<ScenePaintGeometry, 'order'> = Object.freeze({ key: entry.key, id: entry.id, role: entry.role, kind: entry.kind, owner: entry.owner, ancestors: entry.ancestors, coverage: status,
-      ...(measured(bounds) && !hidden ? { bounds: Object.freeze(bounds) } : {}), ...(!hidden && !measured(bounds) ? { reason: 'missing-paint-geometry' } : {}),
-      ...(entry.context.conditional || !Number.isFinite(groupOpacity) || observation?.observed !== true ? { visibility: 'conditional' as const } : {}), ...(groupOpacity < 1 ? { groupOpacity } : {}), ...(entry.kind === 'text' ? { text: Object.freeze({ measurement: measurement ?? 'unavailable' }) } : {}),
+    const primitive: Omit<ScenePaintGeometry, 'order'> = ({ key: entry.key, id: entry.id, role: entry.role, kind: entry.kind, owner: entry.owner, ancestors: entry.ancestors, coverage: status,
+      ...(measured(bounds) && !hidden ? { bounds: (bounds) } : {}), ...(!hidden && !measured(bounds) ? { reason: 'missing-paint-geometry' } : {}),
+      ...(entry.context.conditional || !Number.isFinite(groupOpacity) || observation?.observed !== true ? { visibility: 'conditional' as const } : {}), ...(groupOpacity < 1 ? { groupOpacity } : {}), ...(entry.kind === 'text' ? { text: ({ measurement: measurement ?? 'unavailable' }) } : {}),
     })
     recorder.read(primitive, reads, directPaintOccurrenceMatrix(parent, () => ownTransform), parent === undefined && ownTransform === undefined, ownBounds)
   }
   for (const entry of input.program.occurrences) occurrence(entry)
   const inspection = recorder.finish()
   retainDirectPaintReadEmission(inspection, { operations: source.operations, exhausted: source.exhausted, uncertain: source.uncertain, header }, primitive => source.observations[primitive.order]?.observed === true)
-  readConstructedGraphPaintInputs(output)
-  return Object.freeze({ inspection, complete: false, gaps: Object.freeze(gaps) })
+  output.inputs
+  return ({ inspection, complete: false, gaps: (gaps) })
 }
 
 /** Development full-controller adapter. Incomplete bindings are explicit output
  * gaps; no bounded substitute or final output digest/status is promoted. */
 export function certifyWrittenGraphPaint(output: WrittenGraphDocument): PaintLayoutCertification {
-  const read = inspectWrittenGraphPaint(output), input = readConstructedGraphPaintInputs(output), source = input.sourceEmission
+  const read = inspectWrittenGraphPaint(output), input = output.inputs, source = input.sourceEmission
   const result = certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported: !input.recorded.header.colors.shadow })
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
   // Development scope cannot consume an original failure slot or change the
   // original report-safety refusal at the issue cap. Genuine binding gaps
   // still enter the original controller above.
   const issues = result.status !== 'failed' && result.issues.length < MAX_ISSUES
-    ? Object.freeze([...result.issues, Object.freeze({ code: 'OUTPUT_SCOPE' as const, id: 'written-graph', message })]) : result.issues
-  return Object.freeze({ ...result, status: result.status === 'passed' ? 'unverified' : result.status, issues,
-    limitations: Object.freeze([...result.limitations, message]),
+    ? ([...result.issues, ({ code: 'OUTPUT_SCOPE' as const, id: 'written-graph', message })]) : result.issues
+  return ({ ...result, status: result.status === 'passed' ? 'unverified' : result.status, issues,
+    limitations: ([...result.limitations, message]),
   })
 }
