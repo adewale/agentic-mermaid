@@ -22,7 +22,8 @@ integration decisions and evidence; it is not a second backlog.
   sequence is integrated and frozen-source comparisons pass; numeric final
   ordinary cold candidate/canvas/title production and full numeric layout
   controller, cold balanced search and same-slab junction expansion are integrated.
-  Warm caches, viewport and end-to-end public qualification remain open. Authenticated final facts and
+  The lower ELK cache is integrated; positioned/finished-output caches, viewport
+  and end-to-end public qualification remain open. Authenticated final facts and
   source layout receipts are separate from the still-unverified paint status.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
@@ -82,6 +83,46 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Shared lower ELK cache on the direct placement path
+
+- Integrated source `a0b94d0b2`/`4efacbed1`/`032c116d7`/`a73c70b3f`/
+  `ad81d1245`/`df2a5796a`/`c7b1151a8` (root runtime8818c0891).
+  One original64-entry/8MiB owner and recency policy holds a flat result field
+  program for legacy and direct callers. Direct hits bind fresh current owners/
+  slab; only the old adapter materializes JSON. Nominal nonfinite results store
+  before finite slab admission; thrown failures do not store. Lazy provider/
+  reuse maps remain untouched on hits; logical producer and all route work remain.
+- Initial proxy/string key violated the plan and produced a genuine boxed/plain
+  false hit. Replaced with shared ordered scalar tokens and exact streamed
+  equality after a noncryptographic bucket fingerprint; no direct proxy tree or
+  joined graph key. Native post-replacer scalar semantics preserve unboxing,
+  authored conversion errors and BigInt/cycle failure lifetimes. Original REDs
+  and independent repaired probes remain, including flat-cache-* reviews and
+  boxed-conversion-lifetime/bigint-key-lifetime review pairs.
+- Duplicate authored port IDs exposed a hit selecting the wrong local port.
+  Current dense endpoint frontier is now the actual kernel authority; cold/warm/
+  legacy crossing preserves the last-authored handle and compatibility spelling.
+- Raw extra JS metadata exposed invalid clone-success cache publication. The
+  unpublished direct builder now admits its maintained declared field/record
+  program; unmodelled extensions refuse before lookup. Known scalar fitting/
+  inputNumber/readOptions semantics remain delegated unchanged. This is not
+  arbitrary-JS clone support or tighter Mermaid admission. Legacy keeps original
+  native clone admission/opaque atoms. Disabled caching takes its ORIGINAL branch
+  before this cache-only guard; native metadata and bypass events remain unchanged.
+- Clean finalc7/frozen082:152 exact kernel field/order/residency+cold/warm cases
+  plus65 genuine singleton bypasses across217 real Flow/State;0failed/unsupported.
+  Six focused sequences match lower preparation/events/kernel/work, each19 stages.
+  Extra first-public custom-profile 'depends on' measurement is backend.report
+  conformance AFTER ELK, not constructor/bootstrap work; full public callback parity
+  is unclaimed and remains a downstream obligation. All earlier harness mistakes
+  and corrected traces are retained as lower-cache-profile-* and lower-cache-frozen-*.
+- Root43 tests/3,369 assertions across6 suites, including existing elkjs differential,
+  lint8, canonical core/pinned repo and public SVG656/656 exact pass. Core initially
+  found2 annotation errors; erasedfixb505e5843 only. Logs lower-cache-integration-*
+  and public-svg-lower-cache-integration-* under basalt-evidence.
+- Kernel warmth is complete within this source cohort, not whole positioned/SVG
+  cache behavior, full family qualification, public selection or performance.
 
 ### 2026-12-22 — Source final cache representation and group accounting
 
