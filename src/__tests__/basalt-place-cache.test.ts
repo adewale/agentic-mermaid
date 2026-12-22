@@ -307,3 +307,24 @@ test('lower warmth preserves actual route work while current profiles, source an
   }
   expect(failedCalls).toBeGreaterThanOrEqual(2)
 })
+
+test('cache hits remap duplicate authored port spellings through the genuine current endpoint frontier', () => {
+  const identities = createIdentityTable('duplicate authored source ports'), rootOwner = identities.intern({ id: 'root', role: 'chrome' })
+  for (const id of ['A', 'B', 'C']) identities.intern({ id, role: 'node' })
+  const edgeOwner = identities.intern({ id: 'edge', role: 'edge' }), { target, topology } = createPlacementTopology()
+  const root = target.createNode({ id: 'root', layoutOptions: { 'elk.direction': 'RIGHT' } }, { kind: 'root' }, true)
+  for (const id of ['A', 'B', 'C']) target.addChild(root, target.createNode({ id, width: 60, height: 30, ...(id === 'C' ? {} : { ports: [{ id: 'same-authored-port' }] }) }, { kind: 'node', id }))
+  target.addEdge(root, target.createEdge({ id: 'edge', sources: ['same-authored-port'], targets: ['C'] }, 0))
+  const dense = compilePlacementTopology(topology, root), owners = { identities, root: rootOwner, edges: [edgeOwner] }
+  clearElkLayoutCache()
+  const cold = placeGraph(dense, owners), warm = placeGraph(dense, owners)
+  expect(cold.edges[0]!.incomingShape).toBe(dense.sources[0]![0])
+  expect(warm.edges[0]!.incomingShape).toBe(cold.edges[0]!.incomingShape)
+  expect(geometry(warm)).toEqual(geometry(cold))
+  const legacy = { id: 'root', layoutOptions: { 'elk.direction': 'RIGHT' }, children: ['A', 'B', 'C'].map(id => ({ id, width: 60, height: 30, ...(id === 'C' ? {} : { ports: [{ id: 'same-authored-port' }] }) })), edges: [{ id: 'edge', sources: ['same-authored-port'], targets: ['C'] }] }
+  const source = cacheEvents(() => elkLayoutSync(legacy))
+  expect(source.events).toEqual(['hit'])
+  const section = source.result.edges![0]!.sections![0]!, first = cold.geometry.paths.pointStart[cold.edges[0]!.path!]!
+  expect(section.incomingShape).toBe('same-authored-port')
+  expect([section.startPoint.x, section.startPoint.y]).toEqual([cold.geometry.points.x[first]! / 128, cold.geometry.points.y[first]! / 128])
+})

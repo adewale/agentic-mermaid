@@ -351,15 +351,6 @@ function readPlacementEmission(topology: DensePlacementTopology, snapshot: FlatE
   }
   scopes(topology.root)
   const shape = (kind: ShapeEmission['kind'], at: number, scope: number, value: Value): ShapeEmission => ({ kind, at, scope, x: number(value, 'x'), y: number(value, 'y'), width: number(value, 'width'), height: number(value, 'height') })
-  const shapeHandle = (id: Value): number | undefined =>
-    typeof id !== 'string'
-      ? undefined
-      : topology.nodes.findLastIndex((row, at) => at !== topology.root && row.input.id === id) >= 0
-        ? topology.nodes.findLastIndex((row, at) => at !== topology.root && row.input.id === id)
-        : (() => {
-            const at = topology.ports.findIndex(port => topology.nodes[port.node]!.input.ports![port.index]!.id === id)
-            return at < 0 ? undefined : topology.nodes.length + at
-          })()
   const container = (edge: number): number => {
     const node = (shape: number): number => (shape < topology.nodes.length ? shape : topology.ports[shape - topology.nodes.length]!.node)
     const incident = [...topology.sources[edge]!, ...topology.targets[edge]!].map(node)
@@ -391,8 +382,8 @@ function readPlacementEmission(topology: DensePlacementTopology, snapshot: FlatE
           ? {
               points: [point(field(section, 'startPoint')), ...items(field(section, 'bendPoints')).map(point), point(field(section, 'endPoint'))],
               junctions: items(field(value, 'junctionPoints')).map(point),
-              incomingShape: shapeHandle(field(section, 'incomingShape')),
-              outgoingShape: shapeHandle(field(section, 'outgoingShape')),
+              incomingShape: topology.sources[edge]![0],
+              outgoingShape: topology.targets[edge]![0],
             }
           : {}),
       }
