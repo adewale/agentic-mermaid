@@ -1775,9 +1775,6 @@ export function writeCachedRouteGraphSvg(operation: CachedFinalGraphProgram, req
         return ({ output, source })
   })
 }
-/** Original source-program availability is carried by the actual drawing. */
-export function hasOriginalViewportRouteSource(recorded: RecordedGraphDocument): boolean { return recorded.drawing !== undefined }
-
 /** Independent typed connector + marker emission. No Scene construction, raw d
  * admission, SVG reparsing or old whole-document finishing is used. */
 export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean; boundary?: 'backend' | 'final' }> = {}): WrittenGraphConnectors {

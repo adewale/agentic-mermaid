@@ -10,7 +10,7 @@ import { preparedTextLayout } from '../../scene/text-layout.ts'
 import { paintViewportFromExtrema, type PaintViewport } from '../../scene/paint-viewport.ts'
 import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import type { LeafPaint } from './leaves.ts'
-import { hasOriginalViewportRouteSource, readRecordedGraphEmissionWork, type WrittenGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type GraphCompoundOccurrence } from './graph-connectors.ts'
+import { readRecordedGraphEmissionWork, type WrittenGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type GraphCompoundOccurrence } from './graph-connectors.ts'
 
 /** Existing direct-emission envelope policy: formatted header/shape geometry,
  * raw paint strings, raw marker descriptors and raw prepared text placement.
@@ -28,7 +28,7 @@ export interface GraphSourceViewportPolicy {
  * unsupported/conditional content; source geometry is never changed here. */
 export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, components: WrittenGraphConnectors): GraphSourceViewportPolicy | undefined {
 
-  if (!hasOriginalViewportRouteSource(recorded)) return undefined
+  if (recorded.drawing === undefined) return undefined
   const emission = readRecordedGraphEmissionWork(recorded, components), program = recorded.paint.program
   if (emission.missingCaptureFacts || emission.outsideOriginalLimits.length) return undefined
   const eligible = new Set<number>()

@@ -403,7 +403,7 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
  * retain their unknown verdict and are never upgraded by this gate. */
 export function finishWrittenGraphSvg(output: WrittenGraphDocument): FinishedWrittenGraphSvg {
   const input = output.inputs, entry = output
-  const request = input.recorded.drawing!.request, options = entry.finishing!
+  const request = input.recorded.drawing!.request
   if (entry.completion) return entry.completion
   validateDirectSceneHeader(input.recorded.data.finalHeader!)
   const paint = certifyWrittenGraphPaint(output)
