@@ -6,7 +6,7 @@ import { serializeMarkerResource } from './marker-resources.ts'
 import { isImmutablePixelTextPart, transferRetainedPixelText } from '../shared/prepared-text.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { safeCssFontFamily } from '../shared/css-font.ts'
-import { deferredTerminalProjectionInput, copyDeferredTerminalProjection } from './deferred-terminal-projection.ts'
+import { deferredTerminalProjectionInput, copyDeferredTerminalProjection, payDeferredTerminalProjection } from './deferred-terminal-projection.ts'
 import { transferSceneNodeSerialization } from './serialization.ts'
 import { retainedGroupEmission } from './marks.ts'
 
@@ -249,7 +249,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       Object.defineProperty(result, 'length', { value: arrayLength.value, writable: false })
     }
     if (deferredProjection) {
-      if (!pay(3) || !copyDeferredTerminalProjection(value, result as unknown as ConnectorMark)) throw failed
+      if (!payDeferredTerminalProjection(pay) || !copyDeferredTerminalProjection(value, result as unknown as ConnectorMark)) throw failed
       const descriptor = Object.getOwnPropertyDescriptor(result, 'terminalProjection')!
       Object.defineProperty(result, 'terminalProjection', { ...descriptor, configurable: false })
     }

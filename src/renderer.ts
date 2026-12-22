@@ -1,3 +1,4 @@
+import { connectorPolylineGeometry, visitConnectorPolylineGeometryFields, visitConnectorPathGeometryFields } from './scene/connector-geometry.ts'
 import { pathGeometry, visitPathGeometryFields } from './scene/node-path-literals.ts'
 import { visitGroupMarkFields, drawPathArtworkProgram, type MarkFieldWrite } from './scene/marks.ts'
 import { semanticChildId, type SvgSemanticIdentity } from './scene/identity.ts'
@@ -5,7 +6,7 @@ import type { SceneOwner, SceneRole, Geometry, MarkPaint } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphConnectorSourceProgram, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphConnectorSourceProgram, type GraphConnectorGeometryProgram, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -664,8 +665,8 @@ function renderGraphEdge<T, Ref>(
   // Invisible links (~~~) shape the layout but draw no stroke or markers.
   if (edge.style === 'invisible') {
     const sourceFields: GraphConnectorSourceProgram = geometry => ({ id: sceneId, role: 'edge', geometry, lineStyle: 'invisible', paint: {}, ...connectorSemantics() })
-    if (marks.graphConnector) return source.connector(marks, reference, { ...typedSemantics!(), geometry: { kind: 'polyline', points: points } }, sourceFields)
-    return marks.connector(sourceFields({ kind: 'polyline', points: points }))
+    if (marks.graphConnector) return source.connector(marks, reference, { ...typedSemantics!(), geometry: { kind: 'polyline', points: points } }, sourceFields, (_d, points, write) => visitConnectorPolylineGeometryFields(points, write))
+    return marks.connector(sourceFields(connectorPolylineGeometry(points)))
   }
 
   const pathCommands = marks.graphConnector ? graphEdgePathCommands({ points, style: edge.style, inlineStyle: edge.inlineStyle, curve: edge.curve, hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style) : undefined
@@ -718,6 +719,7 @@ function renderGraphEdge<T, Ref>(
   }
 
 
+  const geometryFields: GraphConnectorGeometryProgram = (d, points, write) => pathCommands ? visitConnectorPathGeometryFields(d, points, write) : visitConnectorPolylineGeometryFields(points, write)
   const sourceFields: GraphConnectorSourceProgram = (geometry, contours) => {
     const semantics = legacySemantics ?? connectorSemantics()
     return { id: sceneId, role: 'edge', geometry, lineStyle, paint,
@@ -729,7 +731,7 @@ function renderGraphEdge<T, Ref>(
       geometry: pathCommands ? { kind: 'path', commands: pathCommands } : { kind: 'polyline', points: points },
       stroke: { color: paint.stroke, width: paint.strokeWidth, ...(paint.strokeDasharray ? { dash: paint.strokeDasharray } : {}) },
       markers: { ...(startMarker ? { start: startMarker } : {}), ...(endMarker ? { end: endMarker } : {}) },
-    }, sourceFields)
+    }, sourceFields, geometryFields)
   }
 
 
@@ -737,7 +739,7 @@ function renderGraphEdge<T, Ref>(
     if (!pathProjection) throw new Error(`Missing path projection for flowchart edge "${sceneId}"`)
     return marks.connector(sourceFields(pathProjection.geometry, pathProjection.contours))
   }
-  return marks.connector(sourceFields({ kind: 'polyline', points: points }))
+  return marks.connector(sourceFields(connectorPolylineGeometry(points)))
 }
 
 export function connectorLabelSceneId(connectorSceneId: string): string {
