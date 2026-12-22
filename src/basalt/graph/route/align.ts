@@ -4,6 +4,7 @@ import { rectangleFromEdges, rectangleFromSize } from '../../../shared/rectangle
 import { LayoutMetricBudgetError } from '../../../layout/pass.ts'
 import type { AlignmentBox } from '../../../layout/passes/layer-alignment.ts'
 import type { RouteStorage } from './model.ts'
+const BOXES = { kind: 'box' } as const, PATHS = { kind: 'path' } as const
 
 /** Stage2 reads old route peers, writes actual slab boxes/endpoints, and uses
  * indexed candidate lookup with the unchanged shape/contact narrow phases. */
@@ -15,7 +16,7 @@ export function alignRouteLayers(state: RouteStorage) {
   for (const at of edges) for (const id of new Set([state.edges[at]!.presentation.source, state.edges[at]!.presentation.target])) { const row = incident.get(id) ?? []; row.push(at); incident.set(id, row) }
   const nearEdges = (x: number, y: number, right: number, bottom: number): number[] => {
     const hits = new Set<number>()
-    for (const ref of state.index.query(rectangleFromEdges(x, y, right, bottom), 'touching')) if (ref.kind === 'path') { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.add(at) }
+    for (const ref of state.index.query(rectangleFromEdges(x, y, right, bottom), 'touching', PATHS)) if (ref.kind === 'path') { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.add(at) }
     return edges.filter(at => hits.has(at))
   }
   alignLayerGeometry<number, number>({
@@ -42,7 +43,7 @@ export function alignRouteLayers(state: RouteStorage) {
     *frames() { for (const group of state.groups) yield state.box(group.box) },
     nearNodes(box: AlignmentBox) {
       const hits = new Set<number>()
-      for (const ref of state.index.query(rectangleFromSize(box.x, box.y, box.width, box.height), 'touching')) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
+      for (const ref of state.index.query(rectangleFromSize(box.x, box.y, box.width, box.height), 'touching', BOXES)) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
       return nodes.filter(at => hits.has(at))
     },
     queries: {
