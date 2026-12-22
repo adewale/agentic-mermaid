@@ -1,10 +1,11 @@
-import { visitGroupMarkFields, drawPathArtworkProgram } from './scene/marks.ts'
+import { pathGeometry, visitPathGeometryFields } from './scene/node-path-literals.ts'
+import { visitGroupMarkFields, drawPathArtworkProgram, type MarkFieldWrite } from './scene/marks.ts'
 import { semanticChildId, type SvgSemanticIdentity } from './scene/identity.ts'
-import type { SceneOwner, SceneRole } from './scene/ir.ts'
+import type { SceneOwner, SceneRole, Geometry, MarkPaint } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -995,7 +996,7 @@ export function renderOrdinaryImageNode<T, Frame>(marks: DrawingFactory<T>, fact
   if (!isOrdinaryImageNode(node) || !node.image || !node.imageFrame || !node.labelBlock) throw new TypeError('Image source requires its original frame and prepared block')
   const frame = factory.frame(reference), shape = factory.body(marks, reference, nodeOutlineFields({ ...frame, shape: node.shape, semanticShape: node.semanticShape, inlineStyle: node.inlineStyle, borders: node.borders }, node.id, style), node.shape === 'circle' ? 'derived' : 'full-frame')
   const placement = flowchartImagePlacement(frame, node.imageFrame, node.labelBlock), centre = { x: frame.x + frame.width / 2, y: placement.labelCenterY }, image = node.image, imageFrame = node.imageFrame, block = node.labelBlock
-  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, centre, ink => drawImagePlaceholder(marks, node.id, image, imageFrame, block, frame, ink, recipe => factory.placeholder(marks, reference, recipe)))
+  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, centre, ink => drawImagePlaceholder(marks, node.id, image, imageFrame, block, frame, ink, (recipe, source) => factory.placeholder(marks, reference, recipe, source)))
 }
 /** Same source body/media/main-label program with the genuine fallback block. */
 export function renderUnknownIconNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphIconFallbackNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
@@ -1136,22 +1137,38 @@ function drawFlowchartIcon<T>(marks: DrawingFactory<T>, node: Pick<GraphNodeDraw
 
 /** One producer for the existing placeholder's scalars, child order and
  * metadata. The selected typed branch constructs no legacy d/open strings. */
-function drawImagePlaceholder<T>(marks: DrawingFactory<T>, id: string, source: string, imageFrame: NonNullable<GraphNodeDrawingMetadata['imageFrame']>, block: PixelTextBlock, frame: Readonly<{ x: number; y: number; width: number; height: number }>, ink: string, typed?: (recipe: GraphImagePlaceholderRecipe) => T): T {
+function drawImagePlaceholder<T>(marks: DrawingFactory<T>, id: string, source: string, imageFrame: NonNullable<GraphNodeDrawingMetadata['imageFrame']>, block: PixelTextBlock, frame: Readonly<{ x: number; y: number; width: number; height: number }>, ink: string, typed?: (recipe: GraphImagePlaceholderRecipe, source: GraphImagePlaceholderSourceProgram) => T): T {
   const { image: area } = flowchartImagePlacement(frame, imageFrame, block)
   const glyph = Math.min(area.width, area.height) * 0.6
   const left = area.x + (area.width - glyph) / 2, top = area.y + (area.height - glyph * 0.72) / 2
   const x0 = left + glyph * .08, y0 = top + glyph * .62, x1 = left + glyph * .36, y1 = top + glyph * .34, x2 = left + glyph * .52, y2 = top + glyph * .48, x3 = left + glyph * .7, y3 = top + glyph * .3, x4 = left + glyph * .92
   const sunX = left + glyph * .72, sunY = top + glyph * .14, sunRadius = glyph * .07
   const children = [{ id: `node:${id}:image:frame`, role: 'icon' }, { id: `node:${id}:image:sun`, role: 'icon' }, { id: `node:${id}:image:landscape`, role: 'icon' }] as const
-  if (typed) return typed({ id: `node:${id}:image`, children, source, imageFrame, frame: area, sun: { cx: sunX, cy: sunY, r: sunRadius }, landscape: [{ x: x0, y: y0 }, { x: x1, y: y1 }, { x: x2, y: y2 }, { x: x3, y: y3 }, { x: x4, y: y0 }], ink })
+  const owner = { id, role: 'node' as const }, imageId = `node:${id}:image`, imageClass = 'flowchart-image-placeholder'
+  const framePaint = { fill: 'none', stroke: ink, strokeWidth: '1', strokeDasharray: '4 3' }, paint = { fill: 'none', stroke: ink, strokeWidth: '1.2' }
+  const child = (identity: typeof children[number], paint: MarkPaint): GraphImageChildFields => geometry => ({ id: identity.id, role: identity.role, owner, geometry, paint })
+  const frameFields = child(children[0], framePaint), sunFields = child(children[1], paint), landscapeFields = child(children[2], paint)
+  const frameGeometry = (write: MarkFieldWrite): void => { write('kind', 'rect'); write('x', area.x); write('y', area.y); write('width', area.width); write('height', area.height); write('rx', 2) }
+  const sunGeometry = (write: MarkFieldWrite): void => { write('kind', 'circle'); write('cx', sunX); write('cy', sunY); write('r', sunRadius) }
+  if (typed) return typed({ id: imageId, children, source, imageFrame, frame: area, sun: { cx: sunX, cy: sunY, r: sunRadius }, landscape: [{ x: x0, y: y0 }, { x: x1, y: y1 }, { x: x2, y: y2 }, { x: x3, y: y3 }, { x: x4, y: y0 }], ink }, {
+    frameGeometry, sunGeometry, landscapeGeometry: visitPathGeometryFields,
+    children: [frameFields, sunFields, landscapeFields],
+    group: graphGroupFieldProgram(imageId, 'icon', { id: imageId, role: 'icon', classNames: [imageClass] }, undefined, owner, ''),
+  })
+  // Materialize only the required original geometry, from the same field
+  // programs the selected direct consumer visits. No Scene is made here.
+  const geometry = <G extends Geometry>(program: (write: MarkFieldWrite) => void): G => {
+    const value = {} as G
+    program((key, field) => Object.defineProperty(value, key, { value: field, enumerable: true, configurable: true, writable: true }))
+    return value
+  }
   const d = `M${x0} ${y0}L${x1} ${y1}L${x2} ${y2}L${x3} ${y3}L${x4} ${y0}`
-  const paint = { fill: 'none', stroke: ink, strokeWidth: '1.2' }, owner = { id, role: 'node' as const }
-  return marks.group({ id: `node:${id}:image`, role: 'icon', owner,
-    open: `<g class="flowchart-image-placeholder" data-image-src="${escapeAttr(source)}" data-image-width="${imageFrame.width}" data-image-height="${imageFrame.height}" data-image-pos="${imageFrame.pos}" data-image-constraint="${imageFrame.constraint}">`, close: '</g>', join: '',
+  return marks.group({ id: imageId, role: 'icon', owner,
+    open: `<g class="${imageClass}" data-image-src="${escapeAttr(source)}" data-image-width="${imageFrame.width}" data-image-height="${imageFrame.height}" data-image-pos="${imageFrame.pos}" data-image-constraint="${imageFrame.constraint}">`, close: '</g>', join: '',
     children: [
-      { indent: 0, node: marks.shape({ id: children[0].id, role: children[0].role, owner, geometry: { kind: 'rect', x: area.x, y: area.y, width: area.width, height: area.height, rx: 2 }, paint: { fill: 'none', stroke: ink, strokeWidth: '1', strokeDasharray: '4 3' } }) },
-      { indent: 0, node: marks.shape({ id: children[1].id, role: children[1].role, owner, geometry: { kind: 'circle', cx: sunX, cy: sunY, r: sunRadius }, paint }) },
-      { indent: 0, node: marks.shape({ id: children[2].id, role: children[2].role, owner, geometry: { kind: 'path', d }, paint }) },
+      { indent: 0, node: marks.shape(frameFields(geometry<Extract<Geometry, { kind: 'rect' }>>(frameGeometry))) },
+      { indent: 0, node: marks.shape(sunFields(geometry<Extract<Geometry, { kind: 'circle' }>>(sunGeometry))) },
+      { indent: 0, node: marks.shape(landscapeFields(pathGeometry(d))) },
     ],
   })
 }
