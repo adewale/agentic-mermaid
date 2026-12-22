@@ -21,10 +21,10 @@ for (const scenario of ['normal', 'cache-off', 'registered', 'unregistered', 're
   for (let at = 0; at < native.length; at++) if (native[at].emitted === 0) expect(native[at].events).toEqual(source[at].events)
 }, 30_000)
 
-test('mid-request producer changes refuse explicitly without original-byte reuse and restore the default path', async () => {
-  const child = await run(process.execPath, [program, 'native', 'hooks'], options)
+test('a throwing nested staging scope restores the enclosing selection and the default path', async () => {
+  const child = await run(process.execPath, [program, 'native', 'nested'], options)
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  expect(JSON.parse(child.stdout)).toMatchObject({ hookRefusals: 2, legacyStages: 0 })
+  expect(JSON.parse(child.stdout)).toEqual({ nestedStages: true, legacyStages: 0 })
 })
 
 for (const scenario of ['bypass', 'assertions']) test(`strong Scene, PNG and layout-consumer requests retain original selection (${scenario})`, async () => {

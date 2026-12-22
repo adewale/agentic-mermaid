@@ -89,21 +89,10 @@ export function captureGraphicalSelection(): CapturedGraphicalSelection {
   return { render: stagedGraphicalRenderer() ?? null, resolveAsync: selection.resolveAsync }
 }
 
-/** One request keeps its actual selected operation through deferred retries.
- * A thrown native attempt remains admitted; it cannot later decline to legacy. */
+/** One request keeps its captured operation through deferred retries.
+ * Eligibility is fixed for the request, so the operation is used as is. */
 export function bindCapturedGraphicalRenderer(selected: StagedGraphicalRenderer | null): StagedGraphicalRenderer | null {
-  if (selected === null) return null
-  let admitted = false
-  return (request, diagnostics) => {
-    const prior = admitted
-    admitted = true
-    const result = selected(request, diagnostics)
-    if (result === undefined) {
-      admitted = prior
-      if (prior) throw new TypeError('Unsupported internal Basalt staging: graphical hooks changed during the request')
-    }
-    return result
-  }
+  return selected
 }
 
 export function withStagedGraphicalRenderer<T>(next: StagedGraphicalRenderer, run: () => T): T {

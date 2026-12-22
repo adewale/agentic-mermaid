@@ -14,22 +14,10 @@ for (const scenario of ['normal', 'deferred']) test(`family-loaded native select
   expect(deserialize(Buffer.from(native.stdout.trim(), 'base64'))).toEqual(deserialize(Buffer.from(source.stdout.trim(), 'base64')))
 }, 30_000)
 
-test('family-loaded selection preserves admitted hook-drift refusal through the genuine ELK retry', async () => {
-  const child = await run(process.execPath, [join(directory, 'public-staging-async.ts'), 'drift', 'lazy'], options)
-  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  expect(JSON.parse(child.stdout)).toEqual({ drift: true })
-})
-
 test('initial bypasses do not fetch native code; captured off, inherited fields, acquisition failure and restoration remain exact', async () => {
   const child = await run(process.execPath, [join(directory, 'lazy-native-lifecycle.ts')], options)
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   expect(JSON.parse(child.stdout)).toEqual({ bypasses: 3, inherited: 0, recovered: true })
-})
-
-test('first eligible native acquisition refuses hook drift while the real module promise is held', async () => {
-  const child = await run(process.execPath, [join(directory, 'lazy-native-acquisition.ts')], options)
-  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  expect(JSON.parse(child.stdout)).toEqual({ refused: true, changedCalls: 0 })
 })
 
 test('a successful null acquisition stays null when legacy ELK loading restores native eligibility', async () => {

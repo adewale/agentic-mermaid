@@ -8,13 +8,12 @@ import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
 import * as writer from '../../../basalt/svg/graph-document.ts'
 import * as checker from '../../../basalt/svg/paint-read.ts'
 import * as pipeline from '../../../basalt/graph/route/pipeline.ts'
-import * as slot from '../../../graphical-staging-slot.ts'
+import * as slot from '../../../render-options-snapshot.ts'
 import * as contract from '../../../render-contract.ts'
 import * as solver from '../../../elk-solver.ts'
 import * as lazySolver from '../../../elk-solver.lazy.ts'
 import { DeferredDependencyError } from '../../../layout/certification-error.ts'
 import { executeResolvedGraphicalRequest } from '../../../graphical-render.ts'
-import { inheritDirectDrawing, originalDirectDrawingOf, sceneLowering } from '../../../scene/drawing.ts'
 
 const scenario = process.argv[2]!, lazy = process.argv[3] === 'lazy', native = lazy || process.argv[3] === 'native'
 const getRenderer = slot.stagedGraphicalRenderer
@@ -22,13 +21,13 @@ const getter = spyOn(slot, 'stagedGraphicalRenderer'), writes = spyOn(writer, 'w
 const checks = spyOn(checker, 'certifyWrittenGraphPaint'), stages = spyOn(pipeline, 'runRouteGraphStages')
 const resolutions = spyOn(contract, 'resolveRenderRequestForExecution'), nativeResolutions = spyOn(nativeFlow, 'resolveNativeGraphicalRenderer')
 const options = { embedFontImport: false }
-let deferred: unknown, replacements = 0
+let deferred: unknown
 const source = 'flowchart LR\nAsyncAlpha -->|actual caption| AsyncBeta'
-function deferElk(after?: () => void) {
+function deferElk() {
   function first<T>(read: () => T, restore: () => void): () => T {
     return () => {
       restore()
-      try { return read() } catch (error) { deferred = error; after?.(); throw error }
+      try { return read() } catch (error) { deferred = error; throw error }
     }
   }
   if (native) {
@@ -84,20 +83,6 @@ if (scenario === 'normal' || scenario === 'deferred') {
   assert.equal(writes.mock.calls.length, 0)
   assert.equal(getRenderer(), undefined)
   console.log(JSON.stringify({ off: true }))
-} else if (scenario === 'drift') {
-  const request = contract.resolveRenderRequestForExecution(source, options, 'svg', undefined, { expectedFamilyId: descriptor.id, familyDescriptor: descriptor })
-  const lower = contract.resolvedRenderExecutionPlanOf(request).family.lowerScene!
-  const original = originalDirectDrawingOf(lower)!, restore = sceneLowering(original)
-  const changed = sceneLowering((factory, context) => { replacements++; return original(factory, context) })
-  deferElk(() => { queueMicrotask(() => inheritDirectDrawing(changed, lower)) })
-  try {
-    await assert.rejects(captured(() => renderMermaidSVGWithReceiptAsync(source, options)), /Unsupported internal Basalt staging/)
-    assert.ok(deferred instanceof DeferredDependencyError)
-    assert.equal(replacements, 0)
-    assert.equal(writes.mock.calls.length, 0, 'no original bytes published after admitted hook drift')
-    assert.equal(getRenderer(), undefined)
-  } finally { inheritDirectDrawing(restore, lower) }
-  console.log(JSON.stringify({ drift: true }))
 } else if (scenario === 'policy') {
   let policies = 0
   const request = withBasaltPublicSvg(() => contract.resolveRenderRequestForExecution(source, options, 'svg', undefined, {

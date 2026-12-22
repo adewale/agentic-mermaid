@@ -10,8 +10,3 @@ export function originalGraphicalStagingEligible(request: ResolvedRenderRequest)
   return originalGraphicalStagingEligibleFor(request, expected)
 }
 
-/** Mid-request hook replacement is an explicit unsupported staging case.
- * Recheck only where the source invokes observable host callbacks. */
-export function assertOriginalGraphicalStaging(request: ResolvedRenderRequest): void {
-  if (!originalGraphicalStagingEligible(request)) throw new TypeError('Unsupported internal Basalt staging: graphical hooks changed during the request')
-}
