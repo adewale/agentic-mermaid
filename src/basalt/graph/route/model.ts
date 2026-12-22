@@ -177,6 +177,7 @@ function retainDataFields(value: object, keys: readonly PropertyKey[], exactKeys
     }
   }
 }
+export { resolveDataField as resolveRouteDataField, retainDataFields as retainRouteDataFields }
 
 /** Geometry lives here, never behind PositionedGraph-shaped getters. Metadata
  * keeps source owners and prepared blocks separate from mutable slab rows. */
