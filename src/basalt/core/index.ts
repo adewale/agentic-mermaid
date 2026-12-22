@@ -5,7 +5,7 @@ interface Bounds { x: number; y: number; right: number; bottom: number }
 interface Cell { x: number; y: number; rows: Set<Row> }
 interface Grid { size: number; columns: Map<number, Map<number, Cell>>; rows: Map<number, Map<number, Cell>> }
 interface Layer { levels: Map<number, Grid>; unbounded: Set<Row>; rounding: Set<Row> }
-interface Row extends Bounds { ref: PrimitiveRef; layer: Layer; grid?: Grid; cells: Cell[]; start?: number; count?: number }
+interface Row extends Bounds { visited?: object; ref: PrimitiveRef; layer: Layer; grid?: Grid; cells: Cell[]; start?: number; count?: number }
 const kinds: readonly Kind[] = ['box', 'point', 'path', 'ellipse']
 const order: Record<Kind, number> = { box: 0, point: 1, path: 2, ellipse: 3 }
 
@@ -151,22 +151,24 @@ export function createSpatialIndex<Unit extends GeometryUnit>(geometry: Geometry
     boxesRoundTrip(role: BoxRole): boolean { synchronize(); return !layers.get(`box:${role}`)?.rounding.size },
     query(band: QueryBand, contact: 'interior' | 'touching', scope?: SpatialQueryScope): PrimitiveRef[] {
       synchronize()
-      const found = new Set<Row>()
-      const visit = (row: Row): void => {
+      const found: PrimitiveRef[] = [], traversal = {}
+      const accept = (row: Row): void => {
+        if (row.visited === traversal) return
+        row.visited = traversal
         const overlaps = contact === 'interior'
           ? band.x < row.right && row.x < band.right && band.y < row.bottom && row.y < band.bottom
           : band.x <= row.right && row.x <= band.right && band.y <= row.bottom && row.y <= band.bottom
-        if (overlaps) found.add(row)
+        if (overlaps) found.push(row.ref)
       }
       for (const target of selectedLayers(scope)) {
-        for (const row of target.unbounded) visit(row)
+        for (const row of target.unbounded) accept(row)
         for (const grid of target.levels.values()) {
           const x0 = Math.floor(band.x / grid.size), x1 = Math.floor(band.right / grid.size), y0 = Math.floor(band.y / grid.size), y1 = Math.floor(band.bottom / grid.size)
           const visitCells = (outer: Map<number, Map<number, Cell>>, lo: number, hi: number, innerLo: number, innerHi: number): void => {
             const visitLine = (line: Map<number, Cell>): void => {
               if (innerHi - innerLo + 1 <= line.size && Number.isSafeInteger(innerLo) && Number.isSafeInteger(innerHi)) {
-                for (let at = innerLo; at <= innerHi; at++) { const cell = line.get(at); if (cell) for (const row of cell.rows) visit(row) }
-              } else for (const [at, cell] of line) if (innerLo <= at && at <= innerHi) for (const row of cell.rows) visit(row)
+                for (let at = innerLo; at <= innerHi; at++) { const cell = line.get(at); if (cell) for (const row of cell.rows) accept(row) }
+              } else for (const [at, cell] of line) if (innerLo <= at && at <= innerHi) for (const row of cell.rows) accept(row)
             }
             if (hi - lo + 1 <= outer.size && Number.isSafeInteger(lo) && Number.isSafeInteger(hi)) {
               for (let at = lo; at <= hi; at++) { const line = outer.get(at); if (line) visitLine(line) }
@@ -176,7 +178,7 @@ export function createSpatialIndex<Unit extends GeometryUnit>(geometry: Geometry
           else visitCells(grid.rows, y0, y1, x0, x1)
         }
       }
-      return [...found].sort((a, b) => order[a.ref.kind] - order[b.ref.kind] || a.ref.index - b.ref.index).map(row => row.ref)
+      return found.sort((a, b) => order[a.kind] - order[b.kind] || a.index - b.index)
     },
   }
   geometry.spatialIndex = index
