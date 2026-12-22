@@ -43,6 +43,60 @@ export function createPaintWork(maxOperations: number, prefix?: Pick<DirectEmiss
   })
 }
 
+/** Scalar root read used by the existing lexer and constructor-owned root
+ * program. It does not authorize an output or computed CSS. Attribute order
+ * and decoded values belong to the actual source emitter/lexical adapter. */
+export interface PaintRootRead {
+  attribute(name: 'viewBox' | 'width' | 'height' | 'style'): string | undefined
+  attributes(visit: (name: string) => boolean): boolean
+}
+
+/** Preserve the original root/style checks and their exact shared allowance.
+ * The root is read only AFTER its character reservation succeeds. */
+export function readDirectPaintHeader(
+  header: Omit<SceneDoc, 'parts'>, characters: number, readRoot: () => PaintRootRead | undefined,
+  maxWidth: unknown, work: Pick<PaintWork, 'pay'>, uncertain: () => void,
+): Omit<SceneDoc, 'parts'> {
+  const pay = work.pay
+  if (!pay(characters * 8 + 128)) return header
+  const root = readRoot()
+  if (!root) { uncertain(); return header }
+  const width = formatSvgNumber(header.width), height = formatSvgNumber(header.height)
+  const viewBox = root.attribute('viewBox')
+  if (viewBox !== undefined ? viewBox !== `0 0 ${width} ${height}`
+    : root.attribute('width') !== width || root.attribute('height') !== height) uncertain()
+  if (!root.attributes(name => {
+    if (!pay()) return false
+    if (!['xmlns', 'width', 'height', 'viewBox', 'style', 'role', 'class', 'id'].includes(name)
+      && !name.startsWith('data-') && !name.startsWith('aria-')) uncertain()
+    return true
+  })) return header
+  const captured = Object.freeze({ ...header, width: Number(width), height: Number(height) })
+  const colors = header.colors as unknown as Readonly<Record<string, unknown>>
+  const style = root.attribute('style')
+  const cap = typeof maxWidth === 'number' && Number.isFinite(maxWidth) && maxWidth > 0 && viewBox !== undefined ? `${formatSvgNumber(maxWidth)}px` : undefined
+  if (maxWidth !== undefined && (cap === undefined || style === undefined)) uncertain()
+  if (style === undefined) return captured
+  const seen = new Set<string>()
+  for (const declaration of style.split(';')) {
+    if (!pay(declaration.length + 4)) return captured
+    if (!declaration.trim()) continue
+    const colon = declaration.indexOf(':')
+    const name = declaration.slice(0, colon).trim(), value = declaration.slice(colon + 1).trim()
+    if (colon < 0 || seen.has(name)) { uncertain(); continue }
+    seen.add(name)
+    if (name === 'background' && value === 'var(--bg)') continue
+    if (name === 'max-width' && cap !== undefined && value === cap) continue
+    if (name === '--font') {
+      if (!pay(typeof colors.font === 'string' ? colors.font.length * 4 : 1) || safeCssFontFamily(colors.font) !== value) uncertain()
+      continue
+    }
+    if (!['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border', 'font'].some(key => `--${key}` === name) || colors[name.slice(2)] !== value) uncertain()
+  }
+  if (cap !== undefined && !seen.has('max-width')) uncertain()
+  return captured
+}
+
 type Leaf = Exclude<SceneNode, { kind: 'group' }>
 export interface DirectEmissionWork { readonly operations: number; readonly exhausted: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'> }
 const emittedOccurrences = new WeakSet<ScenePaintGeometry>()
@@ -206,42 +260,13 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
     /** `maxWidth` is the producer's declared root cap. Only with a viewBox
      * does it scale the whole drawing uniformly instead of cropping it. */
     header(header: Omit<SceneDoc, 'parts'>, svg: string, maxWidth?: unknown): Omit<SceneDoc, 'parts'> {
-      if (!pay(svg.length * 8 + 128)) return header
-      const root = scanSvgStartTags(svg).find(tag => tag.name === 'svg')
-      if (!root) { uncertain = true; return header }
-      const width = formatSvgNumber(header.width), height = formatSvgNumber(header.height)
-      const viewBox = decodedSvgAttributeValue(root, 'viewBox')
-      if (viewBox !== undefined ? viewBox !== `0 0 ${width} ${height}`
-        : decodedSvgAttributeValue(root, 'width') !== width || decodedSvgAttributeValue(root, 'height') !== height) uncertain = true
-      for (const attribute of root.attributes) {
-        if (!pay()) return header
-        if (!['xmlns', 'width', 'height', 'viewBox', 'style', 'role', 'class', 'id'].includes(attribute.name)
-          && !attribute.name.startsWith('data-') && !attribute.name.startsWith('aria-')) uncertain = true
-      }
-      const captured = Object.freeze({ ...header, width: Number(width), height: Number(height) })
-      const colors = header.colors as unknown as Readonly<Record<string, unknown>>
-      const style = decodedSvgAttributeValue(root, 'style')
-      const cap = typeof maxWidth === 'number' && Number.isFinite(maxWidth) && maxWidth > 0 && viewBox !== undefined ? `${formatSvgNumber(maxWidth)}px` : undefined
-      if (maxWidth !== undefined && (cap === undefined || style === undefined)) uncertain = true
-      if (style === undefined) return captured
-      const seen = new Set<string>()
-      for (const declaration of style.split(';')) {
-        if (!pay(declaration.length + 4)) return captured
-        if (!declaration.trim()) continue
-        const colon = declaration.indexOf(':')
-        const name = declaration.slice(0, colon).trim(), value = declaration.slice(colon + 1).trim()
-        if (colon < 0 || seen.has(name)) { uncertain = true; continue }
-        seen.add(name)
-        if (name === 'background' && value === 'var(--bg)') continue
-        if (name === 'max-width' && cap !== undefined && value === cap) continue
-        if (name === '--font') {
-          if (!pay(typeof colors.font === 'string' ? colors.font.length * 4 : 1) || safeCssFontFamily(colors.font) !== value) uncertain = true
-          continue
+      return readDirectPaintHeader(header, svg.length, () => {
+        const root = scanSvgStartTags(svg).find(tag => tag.name === 'svg')
+        return root && {
+          attribute: name => decodedSvgAttributeValue(root, name),
+          attributes: visit => { for (const attribute of root.attributes) if (!visit(attribute.name)) return false; return true },
         }
-        if (!['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border', 'font'].some(key => `--${key}` === name) || colors[name.slice(2)] !== value) uncertain = true
-      }
-      if (cap !== undefined && !seen.has('max-width')) uncertain = true
-      return captured
+      }, maxWidth, budget, () => { uncertain = true })
     },
     group(shell: Extract<SceneNode, { kind: 'group' }>, original?: object) {
       const retained = original && retainedGroupEmission(original)
