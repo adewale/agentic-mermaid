@@ -17,8 +17,7 @@ import { semanticChildId } from '../../scene/identity.ts'
 import { resolveMindmapIconArtwork } from '../../mindmap/icons.ts'
 import { semanticPathProgramKind, type SemanticNodePathProgram } from '../../shape-outline.ts'
 import { mapSemanticPathProgram } from './semantic-path.ts'
-import { plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, graphHeaderBandFields, graphStateNoteLeaderFields, isClassicNumericNodeShape, isOrdinaryImageNode, isUnknownIconNode, isKnownIconNode, isClassicNumericNodeBody, isNumericGraphNodeBody, isSemanticPathNodeBody, graphNodeBodyUsesSourceFrame, type GraphNodeDrawingMetadata, graphGroupChildIds } from '../../renderer.ts'
-import { isSafeActionHref } from '../../output-security.ts'
+import { plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, graphHeaderBandFields, graphStateNoteLeaderFields, isOrdinaryImageNode, isUnknownIconNode, isKnownIconNode, isClassicNumericNodeBody, isNumericGraphNodeBody, isSemanticPathNodeBody, graphNodeBodyUsesSourceFrame, type GraphNodeDrawingMetadata, graphGroupChildIds } from '../../renderer.ts'
 import { visitDrawingHeaderFields, drawingHeaderFields, } from '../../scene/drawing.ts'
 import { createPaintWork, readDirectPaintHeader, reserveDirectPaintGroup, MAX_OCCLUSION_OPERATIONS, } from '../../scene/direct-paint-emission.ts'
 import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
@@ -900,123 +899,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     finalSourceHeader = (drawingHeaderFields(document.family, document.width, document.height, document.colors, document.transparent))
     sourceParts(document.parts)
     if (readPending(requireHandle(document.parts[0]!)).kind !== 'header' || readPending(requireHandle(document.parts.at(-1)!)).kind !== 'close') refuse()
-    if (native) {
-      const planned = new Map<string, IdentityEntry>()
-      const identity = (id: string, role: IdentityEntry['role'], owner: number, className?: string): void => {
-        const entry: IdentityEntry = { id, role, ...(className ? { classNames: className.split(' ') } : {}), ...(identities.entries[owner]!.id !== id || identities.entries[owner]!.role !== role ? { parent: owner } : {}) }
-        const key = JSON.stringify([id, role]), prior = identities.find(id, role), old = prior === undefined ? planned.get(key) : identities.entries[prior]
-        if (old && !matchesDrawingIdentity(old, entry)) throw new TypeError('Drawing diagnostic identity conflicts with an existing semantic owner')
-        planned.set(key, entry)
-      }
-      const validate = (handle: GraphHandle, owner?: number): void => {
-        const item = readPending(handle)
-        if (item.kind === 'header' || item.kind === 'defs' || item.kind === 'close') return
-        if (item.kind === 'note-group') {
-          const note = native.notes.find(note => note.metadata.id === item.metadata.publicId)
-          if (owner !== undefined || !note || item.metadata.id !== `state-note:${note.metadata.id}` || item.metadata.target !== note.metadata.target || item.metadata.side !== note.metadata.side) refuse()
-          for (const child of item.children) validate(child.handle, note.owner)
-          return
-        }
-        if (item.kind === 'bound-note' || item.kind === 'note-leader') {
-          const note = noteRow(item.reference)
-          if (owner !== note.owner) refuse()
-          if (item.kind === 'bound-note') { identity(item.token.fields.id, item.token.fields.role, note.owner); return }
-          const expected: IdentityEntry = { id: item.operation.id, role: 'edge', parent: note.owner, from: note.targetOwner, to: note.owner }, index = identities.find(item.operation.id, 'edge')
-          if (index === undefined || !matchesDrawingIdentity(identities.entries[index]!, expected)) refuse()
-          return
-        }
-        if (item.kind === 'subgraph-group') {
-          const actual = nativeGroupOwners.get(item.metadata.publicId)
-          if (actual === undefined || identities.entries[actual]?.parent !== owner) refuse()
-          const row = native!.groups.find(group => group.owner === actual) ?? refuse()
-          if (item.metadata.poolLane !== Boolean(row.metadata.poolLane) || item.metadata.sideHeader !== Boolean(row.metadata.sideHeader)) refuse()
-          if (item.metadata.parentId !== (owner === undefined ? undefined : identities.entries[owner]?.id)) refuse()
-          for (const child of item.children) validate(child.handle, actual)
-          return
-        }
-        if (item.kind === 'bound-group-path') {
-          if (owner !== item.owner || nativeGroupBoxes.get(item.box) !== owner) refuse()
-          identity(item.id, item.role, owner); return
-        }
-        if (item.kind === 'bound-group') {
-          if (owner !== item.owner || nativeGroupBoxes.get(item.box) !== owner) refuse()
-          const token = item.token, fields = token.kind === 'band' ? token.path.recipe : token.fields
-          identity(fields.id, token.kind === 'band' ? 'group-header' : token.fields.role, owner, token.kind !== 'band' ? token.fields.attributes?.className : undefined)
-          return
-        }
-        if (item.kind === 'node-group') {
-          const recipe = item.metadata, actual = nativeOwners.get(recipe.publicId)
-          if (owner !== undefined || actual === undefined || recipe.role !== 'node' || !isClassicNumericNodeShape(recipe.shape) || recipe.semanticShape !== nativeMetadata.get(actual)?.semanticShape || !/^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/.test(recipe.className)) refuse()
 
-          if (recipe.href && !isSafeActionHref(recipe.href)) refuse()
-          for (const child of item.children) validate(child.handle, actual)
-          return
-        }
-        if (item.kind === 'bound-connector') {
-          const row = native.source.edges[item.reference], op = operations[item.token.index]
-          if (owner !== undefined || !row || !op || op.identity !== row.owner || op.sourcePath !== row.path) refuse()
-          return
-        }
-        if (item.kind === 'edge-label-group') {
-          const token = item.connector.connector, op = token && operations[token.index]
-          if (owner !== undefined || !op || op.metadata.id !== item.metadata.connectorSceneId || op.metadata.from !== item.metadata.from || op.metadata.to !== item.metadata.to) refuse()
-          for (const child of item.children) validate(child.handle, op.identity)
-          return
-        }
-        if (item.kind === 'glyph-group') {
-          if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || !isKnownIconNode(nativePrograms.get(item.box)!)) refuse()
-          identity(item.recipe.id, 'icon', owner)
-          for (const child of item.children) validate(child.handle, owner)
-          return
-        }
-        if (item.kind === 'bound-glyph') {
-          if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || !isKnownIconNode(nativePrograms.get(item.box)!)) refuse()
-          identity(item.id, 'icon', owner); return
-        }
-        if (item.kind === 'bound-icon') {
-          if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || !isUnknownIconNode(nativePrograms.get(item.box)!)) refuse()
-          identity(item.fields.id, item.fields.role, item.owner); return
-        }
-        if (item.kind === 'bound-image') {
-          if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || !isOrdinaryImageNode(nativePrograms.get(item.box)!)) refuse()
-          identity(item.recipe.id, 'icon', item.owner)
-          for (const child of item.children) identity(child.node.id, child.node.role, item.owner)
-          return
-        }
-        if (item.kind === 'bound-semantic-path') {
-          if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || slab.boxes.owner[item.box] !== owner || !isSemanticPathNodeBody(nativePrograms.get(item.box)!)) refuse()
-          identity(item.fields.id, 'node', item.owner); return
-        }
-        if (item.kind === 'bound-outline') {
-          if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || slab.boxes.owner[item.box] !== owner || !nativePrograms.has(item.box) || !isNumericGraphNodeBody(nativePrograms.get(item.box)!)) refuse()
-          identity(item.fields.id, 'node', item.owner); return
-        }
-        if (item.kind === 'bound-diamond') {
-          if (owner !== item.owner || nativeBoxes.get(item.box) !== owner || slab.boxes.owner[item.box] !== owner || !nativeDiamondBoxes.has(item.box)) refuse()
-          identity(item.id, 'node', item.owner); return
-        }
-        if (item.kind === 'bound-leaf') {
-          const leaf = item.leaf
-          if (leaf.kind === 'prepared-text') {
-            if (leaf.edgeReference !== undefined) {
-              const row = native.source.edges[leaf.edgeReference]
-              if (!row || owner !== row.owner || leaf.owner !== row.owner || leaf.block !== row.labelBlock || row.label !== undefined && leaf.point !== row.label) refuse()
-              identity(leaf.id, leaf.role, leaf.owner)
-            } else if (owner !== undefined || !native.title || leaf.owner !== native.title.owner || leaf.point !== native.title.anchor || leaf.block !== native.title.block) refuse()
-            return
-          }
-          if (owner !== leaf.owner || nativeBoxes.get(leaf.box) !== owner) refuse()
-          identity(leaf.id, leaf.role, leaf.owner); return
-        }
-        if (item.kind !== 'leaf' || owner === undefined) refuse()
-        if (item.token.kind === 'shape') {
-          if (identities.entries[owner]?.role !== 'edge' || item.token.fields.geometry.kind !== 'rect' || item.token.fields.attributes?.className !== undefined && item.token.fields.attributes.className !== 'edge-label-halo') refuse()
-        } else if (item.token.fields.attributes !== undefined || identities.entries[owner]?.role === 'node' && item.token.fields.block !== nativeBlocks.get(owner)) refuse()
-        identity(item.token.fields.id, item.token.fields.role, owner, item.token.fields.attributes?.className)
-      }
-      for (const token of document.parts) validate(requireHandle(token))
-      for (const entry of planned.values()) identities.intern(entry)
-    }
     const declare = (handle: GraphHandle, parent?: number): void => {
       const item = readPending(handle)
       if (item.kind === 'note-group') { const owner = nativeNoteOwners.get(item.metadata.publicId); if (owner === undefined) refuse(); for (const child of item.children) declare(child.handle, owner); return }
@@ -1313,7 +1196,6 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
         const status = recipe.channels?.status
         if (recipe.channels && (Object.keys(recipe.channels).some(key => key !== 'status') || !(recipe.shape === 'state-start' && status === 'start' || recipe.shape === 'state-end' && status === 'end'))) refuse()
 
-        if (recipe.href && !isSafeActionHref(recipe.href)) refuse()
         wrapper = ({ kind: recipe.role, owner: identities.find(recipe.publicId, recipe.role)!, diagnosticId: recipe.id, publicId: recipe.publicId, className: recipe.className, label: recipe.label, shape: recipe.shape, ...(status === 'start' || status === 'end' ? { sourceChannels: ({ status }) } : {}), ...(recipe.semanticShape ? { semanticShape: recipe.semanticShape } : {}), ...(recipe.href ? { href: recipe.href } : {}), ...(recipe.floatingNoteId !== undefined ? { floatingNoteId: recipe.floatingNoteId } : {}) })
       } else if (item.kind === 'note-group') {
         const recipe = item.metadata, owner = nativeNoteOwners.get(recipe.publicId)
