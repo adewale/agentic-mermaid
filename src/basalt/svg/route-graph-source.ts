@@ -14,13 +14,13 @@ import { iconFallbackToken } from '../../shared/icon-fallback.ts'
 import { safeCssFontFamily } from '../../shared/css-font.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { xmlCarriableText } from '../../shared/text-controls.ts'
-import { readRouteLayoutInputs, readRouteLaneInputs, readRouteNoteInputs, type RouteNoteInputs, type RouteStorage } from '../graph/route/model.ts'
+import { readRouteLayoutInputs, readRouteLaneInputs, readRouteNoteInputs, readRouteDrawingInputs, type RouteDrawingInputs, type RouteNoteInputs, type RouteStorage } from '../graph/route/model.ts'
 import type { RouteTitle } from '../graph/route/title.ts'
 import { slabUsesIdentityTable } from '../core/slab.ts'
 import { captureLeafPaint } from './leaves.ts'
 
 export interface RouteRectangleDrawing {
-  readonly state: RouteStorage
+  readonly source: RouteDrawingInputs
   readonly canvas: number
   readonly request: ResolvedRenderRequest
   readonly title?: RouteTitle
@@ -261,27 +261,27 @@ export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number
     for (const guard of guards) guard()
   }
   verify()
-  return Object.freeze({ state, canvas, request, nodes: Object.freeze(nodes), groups: Object.freeze(groups), groupRoots, noteInputs, notes: Object.freeze(notes), edges: Object.freeze(edges), occurrences: Object.freeze(occurrences), appearance, colors, verify })
+  return Object.freeze({ source: readRouteDrawingInputs(state), canvas, request, nodes: Object.freeze(nodes), groups: Object.freeze(groups), groupRoots, noteInputs, notes: Object.freeze(notes), edges: Object.freeze(edges), occurrences: Object.freeze(occurrences), appearance, colors, verify })
 }
 
 /** One genuine source program over numeric frame references. No legacy graph
  * or node is materialized, and all prepared blocks retain their exact identity. */
 export function lowerRouteRectangleDrawing<T>(marks: DrawingFactory<T>, rectangles: GraphRectangleNodeFactory<T, number>, diamonds: GraphDiamondNodeFactory<T, number>, numerics: GraphNumericNodeFactory<T, number>, paths: GraphSemanticPathNodeFactory<T, number>, images: GraphImageNodeFactory<T, number>, icons: GraphIconFallbackNodeFactory<T, number>, groups: GraphGroupDrawingFactory<T, number>, notes: GraphStateNoteDrawingFactory<T, number> & { connection(reference: number): { points: Array<{ x: number; y: number }>; role: 'node' | 'group' } | undefined }, edges: GraphEdgeDrawingFactory<T, number>, boundTitle: (title: RouteTitle, fields: Parameters<DrawingFactory<T>['text']>[0]) => T, input: RouteRectangleDrawing): DrawingDocument<T> {
-  const { state, canvas, appearance, colors } = input, { style, font, transparent } = appearance
+  const { source, canvas, appearance, colors } = input, { style, font, transparent } = appearance
   input.verify()
-  const width = state.geometry.boxes.width[canvas]!, height = state.geometry.boxes.height[canvas]!
+  const width = source.geometry.boxes.width[canvas]!, height = source.geometry.boxes.height[canvas]!
   const references = input.edges.map(edge => edge.reference), nodesById = new Map(input.nodes.map(node => [node.metadata.id, node]))
   const resources = graphConnectorResourcesFromSource(references, edges, id => {
     const node = nodesById.get(id)
     if (!node) return undefined
-    const boxes = state.geometry.boxes, at = node.box
+    const boxes = source.geometry.boxes, at = node.box
     // Authenticated source columns, including producer-owned corners. A
     // replaceable convenience method cannot supply marker placement geometry.
     return { x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]!, right: boxes.right[at]!, bottom: boxes.bottom[at]!, shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle }
   }, style, true)
   const parts = [drawGraphDocumentHeader(marks, width, height, colors, font, transparent), drawGraphMarkerDefinitions(marks, resources.markerResources, colors)]
   if (input.title) {
-    const title = input.title, point = state.point(title.anchor)
+    const title = input.title, point = source.point(title.anchor)
     parts.push(boundTitle(title, diagramTitleFields({ text: title.text, block: title.block, x: point.x, y: point.y }, style)))
   }
   parts.push(...drawGraphGroupsFromSource(marks, input.groupRoots, groups, style, colors, !appearance.stateVisual, transparent))

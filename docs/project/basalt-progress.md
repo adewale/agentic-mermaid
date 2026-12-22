@@ -22,14 +22,15 @@ integration decisions and evidence; it is not a second backlog.
   sequence is integrated and frozen-source comparisons pass; numeric final
   ordinary cold candidate/canvas/title production and full numeric layout
   controller, cold balanced search and same-slab junction expansion are integrated.
-  Warm caches, viewport and end-to-end public qualification remain open. Authenticated final facts and
+  The lower ELK cache is integrated; positioned/finished-output caches, viewport
+  and end-to-end public qualification remain open. Authenticated final facts and
   source layout receipts are separate from the still-unverified paint status.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
   existing source viewport finishing for the whole admitted program including
   connectors/markers/companion labels/title and attached State notes. Writer is
   preserving the inert image-placeholder program; closed numeric semantic paths
-  and the numeric semantic/partial-border cohort are integrated. Icons and mixed
+  and the numeric semantic/partial-border cohort are integrated. Resolver-null icon fallbacks are integrated; known icon artwork and mixed
   media remain unsupported. The paired
   constructor remains unconnected plain/rounded only.
   Unsupported complete programs stay fixed/unknown; paint stays unverified.
@@ -82,6 +83,197 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Request-only admission, drawing custody and source final policy
+
+- Integrated `f04940393`/`5274c31d4`/`6c065a6f0`/`472b691eb` and
+  `059ab1bdb` (root runtimecb12ae3c3; erased typing fixdd735c48b).
+  Request admission now has a live request-only continuation before parser/text/
+  marker production; existing producer sampling remains unchanged. Upper-cache
+  consumers share the original discriminator and eligibility policy.
+- Existing private model reader entry issues actual drawing columns/rows and
+  ORIGINAL constructor journal closures; replaced public journal methods cannot
+  redirect recording. General layout/lane/final reader requirements remain
+  independent. Actual official fan reconstruction preserves4 construction
+  witnesses with genuinely unregistered finished arrays. No final-only numeric
+  cache constructor or upper hit is claimed by these prerequisites.
+- Complete original normalized family hard fold and final report/strict/prior-
+  receipt/error policy are shared separately from candidate certification.
+  Actual fan projection control retains uncertified report and strict refusal;
+  off-canvas refuses report too. No predicate, tolerance or geometry change.
+- Twelve semantic-node paths and top headers share original literal/operand
+  events; numeric branches build no spare d string. Clean frozen176 rows:
+  176 raw joins,168 originally admitted backend/final/extrema/policy exact;
+  8 huge original refusals retained. Full source receipts29/29 exact and prior
+  group/image/header96 controls exact. Native accounting remains incomplete.
+- Root150 tests/24,259 assertions across8 suites, lint13, core/pinned repository
+  checks and public SVG656/656 exact pass. Initial core containment helper still
+  required the old branded DTO type; dd735 changes only its numeric annotations,
+  with existing finite checks/arithmetic untouched. Evidence final-source-capability-literals-integration-*
+  and public-svg-final-source-capability-literals-integration-*.
+- Cloud restart03:25: source branches and evidence preserved, all3 writers resumed
+  from clean checkpoints; no compiler session survived. Next actual final-only
+  warm consumer, complete native accounting and static known-glyph source program.
+  No public cutover, full paint or speed claim.
+
+### 2026-12-22 — Shared lower ELK cache on the direct placement path
+
+- Integrated source `a0b94d0b2`/`4efacbed1`/`032c116d7`/`a73c70b3f`/
+  `ad81d1245`/`df2a5796a`/`c7b1151a8` (root runtime8818c0891).
+  One original64-entry/8MiB owner and recency policy holds a flat result field
+  program for legacy and direct callers. Direct hits bind fresh current owners/
+  slab; only the old adapter materializes JSON. Nominal nonfinite results store
+  before finite slab admission; thrown failures do not store. Lazy provider/
+  reuse maps remain untouched on hits; logical producer and all route work remain.
+- Initial proxy/string key violated the plan and produced a genuine boxed/plain
+  false hit. Replaced with shared ordered scalar tokens and exact streamed
+  equality after a noncryptographic bucket fingerprint; no direct proxy tree or
+  joined graph key. Native post-replacer scalar semantics preserve unboxing,
+  authored conversion errors and BigInt/cycle failure lifetimes. Original REDs
+  and independent repaired probes remain, including flat-cache-* reviews and
+  boxed-conversion-lifetime/bigint-key-lifetime review pairs.
+- Duplicate authored port IDs exposed a hit selecting the wrong local port.
+  Current dense endpoint frontier is now the actual kernel authority; cold/warm/
+  legacy crossing preserves the last-authored handle and compatibility spelling.
+- Raw extra JS metadata exposed invalid clone-success cache publication. The
+  unpublished direct builder now admits its maintained declared field/record
+  program; unmodelled extensions refuse before lookup. Known scalar fitting/
+  inputNumber/readOptions semantics remain delegated unchanged. This is not
+  arbitrary-JS clone support or tighter Mermaid admission. Legacy keeps original
+  native clone admission/opaque atoms. Disabled caching takes its ORIGINAL branch
+  before this cache-only guard; native metadata and bypass events remain unchanged.
+- Clean finalc7/frozen082:152 exact kernel field/order/residency+cold/warm cases
+  plus65 genuine singleton bypasses across217 real Flow/State;0failed/unsupported.
+  Six focused sequences match lower preparation/events/kernel/work, each19 stages.
+  Extra first-public custom-profile 'depends on' measurement is backend.report
+  conformance AFTER ELK, not constructor/bootstrap work; full public callback parity
+  is unclaimed and remains a downstream obligation. All earlier harness mistakes
+  and corrected traces are retained as lower-cache-profile-* and lower-cache-frozen-*.
+- Root43 tests/3,369 assertions across6 suites, including existing elkjs differential,
+  lint8, canonical core/pinned repo and public SVG656/656 exact pass. Core initially
+  found2 annotation errors; erasedfixb505e5843 only. Logs lower-cache-integration-*
+  and public-svg-lower-cache-integration-* under basalt-evidence.
+- Kernel warmth is complete within this source cohort, not whole positioned/SVG
+  cache behavior, full family qualification, public selection or performance.
+
+### 2026-12-22 — Source final cache representation and group accounting
+
+- Integrated `cb28ff73d` (rootbd5b3c4bf): original Flow/State cache entries
+  keep one flat final field/alias program under the same key, residency,
+  probation and drawing-dependency owner. Only the old adapter materializes
+  compatibility graphs. Entry-local weak references preserve live frozen graph/
+  projection identity; they provide no custody and retain no graph/request.
+  Existing source estimate is captured once. Unmodelled old source data keeps
+  the original source cache path; no invented representation miss.
+- Source identity controls initially failed2 cases, repaired with the narrow
+  weak memo. Clean cb28/frozen9dd30/30 exact across6 actual inputs×cold/warm/
+  layout/projection/warm-again: public bytes/full receipts/keys/cache/fallback/
+  stages/roles. Evidence upper-cache-source-frozen-qualified.*. Independent
+  source eligibility probe confirms finished arrays unregistered cold+warm;
+  officialFlow83 keeps4 real construction witnesses and passed0hard receipts.
+  It does not itself qualify fresh flat reconstruction.
+- Integrated `823a2accd` (root78738522f): original group shell and roster
+  reservations/reads shared with actual owned operation references. No discarded
+  group strings or parallel Scene. Frozen29 full source receipts exact, including
+  opacity and2047/2048 roster controls stopping at400000/unverified; native96
+  rows preserve88 raw/80 full matches and prior8 huge/8 negative dispositions.
+  Existing out-of-cohort opacity/occlusion limitation retained without PhaseB fix.
+- Root729 tests/24,246 assertions across8 affected suites, lint8, default public
+  SVG656/656 exact and canonical core/pinned repository checks pass. Initial
+  core found missing GraphGroupFieldProgram import; erasedfix03e7e8fd5 only.
+  Logs source-final-cache-group-integration-* and public-svg-source-final-cache-group-*.
+- Still source prerequisites: no numeric upper hit or final-only constructor,
+  no full native paint accounting/cutover/speed claim. Lower-cache portability
+  is being bounded to the actual internal source field program, with arbitrary
+  extra JS metadata rejected rather than publishing malformed cache values;
+  published Mermaid admission remains unchanged.
+
+### 2026-12-22 — Compiled source header and normalized capture fields
+
+- Integrated `1858f2abc`/`01cc994f6` (runtime `8654da028`): actual first
+  common-header call compiles required root/style operands once for both output
+  modes and the original early capture charges. Existing numeric bodies/
+  compounds, prepared node/group/note/edge/title/icon text, definitions and
+  close now visit the original normalized mark schemas and retained-fragment
+  charges. Actual geometry operands are read in place; no spare Scene/Geometry.
+- Clean1858/frozen9dd26 complete source receipts/keys/aliases/backend/work exact;
+  96 native writer rows preserve88 raw joins and80 backend/final/extrema/
+  policy/logical occurrences, with8 huge raw-only and8 negatives unchanged.
+  Fresh01cc96-row proof also exact. These protect unchanged output; they do
+  NOT establish complete native accounting. Complete remains false; group
+  shell/parts, path scalar strings, connector/resource and lexer charges remain.
+- Root83 tests/21,301 assertions across writer/icon suites, lint5, canonical
+  core/pinned repository checks pass. The requested nonexistent theme.test.ts
+  path matched no suite; no theme-test pass is claimed. Source-only exported
+  theme traversal is covered by header/native frozen comparisons. Evidence
+  normalized-source-capture-integration-*; full-paint-header-creation-{full-,}frozen-report.json
+  under basalt-artifacts/writer. No repeated public corpus run for fee metadata.
+- Lower-cache code remains on its lane until final source/profile/error
+  qualification; introduced boxed-key/coercion/BigInt protocol failures were
+  retained and repaired there. Upper final-cache bridge is in source support
+  work; no new cache/public/paint/cutover or speed claim from this batch.
+
+### 2026-12-22 — Complete corpus cold SVG and genuine icon fallback
+
+- Integrated `531de1b24`/`0d42dd794`, repaired `057feee51`: the actual
+  resolver-null icon program preserves body→genuine fallback text→media-aware
+  main label, baseline0/data-icon, original frame/circle-derived provenance,
+  owner/order and primary-label-only containment obligation. Known artwork and
+  mixed media still refuse; no remeasurement or invented contour proof.
+- Independent review found genuine astral/bidi token inputs accepted by9dd but
+  refused by new raw/display equality checks. Original UTF16 token and prepared
+  display differ after existing sanitization. Both admission checks now bind
+  the actual raw prepared.source; output uses its genuine sanitized display.
+  Same3-input replay passes exact SVG, source metadata and frame provenance;
+  original failing artifacts retained as icon-fallback-review.* and repaired pair.
+- Final immutable057f corpus:656 classified,217 actual Flow/State accepted and
+  EXACT frozen9dd public SVG,439 other families skipped; zero refusals,
+  differences or classification/original errors. Eight frozen whole-program
+  cases also match output/layout/cost/ledger/full logical source occurrences;
+  includes title/style/custom profile/circle/rounded/empty label/Unicode/bidi.
+  Evidence closed-svg-corpus-icon-057f/results.json and icon-fallback-frozen-repaired.*.
+- Also integrated `5e6de4da8` (root33c48b69a): authentic scalar root and old
+  lexer share the original root/style controller, reservations and uncertainty
+  order. Frozen26 complete receipts and29 actual header budget/style/font/cap
+  cases exact (one same unsafe-font refusal included). Full paint stays partial.
+- Root initial combined694 tests:690 passed,4 old negative fixtures still assumed
+  fa:user unsupported. They now use known book artwork, retaining all refusal/
+  rollback assertions; repaired7/130 pass and complete icon6/92 pass. No source
+  algorithm was changed for these fixtures. Initial core unknown/contextual
+  types fixed by erased annotations a357a67a0. Final lint/core/pinned repo pass;
+  default public SVG656/656 exact at9728 runtime (later changes candidate-only).
+  Logs icon-root-controller-integration-* and icon-fallback-raw-display-repair-*.
+- Cold corpus SVG equality does not close whole paint/security, warm caches,
+  determinism/peers/quality/speed/payload or public cutover. Next lower-cache
+  qualification, complete paint source accounting, upper final snapshot cache.
+
+### 2026-12-22 — Original logical paint occurrence authority
+
+- Integrated `2826cf729`/`28c86345b` (runtime `a88293a67`): the existing
+  record/output authority retains source leaf keys/order/owners/ancestors and
+  exact event spans. A compound mark remains one source occurrence; the inert
+  image uses its actual three source shape identities. Nonpainting prelude,
+  definitions and close retain their positions; backdrop remains excluded.
+- Clean frozen96-row proof:88 raw/column/body/owner/block joins exact;
+  80 originally admitted backend/final/extrema/policy AND complete logical
+  occurrence observations exact, including deep groups, public-ID collisions,
+  repeated captions, compounds/title/State notes/concurrency and backdrops.
+  Eight huge rows remain raw-only with both old backends refusing; eight
+  negative rows all refuse. Report full-paint-occurrences-nested-frozen-report.json
+  SHA256 `92f54dd743771a923591dc9803ee660bbca04b54bd1b80e5a8e2cd09f5440f22`.
+- Root688 tests/23,815 assertions, lint5, core/pinned repository checks pass;
+  public SVG656/656 exact. Core initially found a test producer type mismatch,
+  repaired only by existing boundary cast (`043855855`). Initial bunx was absent;
+  `bun x biome check` also reported formatting; no fixes applied. The prescribed
+  lint command passed. Logs: paint-occurrence-integration-* and public-svg-paint-occurrence-*.
+- Independent finishing review at556380e37:13 explicit checks pass for title-time
+  nested success/throws, captured options, parent/child ledgers, same-output
+  association, getter-free rejection, rollback/reentry/retry. Actual closed
+  private strict-after-title invalid-geometry branch was inspected, not injected.
+  Evidence svg-finishing-review.{ts,json,log}; initial reused-child warm diagnostic
+  retained, final cold variants distinct. No remaining finding in this scope.
+- Paint accounting is still explicitly partial/complete=false. Full paint,
+  warm caches, public selection and G1–G8/cutover remain open.
 
 ### 2026-12-22 — Closed cold SVG finishing and partial paint source accounting
 
