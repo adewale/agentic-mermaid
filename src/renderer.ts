@@ -1,7 +1,7 @@
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphImagePlaceholderRecipe, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphImagePlaceholderRecipe, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -878,16 +878,29 @@ export function isOrdinaryDiamondNode(node: Pick<GraphNodeDrawingMetadata, 'shap
 export function isPlainRectangleNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): boolean {
   return node.shape === 'rectangle' && isOrdinaryRectangularNode(node)
 }
+/** Field presence/order of these actual two source geometry programs. The
+ * producer owns this traversal; scalar expressions and their grouping remain
+ * the existing frame/vertex authority. No consumer supplies field schemas. */
+function rectangleGeometryProgram(frame: Readonly<{ x: number; y: number; width: number; height: number }>, rx: number, ry: number): GraphRectangleGeometryProgram {
+  return write => { write('kind', 'rect'); write('x', frame.x); write('y', frame.y); write('width', frame.width); write('height', frame.height); write('rx', rx); write('ry', ry) }
+}
+function diamondGeometryProgram(vertices: ReturnType<typeof diamondDrawingVertices>): GraphDiamondGeometryProgram {
+  return write => { write('kind', 'polygon'); write('points', vertices) }
+}
 const positionedRectangleFactory = {
   frame: (node: PositionedNode) => node,
-  rectangle<T>(marks: DrawingFactory<T>, node: PositionedNode, fields: Parameters<GraphRectangleNodeFactory<T, PositionedNode>['rectangle']>[2]): T {
-    return marks.shape({ id: fields.id, role: fields.role, geometry: { kind: 'rect', x: node.x, y: node.y, width: node.width, height: node.height, rx: fields.rx, ry: fields.ry }, paint: fields.paint })
+  rectangle<T>(marks: DrawingFactory<T>, _node: PositionedNode, fields: Parameters<GraphRectangleNodeFactory<T, PositionedNode>['rectangle']>[2], program: GraphRectangleGeometryProgram): T {
+    const geometry = {} as Extract<Parameters<DrawingFactory<T>['shape']>[0]['geometry'], { kind: 'rect' }>
+    program((key, value) => Object.defineProperty(geometry, key, { value, enumerable: true, configurable: true, writable: true }))
+    return marks.shape({ id: fields.id, role: fields.role, geometry, paint: fields.paint })
   },
 }
 const positionedDiamondFactory = {
   frame: (node: PositionedNode) => node,
-  diamond<T>(marks: DrawingFactory<T>, _node: PositionedNode, fields: Parameters<GraphDiamondNodeFactory<T, PositionedNode>['diamond']>[2]): T {
-    return marks.shape({ id: fields.id, role: fields.role, geometry: { kind: 'polygon', points: fields.vertices }, paint: fields.paint })
+  diamond<T>(marks: DrawingFactory<T>, _node: PositionedNode, fields: Parameters<GraphDiamondNodeFactory<T, PositionedNode>['diamond']>[2], program: GraphDiamondGeometryProgram): T {
+    const geometry = {} as Extract<Parameters<DrawingFactory<T>['shape']>[0]['geometry'], { kind: 'polygon' }>
+    program((key, value) => Object.defineProperty(geometry, key, { value, enumerable: true, configurable: true, writable: true }))
+    return marks.shape({ id: fields.id, role: fields.role, geometry, paint: fields.paint })
   },
 }
 const positionedNumericFactory = {
@@ -914,7 +927,7 @@ export function renderOrdinaryRectangularNode<T, Frame>(marks: DrawingFactory<T>
   if (paint.strokeDasharray !== undefined) applyShapeStrokeDash(selectedPaint, paint.strokeDasharray)
   const radii = rectangleDrawingRadii(node.inlineStyle, frame.width, frame.height, rectangleShapeRadius(node.shape, style.cornerRadius))
   const ids = plainRectangleChildIds(node.id)
-  const shape = factory.rectangle(marks, reference, { id: ids.shape, role: 'node', rx: radii.rx, ry: radii.ry, paint: selectedPaint })
+  const shape = factory.rectangle(marks, reference, { id: ids.shape, role: 'node', rx: radii.rx, ry: radii.ry, paint: selectedPaint }, rectangleGeometryProgram(frame, radii.rx, radii.ry))
   return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction)
 }
 
@@ -924,7 +937,8 @@ export function renderOrdinaryDiamondNode<T, Frame>(marks: DrawingFactory<T>, fa
   const frame = factory.frame(reference), centre = rectangleLabelCenter(frame.x, frame.y, frame.width, frame.height)
   const paint = nodeShapePaint(node.inlineStyle, style), selectedPaint = shapeSurfacePaint(paint)
   if (paint.strokeDasharray !== undefined) applyShapeStrokeDash(selectedPaint, paint.strokeDasharray)
-  const shape = factory.diamond(marks, reference, { id: plainRectangleChildIds(node.id).shape, role: 'node', vertices: diamondDrawingVertices(centre.x, centre.y, frame.width, frame.height), paint: selectedPaint })
+  const vertices = diamondDrawingVertices(centre.x, centre.y, frame.width, frame.height)
+  const shape = factory.diamond(marks, reference, { id: plainRectangleChildIds(node.id).shape, role: 'node', vertices, paint: selectedPaint }, diamondGeometryProgram(vertices))
   return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction)
 }
 /** One existing numeric outline program over exact source frame fields. */

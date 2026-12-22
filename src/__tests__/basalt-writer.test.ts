@@ -29,7 +29,9 @@ import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPol
 import type { SceneNode } from '../scene/ir.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
-import { directDrawingOf, type DrawingProducer } from '../scene/drawing.ts'
+import { directDrawingOf, drawingHeaderFields, type DrawingProducer } from '../scene/drawing.ts'
+import { createOwnedDirectPaintRecorder } from '../scene/inspection.ts'
+import { createDirectPaintEmission, directEmissionWorkOf, MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
 import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
@@ -1308,6 +1310,21 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     value.state.rollback(checkpoint)
     expect(value.state.geometry.points.x.length).toBe(length)
     expect(() => readConstructedGraphPaintInputs(final)).toThrow()
+    const empty = nativeRouteRequest('flowchart TD'), before = empty.state.geometry.revision
+    const emptyRecord = recordRouteGraphDocument(empty.state, empty.canvas, empty.request), emptyOutput = writeFinalGraphSvg(emptyRecord)
+    const initial = drawingHeaderFields(resolvedRenderExecutionPlanOf(empty.request).family.id, empty.state.geometry.boxes.width[empty.canvas]!, empty.state.geometry.boxes.height[empty.canvas]!, empty.request.appearance.colors, resolvedFamilyRenderContextOf(empty.request).renderOptions.transparent ?? false)
+    const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, true), captured = emission.snapshot(initial)
+    if (!captured) throw new Error('Expected original initial header capture')
+    const inspection = createOwnedDirectPaintRecorder(captured).finish()
+    emission.finish(inspection, captured)
+    const originalWork = directEmissionWorkOf(inspection)
+    if (!originalWork) throw new Error('Expected actual original source work')
+    const actualWork = readConstructedGraphPaintInputs(emptyOutput).creation
+    expect(actualWork.operations).toBe(originalWork.operations)
+    expect(actualWork.initialHeaderCaptured).toBe(true)
+    expect(actualWork.complete).toBe(false)
+    expect(empty.state.geometry.revision).toBe(before)
+
   })
 
   test('resources, final occurrences and prepared companion labels match the old renderer on the same current geometry', () => {
