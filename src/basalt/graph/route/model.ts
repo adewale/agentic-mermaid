@@ -203,15 +203,16 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     return value
   }
   const pathPoints = (at: number) => {
-    const start = geometry.paths.pointStart[at]!, count = geometry.paths.pointCount[at]!
-    const values = Array.from({ length: count }, (_, i) => {
-      const value = point(start + i), origin = sourcePaths.get(at)?.vertices[i]
+    const start = geometry.paths.pointStart[at]!, count = geometry.paths.pointCount[at]!, source = sourcePaths.get(at)
+    const values: ReturnType<typeof point>[] = []
+    for (let i = 0; i < count; i++) {
+      const value = point(start + i), origin = source?.vertices[i]
       if (origin) sourceReads.set(value, origin)
-      const token = sourcePaths.get(at)?.pointReferences[i]
+      const token = source?.pointReferences[i]
       if (token) pointReads.set(value, token)
-      return value
-    })
-    const token = sourcePaths.get(at)?.reference
+      values.push(value)
+    }
+    const token = source?.reference
     if (token) arrayReads.set(values, token)
     return values
   }
