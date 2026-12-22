@@ -23,14 +23,30 @@ export function withRenderStageObserver<T>(observe: (sample: RenderStageSample) 
 export function measureRenderStage<T>(stage: RenderStage, run: () => T): T {
   const observe = observer
   if (!observe) return run()
+  return renderStageScope(stage, observe, () => run())
+}
+
+/** Close the actual measured phase before consuming its continuation while
+ * retaining the producer's surrounding synchronous execution scopes. */
+export function withRenderStageContinuation<T>(stage: RenderStage, run: (close: () => void) => T): T {
+  const observe = observer
+  if (!observe) return run(() => {})
+  return renderStageScope(stage, observe, run)
+}
+
+function renderStageScope<T>(stage: RenderStage, observe: (sample: RenderStageSample) => void, run: (close: () => void) => T): T {
   const parent = activeStage, currentDepth = depth
   activeStage = stage
   depth++
   const start = performance.now()
-  try { return run() } finally {
+  let closed = false
+  const close = (): void => {
+    if (closed) return
+    closed = true
     const ms = performance.now() - start
     activeStage = parent
     depth = currentDepth
     observe(Object.freeze({ stage, ms, depth: currentDepth, ...(parent ? { parent } : {}) }))
   }
+  try { return run(close) } finally { close() }
 }
