@@ -624,7 +624,7 @@ export function mermaidAuthoredFrontmatter(source: string): MermaidFrontmatterMa
  * re-spaced re-emissions still match; an unparseable payload has no semantic
  * projection, so it falls back to its collapsed raw text.
  */
-export function mermaidInitDirectiveIdentity(directive: MermaidSourceInitDirective): string {
+export function mermaidInitDirectiveIdentity(directive: Pick<MermaidSourceInitDirective, 'raw'>): string {
   const layer = mermaidInitDirectiveLayer(directive.raw)
   return layer
     ? `${layer.kind}:${layer.hasArgs}:${stableConfigIdentity(layer.payload)}`
