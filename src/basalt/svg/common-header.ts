@@ -5,6 +5,7 @@ import { canonicalizeSceneNodeSerialization } from '../../scene/serialization.ts
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { safeCssFontFamily } from '../../shared/css-font.ts'
 import { buildShadowDefs, buildStyleBlock, svgOpenTag, visitSvgOpenTagParts, visitSvgRootAttributeParts, type DiagramColors } from '../../theme.ts'
+import { appendCssImportReference, appendCssUrlReference } from '../../output-security.ts'
 
 
 /** Capture the common source-owned recipe, not an SVG/CSS serialization. */
@@ -42,6 +43,8 @@ export interface CommonHeaderSourceRead {
 export interface CompiledCommonHeader {
   readonly source: CommonHeaderSourceRead
   readonly style: string
+  /** References from imports actually emitted by the closed stylesheet. */
+  readonly references: readonly string[]
   root(write: (part: string) => void): void
 }
 export function compileCommonHeaderSource(recipe: CommonDocumentRecipe): CompiledCommonHeader {
@@ -50,13 +53,17 @@ export function compileCommonHeaderSource(recipe: CommonDocumentRecipe): Compile
   visitSvgOpenTagParts(recipe.width, recipe.height, recipe.colors, recipe.transparent, undefined,
     part => { characters += part.length }, (name, value) => attributes.push(({ name, value })))
 
-  const style = buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport)
+  const references: string[] = []
+  const style = buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport, url => {
+    if (!references.length) appendCssImportReference(references)
+    appendCssUrlReference(url, references)
+  })
   const root: PaintRootRead = ({
     attribute(name) { const value = attributes.find(attribute => attribute.name === name)?.value; return value === undefined ? undefined : decodeXML(value) },
     attributes(visit) { for (const attribute of attributes) if (!visit(attribute.name)) return false; return true },
   })
   const source: CommonHeaderSourceRead = ({ characters: characters + 1 + style.length, attributes, root })
-  return ({ source, style, root(write: (part: string) => void) {
+  return ({ source, style, references, root(write: (part: string) => void) {
     write('<svg')
     for (const attribute of attributes) visitSvgRootAttributeParts(attribute.name, attribute.value, write)
     write('>')

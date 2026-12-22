@@ -19,7 +19,7 @@ import { estimatedResidency } from './experimental/cache-residency.ts'
 // ============================================================================
 
 import { decodeXML } from 'entities'
-import { escapeAttr } from './multiline-utils.ts'
+import { escapeAttr, escapeXml } from './multiline-utils.ts'
 import { splitCss } from './scene/resolved-css.ts'
 import { decodedSvgAttributeValue, scanSvgStartTags, projectSvgCss, transformSvgAttributes, transformSvgCssValues, type SvgCssProjection } from './svg-structure.ts'
 
@@ -322,18 +322,22 @@ function inlineFontVarInCss(svg: string): string {
   }
 }
 
-export function buildStyleBlock(font: string, hasMonoFont: boolean, shadow?: boolean, embedFontImport: boolean = false): string {
+export function buildStyleBlock(font: string, hasMonoFont: boolean, shadow?: boolean, embedFontImport: boolean = false, imported?: (url: string) => void): string {
   font = requireSafeCssFontFamily(font)
   // Font imports are opt-in. The family import is additionally suppressed for
   // var() references and multi-family
   // stacks — URL-encoding those yields a nonsense Google Fonts request.
+  const fontImport = (url: string): string => {
+    imported?.(url)
+    return `@import url('${escapeXml(url, undefined, 'text')}');`
+  }
   const fontImports = embedFontImport
     ? [
         ...(isPlainFontFamily(font)
-          ? [`@import url('https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;500;600;700&amp;display=swap');`]
+          ? [fontImport(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;500;600;700&display=swap`)]
           : []),
         ...(hasMonoFont
-          ? [`@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap');`]
+          ? [fontImport('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap')]
           : []),
       ]
     : []
