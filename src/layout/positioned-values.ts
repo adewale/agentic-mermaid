@@ -192,7 +192,10 @@ export function captureFinalGraphProgram(source: FinalSourceValue, weight: numbe
   }
   const root = capture(source)
   if (!supported || !root.reference || typeof root.value !== 'number') return undefined
-  return Object.freeze({ ...(owner.kind === 'swimlane' ? { mutable: true as const } : {}), root: root.value, kind: Object.freeze(kind), length: Object.freeze(length), nullPrototype: Object.freeze(nullPrototype), start: Object.freeze(start), count: Object.freeze(count), name: Object.freeze(name), reference: Object.freeze(reference), value: Object.freeze(value), immutable: Object.freeze(immutable), witnesses: Object.freeze(witnesses), weight })
+  // The columns stay plain arrays: no reader writes to them, and a frozen array
+  // in JavaScriptCore moves to dictionary storage, about four times the memory
+  // and twenty times slower to read.
+  return Object.freeze({ ...(owner.kind === 'swimlane' ? { mutable: true as const } : {}), root: root.value, kind, length, nullPrototype, start, count, name, reference, value, immutable, witnesses, weight })
 }
 
 /** OLD positioning compatibility adapter only. A cache hit's legacy object
