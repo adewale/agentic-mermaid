@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { writeCertifiedColdRouteGraphSvg, finishCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
 import type { RenderOptions } from '../types.ts'
+import { finishWrittenGraphSvgWithLayout, writeFinalGraphSvg, writeGraphDocument } from '../basalt/svg/graph-document.ts'
 
 const SOURCE = 'flowchart LR\nA[Actual alpha] --> B[Actual beta]'
 const palettes: readonly [string, RenderOptions][] = [
@@ -19,6 +20,12 @@ test.each(palettes)('final common palette keeps original %s declarations and sco
     expect(value.output.source.identity).toBe(value.output.inputs.recorded.geometry.identity)
     expect(value.output.source.revision).toBe(value.output.inputs.recorded.geometry.revision)
     expect(finished.paint.status).toBe(expected.receipt.layoutCertification?.status)
+    const captured = writeFinalGraphSvg(value.output.inputs.recorded, value.output.finishing, true)
+    const capturedFinish = finishWrittenGraphSvgWithLayout(captured, value.layout)
+    expect(captured.backendSvg).toBe(writeGraphDocument(value.output.inputs.recorded, { pageBackdrop: value.output.finishing?.pageBackdrop }).svg)
+    expect(capturedFinish.svg).toBe(finished.svg)
+    expect(capturedFinish.paint).toEqual(finished.paint)
+    expect(captured.inputs.sourceEmission).toEqual(value.output.inputs.sourceEmission)
   }
 })
 
