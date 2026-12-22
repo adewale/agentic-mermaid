@@ -1,4 +1,4 @@
-import { routeNodeShape } from './data.ts'
+import { routeNodeShapeAt } from './data.ts'
 import type { RouteStorage } from './model.ts'
 import { hasUnexplainedRouteBends, labelRouteRelation, nodeBodiesOverlap, onShapeOutline, rubricSegmentIsDiagonal } from '../../../layout-rubric.ts'
 import { invalidEndpointApproaches } from '../../../layout/route-geometry.ts'
@@ -17,7 +17,7 @@ export function routeHardRecordCount(storage: RouteStorage): number {
   const input = (storage).lanes, geometry = input.geometry
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
   const box = (at: number) => { const row = input.nodes[at]!.box; return { x: geometry.boxes.x[row]!, y: geometry.boxes.y[row]!, width: geometry.boxes.width[row]!, height: geometry.boxes.height[row]! } }
-  const shape = (at: number) => routeNodeShape(input.nodes[at]!, box(at))
+  const shape = (at: number) => { const node = input.nodes[at]!; return routeNodeShapeAt(node, geometry.boxes, node.box) }
   const nodeById = new Map(nodes.map(at => [input.nodes[at]!.source.id, at])), nodeByBox = new Map(nodes.map(at => [input.nodes[at]!.box, at]))
   // The old predicates form x+width/y+height. If these differ from supplied
   // slab opposite edges, retain the exact source traversal without pruning.

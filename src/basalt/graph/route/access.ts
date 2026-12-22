@@ -1,4 +1,4 @@
-import { routeNodeShape } from './data.ts'
+import { routeNodeShapeAt } from './data.ts'
 import { portLaneJournal, type PortLaneStorage } from '../../../layout/passes/port-access.ts'
 import { invalidEndpointApproaches } from '../../../layout/route-geometry.ts'
 import { portAttachment, portGeometryCounts } from '../../../layout-rubric.ts'
@@ -14,7 +14,7 @@ const BOXES = { kind: 'box' } as const, PATHS = { kind: 'path' } as const
 export function createRouteAccess(state: RouteStorage) {
   const nodes = state.nodes.map((_, at) => at), edges = state.edges.map((_, at) => at)
   const id = (at: number) => state.placement.nodes[state.nodes[at]!.placed]!.id
-  const shape = (at: number) => { const node = state.nodes[at]!; return routeNodeShape(node, state.box(node.box)) }
+  const shape = (at: number) => { const node = state.nodes[at]!; return routeNodeShapeAt(node, state.geometry.boxes, node.box) }
   const data = (at: number) => state.edges[at]!.data
   const points = (at: number) => state.pathPoints(state.edges[at]!.path)
   const nodeById = new Map(nodes.map(at => [id(at), at])), nodeByBox = new Map(nodes.map(at => [state.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [state.edges[at]!.path, at]))

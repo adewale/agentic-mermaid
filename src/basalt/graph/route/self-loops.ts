@@ -1,4 +1,4 @@
-import { routeNodeShape } from './data.ts'
+import { routeNodeShapeAt } from './data.ts'
 import { createSelfLoopGeometryRouter, type SelfLoopRouterRead } from '../../../layout/route-self-loops.ts'
 import { labelGeometryShafts } from '../../../layout/graph-paint-support.ts'
 import { measureLabelGeometryConflicts } from '../../../layout/label-conflicts.ts'
@@ -38,7 +38,7 @@ export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Se
   const hasClaim = (member: Member): boolean => 'routeCertificate' in (typeof member === 'number' ? input.edges[member]!.presentation : member.metadata)
   const route = (member: Member) => ({ ...metadata(member), points: points(member), labelPosition: label(member) })
   const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
-  const shape = (at: number) => { const node = input.nodes[at]!; return routeNodeShape(node, box(node.box)) }
+  const shape = (at: number) => { const node = input.nodes[at]!; return routeNodeShapeAt(node, input.geometry.boxes, node.box) }
   const id = (at: number) => input.nodes[at]!.source.id
   const group = (at: number) => { const row = input.groups[at]!; return { ...box(row.box), id: row.id, headerHeight: row.headerHeight, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle, labelBlock: row.labelBlock } }
   const nodeMap = new Map(nodes.map(at => [id(at), at])), groupMap = new Map<string, number>()

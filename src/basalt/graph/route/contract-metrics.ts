@@ -1,4 +1,4 @@
-import { routeNodeShape } from './data.ts'
+import { routeNodeShapeAt } from './data.ts'
 import type { RouteStorage } from './model.ts'
 import { nestedGeometrySelfLoops, portGeometryCounts, routePointBends, routePointStraight } from '../../../layout-rubric.ts'
 import { invalidEndpointApproaches } from '../../../layout/route-geometry.ts'
@@ -55,7 +55,7 @@ export function measureRouteContractMetrics(storage: RouteStorage): RouteContrac
   const points = (at: number): readonly Point[] => { let value = paths.get(at); if (!value) { value = input.pathPoints(input.edges[at]!.path); paths.set(at, value) }; return value }
   const data = (at: number) => input.edges[at]!.presentation
   const id = (at: number) => input.nodes[at]!.source.id
-  const shape = (at: number) => { const node = input.nodes[at]!, row = node.box; return routeNodeShape(node, { x: geometry.boxes.x[row]!, y: geometry.boxes.y[row]!, width: geometry.boxes.width[row]!, height: geometry.boxes.height[row]! }) }
+  const shape = (at: number) => { const node = input.nodes[at]!; return routeNodeShapeAt(node, geometry.boxes, node.box) }
   const nodeById = new Map(nodes.map(at => [id(at), at]))
   const straight = edges.reduce((sum, at) => sum + (data(at).style !== 'invisible' ? routePointStraight(geometry.paths.pointCount[input.edges[at]!.path]!) : 0), 0)
   const hard = routeHardRecordCount(storage)

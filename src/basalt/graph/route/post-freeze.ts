@@ -1,4 +1,4 @@
-import { routeNodeShape } from './data.ts'
+import { routeNodeShapeAt } from './data.ts'
 import { rerouteObstacleGeometry, repairInwardApproachGeometry, endpointRepairMoves } from '../../../layout/passes/obstacle-routing.ts'
 import { repairMarkerTerminalGeometry, captionKeptOffMovedTurnGeometry, recertifyReroutedGeometry } from '../../../route-finishing.ts'
 import { seatCaptionGeometry, labelGeometryPaintClearance, labelHaloPadding } from '../../../layout/label-seat.ts'
@@ -48,7 +48,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
     return subject
   }
   const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
-  const shape = (at: number) => { const row = input.nodes[at]!; return routeNodeShape(row, box(row.box)) }
+  const shape = (at: number) => { const row = input.nodes[at]!; return routeNodeShapeAt(row, input.geometry.boxes, row.box) }
   const id = (at: number) => input.nodes[at]!.source.id
   const group = (at: number) => {
     const row = input.groups[at]!
