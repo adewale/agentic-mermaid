@@ -4,6 +4,7 @@ import { documentationPage } from './build/documentation.ts'
 import { renderDocBlocks } from '../scripts/docs/doc-blocks.ts'
 import { escapeHtml, escapeAttr, makePreFocusable } from './build/html.ts'
 import { buildWorkerArtifacts } from './build/worker-artifacts.ts'
+import { minifyBrowserRuntime } from '../scripts/build/runtime-minify.ts'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises'
@@ -319,7 +320,10 @@ async function externalizeExecutableInlineScripts(html: string) {
   const scripts = [...html.matchAll(/<script(?<attributes>\s+type="module")?>\n?([\s\S]*?)<\/script>/g)]
   for (const match of scripts) {
     const attributes = match.groups?.attributes ?? ''
-    const source = match[2]!.trim() + '\n'
+    const authored = match[2]!.trim() + '\n'
+    // Modules own their local bindings. Classic scripts retain their exact
+    // global declaration behaviour, which module compression cannot assume.
+    const source = attributes ? await minifyBrowserRuntime(authored) + '\n' : authored
     const scriptRel = `generated/inline-${sha256(source).slice(0, 12)}.js`
     await emit(scriptRel, source)
     output = output.replace(match[0], `<script${attributes} src="/${scriptRel}"></script>`)
