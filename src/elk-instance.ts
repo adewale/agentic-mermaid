@@ -5,7 +5,7 @@ import { WeightedLru } from './experimental/weighted-lru.ts'
 
 import type { LayerReuse } from './elk-layered/kernel/graph.ts'
 import type { ElkNode } from 'elkjs'
-import { assertLayoutGraphWork } from './shared/diagram-limits.ts'
+import { assertLayoutGraphWork } from './shared/family-work-limits.ts'
 import { measureRenderStage } from './render-stages.ts'
 import { elkSolver } from './elk-solver.ts'
 import { observeCache } from './performance-observations.ts'

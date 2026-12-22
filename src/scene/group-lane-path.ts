@@ -1,7 +1,7 @@
 import type { PositionedGroup } from '../types.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
-import { visitSideRoundedRectPath, visitLanePathLiteral, type LanePathObserver, type LanePathCommand } from './svg-writer.ts'
-import { collectNodePathLiteral, type NodePathLiteralWrite } from './node-path-literals.ts'
+import { visitSideRoundedRectPath, visitLanePathLiteral, type LanePathObserver, type LanePathCommand } from './rounded-rect-paths.ts'
+import { collectNodePathLiteral, type NodePathLiteralWrite } from './path-literal-writer.ts'
 
 export interface GroupLaneCorners { readonly tl: boolean; readonly tr: boolean; readonly br: boolean; readonly bl: boolean }
 export type GroupLaneFrame = Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>

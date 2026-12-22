@@ -4,7 +4,7 @@ import type { LayerReuse, LayoutGraph, LayoutLabel, LayoutNode, LayoutPort } fro
 import type { GeometrySlab } from '../../core/geometry.ts'
 import type { IdentityTable } from '../../core/tables.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
-import { assertLayoutGraphWorkBy } from '../../../shared/diagram-limits.ts'
+import { assertLayoutGraphWorkBy } from '../../../shared/family-work-limits.ts'
 import { layoutPrimitiveNumber } from '../../../elk-layered/kernel/json.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../../shared/layout-grid.ts'
 import type { DensePlacementTopology } from './topology.ts'

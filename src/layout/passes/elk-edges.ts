@@ -12,7 +12,7 @@ import { resolveEdgeInlineStyle } from '../../color-resolver.ts'
 import type { MarginInfo } from '../geometry.ts'
 import { orthogonalizeEdgePoints } from './orthogonalize.ts'
 import { alignElkRoundoff } from '../elk-roundoff.ts'
-import { ownedLabelContent } from '../positioned-values.ts'
+import { ownedLabelContent } from '../positioned-metadata.ts'
 
 /** Private adapter metadata retained by ELK and its layout cache. */
 export interface ElkHierarchySegment extends ElkExtendedEdge {

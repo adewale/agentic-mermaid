@@ -16,7 +16,7 @@ import { planC4Identity } from '../c4/identity.ts'
 import { tryParseCssColor, toHex } from '../shared/color-math.ts'
 import { c4LegendEntries } from '../c4/legend.ts'
 import { visualWidth } from './width.ts'
-import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
+import { assertC4DiagramWork } from '../shared/family-work-limits.ts'
 import { observeWork } from '../performance-observations.ts'
 
 /** Directly drawn cell-space C4 cards and compound frames. Neither coordinates nor

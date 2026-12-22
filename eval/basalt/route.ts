@@ -7,7 +7,7 @@ import type { PassMetrics } from '../../src/layout/pass.ts'
 import type { RouteStorage } from '../../src/basalt/graph/route/model.ts'
 import type { GraphPlacementInputObservation } from '../../src/layout-engine.ts'
 import type { RenderOptions, PositionedGraph } from '../../src/types.ts'
-import { ownedLabelContent } from '../../src/layout/positioned-values.ts'
+import { ownedLabelContent } from '../../src/layout/positioned-metadata.ts'
 
 /** Evaluation projection only. Runtime route consumers read slab primitives;
  * this does not create a positioned runtime or run any legacy route pass. */

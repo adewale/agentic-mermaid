@@ -914,7 +914,7 @@ test('new orthogonal miter ink includes the corner outside both butt strips', as
 })
 
 test('rounded header detour cannot cut through a foreign card and uses the opposite lane', async () => {
-  const { projectRoundedConnectorPath } = await import('../scene/connector-geometry.ts')
+  const { projectRoundedConnectorPath } = await import('../scene/rounded-connector-path.ts')
   const diagram: any = {
     width: 300,
     height: 450,

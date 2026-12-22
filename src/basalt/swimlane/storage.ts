@@ -7,7 +7,7 @@ import { assembleSwimlaneFinal, produceSwimlane, swimlaneEdgeFields } from '../.
 import type { SwimlaneAccess, SwimlaneFrame, SwimlaneNodeData, SwimlaneGroupData, SwimlaneEdgeData, SwimlaneOptions, SwimlaneFinalRead } from '../../swimlane/access.ts'
 import type { SwimlanePartition } from '../../swimlane/model.ts'
 import { withSwimlanePlacement } from './place.ts'
-import { graphNodeMetadata, graphGroupMetadata } from '../../layout/positioned-values.ts'
+import { graphNodeMetadata, graphGroupMetadata } from '../../layout/positioned-metadata.ts'
 import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { bundledLabelCandidatesGeometry } from '../../layout/passes/bundled-labels.ts'
 import { labelTouchesGeometryRoutes } from '../../layout/passes/parallel-lanes.ts'
