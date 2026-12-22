@@ -218,3 +218,17 @@ test('token keys preserve builtin JSON unboxing, toJSON order and exact collisio
   expect(next.events).toEqual(['miss'])
   expect(Object.getPrototypeOf(Reflect.get(next.result, 'metadata').unused)).toBe(Object.prototype)
 })
+
+
+test('boxed conversion failures escape before lookup with the original single Get lifetime', () => {
+  for (const kind of ['number-valueOf', 'number-primitive', 'string-toString'] as const) {
+    const value = kind === 'string-toString' ? new String('current') : new Number(7), failure = new Error('actual boxed conversion failure')
+    let calls = 0
+    Object.defineProperty(value, kind === 'number-primitive' ? Symbol.toPrimitive : kind === 'number-valueOf' ? 'valueOf' : 'toString', { configurable: true, value: () => { calls++; throw failure } })
+    const graph = input('flowchart LR\nBoxA --> BoxB').legacy()
+    Object.assign(graph, { metadata: { unused: value } })
+    const events: string[] = []
+    expect(() => withPerformanceObserver(event => { if (event.kind === 'cache' && event.owner === 'elk-layout') events.push(event.outcome) }, () => elkLayoutSync(graph))).toThrow(failure)
+    expect(calls).toBe(1); expect(events).toEqual([])
+  }
+})
