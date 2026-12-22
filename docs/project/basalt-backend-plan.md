@@ -726,7 +726,9 @@ if a family's Basalt path is not faster than its current one.
 
    To see whether a change helps, run `bun eval/basalt/probe/cold.mjs check
    quick` before and after it. It takes about 80 s and reports the time ratio,
-   identical outputs, peak RSS and heap after GC for both paths. Every two
+   identical outputs, peak RSS and heap after GC for both paths. Its noise is
+   about 10%: on unchanged source it read between 3.57 and 4.73. A smaller
+   change needs repeated runs before it counts. Every two
    hours the owner's monitoring session publishes the reference series to the
    results-only branch `basalt-perf-watch`. Its `README.md` and `latest.json`
    cover:
