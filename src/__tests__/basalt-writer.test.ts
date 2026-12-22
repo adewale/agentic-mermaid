@@ -1408,7 +1408,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       { source: '---\ntitle: Genuine note title\n---\nstateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote right of A : Actual prepared note', notes: true },
       { source: 'flowchart LR\nA[Wide actual target] -->|Covered| B', captionCover: true },
       { source: 'flowchart LR\nA -->|Actual retained caption| B', points: 28005 },
-    ]
+    ] as const
     for (const fixture of sources) {
       const source = typeof fixture === 'string' ? fixture : fixture.source
       const options = {}, value = nativeRouteRequest(source, options, {}, typeof fixture !== 'string' ? state => {
