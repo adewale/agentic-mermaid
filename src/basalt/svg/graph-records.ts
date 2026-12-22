@@ -13,7 +13,6 @@ import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner, SceneDoc, Conne
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
 import type { LeafPaint, LeafPaintList, WrittenLeaves } from './leaves.ts'
 import type { DiagramColors } from '../../theme.ts'
-import type { PositionedGraph, RenderContext } from '../../types.ts'
 import type { GeometryView, GeometrySlab } from '../core/geometry.ts'
 import type { RouteRectangleDrawing } from './route-graph-source.ts'
 import type { IdentityEntry } from '../core/tables.ts'
@@ -49,7 +48,6 @@ export type ChildHandle = Readonly<{ handle: GraphHandle; indent: number }>
 export type BoundGraphLeaf = Readonly<{ owner: number; id: string; role: IdentityEntry['role']; paint: LeafPaint; className?: string }> &
   (Readonly<{ kind: 'rect'; box: number; rx: number; ry: number }> | Readonly<{ kind: 'prepared-text'; point: number; block: PixelTextBlock; anchor: 'start' | 'middle' | 'end'; edgeReference?: number }>)
 
-export type GraphRecordingInput = Readonly<{ kind: 'positioned'; context: RenderContext<PositionedGraph> }> | Readonly<{ kind: 'route'; drawing: RouteRectangleDrawing }>
 
 export interface NoteLeader { readonly owner: number; readonly identity: number; readonly path: number; readonly sourceBox: number; readonly targetOwner: number; readonly targetKind: 'node' | 'group'; readonly id: string; readonly from: string; readonly to: string; readonly paint: GraphStateNoteLeaderRecipe['paint'] }
 
