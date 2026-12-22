@@ -17,8 +17,8 @@ import type { routeParallelLanes } from './parallel.ts'
 /** Stage11 consumes the actual preceding execution result. Reserved tracks
  * already own their band; all other enabled pairs use the source controller. */
 export function routeDuplicateLanes(state: RouteStorage, parallel: ReturnType<typeof routeParallelLanes>) {
+  if (parallel.tracksSeated || !hasParallelGeometryPair(state.edges, edge => edge.data)) return { ran: false }
   const access = createRouteAccess(state), style = state.setup.style
-  if (parallel.tracksSeated || !hasParallelGeometryPair(access.edges, access.edge)) return { ran: false }
   const terminals = assignTerminalRoster(access.edges, access.edge)
   type Pair = { a: number; b: number; value: number }
   const peers = new Map<string, number[]>(), pairs: Pair[] = [], incident = new Map<number, Pair[]>()
