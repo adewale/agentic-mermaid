@@ -83,6 +83,34 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Original logical paint occurrence authority
+
+- Integrated `2826cf729`/`28c86345b` (runtime `a88293a67`): the existing
+  record/output authority retains source leaf keys/order/owners/ancestors and
+  exact event spans. A compound mark remains one source occurrence; the inert
+  image uses its actual three source shape identities. Nonpainting prelude,
+  definitions and close retain their positions; backdrop remains excluded.
+- Clean frozen96-row proof:88 raw/column/body/owner/block joins exact;
+  80 originally admitted backend/final/extrema/policy AND complete logical
+  occurrence observations exact, including deep groups, public-ID collisions,
+  repeated captions, compounds/title/State notes/concurrency and backdrops.
+  Eight huge rows remain raw-only with both old backends refusing; eight
+  negative rows all refuse. Report full-paint-occurrences-nested-frozen-report.json
+  SHA256 `92f54dd743771a923591dc9803ee660bbca04b54bd1b80e5a8e2cd09f5440f22`.
+- Root688 tests/23,815 assertions, lint5, core/pinned repository checks pass;
+  public SVG656/656 exact. Core initially found a test producer type mismatch,
+  repaired only by existing boundary cast (`043855855`). Initial bunx was absent;
+  `bun x biome check` also reported formatting; no fixes applied. The prescribed
+  lint command passed. Logs: paint-occurrence-integration-* and public-svg-paint-occurrence-*.
+- Independent finishing review at556380e37:13 explicit checks pass for title-time
+  nested success/throws, captured options, parent/child ledgers, same-output
+  association, getter-free rejection, rollback/reentry/retry. Actual closed
+  private strict-after-title invalid-geometry branch was inspected, not injected.
+  Evidence svg-finishing-review.{ts,json,log}; initial reused-child warm diagnostic
+  retained, final cold variants distinct. No remaining finding in this scope.
+- Paint accounting is still explicitly partial/complete=false. Full paint,
+  warm caches, public selection and G1–G8/cutover remain open.
+
 ### 2026-12-22 — Closed cold SVG finishing and partial paint source accounting
 
 - Integrated `a8f77d8e8`/`632845088` (root `fa83ee1ac`/`e159f454e`): the
