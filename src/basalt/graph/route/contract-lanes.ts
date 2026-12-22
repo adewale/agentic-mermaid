@@ -26,7 +26,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), axis = axisFor(input.direction)
   const final = mode === 'caption' || mode === 'audit' || mode === 'producer' && preserveLabels
   const owner = (at: Member) => typeof at === 'number' ? at : at.owner
-  let probePoints: Map<number, Point[]> | undefined
+  let probePoints: Map<number, readonly Point[]> | undefined
   const claim = (at: number): RouteCertificate | undefined => {
     const value = input.edges[at]!.presentation.routeCertificate
     if (value === undefined) return undefined
@@ -46,7 +46,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     const row = input.edges[at]!
     return { ...row.presentation, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}), ...(withoutLabel ? { label: undefined } : {}) }
   }
-  const points = (at: Member): Point[] => {
+  const points = (at: Member): readonly Point[] => {
     if (typeof at !== 'number') return at.points
     if (!probePoints) return input.pathPoints(input.edges[at]!.path)
     let value = probePoints.get(at)
