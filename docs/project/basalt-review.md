@@ -194,3 +194,128 @@ Response: **Partly fixed; final input retirement pending.** `9f3a110cd` and `178
   - Writer tests pass, and G1 is 656/656.
 
 Response: **Fixed.** `bcc51fb35` shares the SVG document shell and display-text escaping, preserving attribute order, shadow rewrite, protected compaction, diagnostics and hashing. Owning tests and joined core/repository checks pass. At `19573724f`, public replay is 656/656 in default and registered `look:tufte` styles; ordinary replay across three runtimes preserves receipts, events and revisions.
+
+## Round 2, 22 December 2026, 16:35–17:15 UTC
+
+Target: integrated `basalt-backend`, `5019874fb` to `7d739f34d` (35 source
+commits). The correctness reviewer reported **no findings**. Its checks:
+- **Public output.** All 656 real diagrams give byte-identical public SVG at
+  both revisions, in default and tufte styles. Warm and cold renders match.
+- **New path against the public render.** All 216 Flow/State diagrams match
+  through the Basalt cold, cached-miss and cached-hit paths. That holds with
+  padding, compact and id-prefix options, and for all 170 flowcharts rewritten
+  as `layout: swimlane`.
+- **Borrowed route points.** 11.5 million borrowed-point reads agree with the
+  slab columns.
+- **Spatial index.** 1,600 randomized write, rollback and commit sequences
+  keep the incremental index equal to a fresh one.
+- **Paint receipts.** They match the public certification issues, apart from
+  the documented `OUTPUT_SCOPE` downgrade.
+- **Security.** Hostile sources, links, font imports and CSS `url()` are
+  escaped and diagnosed identically.
+
+The design reviewer found four things to change. All four survived
+cross-examination; corrections are noted in each.
+
+### R2-1. The graph recorder re-checks the old lowering's output against Basalt's own slab (important; follow-up to R1-4)
+
+- **Where.** `src/basalt/svg/graph-connectors.ts`:
+  - `recordGraph` (`:146-1399`);
+  - `edgeFactory.points` (`:862-867`), which allocates an `{x,y}` per slab
+    point into `sourcePointRefs`, and also at `:826` and `:848`;
+  - the per-point identity check in `connector` (`:873-876`);
+  - `point()` re-checking owner, active and role (`:216-223`);
+  - comparisons of recipe fields with slab, box and row values (`:896-898`,
+    `:905`, `:1155`, `:1173`).
+- **Claim.** Basalt hands its slab to `lowerRouteRectangleDrawing`, then
+  checks the result against the values it just handed out. About 69–81 of the
+  181 `refuse()` lines do this. `refuse()` throws a `TypeError`
+  (`graph-presentation.ts:2`) and feeds no receipt, so R1-4's G3 constraint
+  does not apply to these lines.
+- **Why it is new.** It gives more precise evidence than R1-4's response
+  covered: that response removed 22 checks of a different kind.
+- **Suggested change.** Build bound connector routes directly from
+  `row.path`, using the slab point indices themselves, not appended copies, so
+  the writer's observations are unchanged. Delete `sourcePointRefs` and the
+  slab, identity and row comparisons. Keep the closed-shape scope gates until
+  the `positioned` input retires.
+- **Confirm.**
+  - `sourcePointRefs` is gone.
+  - `refuse()` lines fall by about 70.
+  - G1 is 656/656 and G3 seeded defects still fail.
+  - Writer tests pass.
+
+Response:
+
+### R2-2. Route accessors build new projections on every read (important; speed)
+
+- **Where.** `src/basalt/graph/route/access.ts:15-16` (`data` spreads the
+  presentation, `shape` spreads the box), `peers.ts:16-17`, `labels.ts:22-23`
+  and `hard-metrics.ts:18` (spreads all of `row.source`). `contract-lanes.ts`
+  already memoizes per row.
+- **Claim.** The hot routing passes only read these objects, but each read
+  copies the edge presentation (about 17 fields) or the node source. Four or
+  five variants of the same projection exist, with different field sets.
+- **Evidence.** On `flowchart-50`, `cloneObject` is 3.7% self, about 3.0% of
+  it from these accessors. These accessors take about 6.9% of all samples
+  inclusive.
+- **Constraints from cross-examination.**
+  - **Edges.** A per-row projection is safe, because rows are replaced when
+    the presentation changes (`model.ts:303-313`). It must keep the presence
+    or absence of `routeCertificate`, which `labels.ts:45` tests with `in`.
+  - **Nodes.** Node shapes cannot be cached per row: `setBox` moves the box
+    without replacing the row, and `peers.shape` takes a frame. Share one
+    shape definition and its field set instead.
+- **Suggested change.** One edge projection built where a row is created or
+  replaced, returned by every accessor, plus one node-shape definition.
+- **Confirm.**
+  - `cloneObject` samples called from `src/basalt/graph/route/*` fall below
+    0.5% in the same profile.
+  - G1 and G4 are unchanged.
+
+Response:
+
+### R2-3. Catch-all handlers turn programming errors into "uncertain" receipts (minor)
+
+- **Where.**
+  - `src/basalt/svg/phase-a-work.ts:22`
+    (`try { program(pay) } catch { unfinished = true }`), new in this range;
+  - `graph-connectors.ts:158-187` and `:487` (`catch { sourceUncertain = true }`),
+    already present at `5019874fb`.
+- **Claim.** The only intended throws are the depth and `maxNodes`
+  `RangeError`s. Any other exception, such as a `TypeError` from a bad read,
+  silently becomes `paint.work.uncertain`. This cannot make a receipt more
+  favourable, but it hides bugs.
+- **Evidence.** `phaseACompatibilityCharge(pay => { pay(3); undefined.x })`
+  returns `unfinished: true`. Counters on all five sites over 1,251 cold
+  renders never fired, so narrowing them does not change corpus output.
+- **Suggested change.** Catch only the intended `RangeError`s, or return
+  "unfinished" explicitly, and let other exceptions propagate.
+- **Confirm.** A test that a `TypeError` inside a charge program propagates
+  fails before the change and passes after. Budget-exhaustion tests still
+  pass.
+
+Response:
+
+### R2-4. The cold Swimlane path builds and discards a whole cache program (minor)
+
+- **Where.** `src/basalt/graph/candidate.ts:243-246` calls
+  `encodeSwimlaneFinalFields` (`final-cache.ts:163-195`) and reads only
+  `captured.uncertifiedLayout`.
+- **Claim.** The receipt depends only on the projection
+  (`assessFinalProjection`). The root records are encoded and thrown away on
+  every cold render: 463 records and 2,044 fields for one real diagram, about
+  1–2% of the render.
+- **Correction from cross-examination.** The design reviewer also proposed
+  replacing the `#fields` key-order tracking in `swimlane/storage.ts` with a
+  static order. That is not kept. The order is dynamic for a reason: it
+  covers labels deleted and re-added, and group program order. It reaches the
+  cache-hit layout objects. Only the `defineProperty` machinery could go.
+- **Suggested change.** On the cold path, compute the receipt from the
+  projection without encoding root records.
+- **Confirm.**
+  - The cold path no longer calls `encodeSwimlaneFinalFields`.
+  - `basalt-swimlane-cold.test.ts` and the cache-hit against cold byte
+    comparison pass.
+
+Response:
