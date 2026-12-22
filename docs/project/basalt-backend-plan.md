@@ -1000,6 +1000,16 @@ if a family's Basalt path is not faster than its current one.
       public render, against 349 MB at `9dd3e47` (+8–9%). Heap after GC is
       69 MB against 62 MB. The programme target requires cold start and
       heap no worse than today.
+      - Unfrozen cache columns, ready on `basalt/unfrozen-columns`
+        (`e4a1c912b`; review finding R3-1).
+        - **What it does:** it removes the ten `Object.freeze` calls on the
+          position cache's final-program columns. In JavaScriptCore those
+          take about four times the memory of plain arrays.
+        - **Measured:** retained heap over the 98 graph fixtures falls by
+          12.6–12.9 MB. All 656 diagrams, cold and warm, give the same
+          output digest.
+        - The change is one line in `src/layout/positioned-values.ts`. No
+          active lane edits that line.
     - **G5 and G6.** These have not been run. They need Trident against the
       baseline candidate, and `quality:impact` and `bun run track`.
     - **G3 is not a blocker.** Receipts kept conservative are allowed; none
