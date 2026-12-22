@@ -1408,6 +1408,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       { source: '---\ntitle: Genuine note title\n---\nstateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote right of A : Actual prepared note', notes: true },
       { source: 'flowchart LR\nA[Wide actual target] -->|Covered| B', captionCover: true },
       { source: 'flowchart LR\nA -->|Actual retained caption| B', points: 28005 },
+      { source: 'flowchart LR\nA -->|Actual retained caption| B\nstyle A stroke-width:128px', points: 28005 },
     ] as const
     for (const fixture of sources) {
       const source = typeof fixture === 'string' ? fixture : fixture.source
@@ -1439,6 +1440,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       expect(actual.coverage).toEqual(expected.coverage)
       expect(actual.viewport).toEqual(expected.viewport)
       expect(actual.repairs).toEqual(expected.repairs)
+      expect(output.emission.document?.root.viewBox).toBe([expected.viewport.x, expected.viewport.y, expected.viewport.width, expected.viewport.height].map(formatSvgNumber).join(' '))
       expect(actual.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE')).toEqual(expected.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE'))
       expect(actual.status).not.toBe('passed')
       if (typeof fixture !== 'string' && 'points' in fixture) expect(expected.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
@@ -1499,6 +1501,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     const first = nativeRouteRequest('flowchart LR\nA --> B'), second = nativeRouteRequest('flowchart LR\nC --> D')
     const firstRecord = recordRouteGraphDocument(first.state, first.canvas, first.request), secondRecord = recordRouteGraphDocument(second.state, second.canvas, second.request), components = writeGraphConnectors(firstRecord)
     expect(firstRecord.geometry.boxes.x.length).toBe(secondRecord.geometry.boxes.x.length)
+    readRecordedGraphEmissionWork(firstRecord, components)
     expect(() => readRecordedGraphEmissionWork(secondRecord, components)).toThrow('actual written components')
     expect(() => readRecordedGraphEmissionWork(firstRecord, { ...components })).toThrow('actual written components')
     const checkpoint = first.state.checkpoint(), row = first.state.nodes[0]!, box = first.state.box(row.box)

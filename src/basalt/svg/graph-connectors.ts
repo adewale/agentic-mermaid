@@ -280,7 +280,7 @@ interface SourceMarkerLiteral { readonly id: string; readonly characters: number
 interface SourceDefinitionsLiteral { readonly characters: number; tags(): Iterable<DirectPaintDefinitionTag<SourceMarkerLiteral>> }
 interface OwnedGraphRecord { readonly kind: 'record'; readonly resources: ReadonlyMap<string, MarkerDescriptor>; readonly connectors: ReadonlyMap<object, SourceConnectorReference>; readonly finalHeader?: Omit<SceneDoc, 'parts'>; readonly initialHeader?: Omit<SceneDoc, 'parts'> }
 interface SourceOriginalLimit { readonly kind: 'path-data-length'; readonly operation: number; readonly characters: number; readonly maximum: number }
-interface OwnedGraphComponents { readonly kind: 'components'; readonly recorded: RecordedGraphConnectors; readonly definitions: SourceDefinitionsLiteral; readonly markerLiterals: ReadonlyMap<MarkerDescriptor, SourceMarkerLiteral>; readonly outsideOriginalLimits: readonly SourceOriginalLimit[] }
+interface OwnedGraphComponents { readonly kind: 'components'; readonly recorded: RecordedGraphConnectors; readonly definitions: SourceDefinitionsLiteral; readonly markerLiterals: ReadonlyMap<MarkerDescriptor, SourceMarkerLiteral>; readonly emission: { value?: GraphSourceEmissionWork }; readonly outsideOriginalLimits: readonly SourceOriginalLimit[] }
 // Extend the existing drawing authority; no independent output/proof registry.
 const owned = new WeakMap<object, OwnedGraphRecord | OwnedGraphComponents>()
 /** Actual charged source field visits so far. Full prefix/resource/occurrence
@@ -1674,13 +1674,15 @@ export function readRecordedGraphEmissionWork(recorded: RecordedGraphDocument, c
   assertRecordedGraphSource(recorded)
   const source = owned.get(recorded), emitted = owned.get(components), input = recordedPaintInputs(recorded)
   if (source?.kind !== 'record' || emitted?.kind !== 'components' || emitted.recorded !== recorded) throw new TypeError('Graph source emission requires its actual written components')
+  if (emitted.emission.value) return emitted.emission.value
+  const retain = (value: GraphSourceEmissionWork): GraphSourceEmissionWork => { emitted.emission.value = value; return value }
   if (!source.initialHeader || emitted.outsideOriginalLimits.length) {
     // The low-level positioned adapter has no source-capture prefix. An
     // operand beyond an actual original limit also has no whole-source paint
     // receipt. Neither context can manufacture admission from partial fees.
-    return Object.freeze({ scope: 'partial-source-emission', operations: input.work.operations, exhausted: input.work.exhausted, uncertain: true, complete: false, missingCaptureFacts: input.program.occurrences.length + 1, outsideOriginalLimits: emitted.outsideOriginalLimits,
+    return retain(Object.freeze({ scope: 'partial-source-emission', operations: input.work.operations, exhausted: input.work.exhausted, uncertain: true, complete: false, missingCaptureFacts: input.program.occurrences.length + 1, outsideOriginalLimits: emitted.outsideOriginalLimits,
       header: Object.freeze(drawingHeaderFields(source.finalHeader?.family ?? 'flowchart', Number(formatSvgNumber(recorded.header.width)), Number(formatSvgNumber(recorded.header.height)), recorded.header.colors, recorded.header.transparent)),
-      observations: Object.freeze(input.program.occurrences.map(occurrence => Object.freeze({ key: occurrence.key, captured: undefined, observed: undefined }))) })
+      observations: Object.freeze(input.program.occurrences.map(occurrence => Object.freeze({ key: occurrence.key, captured: undefined, observed: undefined }))) }))
   }
   const work = createPaintWork(MAX_OCCLUSION_OPERATIONS, input.work)
   let uncertain = input.work.uncertain || !input.work.initialHeaderCaptured, missingCaptureFacts = 0
@@ -1717,7 +1719,7 @@ export function readRecordedGraphEmissionWork(recorded: RecordedGraphDocument, c
     same: (actual, expected) => actual === expected,
   })
   assertRecordedGraphSource(recorded)
-  return Object.freeze({ scope: 'partial-source-emission', operations: work.operations, exhausted: work.exhausted, uncertain, complete: false, missingCaptureFacts, outsideOriginalLimits: emitted.outsideOriginalLimits, observations: Object.freeze(observations), header })
+  return retain(Object.freeze({ scope: 'partial-source-emission', operations: work.operations, exhausted: work.exhausted, uncertain, complete: false, missingCaptureFacts, outsideOriginalLimits: emitted.outsideOriginalLimits, observations: Object.freeze(observations), header }))
 }
 
 /** The actual current-order connector slice; explicit visual label selection. */
@@ -2029,6 +2031,6 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
   })
   assertRecordedGraphSource(recorded)
   const result = Object.freeze({ definitions, connectors: Object.freeze(output), labels: Object.freeze(labels), ...(labelLeaves ? { labelLeaves } : {}), labelGroups: recorded.labelGroups, source: Object.freeze({ identity: recorded.geometry.identity, revision: recorded.geometry.revision }), observation: Object.freeze({ boundary: final ? 'final' : 'backend', markerDefinitions: Object.freeze(markerDefinitions), geometry: written.snapshot(), operations: Object.freeze(observations), resourceIds: Object.freeze([...recorded.markers.map(marker => resourceId(marker.id)), ...(shadow ? [resourceId('bm-shadow')] : [])]) }), limitations: Object.freeze(['Connector leaves, typed marker definitions and optionally selected visual companion-label groups; no graph document shell, node/group surfaces or public output selection.', 'Written route commands retain actual formatted endpoints and separate off-curve controls. No curve/marker ink, CSS visibility, glyph, viewport or whole-output security certification is claimed.']) })
-  owned.set(result, Object.freeze({ kind: 'components', recorded, definitions: sourceDefinitions, markerLiterals, outsideOriginalLimits: Object.freeze(outsideOriginalLimits) }))
+  owned.set(result, Object.freeze({ kind: 'components', recorded, definitions: sourceDefinitions, markerLiterals, emission: {}, outsideOriginalLimits: Object.freeze(outsideOriginalLimits) }))
   return result
 }
