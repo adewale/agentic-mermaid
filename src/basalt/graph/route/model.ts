@@ -1,11 +1,14 @@
-import { captureRouteLaneInputs, type RouteLaneInputs, type RouteProducerAccess } from './lane-inputs.ts'
+import { captureRouteLaneInputs, type RouteLaneInputs, type RouteLaneNode, type RouteLaneGroup, type RouteProducerAccess } from './lane-inputs.ts'
 import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
-import { bindLayoutRouteEligibility } from '../../../layout/route-marker-clearance.ts'
+import { bindLayoutRouteEligibility, ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout-rubric.ts'
 import type { GraphPlacementInputObservation } from '../../../layout-engine.ts'
 import type { MermaidGraph, MermaidNode, MermaidSubgraph, PositionedEdge, StateNoteSpec } from '../../../types.ts'
 import type { resolveNodeInlineStyle } from '../../../color-resolver.ts'
 import { isImmutablePixelTextPart, isRetainedPixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
+import { isImmutableDisplayTextPart, type LabelContent } from '../../../shared/display-text.ts'
+import type { LayoutAuthoredGraph } from '../../../layout/certification.ts'
+import type { ResolvedRenderStyle } from '../../../styles.ts'
 import type { Rectangle } from '../../../shared/rectangle.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
 import { createSpatialIndex } from '../../core/index.ts'
@@ -87,7 +90,23 @@ export interface RouteNoteInputs {
   readonly notes: readonly RouteNote[]
   verify(): void
 }
-const layoutReaders = new WeakMap<object, { layout(): RouteLayoutInputs; notes(): RouteNoteInputs }>()
+/** Actual final-layout metadata, never a glyph/profile or paint attestation. */
+export interface RouteFinalNode extends RouteLaneNode {
+  readonly source: Readonly<Pick<MermaidNode, 'id' | 'label' | 'labelContent' | 'shape' | 'semanticShape' | 'borders'>>
+}
+export interface RouteFinalGroup extends RouteLaneGroup {
+  readonly label: string
+  readonly labelContent?: LabelContent
+}
+export type RouteFinalStyle = RouteLaneInputs['style'] & Pick<ResolvedRenderStyle, 'nodeTextTransform' | 'groupTextTransform' | 'groupHeaderFontSize' | 'groupLabelPaddingX'>
+export interface RouteFinalInputs extends Omit<RouteLaneInputs, 'nodes' | 'groups' | 'style'> {
+  readonly nodes: readonly RouteFinalNode[]
+  readonly groups: readonly RouteFinalGroup[]
+  readonly authored: LayoutAuthoredGraph
+  readonly style: Readonly<RouteFinalStyle>
+  readonly notes: RouteNoteInputs
+}
+const layoutReaders = new WeakMap<object, { layout(): RouteLayoutInputs; notes(): RouteNoteInputs; final(): RouteFinalInputs }>()
 /** A constructor-owned numeric read boundary, not a structural certificate. */
 export function readRouteLayoutInputs(value: unknown): RouteLayoutInputs {
   const read = value !== null && typeof value === 'object' ? layoutReaders.get(value) : undefined
@@ -100,6 +119,13 @@ export function readRouteNoteInputs(value: unknown): RouteNoteInputs {
   const read = value !== null && typeof value === 'object' ? layoutReaders.get(value) : undefined
   if (!read) throw new TypeError('Note drawing requires authentic RouteStorage')
   return read.notes()
+}
+/** The constructor's complete final source facts. Unsupported final meaning
+ * never upgrades a partial/lane check or disables their independent readers. */
+export function readRouteFinalInputs(value: unknown): RouteFinalInputs {
+  const read = value !== null && typeof value === 'object' ? layoutReaders.get(value) : undefined
+  if (!read) throw new TypeError('Final layout checking requires authentic RouteStorage')
+  return read.final()
 }
 const laneReaders = new WeakMap<object, { read(): RouteLaneInputs; readonly producer: RouteProducerAccess }>()
 /** Complete lane facts require the actual constructor publication seal. */
@@ -202,6 +228,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const index = createSpatialIndex(geometry), nodes: RouteNode[] = [], groups: RouteGroup[] = [], groupRoots: number[] = [], edges: RouteEdge[] = [], notes: RouteNote[] = []
   const bundleTokens: object[] = [], bundleMembers = new Set<number>()
   let laneSealed = false, sealedLanes: RouteLaneInputs | undefined, laneError: unknown
+  let sealedFinal: RouteFinalInputs | undefined, finalError: unknown
   const layoutNodes: RouteLayoutNode[] = [], layoutEdges: RouteLayoutEdge[] = []
   const nodeGuards: Array<() => void> = [], edgeGuards: Array<() => void> = []
   const verifyGraph = retainDataFields(graph, ['nodes', 'edges']), graphNodes = graph.nodes, graphEdges = graph.edges
@@ -374,6 +401,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const bundleJustifiesBends = (at: number): boolean => bundleMembers.has(at) && hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path))
   const bendContribution = (at: number): number => edges[at]!.presentation.style === 'invisible' || bundleJustifiesBends(at) ? 0 : routePointBends(geometry.paths.pointCount[edges[at]!.path]!)
   const eligibility = bindLayoutRouteEligibility(geometry, setup.style)
+  // A source private copy has its own actual, unregistered roster. Ownership
+  // remains a live execution/style/profile query, including in nested scopes.
+  let pointCopyRoster: readonly number[] | undefined
+  const ownsInputs = (style: typeof setup.style): boolean => pointCopyRoster === undefined ? eligibility(style) : ownsLayoutRouteInputs(pointCopyRoster, style)
   const sourceReferences = (at: number): Readonly<{ points: object; vertices: readonly object[]; label?: object }> => {
     const edge = edges[at]
     if (!edge) throw new RangeError('Unknown source route occurrence')
@@ -393,11 +424,15 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         sealedLanes = captureRouteLaneInputs({ base: readRouteLayoutInputs(storage), graph, nodes, edges, groups, roots: groupRoots,
           style: setupStyle, direction: direction.value as MermaidGraph['direction'], mergeEdges: mergeEdges.value, data: resolveDataField, retain: retainDataFields,
           verifyBase() { readRouteLayoutInputs(storage); keepDirection(); keepMergeEdges() }, point, pathPoints, sourceReferences,
-          hasConstructed, isBundled: at => bundleMembers.has(at), ownsInputs: () => eligibility(setupStyle),
+          hasConstructed, isBundled: at => bundleMembers.has(at), ownsInputs: () => ownsInputs(setupStyle),
         })
       } catch (error) { laneError = error }
+      try {
+        if (!sealedLanes) throw laneError ?? new TypeError('Complete final route facts are unavailable')
+        sealedFinal = captureFinalInputs(sealedLanes)
+      } catch (error) { finalError = error }
     },
-    ownsLayoutInputs: (): boolean => eligibility(storage.setup.style),
+    ownsLayoutInputs: (): boolean => ownsInputs(storage.setup.style),
     placement, topology, graph, setup, geometry, index, portPoints,
     nodes: roster(nodes), groups: roster(groups), groupRoots: roster(groupRoots), edges: roster(edges), notes: roster(notes),
     box, point, pathPoints,
@@ -589,16 +624,163 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     }
   }
   const noteInputs: RouteNoteInputs = Object.freeze({ geometry: readonlyGeometry, identities: placement.identities.entries, authored: authoredNotes, notes: storage.notes, verify: verifyNotes })
-  layoutReaders.set(storage, { layout: readLayout, notes() { verifyNotes(); return noteInputs } })
+  const captureFinalInputs = (lane: RouteLaneInputs): RouteFinalInputs => {
+    const guards: Array<() => void> = [retainDataFields(graph, ['nodes', 'edges', 'subgraphs'])]
+    const unknown = (): never => { throw new TypeError('Complete final layout facts are unavailable or changed') }
+    const array = (values: unknown, methods: readonly ('forEach' | 'filter')[] = []): readonly unknown[] => {
+      if (!Array.isArray(values)) return unknown()
+      const keys: PropertyKey[] = [...Reflect.ownKeys(values), Symbol.iterator, ...methods, ...(methods.includes('filter') ? ['constructor'] : [])]
+      if (resolveDataField(values, Symbol.iterator).value !== Array.prototype[Symbol.iterator]) return unknown()
+      for (const method of methods) if (resolveDataField(values, method).value !== Array.prototype[method]) return unknown()
+      if (methods.includes('filter') && resolveDataField(values, 'constructor').value !== Array) return unknown()
+      const length = resolveDataField(values, 'length').value
+      if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) return unknown()
+      for (let at = 0; at < length; at++) { keys.push(String(at)); resolveDataField(values, String(at)) }
+      guards.push(retainDataFields(values, keys, true))
+      return values
+    }
+    const content = (value: LabelContent | undefined): void => {
+      if (value === undefined) return
+      if (!value || typeof value !== 'object') return unknown()
+      guards.push(retainDataFields(value, ['value', 'authored', 'prepared']))
+      const text = resolveDataField(value, 'value').value, authored = resolveDataField(value, 'authored').value, prepared = resolveDataField(value, 'prepared').value
+      if (typeof text !== 'string' || authored !== undefined && typeof authored !== 'string' || !prepared || typeof prepared !== 'object' || !isImmutableDisplayTextPart(prepared)) return unknown()
+    }
+    const block = (value: PixelTextBlock | undefined): void => {
+      if (value === undefined) return
+      if (!value || typeof value !== 'object' || !isImmutablePixelTextPart(value) || !isRetainedPixelText(value)) return unknown()
+      const unit = Object.getOwnPropertyDescriptor(value, 'unit'), width = Object.getOwnPropertyDescriptor(value, 'width'), height = Object.getOwnPropertyDescriptor(value, 'height'), prepared = Object.getOwnPropertyDescriptor(value, 'prepared')
+      if (!unit || !('value' in unit) || unit.value !== 'px' || !width || !('value' in width) || typeof width.value !== 'number' || !Number.isFinite(width.value) || !height || !('value' in height) || typeof height.value !== 'number' || !Number.isFinite(height.value) || !prepared || !('value' in prepared) || !prepared.value || typeof prepared.value !== 'object' || !isImmutableDisplayTextPart(prepared.value)) return unknown()
+    }
+    // Only built-in Map operations may read this parser-owned roster.
+    // Verify identities/order as well as values; equal-size edits are not stable.
+    const authoredNodes = resolveDataField(graph, 'nodes').value
+    if (authoredNodes !== graphNodes || !(authoredNodes instanceof Map)) return unknown()
+    const mapMethods = ['get', 'has', 'keys', 'entries', Symbol.iterator] as const
+    for (const key of mapMethods) if (resolveDataField(authoredNodes, key).value !== Map.prototype[key]) return unknown()
+    guards.push(retainDataFields(authoredNodes, mapMethods))
+    const entries: Array<readonly [string, MermaidNode]> = Array.from(Map.prototype.entries.call(graphNodes))
+    guards.push(() => {
+      let at = 0
+      for (const [key, value] of Map.prototype.entries.call(graphNodes)) {
+        const original = entries[at++]
+        if (!original || key !== original[0] || value !== original[1]) unknown()
+      }
+      if (at !== entries.length) unknown()
+    })
+    for (const [id, source] of entries) {
+      if (typeof id !== 'string' || !source || typeof source !== 'object') return unknown()
+      guards.push(retainDataFields(source, ['label', 'labelContent']))
+      if (typeof source.label !== 'string') return unknown()
+      content(source.labelContent)
+    }
+    const authoredEdges = resolveDataField(graph, 'edges').value
+    if (authoredEdges !== graphEdges) return unknown()
+    array(authoredEdges, ['forEach'])
+    for (const source of graphEdges) {
+      if (!source || typeof source !== 'object') return unknown()
+      guards.push(retainDataFields(source, ['id', 'source', 'target', 'label', 'labelContent', 'style', 'hasArrowStart', 'hasArrowEnd', 'startMarker', 'endMarker']))
+      if (typeof source.source !== 'string' || typeof source.target !== 'string' || source.id !== undefined && typeof source.id !== 'string' || source.label !== undefined && typeof source.label !== 'string') return unknown()
+      content(source.labelContent)
+    }
+    const authoredGroups = new Map<string, MermaidSubgraph>(), visiting = new Set<MermaidSubgraph>()
+    const visit = (values: readonly MermaidSubgraph[]): void => {
+      array(values)
+      for (const source of values) {
+        if (!source || typeof source !== 'object' || visiting.has(source)) return unknown()
+        visiting.add(source)
+        guards.push(retainDataFields(source, ['id', 'label', 'labelContent', 'nodeIds', 'children']))
+        if (typeof source.id !== 'string' || typeof source.label !== 'string') return unknown()
+        content(source.labelContent)
+        const members = array(source.nodeIds, ['filter'])
+        for (const member of members) if (typeof member !== 'string') return unknown()
+        authoredGroups.set(source.id, source); visit(source.children); visiting.delete(source)
+      }
+    }
+    const sourceGroups = resolveDataField(graph, 'subgraphs').value
+    if (!Array.isArray(sourceGroups)) return unknown()
+    visit(graph.subgraphs)
+    const finalNodes = Object.freeze(nodes.map((row, at): RouteFinalNode => {
+      const source = row.source, sealed = lane.nodes[at]
+      if (!sealed || sealed.owner !== row.owner || sealed.box !== row.box || Map.prototype.get.call(graphNodes, sealed.source.id) !== source) return unknown()
+      guards.push(retainDataFields(source, ['id', 'label', 'labelContent', 'labelBlock']))
+      if (typeof source.label !== 'string') return unknown()
+      content(source.labelContent); block(row.labelBlock)
+      return Object.freeze({ owner: sealed.owner, box: sealed.box, source: Object.freeze({ ...sealed.source, label: source.label, ...(source.labelContent ? { labelContent: source.labelContent } : {}) }),
+        ...(row.labelBlock !== undefined ? { labelBlock: row.labelBlock } : {}), ...(sealed.inlineStyle ? { inlineStyle: sealed.inlineStyle } : {}),
+      })
+    }))
+    const finalGroups = Object.freeze(groups.map((row, at): RouteFinalGroup => {
+      const source = row.source, sealed = lane.groups[at]
+      if (!sealed || sealed.owner !== row.owner || sealed.box !== row.box || authoredGroups.get(sealed.id) !== source) return unknown()
+      guards.push(retainDataFields(source, ['id', 'label', 'labelContent']))
+      if (typeof source.label !== 'string') return unknown()
+      content(source.labelContent); block(row.labelBlock)
+      return Object.freeze({ ...sealed, label: source.label, ...(source.labelContent ? { labelContent: source.labelContent } : {}) })
+    }))
+    for (const row of edges) block(row.labelBlock)
+    const finalStyleKeys = ['nodeTextTransform', 'groupTextTransform', 'groupHeaderFontSize', 'groupLabelPaddingX'] as const
+    guards.push(retainDataFields(setupStyle, finalStyleKeys))
+    for (const key of ['nodeTextTransform', 'groupTextTransform'] as const) {
+      const value = resolveDataField(setupStyle, key).value
+      if (value !== undefined && value !== 'uppercase' && value !== 'lowercase' && value !== 'capitalize') return unknown()
+    }
+    for (const key of ['groupHeaderFontSize', 'groupLabelPaddingX'] as const) { const value = resolveDataField(setupStyle, key).value; if (typeof value !== 'number' || !Number.isFinite(value)) return unknown() }
+    const verify = () => { lane.verify(); verifyNotes(); for (const keep of guards) keep() }
+    verify()
+    return Object.freeze({ ...lane, nodes: finalNodes, groups: finalGroups, style: setupStyle, authored: graph, notes: noteInputs, verify })
+  }
+  layoutReaders.set(storage, { layout: readLayout, notes() { verifyNotes(); return noteInputs }, final() {
+    if (!sealedFinal) throw finalError ?? new TypeError('Complete final route facts are not sealed')
+    sealedFinal.verify(); return sealedFinal
+  } })
+  const producer: RouteProducerAccess = Object.freeze({ setRoute: storage.setRoute, setLabel: storage.setLabel, setRouteCertificate: storage.setRouteCertificate, clearRouteCertificate: storage.clearRouteCertificate,
+    bundleBeforeRewrite: storage.bundleBeforeRewrite, retainBundleAfterRewrite: storage.retainBundleAfterRewrite,
+    beginSourceValueCopy: storage.beginSourceValueCopy, captureSourceAnchorDecisions: storage.captureSourceAnchorDecisions,
+    checkpoint: storage.checkpoint, commit: storage.commit, rollback: storage.rollback,
+    withPointCopy<T>(run: () => T, stage?: () => void): T {
+      const input = readRouteLaneInputs(storage), witnesses = edges.map((_, at) => producer.bundleBeforeRewrite(at))
+      const frame = producer.checkpoint(), previous = pointCopyRoster
+      const synchronous = <Value>(callback: () => Value): Value => {
+        const value = callback()
+        if (value !== null && typeof value === 'object' && 'then' in value && typeof value.then === 'function') {
+          void Promise.resolve(value).catch(() => {})
+          throw new TypeError('Private route copies must be synchronous')
+        }
+        return value
+      }
+      try {
+        if (stage) synchronous(stage)
+        input.verify()
+        pointCopyRoster = Object.freeze(edges.map((_, at) => at))
+        // This is the source's metadata spread, not another geometry model.
+        // Points are copied below through their genuine reference decisions;
+        // label values/absence and prepared blocks keep their original refs.
+        for (const [at, edge] of edges.entries()) {
+          const presentation = Object.freeze({ ...edge.presentation })
+          remember(() => { edges[at] = edge })
+          edges[at] = Object.freeze({ ...edge, presentation })
+        }
+        producer.beginSourceValueCopy().publish(() => true, () => false)
+        for (const [at, witness] of witnesses.entries()) producer.retainBundleAfterRewrite(at, witness)
+        input.verify()
+        return synchronous(run)
+      } finally {
+        try {
+          // A failed producer may leave its private recovery frame open. Only
+          // unwind children of this scope; the caller's earlier writes stay.
+          while (frames.at(-1) !== frame && frames.includes(frame)) producer.rollback(frames.at(-1)!)
+          if (frames.at(-1) === frame) producer.rollback(frame)
+        } finally { pointCopyRoster = previous }
+      }
+    },
+  })
   laneReaders.set(storage, {
     read() {
       if (!sealedLanes) throw laneError ?? new TypeError('Complete route lane facts are not sealed')
       sealedLanes.verify(); return sealedLanes
     },
-    producer: Object.freeze({ setRoute: storage.setRoute, setLabel: storage.setLabel, setRouteCertificate: storage.setRouteCertificate, clearRouteCertificate: storage.clearRouteCertificate,
-      bundleBeforeRewrite: storage.bundleBeforeRewrite, retainBundleAfterRewrite: storage.retainBundleAfterRewrite,
-      beginSourceValueCopy: storage.beginSourceValueCopy, captureSourceAnchorDecisions: storage.captureSourceAnchorDecisions,
-      checkpoint: storage.checkpoint, commit: storage.commit, rollback: storage.rollback }),
+    producer,
   })
   return storage
 }

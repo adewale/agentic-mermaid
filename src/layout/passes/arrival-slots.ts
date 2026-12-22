@@ -552,7 +552,7 @@ function slideTerminalRun(edge: PositionedEdge, node: PositionedNode, along: 'x'
 
 export interface TerminalGeometry { points: Point[]; labelPosition: Point | undefined }
 
-function slideTerminalGeometry(route: readonly Point[], caption: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, node: ShapeRoutingInput, along: 'x' | 'y', offset: number, end: TerminalEnd): TerminalGeometry | undefined {
+export function slideTerminalGeometry(route: readonly Point[], caption: Pick<PositionedEdge, 'labelPosition' | 'labelBlock'>, node: ShapeRoutingInput, along: 'x' | 'y', offset: number, end: TerminalEnd): TerminalGeometry | undefined {
   const points = fromFar(route, end), tip = points.at(-1)!
   const across: 'x' | 'y' = along === 'x' ? 'y' : 'x'
   const at = (acrossValue: number, alongValue: number): Point => across === 'x' ? { x: acrossValue, y: alongValue } : { x: alongValue, y: acrossValue }

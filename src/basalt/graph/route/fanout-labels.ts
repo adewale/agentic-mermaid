@@ -7,7 +7,20 @@ import { seatGroupedFanoutGeometry } from '../../../layout/passes/fanout.ts'
 import { seatCaptionGeometry } from '../../../layout/label-seat.ts'
 import { recordRevision, sameRevision } from '../../../shared/record-revision.ts'
 import { createRouteAccess } from './access.ts'
-import type { RouteStorage } from './model.ts'
+import { readRouteLaneInputs, type RouteStorage } from './model.ts'
+
+/** Strict source object identity, read only through constructor-owned opaque
+ * references. Numeric equality and replaceable public provenance methods do
+ * not establish a duplicate point-record visit in the paid metadata walk. */
+export function routeAnchorAliasesVertex(storage: unknown): (at: number) => boolean {
+  const input = readRouteLaneInputs(storage)
+  return at => {
+    const refs = input.sourceReferences(at)
+    if (refs.label === undefined) return false
+    for (let vertex = 0; vertex < refs.vertices.length; vertex++) if (refs.vertices[vertex] === refs.label) return true
+    return false
+  }
+}
 
 /** Metadata-only source validation. Coordinate values are slab numbers; charge
  * their own-field/primitive visits without constructing positioned records.
@@ -15,6 +28,7 @@ import type { RouteStorage } from './model.ts'
  * anchor may borrow one live vertex; its journalled provenance saves exactly
  * the duplicate x/y descriptor and value visits. */
 export function fanoutMetadataStable(state: RouteStorage, routes: readonly (readonly Point[])[], anchors: readonly (Point | undefined)[], pay: (units: number) => boolean): boolean {
+  const aliasesVertex = routeAnchorAliasesVertex(state)
   const nodes = state.nodes.map(node => {
     const metadata = graphNodeMetadata(state.placement.nodes[node.placed]!.id, node.source, node.inlineStyle, node.classNames)
     return { ...metadata.beforeGeometry, ...metadata.afterGeometry,
@@ -34,7 +48,7 @@ export function fanoutMetadataStable(state: RouteStorage, routes: readonly (read
   // always exists on source edges, with a point or the primitive undefined.
   const scalarWork = 8 * (state.nodes.length + state.groups.length)
     + routes.reduce((sum, points, at) => {
-      const anchorWork = anchors[at] && state.sourceAnchorVertex(at) === undefined ? 6 : 2
+      const anchorWork = anchors[at] && !aliasesVertex(at) ? 6 : 2
       return sum + 4 + 6 * points.length + anchorWork
     }, 0)
   return pay(scalarWork) && paintMetadataInputsStable([nodes, edges, groups, state.setup.style], pay)

@@ -10,8 +10,22 @@ import { createRouteProducerLanes } from './contract-lanes.ts'
 import { createRouteFeedbackProducer } from './feedback.ts'
 import { readRouteLaneInputs, readRouteProducerAccess, type RouteStorage } from './model.ts'
 import { createRouteSelfLoopRouter } from './self-loops.ts'
+import type { ArrivalProposal } from '../../../layout/passes/arrival-slots.ts'
 
 export interface RouteContractOptions { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean }
+
+/** Source12/13 settle a fresh unregistered points-only copy with the actual
+ * raw producer. The enclosing required stage14 allowance is not part of this
+ * private trial. Only its requested scalar/decision outcome escapes. */
+export function settleRouteContractTrial<Result>(state: RouteStorage, proposal: ArrivalProposal<number> | undefined, readOutcome: () => Result): Result {
+  const producer = readRouteProducerAccess(state)
+  return producer.withPointCopy(() => {
+    applyDirectRouteContracts(state)
+    return readOutcome()
+  }, proposal === undefined ? undefined : () => {
+    for (const [at, value] of proposal) { producer.setRoute(at, value.points); producer.setLabel(at, value.labelPosition) }
+  })
+}
 
 /** The actual source14 authored, fixed-point and final-claim producer. The
  * enclosing pipeline's metric allowance is separate, just as in the source;
@@ -19,8 +33,8 @@ export interface RouteContractOptions { preserveSelfLoops?: boolean; preserveLab
 export function applyDirectRouteContracts(state: RouteStorage, options?: RouteContractOptions) {
   const input = readRouteLaneInputs(state), producer = readRouteProducerAccess(state), lanes = createRouteProducerLanes(state, options)
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), count = nodes.length
-  const incidence = routeContractIncidence({ nodes, edges, id: lanes.read.id, edge: lanes.edge })
-  const terminals = assignTerminalRoster(edges, lanes.edge), feedback = createRouteFeedbackProducer(state, lanes, producer)
+  const incidence = routeContractIncidence<number, number>({ nodes, edges, id: lanes.read.id, edge: lanes.edge })
+  const terminals = assignTerminalRoster<number>(edges, lanes.edge), feedback = createRouteFeedbackProducer(state, lanes, producer)
   const groups = new Map<string, number>()
   const flatten = (at: number): void => { groups.set(input.groups[at]!.id, count + at); for (const child of input.groups[at]!.children) flatten(child) }
   for (const root of input.groupRoots) flatten(root)
@@ -33,7 +47,7 @@ export function applyDirectRouteContracts(state: RouteStorage, options?: RouteCo
   const caption = { ...lanes.read, nodes, edges, edge: lanes.edge, points: lanes.points, label: lanes.label, ownsInputs: input.ownsInputs, setLabel: producer.setLabel }
   input.verify()
   try {
-    return applyRouteContractGeometry({ edges, laneNodes: nodes,
+    return applyRouteContractGeometry<number, number, ReturnType<typeof lanes.unlabelled>>({ edges, laneNodes: nodes,
       axis: lanes.axis, classes: input.producerClasses, style: input.style, sideUse: lanes.sideUse, terminals,
       id: lanes.read.id, shape: lanes.shape, edge: lanes.edge, points: lanes.points, label: lanes.label,
       sourceOf: incidence.sourceOf, targetOf: incidence.targetOf, someIncoming: incidence.someIncoming,
