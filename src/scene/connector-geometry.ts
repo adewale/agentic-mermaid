@@ -55,6 +55,22 @@ export function flattenCubicBezier(
   tolerance = 0.5,
   maxDepth = 12,
 ): ScenePoint[] {
+  const routed: ScenePoint[] = []
+  visitCubicBezierPoints(start, control1, control2, end, point => { routed.push(point); return true }, tolerance, maxDepth)
+  return routed
+}
+
+/** Original subdivision controller, now also readable without retaining a
+ * sample array. Default materialization consumes every original point. */
+export function visitCubicBezierPoints(
+  start: ScenePoint,
+  control1: ScenePoint,
+  control2: ScenePoint,
+  end: ScenePoint,
+  visit: (point: ScenePoint) => boolean,
+  tolerance = 0.5,
+  maxDepth = 12,
+): boolean {
   if (!Number.isFinite(tolerance) || tolerance <= 0) {
     throw new TypeError('Cubic flattening tolerance must be positive and finite')
   }
@@ -67,21 +83,20 @@ export function flattenCubicBezier(
     }
   }
 
-  const routed: ScenePoint[] = [{ ...start }]
+  if (!visit({ ...start })) return false
   const flatten = (
     p0: ScenePoint,
     p1: ScenePoint,
     p2: ScenePoint,
     p3: ScenePoint,
     depth: number,
-  ): void => {
+  ): boolean => {
     const chord = distance(p0, p3)
     const controlExcess = distance(p0, p1) + distance(p1, p2) + distance(p2, p3) - chord
     const flat = Math.max(distanceToChord(p1, p0, p3), distanceToChord(p2, p0, p3)) <= tolerance
       && controlExcess <= tolerance
     if (flat || depth >= maxDepth) {
-      routed.push({ ...p3 })
-      return
+      return visit({ ...p3 })
     }
 
     // de Casteljau subdivision at t=0.5 is stable, deterministic, and keeps
@@ -92,11 +107,9 @@ export function flattenCubicBezier(
     const p012 = midpoint(p01, p12)
     const p123 = midpoint(p12, p23)
     const split = midpoint(p012, p123)
-    flatten(p0, p01, p012, split, depth + 1)
-    flatten(split, p123, p23, p3, depth + 1)
+    return flatten(p0, p01, p012, split, depth + 1) && flatten(split, p123, p23, p3, depth + 1)
   }
-  flatten(start, control1, control2, end, 0)
-  return routed
+  return flatten(start, control1, control2, end, 0)
 }
 
 /** One authored SVG path segment. Lowerings retain control points here so the
@@ -185,6 +198,20 @@ export function projectConnectorPath(
   segments: readonly ConnectorPathProjectionSegment[],
   tolerance = 0.5,
 ): ConnectorPathProjection {
+  const points: ScenePoint[] = []
+  visitProjectedConnectorPoints(start, segments, point => { points.push(point); return true }, tolerance)
+  return { geometry: { kind: 'path', d, points }, contours: connectorPathContours(start, segments) }
+}
+
+/** Same original sample order, finite checks and quadratic degree elevation.
+ * The visitor sees only the points the original geometry actually retained;
+ * no d serialization, sample roster or alternative geometry is required. */
+export function visitProjectedConnectorPoints(
+  start: ScenePoint,
+  segments: readonly ConnectorPathProjectionSegment[],
+  visit: (point: ScenePoint) => boolean,
+  tolerance = 0.5,
+): boolean {
   for (const point of [start, ...segments.flatMap(segment =>
     segment.kind === 'line' ? [segment.end]
       : segment.kind === 'quadratic' ? [segment.control, segment.end]
@@ -194,27 +221,24 @@ export function projectConnectorPath(
     }
   }
 
-  const points: ScenePoint[] = [{ ...start }]
+  if (!visit({ ...start })) return false
   let cursor = start
   for (const segment of segments) {
     if (segment.kind === 'line') {
-      points.push({ ...segment.end })
-    } else if (segment.kind === 'quadratic') {
-      const [control1, control2] = quadraticAsCubic(cursor, segment.control, segment.end)
-      points.push(...flattenCubicBezier(cursor, control1, control2, segment.end, tolerance).slice(1))
+      if (!visit({ ...segment.end })) return false
     } else {
-      points.push(...flattenCubicBezier(
-        cursor,
-        segment.control1,
-        segment.control2,
-        segment.end,
-        tolerance,
-      ).slice(1))
+      // Preserve the original flatten call (including its first-point clone)
+      // but, as before slice(1), retain no duplicate segment-start sample.
+      let first = true
+      const sample = (point: ScenePoint): boolean => { if (first) { first = false; return true }; return visit(point) }
+      if (segment.kind === 'quadratic') {
+        const [control1, control2] = quadraticAsCubic(cursor, segment.control, segment.end)
+        if (!visitCubicBezierPoints(cursor, control1, control2, segment.end, sample, tolerance)) return false
+      } else if (!visitCubicBezierPoints(cursor, segment.control1, segment.control2, segment.end, sample, tolerance)) return false
     }
     cursor = segment.end
   }
-
-  return { geometry: { kind: 'path', d, points }, contours: connectorPathContours(start, segments) }
+  return true
 }
 
 /** Exact endpoint derivatives, without SVG serialization or curve sampling.
