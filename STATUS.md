@@ -414,3 +414,5 @@ PositionedGraph shadow or whole legacy pipeline wrapper. Follow plan§3/§8.3.
   REDs and invalid harness attempts remain untouched. No timings, whole-family
   enrollment or G1–G8 claim. Code handoff to root complete; next task is read-only
   actual known-icon program proposal, with no further lower/model edits planned.
+
+- 2026-12-22T03:30:52Z — `dd0ecc13e3202740ba4fcc8e0b85073c3e6c5887` pushed: static source-owned curated glyph literal/command events generated OFFLINE by unchanged lexer; no runtime path parsing or candidate enrollment. Generator --check; 7 tests/1038 assertions; lint5/diff pass. Clean frozen9dd `glyph-source-dd0.json`:30/30 path literals/resolver metadata/envelopes/exact character work/.8 transformed paint match; public bookSVG exact, paint passed measured7/unmeasured0. Canonical compiler/timings NOT RUN (root-owned). Next actual known-node producer/adapter; baseline holds route-source admission+bottom continuation, contracts owns shared path reader. Unknown fallback057 remains supported.
