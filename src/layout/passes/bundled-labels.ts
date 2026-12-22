@@ -169,6 +169,11 @@ export function terminalLabelCorridorLength(edge: Pick<PositionedEdge, 'label' |
 }
 
 export function bundledLabelCandidates<Edge extends BundledLabelInput>(edge: Edge, points: Point[], nodes: readonly LabelObstacle[], direction: Direction, style: LabelMetricsStyle, admit?: (edge: Edge, point: Point) => boolean): BundledLabelCandidate[] {
+  return bundledLabelCandidatesGeometry<Edge, LabelObstacle>(edge, points, nodes, node => node, direction, style, admit)
+}
+
+/** The same source candidate scan over genuine node handles. */
+export function bundledLabelCandidatesGeometry<Edge extends BundledLabelInput, Node>(edge: Edge, points: Point[], nodes: readonly Node[], frame: (node: Node) => LabelObstacle, direction: Direction, style: LabelMetricsStyle, admit?: (edge: Edge, point: Point) => boolean): BundledLabelCandidate[] {
   if (!edge.label) return []
   const totalLength = polylineLength(points)
   if (totalLength === 0) return []
@@ -197,7 +202,7 @@ export function bundledLabelCandidates<Edge extends BundledLabelInput>(edge: Edg
       for (const offset of offsets) {
         const point = { x: a.x + (b.x - a.x) * t + (vertical ? offset : 0), y: a.y + (b.y - a.y) * t + (vertical ? 0 : offset) }
         const box = labelBoxAt(edge, point, style)
-        if (nodes.some(node => boxesWithinGap(box, node, 2))) continue
+        if (nodes.some(node => boxesWithinGap(box, frame(node), 2))) continue
         if (!clearsTerminalMarkers(edge, points, i, point, box, style)) continue
         const fitsInsideSegment = labelFitsInsideSegment(box, point, a, b, gaps)
         const contained = vertical ? box.y >= Math.min(a.y, b.y) && box.y + box.height <= Math.max(a.y, b.y)

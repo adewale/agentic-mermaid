@@ -10,7 +10,7 @@ import { preparePixelText } from '../../../shared/prepared-text.ts'
 import type { RouteStorage } from './model.ts'
 
 /** Source metadata and prepared text stay separate from slab coordinates. */
-export function prepareRouteNodes(state: RouteStorage): void {
+export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement' | 'topology' | 'setup' | 'addNode' | 'addGroup'>): void {
   const { graph, placement, topology, setup } = state
   const groups = new Map<string, MermaidSubgraph>()
   const claim = (values: readonly MermaidSubgraph[]): void => { for (const group of values) { if (!groups.has(group.id)) groups.set(group.id, group); claim(group.children) } }

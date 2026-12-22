@@ -1,11 +1,11 @@
-import { estimateNodeSize, layoutElkGraphPlacementSync, retainGraphText, translatePositionedGraph } from '../layout-engine.ts'
-import { resolveEdgeInlineStyle, resolveNodeInlineStyle } from '../color-resolver.ts'
-import { graphClassNames } from '../shared/graph-classes.ts'
+import { positionedSwimlaneAccess } from './positioned-access.ts'
+import type { SwimlaneAccess, SwimlaneNodeData, SwimlaneGroupData, SwimlaneEdgeData } from './access.ts'
+import { produceSwimlane, SWIMLANE_ROUTING_FAILURE as ROUTING_FAILURE, type SwimlaneGapPlan } from './controller.ts'
+import { estimateNodeSize, layoutElkGraphPlacementSync } from '../layout-engine.ts'
+import { resolveNodeInlineStyle } from '../color-resolver.ts'
 import { assertMermaidGraphWork } from '../shared/diagram-limits.ts'
 import { graphTextBlock } from '../graph-text.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
-import { graphGroupHeader } from '../graph-group-header.ts'
-import { constructSwimlaneFinalGraph } from '../layout/positioned-values.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
@@ -13,11 +13,10 @@ import { pointOnRoutingBoundary, shapeCardinalPorts, shapeRoutingProfile } from 
 import { routeOrthogonal, routeStraight, type RouterDirection } from '../layout/orthogonal-router.ts'
 import { boxesWithinGap } from '../layout/geometry.ts'
 import { rectangleFromSize, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
-import { bundledLabelCandidates, labelBoxAt, terminalLabelCorridorLength, terminalReadableGap } from '../layout/passes/bundled-labels.ts'
-import { labelTouchesNeighborRoute } from '../layout/passes/parallel-lanes.ts'
-import { CLEARANCE, translateGeometryToNonNegativeOrigin } from '../layout/route-geometry.ts'
+import { labelBoxAt, terminalLabelCorridorLength, terminalReadableGap } from '../layout/passes/bundled-labels.ts'
+import { CLEARANCE } from '../layout/route-geometry.ts'
 import { labelHaloExtension } from '../shared/edge-label-geometry.ts'
-import type { Direction, MermaidGraph, MermaidSubgraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from '../types.ts'
+import type { Direction, MermaidGraph, MermaidSubgraph, Point, PositionedGraph, PositionedNode, PositionedGroup, PositionedEdge } from '../types.ts'
 import { swimlanePartitions } from './model.ts'
 import { gridPortSides, swimlaneGrid, type LaneCell } from './grid.ts'
 export { swimlanePartitions } from './model.ts'
@@ -26,32 +25,10 @@ export { swimlanePartitions } from './model.ts'
  * Swimlane owns band placement and all final routes; ELK supplies measured
  * placement without generic Flowchart route completion. */
 export function layoutSwimlane(graph: MermaidGraph, options: NonNullable<Parameters<typeof layoutElkGraphPlacementSync>[1]> = {}, diagramTitle?: string): PositionedGraph {
-  try {
-    return layoutLanes(graph, options, diagramTitle, new Set(), { kept: new Set(), dropped: new Set() })
-  } catch (error) {
-    // Where closing the gap between two lanes leaves a route no clear way,
-    // every lane keeps the gap before it.
-    if (!(error instanceof Error) || !error.message.startsWith(ROUTING_FAILURE)) throw error
-    try {
-      return layoutLanes(graph, options, diagramTitle, new Set(), { kept: 'all', dropped: new Set() })
-    } catch (again) {
-      // Where a pair side by side still finds no clear way, every pair takes
-      // its outside channels.
-      if (!(again instanceof Error) || !again.message.startsWith(ROUTING_FAILURE)) throw again
-      const pairs = new Set(graph.edges.map(edge => [edge.source, edge.target].sort().join('\0')))
-      return layoutLanes(graph, options, diagramTitle, pairs, { kept: 'all', dropped: new Set() })
-    }
-  }
+  return produceSwimlane(graph, (channelled, gaps) => layoutSwimlaneGeometry<PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph>(graph, options, diagramTitle, channelled, gaps, () => positionedSwimlaneAccess))
 }
 
-const ROUTING_FAILURE = 'Swimlane routing: '
-
-/** Which gaps between lanes stay, each named by the index of the lane before
- * it. A gap stays where a hand-off caption is expected in it, unless the
- * caption found its seat elsewhere (`dropped`), and wherever a route needs it
- * (`kept`, which overrides `dropped`): a reciprocal pair turning in it, or a
- * caption or run that would otherwise lie on the divider. */
-type GapPlan = { readonly kept: ReadonlySet<number> | 'all'; readonly dropped: ReadonlySet<number> }
+type GapPlan = SwimlaneGapPlan
 
 function gapStays(gaps: GapPlan, captioned: ReadonlySet<number>, index: number): boolean {
   return gaps.kept === 'all' || gaps.kept.has(index) || (captioned.has(index) && !gaps.dropped.has(index))
@@ -59,17 +36,16 @@ function gapStays(gaps: GapPlan, captioned: ReadonlySet<number>, index: number):
 
 /** `channelled` names the reciprocal pairs (by occurrence key) that keep
  * their outside channels because their direct routes crossed. */
-function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof layoutElkGraphPlacementSync>[1]>, diagramTitle: string | undefined, channelled: ReadonlySet<string>, gaps: GapPlan): PositionedGraph {
+export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group extends SwimlaneGroupData<Group>, Edge extends SwimlaneEdgeData, Result>(graph: MermaidGraph, options: NonNullable<Parameters<typeof layoutElkGraphPlacementSync>[1]>, diagramTitle: string | undefined, channelled: ReadonlySet<string>, gaps: GapPlan, createAccess: (style: ReturnType<typeof resolveRenderStyle>) => SwimlaneAccess<Node, Group, Edge, Result>): Result {
   assertMermaidGraphWork(graph)
   const horizontal = graph.direction === 'LR' || graph.direction === 'RL'
   const padding = options.padding ?? 40, inset = 24, gap = Math.max(48, options.nodeSpacing ?? 32)
   const style = resolveRenderStyle(options, undefined, options.styleFace)
-  const edges: PositionedEdge[] = graph.edges.map((edge, edgeIndex) => ({ ...edge, edgeIndex, points: [],
-    ...(graph.linkCurves?.size ? { curve: edge.curve ?? graph.linkCurves.get(edgeIndex) ?? graph.linkCurves.get('default') } : {}),
-    ...(edge.label !== undefined ? { labelBlock: graphTextBlock(resolveLabelContent(edge.label, edge.labelContent), style, 'edge') } : {}),
-    inlineStyle: resolveEdgeInlineStyle(edgeIndex, graph), classNames: edge.id ? graphClassNames(graph.classAssignments.get(edge.id)) : [] }))
+  const access = createAccess(style)
+  const edges: Edge[] = graph.edges.map((edge, edgeIndex) => access.edge(graph, edge, edgeIndex, style))
   const titleBand = diagramTitleBand(diagramTitle, style)
   const lanes = swimlanePartitions(graph)
+  access.lanes?.(lanes)
   // Build lane inputs once. Filtering the entire graph for every lane makes
   // a diagram with many small lanes need quadratic ownership work.
   const owners = new Map<string, number>(), sourceGroups = new Map<string, MermaidSubgraph>()
@@ -91,7 +67,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     const owner = owners.get(edge.source)
     if (edge.source !== edge.target && owner !== undefined && owner === owners.get(edge.target)) inputs[owner]!.edges.push(edge)
   }
-  const occurrences = new Map<string, PositionedEdge[]>()
+  const occurrences = new Map<string, Edge[]>()
   for (const edge of edges) {
     if (edge.style === 'invisible') continue
     const key = [edge.source, edge.target].sort().join('\0'), pair = occurrences.get(key) ?? []
@@ -144,9 +120,9 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     const ownLane = owners.get(id), otherLane = owners.get(other), crossing = ownLane !== undefined && otherLane !== undefined && ownLane !== otherLane
     return crossing ? (horizontal ? (otherLane > ownLane ? 'S' : 'N') : (otherLane > ownLane ? 'E' : 'W')) : horizontal ? (exiting ? 'E' : 'W') : (exiting ? 'S' : 'N')
   }
-  const loops = selfLoopPlans(graph, edges, occurrences, owners, horizontal, portSide)
+  const loops = selfLoopPlans<Edge>(graph, edges, occurrences, owners, horizontal, portSide)
   const compact = compactNodeSizes(graph, style, options.nodeSizes, new Set(edges.filter(edge => edge.source === edge.target).map(edge => edge.source)))
-  const nodeSizes = occurrences.size ? occurrenceNodeSizes(graph, occurrences, owners, horizontal, style, compact, loops) : compact
+  const nodeSizes = occurrences.size ? occurrenceNodeSizes<Edge>(graph, occurrences, owners, horizontal, style, compact, loops) : compact
   // Placement reserves each task's self-loops beside it, inside its own lane
   // and groups: the reserve is centred across the process direction, so
   // routes between aligned tasks stay straight, and one-sided along it.
@@ -155,7 +131,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   for (const [id, plan] of loops) {
     const node = graph.nodes.get(id)!
     const size = nodeSizes?.get(id) ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, graph.direction, undefined, node.labelBlock, undefined, node.semanticShape)
-    const reach = selfLoopGeometry(plan, size.width, size.height, style, stubGap).reach
+    const reach = selfLoopGeometry<Edge>(plan, size.width, size.height, style, stubGap).reach
     const across = horizontal ? Math.max(reach.N, reach.S) : Math.max(reach.E, reach.W)
     const reserve = horizontal ? { ...reach, N: across, S: across } : { ...reach, E: across, W: across }
     reserves.set(id, reserve)
@@ -165,18 +141,17 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // Flowchart measures each lane's tasks and lays out the groups nested in
   // it; the grid places them.
   const measured = lanes.map((lane, index) => {
-    const local = layoutElkGraphPlacementSync(inputs[index]!, { ...options, padding: inset, nodeSpacing: contentGap, layerSpacing: layerGap, nodeSizes: placementSizes })
-    retainGraphText({ ...local, edges: [] }, style)
+    const local = access.measure(inputs[index]!, { ...options, padding: inset, nodeSpacing: contentGap, layerSpacing: layerGap, nodeSizes: placementSizes }, style)
     const title = graphTextBlock(resolveLabelContent(lane.label, lane.source?.labelContent), style, 'group')
     return { lane, local, title }
   })
-  const localNodes = new Map<string, PositionedNode>(), localGroups = new Map<string, PositionedGroup>()
-  const collectLocal = (group: PositionedGroup): void => { localGroups.set(group.id, group); group.children.forEach(collectLocal) }
+  const localNodes = new Map<string, Node>(), localGroups = new Map<string, Group>()
+  const collectLocal = (group: Group): void => { localGroups.set(group.id, group); group.children.forEach(collectLocal) }
   for (const { local } of measured) {
     for (const node of local.nodes) localNodes.set(node.id, node)
     local.groups.forEach(collectLocal)
   }
-  const cellBox = (cell: LaneCell): Pick<Rectangle, 'x' | 'y' | 'width' | 'height'> => (cell.group ? localGroups.get(cell.id) : localNodes.get(cell.id)) ?? { x: 0, y: 0, width: 0, height: 0 }
+  const cellBox = (cell: LaneCell): Pick<Rectangle, 'x' | 'y' | 'width' | 'height'> => { const subject = cell.group ? localGroups.get(cell.id) : localNodes.get(cell.id); return subject === undefined ? { x: 0, y: 0, width: 0, height: 0 } : access.frame(subject) }
   const alongOf = (box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>) => horizontal ? box.width : box.height, acrossOf = (box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>) => horizontal ? box.height : box.width
   // Each rank is as long as its longest cell. A task is aligned along its
   // rank by its own centre, not by its self-loop reserve, so routes between
@@ -318,11 +293,11 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   })
   const header = Math.max(horizontal ? 32 : 40, ...titles.map(title => title.height + 16))
   const laneLength = header + 2 * inset + content
-  const nodes: PositionedNode[] = [], groups: PositionedGroup[] = []
-  const shiftGroup = (group: PositionedGroup, dx: number, dy: number): void => {
+  const nodes: Node[] = [], groups: Group[] = []
+  const shiftGroup = (group: Group, dx: number, dy: number): void => {
     const source = sourceGroups.get(group.id)
-    if (source) group.nodeIds = source.nodeIds.filter(id => graph.nodes.has(id))
-    group.x += dx; group.y += dy
+    if (source) access.setNodeIds(group, source.nodeIds.filter(id => graph.nodes.has(id)))
+    access.setFrame(group, 'x', access.frame(group).x + dx); access.setFrame(group, 'y', access.frame(group).y + dy)
     group.children.forEach(child => shiftGroup(child, dx, dy))
   }
   const laneTop = padding + (titleBand?.height ?? 0)
@@ -346,37 +321,41 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       trackStart += size + trackAfter[lane]![track]! + contentGap
       return centre
     })
-    const children: PositionedGroup[] = [], laneChildren = item.lane.source?.children ?? []
+    const children: Group[] = [], laneChildren = item.lane.source?.children ?? []
     for (const cell of grid.cells) {
       if (cell.lane !== lane) continue
       const box = cellBox(cell), lead = contentStart + rankCentre[grid.rank.get(cell)!]! - extent(cell)[0], centreAcross = trackCentre[grid.track.get(cell)!]!
       const dx = (horizontal ? lead : centreAcross - box.width / 2) - box.x, dy = (horizontal ? centreAcross - box.height / 2 : lead) - box.y
-      for (const id of cell.nodes) { const node = localNodes.get(id); if (node) { node.x += dx; node.y += dy } }
+      for (const id of cell.nodes) { const node = localNodes.get(id); if (node) { access.setFrame(node, 'x', access.frame(node).x + dx); access.setFrame(node, 'y', access.frame(node).y + dy) } }
       const group = cell.group && localGroups.get(cell.id)
       if (group) shiftGroup(group, dx, dy)
     }
     // Each nested group's frame spans its members (innermost first), with
     // its padding and title band.
-    const frames = new Map<string, PositionedGroup>()
+    const frames = new Map<string, Group>()
     for (const nest of [...grid.nested].reverse()) {
       if (nest.lane !== lane) continue
       const group = localGroups.get(nest.group.id)!, inner = nest.group.children.flatMap(child => frames.get(child.id) ?? localGroups.get(child.id) ?? [])
-      const boxes: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>[] = [...nest.cells.map(cellBox), ...inner]
+      const boxes: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>[] = [...nest.cells.map(cellBox), ...inner.map(group => access.frame(group))]
       const header = group.headerHeight ?? 0, padX = style.groupPaddingX, padY = style.groupPaddingY
       let x0 = Math.min(...boxes.map(box => box.x)) - padX, x1 = Math.max(...boxes.map(box => box.x + box.width)) + padX
       const y0 = Math.min(...boxes.map(box => box.y)) - padY - header, y1 = Math.max(...boxes.map(box => box.y + box.height)) + padY
       const title = (group.labelBlock?.width ?? 0) + 2 * (style.groupLabelPaddingX ?? padX)
       if (x1 - x0 < title) { const grow = (title - (x1 - x0)) / 2; x0 -= grow; x1 += grow }
-      Object.assign(group, { x: x0, y: y0, width: x1 - x0, height: y1 - y0, children: inner, nodeIds: nest.group.nodeIds.filter(id => graph.nodes.has(id)) })
+      access.setFrame(group, 'x', x0); access.setFrame(group, 'y', y0); access.setFrame(group, 'width', x1 - x0); access.setFrame(group, 'height', y1 - y0)
+      access.setGroupContents(group, inner, nest.group.nodeIds.filter(id => graph.nodes.has(id)))
       frames.set(group.id, group)
     }
     for (const child of laneChildren) { const group = localGroups.get(child.id); if (group) children.push(group) }
     nodes.push(...item.local.nodes)
-    groups.push({ id: item.lane.id, label: item.lane.label, labelContent: item.lane.source?.labelContent,
-      x, y, width: horizontal ? laneLength : band.thickness + leadIn, height: horizontal ? band.thickness + leadIn : laneLength, ...(headerSide ? { headerHeight: 0, sideHeader: { side: headerSide, width: header } } : { headerHeight: header }),
-      labelBlock: titles[lane]!, inlineStyle: resolveNodeInlineStyle(item.lane.id, graph),
-      nodeIds: item.lane.source?.nodeIds.filter(id => graph.nodes.has(id)) ?? [...item.lane.nodes], children,
-      poolLane: lane + 1 < measured.length ? { openSide: horizontal ? 'bottom' : 'right' } : {} })
+    groups.push(access.group(write => {
+      write('id', item.lane.id); write('label', item.lane.label); write('labelContent', item.lane.source?.labelContent)
+      write('x', x); write('y', y); write('width', horizontal ? laneLength : band.thickness + leadIn); write('height', horizontal ? band.thickness + leadIn : laneLength)
+      if (headerSide) { write('headerHeight', 0); write('sideHeader', { side: headerSide, width: header }) } else write('headerHeight', header)
+      write('labelBlock', titles[lane]!); write('inlineStyle', resolveNodeInlineStyle(item.lane.id, graph))
+      write('nodeIds', item.lane.source?.nodeIds.filter(id => graph.nodes.has(id)) ?? [...item.lane.nodes]); write('children', children)
+      write('poolLane', lane + 1 < measured.length ? { openSide: horizontal ? 'bottom' : 'right' } : {})
+    }))
     cursor += band.thickness + leadIn
   }
   // Across the process direction a task's self-loop reserve is centred:
@@ -387,37 +366,37 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     const reserve = reserves.get(node.id)
     if (!reserve) continue
     const { width, height } = taskSizes.get(node.id)!
-    if (horizontal) { node.x += reserve.W; node.y = node.y + node.height / 2 - height / 2 }
-    else { node.x = node.x + node.width / 2 - width / 2; node.y += reserve.N }
-    node.width = width; node.height = height
+    if (horizontal) { access.setFrame(node, 'x', access.frame(node).x + reserve.W); access.setFrame(node, 'y', access.frame(node).y + access.frame(node).height / 2 - height / 2) }
+    else { access.setFrame(node, 'x', access.frame(node).x + access.frame(node).width / 2 - width / 2); access.setFrame(node, 'y', access.frame(node).y + reserve.N) }
+    access.setFrame(node, 'width', width); access.setFrame(node, 'height', height)
   }
   const laneEnd = cursor
   let width = Math.max(titleBand ? titleBand.width + 2 * padding : 0, horizontal ? laneLength + 2 * padding : Math.max(2 * padding, laneEnd + padding))
   let height = horizontal ? Math.max(2 * padding + (titleBand?.height ?? 0), laneEnd + padding) : laneLength + 2 * padding + (titleBand?.height ?? 0)
-  const byId = new Map<string, PositionedNode | PositionedGroup>(nodes.map(node => [node.id, node]))
-  const collect = (group: PositionedGroup): void => { byId.set(group.id, group); group.children.forEach(collect) }
+  const byId = new Map<string, Node | Group>(nodes.map(node => [node.id, node]))
+  const collect = (group: Group): void => { byId.set(group.id, group); group.children.forEach(collect) }
   groups.forEach(collect)
   const ports = (id: string, other: string, end: 'source' | 'target'): Terminal => {
     const node = byId.get(id)
     if (!node) throw new Error(`Swimlane edge ${end} "${id}" has no node or lane`)
     const side = portSide(id, other, end)
-    const actual = 'shape' in node ? shapeCardinalPorts(node)[side]
-      : { x: node.x + node.width / 2, y: node.y + node.height / 2 }
-    const port = 'shape' in node ? actual : side === 'E' ? { x: node.x + node.width, y: actual.y }
-      : side === 'W' ? { x: node.x, y: actual.y } : side === 'S' ? { x: actual.x, y: node.y + node.height } : { x: actual.x, y: node.y }
-    return terminal(node, port, side, stubGap)
+    const actual = 'shape' in node ? shapeCardinalPorts(access.shape(node))[side]
+      : { x: access.frame(node).x + access.frame(node).width / 2, y: access.frame(node).y + access.frame(node).height / 2 }
+    const port = 'shape' in node ? actual : side === 'E' ? { x: access.frame(node).x + access.frame(node).width, y: actual.y }
+      : side === 'W' ? { x: access.frame(node).x, y: actual.y } : side === 'S' ? { x: actual.x, y: access.frame(node).y + access.frame(node).height } : { x: actual.x, y: access.frame(node).y }
+    return terminal(access.frame(node), port, side, stubGap)
   }
   // Containers are transparent responsibility regions. Nodes and header ink
   // remain obstacles even when a connector crosses an unrelated lane.
   const headers: Rectangle[] = [], bands: Rectangle[] = [], topBands: Rectangle[] = [], sideBands: Rectangle[] = []
-  const addHeader = (group: PositionedGroup): void => {
+  const addHeader = (group: Group): void => {
     // Responsibility boundaries are crossed perpendicularly (the header rule in
     // layout/certification.ts): no segment may travel inside the painted band, so a
     // crossing runs edge to edge, and it passes beside the painted title. The
     // title's leading padding is reserved with it, since a crossing between
     // the frame edge and the title would hug both. A side band's title is
     // reserved across the band's width.
-    const { band, title } = graphGroupHeader(group, style)
+    const { band, title } = access.header(group, style)
     headers.push(group.sideHeader ? rectangleFromSize(band.x, title.y - 6, band.width, title.height + 12) : rectangleFromSize(band.x - 6, title.y - 6, title.x + title.width + 12 - band.x, title.height + 12))
     bands.push(band)
     ;(group.sideHeader ? sideBands : topBands).push(band)
@@ -427,14 +406,14 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   const fail = (reason: string): never => { throw new Error(`${ROUTING_FAILURE}${reason}`) }
   // Whether a caption's painted box lies across the flow within the source
   // or target lane of its hand-off, rather than a lane it only passes.
-  const joined = (edge: PositionedEdge) => (box: Rectangle): boolean => [owners.get(edge.source), owners.get(edge.target)].some(index => {
+  const joined = (edge: Edge) => (box: Rectangle): boolean => [owners.get(edge.source), owners.get(edge.target)].some(index => {
     const lane = index === undefined ? undefined : groups[index]
     if (!lane) return false
-    const [from, size] = horizontal ? [lane.y, lane.height] : [lane.x, lane.width]
+    const [from, size] = horizontal ? [access.frame(lane).y, access.frame(lane).height] : [access.frame(lane).x, access.frame(lane).width]
     const [at, extent] = horizontal ? [box.y, box.height] : [box.x, box.width]
     return at >= from - 1e-6 && at + extent <= from + size + 1e-6
   })
-  const channels = handoffChannels(byId, new Map([...occurrences].filter(([key]) => !reciprocal.has(key) && !alongLane.has(key))), headers, owners, horizontal, style, stubGap, loops)
+  const channels = handoffChannels<Node, Group, Edge>(byId, new Map([...occurrences].filter(([key]) => !reciprocal.has(key) && !alongLane.has(key))), headers, owners, horizontal, style, stubGap, loops, access)
   // Each direction of a reciprocal hand-off meets the two facing faces at
   // its own third, the lower third on both for one and the higher for the
   // other. Where one face lies within the other's span along the flow, the
@@ -443,37 +422,37 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // route met at the face's centre, and the two routes turn along the gap,
   // the one through the lower thirds on the side of the task later along
   // that axis and the other on the earlier task's side, so they never cross.
-  const reciprocalEnds = new Map<PositionedEdge, { source: Terminal; target: Terminal }>()
+  const reciprocalEnds = new Map<Edge, { source: Terminal; target: Terminal }>()
   for (const pair of reciprocal.values()) {
-    const a = byId.get(pair[0]!.source) as PositionedNode, b = byId.get(pair[0]!.target) as PositionedNode
+    const a = byId.get(pair[0]!.source) as Node, b = byId.get(pair[0]!.target) as Node
     const towardB: RouterDirection = horizontal ? (owners.get(b.id)! > owners.get(a.id)! ? 'S' : 'N') : (owners.get(b.id)! > owners.get(a.id)! ? 'E' : 'W')
     const axis = horizontal ? 'x' : 'y', size = horizontal ? 'width' : 'height'
-    const lo = Math.max(a[axis], b[axis]), hi = Math.min(a[axis] + a[size], b[axis] + b[size])
-    const shared = hi - lo >= Math.min(a[size], b[size]) - 1e-6
+    const lo = Math.max(access.frame(a)[axis], access.frame(b)[axis]), hi = Math.min(access.frame(a)[axis] + access.frame(a)[size], access.frame(b)[axis] + access.frame(b)[size])
+    const shared = hi - lo >= Math.min(access.frame(a)[size], access.frame(b)[size]) - 1e-6
     // Routes that turn need the gap between the two lanes to turn in.
     const gapIndex = Math.min(owners.get(a.id)!, owners.get(b.id)!)
     if (!shared && gaps.kept !== 'all' && inner[gapIndex + 1] === (horizontal ? groups[gapIndex + 1]!.y : groups[gapIndex + 1]!.x)) {
-      return layoutLanes(graph, options, diagramTitle, channelled, { ...gaps, kept: new Set([...gaps.kept, gapIndex]) })
+      return layoutSwimlaneGeometry(graph, options, diagramTitle, channelled, { ...gaps, kept: new Set([...gaps.kept, gapIndex]) }, createAccess)
     }
     // Where each lane's own band faces the other lane, and the space between
     // them: the earlier lane's divider and the lead of the later lane.
-    const facing = (node: PositionedNode, side: RouterDirection) => {
+    const facing = (node: Node, side: RouterDirection) => {
       const index = owners.get(node.id)!, lane = groups[index]!
-      return side === 'S' ? lane.y + lane.height : side === 'E' ? lane.x + lane.width : inner[index]!
+      return side === 'S' ? access.frame(lane).y + access.frame(lane).height : side === 'E' ? access.frame(lane).x + access.frame(lane).width : inner[index]!
     }
     const frames = new Map([[a, facing(a, towardB)], [b, facing(b, OPPOSITE[towardB])]]), middle = (frames.get(a)! + frames.get(b)!) / 2
-    const later = b[axis] + b[size] / 2 > a[axis] + a[size] / 2 ? b : a
-    const contact = (node: PositionedNode, side: RouterDirection, third: number): Terminal => {
-      const other = node === a ? b : a, half = node[size] / 2
-      const start = other[axis] + other[size] / 2 > node[axis] + half ? node[axis] + half : node[axis]
+    const later = access.frame(b)[axis] + access.frame(b)[size] / 2 > access.frame(a)[axis] + access.frame(a)[size] / 2 ? b : a
+    const contact = (node: Node, side: RouterDirection, third: number): Terminal => {
+      const other = node === a ? b : a, half = access.frame(node)[size] / 2
+      const start = access.frame(other)[axis] + access.frame(other)[size] / 2 > access.frame(node)[axis] + half ? access.frame(node)[axis] + half : access.frame(node)[axis]
       const along = shared ? lo + (hi - lo) * third / 3 : start + half * third / 3
-      const port = pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, along)
-        ?? (horizontal ? { x: along, y: side === 'S' ? node.y + node.height : node.y } : { x: side === 'E' ? node.x + node.width : node.x, y: along })
+      const port = pointOnRoutingBoundary(shapeRoutingProfile(access.shape(node)).boundary, side, along)
+        ?? (horizontal ? { x: along, y: side === 'S' ? access.frame(node).y + access.frame(node).height : access.frame(node).y } : { x: side === 'E' ? access.frame(node).x + access.frame(node).width : access.frame(node).x, y: along })
       // Where it turns and it is clear, a route leads out of its own lane first,
       // so its run along the flow lies in the gap, not along the lane's edge;
       // from the far lane it leads on into its own half of the gap. A route
       // straight across needs no lead.
-      const plain = terminal(node, port, side, stubGap), at = horizontal ? port.y : port.x
+      const plain = terminal(access.frame(node), port, side, stubGap), at = horizontal ? port.y : port.x
       const runsBeside = shared ? node : (third === 1) === (later === node) ? node : other
       const exit = Math.abs(frames.get(node)! - at) + Math.max(CLEARANCE, clearance)
       const lead = runsBeside === node ? exit : Math.max(exit, Math.abs(middle + Math.sign(frames.get(runsBeside)! - middle) * Math.max(6, clearance) / 2 - at))
@@ -489,15 +468,15 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // (a quarter in from each end, so their captions clear each other),
   // so each runs straight along the step.
   for (const pair of alongLane.values()) {
-    const a = byId.get(pair[0]!.source) as PositionedNode, b = byId.get(pair[0]!.target) as PositionedNode
-    const towardB: RouterDirection = horizontal ? (b.x > a.x ? 'E' : 'W') : (b.y > a.y ? 'S' : 'N')
+    const a = byId.get(pair[0]!.source) as Node, b = byId.get(pair[0]!.target) as Node
+    const towardB: RouterDirection = horizontal ? (access.frame(b).x > access.frame(a).x ? 'E' : 'W') : (access.frame(b).y > access.frame(a).y ? 'S' : 'N')
     const axis = horizontal ? 'y' : 'x', size = horizontal ? 'height' : 'width'
-    const lo = Math.max(a[axis], b[axis]), hi = Math.min(a[axis] + a[size], b[axis] + b[size])
-    const contact = (node: PositionedNode, side: RouterDirection, third: number): Terminal => {
+    const lo = Math.max(access.frame(a)[axis], access.frame(b)[axis]), hi = Math.min(access.frame(a)[axis] + access.frame(a)[size], access.frame(b)[axis] + access.frame(b)[size])
+    const contact = (node: Node, side: RouterDirection, third: number): Terminal => {
       const along = lo + (hi - lo) * (2 * third - 1) / 4
-      const port = pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, along)
-        ?? (horizontal ? { x: side === 'E' ? node.x + node.width : node.x, y: along } : { x: along, y: side === 'S' ? node.y + node.height : node.y })
-      return terminal(node, port, side, stubGap)
+      const port = pointOnRoutingBoundary(shapeRoutingProfile(access.shape(node)).boundary, side, along)
+        ?? (horizontal ? { x: side === 'E' ? access.frame(node).x + access.frame(node).width : access.frame(node).x, y: along } : { x: along, y: side === 'S' ? access.frame(node).y + access.frame(node).height : access.frame(node).y })
+      return terminal(access.frame(node), port, side, stubGap)
     }
     pair.forEach((edge, index) => {
       const forwardEdge = edge.source === a.id, side = forwardEdge ? towardB : OPPOSITE[towardB]
@@ -506,7 +485,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   }
   // Occurrence detours run outside the content, so they keep painted
   // clearance from every card they pass on the way.
-  const obstacles = channels.size ? [...nodes.map(box => routerBox(box, clearance)), ...headers.map(box => routerBox(box, 2))] : [...nodes.map(box => routerBox(box, CLEARANCE)), ...headers.map(box => routerBox(box))]
+  const obstacles = channels.size ? [...nodes.map(box => routerBox(access.frame(box), clearance)), ...headers.map(box => routerBox(box, 2))] : [...nodes.map(box => routerBox(access.frame(box), CLEARANCE)), ...headers.map(box => routerBox(box))]
   // A route crosses a painted header band, stroke included, only
   // perpendicularly: a top band vertically, a side band level.
   const across = { horizontal: topBands.map(box => routerBox(box, style.lineWidth / 2)), vertical: sideBands.map(box => routerBox(box, style.lineWidth / 2)) }
@@ -514,7 +493,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // reads as the border, or as attached to the lane. Only where no route
   // keeps off them does a route ask again without them.
   const frameBoxes: Rectangle[] = []
-  const addFrame = (group: PositionedGroup): void => { frameBoxes.push(routerBox(group)); group.children.forEach(addFrame) }
+  const addFrame = (group: Group): void => { frameBoxes.push(routerBox(access.frame(group))); group.children.forEach(addFrame) }
   groups.forEach(addFrame)
   const swimlaneFrames: SwimlaneFrames = { bands, boxes: frameBoxes }
   const frameClearance = Math.max(CLEARANCE, clearance), frameRules = [{ boxes: frameBoxes, clearance: frameClearance }, undefined]
@@ -524,7 +503,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   const gapLines: number[] = []
   for (let k = 1; k < groups.length; k++) {
     const next = groups[k]!
-    const from = (horizontal ? next.y : next.x) + frameClearance, to = inner[k]! - frameClearance
+    const from = (horizontal ? access.frame(next).y : access.frame(next).x) + frameClearance, to = inner[k]! - frameClearance
     for (let at = from; at <= to + 1e-6; at += separation) gapLines.push(at)
   }
   const gapChannels = horizontal ? { y: gapLines } : { x: gapLines }
@@ -550,14 +529,14 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
     if (![from, to].every(node => STRAIGHT_FACES.has(node.shape)) || faceUse.get(`${edge.source}\0${source.side}`) !== 1 || faceUse.get(`${edge.target}\0${target.side}`) !== 1) return
     if (Math.abs(source.port.x - target.port.x) < 1e-6 || Math.abs(source.port.y - target.port.y) < 1e-6) return
     const vertical = source.side === 'N' || source.side === 'S'
-    const middle = (node: PositionedNode) => (vertical ? [node.x + node.width / 4, node.x + node.width * 3 / 4] : [node.y + node.height / 4, node.y + node.height * 3 / 4]) as [number, number]
+    const middle = (node: Node) => (vertical ? [access.frame(node).x + access.frame(node).width / 4, access.frame(node).x + access.frame(node).width * 3 / 4] : [access.frame(node).y + access.frame(node).height / 4, access.frame(node).y + access.frame(node).height * 3 / 4]) as [number, number]
     const others = terminals.flatMap((other, k) => k === order ? [] : other.stubs)
     const regions = [...channels.values()].flatMap(channel => channel.region ? [channel.region] : [])
     const captions = [...channels.values()].flatMap(channel => channel.stretches[0]![0]!.caption ? [routerBox(channel.stretches[0]![0]!.caption)] : [])
     const straight = routeStraight({ start: source.port, end: target.port, exit: source.side, entry: OPPOSITE[target.side], stub: [source.stub, target.stub], clearance: 0,
       obstacles: [...obstacles, ...regions, ...captions], axisObstacles: across, frames: frameRules[0]!, avoid: { segments: others, separation, gap: stubGap } }, { start: middle(from), end: middle(to) })
     if (!straight) return
-    const ends = { source: terminal(from, straight[0]!, source.side, stubGap), target: terminal(to, straight[1]!, target.side, stubGap) }
+    const ends = { source: terminal(access.frame(from), straight[0]!, source.side, stubGap), target: terminal(access.frame(to), straight[1]!, target.side, stubGap) }
     terminals[order] = { ...ends, stubs: [stubOf(ends.source), stubOf(ends.target)] }
   })
   // Every caption must find a clear seat on its own route. Where the routes
@@ -566,15 +545,15 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // ports, then off every line or only unrelated ones, then off none.
   for (let policy = 0; ; policy++) {
     // Each occurrence keeps its caption stretch clear of every other route.
-    const reserved = new Map<PositionedEdge, Rectangle>()
+    const reserved = new Map<Edge, Rectangle>()
     for (const [owner, channel] of channels) if (channel.stretches[0]![0]!.caption) reserved.set(owner, routerBox(channel.stretches[0]![0]!.caption))
     // A route keeps off the lines of routes already drawn where it can, so
     // independent connectors do not read as one shared bus.
-    const drawn: (readonly [Point, Point])[] = [], drawnBy: PositionedEdge[] = [], drawnAt: number[] = []
+    const drawn: (readonly [Point, Point])[] = [], drawnBy: Edge[] = [], drawnAt: number[] = []
     // An ordinary caption takes its seat as its route is drawn, and later
     // routes keep off it, so a route drawn after it cannot take the only
     // clear seat it had.
-    const seated = new Map<PositionedEdge, Rectangle>()
+    const seated = new Map<Edge, Rectangle>()
     // Crossing one costs as much as a modest detour, never a bend.
     const crossings = { segments: drawn, cost: 400 }
     for (const [order, edge] of edges.entries()) {
@@ -582,7 +561,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       // Unrelated routes (no shared task or lane) do not share a line: a
       // route keeps off theirs, drawn or still to come (their stubs are
       // already fixed by their ports). Related routes may share a trunk.
-      const related = (other: PositionedEdge) => other.source === edge.source || other.source === edge.target || other.target === edge.source || other.target === edge.target
+      const related = (other: Edge) => other.source === edge.source || other.source === edge.target || other.target === edge.source || other.target === edge.target
       const later = edges.slice(order + 1).flatMap((other, k) => related(other) ? [] : terminals[order + 1 + k]!.stubs)
       const unrelated = drawn.filter((_, k) => !related(drawnBy[k]!))
       const kept = [...obstacles, ...[...reserved].flatMap(([owner, box]) => owner === edge ? [] : [box])], seats = [...seated.values()]
@@ -608,7 +587,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
       const isPort = (point: Point) => [source.port, target.port].some(port => Math.abs(point.x - port.x) < 1e-6 && Math.abs(point.y - port.y) < 1e-6)
       const sharesPort = ([a, b]: readonly [Point, Point], k: number) => {
         if (isPort(a) || isPort(b)) return true
-        const other = drawnBy[k]!, points = other.points, at = drawnAt[k]!, last = points.length - 2, ends = terminals[edges.indexOf(other)]!
+        const other = drawnBy[k]!, points = access.points(other), at = drawnAt[k]!, last = points.length - 2, ends = terminals[edges.indexOf(other)]!
         const length = (index: number) => Math.abs(points[index + 1]!.x - points[index]!.x) + Math.abs(points[index + 1]!.y - points[index]!.y)
         const reach = (end: Terminal) => Math.max(end.stub, end.lead ?? 0) + 1e-6
         return (at === 1 && isPort(points[0]!) && length(0) <= reach(ends.source)) || (at === last - 1 && isPort(points.at(-1)!) && length(last) <= reach(ends.target))
@@ -660,10 +639,10 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
         // its fixed ports: the caption keeps a stub off that line too.
         const partner = [...reciprocal.values(), ...alongLane.values()].find(pair => pair.includes(edge))?.find(other => other !== edge)
         const pending = partner && edges.indexOf(partner) > order ? [{ ...partner, points: grownLine(terminals[edges.indexOf(partner)]!, stubGap / 2) }] : []
-        const seatOn = (points: readonly Point[]) => captionSeat(edge, points, nodes, headers, [...edges.slice(0, order), ...pending], taken, graph.direction, style, swimlaneFrames, joined(edge))
+        const seatOn = (points: readonly Point[]) => captionSeat<Node, Group, Edge>(edge, points, nodes, headers, [...edges.slice(0, order), ...pending], taken, graph.direction, style, swimlaneFrames, joined(edge), access)
         seat = seatOn(route)
         if (!seat) {
-          const room = { ...across, horizontal: [...across.horizontal, ...captionRoom(edge, nodes, bands, frameBoxes, style)] }
+          const room = { ...across, horizontal: [...across.horizontal, ...captionRoom<Node, Group, Edge>(edge, nodes, bands, frameBoxes, style, access)] }
           let roomy = find(room, [...kept, ...seatBoxes])
           if (!roomy.route && seatBoxes.length) roomy = find(room, kept)
           const roomySeat = roomy.route && seatOn(roomy.route)
@@ -671,34 +650,34 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
         }
       }
       if (chosen?.caption) reserved.set(edge, routerBox(chosen.caption))
-      edge.points = (route ?? fail(`${edge.source} -> ${edge.target} has no clear route`)).map(point => ({ x: point.x, y: point.y }))
+      access.route(edge, (route ?? fail(`${edge.source} -> ${edge.target} has no clear route`)).map(point => ({ x: point.x, y: point.y })))
       // Aligned ports can differ by rounding; a run between them stays
       // exactly straight.
-      for (let index = 1; index < edge.points.length; index++) {
-        const previous = edge.points[index - 1]!, point = edge.points[index]!
-        if (Math.abs(point.x - previous.x) < 1e-6) point.x = previous.x
-        if (Math.abs(point.y - previous.y) < 1e-6) point.y = previous.y
+      for (let index = 1; index < access.points(edge).length; index++) {
+        const previous = access.points(edge)[index - 1]!, point = access.points(edge)[index]!
+        if (Math.abs(point.x - previous.x) < 1e-6) access.vertex(edge, index, 'x', previous.x)
+        if (Math.abs(point.y - previous.y) < 1e-6) access.vertex(edge, index, 'y', previous.y)
       }
-      for (let index = 1; index < edge.points.length; index++) { drawn.push([edge.points[index - 1]!, edge.points[index]!]); drawnBy.push(edge); drawnAt.push(index - 1) }
-      if (seat) { edge.labelPosition = seat; seated.set(edge, paintedCaption(edge, seat, style)) }
+      for (let index = 1; index < access.points(edge).length; index++) { drawn.push([access.points(edge)[index - 1]!, access.points(edge)[index]!]); drawnBy.push(edge); drawnAt.push(index - 1) }
+      if (seat) { access.setLabel(edge, seat); seated.set(edge, paintedCaption(edge, seat, style)) }
       else if (!channel && edge.label) {
-        const segment = longestSegment(edge.points)
-        if (segment) edge.labelPosition = { x: (segment[0].x + segment[1].x) / 2, y: (segment[0].y + segment[1].y) / 2 }
+        const segment = longestSegment(access.points(edge))
+        if (segment) access.setLabel(edge, { x: (segment[0].x + segment[1].x) / 2, y: (segment[0].y + segment[1].y) / 2 })
       }
     }
     if (!channels.size) {
       // Captions keep the seats they took unless one lies on a title band,
       // across a frame line or on another route; that one takes the first
       // clear seat on its own route, where it has one.
-      seatHandoffLabels(nodes, edges, headers, channels, graph.direction, style, swimlaneFrames, undefined, edge => {
+      seatHandoffLabels<Node, Group, Edge>(nodes, edges, headers, channels, graph.direction, style, swimlaneFrames, undefined, edge => {
         if (!edge.label) return true
-        const box = paintedCaption(edge, edge.labelPosition!, style)
-        return clearOfFrames(box, swimlaneFrames) && !labelTouchesNeighborRoute(edge, { x: box.x, y: box.y, w: box.width, h: box.height }, edges)
-      })
+        const box = paintedCaption(edge, access.label(edge)!, style)
+        return clearOfFrames(box, swimlaneFrames) && !access.neighbor(edge, { x: box.x, y: box.y, w: box.width, h: box.height }, edges)
+      }, access)
       break
     }
     try {
-      seatHandoffLabels(nodes, edges, headers, channels, graph.direction, style, swimlaneFrames, fail)
+      seatHandoffLabels<Node, Group, Edge>(nodes, edges, headers, channels, graph.direction, style, swimlaneFrames, fail, () => false, access)
       break
     } catch (error) {
       if (policy === 2) throw error
@@ -707,12 +686,12 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // Two directions that cross each other read as one tangle, not a request
   // and its answer: such a pair goes round the outside after all.
   // A caption touching the other route of its pair reads as captioning both.
-  const tangled = [...reciprocal, ...alongLane].filter(([, pair]) => routesCross(pair[0]!.points, pair[1]!.points) || pair.some(edge => {
-    if (!edge.label || !edge.labelPosition) return false
-    const box = paintedCaption(edge, edge.labelPosition, style), other = pair.find(item => item !== edge)!
-    return labelTouchesNeighborRoute(edge, { x: box.x, y: box.y, w: box.width, h: box.height }, [other])
+  const tangled = [...reciprocal, ...alongLane].filter(([, pair]) => routesCross(access.points(pair[0]!), access.points(pair[1]!)) || pair.some(edge => {
+    if (!edge.label || !access.label(edge)) return false
+    const box = paintedCaption(edge, access.label(edge)!, style), other = pair.find(item => item !== edge)!
+    return access.neighbor(edge, { x: box.x, y: box.y, w: box.width, h: box.height }, [other])
   })).map(([key]) => key)
-  if (tangled.length) return layoutLanes(graph, options, diagramTitle, new Set([...channelled, ...tangled]), gaps)
+  if (tangled.length) return layoutSwimlaneGeometry(graph, options, diagramTitle, new Set([...channelled, ...tangled]), gaps, createAccess)
   // Only hand-offs cross a divider, each once, and a gap holds a caption.
   // Where a caption still lies across a divider with no gap before it, or a
   // route runs along one, the lanes keep that gap after all; where a gap kept
@@ -720,58 +699,58 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   if (gaps.kept !== 'all') {
     const reopen: number[] = [], drop: number[] = []
     for (let k = 1; k < groups.length; k++) {
-      const lane = groups[k]!, at = horizontal ? lane.y : lane.x, end = inner[k]!
-      const lo = horizontal ? lane.x : lane.y, hi = lo + (horizontal ? lane.width : lane.height)
+      const lane = groups[k]!, at = horizontal ? access.frame(lane).y : access.frame(lane).x, end = inner[k]!
+      const lo = horizontal ? access.frame(lane).x : access.frame(lane).y, hi = lo + (horizontal ? access.frame(lane).width : access.frame(lane).height)
       const along = (p: number, q: number) => Math.min(Math.max(p, q), hi) - Math.max(Math.min(p, q), lo) > 1
       const across = (box: Rectangle) => horizontal ? [box.y, box.y + box.height] : [box.x, box.x + box.width]
-      const captions = edges.flatMap(edge => edge.label && edge.labelPosition ? [paintedCaption(edge, edge.labelPosition, style)] : [])
+      const captions = edges.flatMap(edge => edge.label && access.label(edge) ? [paintedCaption(edge, access.label(edge)!, style)] : [])
         .filter(box => horizontal ? along(box.x, box.x + box.width) : along(box.y, box.y + box.height))
       if (end !== at) {
         if (!gaps.kept.has(k - 1) && !captions.some(box => across(box)[0]! < end && across(box)[1]! > at)) drop.push(k - 1)
         continue
       }
-      const misused = captions.some(box => across(box)[0]! < at && at < across(box)[1]!) || edges.some(edge => edge.points.slice(1).some((point, index) => {
-        const previous = edge.points[index]!
+      const misused = captions.some(box => across(box)[0]! < at && at < across(box)[1]!) || edges.some(edge => access.points(edge).slice(1).some((point, index) => {
+        const previous = access.points(edge)[index]!
         return horizontal ? point.y === previous.y && Math.abs(point.y - at) < frameClearance && along(previous.x, point.x)
           : point.x === previous.x && Math.abs(point.x - at) < frameClearance && along(previous.y, point.y)
       }))
       if (misused) reopen.push(k - 1)
     }
-    if (reopen.length) return layoutLanes(graph, options, diagramTitle, channelled, { ...gaps, kept: new Set([...gaps.kept, ...reopen]) })
-    if (drop.length) return layoutLanes(graph, options, diagramTitle, channelled, { ...gaps, dropped: new Set([...gaps.dropped, ...drop]) })
+    if (reopen.length) return layoutSwimlaneGeometry(graph, options, diagramTitle, channelled, { ...gaps, kept: new Set([...gaps.kept, ...reopen]) }, createAccess)
+    if (drop.length) return layoutSwimlaneGeometry(graph, options, diagramTitle, channelled, { ...gaps, dropped: new Set([...gaps.dropped, ...drop]) }, createAccess)
   }
   // Outside channels, and captions seated on reciprocal hand-offs, can reach
   // beyond the lanes: the canvas holds them.
   if (channels.size || reciprocal.size || alongLane.size) {
     let halo = 0
     for (const edge of edges) if (edge.label) halo = Math.max(halo, labelHaloExtension(edge, style.lineWidth))
-    translateGeometryToNonNegativeOrigin(nodes, edges, groups, padding, style, halo)
+    access.origin(nodes, edges, groups, padding, style, halo)
     if (titleBand) {
       // Outside channels can normalize above the original lane placement,
       // or stay positive while still entering the title band. Move all
       // content together, reserving the complete caption paint envelope.
       let contentTop = Infinity
-      for (const node of nodes) contentTop = Math.min(contentTop, node.y - style.lineWidth / 2)
-      for (const group of groups) contentTop = Math.min(contentTop, group.y - style.lineWidth / 2)
+      for (const node of nodes) contentTop = Math.min(contentTop, access.frame(node).y - style.lineWidth / 2)
+      for (const group of groups) contentTop = Math.min(contentTop, access.frame(group).y - style.lineWidth / 2)
       for (const edge of edges) {
         const stroke = style.lineWidth * (edge.style === 'thick' ? 2 : 1)
-        for (const point of edge.points) contentTop = Math.min(contentTop, point.y - stroke / 2)
-        if (edge.label && edge.labelPosition) contentTop = Math.min(contentTop, labelBoxAt(edge, edge.labelPosition, style).y - labelHaloExtension(edge, style.lineWidth))
+        for (const point of access.points(edge)) contentTop = Math.min(contentTop, point.y - stroke / 2)
+        if (edge.label && access.label(edge)) contentTop = Math.min(contentTop, labelBoxAt(edge, access.label(edge)!, style).y - labelHaloExtension(edge, style.lineWidth))
       }
       const shift = padding + titleBand.height - contentTop
-      if (shift > 0) translatePositionedGraph({ width, height, nodes, groups, edges }, shift)
+      if (shift > 0) access.translateY(nodes, edges, groups, width, height, shift)
     }
     const grow = (box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>): void => {
       width = Math.max(width, box.x + box.width + padding)
       height = Math.max(height, box.y + box.height + padding)
     }
-    nodes.forEach(grow); groups.forEach(grow)
+    nodes.forEach(node => grow(access.frame(node))); groups.forEach(group => grow(access.frame(group)))
     for (const edge of edges) {
-      for (const point of edge.points) {
+      for (const point of access.points(edge)) {
         width = Math.max(width, point.x + padding); height = Math.max(height, point.y + padding)
       }
-      if (edge.label && edge.labelPosition) {
-        const box = labelBoxAt(edge, edge.labelPosition, style)
+      if (edge.label && access.label(edge)) {
+        const box = labelBoxAt(edge, access.label(edge)!, style)
         grow({ x: box.x - halo, y: box.y - halo, width: box.width + halo * 2, height: box.height + halo * 2 })
       }
     }
@@ -779,7 +758,7 @@ function layoutLanes(graph: MermaidGraph, options: NonNullable<Parameters<typeof
   // Final routes against the painted headers, as graph layout certifies
   // subgraph bands: strict safety refuses, report safety draws the routes
   // with an uncertified receipt naming each band they misuse.
-  return constructSwimlaneFinalGraph({ width: () => width, height: () => height, nodes: () => nodes, groups: () => groups, edges: () => edges,
+  return access.finish({ width: () => width, height: () => height, nodes: () => nodes, groups: () => groups, edges: () => edges,
     ...(titleBand ? { title: () => positionDiagramTitle(titleBand, width, padding) } : {}) }, style, options.layoutSafety)
 }
 
@@ -815,7 +794,7 @@ function compactNodeSizes(graph: MermaidGraph, style: ReturnType<typeof resolveR
 
 /** Fractional occurrence contacts need enough physical face for their actual
  * marker resources. Feed only crowded rectangular dimensions to placement. */
-function occurrenceNodeSizes(graph: MermaidGraph, pairs: ReadonlyMap<string, PositionedEdge[]>, owners: ReadonlyMap<string, number>, horizontal: boolean, style: ReturnType<typeof resolveRenderStyle>, existing: ReadonlyMap<string, { width: number; height: number }> | undefined, loops: ReadonlyMap<string, SelfLoopPlan>): ReadonlyMap<string, { width: number; height: number }> {
+function occurrenceNodeSizes<Edge extends SwimlaneEdgeData>(graph: MermaidGraph, pairs: ReadonlyMap<string, Edge[]>, owners: ReadonlyMap<string, number>, horizontal: boolean, style: ReturnType<typeof resolveRenderStyle>, existing: ReadonlyMap<string, { width: number; height: number }> | undefined, loops: ReadonlyMap<string, SelfLoopPlan<Edge>>): ReadonlyMap<string, { width: number; height: number }> {
   const sizes = new Map(existing)
   for (const pair of pairs.values()) {
     const first = pair[0]!, alongX = owners.get(first.source) !== owners.get(first.target) ? !horizontal : horizontal
@@ -906,13 +885,14 @@ function routerBox(box: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>, margin 
  * caption. */
 type HandoffChannel = { source: Terminal; target: Terminal; stretches: { via: Point[]; caption?: Rectangle }[][]; direction: Direction; region?: Rectangle }
 
-function handoffChannels(byId: ReadonlyMap<string, PositionedNode | PositionedGroup>, allPairs: ReadonlyMap<string, PositionedEdge[]>, headers: Rectangle[], owners: ReadonlyMap<string, number>, horizontal: boolean, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, loops: ReadonlyMap<string, SelfLoopPlan>): Map<PositionedEdge, HandoffChannel> {
-  const channels = new Map<PositionedEdge, HandoffChannel>()
+function handoffChannels<Node extends SwimlaneNodeData, Group extends SwimlaneGroupData<Group>, Edge extends SwimlaneEdgeData>(byId: ReadonlyMap<string, Node | Group>, allPairs: ReadonlyMap<string, Edge[]>, headers: Rectangle[], owners: ReadonlyMap<string, number>, horizontal: boolean, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, loops: ReadonlyMap<string, SelfLoopPlan<Edge>>, access: SwimlaneAccess<Node, Group, Edge, unknown>): Map<Edge, HandoffChannel> {
+  const channels = new Map<Edge, HandoffChannel>()
   // A task's self-loops stay beside it; the outside channels carry the rest.
-  for (const [id, plan] of loops) selfLoopChannels(byId.get(id) as PositionedNode, plan, style, stubGap, channels)
+  for (const [id, plan] of loops) selfLoopChannels<Node, Group, Edge>(byId.get(id) as Node, plan, style, stubGap, channels, access)
   const pairs = [...allPairs.values()].filter(pair => !loops.has(pair[0]!.source) || pair[0]!.source !== pair[0]!.target)
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
-  for (const box of [...byId.values(), ...headers]) {
+  for (const member of [...[...byId.values()].map(value => ({ kind: 'subject' as const, value })), ...headers.map(value => ({ kind: 'frame' as const, value }))]) {
+    const box = member.kind === 'subject' ? access.frame(member.value) : member.value
     left = Math.min(left, box.x); top = Math.min(top, box.y)
     right = Math.max(right, box.x + box.width); bottom = Math.max(bottom, box.y + box.height)
   }
@@ -938,7 +918,7 @@ function handoffChannels(byId: ReadonlyMap<string, PositionedNode | PositionedGr
     })
     for (const [index, edge] of pair.entries()) {
       const source = byId.get(edge.source)!, target = byId.get(edge.target)!
-      const positive = alongX ? target.x + target.width / 2 >= source.x + source.width / 2 : target.y + target.height / 2 >= source.y + source.height / 2
+      const positive = alongX ? access.frame(target).x + access.frame(target).width / 2 >= access.frame(source).x + access.frame(source).width / 2 : access.frame(target).y + access.frame(target).height / 2 >= access.frame(source).y + access.frame(source).height / 2
       const direction: Direction = alongX ? positive ? 'LR' : 'RL' : positive ? 'TD' : 'BT'
       const channelIndex = occurrence++
       const offset = pitch / 2 + 16 + Math.floor(channelIndex / 2) * pitch
@@ -949,8 +929,8 @@ function handoffChannels(byId: ReadonlyMap<string, PositionedNode | PositionedGr
       // Inner channels turn out later than outer ones on the same side, so
       // their turns nest too, where the longer lead is clear.
       const outer = pair.filter((_, other) => channel(other) % 2 === channelIndex % 2 && channel(other) > channelIndex).length
-      const contact = (box: PositionedNode | PositionedGroup, side: RouterDirection): Terminal => {
-        const node: PositionedNode = 'shape' in box ? box : { ...box, shape: 'rectangle' }
+      const contact = (box: Node | Group, side: RouterDirection): Terminal => {
+        const node = access.shape(box)
         const at = node[cross] + node[crossSize] * fraction
         const port = pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, at)
           ?? (alongX ? { x: side === 'E' ? node.x + node.width : node.x, y: at } : { x: at, y: side === 'S' ? node.y + node.height : node.y })
@@ -997,7 +977,7 @@ function clearOfFrames(box: Rectangle, frames: SwimlaneFrames): boolean {
 type SwimlaneFrames = { readonly bands: readonly Rectangle[]; readonly boxes: readonly Rectangle[] }
 
 /** The caption's painted box (pill and halo) centred at `point`. */
-function paintedCaption(edge: PositionedEdge, point: Point, style: ReturnType<typeof resolveRenderStyle>): Rectangle {
+function paintedCaption(edge: SwimlaneEdgeData, point: Point, style: ReturnType<typeof resolveRenderStyle>): Rectangle {
   const pill = labelBoxAt(edge, point, style), halo = labelHaloExtension(edge, style.lineWidth)
   return rectangleFromSize(pill.x - halo, pill.y - halo, pill.width + halo * 2, pill.height + halo * 2)
 }
@@ -1006,12 +986,12 @@ function paintedCaption(edge: PositionedEdge, point: Point, style: ReturnType<ty
  * every task, title, title band and frame line, the routes already drawn and
  * the captions already seated: the midpoint of its longest run where that is
  * clear, else the first clear seat seatHandoffLabels would rank. */
-function captionSeat(edge: PositionedEdge, route: readonly Point[], nodes: PositionedNode[], headers: readonly Rectangle[], drawn: PositionedEdge[], taken: readonly Rectangle[], direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames, joined: (box: Rectangle) => boolean): Point | undefined {
-  const points = route.map(point => ({ x: point.x, y: point.y })), probe = { ...edge, points }
-  const seats = bundledLabelCandidates(probe, points, nodes, direction, style, (_edge, point) => {
+function captionSeat<Node extends SwimlaneNodeData, Group extends SwimlaneGroupData<Group>, Edge extends SwimlaneEdgeData>(edge: Edge, route: readonly Point[], nodes: Node[], headers: readonly Rectangle[], drawn: Edge[], taken: readonly Rectangle[], direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames, joined: (box: Rectangle) => boolean, access: SwimlaneAccess<Node, Group, Edge, unknown>): Point | undefined {
+  const points = route.map(point => ({ x: point.x, y: point.y })), probe = access.copy(edge, points)
+  const seats = access.candidates(probe, points, nodes, direction, style, (_edge, point) => {
     const box = paintedCaption(probe, point, style)
-    return !headers.some(header => boxesWithinGap(box, header, 2)) && !nodes.some(node => boxesWithinGap(box, node, 2)) && !taken.some(other => boxesWithinGap(box, other, 2))
-      && clearOfFrames(box, frames) && !labelTouchesNeighborRoute(probe, { x: box.x, y: box.y, w: box.width, h: box.height }, drawn)
+    return !headers.some(header => boxesWithinGap(box, header, 2)) && !nodes.some(node => boxesWithinGap(box, access.frame(node), 2)) && !taken.some(other => boxesWithinGap(box, other, 2))
+      && clearOfFrames(box, frames) && !access.neighbor(probe, { x: box.x, y: box.y, w: box.width, h: box.height }, drawn)
   })
   const longest = longestSegment(points), middle = longest && { x: (longest[0].x + longest[1].x) / 2, y: (longest[0].y + longest[1].y) / 2 }
   // A seat in a lane the hand-off joins comes first: in a lane it only
@@ -1034,9 +1014,9 @@ function longestSegment(points: readonly Point[]): readonly [Point, Point] | und
 /** Boxes a level run keeps out of so that `edge`'s caption, centred on it,
  * clears every task, title band and level frame side: each grown across the
  * run by half the painted caption and the seat margin. */
-function captionRoom(edge: PositionedEdge, nodes: readonly PositionedNode[], bands: readonly Rectangle[], frames: readonly Rectangle[], style: ReturnType<typeof resolveRenderStyle>): Rectangle[] {
+function captionRoom<Node extends SwimlaneNodeData, Group extends SwimlaneGroupData<Group>, Edge extends SwimlaneEdgeData>(edge: Edge, nodes: readonly Node[], bands: readonly Rectangle[], frames: readonly Rectangle[], style: ReturnType<typeof resolveRenderStyle>, access: SwimlaneAccess<Node, Group, Edge, unknown>): Rectangle[] {
   const half = paintedCaption(edge, { x: 0, y: 0 }, style).height / 2 + 2
-  return [...nodes, ...bands].map(box => routerBox(box)).concat(frames.flatMap(frame => [rectangleFromEdges(frame.x, frame.y, frame.right, frame.y), rectangleFromEdges(frame.x, frame.bottom, frame.right, frame.bottom)]))
+  return [...nodes.map(node => routerBox(access.frame(node))), ...bands.map(box => routerBox(box))].concat(frames.flatMap(frame => [rectangleFromEdges(frame.x, frame.y, frame.right, frame.y), rectangleFromEdges(frame.x, frame.bottom, frame.right, frame.bottom)]))
     .map(box => rectangleFromEdges(box.x, box.y - half, box.right, box.bottom + half))
 }
 
@@ -1044,28 +1024,28 @@ function captionRoom(edge: PositionedEdge, nodes: readonly PositionedNode[], ban
  * captions and neighbouring routes, preferring the first seat clear of the
  * title bands and frame lines too. Captions `keep` accepts keep their
  * seats; without `fail`, a caption with no clear seat keeps its own. */
-function seatHandoffLabels(nodes: PositionedNode[], edges: PositionedEdge[], headers: Rectangle[], channels: ReadonlyMap<PositionedEdge, { direction: Direction }>, direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames, fail?: (reason: string) => never, keep: (edge: PositionedEdge) => boolean = () => false): void {
+function seatHandoffLabels<Node extends SwimlaneNodeData, Group extends SwimlaneGroupData<Group>, Edge extends SwimlaneEdgeData>(nodes: Node[], edges: Edge[], headers: Rectangle[], channels: ReadonlyMap<Edge, { direction: Direction }>, direction: Direction, style: ReturnType<typeof resolveRenderStyle>, frames: SwimlaneFrames, fail: ((reason: string) => never) | undefined, keep: (edge: Edge) => boolean, access: SwimlaneAccess<Node, Group, Edge, unknown>): void {
   // Every caption participates: an ordinary route can approach an occurrence
   // channel, and two independent midpoint choices can cover each other's ink.
-  const original = new Map(edges.map(edge => [edge, edge.labelPosition])), kept = new Set(edges.filter(edge => edge.labelPosition && keep(edge)))
-  for (const edge of edges) if (!kept.has(edge)) delete edge.labelPosition
+  const original = new Map(edges.map(edge => [edge, access.label(edge)])), kept = new Set(edges.filter(edge => access.label(edge) && keep(edge)))
+  for (const edge of edges) if (!kept.has(edge)) access.deleteLabel(edge)
   for (const edge of edges) {
     if (!edge.label || edge.style === 'invisible' || kept.has(edge)) continue
     const painted = (point: Point) => paintedCaption(edge, point, style)
-    const seats = bundledLabelCandidates(edge, edge.points, nodes, channels.get(edge)?.direction ?? direction, style, (_edge, point) => {
+    const seats = access.candidates(edge, access.points(edge), nodes, channels.get(edge)?.direction ?? direction, style, (_edge, point) => {
       const box = painted(point)
-      if (headers.some(header => boxesWithinGap(box, header, 2)) || nodes.some(node => boxesWithinGap(box, node, 2))) return false
+      if (headers.some(header => boxesWithinGap(box, header, 2)) || nodes.some(node => boxesWithinGap(box, access.frame(node), 2))) return false
       if (edges.some(other => {
-        if (other === edge || !other.label || !other.labelPosition) return false
-        const pill = labelBoxAt(other, other.labelPosition, style), halo = labelHaloExtension(other, style.lineWidth)
+        if (other === edge || !other.label || !access.label(other)) return false
+        const pill = labelBoxAt(other, access.label(other)!, style), halo = labelHaloExtension(other, style.lineWidth)
         return boxesWithinGap(box, { x: pill.x - halo, y: pill.y - halo, width: pill.width + halo * 2, height: pill.height + halo * 2 }, 2)
       })) return false
-      return !labelTouchesNeighborRoute(edge, { x: box.x, y: box.y, w: box.width, h: box.height }, edges)
+      return !access.neighbor(edge, { x: box.x, y: box.y, w: box.width, h: box.height }, edges)
     })
     const seat = seats.find(candidate => clearOfFrames(painted(candidate.point), frames)) ?? seats[0]
-    if (seat) edge.labelPosition = seat.point
+    if (seat) access.setLabel(edge, seat.point)
     else if (fail) fail('hand-off caption has no clear owned segment')
-    else edge.labelPosition = original.get(edge)
+    else access.setLabel(edge, original.get(edge))
   }
 }
 
@@ -1074,7 +1054,7 @@ function seatHandoffLabels(nodes: PositionedNode[], edges: PositionedEdge[], hea
  * contact sits between the face's centre, where ordinary routes meet it, and
  * the loop's own face or corner, so a loop arrives on its own terminal. */
 type LoopAt = RouterDirection | 'SE' | 'SW' | 'NW' | 'NE'
-type SelfLoopPlan = { at: LoopAt; loops: PositionedEdge[]; clear: boolean }
+type SelfLoopPlan<Edge extends SwimlaneEdgeData> = { at: LoopAt; loops: Edge[]; clear: boolean }
 /** Quarter turns clockwise from the south face (and south-east corner), where
  * a loop leaves east and returns west (or south), clockwise. */
 const LOOP_TURNS: Record<LoopAt, number> = { S: 0, W: 1, N: 2, E: 3, SE: 0, SW: 1, NW: 2, NE: 3 }
@@ -1090,8 +1070,8 @@ function turned(side: RouterDirection, turns: number): RouterDirection {
  * a face with no route at its centre and no contacts spread over it or its
  * neighbours' halves, else a corner. Only where every place is taken does a
  * loop enclose (and so cross) the fewest other routes. */
-function selfLoopPlans(graph: MermaidGraph, edges: readonly PositionedEdge[], pairs: ReadonlyMap<string, PositionedEdge[]>, owners: ReadonlyMap<string, number>, horizontal: boolean, portSide: (id: string, other: string, end: 'source' | 'target') => RouterDirection): Map<string, SelfLoopPlan> {
-  const plans = new Map<string, SelfLoopPlan>()
+function selfLoopPlans<Edge extends SwimlaneEdgeData>(graph: MermaidGraph, edges: readonly Edge[], pairs: ReadonlyMap<string, Edge[]>, owners: ReadonlyMap<string, number>, horizontal: boolean, portSide: (id: string, other: string, end: 'source' | 'target') => RouterDirection): Map<string, SelfLoopPlan<Edge>> {
+  const plans = new Map<string, SelfLoopPlan<Edge>>()
   for (const pair of pairs.values()) if (pair[0]!.source === pair[0]!.target && graph.nodes.has(pair[0]!.source)) plans.set(pair[0]!.source, { at: 'S', loops: pair, clear: true })
   if (!plans.size) return plans
   // Ordinary routes meet a face at its centre; occurrence contacts spread
@@ -1135,7 +1115,7 @@ function selfLoopPlans(graph: MermaidGraph, edges: readonly PositionedEdge[], pa
  * beyond the face, far enough for its complete caption. Inner loops meet
  * nearer the face and run nearer it, so nested loops never cross. `reach` is
  * how far the loops extend beyond each actual face. */
-function selfLoopGeometry(plan: SelfLoopPlan, width: number, height: number, style: ReturnType<typeof resolveRenderStyle>, stubGap: number) {
+function selfLoopGeometry<Edge extends SwimlaneEdgeData>(plan: SelfLoopPlan<Edge>, width: number, height: number, style: ReturnType<typeof resolveRenderStyle>, stubGap: number) {
   const turns = LOOP_TURNS[plan.at], corner = plan.at.length === 2, level = turns % 2 === 0
   const a = (level ? width : height) / 2, b = (level ? height : width) / 2, count = plan.loops.length
   let s = 0, d = 0, previous = 0
@@ -1161,17 +1141,17 @@ function selfLoopGeometry(plan: SelfLoopPlan, width: number, height: number, sty
 
 /** Each loop leaves and returns through its own contacts, along its own
  * channel; the space the loops enclose is reserved from other routes. */
-function selfLoopChannels(node: PositionedNode, plan: SelfLoopPlan, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, channels: Map<PositionedEdge, HandoffChannel>): void {
-  const { turns, corner, a, b, loops } = selfLoopGeometry(plan, node.width, node.height, style, stubGap)
-  const cx = node.x + node.width / 2, cy = node.y + node.height / 2
+function selfLoopChannels<Node extends SwimlaneNodeData, Group extends SwimlaneGroupData<Group>, Edge extends SwimlaneEdgeData>(node: Node, plan: SelfLoopPlan<Edge>, style: ReturnType<typeof resolveRenderStyle>, stubGap: number, channels: Map<Edge, HandoffChannel>, access: SwimlaneAccess<Node, Group, Edge, unknown>): void {
+  const { turns, corner, a, b, loops } = selfLoopGeometry<Edge>(plan, access.frame(node).width, access.frame(node).height, style, stubGap)
+  const cx = access.frame(node).x + access.frame(node).width / 2, cy = access.frame(node).y + access.frame(node).height / 2
   const at = (u: number, v: number): Point => {
     const [x, y] = turns === 0 ? [u, v] : turns === 1 ? [-v, u] : turns === 2 ? [-u, -v] : [v, -u]
     return { x: cx + x, y: cy + y }
   }
-  const boundary = shapeRoutingProfile(node).boundary
+  const boundary = shapeRoutingProfile(access.shape(node)).boundary
   const contact = (side: RouterDirection, point: Point, lead: number): Terminal => {
     const port = pointOnRoutingBoundary(boundary, side, side === 'E' || side === 'W' ? point.y : point.x) ?? point
-    return { ...terminal(node, port, side, stubGap), lead: terminal(node, port, side, lead).stub }
+    return { ...terminal(access.frame(node), port, side, stubGap), lead: terminal(access.frame(node), port, side, lead).stub }
   }
   const exit = turned('E', turns), entry = turned(corner ? 'S' : 'W', turns), last = loops.at(-1)!
   // Other routes keep their spacing from the loops' outer runs; the inner

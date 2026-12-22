@@ -169,15 +169,44 @@ export function graphWithNodeFontText(graph: MermaidGraph, style: ResolvedRender
 
 /** Prepared text survives all subsequent geometry-only passes. */
 export function retainGraphText(positioned: Pick<PositionedGraph, 'nodes' | 'edges' | 'groups'>, style: ResolvedRenderStyle): void {
-  for (const node of positioned.nodes) {
-    node.labelBlock ??= graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
-    if (node.icon && !node.iconFallbackBlock && !resolveMindmapIcon(node.icon)) node.iconFallbackBlock = preparePixelText(iconFallbackToken(node.icon), { fontSize: 10, fontWeight: 400 })
+  retainGraphTextRead({ nodes: () => positioned.nodes, edges: () => positioned.edges, groups: () => positioned.groups,
+    node: node => node, edge: edge => edge, group: group => group, children: group => group.children,
+    nodeBlock(node, block) { node.labelBlock = block }, iconBlock(node, block) { node.iconFallbackBlock = block },
+    edgeBlock(edge, block) { edge.labelBlock = block }, groupBlock(group, block) { group.labelBlock = block }, groupHeader(group, height) { group.headerHeight = height },
+  }, style)
+}
+
+export interface GraphTextRetentionRead<Node, Edge, Group> {
+  nodes(): readonly Node[]
+  edges(): readonly Edge[]
+  groups(): readonly Group[]
+  node(node: Node): Pick<PositionedGraph['nodes'][number], 'label' | 'labelContent' | 'labelBlock' | 'icon' | 'iconFallbackBlock'>
+  edge(edge: Edge): Pick<PositionedGraph['edges'][number], 'label' | 'labelContent' | 'labelBlock'>
+  group(group: Group): Pick<PositionedGroup, 'label' | 'labelContent' | 'labelBlock' | 'concurrencyRegion' | 'headerMinHeight'>
+  children(group: Group): readonly Group[]
+  nodeBlock(node: Node, block: PixelTextBlock): void
+  iconBlock(node: Node, block: PixelTextBlock): void
+  edgeBlock(edge: Edge, block: PixelTextBlock): void
+  groupBlock(group: Group, block: PixelTextBlock): void
+  groupHeader(group: Group, height: number): void
+}
+
+/** Original retention and header update order over actual prepared records. */
+export function retainGraphTextRead<Node, Edge, Group>(read: GraphTextRetentionRead<Node, Edge, Group>, style: ResolvedRenderStyle): void {
+  for (const node of read.nodes()) {
+    const block = read.node(node).labelBlock
+    if (block === undefined || block === null) read.nodeBlock(node, graphTextBlock(resolveLabelContent(read.node(node).label, read.node(node).labelContent), style, 'node'))
+    if (read.node(node).icon && !read.node(node).iconFallbackBlock && !resolveMindmapIcon(read.node(node).icon!)) read.iconBlock(node, preparePixelText(iconFallbackToken(read.node(node).icon!), { fontSize: 10, fontWeight: 400 }))
   }
-  for (const edge of positioned.edges) if (edge.label !== undefined) edge.labelBlock ??= graphTextBlock(resolveLabelContent(edge.label, edge.labelContent), style, 'edge')
-  const group = (value: PositionedGroup): void => {
-    value.labelBlock ??= graphTextBlock(resolveLabelContent(value.label, value.labelContent), style, 'group')
-    value.headerHeight = groupHeaderHeight(value, style, value.labelBlock)
-    value.children.forEach(group)
+  for (const edge of read.edges()) if (read.edge(edge).label !== undefined) {
+    const block = read.edge(edge).labelBlock
+    if (block === undefined || block === null) read.edgeBlock(edge, graphTextBlock(resolveLabelContent(read.edge(edge).label!, read.edge(edge).labelContent), style, 'edge'))
   }
-  positioned.groups.forEach(group)
+  const group = (value: Group): void => {
+    const block = read.group(value).labelBlock
+    if (block === undefined || block === null) read.groupBlock(value, graphTextBlock(resolveLabelContent(read.group(value).label, read.group(value).labelContent), style, 'group'))
+    read.groupHeader(value, groupHeaderHeight(read.group(value), style, read.group(value).labelBlock))
+    read.children(value).forEach(group)
+  }
+  read.groups().forEach(group)
 }
