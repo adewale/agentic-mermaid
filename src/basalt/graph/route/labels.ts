@@ -17,7 +17,6 @@ export type CaptionPlacementResult = { status: 'completed' }
  * No caller-owned replacement setters or positioned geometry are authority. */
 export function createRouteCaptionContext(state: RouteStorage) {
   const input = (state).lanes, producer = (state), nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), groups = input.groupRoots
-  const references = new WeakMap<readonly Point[], object>()
   const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
   const shape = (at: number) => { const row = input.nodes[at]!; return { ...box(row.box), ...row.source, inlineStyle: row.inlineStyle } }
   const edge = (at: number) => {
@@ -27,7 +26,7 @@ export function createRouteCaptionContext(state: RouteStorage) {
 
     return { ...value, labelBlock: row.labelBlock }
   }
-  const points = (at: number): readonly Point[] => { const values = input.pathPoints(input.edges[at]!.path); references.set(values, input.sourceReferences(at).points); return values }
+  const points = (at: number): readonly Point[] => input.pathPoints(input.edges[at]!.path)
   const label = (at: number) => { const atPoint = input.edges[at]!.label; return atPoint === undefined ? undefined : input.point(atPoint) }
   const group = (at: number) => { const row = input.groups[at]!; return { ...box(row.box), id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle } }
   const access = { nodes, edges, groups, id: (at: number) => input.nodes[at]!.source.id, shape, edge, points, label, group, children: (at: number) => input.groups[at]!.children,
@@ -40,7 +39,7 @@ export function createRouteCaptionContext(state: RouteStorage) {
   }
   const revision = (at: number) => recordRevision(revisionRecord(at)), same = (prior: ReturnType<typeof recordRevision>, at: number) => sameRevision(prior, revisionRecord(at))
   const shafts = (pay: (units: number) => boolean) => labelGeometryShafts({ read: route, owned: input.ownsInputs,
-    pointsReference: (_at, values) => references.get(values) ?? values,
+    pointsReference: (_at, values) => values,
     anchorReference: at => input.sourceReferences(at).label,
     hasCertificate: at => 'routeCertificate' in input.edges[at]!.presentation, revision, sameRevision: same,
   }, input.style, pay, 'route-finishing')
@@ -66,7 +65,7 @@ export function createRouteCaptionContext(state: RouteStorage) {
       const plan = lanes.allocatePorts!(); return at => plan.byEdge.get(at)
     }, setClaim: producer.setRouteCertificate }, close)
   }
-  return { state, input, producer, access, points, label, route, revision, sameRevision: same, shafts, paint, recertify, scan, pointsReference: (values: readonly Point[]) => references.get(values) ?? values }
+  return { state, input, producer, access, points, label, route, revision, sameRevision: same, shafts, paint, recertify, scan, pointsReference: (values: readonly Point[]) => values }
 }
 export type RouteCaptionContext = ReturnType<typeof createRouteCaptionContext>
 
