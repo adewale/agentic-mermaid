@@ -1399,6 +1399,9 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       { source: 'flowchart LR\nA[Alpha]', options: {} },
       { source: 'flowchart LR\nsubgraph outer [Actual outer]\nsubgraph inner [Actual inner]\nA[Alpha] -->|Read| B(Beta)\nend\nend', options: { shadow: true } },
       { source: 'flowchart LR\nA@{shape:docs,label:"Sheets"} --> B@{shape:delay,label:"Delay"}', options: {} },
+      { source: '---\ntitle: Existing State note title\n---\nstateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote right of A : Genuine prepared note', options: {}, notes: true },
+      { source: 'stateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote left of Composite : Group note', options: { shadow: true, idPrefix: 'notes-' }, notes: true },
+
       { source: 'flowchart LR\nA@{icon:"book",label:"Known"} --> B@{icon:"fa:user",label:"Fallback"} --> I@{img:"https://example.test/a.png",label:"Image"}', options: {} },
 
       { source: 'flowchart LR\nA o--o B\nA x--x B', options: {} },
@@ -1406,9 +1409,10 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       { source: '---\ntitle: Actual title\n---\nflowchart LR\nA -->|Caption| B', options: { style: { roles: { edge: { bendRadius: 7.125 } } } } },
       { source: 'flowchart LR\nA -->|Actual retained block| B', options: {}, points: 28005 },
       { source: 'flowchart LR\nA -->|Actual retained block| B', options: { style: { roles: { edge: { bendRadius: .125 } } } }, points: 19995, sourceRefuses: true },
-    ] satisfies Array<{ source: string; options: RenderOptions; points?: number; sourceRefuses?: true }>
+    ] satisfies Array<{ source: string; options: RenderOptions; points?: number; sourceRefuses?: true; notes?: true }>
     for (const fixture of fixtures) {
-      const { source, options } = fixture, value = nativeRouteRequest(source, options)
+      const { source, options } = fixture, value = nativeRouteRequest(source, options, {}, fixture.notes ? state => placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin) : undefined)
+      if (fixture.notes) { expect(value.state.notes.some(note => note.leader !== undefined)).toBe(true); expect(value.state.edges.length).toBeGreaterThan(0) }
       if (fixture.points !== undefined) {
         const count = fixture.points, route = value.state.pathPoints(value.state.edges[0]!.path), first = route[0]!, last = route.at(-1)!
         value.state.setRoute(0, Array.from({ length: count }, (_, at) => ({ x: first.x + (last.x - first.x) * at / (count - 1), y: first.y + (last.y - first.y) * at / (count - 1) + (at > 0 && at < count - 1 && at % 2 ? 1 : 0) })))
