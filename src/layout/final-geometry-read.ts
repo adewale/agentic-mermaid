@@ -23,7 +23,7 @@ export function positionedHeaderRouteFindings(positioned: PositionedGraph, style
   return layoutHeaderRouteFindings(positionedFinalRead(positioned, style), ownership)
 }
 
-export function layoutHeaderRouteFindings<Node, Edge, Group, Note>(read: FinalLayoutRead<Node, Edge, Group, Note>, ownership = true): CertificationFinding[] {
+export function layoutHeaderRouteFindings<Node, Edge, Group, Note>(read: Pick<FinalLayoutRead<Node, Edge, Group, Note>, 'groups' | 'edges' | 'warnings' | 'concurrency' | 'header' | 'groupWidth' | 'groupId' | 'edge' | 'points' | 'sideHeader' | 'entersOrLeaves' | 'children'>, ownership = true): CertificationFinding[] {
   const failures: CertificationFinding[] = []
   const enters = (a: Point, b: Point, box: Rectangle): boolean => segmentEntersBox(a.x, a.y, b.x, b.y, box)
   const inside = (p: Point, box: Rectangle): boolean => p.x > box.x && p.x < box.right && p.y > box.y && p.y < box.bottom
