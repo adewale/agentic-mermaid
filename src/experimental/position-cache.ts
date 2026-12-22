@@ -492,23 +492,26 @@ export function retainDirectDrawingForOwner(request: object, entry: DirectDrawin
     // Reserve 8 KiB without a fresh walk. Recheck if certificate fields grow.
     // A nested render may already have used this snapshot or the pending slot.
     const proof = drawing.certification
-    if (proof.status !== 'passed' || proof.issues.length || proof.geometry || proof.layoutCost || proof.outputDigest
-      || residency.lastUse !== undefined || pendingDrawing !== undefined || drawings.peek(entry.key)) return
-    const weight = entry.key.length * 2 + drawing.svg.length * 4 + 8192
-    if (!drawings.canFit(entry.key, weight)) {
-      // One older finished output may make room for a new drawing.
-      // Keep the certified drawing and its recency. Test the exact combined
-      // weight before releasing anything, including on oversized misses.
-      if (weight > DRAWING_WEIGHT || !drawings.canFit(entry.key, 0)) return
-      if (!drawings.decreaseFirstWeight((key, donor) => {
-        if (!donor.finished || !drawings.canFit(key, donor.baseWeight + weight)) return
-        donor.finished = undefined
-        return donor.baseWeight
-      })) return
+    const fast = proof.status === 'passed' && !proof.issues.length && !proof.geometry && !proof.layoutCost && !proof.outputDigest
+    if (residency.lastUse !== undefined || pendingDrawing !== undefined || drawings.peek(entry.key)) return
+    if (fast) {
+      const weight = entry.key.length * 2 + drawing.svg.length * 4 + 8192
+      if (!drawings.canFit(entry.key, weight)) {
+        // One older finished output may make room for a new drawing.
+        // Keep the certified drawing and its recency. Test the exact combined
+        // weight before releasing anything, including on oversized misses.
+        if (weight > DRAWING_WEIGHT || !drawings.canFit(entry.key, 0)) return
+        if (!drawings.decreaseFirstWeight((key, donor) => {
+          if (!donor.finished || !drawings.canFit(key, donor.baseWeight + weight)) return
+          donor.finished = undefined
+          return donor.baseWeight
+        })) return
+      }
+      drawings.set(entry.key, { owner: entry.snapshot, drawing, baseWeight: weight, finished: undefined }, weight)
+      pendingDrawing = entry.key
+      return drawing
     }
-    drawings.set(entry.key, { owner: entry.snapshot, drawing, baseWeight: weight, finished: undefined }, weight)
-    pendingDrawing = entry.key
-    return drawing
+    // Other certificates keep their verdict and use ordinary measured residency.
   }
   if (residency.oversized) { observeCache('direct-drawing', 'store-skipped', 'weight-limit'); return }
   const lowerBound = residency.drawingWeight ?? entry.key.length * 2 + drawing.svg.length * 4 + 1024
@@ -528,6 +531,7 @@ export function retainDirectDrawingForOwner(request: object, entry: DirectDrawin
     observeCache('direct-drawing', 'store-skipped', 'drawing-budget'); return
   }
   drawings.set(entry.key, { owner: entry.snapshot, drawing, baseWeight: weight, finished: undefined }, weight)
+  if (entry.fresh) pendingDrawing = entry.key
   return drawing
 }
 

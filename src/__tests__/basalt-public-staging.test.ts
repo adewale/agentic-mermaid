@@ -32,3 +32,9 @@ for (const scenario of ['bypass', 'assertions']) test(`strong Scene, PNG and lay
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   expect(JSON.parse(child.stdout)).toEqual({ bypasses: scenario === 'assertions' ? 4 : 3 })
 })
+
+test('a conservative first drawing retains its exact receipt and secured output without a warm replay', async () => {
+  const child = await run(process.execPath, [program, 'native', 'conservative'], options)
+  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
+  expect(JSON.parse(child.stdout)).toEqual({ emitted: 1, checked: 1, finishedHits: 2, status: 'unverified' })
+})
