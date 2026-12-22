@@ -16,7 +16,8 @@ class Columns<Key extends ColumnKey> {
   constructor(keys: readonly Key[]) {
     this.keys = keys
     this.view = { length: 0 } as ColumnTable<Key>
-    for (const key of keys) this.view[key] = new Float64Array(8)
+    const arrays: Record<Key, Float64Array> = this.view
+    for (const key of keys) arrays[key] = new Float64Array(8)
   }
   get length(): number { return this.view.length }
   read(index: number): Record<Key, number> {
@@ -34,9 +35,10 @@ class Columns<Key extends ColumnKey> {
   append(row: Record<Key, number>): number {
     const index = this.view.length
     if (index === this.view[this.keys[0]!].length) {
+      const arrays: Record<Key, Float64Array> = this.view
       for (const key of this.keys) {
         const grown = new Float64Array(index * 2)
-        grown.set(this.view[key]); this.view[key] = grown
+        grown.set(arrays[key]); arrays[key] = grown
       }
     }
     this.write(index, row)
@@ -46,7 +48,8 @@ class Columns<Key extends ColumnKey> {
   truncate(length: number): void { this.view.length = length }
   snapshot(): ColumnTable<Key> {
     const output = { length: this.length } as ColumnTable<Key>
-    for (const key of this.keys) output[key] = this.view[key].slice(0, this.length)
+    const arrays: Record<Key, Float64Array> = output
+    for (const key of this.keys) arrays[key] = this.view[key].slice(0, this.length)
     return output
   }
 }

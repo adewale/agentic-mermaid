@@ -11,7 +11,7 @@ export interface SourceRange { start: number; end: number }
 export interface IdentityEntry {
   id: string
   role: SceneRole
-  classNames?: string[]
+  classNames?: readonly string[]
   /** Dense table indices, not generated names or inferred id-prefix parents. */
   parent?: number
   from?: number
