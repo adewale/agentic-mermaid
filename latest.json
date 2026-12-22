@@ -1,31 +1,31 @@
 {
- "when": "2026-12-22T12:24:01Z",
- "head": "a45f996fd",
+ "when": "2026-12-22T14:19:19Z",
+ "head": "2cefe8cac",
  "fixtures": {
   "base": {
-   "flowchart-7": 13.934,
-   "flowchart-50": 166.076,
-   "state": 9.927
+   "flowchart-7": 21.705,
+   "flowchart-50": 172.008,
+   "state": 10.356
   },
   "head": {
-   "flowchart-7": 22.471,
-   "flowchart-50": 236.201,
-   "state": 13.314
+   "flowchart-7": 19.544,
+   "flowchart-50": 231.124,
+   "state": 12.459
   },
   "basalt": {
-   "flowchart-7": 57.216,
-   "flowchart-50": 5394.643,
-   "state": 51.089
+   "flowchart-7": 27.317,
+   "flowchart-50": 1637.917,
+   "state": 14.882
   },
   "mermaid13": {
-   "flowchart-7": 2.039,
-   "flowchart-50": 2.818,
-   "state": 1.395
+   "flowchart-7": 1.765,
+   "flowchart-50": 3.383,
+   "state": 1.157
   },
   "pele": {
-   "flowchart-7": 0.768,
-   "flowchart-50": 2.586,
-   "state": 0.572
+   "flowchart-7": 1.015,
+   "flowchart-50": 2.546,
+   "state": 0.45
   }
  },
  "corpus": {
@@ -36,61 +36,61 @@
     "renderer": "base",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 2318,
-    "medianMs": 5.34,
+    "totalMs": 2614,
+    "medianMs": 6.14,
     "gmVsBase": 1,
-    "peakRssMB": 356,
-    "heapAfterGcMB": 62.6
+    "peakRssMB": 338.1,
+    "heapAfterGcMB": 62.1
    },
    {
     "renderer": "head",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 2435,
-    "medianMs": 5.99,
-    "gmVsBase": 1.094,
-    "peakRssMB": 388.8,
-    "heapAfterGcMB": 69.5
+    "totalMs": 2876,
+    "medianMs": 6.93,
+    "gmVsBase": 1.179,
+    "peakRssMB": 371.3,
+    "heapAfterGcMB": 69.2
    },
    {
     "renderer": "basalt",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 20837,
-    "medianMs": 14.79,
-    "gmVsBase": 3.266,
-    "peakRssMB": 472.2,
-    "heapAfterGcMB": 67
+    "totalMs": 9437,
+    "medianMs": 6.42,
+    "gmVsBase": 1.247,
+    "peakRssMB": 606.7,
+    "heapAfterGcMB": 66.9
    },
    {
     "renderer": "mermaid13",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 134,
-    "medianMs": 0.47,
-    "gmVsBase": 0.074,
-    "peakRssMB": 139.5,
+    "totalMs": 142,
+    "medianMs": 0.49,
+    "gmVsBase": 0.075,
+    "peakRssMB": 138,
     "heapAfterGcMB": 17
    },
    {
     "renderer": "pele",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 94,
-    "medianMs": 0.24,
-    "gmVsBase": 0.034,
-    "peakRssMB": 108.6,
+    "totalMs": 99,
+    "medianMs": 0.29,
+    "gmVsBase": 0.03,
+    "peakRssMB": 110.2,
     "heapAfterGcMB": 10.6
    },
    {
     "renderer": "base2",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 2221,
-    "medianMs": 5.14,
-    "gmVsBase": 0.975,
-    "peakRssMB": 358.8,
-    "heapAfterGcMB": 63
+    "totalMs": 2457,
+    "medianMs": 6.23,
+    "gmVsBase": 0.976,
+    "peakRssMB": 355.8,
+    "heapAfterGcMB": 62.8
    }
   ]
  },
@@ -101,40 +101,40 @@
    "basalt": 0
   },
   "identicalOutput": 27,
-  "timeRatio": 3.414,
+  "timeRatio": 1.678,
   "peakRssMB": {
-   "public": 297.1,
-   "basalt": 364.3
+   "public": 293.9,
+   "basalt": 478.6
   },
   "heapAfterGcMB": {
-   "public": 58.6,
-   "basalt": 56.9
+   "public": 58.4,
+   "basalt": 55.9
   },
   "worst": [
    {
-    "id": "fixture/mermaid-3856.mmd",
-    "ratio": 27.9,
-    "ms": 2835.158
-   },
-   {
     "id": "fixture/xmiksay-mermaid-397.mmd",
-    "ratio": 23.7,
-    "ms": 4650.666
+    "ratio": 12.7,
+    "ms": 2293.615
    },
    {
     "id": "fixture/pele-100.mmd",
-    "ratio": 20.4,
-    "ms": 2133.331
+    "ratio": 12.1,
+    "ms": 1418.21
+   },
+   {
+    "id": "fixture/mermaid-3856.mmd",
+    "ratio": 10.5,
+    "ms": 1220.024
    },
    {
     "id": "fixture/mermaid-4813.mmd",
-    "ratio": 15.6,
-    "ms": 424.941
+    "ratio": 7.3,
+    "ms": 193.185
    },
    {
     "id": "fixture/frankenmermaid-14.mmd",
-    "ratio": 12.2,
-    "ms": 2139.252
+    "ratio": 4.3,
+    "ms": 853.874
    }
   ]
  }
