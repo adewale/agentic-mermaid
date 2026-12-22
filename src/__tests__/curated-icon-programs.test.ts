@@ -147,8 +147,9 @@ test('known media keeps original grouped/top-label/transformed text source polic
   }
   for (const source of [
     'flowchart LR\nA@{ shape: diamond, icon: "book", label: "Mixed" }',
-    'flowchart LR\nA@{ icon: "book", img: "https://example.test/image.svg", label: "Mixed" }',
   ]) expect(() => writeCertifiedColdRouteGraphSvg(source, {}, {})).toThrow()
+  const ignoredImage = 'flowchart LR\nA@{ icon: "book", img: "https://example.test/image.svg", label: "Mixed" }'
+  expect(writeCertifiedColdRouteGraphSvg(ignoredImage, {}, {}).output.svg).toBe(renderMermaidSVG(ignoredImage))
 })
 
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
