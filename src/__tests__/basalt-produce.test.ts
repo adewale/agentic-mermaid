@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { withRouteGraphProducer, type ProducedRoute, type RouteGraphProducer, type RouteProduction } from '../basalt/graph/produce.ts'
-import { layoutGraphSync, type LayoutPassContext } from '../layout-engine.ts'
+import { layoutGraphSync, graphCandidatePolicy, groupsNarrowerThanTitlesBy, type LayoutPassContext } from '../layout-engine.ts'
 import { withLayoutPassObserver } from '../layout/pass.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import { readRouteLaneInputs } from '../basalt/graph/route/model.ts'
@@ -12,6 +12,10 @@ import { placeGraph } from '../basalt/graph/place/direct.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import { layoutPrimitiveNumber, numberMember } from '../elk-layered/kernel/json.ts'
+import { layoutCostReceipt } from '../layout/layout-cost.ts'
+import { parseMermaid } from '../parser.ts'
+import { graphGroupTitleBlocks, groupTitleWidth } from '../layout/graph-measurement.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
 
 function actual(value: ProducedRoute) {
   const { state, canvas } = value, frame = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
@@ -143,4 +147,42 @@ test('source and handle work guards preserve actual scalar Get order and refuse 
   expect(() => assertLayoutGraphWorkBy(0, { children: node => node === 0 ? children : (visited++, undefined), edgeCount: () => 0 })).toThrow()
   expect(visited).toBe(0)
   expect(() => assertLayoutGraphWork({ children: new Array(DIAGRAM_WORK_LIMITS.nodes + 1) })).toThrow()
+})
+
+test('source strategy recipes defer option reads and apply unmoved to the actual last candidate after cost truncation', () => {
+  withRouteGraphProducer('flowchart LR\nsubgraph G[Actual policy group]\nA\nend\nA --> B', {}, {}, producer => {
+    let copied = 0
+    const options = { ...producer.options, disableCorankFanIn: true, get deferredSourceField() { copied++; return 'actual option' } }
+    const policy = graphCandidatePolicy(producer.graph, options, producer.style)
+    expect(copied).toBe(0)
+    expect(policy.recipes.map(recipe => recipe.strategy)).toEqual(['default', 'separate-hierarchy'])
+    expect(policy.recipes[0]!.options()).toBe(options)
+    expect(copied).toBe(0)
+    const last = policy.recipes[1]!.options()
+    expect(copied).toBe(1); expect(last.separateHierarchy).toBe(true); expect(last.linkRankFallback).toBe('unmoved')
+    expect(policy.recipes[1]!.qualityAlternative).toBe(true)
+    expect(policy.reuse).toBeDefined(); expect(policy.allowUncertified).toBe(true)
+    expect(graphCandidatePolicy(producer.graph, { ...options, layoutSafety: 'strict' }, producer.style).allowUncertified).toBe(false)
+    const lines = ['flowchart LR', ...Array.from({ length: 50 }, (_, at) => `N${at}`)]
+    for (let at = 0; at < 50; at++) for (let other = at + 1; other < 50; other++) lines.push(`N${at} --> N${other}`)
+    const graph = parseMermaid(lines.join('\n')), cost = layoutCostReceipt(graph)
+    if (!cost) throw new Error('Expected actual source cost threshold')
+    const bounded = graphCandidatePolicy(graph, { layoutCost: cost }, producer.style, cost)
+    expect(bounded.recipes.length).toBe(cost.maxCandidates)
+    expect(bounded.recipes.at(-1)!.options().linkRankFallback).toBe('unmoved')
+    expect(bounded.recipes[0]!.options().linkRankFallback).toBeUndefined()
+    expect(bounded.reuse).toBeUndefined()
+  })
+})
+
+test('the original title-readability predicate consumes genuine live group widths and keeps its half-pixel boundary', () => {
+  withRouteGraphProducer('flowchart LR\nsubgraph G[Actual long source title]\nA\nend\nA --> B', {}, {}, producer => {
+    const { state } = producer.read(producer.produce()), input = readRouteLaneInputs(state), at = input.groups.findIndex(group => group.id === 'G'), group = input.groups[at]!, raw = producer.graph.subgraphs.find(group => group.id === 'G')!
+    const width = groupTitleWidth(raw, producer.style, graphGroupTitleBlocks(producer.graph, producer.style).get(raw.id)), box = state.box(group.box)
+    const read = { id: (at: number) => input.groups[at]!.id, width: (at: number) => input.geometry.boxes.width[input.groups[at]!.box]!, children: (at: number) => input.groups[at]!.children }
+    state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...rectangleFromSize(box.x, box.y, width - 0.5, box.height) })
+    expect(groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, read)).toBe(false)
+    state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...rectangleFromSize(box.x, box.y, width - 0.625, box.height) })
+    expect(groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, read)).toBe(true)
+  })
 })
