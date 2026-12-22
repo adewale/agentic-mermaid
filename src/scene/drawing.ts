@@ -1,3 +1,5 @@
+import type { GroupLanePathProgram, GroupLaneFrame } from './group-lane-path.ts'
+import type { Rectangle } from '../shared/rectangle.ts'
 import type { CuratedIconPath } from '../shared/curated-icon-programs.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import type { EdgeMarker, EdgeStyle, NodeShape, PositionedDiagram, PositionedEdge, PositionedGroup, PositionedStateNote, Point, FlowchartImageFrame, RenderContext } from '../types.ts'
@@ -110,7 +112,7 @@ export interface GraphGroupDrawingFactory<T, Ref> {
   frame(reference: Ref): Readonly<{ x: number; y: number; width: number; height: number }>
   children(reference: Ref): readonly Ref[]
   header(reference: Ref, style: Parameters<typeof graphGroupHeader>[1]): ReturnType<typeof graphGroupHeader>
-  shape(marks: DrawingFactory<T>, reference: Ref, fields: Parameters<typeof marks.shape>[0], sourceBody: 'full-frame' | 'derived'): T
+  shape(marks: DrawingFactory<T>, reference: Ref, fields: Parameters<typeof marks.shape>[0], sourceBody: 'full-frame' | 'derived', path?: GroupLanePathProgram<GroupLaneFrame, Rectangle>): T
   text(marks: DrawingFactory<T>, reference: Ref, fields: Parameters<typeof marks.text>[0]): T
   band(marks: DrawingFactory<T>, reference: Ref, recipe: GraphHeaderBandRecipe): T
 }
