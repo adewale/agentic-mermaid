@@ -1,11 +1,11 @@
 import { buildInkTree, createInkIndex, chargeInkSort, type InkTree } from '../shared/ink-index.ts'
 import type { RenderedLayout } from '../agent/types.ts'
-import { connectorMarkerPaintRegions, connectorStrokeHasJoins, expandSceneBounds, paintedStrokeExtent, unionSceneBounds, transformedBounds, visitTypedPathSegments, type ConnectorMarkerPaintRegion, type TypedPathSegment } from './bounds.ts'
+import { connectorMarkerPaintRegions, expandSceneBounds, paintedStrokeExtent, unionSceneBounds, transformedBounds, visitTypedPathSegments, type ConnectorMarkerPaintRegion, type TypedPathSegment } from './bounds.ts'
 import { convexPolygonsOverlap, type Point2D } from '../shared/transformed-bounds.ts'
 import { rectangleFromEdges, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
 import { createInlineColorAttributeResolver, resolveInlineColorAttribute } from '../theme.ts'
 import { tryParseCssColor, type RgbaColor } from '../shared/color-math.ts'
-import { inspectScenePaintGeometry, paintPrimitiveReadSource, scenePrimitiveMatrix, scenePrimitiveSketchInk, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed, sceneGroupOpacity, type ScenePaintGeometryInspection, type DirectConnectorPaintSource, type PaintGeometryRead, type PaintPathRead, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
+import { inspectScenePaintGeometry, paintPrimitiveReadSource, connectorPaintRead, scenePrimitiveMatrix, scenePrimitiveSketchInk, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed, sceneGroupOpacity, type ScenePaintGeometryInspection, type DirectConnectorPaintSource, type ConnectorPaintRead, type PaintGeometryRead, type PaintPathRead, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
 import type { MarkPaint, SceneDoc, SceneOwner, ScenePoint, SceneTransform, MarkerDescriptor } from './ir.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
@@ -1307,13 +1307,14 @@ function outsideFilledBody(surface: Surface, bounds: Rectangle, attached: boolea
     // A polyline strokes its runs and fills the polygon it closes implicitly.
     // Only stroke ink grown above, or none, is proved here: an owned border
     // contact along an open run is not admitted.
+    const sourcePoints = g.kind === 'polygon' || g.kind === 'polyline' ? g.points() : undefined
     if (g.kind === 'polyline') {
       if (strokeExtent > 0 && !strokeInk && overlaps(painted, bounds)) return false
-      if (strokeInk && !g.points().every((a, i) => i === 0 || apart([g.points()[i - 1]!, a], 0))) return false
+      if (strokeInk && !sourcePoints!.every((a, i) => i === 0 || apart([sourcePoints![i - 1]!, a], 0))) return false
       if (!possibleShapeFill(g, paint)) return true
     }
     // A polygon as the renderers stroke it: repeated vertices skipped.
-    const points = g.kind === 'rect' ? [{ x: g.x(), y: g.y() }, { x: rectRight(g), y: g.y() }, { x: rectRight(g), y: rectBottom(g) }, { x: g.x(), y: rectBottom(g) }] : g.kind === 'polygon' || g.kind === 'polyline' ? strokeRing(g.points(), true).points : undefined
+    const points = g.kind === 'rect' ? [{ x: g.x(), y: g.y() }, { x: rectRight(g), y: g.y() }, { x: rectRight(g), y: rectBottom(g) }, { x: g.x(), y: rectBottom(g) }] : g.kind === 'polygon' || g.kind === 'polyline' ? strokeRing(sourcePoints!, true).points : undefined
     if (!points || points.length < 3 || points.length > 64) return false
     const direction = Math.sign(ringArea(points))
     if (!direction) return false
@@ -1440,7 +1441,7 @@ function sameSum(total: number, a: number, b: number): boolean {
  * written routes must share the same nonzero cardinal direction and axial
  * anchor. The emitted region supplies witnesses AND broadphase bounds, not
  * just a clipping exemption downstream of a raw-coordinate spatial lookup. */
-function emittedEndpointMarker(node: DirectConnectorPaintSource, marker: MarkerDescriptor | undefined, raw: ConnectorMarkerPaintRegion, work: () => boolean): { region: ConnectorMarkerPaintRegion; clipped: Rectangle; pieces: () => readonly MarkerPaintPiece[] | undefined } | undefined {
+function emittedEndpointMarker(node: ConnectorPaintRead, marker: MarkerDescriptor | undefined, raw: ConnectorMarkerPaintRegion, work: () => boolean): { region: ConnectorMarkerPaintRegion; clipped: Rectangle; pieces: () => readonly MarkerPaintPiece[] | undefined } | undefined {
   const { position, anchor } = raw
   for (let i = 0; i < 18; i++) if (!work()) return undefined
   if (!marker || position === 'mid' || node.transform || node.route.closed || node.stroke.nonScaling
@@ -1460,18 +1461,19 @@ function emittedEndpointMarker(node: DirectConnectorPaintSource, marker: MarkerD
     return true
   }
   if (geometry.kind === 'line') {
-    if (!take(position === 'start' ? geometry.x1 : geometry.x2, position === 'start' ? geometry.y1 : geometry.y2)) return undefined
-    take(position === 'start' ? geometry.x2 : geometry.x1, position === 'start' ? geometry.y2 : geometry.y1)
+    if (!take(position === 'start' ? geometry.x1() : geometry.x2(), position === 'start' ? geometry.y1() : geometry.y2())) return undefined
+    take(position === 'start' ? geometry.x2() : geometry.x1(), position === 'start' ? geometry.y2() : geometry.y1())
   } else if (geometry.kind === 'polyline') {
-    for (let i = 0; i < geometry.points.length; i++) {
-      const point = geometry.points[position === 'start' ? i : geometry.points.length - i - 1]!
+    const points = geometry.points()
+    for (let i = 0; i < points.length; i++) {
+      const point = points[position === 'start' ? i : points.length - i - 1]!
       if (!take(point.x, point.y)) break
     }
   } else if (geometry.kind === 'path') {
     // A path's marker follows its end segment's own direction there: a
     // cubic's nearest distinct control point. Only that segment is read.
     let end: readonly ScenePoint[] | undefined
-    if (!visitTypedPathSegments(geometry.d, part => {
+    if (!paintPathSegments(geometry.path(), part => {
       const points = part.cubic ?? part.line
       if (!points || !work()) return false
       if (position === 'end' || !end) end = points
@@ -1656,6 +1658,9 @@ export interface MarkerPolygonProof {
  * Consumers may share their guarded color resolver; direct calls resolve live.
  */
 export function prepareMarkerPolygonInk(scene: Pick<DirectPaintHeader, 'colors'>, node: DirectConnectorPaintSource, marker: MarkerDescriptor | undefined, position: 'start' | 'mid' | 'end', work: () => boolean, resolveColor: ((value: string) => string | undefined) | undefined = undefined): MarkerPolygonProof | undefined {
+  return prepareReadMarkerPolygonInk(scene, connectorPaintRead(node), marker, position, work, resolveColor)
+}
+function prepareReadMarkerPolygonInk(scene: Pick<DirectPaintHeader, 'colors'>, node: ConnectorPaintRead, marker: MarkerDescriptor | undefined, position: 'start' | 'mid' | 'end', work: () => boolean, resolveColor: ((value: string) => string | undefined) | undefined = undefined): MarkerPolygonProof | undefined {
   const pay = (count: number): boolean => { for (let i = 0; i < count; i++) if (!work()) return false; return true }
   if (!pay(3) || !marker || position === 'mid' || (marker.geometry?.kind !== 'polygon' && marker.geometry?.kind !== 'polyline') || marker.geometry.points.length < 3 || marker.geometry.points.length > 64
     || node.transform
@@ -1682,11 +1687,12 @@ export function prepareMarkerPolygonInk(scene: Pick<DirectPaintHeader, 'colors'>
     return true
   }
   if (geometry.kind === 'line') {
-    take(position === 'start' ? geometry.x1 : geometry.x2, position === 'start' ? geometry.y1 : geometry.y2)
-    take(position === 'start' ? geometry.x2 : geometry.x1, position === 'start' ? geometry.y2 : geometry.y1)
+    take(position === 'start' ? geometry.x1() : geometry.x2(), position === 'start' ? geometry.y1() : geometry.y2())
+    take(position === 'start' ? geometry.x2() : geometry.x1(), position === 'start' ? geometry.y2() : geometry.y1())
   } else if (geometry.kind === 'polyline') {
-    for (let i = 0; i < geometry.points.length; i++) {
-      const p = geometry.points[position === 'start' ? i : geometry.points.length - i - 1]!
+    const points = geometry.points()
+    for (let i = 0; i < points.length; i++) {
+      const p = points[position === 'start' ? i : points.length - i - 1]!
       if (!take(p.x, p.y)) break
     }
   } else return undefined
@@ -2172,7 +2178,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     }
     return budget.exhausted || (endpointRoles.get(id)?.size ?? 0) > 1
   }
-  const endpointRelation = (connector: DirectConnectorPaintSource, owner: SceneOwner): 'attached' | 'unrelated' | 'ambiguous' => {
+  const endpointRelation = (connector: ConnectorPaintRead, owner: SceneOwner): 'attached' | 'unrelated' | 'ambiguous' => {
     let ambiguous = false
     for (const [id, anchor] of [[connector.endpoints.from, connector.endpoints.start], [connector.endpoints.to, connector.endpoints.end]] as const) {
       if (id !== owner.id) continue
@@ -2284,7 +2290,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     const matrix = scenePrimitiveMatrix(primitive)!
     const [a, b, c, d, e, f] = matrix
     const transform: SceneTransform = { kind: 'matrix', a, b, c, d, e, f }
-    const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
+    const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, node.hasJoins())
     if (extent === undefined) { unmeasuredPaint(primitive.id, 'Final connector stroke has no bounded cap/join extent'); continue }
     const visit = (part: TypedPathSegment, ends: number | readonly [number, number] = extent): boolean => {
       if (!work()) return false
@@ -2318,9 +2324,9 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     }
     const geometry = node.route.geometry
     if (geometry.kind === 'path') {
-      if (!visitTypedPathSegments(geometry.d, visit, work) && !budget.exhausted) unmeasuredPaint(primitive.id, 'Final connector segments could not be measured from typed path geometry')
+      if (!paintPathSegments(geometry.path(), visit, work) && !budget.exhausted) unmeasuredPaint(primitive.id, 'Final connector segments could not be measured from typed path geometry')
     } else {
-      const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.points
+      const points = geometry.kind === 'line' ? [{ x: geometry.x1(), y: geometry.y1() }, { x: geometry.x2(), y: geometry.y2() }] : geometry.points()
       const reach = openPolylineReach(points, node.route.closed === true, width, node.stroke, extent, skippableSegment(leastStretch(matrix)))
       for (let i = 1; i < points.length; i++) {
         const first = points[i - 1]!, last = points[i]!
@@ -2416,9 +2422,9 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       if (width === 0 && sketched !== 'filled' || opacity === 0 || node.stroke.color === 'none' || node.stroke.color === 'transparent') continue
       const color = resolveInlineColorAttribute(node.stroke.color, scene.colors)
       if (color && tryParseCssColor(color)?.[3] === 0) continue
-      const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
+      const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, node.hasJoins())
       const geometry = node.route.geometry
-      const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.kind === 'polyline' ? geometry.points : undefined
+      const points = geometry.kind === 'line' ? [{ x: geometry.x1(), y: geometry.y1() }, { x: geometry.x2(), y: geometry.y2() }] : geometry.kind === 'polyline' ? geometry.points() : undefined
       const reach = points && extent !== undefined && Number.isFinite(width) ? openPolylineReach(points, node.route.closed === true, width, node.stroke, extent, skippableSegment(leastStretch(matrix))) : undefined
       apart = (band: Rectangle): boolean => {
         // A ribbon's region is not proved apart from what its outline encloses.
@@ -2430,7 +2436,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
           }
           return true
         }
-        return geometry.kind === 'path' && pathSegmentsApart({ kind: 'legacy', d: geometry.d }, extent, node.stroke.nonScaling, band)
+        return geometry.kind === 'path' && pathSegmentsApart(geometry.path(), extent, node.stroke.nonScaling, band)
       }
     } else if (node?.kind === 'shape' && sketched) {
       const paint = node.paint, geometry = node.geometry
@@ -2478,7 +2484,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     if (!ownInverse) continue
     const [a, b, c, d, e, f] = composeMatrices(scenePrimitiveMatrix(primitive)!, ownInverse)
     const parent: SceneTransform = { kind: 'matrix', a, b, c, d, e, f }
-    for (const marker of connectorMarkerPaintRegions(node, parent)) {
+    for (const marker of node.markerRegions(parent)) {
       if (!marker.bounds) { unmeasuredPaint(primitive.id, 'Endpoint marker has no painted footprint'); continue }
       const key = JSON.stringify([primitive.owner.id, primitive.owner.role, marker.position, marker.resource, marker.anchor, marker.repaint])
       const knownUnitScale = (typeof node.stroke.width === 'number' ? Number.isFinite(node.stroke.width) && node.stroke.width > 0 : /^\s*(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:px)?\s*$/i.test(node.stroke.width) && Number.parseFloat(node.stroke.width) > 0)
@@ -2496,7 +2502,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       const actualInk = measuredWorld && knownMapping && descriptor?.paint?.vectorEffect !== 'non-scaling-stroke' && markerHasInk(descriptor, witnesses, resolveMarkerColor, work)
       const mayFill = markerMayHaveOpaqueFill(resolveMarkerColor, descriptor, work)
       const paintIdentity = semantic && (primitive.groupOpacity ?? 1) === 1 && primitive.ancestors.length === 0 && (!node.stroke.mixBlendMode || node.stroke.mixBlendMode === 'normal') ? markerPaintIdentity(descriptor, resolveMarkerColor, work) : undefined
-      const strokeProof = semantic && exactWorld ? prepareMarkerPolygonInk(scene, node, descriptor, marker.position, work, resolveMarkerColor) : undefined
+      const strokeProof = semantic && exactWorld ? prepareReadMarkerPolygonInk(scene, node, descriptor, marker.position, work, resolveMarkerColor) : undefined
       lastMarkers.set(key, { primitive, position: marker.position, clipped: emitted?.clipped, pieces: emitted?.pieces, anchor: region.anchor, repaint: region.repaint, bounds: region.bounds!, hull: region.hull, padding: region.padding, symbolBand: region.symbolBand ?? marker.symbolBand, witnesses, actualInk, strokeProof, paintIdentity, semantic, mayFill })
     }
   }

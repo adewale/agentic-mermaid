@@ -1,6 +1,6 @@
 import { tryParseCssColor } from '../shared/color-math.ts'
 import type { ConnectorMark, Geometry, MarkPaint, SceneDoc, SceneNode, SceneOwner, SceneRole, SceneTransform, ShapeMark, TextMark } from './ir.ts'
-import { connectorInlineLabelVisualBounds, nodePaintBounds, shapePaintBounds, transformedBounds, type TypedPathSegment } from './bounds.ts'
+import { connectorInlineLabelVisualBounds, nodePaintBounds, shapePaintBounds, transformedBounds, connectorStrokeHasJoins, connectorMarkerPaintRegions, type ConnectorMarkerPaintRegion, type TypedPathSegment } from './bounds.ts'
 import { composeMatrices, IDENTITY_MATRIX, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { sceneNodeSerialization } from './serialization.ts'
 import { assertInertGroup } from './group-emission.ts'
@@ -77,13 +77,22 @@ export type PaintGeometryRead = PaintGeometryCommon & (
   | Readonly<{ kind: 'circle'; cx(): number; cy(): number; r(): number }>
   | Readonly<{ kind: 'ellipse'; cx(): number; cy(): number; rx(): number; ry(): number }>
   | Readonly<{ kind: 'line'; x1(): number; y1(): number; x2(): number; y2(): number }>
-  | Readonly<{ kind: 'polygon' | 'polyline'; points(): readonly Point2D[] }>
+  | Readonly<{ kind: 'polygon'; points(): readonly Point2D[] }>
+  | Readonly<{ kind: 'polyline'; points(): readonly Point2D[] }>
   | Readonly<{ kind: 'path'; path(): PaintPathRead }>
   | Readonly<{ kind: 'compound'; children: readonly PaintGeometryRead[] }>
 )
 export type ShapePaintRead = Omit<Extract<DirectPaintSource, { kind: 'shape' }>, 'geometry'> & { readonly geometry: PaintGeometryRead }
-export type DirectPaintReadSource = ShapePaintRead | Exclude<DirectPaintSource, { kind: 'shape' }>
+export type PaintConnectorGeometryRead = Extract<PaintGeometryRead, { kind: 'line' | 'polyline' | 'path' }>
+export type ConnectorPaintRead = Omit<DirectConnectorPaintSource, 'route'> & {
+  readonly route: Pick<DirectConnectorPaintSource['route'], 'closed'> & { readonly geometry: PaintConnectorGeometryRead }
+  hasJoins(): boolean
+  markerRegions(parent?: SceneTransform): readonly ConnectorMarkerPaintRegion[]
+}
+export type DirectPaintReadSource = ShapePaintRead | ConnectorPaintRead | Exclude<DirectPaintSource, { kind: 'shape' | 'connector' }>
 
+function geometryRead(geometry: ConnectorMark['route']['geometry']): PaintConnectorGeometryRead
+function geometryRead(geometry: Geometry): PaintGeometryRead
 function geometryRead(geometry: Geometry): PaintGeometryRead {
   const common: PaintGeometryCommon = {
     outline: () => {
@@ -103,10 +112,22 @@ function geometryRead(geometry: Geometry): PaintGeometryRead {
     case 'circle': return Object.freeze({ ...common, kind: 'circle', cx: () => geometry.cx, cy: () => geometry.cy, r: () => geometry.r })
     case 'ellipse': return Object.freeze({ ...common, kind: 'ellipse', cx: () => geometry.cx, cy: () => geometry.cy, rx: () => geometry.rx, ry: () => geometry.ry })
     case 'line': return Object.freeze({ ...common, kind: 'line', x1: () => geometry.x1, y1: () => geometry.y1, x2: () => geometry.x2, y2: () => geometry.y2 })
-    case 'polygon': case 'polyline': return Object.freeze({ ...common, kind: geometry.kind, points: () => geometry.points })
+    case 'polygon': return Object.freeze({ ...common, kind: 'polygon', points: () => geometry.points })
+    case 'polyline': return Object.freeze({ ...common, kind: 'polyline', points: () => geometry.points })
     case 'path': return Object.freeze({ ...common, kind: 'path', path: (): PaintPathRead => ({ kind: 'legacy', d: geometry.d }) })
     case 'compound': return Object.freeze({ ...common, kind: 'compound', children: Object.freeze(geometry.children.map(geometryRead)) })
   }
+}
+/** Preserve the existing connector controller behind explicit reads. The
+ * legacy adapter borrows its actual route; a written operation binding supplies
+ * corresponding source-owned scalar/command and marker-placement reads. */
+export function connectorPaintRead(source: DirectConnectorPaintSource): ConnectorPaintRead {
+  return Object.freeze({ kind: 'connector', lineStyle: source.lineStyle, endpoints: source.endpoints,
+    route: Object.freeze({ geometry: geometryRead(source.route.geometry), closed: source.route.closed }),
+    stroke: source.stroke, markers: source.markers, ...(source.transform ? { transform: source.transform } : {}),
+    hasJoins: () => connectorStrokeHasJoins(source.route),
+    markerRegions: (parent?: SceneTransform) => connectorMarkerPaintRegions(source, parent),
+  })
 }
 // Source and world transform have exactly the lifetime of this occurrence.
 // Direct inspection retains only the reduced paint fields, never a Scene node.
@@ -131,7 +152,7 @@ export function paintPrimitiveReadSource(primitive: ScenePaintGeometry): DirectP
   if (entry.reads) return entry.reads
   const source = entry.direct ?? entry.node
   if (!source) return undefined
-  entry.reads = source.kind === 'shape' ? Object.freeze({ kind: 'shape', geometry: geometryRead(source.geometry), paint: source.paint, ...(source.childPaints ? { childPaints: source.childPaints } : {}), ...(source.transform ? { transform: source.transform } : {}), ...(source.overlapGroup !== undefined ? { overlapGroup: source.overlapGroup } : {}) }) : source
+  entry.reads = source.kind === 'shape' ? Object.freeze({ kind: 'shape', geometry: geometryRead(source.geometry), paint: source.paint, ...(source.childPaints ? { childPaints: source.childPaints } : {}), ...(source.transform ? { transform: source.transform } : {}), ...(source.overlapGroup !== undefined ? { overlapGroup: source.overlapGroup } : {}) }) : source.kind === 'connector' ? connectorPaintRead(source) : source
   return entry.reads
 }
 
