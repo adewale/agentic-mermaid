@@ -4,14 +4,14 @@ import { assertBackendConformance } from '../../scene/backend.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { visitConnectorTerminalProjectionFields } from '../../scene/connector-terminal.ts'
 import { shouldDeferConnectorTerminalProjection, withDeferredTerminalProjections, payDeferredTerminalProjection } from '../../scene/deferred-terminal-projection.ts'
-import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints } from '../../scene/connector-geometry.ts'
+import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, visitConnectorPolylineGeometryFields } from '../../scene/connector-geometry.ts'
 import { semanticChildId } from '../../scene/identity.ts'
 import { resolveMindmapIconArtwork } from '../../mindmap/icons.ts'
 import type { CuratedIconPath } from '../../shared/curated-icon-programs.ts'
 import { semanticPathProgramKind, type SemanticNodePathProgram } from '../../shape-outline.ts'
 import { mapSemanticPathProgram } from './semantic-path.ts'
 import { escapeAttr, escapeDisplayAttr } from '../../multiline-utils.ts'
-import { lowerGraphConnectorDrawing, lowerGraphDrawing, plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, graphHeaderBandFields, isClassicNumericNodeShape, isOrdinaryImageNode, isUnknownIconNode, isKnownIconNode, isClassicNumericNodeBody, isNumericGraphNodeBody, isSemanticPathNodeBody, graphNodeBodyUsesSourceFrame, type GraphNodeDrawingMetadata, graphGroupChildIds } from '../../renderer.ts'
+import { lowerGraphConnectorDrawing, lowerGraphDrawing, plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, graphHeaderBandFields, graphStateNoteLeaderFields, isClassicNumericNodeShape, isOrdinaryImageNode, isUnknownIconNode, isKnownIconNode, isClassicNumericNodeBody, isNumericGraphNodeBody, isSemanticPathNodeBody, graphNodeBodyUsesSourceFrame, type GraphNodeDrawingMetadata, graphGroupChildIds } from '../../renderer.ts'
 import { isSafeActionHref } from '../../output-security.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
 import { visitDrawingHeaderFields, drawingHeaderFields, visitGraphMarkerDefinitionsParts } from '../../scene/drawing.ts'
@@ -20,7 +20,7 @@ import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
 import { payOwnedDrawingFields, payOwnedDrawingData, payOwnedDrawingRoster, payOwnedDrawingRecord, payOwnedProjectedPoints } from '../../scene/owned-data.ts'
 import { normalizeConnectorSource, visitConnectorMarkFields, writtenPoint, visitPathGeometryFields, visitDocumentStackGeometryFields, visitShapeMarkFields, visitTextMarkFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite, type ShapeMarkFields } from '../../scene/marks.ts'
 import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphNumericNodeRecipe, GraphSemanticPathNodeRecipe, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphKnownIconArtworkRecipe, GraphImagePlaceholderRecipe, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
-import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner, SceneDoc } from '../../scene/ir.ts'
+import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner, SceneDoc, ConnectorContourSemantics } from '../../scene/ir.ts'
 import { indentLines } from '../../scene/serialization.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
@@ -127,7 +127,7 @@ type PendingGraphItem = Readonly<{ sourceCapture?: boolean }> & (
   | { kind: 'leaf'; token: LabelToken }
   | { kind: 'bound-leaf'; leaf: BoundGraphLeaf }
   | { kind: 'bound-note'; reference: number; token: LabelToken }
-  | { kind: 'note-leader'; reference: number; recipe: Omit<GraphStateNoteLeaderRecipe, 'points'> }
+  | { kind: 'note-leader'; reference: number; operation: NoteLeader }
   | { kind: 'note-group'; metadata: Omit<GraphStateNoteGroupRecipe<never>, 'children'>; children: readonly ChildHandle[] }
   | { kind: 'bound-group'; owner: number; box: number; token: LabelToken | BandToken; sourceBody: 'full-frame' | 'derived' }
   | { kind: 'bound-outline'; owner: number; box: number; fields: GraphNumericNodeRecipe; sourceBody: 'full-frame' | 'derived' }
@@ -253,7 +253,7 @@ export interface WrittenGraphConnectors {
 interface SourceConnectorReference { readonly labelCount: number; readonly markers: { readonly start?: MarkerDescriptor; readonly mid: readonly MarkerDescriptor[]; readonly end?: MarkerDescriptor }; readonly captured: boolean | undefined }
 interface SourceMarkerLiteral { readonly id: string; readonly characters: number; readonly trimmedCharacters: number; readonly tags: readonly DirectPaintDefinitionTag<SourceMarkerLiteral>[] }
 interface SourceDefinitionsLiteral { readonly characters: number; tags(): Iterable<DirectPaintDefinitionTag<SourceMarkerLiteral>> }
-interface OwnedGraphRecord { readonly kind: 'record'; readonly resources: ReadonlyMap<string, MarkerDescriptor>; readonly connectors: ReadonlyMap<Operation, SourceConnectorReference>; readonly finalHeader?: Omit<SceneDoc, 'parts'>; readonly initialHeader?: Omit<SceneDoc, 'parts'> }
+interface OwnedGraphRecord { readonly kind: 'record'; readonly resources: ReadonlyMap<string, MarkerDescriptor>; readonly connectors: ReadonlyMap<object, SourceConnectorReference>; readonly finalHeader?: Omit<SceneDoc, 'parts'>; readonly initialHeader?: Omit<SceneDoc, 'parts'> }
 interface SourceOriginalLimit { readonly kind: 'path-data-length'; readonly operation: number; readonly characters: number; readonly maximum: number }
 interface OwnedGraphComponents { readonly kind: 'components'; readonly recorded: RecordedGraphConnectors; readonly definitions: SourceDefinitionsLiteral; readonly markerLiterals: ReadonlyMap<MarkerDescriptor, SourceMarkerLiteral>; readonly outsideOriginalLimits: readonly SourceOriginalLimit[] }
 // Extend the existing drawing authority; no independent output/proof registry.
@@ -408,7 +408,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   const textIndices = new Map<PixelTextBlock, number>()
   const nodeShapes = new Map<number, string>(), verticalCylinders = new Set<number>(), documentNodes = new Set<number>(), decoratedRectangles = new Map<number, 2 | 3>()
   let header: CommonDocumentRecipe | undefined, compiledHeader: CompiledCommonHeader | undefined
-  const sourceConnectorReferences = new Map<Operation, SourceConnectorReference>()
+  const sourceConnectorReferences = new Map<object, SourceConnectorReference>()
   let finalSourceHeader: Omit<SceneDoc, 'parts'> | undefined
   const operations: Operation[] = [], markers: Marker[] = [], originalMarkers = new Map<string, MarkerDescriptor>()
   let colors: Readonly<DiagramColors> | undefined
@@ -915,6 +915,82 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       return bindGroup(reference, factory.graphHeaderBand(recipe), 'derived')
     },
   }
+  const accountSourceConnector = <G extends object>(
+    operation: G, kind: 'polyline' | 'path',
+    samples: (visit: (point: Readonly<{ x: number; y: number }>) => boolean, reverse?: boolean) => boolean,
+    provided: () => readonly ConnectorContourSemantics[] | undefined, hasCurves: () => boolean,
+    sourceProgram: GraphConnectorSourceProgram, geometryProgram: GraphConnectorGeometryProgram,
+  ): void => {
+    let count = 0, first: Readonly<{ x: number; y: number }> | undefined, last: Readonly<{ x: number; y: number }> | undefined
+    samples(point => { first ??= point; last = point; count++; return true })
+    const contours = () => {
+      const contour = readConnectorContour({
+        first: () => first, last: () => last, closed: () => false, scalarLine: () => false,
+        pairs(reverse, visit, proceed = true) {
+          if (!proceed) return
+          let previous: Readonly<{ x: number; y: number }> | undefined
+          samples(point => { const keep = !previous || (reverse ? visit(point, previous) : visit(previous, point)); previous = point; return keep }, reverse)
+        },
+      })
+      return contour ? [contour] : []
+    }
+    const input = sourceProgram(operation, provided())
+    const normalized = normalizeConnectorSource(input, {
+      topology(fields) {
+        if (fields.route?.closed === true) throw new TypeError(`Connector "${fields.id}" ${kind === 'path' ? 'SVG close commands disagree with typed closed-contour semantics' : 'closed route topology requires path geometry'}`)
+        return false
+      },
+      midMarkerId() { if (input.markers?.mid?.length) refuse(); return undefined },
+      endpoints() { return { ...(first ? { start: { point: { ...first } } } : {}), ...(last ? { end: { point: { ...last } } } : {}) } },
+      contours,
+      hasCurves,
+    })
+    const readGeometry = (depth: number): void => {
+      payOwnedDrawingFields(write => geometryProgram(operation, operation, write), sourceWork.pay, depth, (key, value, childDepth) => {
+        if (key === 'd') { if (value !== operation) refuse() }
+        else if (key === 'points') { if (value !== operation) refuse(); payOwnedProjectedPoints(count, samples, sourceWork.pay, childDepth) }
+        else payOwnedDrawingData(value, sourceWork.pay, childDepth)
+      })
+    }
+    const { fields, endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit, identity, accessibility } = normalized
+    const terminalInput = {
+      geometry: fields.geometry, lineStyle: fields.lineStyle, endpoints, relationship, route, stroke,
+      markers: { ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) },
+      labels, hit, ...(fields.transform ? { transform: fields.transform } : {}), additionalDiagnostics: fields.terminalProjection?.diagnostics,
+    }
+    const deferred = shouldDeferConnectorTerminalProjection(terminalInput, () => kind)
+    // Only original constructor field references are buffered, in their
+    // source evaluation order. Geometry slots retain the emitted operation;
+    // no terminal Scene or alternate sample/geometry record is constructed.
+    const terminalFields = new Map<PropertyKey, unknown>()
+    if (!deferred) visitConnectorTerminalProjectionFields(terminalInput, {
+      kind: () => kind,
+      endpoints: () => ({ starts: first ? [{ point: { ...first }, contourIndex: 0 }] : [], ends: last ? [{ point: { ...last }, contourIndex: 0 }] : [] }),
+      midpoints: () => { if (midMarkers.length) refuse(); return [] },
+    }, false, (key, value) => terminalFields.set(key, value))
+    const readGeometryRecord = (value: object, depth: number): void => {
+      payOwnedDrawingRecord(value, sourceWork.pay, depth, (field, childDepth, key) => {
+        if (key === 'geometry') { if (field !== operation) refuse(); readGeometry(childDepth) }
+        else payOwnedDrawingData(field, sourceWork.pay, childDepth)
+      })
+    }
+    const captured = sourceFields(write => visitConnectorMarkFields(fields, endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit, identity, accessibility, (key, value) => write(key, key === 'terminalProjection' && !deferred ? operation : value)), (key, value, depth) => {
+      if (key === 'terminalProjection' && !deferred) {
+        if (value !== operation) refuse()
+        payOwnedDrawingFields(write => { for (const [field, value] of terminalFields) write(field, value) }, sourceWork.pay, depth, (field, value, childDepth) => {
+          if (field === 'geometry') { if (value !== operation) refuse(); readGeometry(childDepth) }
+          else if (field === 'hit') { if (!value || typeof value !== 'object') refuse(); readGeometryRecord(value, childDepth) }
+          else payOwnedDrawingData(value, sourceWork.pay, childDepth)
+        })
+      } else if (key === 'route' || key === 'hit') {
+        if (value !== route && value !== hit) refuse()
+        readGeometryRecord(value as object, depth)
+      } else payOwnedDrawingData(value, sourceWork.pay, depth)
+    }, false)
+    if (captured && deferred && !payDeferredTerminalProjection(sourceWork.pay)) sourceUncertain = true
+    if (!sourceWork.pay()) sourceUncertain = true
+    sourceConnectorReferences.set(operation, Object.freeze({ labelCount: labels.length, markers: Object.freeze({ ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) }), captured }))
+  }
   const noteRow = (reference: number) => native?.notes.find(note => note.reference === reference) ?? refuse()
   const noteFactory: GraphStateNoteDrawingFactory<GraphToken | null, number> & { connection(reference: number): { points: Array<{ x: number; y: number }>; role: 'node' | 'group' } | undefined } = {
     metadata: reference => noteRow(reference).metadata,
@@ -947,8 +1023,15 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       if (marks !== factory || row.leader === undefined || recipe.id !== `state-note:${note.metadata.id}:connector` || recipe.from !== note.metadata.target || recipe.to !== `state-note:${note.metadata.id}` || recipe.targetRole !== note.targetKind || recipe.paint.strokeDasharray !== '4 3') refuse()
       const start = slab.paths.pointStart[row.leader]!, count = slab.paths.pointCount[row.leader]!
       if (recipe.points.length !== count || recipe.points.some((p, at) => sourcePointRefs.get(p) !== start + at)) refuse()
-      const { points: _points, ...metadata } = recipe
-      return storePending({ kind: 'note-leader', reference, recipe: Object.freeze({ ...metadata, paint: Object.freeze({ ...recipe.paint }) }) })
+      const identity = identities.find(recipe.id, 'edge')
+      if (identity === undefined) refuse()
+      const operation: NoteLeader = Object.freeze({ owner: note.owner, identity, path: row.leader, sourceBox: note.box, targetOwner: note.targetOwner, targetKind: note.targetKind, id: recipe.id, from: recipe.from, to: recipe.to, paint: Object.freeze({ ...recipe.paint }) })
+      accountSourceConnector(operation, 'polyline', (visit, reverse = false) => {
+        if (reverse) { for (let at = recipe.points.length - 1; at >= 0; at--) if (!visit(writtenPoint(recipe.points[at]!))) return false }
+        else for (const point of recipe.points) if (!visit(writtenPoint(point))) return false
+        return true
+      }, () => undefined, () => false, geometry => graphStateNoteLeaderFields(recipe, geometry), (_d, points, write) => visitConnectorPolylineGeometryFields(points, write))
+      return storePending({ kind: 'note-leader', reference, operation })
     },
   }
   const edgeFactory: GraphEdgeDrawingFactory<GraphToken | null, number> = {
@@ -981,76 +1064,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         const commands = recipe.geometry.commands
         return visitProjectedConnectorPoints(commands.start, commands.segments, point => visit(writtenPoint(point)), .5, reverse)
       }
-      let count = 0, first: Readonly<{ x: number; y: number }> | undefined, last: Readonly<{ x: number; y: number }> | undefined
-      samples(point => { first ??= point; last = point; count++; return true })
-      const contours = () => {
-        const contour = readConnectorContour({
-          first: () => first, last: () => last, closed: () => false, scalarLine: () => false,
-          pairs(reverse, visit, proceed = true) {
-            if (!proceed) return
-            let previous: Readonly<{ x: number; y: number }> | undefined
-            samples(point => { const keep = !previous || (reverse ? visit(point, previous) : visit(previous, point)); previous = point; return keep }, reverse)
-          },
-        })
-        return contour ? [contour] : []
-      }
-      const provided = recipe.geometry.kind === 'path' ? connectorPathContours(recipe.geometry.commands.start, recipe.geometry.commands.segments).map(contour => ({ ...contour, start: writtenPoint(contour.start), end: writtenPoint(contour.end) })) : undefined
-      const input = sourceProgram(operation, provided)
-      const normalized = normalizeConnectorSource(input, {
-        topology(fields) {
-          if (fields.route?.closed === true) throw new TypeError(`Connector "${fields.id}" ${recipe.geometry.kind === 'path' ? 'SVG close commands disagree with typed closed-contour semantics' : 'closed route topology requires path geometry'}`)
-          return false
-        },
-        midMarkerId() { if (input.markers?.mid?.length) refuse(); return undefined },
-        endpoints() { return { ...(first ? { start: { point: { ...first } } } : {}), ...(last ? { end: { point: { ...last } } } : {}) } },
-        contours,
-        hasCurves() { return recipe.geometry.kind === 'path' && recipe.geometry.commands.segments.some(segment => segment.kind !== 'line') },
-      })
-      const readGeometry = (depth: number): void => {
-        payOwnedDrawingFields(write => geometryProgram(operation, operation, write), sourceWork.pay, depth, (key, value, childDepth) => {
-          if (key === 'd') { if (value !== operation) refuse() }
-          else if (key === 'points') { if (value !== operation) refuse(); payOwnedProjectedPoints(count, samples, sourceWork.pay, childDepth) }
-          else payOwnedDrawingData(value, sourceWork.pay, childDepth)
-        })
-      }
-      const { fields, endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit, identity, accessibility } = normalized
-      const terminalInput = {
-        geometry: fields.geometry, lineStyle: fields.lineStyle, endpoints, relationship, route, stroke,
-        markers: { ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) },
-        labels, hit, ...(fields.transform ? { transform: fields.transform } : {}), additionalDiagnostics: fields.terminalProjection?.diagnostics,
-      }
-      const deferred = shouldDeferConnectorTerminalProjection(terminalInput, () => recipe.geometry.kind)
-      // Only original constructor field references are buffered, in their
-      // source evaluation order. Geometry slots retain the emitted operation;
-      // no terminal Scene or alternate sample/geometry record is constructed.
-      const terminalFields = new Map<PropertyKey, unknown>()
-      if (!deferred) visitConnectorTerminalProjectionFields(terminalInput, {
-        kind: () => recipe.geometry.kind,
-        endpoints: () => ({ starts: first ? [{ point: { ...first }, contourIndex: 0 }] : [], ends: last ? [{ point: { ...last }, contourIndex: 0 }] : [] }),
-        midpoints: () => { if (midMarkers.length) refuse(); return [] },
-      }, false, (key, value) => terminalFields.set(key, value))
-      const readGeometryRecord = (value: object, depth: number): void => {
-        payOwnedDrawingRecord(value, sourceWork.pay, depth, (field, childDepth, key) => {
-          if (key === 'geometry') { if (field !== operation) refuse(); readGeometry(childDepth) }
-          else payOwnedDrawingData(field, sourceWork.pay, childDepth)
-        })
-      }
-      const captured = sourceFields(write => visitConnectorMarkFields(fields, endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit, identity, accessibility, (key, value) => write(key, key === 'terminalProjection' && !deferred ? operation : value)), (key, value, depth) => {
-        if (key === 'terminalProjection' && !deferred) {
-          if (value !== operation) refuse()
-          payOwnedDrawingFields(write => { for (const [field, value] of terminalFields) write(field, value) }, sourceWork.pay, depth, (field, value, childDepth) => {
-            if (field === 'geometry') { if (value !== operation) refuse(); readGeometry(childDepth) }
-            else if (field === 'hit') { if (!value || typeof value !== 'object') refuse(); readGeometryRecord(value, childDepth) }
-            else payOwnedDrawingData(value, sourceWork.pay, childDepth)
-          })
-        } else if (key === 'route' || key === 'hit') {
-          if (value !== route && value !== hit) refuse()
-          readGeometryRecord(value as object, depth)
-        } else payOwnedDrawingData(value, sourceWork.pay, depth)
-      }, false)
-      if (captured && deferred && !payDeferredTerminalProjection(sourceWork.pay)) sourceUncertain = true
-      if (!sourceWork.pay()) sourceUncertain = true
-      sourceConnectorReferences.set(operation, Object.freeze({ labelCount: labels.length, markers: Object.freeze({ ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) }), captured }))
+      accountSourceConnector(operation, recipe.geometry.kind, samples, () => recipe.geometry.kind === 'path' ? connectorPathContours(recipe.geometry.commands.start, recipe.geometry.commands.segments).map(contour => ({ ...contour, start: writtenPoint(contour.start), end: writtenPoint(contour.end) })) : undefined, () => recipe.geometry.kind === 'path' && recipe.geometry.commands.segments.some(segment => segment.kind !== 'line'), sourceProgram, geometryProgram)
       pendingConnectors.set(handle, token)
       return handle
     },
@@ -1102,7 +1116,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           const note = noteRow(item.reference)
           if (owner !== note.owner) refuse()
           if (item.kind === 'bound-note') { identity(item.token.fields.id, item.token.fields.role, note.owner); return }
-          const expected: IdentityEntry = { id: item.recipe.id, role: 'edge', parent: note.owner, from: note.targetOwner, to: note.owner }, index = identities.find(item.recipe.id, 'edge')
+          const expected: IdentityEntry = { id: item.operation.id, role: 'edge', parent: note.owner, from: note.targetOwner, to: note.owner }, index = identities.find(item.operation.id, 'edge')
           if (index === undefined || !matchesDrawingIdentity(identities.entries[index]!, expected)) refuse()
           return
         }
@@ -1234,7 +1248,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         case 'bound-diamond': return { kind: 'shape', id: item.id, role: 'node' }
         case 'band': return { kind: 'shape', id: item.path.recipe.id, role: 'group-header' }
         case 'document-path': return { kind: 'shape', id: item.metadata.id, role: item.metadata.role }
-        case 'note-leader': return { kind: 'connector', id: item.recipe.id, role: 'edge' }
+        case 'note-leader': return { kind: 'connector', id: item.operation.id, role: 'edge' }
         case 'connector': return { kind: 'connector', id: item.metadata.id, role: 'edge', identity: { id: item.metadata.publicId, role: 'edge' } }
         case 'bound-connector': { const metadata = connectorTokens.get(item.token)!.metadata; return { kind: 'connector', id: metadata.id, role: 'edge', identity: { id: metadata.publicId, role: 'edge' } } }
         case 'node-group': case 'note-group': case 'subgraph-group': case 'edge-label-group': case 'bound-image': case 'glyph-group': return undefined
@@ -1273,9 +1287,9 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         events.push(Object.freeze({ ...event, indent, sourceBox: note.box })); return
       }
       if (item.kind === 'note-leader') {
-        const note = noteRow(item.reference), row = native!.noteInputs.notes[item.reference]!, identity = identities.find(item.recipe.id, 'edge')
-        if (owner !== note.owner || row.leader === undefined || identity === undefined) refuse()
-        noteLeaders.push(Object.freeze({ owner: note.owner, identity, path: row.leader, sourceBox: note.box, targetOwner: note.targetOwner, targetKind: note.targetKind, id: item.recipe.id, from: item.recipe.from, to: item.recipe.to, paint: item.recipe.paint }))
+        const note = noteRow(item.reference), row = native!.noteInputs.notes[item.reference]!, operation = item.operation
+        if (owner !== note.owner || row.leader === undefined || operation.path !== row.leader || operation.owner !== note.owner || identities.entries[operation.identity]?.id !== operation.id) refuse()
+        noteLeaders.push(operation)
         events.push(Object.freeze({ kind: 'connector', index: noteLeaders.length - 1, noteLeader: true, sourceBox: note.box, indent })); return
       }
       if (item.kind === 'bound-group') {
@@ -1562,7 +1576,7 @@ export function readRecordedGraphEmissionWork(recorded: RecordedGraphDocument, c
   for (const occurrence of input.program.occurrences) {
     if (occurrence.kind === 'connector') {
       const event = recorded.events[occurrence.eventStart]
-      const operation = event?.kind === 'connector' ? recorded.operations[event.index] : undefined
+      const operation = event?.kind === 'connector' ? event.noteLeader ? recorded.noteLeaders[event.index] : recorded.operations[event.index] : undefined
       const fields = operation && source.connectors.get(operation)
       if (!fields || fields.captured === undefined) { missingCaptureFacts++; unknown(); observations.push(Object.freeze({ key: occurrence.key, captured: undefined, observed: undefined })); continue }
       if (!fields.captured || !reserveDirectPaintOccurrence(fields.labelCount, work.pay)) { observations.push(Object.freeze({ key: occurrence.key, captured: fields.captured, observed: false })); continue }

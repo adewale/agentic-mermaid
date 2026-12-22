@@ -1,7 +1,6 @@
-import { pathGeometry } from './scene/node-path-literals.ts'
 import { connectorPolylineGeometry, visitConnectorPolylineGeometryFields, visitConnectorPathGeometryFields } from './scene/connector-geometry.ts'
 import { pathGeometry, visitPathGeometryFields } from './scene/node-path-literals.ts'
-import { visitGroupMarkFields, drawPathArtworkProgram, type MarkFieldWrite } from './scene/marks.ts'
+import { visitGroupMarkFields, drawPathArtworkProgram, type MarkFieldWrite, type ConnectorSourceFields } from './scene/marks.ts'
 import { semanticChildId, type SvgSemanticIdentity } from './scene/identity.ts'
 import type { SceneOwner, SceneRole, Geometry, MarkPaint } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
@@ -576,6 +575,15 @@ function regionSeparators<T, Ref>(reference: Ref, access: GraphGroupDrawingFacto
 // on the declared side of its state by placeStateNotes.
 // ============================================================================
 
+/** Original conditional note-leader constructor input. Both consumers use
+ * the same declared endpoints, owner roles, dash and diagnostic identity. */
+export function graphStateNoteLeaderFields<G>(recipe: GraphStateNoteLeaderRecipe, geometry: G): ConnectorSourceFields<G> {
+  return {
+    id: recipe.id, role: 'edge', geometry, lineStyle: 'dashed', paint: recipe.paint,
+    endpoints: { from: recipe.from, to: recipe.to, start: { owner: { id: recipe.from, role: recipe.targetRole } }, end: { owner: { id: recipe.to, role: 'note' } } },
+    attributes: { className: 'state-note-connector' },
+  }
+}
 const positionedStateNoteFactory = {
   metadata: (note: PositionedStateNote) => note,
   frame: (note: PositionedStateNote) => note,
@@ -583,11 +591,7 @@ const positionedStateNoteFactory = {
   shape<T>(marks: DrawingFactory<T>, _note: PositionedStateNote, fields: Parameters<DrawingFactory<T>['shape']>[0]): T { return marks.shape(fields) },
   text<T>(marks: DrawingFactory<T>, _note: PositionedStateNote, fields: Parameters<DrawingFactory<T>['text']>[0]): T { return marks.text(fields) },
   leader<T>(marks: DrawingFactory<T>, _note: PositionedStateNote, recipe: GraphStateNoteLeaderRecipe): T {
-    return marks.connector({
-      id: recipe.id, role: 'edge', geometry: { kind: 'polyline', points: recipe.points }, lineStyle: 'dashed', paint: recipe.paint,
-      endpoints: { from: recipe.from, to: recipe.to, start: { owner: { id: recipe.from, role: recipe.targetRole } }, end: { owner: { id: recipe.to, role: 'note' } } },
-      attributes: { className: 'state-note-connector' },
-    })
+    return marks.connector(graphStateNoteLeaderFields(recipe, connectorPolylineGeometry(recipe.points)))
   },
 }
 
