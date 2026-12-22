@@ -6,67 +6,43 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Decision12 priority: finish A1 before wider work; only A1 blockers or CI fixes proceed.
+Decision12: finish A1 first. Only A1 blockers and CI repairs proceed.
 
-- Public staging: first blocker; lazy owner/first-emission continuation saved,
-  scoped public cold/warm consumer active. Defaults stay legacy.
-- G8: branch regression, NOT baseline debt. main78dc57487 and original9dd pass;
-  current66 ceilings/23 families fail. Oracle is removing Basalt-only shipped
-  dependencies; no ceiling increases. Current default Flow/State/startup fit.
-- G7: owner paired cold corpus at efcf is1.04x current public (95%1.02–1.06),
-  A/A1.01;43/216 exceed band1.15. Paired timing is now authoritative for speed;
-  earlier separate-process figures are historical. Actual staged warm not run.
-- Memory: owner's peak382MB native/377MB current public versus349MB original9dd;
-  post-GC69MB versus62MB. Not passed; separate-process check remains memory tool.
-- G5/G6: full peer/quality gates not run; retained Fidelity baseline is partial.
-- G3: conservative receipts are allowed; never promote beyond original.
+- Public staging: first blocker. Scoped public/cache/finishing consumer active;
+  resolved request and lazy first-emission/cache-owner prerequisites are saved.
+- G8: branch regression. main78dc57487 and original9dd pass; current66 ceilings
+  over23 families fail. Oracle/contract lanes remove native-only shared imports;
+  ceilings stay fixed. Default Flow/State/startup fit; staged graph not measured.
+- G7: owner paired cold corpus at efcf is1.04x public (95%1.02–1.06), A/A1.01;
+  43/216 exceed band1.15. Paired timing now governs speed; staged warm not run.
+- Memory: owner peak382MB native/377MB current public vs349MB original9dd;
+  post-GC69MB vs62MB. Open; separate-process check remains the memory tool.
+- G5/G6: full peer/quality gates not run; retained original Fidelity is partial.
+- G3: conservative receipts allowed; never more favourable than original9dd.
 
+Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Qualified source
+`cdad15f29` (docs ec97) passes both typechecks/full build, focused integration,
+and public SVG656/656 in default and look:tufte. Current local source1b40
+adds reviewed lazy/request/byte units, focused43/4809 and core pass;
+WIP b37b365fb is pushed separately. Normal remote2badfbdfe includes owner
+upstream decisions and qualified source. Evidence entries below carry limits.
 
-- Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `cdad15f29` (docs `ec97e46c3`): focused checks, both
-  typechecks, full build and both 656-input public replays pass. Normal pushes
-  include the matching log.
-  Unqualified joins are saved separately on `basalt/owned-integration-wip`.
-- Current priority: CI verification and actual public-API/warm-cache staging.
-  Strict/frame/legacy/site joins pass typechecks, full build and broad replay.
-  The sampled frame clone target passes; G7 remains open. Point/path reads
-  are borrowed values; at quiet `06cc981cc`, flowchart50 sampled self is 0.47%.
-  Index and route metadata work remain significant; no later timing is claimed.
-- Active units: already-resolved request continuation, default-off internal public
-  SVG staging over the existing drawing/finished cache, and actual precompact
-  byte admission. One-pass raw/backend plus final byte capture and shared cache
-  owner bodies are integrated locally; no default family selection changes.
-  Root coordinates the single compiler/build slot and integrates code only.
-  Three writers maximum; preserve worktrees and the original cache policy.
-- Exact `a751c9bd0` passes public SVG 656/656 in default and `look:tufte`
-  styles, plus ordinary 217-input replay
-  twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
-  are unchanged against cdd outside conditional paint qualification. The sole
-  original event change is one deleted final-security inspection. Per runtime,
-  412 receipts exactly match original9dd; 22 retain conservative scope limits.
-  New event sequences agree across runtimes; no verdict exceeds original9dd.
-  Unfitted shaping stays conservative; marker/stroke/viewport operands are bound.
-- Quiet `1d8cd3309`: fully finished cold probe is 0.93–0.99× current public,
-  but 1.13–1.22× original9dd public. Public A/A shifts 19%; no aggregate speed
-  win is claimed. Several real diagrams remain slower. G7 is unmet; no cutover.
-- A1 remains unfinished: cold Swimlane qualification, complete paint and public gates
-  are open. A2/A3 have not started. The earlier `basalt/writer` (`713092c2e`)
-  intermediate-byte feature stays paused. The old cold Swimlane checkpoint
-  `d91c15ba9` is reference material only, not a current implementation.
-- Original oracle: `9dd3e47360a3a96c0c10aabb943b342bb650a5bb` in
-  `/workspace/basalt-lanes/reference`; never mutate/build/install there.
-  Bun 1.4.4 is `/workspace/basalt-tools/node_modules/@oven/bun-linux-x64/bin/bun`.
-  Prepend its directory to `PATH`. Run core then pinned repository typechecks
-  serially; focused tests use `--timeout 30000`. Full suites run in CI.
+CI e92 is complete: only branch lazy ceilings and nine test-oracle mode
+assertions fail (plus aggregate jobs). Test-only660 fixes those assertions;
+owning16/1174 pass. All browser/package/semantic/other unit lanes pass.
+Do not call CI green until a later run verifies the new head.
 
-Read lane `STATUS.md`, inspect `git status`, and check remote heads before
-resuming. Evidence stays outside Git; the entries below record commands,
-revisions, outcomes and limits. Normal remote advances with qualified production source and this log.
-Final recipe-input retirement has passed joined focused/replay and type checks.
-CI confirms declaration generation and audit repaired. The 9c run remains red on
-existing lazy ceilings, website payload and one legacy unit; the latter two are
-repaired in qualified a751. CI run 51139995429 at e92 confirms portable artifacts
-and website payload pass; remaining jobs are still pending as of 18:52 UTC.
+No cutover. A1 unfinished; A2/A3 not started. Internal staging also has open
+phase-byte admissions, mid-request producer replacement refusal, and a shared
+old raw-backend finishing bridge when no finished slot exists. These are gates,
+not silent fallback or claimed parity. Original oracle9dd3e47360a3a96c0c10aabb943b342bb650a5bb
+is `/workspace/basalt-lanes/reference`: never mutate/build/install it.
+
+At most3 writers; root integrates code only and coordinates ONE compiler/build.
+Bun1.4.4: `/workspace/basalt-tools/node_modules/@oven/bun-linux-x64/bin/bun`;
+prepend its directory to PATH. Core then pinned repo checks serially; focused
+Bun tests use `--timeout 30000`; broad suites use CI. Read lane STATUS, inspect
+Git/remote heads, and keep evidence outside Git. No timing while workers run.
 
 ## Delivery rules
 
@@ -4057,8 +4033,8 @@ admission. Small strings preserve the original length proof without UTF8 scans;
 large strings count actual chunks, including surrogate boundaries. No retained
 string sidecar, packet counting, new registry or public flag.
 
-Joined owning tests43/4,809 pass; core is running. Log:
-`/workspace/basalt-evidence/request-lazy-bytes-joined-focused.log`. Earlier
+Joined owning tests43/4,809 and core pass. Logs:
+`/workspace/basalt-evidence/request-lazy-bytes-joined-{focused,core}.log`. Earlier
 phase admissions remain open; no public selection/cutover. Baseline owns staged
 public/cache/finishing consumer; oracle and contracts own independent G8 cuts.
 No timing campaign or wider family work is active.
