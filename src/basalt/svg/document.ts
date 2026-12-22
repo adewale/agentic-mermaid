@@ -28,17 +28,25 @@ export function svgShadowId(prefix: string): string {
   return 'bm-shadow'.startsWith(prefix) ? 'bm-shadow' : prefix + 'bm-shadow'
 }
 
+/** Original closed common stylesheet namespace rewrite, shared with passive
+ * phase accounting before late numeric formatting and style scoping. */
+export function namespaceCommonShadowCss(css: string, prefix: string): string {
+  const shadowId = svgShadowId(prefix)
+  return shadowId !== 'bm-shadow' && css.includes('url(#bm-shadow)') ? escapeAttr(decodeXML(css.replace(/\r\n?/g, '\n')).replaceAll('url(#bm-shadow)', `url(#${shadowId})`)) : css
+}
+
 /** Fixed final shell over the actual typed body chunks. Resource CSS spelling,
  * accessibility, style hashing and protected compaction share one programme. */
-export function writeSvgDocument(header: SvgDocumentHeader, body: readonly SvgDocumentChunk[], options: SvgDocumentOptions, precompact?: (characters: number) => ((part: string) => void) | undefined) {
+export function writeSvgDocument(header: SvgDocumentHeader, body: readonly SvgDocumentChunk[], options: SvgDocumentOptions, precompact?: (characters: number, root: string, accessibility: string, style: string, accessibilityAttributes: string) => ((part: string) => void) | undefined) {
   const prefix = options.idPrefix, shadowId = svgShadowId(prefix)
   let css = header.css
   // A rewritten resource URL causes the original namespace writer to escape
   // the entire CSS character range before style hashing and scoping.
-  if (shadowId !== 'bm-shadow' && css.includes('url(#bm-shadow)')) css = escapeAttr(decodeXML(css.replace(/\r\n?/g, '\n')).replaceAll('url(#bm-shadow)', `url(#${shadowId})`))
+  css = namespaceCommonShadowCss(css, prefix)
   options.observe?.(header.style); options.observe?.(css)
   let attrs = ` xmlns="${header.xmlns}" width="${header.width}" height="${header.height}"`
   attrs += header.viewport?.expanded ? ` style="${header.style}" viewBox="${header.viewBox}"` : ` viewBox="${header.viewBox}" style="${header.style}"`
+  const baseAttributesLength = attrs.length
   const text = (value: string): string => escapeDisplayText(value, options.observe)
   let accessibility = ''
   if (options.title) { attrs += ` role="img" aria-labelledby="${prefix}svg-title"`; accessibility += `<title id="${prefix}svg-title">${text(options.title)}</title>` }
@@ -49,7 +57,7 @@ export function writeSvgDocument(header: SvgDocumentHeader, body: readonly SvgDo
   for (const chunk of body) { const value = chunk.value; hash.append(value); if (precompact) bodyCharacters += value.length }
   const scope = SVG_STYLE_SCOPE_PREFIX + hash.finish(), root = `<svg${attrs} class="${scope}">`
   const scopedCss = scopeCss(css, scope), style = `<style>${scopedCss}</style>`
-  const append = precompact?.(root.length + accessibility.length + 1 + style.length + bodyCharacters)
+  const append = precompact?.(root.length + accessibility.length + 1 + style.length + bodyCharacters, root, accessibility, style, attrs.slice(baseAttributesLength))
   append?.(root); append?.(accessibility); append?.('\n'); append?.(style)
   let svg: string
   if (!options.compact) svg = root + accessibility + '\n' + style + body.map(chunk => { const value = chunk.value; append?.(value); return value }).join('')

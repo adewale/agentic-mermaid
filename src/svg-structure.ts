@@ -221,6 +221,9 @@ const CSS_VALUE_ATTRIBUTES = new Set([
   'stop-color', 'stroke', 'style',
 ])
 
+/** The same CSS-bearing attribute policy for source-owned emitters. */
+export function isSvgCssValueAttribute(name: string): boolean { return CSS_VALUE_ATTRIBUTES.has(name) }
+
 export interface SvgRange {
   readonly start: number
   readonly end: number

@@ -8,6 +8,7 @@ import { safeCssPaint } from '../../shared/css-color.ts'
 import { type PixelTextBlock } from '../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
+import type { GraphPhaseBytes } from './phase-bytes.ts'
 
 import { createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
 import type { GeometrySlab, PixelGeometryUnit } from '../core/geometry.ts'
@@ -101,7 +102,7 @@ export function createLeafPaintList<Unit extends PixelGeometryUnit>(slab: Geomet
 /** Writes only admitted typed leaves, without Scene reconstruction or SVG
  * finishing scans. Shared prepared typography is reused, not remeasured.
  */
-export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<Unit>, palette?: DiagramColors, captureBackend = false): WrittenLeaves {
+export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<Unit>, palette?: DiagramColors, captureBackend = false, phases?: GraphPhaseBytes): WrittenLeaves {
   let xmlValid = true
   const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
   const emitted = createGeometrySlab('raw-pixel', list.geometry.identities)
@@ -117,9 +118,9 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     let publicIdentity: WrittenIdentity | undefined, emittedClass: string | undefined
     let backendAttributes = ''
     const attribute = (name: string, value: string | number): string => {
+      const source = phases || captureBackend ? escapeAttr(typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)) : undefined
       if (captureBackend) {
-        const raw = typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
-        backendAttributes += ` ${name}="${escapeAttr(raw)}"`
+        backendAttributes += ` ${name}="${source}"`
       }
       if (typeof value === 'string' && (name === 'fill' || name === 'stroke') && resolveColor) {
         value = resolveColor.attribute(value) ?? value
@@ -135,7 +136,9 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (name === 'font-size') typography.fontSize = text
       if (name === 'font-weight') typography.fontWeight = text
       if (name === 'letter-spacing') typography.letterSpacing = text
-      return ` ${name}="${escapeAttr(text, xml)}"`
+      const encoded = escapeAttr(text, xml)
+      if (phases) phases.attribute(name, source!, encoded)
+      return ` ${name}="${encoded}"`
     }
     const hooks = (): string => op.className !== undefined ? attribute('class', emittedClass = op.className) : ''
     const paint = (): string => (op.paint.fill !== undefined ? attribute('fill', op.paint.fill) : '') + (op.paint.stroke !== undefined ? attribute('stroke', op.paint.stroke) : '') + (op.paint.strokeWidth !== undefined ? attribute('stroke-width', op.paint.strokeWidth) : '') + (op.paint.strokeDasharray !== undefined ? attribute('stroke-dasharray', op.paint.strokeDasharray) : '')
