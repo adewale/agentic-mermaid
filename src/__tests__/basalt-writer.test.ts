@@ -2482,7 +2482,7 @@ describe('Basalt authentic final output gate', () => {
     expect(expected.issues.length).toBe(64)
     expect(actual.checks).toEqual(expected.checks)
     expect(actual.status).toBe(expected.status)
-    expect(actual.issues.filter(issue => issue.id !== 'written-graph')).toEqual(expected.issues)
+    expect(actual.issues.filter(issue => issue.id !== 'written-graph') as typeof expected.issues).toEqual(expected.issues)
     expect(actual.issues.length).toBe(expected.issues.length)
     expect(paintFailureIsDrawable(actual)).toBe(paintFailureIsDrawable(expected))
   })
