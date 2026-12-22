@@ -195,13 +195,13 @@ export interface GraphImagePlaceholderRecipe {
   readonly landscape: readonly [Readonly<Point>, Readonly<Point>, Readonly<Point>, Readonly<Point>, Readonly<Point>]
   readonly ink: string
 }
-export interface GraphImageNodeFactory<T, Frame> {
+export interface GraphImageNodeFactory<T, Frame> extends GraphSemanticPathNodeFactory<T, Frame> {
   frame(reference: Frame): Readonly<{ x: number; y: number; width: number; height: number }>
   body(marks: DrawingFactory<T>, reference: Frame, fields: GraphNumericNodeRecipe, sourceBody: 'full-frame' | 'derived'): T
   placeholder(marks: DrawingFactory<T>, reference: Frame, recipe: GraphImagePlaceholderRecipe, source: GraphImagePlaceholderSourceProgram): T
 }
 /** One actual source text call for an unresolved icon, never artwork. */
-export interface GraphIconFallbackNodeFactory<T, Frame> extends Pick<GraphImageNodeFactory<T, Frame>, 'frame' | 'body'> {
+export interface GraphIconFallbackNodeFactory<T, Frame> extends Pick<GraphImageNodeFactory<T, Frame>, 'frame' | 'body' | 'path'> {
   fallback(marks: DrawingFactory<T>, reference: Frame, fields: marks.TextMarkFields): T
 }
 /** Existing curated artwork selected by the source resolver, with its raw
@@ -218,7 +218,7 @@ export interface GraphKnownIconArtworkRecipe {
   readonly ink: string
 }
 export type GraphKnownIconArtworkProgram = <T, Slot>(factory: marks.PathArtworkProgramFactory<CuratedIconPath, Slot, T, T>, open: Slot, close: Slot) => T
-export interface GraphKnownIconNodeFactory<T, Frame> extends Pick<GraphImageNodeFactory<T, Frame>, 'frame' | 'body'> {
+export interface GraphKnownIconNodeFactory<T, Frame> extends Pick<GraphImageNodeFactory<T, Frame>, 'frame' | 'body' | 'path'> {
   artwork(marks: DrawingFactory<T>, reference: Frame, recipe: GraphKnownIconArtworkRecipe, source: GraphKnownIconArtworkProgram, groupSource: GraphGroupFieldProgram): T
 }
 /** Actual graph resources and final-order edge metadata; no raw SVG/attrs. */

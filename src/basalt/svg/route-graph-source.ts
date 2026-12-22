@@ -4,7 +4,7 @@ import { isImmutableDisplayTextPart, type LabelContent } from '../../shared/disp
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { frontmatterTitle } from '../../mermaid-source.ts'
-import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, drawGraphGroupsFromSource, renderStateNoteFromSource, graphConnectorResourcesFromSource, drawGraphConnectorsFromSource, drawGraphEdgeLabelsFromSource, graphEdgeOccurrences, graphNodeShapePaint, graphNodeTextInk, isOrdinaryRectangularNode, isOrdinaryDiamondNode, isClassicNumericNodeShape, isClassicNumericNode, isNumericSemanticNode, isSemanticPathNode, isOrdinaryImageNode, isUnknownIconNode, isKnownIconNode, renderKnownIconNode, renderUnknownIconNode, renderOrdinaryImageNode, renderSemanticPathNode, renderNumericSemanticNode, renderClassicNumericNode, renderOrdinaryRectangularNode, renderOrdinaryDiamondNode, type GraphNodeDrawingMetadata } from '../../renderer.ts'
+import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, drawGraphGroupsFromSource, renderStateNoteFromSource, graphConnectorResourcesFromSource, drawGraphConnectorsFromSource, drawGraphEdgeLabelsFromSource, graphEdgeOccurrences, graphNodeShapePaint, graphNodeTextInk, isOrdinaryRectangularNode, isOrdinaryDiamondNode, isClassicNumericNodeShape, isClassicNumericNode, isNumericSemanticNode, isSemanticPathNode, isOrdinaryImageNode, isUnknownIconNode, isKnownIconNode, graphIconMediaSelected, renderKnownIconNode, renderUnknownIconNode, renderOrdinaryImageNode, renderSemanticPathNode, renderNumericSemanticNode, renderClassicNumericNode, renderOrdinaryRectangularNode, renderOrdinaryDiamondNode, type GraphNodeDrawingMetadata } from '../../renderer.ts'
 import { diagramTitleFields } from '../../styles.ts'
 import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
 import { isOriginalEnrolledDefaultBackend } from '../../scene/backend.ts'
@@ -66,7 +66,11 @@ function prepareDrawingNodes(source: RouteDrawingInputs, family: string, securit
     if (!source || typeof source !== 'object') refused()
     const id = string(capture(source, 'id')), label = string(capture(source, 'label')), shape = capture(source, 'shape')
     const semanticShape = optionalString(capture(source, 'semanticShape')), borders = optionalString(capture(source, 'borders'))
-    const icon = optionalString(capture(source, 'icon')), image = optionalString(capture(source, 'image')), rawImageFrame = capture(source, 'imageFrame')
+    const icon = optionalString(capture(source, 'icon')), rawImage = capture(source, 'image')
+    // The original renderer never writes image when a truthy icon wins.
+    // Retain that captured field as raw data, not an emitted XML attribute.
+    if (rawImage !== undefined && typeof rawImage !== 'string') refused()
+    const image = graphIconMediaSelected(icon) ? rawImage : optionalString(rawImage), rawImageFrame = capture(source, 'imageFrame')
     let imageFrame: GraphNodeDrawingMetadata['imageFrame']
     if (rawImageFrame !== undefined) {
       if (!rawImageFrame || typeof rawImageFrame !== 'object') refused()

@@ -28,10 +28,10 @@ integration decisions and evidence; it is not a second backlog.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
   existing source viewport finishing for the whole admitted program including
-  connectors/markers/companion labels/title and attached State notes. Writer is
-  preserving the inert image-placeholder program; closed numeric semantic paths
-  and the numeric semantic/partial-border cohort are integrated. Resolver-null icon fallbacks are integrated; known icon artwork and mixed
-  media remain unsupported. The paired
+  connectors/markers/companion labels/title and attached State notes. Writer supports
+  the inert image-placeholder program; closed numeric semantic paths
+  and the numeric semantic/partial-border cohort are integrated. Resolver-null icon fallbacks, known icon artwork, original mixed-media
+  selection and explicit media/body composition are integrated. The paired
   constructor remains unconnected plain/rounded only.
   Unsupported complete programs stay fixed/unknown; paint stays unverified.
   Trident code/evidence is on `basalt/baseline`; the separate reviewed Fidelity
@@ -83,6 +83,97 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Explicit source body/media composition
+
+- Integrated e48c8dc53/bf3a8e3fa: original numeric and semantic-path body
+  authorities compose with known glyphs, fallback text and image placeholders.
+  Media retains captured frame/label placement; required body/path factory sinks
+  use existing original numeric/path programmes, without stripped metadata,
+  copied geometry or another parser. Original classic predicate property-read
+  order was restored after an actual unused-border accessor RED.
+- Original diamond/cloud/document media cases were genuinely supported. Their
+  obsolete refusal fixtures are now exact positive whole-output checks, including
+  mixed, nested and numeric-peer documents. Real unfinished State-note, source
+  accessor, metadata-replacement, stale and paired-rectangle controls remain;
+  no new unsupported public input was invented to preserve a negative test.
+- Clean bf3 frozen9dd comparisons: explicit3/3 cases with4 path reads/72 query-
+  work checks, mixed38/38 with36 paths/648 checks, known36/36 with48 paths/1152
+  checks, all exact. A bounded partial-border suffix probe found the original
+  parser ignores that metadata suffix and both SVGs already match; no code or
+  speculative variants followed. Source paint status remains separate from
+  still-incomplete numeric creation work/full paint certification.
+- Root e9405b3c9:113 tests/25,320 assertions across7 owning suites, lint6/diff
+  and public SVG656/656 exact pass; canonical core then pinned repo passed.
+  Logs explicit-media-body-integration-* and public-svg-explicit-media-body-*;
+  initial migration81/22,043 and frozen red/final reports remain outside Git.
+- Earlier clean161168b54 whole real direct-cold regression completed217/217
+  exact SVG with zero refusals, differences, classification/original failures
+  or missing cases. All656 canonically classified;439 other-family inputs were
+  outside scope. Artifact closed-svg-corpus-media-1611/results.json retains
+  inputs, original/candidate SVG and receipts. This protects the direct cold
+  path after media/witness/backend changes, not whole warm caches or G1–G8.
+- Cache publication and full paint accounting remain active A1 work. No public
+  cutover, speed claim or A2/A3 promotion.
+
+### 2026-12-22 — Actual backend conformance at the closed drawing boundary
+
+- Fixed the previously recorded first-public custom-profile gap with af7445f6d.
+  The final same-slab writer reads the actual selected backend's original
+  conformance report after actual title/check and before drawing. Cached drawing
+  uses the same boundary. The original report owns execution, once-only reuse
+  and failures; no callback replay, synthetic counts or new registry. Record-only
+  low-level capture remains outside the final drawing check.
+- Clean frozen9dd comparison first retained a real RED: the closed path omitted
+  the post-title `depends on` measurement. Fixed cold/repeat/comment requests have
+  exact full query order, title and SVG. A separate throwing-measurement run at
+  e139b4f1c also matches the source's actual retry/fallback behavior; no callback
+  was subtracted. closed-profile-conformance-{red,green,throw-green}.{json,log}
+  retain all evidence outside Git.
+- Root focused closed-SVG/final-cache/conformance22 tests/1,131 assertions pass;
+  final isolated callback/failure3 tests/7 assertions pass, including actual failed
+  report refusal in ordinary/strict modes with one original report execution.
+  Lint3/diff and canonical core then pinned repo typechecks pass. Source default
+  rendering was untouched; no broad suite or timing collection was repeated.
+- Baseline lane adopted the same code for its ongoing cache integration. This
+  qualifies the bounded closed drawing boundary, not whole public warm-cache
+  lifecycle, complete paint receipts, G1–G8 or any cutover.
+
+### 2026-12-22 — Original final field programs and known/mixed media
+
+- Integrated code-only c137afa88/bf3d5fc39/f6e9f9f9f: actual final projection
+  field program, ordered residency walk, current private route-witness transfer,
+  original backend decision and actual edge labelPosition own-presence. Source
+  projection/weight proofs and contracted400-absent/1-present controls pass.
+  Complete numeric cold fill/default upper-cache lookup remains open.
+- Integrated 9b237fe9c/224ad7bd1/58b9761fb: original resource/data work controller
+  and shared image child/wrapper fields. Actual three pending image operations
+  supply geometry, roster and source fees once. Frozen source image96 and full
+  source29 comparisons are exact; no complete numeric paint claim is made.
+- Integrated c628e84f1/82280b74c/462c43898/258d6af32/8c685d945: known glyphs
+  bind actual static artwork to their real group; mixed icon/image keeps the
+  original truthy-icon priority and captured declaration-order frame. A genuine
+  h50 repeating-scale difference required existing final numeric formatting
+  before the CSS scope hash; raw pose and backend transform stay raw. Another
+  frozen RED required preserving ignored raw image control characters, with
+  getter-free custody; selected images keep their existing carriage check.
+- Final clean8c mixed proof:38/38 cases,36 paths,648 query/work checks exact;
+  prior known-artwork regression36/36 cases,48 paths,1152 checks exact versus
+  unchanged9dd. Source statuses are retained. Explicit semantic body plus media
+  remains a supported-program gap; full paint remains complete:false.
+- Root resolved only the renderer import union when image224 met glyphc628;
+  an accidentally launched check on that failed cherry-pick is INVALID and its
+  original logs remain. Fresh checks supersede it. Old book/mixed refusal
+  fixtures moved to owning positive coverage; explicit cloud/diamond refusals
+  remain. Unframed bound-glyph children explicitly refuse; their real group
+  consumes them. No expected geometry or source parser was substituted.
+- Clean runtime3b85468da:738 focused tests/28,024 assertions across11 suites,
+  lint19/diff, canonical core then revision-pinned repo typechecks and public
+  source SVG656/656 exact pass. Logs media-final-cache-integration-* and
+  public-svg-media-final-cache-integration-* are outside Git; earlier failing
+  known-glyph-final-fields-integration-* logs are preserved.
+- No public cutover, full paint receipt, whole upper-cache qualification or
+  performance claim. A1 gates remain open; A2/A3 have not started.
 
 ### 2026-12-22 — Authenticated final drawing restoration and static glyph programs
 

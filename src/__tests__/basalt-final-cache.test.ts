@@ -1,3 +1,9 @@
+import { parseMermaid } from '../parser.ts'
+import { layoutGraphSync } from '../layout-engine.ts'
+import { withGraphLayoutDecisionObserver } from '../layout/backend.ts'
+import { finalFieldWriter, finalProgramResidency, encodeRouteProjection } from '../basalt/graph/final-cache.ts'
+import { withCertifiedColdRouteGraph } from '../basalt/graph/candidate.ts'
+import { estimatedResidency } from '../experimental/cache-residency.ts'
 import { writeCachedRouteGraphSvg } from '../basalt/svg/graph-connectors.ts'
 import { readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
 import { renderMermaidSVG } from '../index.ts'
@@ -16,10 +22,10 @@ import { assessFamilyLayoutRead, isBox, type FamilyHardRead } from '../family-ru
 import { toFinite } from '../agent/types.ts'
 import { positionFamilyForDirectRender, positionedCachePolicy, retainedFamilyProjection, withFinalFamilyCheck, finalFamilyReceipt } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
-import { captureFinalGraphProgram, materializeFinalGraphProgram, isFinishedPositionedGraph } from '../layout/positioned-values.ts'
-import { hasConstructedBundleRoute } from '../layout/bundle-routes.ts'
-import { isRetainedPixelText } from '../shared/prepared-text.ts'
-import type { PositionedGraph } from '../types.ts'
+import { captureFinalGraphProgram, materializeFinalGraphProgram, isFinishedPositionedGraph, finalGraphProgramFields } from '../layout/positioned-values.ts'
+import { hasConstructedBundleRoute, hasConstructedGeometryRoute } from '../layout/bundle-routes.ts'
+import { isRetainedPixelText, isImmutablePixelTextPart } from '../shared/prepared-text.ts'
+import type { PositionedGraph, RenderOptions } from '../types.ts'
 
 const nested = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-660.mmd', import.meta.url), 'utf8')
 const bundled = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-6337.mmd', import.meta.url), 'utf8')
@@ -250,4 +256,89 @@ test('the retained final drawing continuation writes the already-checked title o
     expect(result.source.identity).toBe(result.output.emission.source.identity)
     expect(result.source.revision).toBeLessThan(result.output.emission.source.revision)
   }
+})
+
+
+test('actual direct final projection writes flat fields with source-equivalent values, aliases and original residency steps', () => {
+  const note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15')
+  if (!note) throw new Error('Expected actual source State note')
+  const opaque = (item: object) => isImmutablePixelTextPart(item) ? estimatedResidency(item, Infinity) : undefined
+  for (const source of [nested, bundled, `---\ntitle: Direct final field title\n---\n${note.source}`]) {
+    const request = resolveRenderRequestForExecution(source, {}, 'svg'), expected = retainedFamilyProjection(positionFamilyForDirectRender(request))
+    if (!expected) throw new Error('Expected original final-family projection')
+    withCertifiedColdRouteGraph(source, {}, {}, selected => {
+      const read = selected.read(), writer = finalFieldWriter(), projection = encodeRouteProjection(read.state, read.canvas, read.membership, writer)
+      const program = writer.finish(writer.record([['projection', projection]]), 0)
+      // Evaluation-only readback: no materialized projection enters candidate
+      // production, certification, writer admission or cache ownership.
+      expect(finalGraphProgramFields(program).value(program.root, 'projection')).toEqual(expected)
+      for (const limit of [0, 64, 512, 2048, Infinity]) expect(finalProgramResidency(program, limit, opaque)).toBe(estimatedResidency({ projection: expected }, limit, opaque))
+    })
+  }
+})
+
+
+test('flat edge witnesses copy only current genuine construction and restore after the actual journal rollback', () => {
+  const fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
+  if (!fan) throw new Error('Expected real constructed source fan')
+  withCertifiedColdRouteGraph(fan.source, {}, {}, selected => {
+    const { state } = selected.read(), source = readRouteDrawingInputs(state), points = (at: number) => {
+      const row = source.edges[at]!, start = source.geometry.paths.pointStart[row.path]!, count = source.geometry.paths.pointCount[row.path]!
+      return Array.from({ length: count }, (_, index) => source.point(start + index))
+    }
+    const copied = source.edges.map((row, at) => { const token = {}; source.transferConstruction(at, token); return hasConstructedGeometryRoute(token, row.presentation, points(at)) })
+    expect(copied.filter(Boolean)).toHaveLength(4)
+    const at = copied.indexOf(true), original = points(at), frame = state.checkpoint()
+    state.setRoute(at, original.map((point, index) => index === 1 ? { x: point.x + 2, y: point.y + 1 } : point))
+    const rejected = {}; source.transferConstruction(at, rejected)
+    expect(hasConstructedGeometryRoute(rejected, source.edges[at]!.presentation, points(at))).toBe(false)
+    state.rollback(frame)
+    const restored = {}; source.transferConstruction(at, restored)
+    expect(hasConstructedGeometryRoute(restored, source.edges[at]!.presentation, points(at))).toBe(true)
+    const writer = finalFieldWriter(), edge = writer.record([])
+    writer.transferConstruction(edge, target => source.transferConstruction(at, target))
+    expect(() => writer.transferConstruction(edge, () => { throw new Error('Repeated target callback must not run') })).toThrow('fresh encoded occurrence')
+  })
+  withCertifiedColdRouteGraph('flowchart LR\nNoBundleAlpha --> NoBundleBeta', {}, {}, selected => {
+    const source = readRouteDrawingInputs(selected.read().state), row = source.edges[0]!, token = {}, start = source.geometry.paths.pointStart[row.path]!, count = source.geometry.paths.pointCount[row.path]!
+    source.transferConstruction(0, token)
+    expect(hasConstructedGeometryRoute(token, row.presentation, Array.from({ length: count }, (_, at) => source.point(start + at)))).toBe(false)
+  })
+})
+
+
+test('direct final cache facts retain the actual source backend decision only for explicit policy', () => {
+  const body = 'flowchart TD\nActualPolicyAlpha --> ActualPolicyBeta'
+  const cases: RenderOptions[] = [{}, { graphLayout: {} }, { graphLayout: { quality: 'balanced' } }]
+  for (const options of cases) {
+    const expectedEvents: unknown[] = [], actualEvents: unknown[] = []
+    const expected = withGraphLayoutDecisionObserver(value => expectedEvents.push(value), () => layoutGraphSync(parseMermaid(body), options))
+    withGraphLayoutDecisionObserver(value => actualEvents.push(value), () => withCertifiedColdRouteGraph(body, options, {}, selected => {
+      expect(selected.read().layoutDecision).toEqual(expected.layoutDecision)
+      actualEvents.push('selected-after-title')
+    }))
+    expect(actualEvents).toEqual([...expectedEvents, 'selected-after-title'])
+    expect(expectedEvents).toHaveLength(options.graphLayout ? 1 : 0)
+  }
+})
+
+
+test('final edge field presence follows genuine ordinary writes and joined source deletion, including metadata rollback', () => {
+  const fan = (prefix: string) => Array.from({ length: 20 }, (_, at) => `${prefix}${at}`).join(' & ')
+  const source = `flowchart LR\n${fan('a')} --> ${fan('b')}\nam-junction-0 kept@-->|external caption| a0`
+  withRouteGraphProducer(source, {}, {}, producer => {
+    const options = { ...producer.options, separateHierarchy: true, disableCorankFanIn: true, linkRankFallback: 'unmoved' as const }
+    const produced = producer.read(producer.produce(options)), expected = layoutGraphSync(producer.graph, options), read = readRouteDrawingInputs(produced.state)
+    expect(produced.options.layoutCost?.relaxed).toEqual(['junction-contraction'])
+    expect(read.edges.map(row => row.labelPositionPresent)).toEqual(expected.edges.map(row => Object.hasOwn(row, 'labelPosition')))
+    expect(read.edges.filter(row => !row.labelPositionPresent)).toHaveLength(400)
+    expect(read.edges.filter(row => row.labelPositionPresent)).toHaveLength(1)
+    const at = read.edges.findIndex(row => !row.labelPositionPresent), checkpoint = produced.state.checkpoint()
+    produced.state.setLabel(at, undefined)
+    expect(read.edges[at]!.labelPositionPresent).toBe(true)
+    produced.state.clearRouteCertificate(at)
+    expect(read.edges[at]!.labelPositionPresent).toBe(true)
+    produced.state.rollback(checkpoint)
+    expect(read.edges[at]!.labelPositionPresent).toBe(false)
+  })
 })

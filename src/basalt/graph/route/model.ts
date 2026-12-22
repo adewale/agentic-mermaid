@@ -34,6 +34,8 @@ export interface RouteNode { readonly placed: number; readonly owner: number; re
 export interface RouteGroup { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidSubgraph>; readonly labelBlock: PixelTextBlock; readonly headerHeight: number; readonly children: readonly number[]; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle> }
 export interface RouteEdge {
   readonly sourceIndex: number
+  /** Actual source field-write presence; unrelated to anchor geometry. */
+  readonly labelPositionPresent: boolean
   readonly owner: number
   readonly from: number
   readonly to: number
@@ -124,9 +126,10 @@ export interface RouteDrawingInputs {
   readonly identities: IdentityTable
   readonly nodes: readonly (Pick<RouteNode, 'owner' | 'box' | 'labelBlock' | 'inlineStyle' | 'classNames' | 'iconFallbackBlock'> & { readonly source: Readonly<Pick<MermaidNode, 'id' | 'label' | 'labelContent' | 'shape' | 'semanticShape' | 'borders' | 'floatingNoteId' | 'href' | 'icon' | 'image' | 'imageFrame' | 'iconForm'>> })[]
   readonly groups: readonly (Pick<RouteGroup, 'owner' | 'box' | 'children' | 'labelBlock' | 'headerHeight' | 'inlineStyle'> & { readonly source: Readonly<Pick<MermaidSubgraph, 'id' | 'label' | 'labelContent' | 'concurrencyRegion' | 'headerMinHeight' | 'titleOffset'>> })[]
-  readonly edges: readonly Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'label' | 'presentation' | 'labelBlock'>[]
+  readonly edges: readonly Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'label' | 'labelPositionPresent' | 'presentation' | 'labelBlock'>[]
   readonly notes: readonly Omit<RouteNote, 'sourceIndex'>[]
   point(at: number): { x: number; y: number }
+  transferConstruction(at: number, target: object): void
   verify(): void
   withJournal<T>(run: () => T): T
 }
@@ -568,7 +571,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const leader = writePath(note.owner, values)
       remember(() => { notes[at] = note }); notes[at] = Object.freeze({ ...note, leader })
     },
-    addEdge(value: Omit<RouteEdge, 'path' | 'label'>, points: readonly { x: number; y: number }[], label?: { x: number; y: number }): number {
+    addEdge(value: Omit<RouteEdge, 'path' | 'label' | 'labelPositionPresent'>, points: readonly { x: number; y: number }[], label?: { x: number; y: number }): number {
       const at = edges.length, pointCount = points.length, path = writePath(value.owner, points)
       const anchor = label ? geometry.appendPoint({ owner: value.owner, role: 'text-anchor', ...label }) : undefined
       publishSourcePath(path, points)
@@ -577,7 +580,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       addContributions(visible, pointCount, 1)
       remember(() => { edges.length = at; layoutEdges.length = at; edgeGuards.length = at; bundleTokens.length = at; bundleMembers.delete(at); addContributions(visible, pointCount, -1) })
       bundleTokens.push(Object.freeze({}))
-      const row = Object.freeze({ ...value, path, ...(anchor !== undefined ? { label: anchor } : {}) })
+      const row = Object.freeze({ ...value, path, labelPositionPresent: true, ...(anchor !== undefined ? { label: anchor } : {}) })
       captureEdge(row); edges.push(row); return at
     },
     /** A claim from the actual route producer. Auditors still prove current
@@ -633,9 +636,12 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         const label = geometry.appendPoint({ owner: edge.owner, role: 'text-anchor', x: value.x, y: value.y })
         sourceAnchor(label, sourceReads.get(value)); anchorReference(label, reference(pointReads, value))
         remember(() => { edges[at] = edge })
-        edges[at] = Object.freeze({ ...edge, label }); return
+        edges[at] = Object.freeze({ ...edge, label, labelPositionPresent: true }); return
       }
-      if (!value && edge.label === undefined) return
+      if (!value && edge.label === undefined) {
+        if (!edge.labelPositionPresent) { remember(() => { edges[at] = edge }); edges[at] = Object.freeze({ ...edge, labelPositionPresent: true }) }
+        return
+      }
       throw new Error('Label removal requires active primitive storage')
     },
     translateBox(at: number, dx: number, dy: number): void {
@@ -794,6 +800,12 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     const verify = () => { currentGeneration(expected); readLayout(); verifyNotes() }
     return Object.freeze<RouteDrawingInputs>({ geometry, identities: placement.identities, nodes: nodeRows, groups: groupRows, edges: edgeRows, notes: noteRows,
       point(at) { currentGeneration(expected); return point(at) }, verify,
+      transferConstruction(at, target) {
+        verify()
+        const row = edges[at]
+        if (!row || edgeRows[at] !== row || !bundleTokens[at]) throw new TypeError('Drawing construction requires its current route occurrence')
+        if (hasConstructed(at)) transferConstructedBundleRoute(bundleTokens[at]!, target)
+      },
       withJournal<T>(run: () => T): T {
         currentGeneration(expected)
         const frame = producer.checkpoint()
@@ -860,7 +872,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
           const route = contraction.routes[at]!
           if (typeof route === 'number') throw new TypeError('Joined route requires its actual two source occurrences')
           const collector = before.edges.find(edge => edge.sourceIndex === route[0]), distributor = before.edges.find(edge => edge.sourceIndex === route[1])
-          const row: RouteEdge = { sourceIndex: at, owner, from: identity.from!, to: identity.to!, path,
+          const row: RouteEdge = { sourceIndex: at, labelPositionPresent: false, owner, from: identity.from!, to: identity.to!, path,
             presentation: graphEdgePresentation(authored, at), segments: Object.freeze([...(collector?.segments ?? []), ...(distributor?.segments ?? [])]) }
           tokens.set(row, Object.freeze({}))
           return row
@@ -1019,7 +1031,7 @@ export function restoreCachedRouteDrawing(operation: object, request: ResolvedRe
     const index = edges.length, semanticOwner = identities.intern({ id: `final-route:${index}`, role: 'edge', from, to })
     const presentation = selected(at, ['source', 'target', 'id', 'edgeIndex', 'label', 'labelContent', 'style', 'hasArrowStart', 'hasArrowEnd', 'startMarker', 'endMarker', 'curve', 'animate', 'animation', 'inlineStyle', 'classNames', 'routeCertificate']) as RouteEdge['presentation']
     const anchor = fields.reference(at, 'labelPosition'), label = anchor === undefined ? undefined : geometry.appendPoint({ owner: semanticOwner, role: 'text-anchor', x: fields.number(anchor, 'x'), y: fields.number(anchor, 'y') })
-    edges.push(Object.freeze({ owner: semanticOwner, from, to, path: path(required(at, 'points'), semanticOwner), ...(label !== undefined ? { label } : {}), presentation, labelBlock: block(at, 'labelBlock', true) }))
+    edges.push(Object.freeze({ owner: semanticOwner, from, to, labelPositionPresent: fields.field(at, 'labelPosition') !== undefined, path: path(required(at, 'points'), semanticOwner), ...(label !== undefined ? { label } : {}), presentation, labelBlock: block(at, 'labelBlock', true) }))
     const token = Object.freeze({}); transferConstructedBundleRoute(program.witnesses[at]!, token); constructions.push(token)
   }
   const noteFields = fields.reference(graph, 'notes')
@@ -1066,6 +1078,12 @@ export function restoreCachedRouteDrawing(operation: object, request: ResolvedRe
   }
   const drawing: RouteDrawingInputs = Object.freeze<RouteDrawingInputs>({ geometry, identities, nodes, groups, edges, notes,
     point(at) { return { x: geometry.points.x[at]!, y: geometry.points.y[at]! } }, verify,
+    transferConstruction(at, target) {
+      verify(); const edge = edges[at]
+      if (!edge || !constructions[at]) throw new TypeError('Final drawing construction requires its route occurrence')
+      const start = geometry.paths.pointStart[edge.path]!, count = geometry.paths.pointCount[edge.path]!
+      if (hasConstructedGeometryRoute(constructions[at]!, edge.presentation, Array.from({ length: count }, (_, index) => drawing.point(start + index)))) transferConstructedBundleRoute(constructions[at]!, target)
+    },
     withJournal<T>(run: () => T): T { verify(); const checkpoint = geometry.checkpoint(); try { const result = run(); geometry.commit(checkpoint); return result } catch (error) { geometry.rollback(checkpoint); throw error } },
   })
   layoutReaders.set(owner, { drawing() { verify(); return drawing } })
