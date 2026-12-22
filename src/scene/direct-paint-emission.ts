@@ -12,6 +12,37 @@ import { retainedGroupEmission } from './marks.ts'
 
 export const MAX_OCCLUSION_OPERATIONS = 400_000
 
+/** One logical allowance spans source capture and the final predicates. The
+ * capture path stops paying after a failed reservation. Predicate steps keep
+ * the existing behaviour: they can consume the remaining allowance after an
+ * earlier reservation/pair limit failed, without clearing that failure. */
+export interface PaintWork {
+  readonly operations: number
+  readonly exhausted: boolean
+  pay(count?: number): boolean
+  step(): boolean
+  stop(): void
+}
+export function createPaintWork(maxOperations: number, prefix?: Pick<DirectEmissionWork, 'operations' | 'exhausted'>): PaintWork {
+  let operations = prefix?.operations ?? 0, exhausted = prefix?.exhausted ?? false
+  return Object.freeze({
+    get operations() { return operations },
+    get exhausted() { return exhausted },
+    pay(count = 1): boolean {
+      if (exhausted) return false
+      if (!Number.isSafeInteger(count) || count < 0 || count > maxOperations - operations) { exhausted = true; return false }
+      operations += count
+      return true
+    },
+    step(): boolean {
+      if (operations >= maxOperations) { exhausted = true; return false }
+      operations++
+      return true
+    },
+    stop(): void { exhausted = true },
+  })
+}
+
 type Leaf = Exclude<SceneNode, { kind: 'group' }>
 export interface DirectEmissionWork { readonly operations: number; readonly exhausted: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'> }
 const emittedOccurrences = new WeakSet<ScenePaintGeometry>()
@@ -24,15 +55,10 @@ export function directEmissionWorkOf(inspection: ScenePaintGeometryInspection): 
  * are captured BEFORE the single existing writer call, which emits that copy.
  * Accessors/unsupported data or an exhausted capture keep paint conditional. */
 export function createDirectPaintEmission(maxOperations: number, owned = false) {
-  let operations = 0, exhausted = false, uncertain = false
+  const budget = createPaintWork(maxOperations), pay = budget.pay
+  let uncertain = false
   const resources = new Map<string, string | undefined>()
   const references: NonNullable<Extract<Leaf, { kind: 'connector' }>['markers']['start']>[] = []
-  const pay = (count = 1): boolean => {
-    if (exhausted) return false
-    if (!Number.isSafeInteger(count) || count < 0 || count > maxOperations - operations) { exhausted = true; return false }
-    operations += count
-    return true
-  }
   const failed = Symbol('unsupported-emission')
   const copy = (value: unknown, depth = 0, parents: object[] = []): unknown => {
     if (depth > 64) throw failed
@@ -247,7 +273,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
           resources.set(id, bytes)
         }
       }
-      return !exhausted
+      return !budget.exhausted
     },
     leaf(node: Leaf): { node: Leaf; conditional: boolean } {
       const captured = snapshot(node)
@@ -273,7 +299,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       // Paid in observe before these immutable occurrences were created.
       // Conditional fallback occurrences already prohibit P, even if rewrapped.
       for (const primitive of inspection.primitives) if (primitive.visibility !== 'conditional') emittedOccurrences.add(primitive)
-      emissionWork.set(inspection, Object.freeze({ operations, exhausted, uncertain, header }))
+      emissionWork.set(inspection, Object.freeze({ operations: budget.operations, exhausted: budget.exhausted, uncertain, header }))
     },
   }
 }

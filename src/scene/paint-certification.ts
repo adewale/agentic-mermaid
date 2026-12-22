@@ -10,7 +10,7 @@ import type { Geometry, MarkPaint, SceneDoc, SceneOwner, ScenePoint, SceneTransf
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { markerPaintPieces, type MarkerPaintPiece } from './marker-paint-pieces.ts'
-import { directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
+import { createPaintWork, directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 import { joinCoverRatio, joinMayMiter, joinReachRatio, leastStretch, MIN_DEVICE_SCALE, skippableSegment, strokeJoinModel, strokeRing } from './stroke-joins.ts'
 export { MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 
@@ -2036,14 +2036,33 @@ export function certifyScenePaint(scene: SceneDoc, projection?: Pick<RenderedLay
 
 export type DirectPaintHeader = Pick<SceneDoc, 'family' | 'width' | 'height' | 'colors'>
 
-/** Certify a direct drawing's flat paint evidence without constructing a Scene. */
+type PaintLabelRegion = { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+export type PaintLabelVisitor = (visit: (id: string, bounds: PaintLabelRegion | undefined, container?: PaintLabelRegion) => void) => void
 /** `outputSupported: false` says the inspected paint is not what the output
  * draws. `outputGaps` names drawing the inspected paint does not describe;
  * each leaves the proof unverified. `fixedViewport` says the output keeps its
  * canvas (a sketch backend does not repair it): paint measured past the
  * canvas is then unverified, as its bounds may overstate the ink, instead of
  * repaired. */
-export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePaintGeometryInspection, projection?: Pick<RenderedLayout, 'nodes' | 'labels'>, options: { outputSupported?: boolean; outputGaps?: readonly { readonly id: string; readonly message: string }[]; fixedViewport?: boolean } = {}): PaintLayoutCertification {
+export interface PaintCertificationOptions {
+  readonly outputSupported?: boolean
+  readonly outputGaps?: readonly { readonly id: string; readonly message: string }[]
+  readonly fixedViewport?: boolean
+}
+
+/** Compatibility adapter for the existing projection's declaration order. The
+ * checker itself needs only the retained allocation and available region; it
+ * does not require a RenderedLayout or a positioned graph projection. */
+export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePaintGeometryInspection, projection?: Pick<RenderedLayout, 'nodes' | 'labels'>, options: PaintCertificationOptions = {}): PaintLayoutCertification {
+  return certifyPaintReads(scene, inspection, projection ? visit => {
+    for (const node of projection.nodes) if (node.label?.trim() && node.labelVisibility !== 'hidden' && node.labelVisibility !== 'semantic') visit(String(node.id), node.labelBounds, node.labelContainer)
+    for (const value of projection.labels ?? []) if (value.text.trim() && value.visibility !== 'hidden' && value.visibility !== 'semantic') visit(value.id, value.bounds, value.container)
+  } : undefined, options)
+}
+
+/** The full existing predicate/receipt controller. Its input remains subject
+ * to the same emission binding; a scalar label visitor is not paint evidence. */
+export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePaintGeometryInspection, visitLabels?: PaintLabelVisitor, options: PaintCertificationOptions = {}): PaintLayoutCertification {
   const issues: PaintCertificationIssue[] = []
   let failed = false, unverified = false
   const issue = (value: PaintCertificationIssue, failure = false): void => {
@@ -2085,17 +2104,10 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     if (region.x === 0 && region.y === 0 && region.right === scene.width && region.bottom === scene.height) region = finalBounds
     if (!contains(region, box(bounds), TOLERANCE)) issue({ code: 'LABEL_CONTAINMENT', id, message: 'Retained text extends beyond its declared available region' }, true)
   }
-  if (projection) {
-    for (const node of projection.nodes) if (node.label?.trim() && node.labelVisibility !== 'hidden' && node.labelVisibility !== 'semantic') label(String(node.id), node.labelBounds, node.labelContainer)
-    for (const value of projection.labels ?? []) if (value.text.trim() && value.visibility !== 'hidden' && value.visibility !== 'semantic') label(value.id, value.bounds, value.container)
-  }
+  visitLabels?.(label)
   if (emissionWork?.uncertain) outputScope('Emitted document context or marker resource differs from retained paint evidence')
-  let pairs = 0, operations = emissionWork?.operations ?? 0, exhausted = emissionWork?.exhausted ?? false
-  const work = (): boolean => {
-    if (operations >= MAX_OCCLUSION_OPERATIONS) { exhausted = true; return false }
-    operations++
-    return true
-  }
+  let pairs = 0
+  const budget = createPaintWork(MAX_OCCLUSION_OPERATIONS, emissionWork), work = budget.step
   const surfaces = tree(solidInteriors(scene, inspection.primitives), work)
   type TextBatch = { bounds: Rectangle; order: number; count: number; surfaces?: Surface[] | null }
   const textBatches = new Map<readonly SceneOwner[], TextBatch>(), texts: ScenePaintPrimitive[] = [], connectors: ScenePaintPrimitive[] = []
@@ -2116,7 +2128,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     if (!endpointRoles) {
       endpointRoles = new Map()
       for (const primitive of inspection.primitives) {
-        if (exhausted) break
+        if (budget.exhausted) break
         for (const owner of [primitive.owner, ...primitive.ancestors]) {
           if (!work()) break
           if (!ENDPOINT_ROLES.has(owner.role)) continue
@@ -2126,7 +2138,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
         }
       }
     }
-    return exhausted || (endpointRoles.get(id)?.size ?? 0) > 1
+    return budget.exhausted || (endpointRoles.get(id)?.size ?? 0) > 1
   }
   const endpointRelation = (connector: DirectConnectorPaintSource, owner: SceneOwner): 'attached' | 'unrelated' | 'ambiguous' => {
     let ambiguous = false
@@ -2141,7 +2153,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     return ambiguous ? 'ambiguous' : 'unrelated'
   }
   const textSurfaces = (branch: Tree | undefined, bounds: Rectangle, order: number, found: Surface[], allowance?: { remaining: number }): void => {
-    if (exhausted || allowance && (allowance.remaining-- <= 0 || found.length > 16) || !work() || !branch || branch.lastOrder <= order || !overlaps(branch.bounds, bounds)) return
+    if (budget.exhausted || allowance && (allowance.remaining-- <= 0 || found.length > 16) || !work() || !branch || branch.lastOrder <= order || !overlaps(branch.bounds, bounds)) return
     if (!branch.leaves) { textSurfaces(branch.left, bounds, order, found, allowance); textSurfaces(branch.right, bounds, order, found, allowance); return }
     for (const surface of branch.leaves) {
       if (allowance && allowance.remaining-- <= 0 || !work()) return
@@ -2171,7 +2183,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
       // convex outlines prove the pair apart where the boxes only meet.
       const surfaceOutline = scenePrimitiveTurnedOutline(surface.primitive)
       if ((textOutline || surfaceOutline) && !convexPolygonsOverlap(textOutline ?? boxCorners(primitive.bounds!), surfaceOutline ?? boxCorners(surface.bounds))) continue
-      if (++pairs > MAX_OCCLUSION_PAIRS) { exhausted = true; break }
+      if (++pairs > MAX_OCCLUSION_PAIRS) { budget.stop(); break }
       if (surface.interiors?.some(interior => work() && contains(interior, primitive.bounds!))) issue({ code: 'TEXT_OCCLUDED', id: primitive.id, by: surface.primitive.id, message: `Retained text is fully covered by later opaque artwork owned by ${surface.primitive.owner.id}` }, true)
       // The later shape's exact fill and stroke can lie apart from the text
       // band its painted box only overlaps (a rail broken around a header).
@@ -2187,7 +2199,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
   // stops at its first.
   const same = (a: SceneOwner, b: SceneOwner): boolean => a.id === b.id && a.role === b.role
   for (const primitive of inspection.primitives) {
-    if (exhausted) break
+    if (budget.exhausted) break
     const node = paintPrimitiveSource(primitive), bounds = primitive.bounds
     if (node?.kind !== 'shape' || !CARD_ROLES.has(primitive.role) || primitive.coverage !== 'measured' || primitive.visibility === 'conditional' || !bounds) continue
     const hides = (surface: Surface): boolean => {
@@ -2200,7 +2212,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
         && overlaps(surface.partBounds?.[index] ?? surface.bounds, bounds))
     }
     const first = (branch: Tree | undefined): Surface | undefined => {
-      if (exhausted || !work() || !branch || branch.lastOrder <= primitive.order || !overlaps(branch.bounds, bounds)) return undefined
+      if (budget.exhausted || !work() || !branch || branch.lastOrder <= primitive.order || !overlaps(branch.bounds, bounds)) return undefined
       if (!branch.leaves) return first(branch.left) ?? first(branch.right)
       for (const surface of branch.leaves) {
         if (!work()) return undefined
@@ -2210,7 +2222,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     }
     const cover = first(surfaces)
     if (!cover) continue
-    if (++pairs > MAX_OCCLUSION_PAIRS) { exhausted = true; break }
+    if (++pairs > MAX_OCCLUSION_PAIRS) { budget.stop(); break }
     potentialOcclusion(primitive.id, cover.primitive.id, `Later solid card artwork owned by ${cover.primitive.owner.id} overlaps this card's ink; its exact intersection is unverified`)
   }
   const strokeAlpha = new Map<string, number | undefined>()
@@ -2250,11 +2262,11 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
       const line = part.line?.map(point => transformPoint(point, matrix)) as [ScenePoint, ScenePoint] | undefined
       const cubic = part.cubic?.map(point => transformPoint(point, matrix)) as [ScenePoint, ScenePoint, ScenePoint, ScenePoint] | undefined
       const walk = (branch: Tree | undefined): void => {
-        if (exhausted || !work() || !branch || !overlaps(branch.bounds, bounds)) return
+        if (budget.exhausted || !work() || !branch || !overlaps(branch.bounds, bounds)) return
         if (!branch.leaves) { walk(branch.left); walk(branch.right); return }
         for (const surface of branch.leaves) {
           if (!work()) return
-          if (++pairs > MAX_OCCLUSION_PAIRS) { exhausted = true; return }
+          if (++pairs > MAX_OCCLUSION_PAIRS) { budget.stop(); return }
           // Notes participate only for known semantic ink and a proved opaque
           // core. This does not turn lifelines or decorative rails into routes.
           // Dashed ink still meets the note: only a crossing finding needs it
@@ -2270,11 +2282,11 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
         }
       }
       walk(surfaces)
-      return !exhausted
+      return !budget.exhausted
     }
     const geometry = node.route.geometry
     if (geometry.kind === 'path') {
-      if (!visitTypedPathSegments(geometry.d, visit, work) && !exhausted) unmeasuredPaint(primitive.id, 'Final connector segments could not be measured from typed path geometry')
+      if (!visitTypedPathSegments(geometry.d, visit, work) && !budget.exhausted) unmeasuredPaint(primitive.id, 'Final connector segments could not be measured from typed path geometry')
     } else {
       const points = geometry.kind === 'line' ? [{ x: geometry.x1, y: geometry.y1 }, { x: geometry.x2, y: geometry.y2 }] : geometry.points
       const reach = openPolylineReach(points, node.route.closed === true, width, node.stroke, extent, skippableSegment(leastStretch(matrix)))
@@ -2327,7 +2339,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
   const coveredBetween = (band: Rectangle, after: number, before: number, region: readonly Point2D[] = boxCorners(band)): boolean => {
     let found = false
     const walk = (branch: Tree | undefined): void => {
-      if (found || exhausted || !work() || !branch || branch.lastOrder <= after || !overlaps(branch.bounds, band)) return
+      if (found || budget.exhausted || !work() || !branch || branch.lastOrder <= after || !overlaps(branch.bounds, band)) return
       if (!branch.leaves) { walk(branch.left); walk(branch.right); return }
       for (const surface of branch.leaves) {
         if (!work()) return
@@ -2343,7 +2355,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
   // line ink (an outline, a hachure line, a ribbon, a backdrop rule).
   const lineInk = connectors.concat(inspection.primitives.filter(primitive => primitive.kind === 'shape' && scenePrimitiveSketchInk(primitive) !== undefined))
   for (const primitive of lineInk) {
-    if (exhausted) break
+    if (budget.exhausted) break
     const node = paintPrimitiveSource(primitive)
     const sketched = scenePrimitiveSketchInk(primitive)
     if (primitive.visibility === 'conditional' || primitive.coverage !== 'measured' || !primitive.bounds) continue
@@ -2405,14 +2417,14 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
       }
     } else continue
     const visitText = (branch: InkTree<{ primitive: ScenePaintPrimitive; bounds: Rectangle }> | undefined): void => {
-      if (exhausted || !work() || !branch || !overlaps(branch.bounds, primitive.bounds!)) return
+      if (budget.exhausted || !work() || !branch || !overlaps(branch.bounds, primitive.bounds!)) return
       if (!branch.leaves) { visitText(branch.left as typeof branch); visitText(branch.right as typeof branch); return }
       for (const { primitive: text, bounds: band } of branch.leaves) {
         if (!work()) return
         // Sketched ink is not the owner's composition: the crisp mark it
         // replaced did not draw there.
         if (text.order <= primitive.order || !overlaps(band, primitive.bounds!) || !sketched && ownedBy(text, primitive) || hasOpaqueHalo(text)) continue
-        if (++pairs > MAX_OCCLUSION_PAIRS) { exhausted = true; return }
+        if (++pairs > MAX_OCCLUSION_PAIRS) { budget.stop(); return }
         if (apart(band)) continue
         // Only the part of the text box the line's ink can reach needs a cover.
         const ink = primitive.bounds!
@@ -2460,12 +2472,12 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
     // A matching later conditional repaint may restore this marker, but does
     // not establish final visible ink. The scene's conditional issue stays U.
     if (target.primitive.visibility === 'conditional') return
-    if (exhausted || !work() || !branch || branch.lastOrder <= target.primitive.order || !overlaps(branch.bounds, target.bounds)) return
+    if (budget.exhausted || !work() || !branch || branch.lastOrder <= target.primitive.order || !overlaps(branch.bounds, target.bounds)) return
     if (!branch.leaves) { markerCheck(branch.left, target); markerCheck(branch.right, target); return }
     for (const surface of branch.leaves) {
       if (!work()) return
       if (surface.primitive.order <= target.primitive.order || !overlaps(surface.bounds, target.bounds)) continue
-      if (++pairs > MAX_OCCLUSION_PAIRS) { exhausted = true; return }
+      if (++pairs > MAX_OCCLUSION_PAIRS) { budget.stop(); return }
       if (target.actualInk && (surface.interiors?.some(interior => work() && contains(interior, target.bounds)) || surface.strokeInteriors?.some(interior => work() && contains(interior, target.bounds)))) {
         issue({ code: 'MARKER_OCCLUDED', id: target.primitive.id, by: surface.primitive.id, message: 'Endpoint marker is fully covered by later opaque artwork with no owned repaint' }, true)
         continue
@@ -2519,14 +2531,14 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
       if (!work()) break
       if (primitive.kind !== 'text' || primitive.coverage !== 'measured' || primitive.visibility === 'conditional'
         || !primitive.bounds || !overlaps(primitive.bounds, target.bounds)) continue
-      if (++pairs > MAX_OCCLUSION_PAIRS) { exhausted = true; break }
+      if (++pairs > MAX_OCCLUSION_PAIRS) { budget.stop(); break }
       const markerLater = target.primitive.order > primitive.order
       potentialOcclusion(markerLater ? primitive.id : target.primitive.id, markerLater ? target.primitive.id : primitive.id, markerLater ? 'Later endpoint-marker ink overlaps occupied text; actual text visibility is unverified.' : 'Later occupied text or its halo overlaps an endpoint marker; actual marker ink visibility is unverified.')
     }
   }
   for (let earlierIndex = 0; earlierIndex < markerTargets.length; earlierIndex++) {
     const earlier = markerTargets[earlierIndex]!
-    if (exhausted) break
+    if (budget.exhausted) break
     if (!earlier.semantic || earlier.primitive.visibility === 'conditional') continue
     const laterMarkers = markerQuery ? markerQuery(earlier.bounds).map(item => item.target) : markerTargets
     for (const later of laterMarkers) {
@@ -2537,9 +2549,9 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
         || samePaint && (earlier.anchor.x === later.anchor.x && earlier.anchor.y === later.anchor.y && earlier.repaint === later.repaint
           || earlierRepaint && laterRepaint && earlierRepaint.resource === laterRepaint.resource && earlierRepaint.geometry === laterRepaint.geometry && earlierRepaint.anchor.x === laterRepaint.anchor.x && earlierRepaint.anchor.y === laterRepaint.anchor.y)
         || !overlaps(earlier.bounds, later.bounds)) continue
-      if (++pairs > MAX_OCCLUSION_PAIRS) { exhausted = true; break }
+      if (++pairs > MAX_OCCLUSION_PAIRS) { budget.stop(); break }
       let startWitness = 0, result: 'covered' | 'clear' | 'unknown' = 'unknown'
-      while (!exhausted) {
+      while (!budget.exhausted) {
         let proof = later.mayFill
           ? compareMarkerStrokeInk(earlier.strokeProof, later.strokeProof, work, startWitness)
           : compareMarkerPaintSeparation(earlier.strokeProof, later.strokeProof, work)
@@ -2566,11 +2578,11 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
               if (marker.primitive.order !== primitive.order || marker.bounds.x > proof.x || proof.x > marker.bounds.right || marker.bounds.y > proof.y || proof.y > marker.bounds.bottom) continue
               if (!outsideMarkerPolygon(marker.strokeProof, proof, work)) { markerMayRestore = true; break }
             }
-            if (!markerMayRestore && !exhausted) continue
+            if (!markerMayRestore && !budget.exhausted) continue
           }
           restored = true; break
         }
-        if (!restored && !exhausted) { result = 'covered'; break }
+        if (!restored && !budget.exhausted) { result = 'covered'; break }
         const witnesses = earlier.strokeProof!.strokeWitnesses
         let advanced = false
         for (; startWitness < witnesses.length; startWitness++) {
@@ -2579,16 +2591,16 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
         }
         if (!advanced) break
       }
-      if (result === 'covered' && !exhausted) issue({ code: 'MARKER_OCCLUDED', id: earlier.primitive.id, by: later.primitive.id, message: 'Later opaque endpoint-marker fill covers actual stroke ink of a distinct marker.' }, true)
+      if (result === 'covered' && !budget.exhausted) issue({ code: 'MARKER_OCCLUDED', id: earlier.primitive.id, by: later.primitive.id, message: 'Later opaque endpoint-marker fill covers actual stroke ink of a distinct marker.' }, true)
       else if (result === 'unknown') potentialOcclusion(earlier.primitive.id, later.primitive.id, 'Distinct endpoint-marker envelopes overlap; actual marker ink separation is unverified.')
     }
   }
-  if (exhausted) issue({ code: 'CHECK_BUDGET', message: `Occlusion checking reached its ${MAX_OCCLUSION_PAIRS}-pair or ${MAX_OCCLUSION_OPERATIONS}-operation limit` })
+  if (budget.exhausted) issue({ code: 'CHECK_BUDGET', message: `Occlusion checking reached its ${MAX_OCCLUSION_PAIRS}-pair or ${MAX_OCCLUSION_OPERATIONS}-operation limit` })
   // Mandatory final certification of the chosen viewport, including markers.
   const clipped = (id: string, message: string): void => options.fixedViewport ? unmeasuredPaint(id, FIXED_VIEWPORT_PAINT) : unmeasuredPaint(id, message, true)
   for (const primitive of inspection.primitives) if (primitive.bounds && primitive.visibility !== 'conditional' && !contains(finalBounds, primitive.bounds, ARITHMETIC_NOISE)) clipped(primitive.id, CLIPPED_RETAINED_PAINT)
   for (const target of markerTargets) if (target.primitive.visibility !== 'conditional' && !contains(finalBounds, target.bounds, ARITHMETIC_NOISE)) clipped(target.primitive.id, CLIPPED_MARKER_PAINT)
-  return Object.freeze({ version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : unverified ? 'unverified' : 'passed', viewport, attempts: repaired ? 2 : 1, repairs: Object.freeze(repaired ? ['expand-viewport' as const] : []), coverage: Object.freeze({ measured: inspection.coverage.measured, unmeasured: inspection.coverage.unmeasured, preparedText: inspection.coverage.preparedText, fallbackText: inspection.coverage.fallbackText, conditional }), checks: Object.freeze({ primitives: inspection.primitives.length, labels, occlusionPairs: Math.min(pairs, MAX_OCCLUSION_PAIRS), maxOcclusionPairs: MAX_OCCLUSION_PAIRS, operations, maxOperations: MAX_OCCLUSION_OPERATIONS, markers: lastMarkers.size }), issues: Object.freeze(issues), minimumDeviceScale: MIN_DEVICE_SCALE, limitations: Object.freeze(['Prepared occupied text regions bound native geometry and the glyph ink of the bundled faces as resvg draws them; another installed face, or an italic a viewer slants, can draw ink outside them.', 'Declared transparency, intentional data-mark overlap and externally modified CSS are outside this proof.', `Stroke joins are proved for drawing at ${MIN_DEVICE_SCALE} device pixels per user unit or more; below it a renderer may skip a segment the proof counts as drawn.`]) })
+  return Object.freeze({ version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : unverified ? 'unverified' : 'passed', viewport, attempts: repaired ? 2 : 1, repairs: Object.freeze(repaired ? ['expand-viewport' as const] : []), coverage: Object.freeze({ measured: inspection.coverage.measured, unmeasured: inspection.coverage.unmeasured, preparedText: inspection.coverage.preparedText, fallbackText: inspection.coverage.fallbackText, conditional }), checks: Object.freeze({ primitives: inspection.primitives.length, labels, occlusionPairs: Math.min(pairs, MAX_OCCLUSION_PAIRS), maxOcclusionPairs: MAX_OCCLUSION_PAIRS, operations: budget.operations, maxOperations: MAX_OCCLUSION_OPERATIONS, markers: lastMarkers.size }), issues: Object.freeze(issues), minimumDeviceScale: MIN_DEVICE_SCALE, limitations: Object.freeze(['Prepared occupied text regions bound native geometry and the glyph ink of the bundled faces as resvg draws them; another installed face, or an italic a viewer slants, can draw ink outside them.', 'Declared transparency, intentional data-mark overlap and externally modified CSS are outside this proof.', `Stroke joins are proved for drawing at ${MIN_DEVICE_SCALE} device pixels per user unit or more; below it a renderer may skip a segment the proof counts as drawn.`]) })
 }
 
 /** Failed-paint issue codes whose ink is still emitted inside the final
