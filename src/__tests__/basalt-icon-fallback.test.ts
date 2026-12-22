@@ -72,9 +72,9 @@ test('whole media-aware fallback programs keep title/style/form/empty labels and
   }
 })
 
-test('known artwork stays refused and malformed or absent genuine fallback blocks never acquire text custody', () => {
+test('known artwork remains source-compatible and malformed or absent fallback blocks never acquire text custody', () => {
   expect(resolveMindmapIcon('book')).not.toBeNull()
-  expect(() => writeCertifiedColdRouteGraphSvg(real.replace('fa:user', 'book'), {}, {})).toThrow()
+  expect(writeCertifiedColdRouteGraphSvg(real.replace('fa:user', 'book'), {}, {}).output.svg).toBe(renderMermaidSVG(real.replace('fa:user', 'book')))
   withRouteGraphProducer(real, {}, {}, producer => {
     const original = producer.read(producer.produce()), row = original.state.nodes[0]!
     const badBlocks: Array<PixelTextBlock | undefined> = [undefined, { ...row.iconFallbackBlock! }, preparePixelText('WRONG', { fontSize: 10, fontWeight: 400 }), preparePixelText('US', { fontSize: 11, fontWeight: 400 })]
