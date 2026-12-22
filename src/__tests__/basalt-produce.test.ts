@@ -77,6 +77,57 @@ test('production handles cannot nominate unrelated canvases, cross request scope
   expect(() => withRouteGraphProducer('flowchart LR\nSyncA --> SyncB', {}, {}, () => Promise.reject(new Error('not a live async production')))).toThrow('must be synchronous')
 })
 
+test('canonical source custody is checked before first and later production reads', () => {
+  const source = 'flowchart LR\nsubgraph Outer[Outer group]\nsubgraph Inner[Inner group]\nA[First] -->|caption| B[Second]\nend\nend'
+  withRouteGraphProducer(source, {}, {}, producer => {
+    const group = producer.graph.subgraphs[0]!, descriptor = Object.getOwnPropertyDescriptor(group, 'nodeIds')!
+    let calls = 0
+    const change = () => Object.defineProperty(group, 'nodeIds', { configurable: true, enumerable: descriptor.enumerable, get() { calls++; return descriptor.value } })
+    change()
+    expect(() => producer.produce()).toThrow()
+    expect(calls).toBe(0)
+    Object.defineProperty(group, 'nodeIds', descriptor)
+    const handle = producer.produce(), value = producer.read(handle), before = value.state.geometry.snapshot(), rows = [...value.state.edges]
+    change()
+    expect(() => producer.read(handle)).toThrow()
+    expect(() => producer.produce()).toThrow()
+    expect(calls).toBe(0)
+    Object.defineProperty(group, 'nodeIds', descriptor)
+    expect(producer.read(handle)).toBe(value)
+    expect(value.state.geometry.snapshot()).toEqual(before)
+    expect(value.state.edges.every((row, at) => row === rows[at])).toBe(true)
+    expect(actual(producer.read(producer.produce()))).toEqual(actual(value))
+  })
+})
+
+test('canonical production preflight retains map order and consumed metadata operations without Get', () => {
+  withRouteGraphProducer('flowchart LR\nsubgraph G[Group]\nA --> B\nend', {}, {}, producer => {
+    const graph = producer.graph, edge = graph.edges[0]!, children = graph.subgraphs[0]!.children
+    const handle = producer.produce(), before = actual(producer.read(handle))
+    let calls = 0
+    for (const [target, key] of [[graph.nodes, 'get'], [children, Symbol.iterator], [edge, 'label']] as const) {
+      const original = Object.getOwnPropertyDescriptor(target, key)
+      Object.defineProperty(target, key, { configurable: true, get() { calls++; throw new Error('Unexpected source Get') } })
+      try {
+        expect(() => producer.produce()).toThrow()
+        expect(() => producer.read(handle)).toThrow()
+        expect(calls).toBe(0)
+      } finally {
+        if (original) Object.defineProperty(target, key, original)
+        else Reflect.deleteProperty(target, key)
+      }
+    }
+    const nodes = [...graph.nodes]
+    graph.nodes.clear()
+    for (const [id, node] of [...nodes].reverse()) graph.nodes.set(id, node)
+    expect(() => producer.produce()).toThrow('source changed')
+    graph.nodes.clear()
+    for (const [id, node] of nodes) graph.nodes.set(id, node)
+    expect(actual(producer.read(handle))).toEqual(before)
+    expect(actual(producer.read(producer.produce()))).toEqual(before)
+  })
+})
+
 test('real rank reconnect failure escapes production instead of re-entering the kernel ladder; actual unmoved policy can produce', () => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5094.mmd', import.meta.url), 'utf8'), events: PerformanceObservation[] = []
   withRouteGraphProducer(source, {}, {}, producer => {
