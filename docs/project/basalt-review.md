@@ -62,7 +62,7 @@ Judged sound:
 - **Confirm.** The real-corpus public comparison is 656/656 at the
   integration head.
 
-Response: **Deferred; partly fixed.** Publication versions and their undo/checks were removed in `b0c473559` after tracing every real copy/restore caller. Actual vertex identity and real vertex-index undo remain; focused alias tests and the full `7122af6df` replay preserve bytes and cache behavior. `c63859110` hoists the path lookup and uses a counted loop, but per-read point allocation and identity maps remain. Their removal is the next route-store performance unit. It must preserve source-value-copy renewal, labels, aliases in final-cache encoding, rollback, raw floats and cold/warm parity; aliasing will not be silently dropped. The proposed profile target is not claimed passed.
+Response: **Fixed (option c, decision 11).** `5f90327bf` replaces both walks with a named charge computed once without descriptor, prototype or function checks. Bulk/unit payment and subsequent exhaustion match (24 boundary checks). Genuine C4 instrumentation confirms old/new charges of 30,590 in default and registered `look:tufte` styles. At `5ac92ca8a`, all 656 public SVGs match original9dd in both styles. The charge is in TODO Open transitions for owner-reviewed C4 cutover; no G1 exception was taken. Evidence is in `/workspace/basalt-artifacts/c4-compatibility-charge/`.
 
 ### R1-2. The route store keeps generation and identity custody, and it is the top CPU cost (important)
 
@@ -102,7 +102,7 @@ Response: **Deferred; partly fixed.** Publication versions and their undo/checks
   - G1 stays 656/656.
   - Cache-hit and cold renders stay byte-identical.
 
-Response: **Deferred.** The full-rebuild/minimum-corner design remains and has no incremental-performance qualification. The capacity scan in `contract-lanes.ts` is confirmed and will first be bounded by logical rows. The larger index change follows the route-store unit and must preserve ascending kind/row order, no duplicates, exact contact predicates, extreme-coordinate fallback, actual undo/index invalidation and the rounding fallback identified here. No numeric profile target is claimed; those measurements remain evidence, not a new test gate.
+Response: **Deferred; partly fixed.** `e5bf0f45e` bounds box/ellipse scans by logical length. The `5ac92ca8a` ordinary replay preserves geometry, receipts, events and revisions across three runtimes. The full-rebuild/minimum-corner design remains and has no incremental-performance qualification. The capacity scan in `contract-lanes.ts` is confirmed and will first be bounded by logical rows. The larger index change follows the route-store unit and must preserve ascending kind/row order, no duplicates, exact contact predicates, extreme-coordinate fallback, actual undo/index invalidation and the rounding fallback identified here. No numeric profile target is claimed; those measurements remain evidence, not a new test gate.
 
 ### R1-3. The spatial index behaves close to a full scan (important)
 

@@ -7,7 +7,7 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 - Integration: `basalt-backend`, `/workspace/agentic-mermaid`. Latest qualified
-  source checkpoint: `7122af6df`; normal pushes include the matching log.
+  source checkpoint: `5ac92ca8a`; normal pushes include the matching log.
   Unqualified joins are saved separately on `basalt/owned-integration-wip`.
 - Current priority: owner decisions 8–9 and §4.5. Admission owns caller input;
   internal data is mutable, with one undo log. The final SVG security walk is
@@ -17,7 +17,8 @@ integration decisions and evidence; it is not a second backlog.
   to emitted operands; `basalt/swimlane-cold-owned` completes the cold Swimlane
   variant using the original geometry body. Root owns integration and dispatch.
   Preserve branches/worktrees; cherry-pick code checkpoints only.
-- Exact `7122af6df` passes public SVG 656/656 and ordinary 217-input replay
+- Exact `5ac92ca8a` passes public SVG 656/656 in default and `look:tufte`
+  styles, plus ordinary 217-input replay
   twice in Bun, Node and Chromium. Geometry, receipts, diagnostics and revisions
   are unchanged. The sole event change is one deleted final-security inspection;
   new event sequences agree across runtimes. `OUTPUT_SCOPE` remains: raw text,
@@ -76,6 +77,30 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-22 — Decision 11 charge and owned text/Swimlane checkpoint
+
+At `5ac92ca8a`, the C4 metadata walk is a named Phase A charge, computed once
+and spent at the original two points. Bulk and unit payments exhaust alike;
+both genuine fixture charges are 30,590. All 656 public SVGs match original9dd
+in default and registered `look:tufte` styles. Rejected option spellings remain
+negative evidence, not qualification. TODO records the charge's required
+owner-reviewed deletion at C4 cutover.
+
+Text and compound-child paint now use emitted operands through shared bounds
+math. Eighteen comparison cases preserve full receipts and bytes, including
+fractional lanes and 63/64-issue caps. Unfitted shaping remains an explicit read
+limitation under the existing scope downgrade. The cold Swimlane producer and
+shared final writer are joined; SDK/cache dispatch is still open. Index bounds
+now skip spare capacity without removing the floating-point fallback.
+
+Canonical core then repository checks pass. Ordinary 217×2 in Bun, Node and
+Chromium matches `7122` for every SVG, route, optimization, consumed paint,
+diagnostic, revision and event. Only the previously recorded security event
+is absent relative to `501`. Evidence: `g4-c4-joined/summary.json` and
+`c4-compatibility-charge/{public-default,public-look-tufte,charge-proof}.json`
+under `/workspace/basalt-artifacts/`; `written-paint-final-comparison.json`
+under `/workspace/basalt-evidence/`. No speed or cutover claim.
 
 ### 2026-12-22 — Constructive writer security and source aliases qualified
 
