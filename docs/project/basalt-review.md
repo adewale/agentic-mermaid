@@ -56,6 +56,9 @@ Judged sound:
     First check that `pay(n)` exhausts exactly like `n` calls of `pay(1)`.
 - **Reviewers prefer (c).** Until the owner decides, G1 must stay exact, so
   this lane must not integrate without (a) or (c).
+- **Owner decision, 22 December: (c)** (plan §10, decision 11). The
+  integrated restoration of the walk (option (a)) is to be replaced by the
+  explicit charge.
 - **Confirm.** The real-corpus public comparison is 656/656 at the
   integration head.
 

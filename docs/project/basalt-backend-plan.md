@@ -915,6 +915,31 @@ if a family's Basalt path is not faster than its current one.
     - Findings are recommendations, not decisions. Anything that changes
       direction comes to the owner first.
 
+**Owner decision, 22 December 2026: budget charges replace redundant walks**
+
+11. Review finding R1-1 (`docs/project/basalt-review.md`) is settled by
+    option (c).
+    - The C4 fixed-label rescue keeps today's bytes. It no longer walks the
+      metadata with `labelPaintInputsStable` merely to spend budget. The
+      restored calls are at `src/layout/graph-paint-support.ts:266-288`
+      (`stable(pay)` at the rescue entry and in `measureClearance`).
+    - Replace that walk with one explicit, named charge of the same units:
+      one per value visited and one per own key, as the walk counts them.
+      Compute it once when the fixed-label geometry is built, with no
+      descriptor, prototype or function checks. Charge it at the same two
+      points, with the same exhaustion behaviour.
+    - First confirm that `pay(n)` exhausts exactly like `n` calls of
+      `pay(1)`. If it does not, charge in a loop of unit payments.
+    - List the charge under "Open transitions" in `TODO.md` as a Phase A
+      compatibility charge. Delete it at the C4 cutover. That deletion
+      changes geometry, so it comes to the owner as a reviewed G1
+      difference.
+    - G1 stays 656/656, including `fixture/xmiksay-mermaid-396-c4.mmd` in
+      default and tufte modes.
+    - The same rule applies generally in Phase A. When deleting a check
+      would change output only because the check spent budget, keep the
+      spending as an explicit charge and delete the check.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
