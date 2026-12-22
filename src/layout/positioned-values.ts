@@ -1,8 +1,7 @@
 import { estimatedResidency } from '../experimental/cache-residency.ts'
 import { positionedCustodyProof } from '../experimental/positioned-custody.ts'
 import { positionedHeaderRouteFindings } from './final-geometry-read.ts'
-import { LayoutCertificationError } from './certification-error.ts'
-import { mergeUncertifiedLayout } from './uncertified-layout.ts'
+import { assembleSwimlaneFinal } from '../swimlane/controller.ts'
 import type { resolveRenderStyle } from '../styles.ts'
 // A finished graph is immutable. The old positioning adapter may share its
 // compatibility value while callers hold it; its cache retains flat source
@@ -55,14 +54,11 @@ export function isFinishedPositionedGraph(value: unknown): boolean {
 export function constructSwimlaneFinalGraph(read: {
   width(): number; height(): number; nodes(): PositionedGraph['nodes']; groups(): PositionedGraph['groups']; edges(): PositionedGraph['edges']; title?: () => NonNullable<PositionedGraph['title']>
 }, style: ReturnType<typeof resolveRenderStyle>, safety: 'report' | 'strict' | undefined): PositionedGraph {
-  const fields: Array<readonly [string, unknown]> = [['width', read.width()], ['height', read.height()], ['nodes', read.nodes()], ['groups', read.groups()], ['edges', read.edges()]]
-  if (read.title) fields.push(['title', read.title()])
-  const positioned = finalRecordFromEntries(fields) as unknown as PositionedGraph
-  const findings = positionedHeaderRouteFindings(positioned, style, false)
-  if (findings.length && (safety === 'strict' || findings.some(finding => !finding.drawable))) {
-    throw new LayoutCertificationError([{ strategy: 'swimlane:header-bands', violations: findings.map(finding => finding.text) }])
-  }
-  const uncertified = mergeUncertifiedLayout(undefined, 'swimlane:header-bands', findings.map(finding => finding.drawable!))
+  let positioned!: PositionedGraph
+  const { fields, uncertified } = assembleSwimlaneFinal(read, safety, parts => {
+    positioned = finalRecordFromEntries(parts.fields) as unknown as PositionedGraph
+    return positionedHeaderRouteFindings(positioned, style, false)
+  })
   const result = uncertified ? { ...positioned, uncertifiedLayout: uncertified } : positioned
   const programme = fields.map(([key]) => key)
   if (uncertified) programme.push('uncertifiedLayout')
