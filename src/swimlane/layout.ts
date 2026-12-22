@@ -431,7 +431,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
     const shared = hi - lo >= Math.min(access.frame(a)[size], access.frame(b)[size]) - 1e-6
     // Routes that turn need the gap between the two lanes to turn in.
     const gapIndex = Math.min(owners.get(a.id)!, owners.get(b.id)!)
-    if (!shared && gaps.kept !== 'all' && inner[gapIndex + 1] === (horizontal ? groups[gapIndex + 1]!.y : groups[gapIndex + 1]!.x)) {
+    if (!shared && gaps.kept !== 'all' && inner[gapIndex + 1] === (horizontal ? access.frame(groups[gapIndex + 1]!).y : access.frame(groups[gapIndex + 1]!).x)) {
       return layoutSwimlaneGeometry(graph, options, diagramTitle, channelled, { ...gaps, kept: new Set([...gaps.kept, gapIndex]) }, createAccess)
     }
     // Where each lane's own band faces the other lane, and the space between
