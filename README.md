@@ -28,14 +28,15 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
 Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
 (or `FETCH_HEAD:latest.json`, `FETCH_HEAD:history.jsonl`).
 
-## Latest: 2026-12-22T08:25:57Z at `f61736bd7`
+## Latest: 2026-12-22T10:27:43Z at `a2cc43207`
 
-Basalt ÷ base **4.73** (noise band ±5%), head ÷ base 1.18, Mermaid 13 ÷ base 0.069, Pele ÷ base 0.038. Basalt output byte-identical to head on 216/216 diagrams.
+Basalt ÷ base **4.24** (noise band ±5%), head ÷ base 1.30, Mermaid 13 ÷ base 0.066, Pele ÷ base 0.027. Basalt output byte-identical to head on 216/216 diagrams.
 
 ## History (newest first)
 
 | When (UTC) | Head | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-22 10:27 | `a2cc43207` | 4.24 | 0.96 | 1.30 | 0.066 | 0.027 | 216/216 | 4.22 | 8677 | 361 / 378 / 400 | 63 / 67 |
 | 2026-12-22 08:25 | `f61736bd7` | 4.73 | — | 1.18 | 0.069 | 0.038 | 216/216 | — | 8056 | — / — / — | — / — |
 | 2026-12-22 06:26 | `20c2d1c1f` | 4.07 | — | 1.07 | 0.066 | 0.024 | 216/216 | — | 8909 | — / — / — | — / — |
 | 2026-12-22 04:27 | `a04dbb636` | 3.83 | — | 1.15 | 0.084 | 0.025 | 216/216 | — | 9144 | — / — / — | — / — |
