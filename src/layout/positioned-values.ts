@@ -1,6 +1,6 @@
 import { estimatedResidency } from '../experimental/cache-residency.ts'
-import { positionedCustodyProof } from '../experimental/position-cache.ts'
-import { positionedHeaderRouteFindings } from './certification.ts'
+import { positionedCustodyProof } from '../experimental/positioned-custody.ts'
+import { positionedHeaderRouteFindings } from './final-geometry-read.ts'
 import { LayoutCertificationError } from './certification-error.ts'
 import { mergeUncertifiedLayout } from './uncertified-layout.ts'
 import type { resolveRenderStyle } from '../styles.ts'
@@ -148,7 +148,7 @@ const sourceMapNext = Object.getPrototypeOf(new Map().entries()).next as MapIter
 const sourceSetNext = Object.getPrototypeOf(new Set().values()).next as SetIterator<unknown>['next']
 type FinalSourceValue = Readonly<{ result: FamilyLayoutResult; projection?: FamilyPositionedView }>
 /** Called only at the original final-positioning seam, after its projection.
- * The source graph is genuine finished output, not a supplied ownership flag.
+ * The source graph belongs to its actual final constructor, not a supplied flag.
  * A function, symbol, accessor or unmodelled object declines flat retention.
  * Weight is the existing source estimate, captured before this walk; encoding
  * does not resample values or introduce a second residency algorithm. */
@@ -222,7 +222,7 @@ export function materializeFinalGraphProgram(program: FlatFinalGraphProgram, com
     else for (let field = first; field < end; field++) Object.defineProperty(target, program.name[field]!, { value: item(field), writable: true, enumerable: true, configurable: true })
     transferConstructedBundleRoute(program.witnesses[at]!, target as object)
   }
-  // Only the original finished-graph capture above creates these records.
+  // Preserve the actual producer's shared or mutable compatibility contract.
   const source = records[program.root] as FinalSourceValue
   if (!program.mutable) {
     finishPositionedGraph(source.result.positioned as PositionedGraph)
