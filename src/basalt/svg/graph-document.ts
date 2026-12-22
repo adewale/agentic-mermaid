@@ -1,3 +1,9 @@
+import { graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from '../../shared/graphical-output.ts'
+import type { OutputSecurityDiagnostic } from '../../output-security.ts'
+import { resolvedRenderExecutionPlanOf } from '../../render-contract.ts'
+import { assertFinalSvgByteBudget } from '../../scene/scene-validation-core.ts'
+import { certifyWrittenGraphPaint } from './paint-read.ts'
+import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { iconPathLiteral, type CuratedIconPath } from '../../shared/curated-icon-programs.ts'
 import { collectNodePathLiteral, documentPathLiteral, squareHeaderPathLiteral, roundedHeaderPathLiteral, imageLandscapePathLiteral } from '../../scene/node-path-literals.ts'
@@ -17,7 +23,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
 import { createCommonPaletteCssResolver } from '../../theme.ts'
-import { isRecordedGraphDocument, assertRecordedGraphSource, readRecordedGraphPaintWork, readRecordedGraphPaintProgram, readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
+import { isRecordedGraphDocument, assertRecordedGraphSource, readRecordedGraphRequest, readRecordedGraphPaintWork, readRecordedGraphPaintProgram, readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
 import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './viewport.ts'
 
@@ -101,13 +107,25 @@ export interface ConstructedGraphPaintInputs {
   readonly sourceEmission: GraphSourceEmissionWork
   readonly program: GraphSourcePaintProgram
 }
-const outputs = new WeakMap<object, ConstructedGraphPaintInputs>()
+export interface FinishedWrittenGraphSvg {
+  readonly output: WrittenGraphDocument
+  readonly svg: string
+  readonly paint: PaintLayoutCertification
+  readonly outputDigest: string
+  readonly diagnostics: readonly Readonly<OutputSecurityDiagnostic>[]
+}
+interface GraphOutputEntry {
+  readonly inputs: ConstructedGraphPaintInputs
+  readonly finishing?: Readonly<GraphFinalOptions>
+  completion?: FinishedWrittenGraphSvg
+}
+const outputs = new WeakMap<object, GraphOutputEntry>()
 export function isConstructedGraphSvg(value: unknown): value is WrittenGraphDocument { return value !== null && typeof value === 'object' && outputs.has(value) }
 /** Reuse the existing output authority; symbols/revisions or a copied result
  * alone never authorize a source association. Reading also rejects a stale
  * borrowed slab after mutation or value-restoring rollback. */
 export function readConstructedGraphPaintInputs(value: unknown): ConstructedGraphPaintInputs {
-  const input = value && typeof value === 'object' ? outputs.get(value) : undefined
+  const input = value && typeof value === 'object' ? outputs.get(value)?.inputs : undefined
   if (!input) throw new TypeError('Graph paint requires its authentic written document')
   assertRecordedGraphSource(input.recorded)
   return input
@@ -317,7 +335,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   return { components, chunks, surfaces: Object.freeze(surfaces), final,
     emission: Object.freeze({ identity: Symbol('graph document emission'), source, leafGeometry, connectorGeometry, surfaceGeometry: surfaceSlab.snapshot(), tape: Object.freeze(tape) }) }
 }
-function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy): WrittenGraphDocument {
+function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions): WrittenGraphDocument {
   assertRecordedGraphSource(recorded)
   const written = Object.freeze({ svg, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, source: output.components.source, surfaces: output.surfaces, emission: document ? Object.freeze({ ...output.emission, document }) : output.emission,
     viewport: Object.freeze({ status: 'unverified' as const,
@@ -328,7 +346,7 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
       ...(policy ? { sourcePolicy: policy } : {}),
     }),
     limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The existing viewport policy mixes written header/shapes with raw paint/text; it is not final glyph/shape/shadow ink or computed CSS proof. Unsupported drawing contexts keep a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
-  outputs.set(written, Object.freeze({ recorded, header, creation: readRecordedGraphPaintWork(recorded), sourceEmission: readRecordedGraphEmissionWork(recorded, output.components), program: readRecordedGraphPaintProgram(recorded) }))
+  outputs.set(written, { inputs: Object.freeze({ recorded, header, creation: readRecordedGraphPaintWork(recorded), sourceEmission: readRecordedGraphEmissionWork(recorded, output.components), program: readRecordedGraphPaintProgram(recorded) }), ...(finishing ? { finishing: Object.freeze({ ...finishing }) } : {}) })
   return written
 }
 /** Exact default backend document boundary for the admitted graph subset. */
@@ -339,11 +357,23 @@ export function writeGraphDocument(recorded: RecordedGraphDocument, options: Gra
   const open = canonicalizeSceneNodeSerialization(common.root) + '\n' + common.style
   return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output, common.header)
 }
+/** Only an own-data recipe can later join the authentic request. Legacy
+ * low-level serialization keeps its existing option access behavior. */
+function retainedFinishingOptions(options: GraphFinalOptions): Readonly<GraphFinalOptions> | undefined {
+  const fields = ['idPrefix', 'compact', 'pageBackdrop', 'title', 'description'] as const
+  for (const key of fields) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key)
+    if (descriptor ? !('value' in descriptor) : key in options) return undefined
+  }
+  return Object.freeze({ idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: options.pageBackdrop, title: options.title, description: options.description })
+}
+
 /** Static final construction, without old finishing scans or certificate reuse.
  * Its bounded unconnected source-envelope projection preserves the original
  * policy without importing an old certificate or inferring final ink. */
 export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: GraphFinalOptions = {}): WrittenGraphDocument {
   if (Object.keys(options).some(key => !['idPrefix', 'compact', 'pageBackdrop', 'title', 'description'].includes(key))) throw new TypeError('Unsupported graph finishing option')
+  const finishing = retainedFinishingOptions(options)
   const prefix = options.idPrefix ?? '', compact = options.compact ?? false
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean' || options.pageBackdrop !== undefined && typeof options.pageBackdrop !== 'boolean' || options.title !== undefined && typeof options.title !== 'string' || options.description !== undefined && typeof options.description !== 'string') throw new TypeError('Invalid graph finishing option')
   const output = body(recorded, true, prefix, options.pageBackdrop ?? false), recipe = recorded.header, colors = createCommonPaletteCssResolver(recipe.colors)
@@ -366,7 +396,7 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const document: GraphFinalDocumentContext = Object.freeze({ fontFamilyTemplate: recipe.font,
     styling: Object.freeze({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(shadowId), fontImport: css.includes('@import ') }),
     root: Object.freeze({ width, height, viewBox, style: rootStyle, className: scope }), scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
-  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, common.header, document, policy)
+  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, common.header, document, policy, finishing)
   const chunks: string[] = [], structural = (value: string): string => value.replace(/>\s*\r?\n\s*</g, '><')
   let pending = root
   const protectedChunk = (value: string): void => { chunks.push(structural(pending), value); pending = '' }
@@ -375,5 +405,36 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   pending += '\n'; protectedChunk(style)
   for (const chunk of output.chunks) { if (chunk.kind === 'text') protectedChunk(chunk.value); else pending += chunk.value }
   chunks.push(structural(pending))
-  return result(recorded, chunks.join(''), output, common.header, document, policy)
+  return result(recorded, chunks.join(''), output, common.header, document, policy, finishing)
+}
+
+/** Finish only an authentic final direct output under its retained request.
+ * This binds security/digest to the actual bytes; incomplete paint bindings
+ * retain their unknown verdict and are never upgraded by this gate. */
+export function finishWrittenGraphSvg(output: WrittenGraphDocument): FinishedWrittenGraphSvg {
+  const input = readConstructedGraphPaintInputs(output), entry = outputs.get(output)
+  if (!entry || output.boundary !== 'final' || !entry.finishing) throw new TypeError('Graph finishing requires its authentic final document')
+  const request = readRecordedGraphRequest(input.recorded), options = entry.finishing
+  if ((options.idPrefix ?? '') !== (request.renderOptions.idPrefix ?? '')
+    || (options.compact ?? false) !== (request.renderOptions.compact ?? false)
+    || (options.pageBackdrop ?? false) !== (request.appearance.styled && request.appearance.style !== undefined)
+    || options.title !== request.source.accessibility.title || options.description !== request.source.accessibility.descr) {
+    throw new TypeError('Graph finishing requires the actual retained request projection')
+  }
+  if (entry.completion) return entry.completion
+  const paint = certifyWrittenGraphPaint(output)
+  if (paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
+  assertFinalSvgByteBudget(output.svg, 'constructed final SVG output')
+  const plan = resolvedRenderExecutionPlanOf(request)
+  const secured = graphicalOutputSecurityPolicy(plan.family, plan.backend?.backend)(output.svg, graphicalOutputSecurityMode(request))
+  if (secured.svg !== output.svg) throw new TypeError('Graph output-security gate must not rewrite its written document')
+  assertFinalSvgByteBudget(secured.svg, 'final SVG output')
+  const outputDigest = renderedSvgDigest(secured.svg)
+  readConstructedGraphPaintInputs(output)
+  const completion = Object.freeze({ output, svg: secured.svg,
+    paint: Object.freeze({ ...paint, outputDigest }), outputDigest,
+    diagnostics: Object.freeze(secured.diagnostics.map(diagnostic => Object.freeze({ ...diagnostic }))),
+  })
+  entry.completion = completion
+  return completion
 }

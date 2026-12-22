@@ -7,8 +7,6 @@
 
 import './scene/default-backend.ts'
 
-import { isOriginalEnrolledDefaultBackend } from './scene/backend.ts'
-import { isOwnedFamily } from './experimental/owned-family.ts'
 import { compactSvg, formatSvgNumbers, namespaceSvgIds } from './svg-postprocess.ts'
 import { fitUncalibratedSvgText } from './custom-font-geometry.ts'
 import type { FamilyLayoutResult } from './agent/families.ts'
@@ -18,7 +16,6 @@ import { inlineResolvedColors } from './theme.ts'
 import { positionFamilyForDirectRender } from './positioning.ts'
 import {
   receiptOf,
-  canonicalTextDigest,
   resolveRenderRequestForExecution,
   resolvedFamilyRenderContextOf,
   resolvedRenderExecutionPlanOf,
@@ -28,7 +25,9 @@ import {
   type RenderRequestReceipt,
   type ResolvedRenderRequest,
 } from './render-contract.ts'
-import { applyOutputSecurityPolicy, applyWrittenOutputSecurityPolicy } from './output-security.ts'
+import { applyWrittenOutputSecurityPolicy } from './output-security.ts'
+import { graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
+export { paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
 import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-structure.ts'
 import { scopeSvgStyles } from './svg-style-scope.ts'
@@ -62,14 +61,6 @@ export interface GraphicalSvgArtifact {
 export interface GraphicalLayoutConsumer {
   validate(request: ResolvedRenderRequest): void
   consume(request: ResolvedRenderRequest, layout: FamilyLayoutResult): void
-}
-
-/** Internal receipt digest for a completed graphical output. SVG already has
- * its own byte budget; request-data snapshot limits do not constrain artifacts.
- * Primitive strings cannot change between admission and hashing. */
-export function renderedSvgDigest(value: unknown): string {
-  assertFinalSvgByteBudget(value, 'graphical projection digest input')
-  return canonicalTextDigest(JSON.stringify(value))
 }
 
 function renderContextForPositionedFamily(
@@ -143,16 +134,6 @@ function expandSvgViewport(svg: string, viewport: PaintViewport): string {
   return replaceSvgRootStartTag(svg, root, rewritten.slice(0, -1) + attrs + '>')
 }
 
-/** The one render decision on a final paint proof. Strict layout safety needs
- * a passed proof. Report safety refuses a failed default-backend proof only
- * when paint may be clipped; other failures (covered text or markers, a
- * connector across a card, text past its region) render and verify reports
- * them (see `reportedPaintFailure`), as rough backends already rendered. */
-export function paintCertificationRefuses(request: ResolvedRenderRequest, certification: PaintLayoutCertification): boolean {
-  if (request.renderOptions.layoutSafety === 'strict') return certification.status !== 'passed'
-  return certification.status === 'failed' && resolvedRenderExecutionPlanOf(request).backend?.inputName === 'default' && !paintFailureIsDrawable(certification)
-}
-
 /** A failed default-backend paint proof report safety drew anyway. */
 export function reportedPaintFailure(request: ResolvedRenderRequest, certification: PaintLayoutCertification | undefined): boolean {
   return certification !== undefined && request.renderOptions.layoutSafety !== 'strict' && certification.status === 'failed'
@@ -219,8 +200,8 @@ function renderPositionedWithTextMeasurement(
   const idPrefix = effectiveOptions.idPrefix ?? ''
   const accessibility = request.source.accessibility
   const fallbackName = family.id === 'c4' ? 'C4 architecture diagram' : undefined
-  const outputSecurity = request.output === 'png' ? 'strict' : effectiveOptions.security
-  const securityPolicy = isOwnedFamily(family) && isOriginalEnrolledDefaultBackend(executionPlan.backend?.backend) ? applyWrittenOutputSecurityPolicy : applyOutputSecurityPolicy
+  const outputSecurity = graphicalOutputSecurityMode(request)
+  const securityPolicy = graphicalOutputSecurityPolicy(family, executionPlan.backend?.backend)
   // Everything below is a pure function of the backend bytes and these inputs.
   // A retained drawing keeps its finished output, so a repeat with the same
   // inputs skips finishing and the security gate its exact bytes passed.

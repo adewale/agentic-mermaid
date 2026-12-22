@@ -37,6 +37,7 @@ import { certifyDirectPaint, paintPathRings } from '../scene/paint-certification
 import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.ts'
 import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
 import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
+import { canonicalTextDigest } from '../render-contract.ts'
 import { inspectWrittenGraphPaint, certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
@@ -44,7 +45,7 @@ import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import type { DiagramColors } from '../theme.ts'
-import { writeGraphDocument, writeFinalGraphSvg, isConstructedGraphSvg, readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
+import { writeGraphDocument, writeFinalGraphSvg, finishWrittenGraphSvg, isConstructedGraphSvg, readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
 import { lowerGraphScene, lowerGraphDrawing, graphDrawingAppearance } from '../renderer.ts'
 import { recordGraphDocument, recordRouteGraphDocument, writeRouteGraphSvg, isRecordedGraphDocument, recordGraphConnectors, writeGraphConnectors, readRecordedGraphEmissionWork } from '../basalt/svg/graph-connectors.ts'
 import { recordGraphNode, writeGraphNode } from '../basalt/svg/graph-node.ts'
@@ -2404,5 +2405,57 @@ describe('Basalt whole ordinary image placeholder program', () => {
     expect(() => writeFinalGraphSvg(recorded)).toThrow('stale')
     expect(written.svg).toContain('data-image-src="https://example.com/a.png"')
     expect(() => writeDirectRectangleSvg('flowchart TD\nA@{ img: "https://example.com/a.png", label: "Image" }')).toThrow()
+  })
+})
+
+
+describe('Basalt authentic final output gate', () => {
+  test('binds final bytes, diagnostics and digest to the retained request once', () => {
+    const source = '---\ntitle: Actual secured title\n---\nflowchart LR\nA[Alpha]'
+    for (const options of [{}, { compact: true, idPrefix: 'secured-', font: 'IBM Plex Sans' }, { security: 'strict', transparent: true }] satisfies RenderOptions[]) {
+      const value = nativeRouteRequest(source, options), output = writeRouteGraphSvg(value.state, value.canvas, value.request)
+      const result = finishWrittenGraphSvg(output), expected = applyOutputSecurityPolicy(output.svg, options.security)
+      expect(result.output).toBe(output)
+      expect(result.svg).toBe(renderMermaidSVG(source, options))
+      expect(result.svg).toBe(expected.svg)
+      expect(result.diagnostics).toEqual(expected.diagnostics)
+      expect(result.outputDigest).toBe(canonicalTextDigest(JSON.stringify(output.svg)))
+      expect(result.paint.outputDigest).toBe(result.outputDigest)
+      expect(result.paint.status).toBe('unverified')
+      expect(Object.isFrozen(result)).toBe(true)
+      expect(Object.isFrozen(result.diagnostics)).toBe(true)
+      expect(finishWrittenGraphSvg(output)).toBe(result)
+      expect(() => finishWrittenGraphSvg({ ...output })).toThrow('authentic written document')
+      const checkpoint = value.state.checkpoint()
+      value.state.geometry.appendPoint({ owner: 0, role: 'shape-vertex', x: 1, y: 2 })
+      value.state.rollback(checkpoint)
+      expect(() => finishWrittenGraphSvg(output)).toThrow()
+    }
+  })
+
+  test('refuses backend and substituted finishing projections without publishing a completion', () => {
+    const source = 'flowchart LR\nA[Actual source]'
+    const value = nativeRouteRequest(source), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    expect(() => finishWrittenGraphSvg(writeGraphDocument(recorded))).toThrow('authentic final document')
+    const substituted = writeFinalGraphSvg(recorded, { title: 'Caller title', idPrefix: 'caller-' })
+    expect(() => finishWrittenGraphSvg(substituted)).toThrow('retained request projection')
+    expect(() => finishWrittenGraphSvg(substituted)).toThrow('retained request projection')
+    const accessorProjection = writeFinalGraphSvg(recorded, { get title() { return undefined } })
+    expect(() => finishWrittenGraphSvg(accessorProjection)).toThrow('authentic final document')
+    const output = writeFinalGraphSvg(recorded)
+    expect(finishWrittenGraphSvg(output).output).toBe(output)
+  })
+
+  test('keeps a genuine known paint failure failed after security and hashing', () => {
+    const value = nativeRouteRequest('flowchart LR\nA[Wide actual target] -->|Covered| B', {}, {}, state => {
+      const row = state.nodes[0]!, body = state.box(row.box)
+      state.setLabel(0, { x: body.x + body.width / 2, y: body.y + body.height / 2 })
+    })
+    const output = writeRouteGraphSvg(value.state, value.canvas, value.request), result = finishWrittenGraphSvg(output)
+    expect(result.paint.status).toBe('failed')
+    expect(result.paint.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED')
+    expect(result.paint.issues.map(issue => issue.code)).toContain('OUTPUT_SCOPE')
+    expect(result.svg).toBe(output.svg)
+    expect(finishWrittenGraphSvg(output)).toBe(result)
   })
 })
