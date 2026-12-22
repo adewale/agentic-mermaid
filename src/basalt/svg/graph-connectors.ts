@@ -5,7 +5,7 @@ import { lowerGraphConnectorDrawing, lowerGraphDrawing, plainRectangleChildIds, 
 import { isSafeActionHref } from '../../output-security.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
 import { visitDrawingHeaderFields } from '../../scene/drawing.ts'
-import { createPaintWork, MAX_OCCLUSION_OPERATIONS } from '../../scene/direct-paint-emission.ts'
+import { createPaintWork, readDirectPaintHeader, MAX_OCCLUSION_OPERATIONS } from '../../scene/direct-paint-emission.ts'
 import { payOwnedDrawingFields, payOwnedDrawingData } from '../../scene/owned-data.ts'
 import { visitShapeMarkFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite } from '../../scene/marks.ts'
 import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphNumericNodeRecipe, GraphSemanticPathNodeRecipe, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphImagePlaceholderRecipe, GraphGroupDrawingFactory, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
@@ -33,7 +33,7 @@ import { writeFinalGraphSvg, type WrittenGraphDocument } from './graph-document.
 import { createIdentityTable } from '../core/ids.ts'
 import { createGeometrySlab } from '../core/slab.ts'
 import type { IdentityEntry } from '../core/tables.ts'
-import { captureCommonHeader } from './common-header.ts'
+import { captureCommonHeader, compileCommonHeaderSource, type CompiledCommonHeader } from './common-header.ts'
 
 export type GraphCompoundChildCount = 1 | 2 | 3 | 4 | 5 | 6 | 7
 function compoundCount(count: number): GraphCompoundChildCount { switch (count) { case 1: case 2: case 3: case 4: case 5: case 6: case 7: return count; default: return refuse() } }
@@ -228,11 +228,12 @@ const owned = new WeakSet<object>()
 /** Actual charged source field visits so far. Full prefix/resource/occurrence
  * accounting is deliberately unfinished; this cannot authorize a paint pass. */
 export interface GraphCreationPaintWork {
-  readonly scope: 'partial-source-fields'
+  readonly scope: 'partial-source-creation'
   readonly operations: number
   readonly exhausted: boolean
   readonly complete: false
   readonly initialHeaderCaptured: boolean
+  readonly uncertain: boolean
 }
 /** One original factory leaf, which may write several concrete children.
  * Header/definitions/close retain their nonpainting positions. Event spans
@@ -250,6 +251,8 @@ export interface GraphSourcePaintOccurrence {
   readonly eventEnd: number
 }
 export interface GraphSourcePaintProgram {
+  readonly header: CompiledCommonHeader
+  readonly capturedHeader?: ReturnType<typeof readDirectPaintHeader>
   readonly occurrences: readonly GraphSourcePaintOccurrence[]
 }
 const ownedDocuments = new WeakMap<object, Readonly<{ work: GraphCreationPaintWork; program: GraphSourcePaintProgram }>>()
@@ -318,19 +321,20 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   // producer. Reuse its actual field program at that same point, preserving
   // the original colors object/presence rather than a normalized palette copy.
   const sourceWork = createPaintWork(MAX_OCCLUSION_OPERATIONS)
-  let initialHeaderCaptured = false
+  let initialHeaderCaptured = false, sourceUncertain = false
+  let capturedHeader: ReturnType<typeof readDirectPaintHeader> | undefined
   if (native && options.document) {
     try {
       payOwnedDrawingFields(write => visitDrawingHeaderFields(resolvedRenderExecutionPlanOf(native.request).family.id, width, height, native.colors, transparent, write), sourceWork.pay)
       initialHeaderCaptured = true
-    } catch { /* Original failed capture remains unknown; no receipt is issued. */ }
+    } catch { sourceUncertain = true }
   }
   const sourceShapeFields = (fields: Readonly<{ id: string; role: 'node'; paint: MarkPaint }>, reference: Readonly<{ kind: 'rect' | 'polygon' }>, geometry: GraphRectangleGeometryProgram | GraphDiamondGeometryProgram): void => {
     if (!native || !options.document) return
     try {
       payOwnedDrawingFields(write => visitShapeMarkFields({ id: fields.id, role: fields.role, geometry: reference, paint: fields.paint }, write), sourceWork.pay, 0,
         (key, value, depth) => { if (key === 'geometry') payOwnedDrawingFields(geometry, sourceWork.pay, depth); else payOwnedDrawingData(value, sourceWork.pay, depth) })
-    } catch { /* Partial source accounting cannot promote a paint status. */ }
+    } catch { sourceUncertain = true }
   }
   const endpointRoles = new Map<string, 'node' | 'group'>()
   if (legacy) {
@@ -356,7 +360,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   const events: GraphEvent[] = [], surfaces: GraphSurface[] = [], noteLeaders: NoteLeader[] = [], sourceOccurrences: GraphSourcePaintOccurrence[] = []
   const textIndices = new Map<PixelTextBlock, number>()
   const nodeShapes = new Map<number, string>(), verticalCylinders = new Set<number>(), documentNodes = new Set<number>(), decoratedRectangles = new Map<number, 2 | 3>()
-  let header: CommonDocumentRecipe | undefined
+  let header: CommonDocumentRecipe | undefined, compiledHeader: CompiledCommonHeader | undefined
   const operations: Operation[] = [], markers: Marker[] = [], originalMarkers = new Map<string, MarkerDescriptor>()
   let colors: Readonly<DiagramColors> | undefined
   const sourcePointRefs = new WeakMap<object, number>()
@@ -602,7 +606,23 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         const vertex = (value: Readonly<{ x: number; y: number }>) => { only(value, ['x', 'y']); return Object.freeze({ x: finite(value.x), y: finite(value.y) }) }
         return storePending({ kind: 'document-path', metadata: { id: text(recipe.id), role: 'node', paint: captureLeafPaint(recipe.paint), geometry: Object.freeze({ kind: 'document-path', start: vertex(geometry.start), topRight: vertex(geometry.topRight), rightShoulder: vertex(geometry.rightShoulder), firstControl: vertex(geometry.firstControl), middle: vertex(geometry.middle), secondControl: vertex(geometry.secondControl), leftShoulder: vertex(geometry.leftShoulder) }) } })
       },
-      graphDocumentOpen: (recipe: CommonDocumentRecipe) => { if (header) refuse(); header = captureCommonHeader(recipe); return storePending({ kind: 'header' }) },
+      graphDocumentOpen: (recipe: CommonDocumentRecipe) => {
+        if (header) refuse()
+        header = captureCommonHeader(recipe)
+        // The actual root/style operands are prepared once, before later paint
+        // calls, and retained for BOTH backend/final emission. No spare SVG tag
+        // or CSS serialization is built just to account its original prefix.
+        const sourceHeader = compileCommonHeaderSource(header)
+        compiledHeader = sourceHeader
+        if (native) try {
+          payOwnedDrawingData(recipe, sourceWork.pay)
+          capturedHeader = readDirectPaintHeader({ family: resolvedRenderExecutionPlanOf(native.request).family.id, width: recipe.width, height: recipe.height, colors: recipe.colors, transparent: recipe.transparent },
+            sourceHeader.source.characters, () => sourceHeader.source.root, undefined, sourceWork, () => { sourceUncertain = true })
+          payOwnedDrawingFields(write => visitDocumentOpenFields(recipe, write), sourceWork.pay)
+          sourceWork.pay()
+        } catch { sourceUncertain = true }
+        return storePending({ kind: 'header' })
+      },
       graphNodeGroup: (recipe: GraphNodeGroupRecipe<GraphToken | null>) => {
         if (recipe.shape === 'state-note') refuse()
         const { children, labelChild, frameChild, labelObligation, ...rest } = recipe
@@ -1209,7 +1229,11 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
   const result = Object.freeze({ geometry: sourceGeometry, identities: labelList?.identities ?? Object.freeze([...identities.entries]), operations: Object.freeze(operations), noteLeaders: Object.freeze(noteLeaders), markers: Object.freeze(markers), colors, ...(labelList ? { labelList } : {}), labelGroups: Object.freeze(labelGroups), ...(options.document ? { header: header!, events: Object.freeze(events), surfaces: Object.freeze(surfaces) } : {}) })
   owned.add(result)
   if (native) nativeRecords.set(result, native)
-  if (options.document) ownedDocuments.set(result, Object.freeze({ work: Object.freeze({ scope: 'partial-source-fields', operations: sourceWork.operations, exhausted: sourceWork.exhausted, complete: false, initialHeaderCaptured }), program: Object.freeze({ occurrences: Object.freeze(sourceOccurrences) }) }))
+  if (options.document) {
+    if (!compiledHeader) refuse()
+    ownedDocuments.set(result, Object.freeze({ work: Object.freeze({ scope: 'partial-source-creation', operations: sourceWork.operations, exhausted: sourceWork.exhausted, complete: false, initialHeaderCaptured, uncertain: sourceUncertain }),
+      program: Object.freeze({ header: compiledHeader, ...(capturedHeader ? { capturedHeader } : {}), occurrences: Object.freeze(sourceOccurrences) }) }))
+  }
   if (nativeCheckpoint && native) native.state.commit(nativeCheckpoint)
   return result
   } catch (error) { if (nativeCheckpoint && native) native.state.rollback(nativeCheckpoint); throw error }

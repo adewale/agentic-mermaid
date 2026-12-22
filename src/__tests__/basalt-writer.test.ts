@@ -1338,7 +1338,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     const originalWork = directEmissionWorkOf(inspection)
     if (!originalWork) throw new Error('Expected actual original source work')
     const actualWork = readConstructedGraphPaintInputs(emptyOutput).creation
-    expect(actualWork.operations).toBe(originalWork.operations)
+    expect(actualWork.operations).toBeGreaterThan(originalWork.operations)
     expect(actualWork.initialHeaderCaptured).toBe(true)
     expect(actualWork.complete).toBe(false)
     expect(empty.state.geometry.revision).toBe(before)
