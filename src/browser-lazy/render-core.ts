@@ -30,7 +30,7 @@ export async function renderLoadedFamilySvgWithReceipt(
   if (capturedRenderBackend(options) !== 'default') await import('../scene/builtin-backends.ts')
   installLoadedFamilyDescriptor(family)
   const resolveAsync = selection?.resolveAsync
-  let renderer = selection?.render ?? null
+  let renderer = selection?.render ?? null, acquired = false
   const stagedRenderer: StagedGraphicalRenderer | null = resolveAsync
     ? (request, diagnostics) => renderer?.(request, diagnostics)
     : renderer
@@ -42,7 +42,10 @@ export async function renderLoadedFamilySvgWithReceipt(
         expectedFamilyId: family.id,
         familyDescriptor: family,
       }, stagedRenderer))
-      if (resolveAsync) renderer = await resolveAsync(request, nativeResolver)
+      if (resolveAsync && !acquired) {
+        renderer = await resolveAsync(request, nativeResolver)
+        acquired = true
+      }
       return executeResolvedGraphicalRequest(request)
     } catch (error) {
       // Only the dependency demanded by this render is fetched. Replay the
