@@ -69,7 +69,8 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     safeRevision = input.geometry.revision; safeWorld = true
     const safe = (value: number) => Number.isFinite(value) && Math.abs(value) <= 2 ** 32
     const geometry = input.geometry
-    for (const column of [geometry.boxes.x, geometry.boxes.y, geometry.boxes.right, geometry.boxes.bottom, geometry.ellipses.cx, geometry.ellipses.cy, geometry.ellipses.rx, geometry.ellipses.ry]) for (let at = 0; at < column.length; at++) if (!safe(column[at]!)) return safeWorld = false
+    for (const column of [geometry.boxes.x, geometry.boxes.y, geometry.boxes.right, geometry.boxes.bottom]) for (let at = 0; at < geometry.boxes.length; at++) if (!safe(column[at]!)) return safeWorld = false
+    for (const column of [geometry.ellipses.cx, geometry.ellipses.cy, geometry.ellipses.rx, geometry.ellipses.ry]) for (let at = 0; at < geometry.ellipses.length; at++) if (!safe(column[at]!)) return safeWorld = false
     for (let at = 0; at < geometry.points.length; at++) if (geometry.points.active[at] === 1 && (!safe(geometry.points.x[at]!) || !safe(geometry.points.y[at]!))) return safeWorld = false
     return safeWorld
   }
