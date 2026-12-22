@@ -21,14 +21,15 @@ integration decisions and evidence; it is not a second backlog.
   private-copy execution are integrated. The complete stage 1–19 routing
   sequence is integrated and frozen-source comparisons pass; numeric final
   candidate/canvas/title production and warm direct-cache qualification remain
-  open. The source final-candidate lifecycle is shared; its authenticated numeric
-  final facts and full receipt are being implemented.
+  open. The source final-candidate lifecycle and authenticated final source facts
+  are integrated; its whole numeric controller/full receipt is being implemented.
   The low-level same-slab writer supports flat connected classic numeric Flow
   shapes, State pseudostates and ordinary nested group/header programs, with
   existing source viewport finishing for the whole admitted program including
   connectors/markers/companion labels/title and attached State notes. Writer is
-  reviewing the remaining media programs; closed numeric semantic paths and
-  the numeric semantic/partial-border cohort are integrated. The paired
+  preserving the inert image-placeholder program; closed numeric semantic paths
+  and the numeric semantic/partial-border cohort are integrated. Icons and mixed
+  media remain unsupported. The paired
   constructor remains unconnected plain/rounded only.
   Unsupported complete programs stay fixed/unknown; paint stays unverified.
   Trident code/evidence is on `basalt/baseline`; the separate reviewed Fidelity
@@ -80,6 +81,64 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   unmet correctness gate or a family that does not improve speed (§9).
 
 ## Integration record
+
+### 2026-12-22 — Authenticated final source facts and inert image placeholders
+
+- Integrated type-only prerequisite `741347fa2` and final reader `0b308d2eb`
+  (root `c63aad985`/`a8c8ad2f1`). The existing read entry gains a separate final
+  seal/error, retaining consumed authored Map/tree references and order,
+  declarations/labels/content/membership, genuine optional prepared blocks and
+  actual inherited transform/header fields. Geometry, anchors, claims and notes
+  use live readers. No geometry copy, new registry, membership rewrite or full
+  receipt. Final-only refusal leaves established partial/lane checks available.
+  Owning/affected:109 tests /1,733 assertions, including seven new controls.
+- Independent clean0b frozen-source facts match four real cases: nested
+  mermaid660, compound State2, notes State15, and explicit three-transform
+  mermaid660. Original labels, prepared runs/dimensions, authored relations,
+  declarations, notes and transforms match. Expected old values are never
+  candidate input. Bounded review at clean `b32e08239` finds no defect in
+  authored methods/fields, descriptor refusal isolation, Map order, restoration
+  and point-copy rollback; getters execute zero times on refusal. The suspected
+  branded-fragment substitution is already rejected by the lane paint-metadata
+  prerequisite. Proxy/global prototype mutation and candidate receipt are outside
+  this review. Initial test-setup failures remain in the workspace evidence.
+- Integrated whole image-placeholder program `3f842f295` (root `b32e08239`):
+  original body, derived frame/sun/fixed five-point landscape, media-aware main
+  label and raw inert URL/dimension metadata preserve actual ancestry/order and
+  node ownership. Icon diagnostics gain no invented DOM identity. Rect/rounded
+  bodies retain explicit full-frame provenance; circle and placeholder pieces
+  stay derived even when values coincide. Getter/source-frame changes refuse
+  atomically. No asset fetch or paired-admission widening; icons, mixed and
+  differently declared media remain refused.
+  Clean frozen matrix has64 rows:56 raw/body/paint/block/owner joins exact;
+  48 old-admitted backend/public/extrema/decisions exact. Eight huge rows are
+  raw-only with both old-boundary refusals; eight negative-frame controls are
+  refused by candidate and both old boundaries, with no old-only acceptance.
+  Report SHA256 `ca06853836f313f660f3f2ce30ae8994a4a22570e1fb5e1274d6df881095a9e5`.
+  Three additional first-public/default-cache/no-override fresh-process cases
+  match all raw and final observations; these are functional, not warm-cache
+  or performance evidence. Source-focused security9/80 and image2/175 pass;
+  writer/v11 run126 pass plus one sandbox pipe failure, whose exact scoped
+  escalated retry passes1/144. The original formatting assertion failure is
+  retained; fixture now follows the existing long-tail numeric formatting rule.
+- Combined root `b32e08239`: 244 tests pass and the one sandbox pipe failure
+  passes its exact escalated retry (1 test / 144 assertions); Biome passes all
+  12 changed TypeScript files; public SVG is 656/656 exact. Initial core
+  typecheck identifies the optional prepared-block header fallback still needs
+  the full style for graphTextBlock. Repair `a38991da3` (root `451aa7aad`)
+  restores that full-style fallback and delegates its unchanged prepared geometry
+  to graphGroupHeaderFromBlock with actual block and two consumed fields. No
+  cast or final-style widening. Prepared/default/top/right-side controls and
+  existing candidate/certification cases pass (104 tests / 547 assertions),
+  with two-file lint. At final runtime head `451aa7aad`, canonical core and
+  pinned repository typechecks pass; final public SVG is again 656/656 exact,
+  with zero failures/not-run. Evidence under `/workspace/basalt-evidence`
+  uses `final-reader-*`, `final-inputs-image-integration-*` and public SVG parity;
+  writer artifacts remain in `/workspace/basalt-artifacts/writer`.
+- Next: genuine cold candidate production and whole numeric candidate controller.
+  Original primitive numeric admission must be preserved separately from
+  nonfinite output retries. Warm caches, junction contraction, full paint/G1–G8
+  qualification and family cutover remain open.
 
 ### 2026-12-21 — Full route sequence, source candidate lifecycle and semantic paths
 
