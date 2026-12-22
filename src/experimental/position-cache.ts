@@ -392,8 +392,13 @@ export function cachedPositioned(family: object, key: string, alreadyObserved = 
 /** One synchronous read of the SAME source cache entry. The opaque operation
  * lives only for this request callback; it never authorizes arbitrary fields. */
 export function withCachedFinalGraphProgram<T>(family: object, key: string, request: object, use: (operation: object) => T): T | undefined {
-  const isolated = isolatedKey(family, key), snapshot = lookupPositioned(isolated)
+  const isolated = isolatedKey(family, key)
+  let snapshot = lookupPositioned(isolated)
   observeCache('positioned-layout', snapshot ? 'hit' : 'miss')
+  // The original private borrow falls through to its public-copy lookup on
+  // a miss. Its observer may have populated this same key synchronously.
+  // Keep that fallback probe without observing a second logical lookup.
+  if (!snapshot) snapshot = lookupPositioned(isolated)
   if (!snapshot) return undefined
   if (!('program' in snapshot)) throw new TypeError('Retained graph has no complete flat final program')
   const operation = Object.freeze({})
