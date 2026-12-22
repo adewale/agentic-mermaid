@@ -8,7 +8,7 @@ owner's monitoring session checks the survivors against the code. At most five
 findings per round, ranked. "No findings" is a valid outcome.
 
 These are reviewer recommendations, not owner decisions. The integrator
-answers each one on its `Response:` line: **fixed** (with the commit),
+answers each one on its `Response: **Fixed (interim option a).** `a88a0ead6` was integrated as `ae878d736` before the current qualified `7122af6df`. The original walk/payment order remains only on the unported legacy C4 path; the owned numeric path shares the geometry body without that walk. The real fixture recovered exact bytes, and the public comparison is 656/656 at both `5019874fb` and `7122af6df`. Red/green evidence is retained under `/workspace/basalt-evidence/owned-c4-*`. No G1 difference or computed compatibility charge has been accepted. The owner's pending choice remains open; replacing this interim legacy behavior would follow that decision.` line: **fixed** (with the commit),
 **rejected** (with the reason) or **deferred** (with the condition). A finding
 that would change direction goes to the owner first and is marked so.
 
@@ -59,7 +59,7 @@ Judged sound:
 - **Confirm.** The real-corpus public comparison is 656/656 at the
   integration head.
 
-Response:
+Response: **Deferred; partly fixed.** Publication versions and their undo/checks were removed in `b0c473559` after tracing every real copy/restore caller. Actual vertex identity and real vertex-index undo remain; focused alias tests and the full `7122af6df` replay preserve bytes and cache behavior. `c63859110` hoists the path lookup and uses a counted loop, but per-read point allocation and identity maps remain. Their removal is the next route-store performance unit. It must preserve source-value-copy renewal, labels, aliases in final-cache encoding, rollback, raw floats and cold/warm parity; aliasing will not be silently dropped. The proposed profile target is not claimed passed.
 
 ### R1-2. The route store keeps generation and identity custody, and it is the top CPU cost (important)
 
@@ -99,7 +99,7 @@ Response:
   - G1 stays 656/656.
   - Cache-hit and cold renders stay byte-identical.
 
-Response:
+Response: **Deferred.** The full-rebuild/minimum-corner design remains and has no incremental-performance qualification. The capacity scan in `contract-lanes.ts` is confirmed and will first be bounded by logical rows. The larger index change follows the route-store unit and must preserve ascending kind/row order, no duplicates, exact contact predicates, extreme-coordinate fallback, actual undo/index invalidation and the rounding fallback identified here. No numeric profile target is claimed; those measurements remain evidence, not a new test gate.
 
 ### R1-3. The spatial index behaves close to a full scan (important)
 
@@ -138,7 +138,7 @@ Response:
   - Rows visited per query are of the order of the hits.
   - G1, G3 and G4 are unchanged.
 
-Response:
+Response: **Deferred.** The final string security walk was removed in `cd36540ca`, with actual scalar/emission checks and the original shared refusal/diagnostic policy; `7122af6df` passes public SVG and three-runtime receipt comparisons. Recipe allow-lists and old creation-work walkers still remain and are not claimed deleted. The current paint lane is first binding text/paint to emitted operands; raw transforms/markers and actual viewport are also open. Custody-walker removal must preserve real failed/unknown/exhausted outcomes and issue-cap ordering. A change to the public work model needs the reviewed rebase described here, and owner direction if it changes the plan's unchanged-receipt contract. No fabricated charges or weakened limits will substitute for it.
 
 ### R1-4. The graph writer re-validates its own recipes and runs the old custody walkers (important)
 
@@ -169,7 +169,7 @@ Response:
   - G3 seeded defects still fail.
   - Receipts are unchanged on the corpus.
 
-Response:
+Response: **Deferred; partly fixed.** `cd36540ca` makes graph accessibility use the shared XML escaper with an explicit text context, preserving unescaped quote bytes. The packet and legacy display-text sites and duplicated final shell still need consolidation. This is scheduled after the important route-store/index work. One shared shell must retain root attribute order, namespace/prefix behavior, shadow rewrite, protected-text compaction, import diagnostics, hashing and exact bytes. No source inventory or staleness gate will be added.
 
 ### R1-5. The SVG document shell and the display-text escaper exist three times (minor)
 
