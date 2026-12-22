@@ -24,13 +24,13 @@ const real = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-66
 test('closed selected requests finish once with authentic output and separate pre-append layout evidence', () => {
   const state = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15')
   if (!state) throw new Error('Expected actual official note fixture')
-  const cases = [
+  const cases: Array<[string, RenderOptions]> = [
     ['flowchart LR\nA -->|caption| B', {}],
     [`---\ntitle: Genuine final title\n---\n${real}`, { compact: true, idPrefix: 'selected-', style: { roles: { node: { textTransform: 'uppercase' }, edge: { fontSize: 16 } } } }],
     [state.source, { shadow: true, font: 'IBM Plex Sans', transparent: true, padding: 13.125 }],
     [`---\ntitle: Balanced final title\n---\n${crossing}`, { graphLayout: { quality: 'balanced' } }],
     ['---\ntitle: Title only\n---\nflowchart TD', {}],
-  ] satisfies Array<[string, RenderOptions]>
+  ]
   for (const [source, options] of cases) {
     const value = writeCertifiedColdRouteGraphSvg(source, options, {})
     expect(isConstructedGraphSvg(value.output)).toBe(true)
