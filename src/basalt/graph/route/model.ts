@@ -127,6 +127,7 @@ export interface RouteDrawingInputs {
   readonly edges: readonly Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'label' | 'presentation' | 'labelBlock'>[]
   readonly notes: readonly Omit<RouteNote, 'sourceIndex'>[]
   point(at: number): { x: number; y: number }
+  transferConstruction(at: number, target: object): void
   verify(): void
   withJournal<T>(run: () => T): T
 }
@@ -794,6 +795,12 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     const verify = () => { currentGeneration(expected); readLayout(); verifyNotes() }
     return Object.freeze<RouteDrawingInputs>({ geometry, identities: placement.identities, nodes: nodeRows, groups: groupRows, edges: edgeRows, notes: noteRows,
       point(at) { currentGeneration(expected); return point(at) }, verify,
+      transferConstruction(at, target) {
+        verify()
+        const row = edges[at]
+        if (!row || edgeRows[at] !== row || !bundleTokens[at]) throw new TypeError('Drawing construction requires its current route occurrence')
+        if (hasConstructed(at)) transferConstructedBundleRoute(bundleTokens[at]!, target)
+      },
       withJournal<T>(run: () => T): T {
         currentGeneration(expected)
         const frame = producer.checkpoint()
@@ -981,7 +988,7 @@ export function restoreCachedRouteDrawing(operation: object, request: ResolvedRe
   const groupIds = new Map<string, number>(), nodeIds = new Map<string, number>()
   const frame = (at: number, semanticOwner: number, role: 'node' | 'group' | 'region') => geometry.appendBox({ owner: semanticOwner, role, ...rectangleFromSize(fields.number(at, 'x'), fields.number(at, 'y'), fields.number(at, 'width'), fields.number(at, 'height')) })
   const block = (at: number, key: string, optional = false): PixelTextBlock | undefined => {
-    const value = fields.value(at, key)
+    const value = fields.value(at, key) as PixelTextBlock
     if (value === undefined && optional) return undefined
     if (!isRetainedPixelText(value) || !isImmutablePixelTextPart(value)) throw new TypeError('Final source requires its genuine immutable preparation')
     return value
@@ -1064,8 +1071,14 @@ export function restoreCachedRouteDrawing(operation: object, request: ResolvedRe
     }
     for (const row of notes) if (geometry.boxes.owner[row.box] !== row.owner || geometry.boxes.role[row.box] !== 'region') throw new TypeError('Final note drawing association changed')
   }
-  const drawing: RouteDrawingInputs = Object.freeze({ geometry, identities, nodes, groups, edges, notes,
+  const drawing: RouteDrawingInputs = Object.freeze<RouteDrawingInputs>({ geometry, identities, nodes, groups, edges, notes,
     point(at) { return { x: geometry.points.x[at]!, y: geometry.points.y[at]! } }, verify,
+    transferConstruction(at, target) {
+      verify(); const edge = edges[at]
+      if (!edge || !constructions[at]) throw new TypeError('Final drawing construction requires its route occurrence')
+      const start = geometry.paths.pointStart[edge.path]!, count = geometry.paths.pointCount[edge.path]!
+      if (hasConstructedGeometryRoute(constructions[at]!, edge.presentation, Array.from({ length: count }, (_, index) => drawing.point(start + index)))) transferConstructedBundleRoute(constructions[at]!, target)
+    },
     withJournal<T>(run: () => T): T { verify(); const checkpoint = geometry.checkpoint(); try { const result = run(); geometry.commit(checkpoint); return result } catch (error) { geometry.rollback(checkpoint); throw error } },
   })
   layoutReaders.set(owner, { drawing() { verify(); return drawing } })

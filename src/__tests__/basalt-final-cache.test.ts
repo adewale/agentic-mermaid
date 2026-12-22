@@ -20,7 +20,7 @@ import { toFinite } from '../agent/types.ts'
 import { positionFamilyForDirectRender, positionedCachePolicy, retainedFamilyProjection, withFinalFamilyCheck, finalFamilyReceipt } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { captureFinalGraphProgram, materializeFinalGraphProgram, isFinishedPositionedGraph, finalGraphProgramFields } from '../layout/positioned-values.ts'
-import { hasConstructedBundleRoute } from '../layout/bundle-routes.ts'
+import { hasConstructedBundleRoute, hasConstructedGeometryRoute } from '../layout/bundle-routes.ts'
 import { isRetainedPixelText, isImmutablePixelTextPart } from '../shared/prepared-text.ts'
 import type { PositionedGraph } from '../types.ts'
 
@@ -186,7 +186,7 @@ test('a live original cache entry builds fresh drawing-only columns and preserve
       expect(drawing.geometry.identity).not.toBe(fresh.geometry.identity)
       expect(drawing.nodes.map(row => row.source.id)).toEqual(original.nodes.map(row => row.id))
       expect(drawing.nodes.map(row => [drawing.geometry.boxes.x[row.box], drawing.geometry.boxes.y[row.box], drawing.geometry.boxes.width[row.box], drawing.geometry.boxes.height[row.box]])).toEqual(original.nodes.map(row => [row.x, row.y, row.width, row.height]))
-      expect(drawing.nodes.map(row => row.labelBlock)).toEqual(original.nodes.map(row => row.labelBlock))
+      expect<unknown>(drawing.nodes.map(row => row.labelBlock)).toEqual(original.nodes.map(row => row.labelBlock))
       for (const [at, row] of drawing.edges.entries()) {
         const start = drawing.geometry.paths.pointStart[row.path]!, count = drawing.geometry.paths.pointCount[row.path]!
         expect(Array.from({ length: count }, (_, index) => drawing.point(start + index))).toEqual(original.edges[at]!.points)
@@ -272,4 +272,33 @@ test('actual direct final projection writes flat fields with source-equivalent v
       for (const limit of [0, 64, 512, 2048, Infinity]) expect(finalProgramResidency(program, limit, opaque)).toBe(estimatedResidency({ projection: expected }, limit, opaque))
     })
   }
+})
+
+
+test('flat edge witnesses copy only current genuine construction and restore after the actual journal rollback', () => {
+  const fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
+  if (!fan) throw new Error('Expected real constructed source fan')
+  withCertifiedColdRouteGraph(fan.source, {}, {}, selected => {
+    const { state } = selected.read(), source = readRouteDrawingInputs(state), points = (at: number) => {
+      const row = source.edges[at]!, start = source.geometry.paths.pointStart[row.path]!, count = source.geometry.paths.pointCount[row.path]!
+      return Array.from({ length: count }, (_, index) => source.point(start + index))
+    }
+    const copied = source.edges.map((row, at) => { const token = {}; source.transferConstruction(at, token); return hasConstructedGeometryRoute(token, row.presentation, points(at)) })
+    expect(copied.filter(Boolean)).toHaveLength(4)
+    const at = copied.indexOf(true), original = points(at), frame = state.checkpoint()
+    state.setRoute(at, original.map((point, index) => index === 1 ? { x: point.x + 2, y: point.y + 1 } : point))
+    const rejected = {}; source.transferConstruction(at, rejected)
+    expect(hasConstructedGeometryRoute(rejected, source.edges[at]!.presentation, points(at))).toBe(false)
+    state.rollback(frame)
+    const restored = {}; source.transferConstruction(at, restored)
+    expect(hasConstructedGeometryRoute(restored, source.edges[at]!.presentation, points(at))).toBe(true)
+    const writer = finalFieldWriter(), edge = writer.record([])
+    writer.transferConstruction(edge, target => source.transferConstruction(at, target))
+    expect(() => writer.transferConstruction(edge, () => { throw new Error('Repeated target callback must not run') })).toThrow('fresh encoded occurrence')
+  })
+  withCertifiedColdRouteGraph('flowchart LR\nNoBundleAlpha --> NoBundleBeta', {}, {}, selected => {
+    const source = readRouteDrawingInputs(selected.read().state), row = source.edges[0]!, token = {}, start = source.geometry.paths.pointStart[row.path]!, count = source.geometry.paths.pointCount[row.path]!
+    source.transferConstruction(0, token)
+    expect(hasConstructedGeometryRoute(token, row.presentation, Array.from({ length: count }, (_, at) => source.point(start + at)))).toBe(false)
+  })
 })

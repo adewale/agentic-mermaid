@@ -4,7 +4,6 @@ import { estimatedResidency } from '../../experimental/cache-residency.ts'
 import type { FlatFinalGraphProgram } from '../../layout/positioned-values.ts'
 import type { GraphProjectionSink } from '../../agent/layout-to-rendered.ts'
 import { isImmutablePixelTextPart } from '../../shared/prepared-text.ts'
-import { transferConstructedBundleRoute } from '../../layout/bundle-routes.ts'
 
 /** Encoding references are not geometry objects or authorization. The cache
  * manager alone may retain a completed source-equivalent final program. */
@@ -12,7 +11,7 @@ export interface FinalFieldValue { readonly reference: boolean; readonly value: 
 export function finalFieldWriter() {
   const kind: FlatFinalGraphProgram['kind'][number][] = [], length: number[] = [], nullPrototype: boolean[] = [], start: number[] = [], count: number[] = []
   const name: string[] = [], reference: boolean[] = [], value: unknown[] = [], immutable: unknown[] = [], witnesses: object[] = []
-  const aliases = new WeakMap<object, FinalFieldValue>()
+  const aliases = new WeakMap<object, FinalFieldValue>(), transferred = new Set<number>()
   const allocate = (type: FlatFinalGraphProgram['kind'][number], size = 0, nullProto = false, retained?: object): FinalFieldValue => {
     const at = kind.length
     kind.push(type); length.push(size); nullPrototype.push(nullProto); immutable.push(retained); witnesses.push(Object.freeze({}))
@@ -57,9 +56,10 @@ export function finalFieldWriter() {
       if (prior) return prior
       const result = create(); aliases.set(token, result); return result
     },
-    transferConstruction(source: object, target: FinalFieldValue): void {
-      if (!target.reference || typeof target.value !== 'number' || !witnesses[target.value]) throw new TypeError('Construction needs its encoded source occurrence')
-      transferConstructedBundleRoute(source, witnesses[target.value]!)
+    transferConstruction(target: FinalFieldValue, copy: (freshTarget: object) => void): void {
+      if (!target.reference || typeof target.value !== 'number' || !witnesses[target.value] || transferred.has(target.value)) throw new TypeError('Construction needs its fresh encoded occurrence')
+      transferred.add(target.value)
+      copy(witnesses[target.value]!)
     },
     finish(root: FinalFieldValue, weight: number): FlatFinalGraphProgram {
       if (!root.reference || typeof root.value !== 'number') throw new TypeError('Final program requires its root record')
