@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { withCertifiedColdRouteGraph, withCertifiedRouteCandidates, type CertifiedRouteSelection } from '../basalt/graph/candidate.ts'
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
-import { readRouteFinalInputs } from '../basalt/graph/route/model.ts'
+import { readRouteFinalInputs, type RouteStorage } from '../basalt/graph/route/model.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { nodeBodyInsideGroup } from '../layout-rubric.ts'
@@ -35,12 +35,13 @@ test('the complete supplied-candidate controller retains actual productions, all
 })
 
 test('a retained first production survives a failing later alternative with the actual source controller receipt', () => {
-  let firstState: unknown
+  let firstState: RouteStorage | undefined
   withCertifiedRouteCandidates('flowchart LR\nKeepA --> KeepB', {}, {}, producer => ({ candidates: [
     { strategy: 'first', produce() { const handle = producer.produce(); firstState = producer.read(handle).state; return handle }, preferNext: () => true },
     { strategy: 'unavailable-alternative', produce() { throw new Error('deliberate later producer failure') } },
   ] }), selected => {
     const value = selected.read()
+    if (!firstState) throw new Error('Expected the actual first production')
     expect(value.state).toBe(firstState)
     expect(value.certification?.strategy).toBe('first')
     expect(value.certification?.attempts).toBe(2)
