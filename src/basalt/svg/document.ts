@@ -30,7 +30,7 @@ export function svgShadowId(prefix: string): string {
 
 /** Fixed final shell over the actual typed body chunks. Resource CSS spelling,
  * accessibility, style hashing and protected compaction share one programme. */
-export function writeSvgDocument(header: SvgDocumentHeader, body: readonly SvgDocumentChunk[], options: SvgDocumentOptions) {
+export function writeSvgDocument(header: SvgDocumentHeader, body: readonly SvgDocumentChunk[], options: SvgDocumentOptions, precompact?: (part: string) => void) {
   const prefix = options.idPrefix, shadowId = svgShadowId(prefix)
   let css = header.css
   // A rewritten resource URL causes the original namespace writer to escape
@@ -48,8 +48,9 @@ export function writeSvgDocument(header: SvgDocumentHeader, body: readonly SvgDo
   for (const chunk of body) hash.append(chunk.value)
   const scope = SVG_STYLE_SCOPE_PREFIX + hash.finish(), root = `<svg${attrs} class="${scope}">`
   const scopedCss = scopeCss(css, scope), style = `<style>${scopedCss}</style>`
+  precompact?.(root); precompact?.(accessibility); precompact?.('\n'); precompact?.(style)
   let svg: string
-  if (!options.compact) svg = root + accessibility + '\n' + style + body.map(chunk => chunk.value).join('')
+  if (!options.compact) svg = root + accessibility + '\n' + style + body.map(chunk => { precompact?.(chunk.value); return chunk.value }).join('')
   else {
     const chunks: string[] = [], structural = (value: string): string => value.replace(/>\s*\r?\n\s*</g, '><')
     let pending = root
@@ -57,7 +58,7 @@ export function writeSvgDocument(header: SvgDocumentHeader, body: readonly SvgDo
     if (options.title) protect(`<title id="${prefix}svg-title">${text(options.title)}</title>`)
     if (options.description) protect(`<desc id="${prefix}svg-desc">${text(options.description)}</desc>`)
     pending += '\n'; protect(style)
-    for (const chunk of body) { if (chunk.kind === 'text') protect(chunk.value); else pending += chunk.value }
+    for (const chunk of body) { precompact?.(chunk.value); if (chunk.kind === 'text') protect(chunk.value); else pending += chunk.value }
     chunks.push(structural(pending))
     svg = chunks.join('')
   }

@@ -1,7 +1,7 @@
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from '../../shared/graphical-output.ts'
 import { applyOutputSecurityFindings, hasOnlyXmlCharacters, isSafeActionHref, type SecurityFindings, type OutputSecurityDiagnostic } from '../../output-security.ts'
-import { assertFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
+import { assertFinalSvgByteBudget, createFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
@@ -85,6 +85,8 @@ export interface WrittenGraphDocument {
   inputs: ConstructedGraphPaintInputs
   finishing?: GraphFinalOptions
   completion?: FinishedWrittenGraphSvg
+  /** Admission of the actual style-scoped bytes, before optional compaction. */
+  admitPrecompact?: () => void
   readonly svg: string
   readonly boundary: 'backend' | 'final'
   readonly security: SecurityFindings | false
@@ -351,7 +353,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   return { components, chunks, ...(captureBackend ? { backendBody } : {}), xmlValid, surfaces: (surfaces), final,
     emission: ({ identity: Symbol('graph document emission'), source, leafGeometry, connectorGeometry, surfaceGeometry: surfaceSlab, tape: (tape) }) }
 }
-function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, backendSvg?: string): WrittenGraphDocument {
+function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, backendSvg?: string, admitPrecompact?: () => void): WrittenGraphDocument {
 
   const written = ({ svg, security, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, source: output.components.source, surfaces: output.surfaces, emission: document ? ({ ...output.emission, document }) : output.emission,
     viewport: ({ status: 'unverified' as const,
@@ -363,7 +365,7 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
     }),
     limitations: (['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The existing viewport policy mixes written header/shapes with raw paint/text; it is not final glyph/shape/shadow ink or computed CSS proof. Unsupported drawing contexts keep a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
   const inputs = ({ recorded, header, creation: recorded.paint.work, sourceEmission: readRecordedGraphEmissionWork(recorded, output.components), program: recorded.paint.program })
-  return { ...written, inputs, ...(finishing ? { finishing } : {}), ...(backendSvg === undefined ? {} : { backendSvg }) }
+  return { ...written, inputs, ...(finishing ? { finishing } : {}), ...(backendSvg === undefined ? {} : { backendSvg }), ...(admitPrecompact ? { admitPrecompact } : {}) }
 }
 /** Exact default backend document boundary for the admitted graph subset. */
 export function writeGraphDocument(recorded: RecordedGraphDocument, options: GraphDocumentOptions = {}): WrittenGraphDocument {
@@ -392,13 +394,14 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const width = common.attribute('width'), height = common.attribute('height')
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
   const css = colors.css(common.style.slice(7, -8)), rootStyle = colors.css(common.attribute('style'))
+  const precompact = createFinalSvgByteBudget('style-scoped SVG output')
   const written = writeSvgDocument({ xmlns: common.attribute('xmlns'), width, height, viewBox,
     style: rootStyle, css, viewport: policy,
-  }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description, observe: xml })
+  }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description, observe: xml }, precompact.append)
   const document: GraphFinalDocumentContext = ({ fontFamilyTemplate: recipe.font,
     styling: ({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(written.shadowId), fontImport: written.css.includes('@import ') }),
     root: written.root, scopedCss: written.scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
-  return result(recorded, written.svg, output, common.header, document, policy, options, xmlValid ? { active: [], refs: common.references } : false, backendSvg)
+  return result(recorded, written.svg, output, common.header, document, policy, options, xmlValid ? { active: [], refs: common.references } : false, backendSvg, precompact.assert)
 }
 
 /** Finish the constructed direct output under its admitted request.
@@ -430,6 +433,7 @@ function finishGraphSvg(output: WrittenGraphDocument, layout?: Readonly<{
   validateDirectSceneHeader(input.recorded.data.finalHeader!)
   const paint = composeGeometryCertification(certifyWrittenGraphPaint(output), layout?.uncertifiedLayout, layout?.layoutCost)
   if (paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
+  entry.admitPrecompact?.()
   assertFinalSvgByteBudget(output.svg, 'constructed final SVG output')
   const secured = applyOutputSecurityFindings(output.svg, graphicalOutputSecurityMode(request) ?? 'default', output.security)
   assertFinalSvgByteBudget(secured.svg, 'final SVG output')

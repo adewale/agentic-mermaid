@@ -37,7 +37,7 @@ import {
 import { assertRenderableMarker, serializeMarkerResources } from './marker-resources.ts'
 import { assertRenderableLinearGradient, LINEAR_GRADIENT_LIMITS, serializeLinearGradientResources } from './gradient-resources.ts'
 import { BUILTIN_SCENE_ROLE_TRAITS, sceneRoleTraits } from './roles.ts'
-import { boundedUtf8ByteLength } from '../shared/utf8.ts'
+import { boundedUtf8ByteLength, createBoundedUtf8ByteCounter } from '../shared/utf8.ts'
 import { DiagramWorkLimitError, type DrawnSceneResource } from '../shared/diagram-limits.ts'
 import { xmlCarriableText } from '../shared/text-controls.ts'
 import { createSvgInspector } from '../svg-inspection-cache.ts'
@@ -159,6 +159,19 @@ type MutableDiagnostic = SceneValidationDiagnostic
 
 const withinFinalSvgByteBudget = createSvgInspector('final-svg-budget', (value: string) => boundedUtf8ByteLength(value, MAX_FINAL_SVG_BYTES) <= MAX_FINAL_SVG_BYTES)
 
+function finalSvgByteBudgetError(stage: string): RangeError {
+  return new RangeError(`${stage} exceeds the ${MAX_FINAL_SVG_BYTES}-byte final SVG limit`)
+}
+
+/** Count an actual emission programme now; preserve its later admission point. */
+export function createFinalSvgByteBudget(stage = 'final SVG'): { append(value: string): void; assert(): void } {
+  const counter = createBoundedUtf8ByteCounter(MAX_FINAL_SVG_BYTES)
+  return {
+    append: counter.append,
+    assert() { if (counter.finish() > MAX_FINAL_SVG_BYTES) throw finalSvgByteBudgetError(stage) },
+  }
+}
+
 /** Enforce the one post-backend/family SVG artifact budget without allocating
  * an encoded copy. Callers apply this both before and after SVG transforms so
  * neither extension output nor namespace/accessibility expansion can bypass it. */
@@ -168,7 +181,7 @@ export function assertFinalSvgByteBudget(value: unknown, stage = 'final SVG'): a
   // short is within the budget without counting.
   if (value.length * 3 <= MAX_FINAL_SVG_BYTES) return
   if (!withinFinalSvgByteBudget(value)) {
-    throw new RangeError(`${stage} exceeds the ${MAX_FINAL_SVG_BYTES}-byte final SVG limit`)
+    throw finalSvgByteBudgetError(stage)
   }
 }
 
