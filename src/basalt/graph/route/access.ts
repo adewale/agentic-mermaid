@@ -38,6 +38,9 @@ export function createRouteAccess(state: RouteStorage) {
   for (const at of edges) for (const name of new Set([data(at).source, data(at).target])) { const row = incident.get(name) ?? []; row.push(at); incident.set(name, row) }
   const attachments: number[] = [], pairs = new Map<number, Map<number, number>>()
   let measured = 0, attached = 0, crossings = 0
+  // Port and crossing counters are built on first read, so stages that never
+  // read them do not pay for them. A rollback past that first read forgets them.
+  let portsReady = false, pairsReady = false
   const remember = state.geometry.recordUndo
   const endAttachments = (at: number) => {
     const edge = data(at), route = points(at)
@@ -46,6 +49,7 @@ export function createRouteAccess(state: RouteStorage) {
     return (source === undefined ? 0 : portAttachment(shape(source), route[0])) + (target === undefined ? 0 : portAttachment(shape(target), route.at(-1)))
   }
   const refreshAttachments = (at: number) => {
+    if (!portsReady) return
     const old = attachments[at]!, next = endAttachments(at)
     if (old === next) return
     attached += next - old; attachments[at] = next
@@ -78,12 +82,28 @@ export function createRouteAccess(state: RouteStorage) {
     if (value) { const row = pairs.get(lo) ?? new Map<number, number>(); row.set(hi, value); pairs.set(lo, row) }
     else { const row = pairs.get(lo); row?.delete(hi); if (row?.size === 0) pairs.delete(lo) }
   }
+  const pairCrossings = (a: number, b: number) => data(a).style === 'invisible' || data(b).style === 'invisible' ? 0 : countPointPairCrossings(points(a), points(b))
   const refreshPair = (a: number, b: number) => {
     if (a === b) return
-    const old = pair(a, b), next = data(a).style === 'invisible' || data(b).style === 'invisible' ? 0 : countPointPairCrossings(points(a), points(b))
+    const old = pair(a, b), next = pairCrossings(a, b)
     if (old.value === next) return
     writePair(old.lo, old.hi, next); crossings += next - old.value
     remember(() => { writePair(old.lo, old.hi, old.value); crossings += old.value - next })
+  }
+  const ensurePorts = () => {
+    if (portsReady) return
+    const counts = portGeometryCounts(nodes, edges, id, shape, data, points, true)
+    measured = counts.measured; attached = counts.attached
+    for (const at of edges) attachments[at] = endAttachments(at)
+    portsReady = true
+    remember(() => { portsReady = false })
+  }
+  const ensurePairs = () => {
+    if (pairsReady) return
+    pairs.clear(); crossings = 0
+    for (const at of edges) for (const other of routeNeighbors(points(at))) if (other > at) { const value = pairCrossings(at, other); writePair(at, other, value); crossings += value }
+    pairsReady = true
+    remember(() => { pairsReady = false })
   }
   const setBox = (at: number, value: FlowBox): void => {
     const node = state.nodes[at]!, old = state.box(node.box), dx = value.x - old.x, dy = value.y - old.y
@@ -114,6 +134,7 @@ export function createRouteAccess(state: RouteStorage) {
       for (const edge of incident.get(id(at)) ?? []) { refreshAttachments(edge); refreshApproaches(edge) }
     },
     setPoints(at, values) {
+      if (!pairsReady) { state.setRoute(at, values); refreshAttachments(at); refreshApproaches(at); return }
       const neighbors = new Set([...routeNeighbors(points(at)), ...routeNeighbors(values)])
       for (const [lo, row] of pairs) for (const hi of row.keys()) if (lo === at) neighbors.add(hi); else if (hi === at) neighbors.add(lo)
       state.setRoute(at, values)
@@ -121,8 +142,9 @@ export function createRouteAccess(state: RouteStorage) {
       for (const other of neighbors) refreshPair(at, other)
     },
     setLabel: (at, label) => state.setLabel(at, label),
-    metrics: () => ({ portRate: measured === 0 ? 1 : attached / measured, crossings }),
+    metrics: () => { ensurePorts(); ensurePairs(); return { portRate: measured === 0 ? 1 : attached / measured, crossings } },
     crossings(involved) {
+      ensurePairs()
       if (!involved) return crossings
       let total = 0
       for (const [lo, row] of pairs) for (const [hi, count] of row) if (involved.has(lo) || involved.has(hi)) total += count
@@ -136,10 +158,6 @@ export function createRouteAccess(state: RouteStorage) {
       }
     },
   }
-  const counts = portGeometryCounts(nodes, edges, id, shape, data, points, true)
-  measured = counts.measured; attached = counts.attached
-  for (const at of edges) attachments[at] = endAttachments(at)
-  for (const at of edges) for (const other of routeNeighbors(points(at))) if (other > at) refreshPair(at, other)
   return { ...portLaneJournal(base), endpointApproaches, setBox,
     setGroupBox(at: number, value: { x: number; y: number; width: number; height: number }) {
       const group = state.groups[at]!, old = state.box(group.box), dx = value.x - old.x, dy = value.y - old.y
