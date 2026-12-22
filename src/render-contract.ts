@@ -1,7 +1,7 @@
 import { capturedOptionStyle, RenderConfigError } from './render-options-snapshot.ts'
 export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
-import { DEFAULTS } from './layout/geometry.ts'
+import { DEFAULTS } from './layout/defaults.ts'
 import { parserObservationActive } from './shared/parser-observation.ts'
 import { isOwnedFamily } from './experimental/owned-family.ts'
 import { familyRoutingRevision } from './shared/family-router.ts'

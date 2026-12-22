@@ -5,22 +5,16 @@
 // ============================================================================
 
 import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup } from '../types.ts'
-import type { FamilyId, RenderedLayout, RenderedLayoutNode, RenderedLabelBounds } from './types.ts'
+import type { FamilyId, RenderedLayout } from './types.ts'
 import { toFinite } from './types.ts'
+import { labelBoundsFields, labelGeometryFields, objectProjection } from '../positioned-views/label-geometry.ts'
+export { retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/label-geometry.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { flowchartImagePlacement } from '../flowchart-image.ts'
 import type { ShapeRoutingInput } from '../shape-outline.ts'
 import { shapeLabelCenter } from '../shape-label-room.ts'
 import { edgeEndpointSelectors, edgeSelectorIndices } from '../shared/edge-selectors.ts'
-
-export function retainedLabelBounds(block: PixelTextBlock | undefined, x: number, y: number, anchor: 'start' | 'middle' | 'end' = 'middle'): RenderedLabelBounds | undefined {
-  return labelBoundsFields(objectProjection, block, x, y, anchor) as RenderedLabelBounds | undefined
-}
-
-export function retainedLabelGeometry(block: PixelTextBlock | undefined, x: number, y: number, container: { x: number; y: number; width: number; height: number }, anchor: 'start' | 'middle' | 'end' = 'middle'): Pick<RenderedLayoutNode, 'labelBounds' | 'labelContainer'> {
-  return projectionFromEntries(labelGeometryFields(objectProjection, block, x, y, container, anchor)) as Pick<RenderedLayoutNode, 'labelBounds' | 'labelContainer'>
-}
 
 export function positionedToRenderedLayout(p: PositionedGraph, kind: FamilyId, opts: { debug?: boolean } = {}): RenderedLayout {
   const view = positionedGraphToRenderedView(p, opts)
@@ -67,13 +61,6 @@ export interface GraphProjectionRead<Node, Edge, Group> {
   concurrency(group: Group): boolean | undefined
   headerHeight(group: Group): number | undefined
 }
-const projectionFromEntries = Object.fromEntries
-const objectProjection: GraphProjectionSink<unknown> = {
-  value: value => value,
-  record: fields => projectionFromEntries(fields),
-  list: values => values,
-}
-
 export function positionedGraphToRenderedView(p: PositionedGraph, opts: { debug?: boolean } = {}): Omit<RenderedLayout, 'kind' | 'regions' | 'actions'> {
   // Only this old adapter materializes the public compatibility object.
   return projectGraphFields<PositionedNode, PositionedEdge, PositionedGroup, unknown>({
@@ -93,21 +80,6 @@ export function projectedNodeLabelPoint<Node>(read: Pick<GraphProjectionRead<Nod
     : (read.image(node) || read.icon(node)) && read.imageFrame(node) ? { x: read.nodeFrame(node).x + read.nodeFrame(node).width / 2, y: flowchartImagePlacement(read.nodeFrame(node), read.imageFrame(node)!, read.nodeBlock(node)!).labelCenterY }
       : shapeLabelCenter(read.nodeFrame(node), read.nodeBlock(node)!)
 }
-function labelBoundsFields<Value>(sink: GraphProjectionSink<Value>, block: PixelTextBlock | undefined, x: number, y: number, anchor: 'start' | 'middle' | 'end' = 'middle'): Value | undefined {
-  if (!block) return undefined
-  return sink.record([
-    ['x', sink.value(toFinite(x - (anchor === 'start' ? 0 : anchor === 'end' ? block.width : block.width / 2)))],
-    ['y', sink.value(toFinite(y - block.height / 2))], ['w', sink.value(toFinite(block.width))], ['h', sink.value(toFinite(block.height))],
-  ])
-}
-
-function labelGeometryFields<Value>(sink: GraphProjectionSink<Value>, block: PixelTextBlock | undefined, x: number, y: number, container: { x: number; y: number; width: number; height: number }, anchor: 'start' | 'middle' | 'end' = 'middle'): Array<readonly [string, Value]> {
-  const labelBounds = labelBoundsFields(sink, block, x, y, anchor)
-  return labelBounds !== undefined ? [['labelBounds', labelBounds], ['labelContainer', sink.record([
-    ['x', sink.value(toFinite(container.x))], ['y', sink.value(toFinite(container.y))], ['w', sink.value(toFinite(container.width))], ['h', sink.value(toFinite(container.height))],
-  ])]] : []
-}
-
 /** Exact original normalized graph projection. The direct consumer supplies
  * actual handle/scalar readers and a flat sink, without a legacy graph/view. */
 export function projectGraphFields<Node, Edge, Group, Value>(read: GraphProjectionRead<Node, Edge, Group>, sink: GraphProjectionSink<Value>, opts: { debug?: boolean } = {}): Value {
