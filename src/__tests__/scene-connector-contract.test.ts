@@ -183,7 +183,7 @@ describe('typed Scene connector contract', () => {
     }
     expect(() => marks.connector({ ...fields, markers: { mid: [], ...{ stat: { id: 'arrow', shape: 'arrow' } } } })).toThrow(/unknown marker field/)
     let geometryReads = 0
-    const invalid = { ...fields, unexpected: true, get geometry() { geometryReads++; throw new Error('geometry must not be read') } }
+    const invalid = { ...fields, unexpected: true, get geometry(): never { geometryReads++; throw new Error('geometry must not be read') } }
     expect(() => marks.connector(invalid)).toThrow(/unknown connector field "unexpected"/)
     expect(geometryReads).toBe(0)
   })

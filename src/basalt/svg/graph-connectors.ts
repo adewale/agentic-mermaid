@@ -1017,7 +1017,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           })
         } else if (key === 'route' || key === 'hit') {
           if (value !== route && value !== hit) refuse()
-          readGeometryRecord(value, depth)
+          readGeometryRecord(value as object, depth)
         } else payOwnedDrawingData(value, sourceWork.pay, depth)
       }, false)
       if (captured && deferred && !sourceWork.pay(3)) sourceUncertain = true
