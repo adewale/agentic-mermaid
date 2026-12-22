@@ -3,7 +3,7 @@ import { serialize } from 'node:v8'
 import { spyOn } from 'bun:test'
 import { renderMermaidSVGWithReceiptAsync } from '../../../browser-lazy.ts'
 import { renderLoadedFamilySvgWithReceipt } from '../../../browser-lazy/render-core.ts'
-import descriptor from '../../../browser-lazy/families/flowchart.ts'
+import descriptor, * as nativeFlow from '../../../browser-lazy/families/flowchart.ts'
 import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
 import * as writer from '../../../basalt/svg/graph-document.ts'
 import * as checker from '../../../basalt/svg/paint-read.ts'
@@ -20,7 +20,7 @@ const scenario = process.argv[2]!, lazy = process.argv[3] === 'lazy', native = l
 const getRenderer = slot.stagedGraphicalRenderer
 const getter = spyOn(slot, 'stagedGraphicalRenderer'), writes = spyOn(writer, 'writeFinalGraphSvg')
 const checks = spyOn(checker, 'certifyWrittenGraphPaint'), stages = spyOn(pipeline, 'runRouteGraphStages')
-const resolutions = spyOn(contract, 'resolveRenderRequestForExecution')
+const resolutions = spyOn(contract, 'resolveRenderRequestForExecution'), nativeResolutions = spyOn(nativeFlow, 'resolveNativeGraphicalRenderer')
 const options = { embedFontImport: false }
 let deferred: unknown, replacements = 0
 const source = 'flowchart LR\nAsyncAlpha -->|actual caption| AsyncBeta'
@@ -47,7 +47,7 @@ if (scenario === 'normal' || scenario === 'deferred') {
   const rows = []
   for (const input of [source, 'stateDiagram-v2\n[*] --> AsyncReady\nAsyncReady --> AsyncDone: finished']) {
     for (let repeat = 0; repeat < 2; repeat++) {
-      const before = { getter: getter.mock.calls.length, writes: writes.mock.calls.length, checks: checks.mock.calls.length, stages: stages.mock.calls.length, resolutions: resolutions.mock.calls.length }
+      const before = { getter: getter.mock.calls.length, writes: writes.mock.calls.length, checks: checks.mock.calls.length, stages: stages.mock.calls.length, resolutions: resolutions.mock.calls.length, nativeResolutions: nativeResolutions.mock.calls.length }
       let padding = 11.25, optionReads = 0
       const pending = captured(() => renderMermaidSVGWithReceiptAsync(input, { ...options, get padding() { optionReads++; return padding } }))
       padding = 77
@@ -56,6 +56,7 @@ if (scenario === 'normal' || scenario === 'deferred') {
       assert.equal(optionReads, 1, 'options are captured once before loading and retained across retries')
       assert.equal(getter.mock.calls.length - before.getter, 1, 'capture once before imports; never consult ambient selection afterward')
       assert.equal(resolutions.mock.calls.length - before.resolutions, 1, 'one actual request through all deferred attempts')
+      assert.equal(nativeResolutions.mock.calls.length - before.nativeResolutions, lazy && input === source ? 1 : 0, 'resolve one actual native operation across dependency retries')
       const emitted = writes.mock.calls.length - before.writes
       assert.equal(emitted, native && repeat === 0 ? 1 : 0)
       assert.equal(checks.mock.calls.length - before.checks, emitted)

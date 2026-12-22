@@ -31,3 +31,9 @@ test('first eligible native acquisition refuses hook drift while the real module
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   expect(JSON.parse(child.stdout)).toEqual({ refused: true, changedCalls: 0 })
 })
+
+test('a successful null acquisition stays null when legacy ELK loading restores native eligibility', async () => {
+  const child = await run(process.execPath, [join(directory, 'lazy-native-null.ts')], options)
+  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
+  expect(JSON.parse(child.stdout)).toEqual({ resolved: 1, loaded: 0, written: 0 })
+})
