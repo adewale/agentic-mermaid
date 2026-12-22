@@ -330,5 +330,8 @@
     "vitest": "4.1.11",
     "wrangler": "4.149.0",
     "elkjs": "0.11.1"
+  },
+  "patchedDependencies": {
+    "tsup@8.5.1": "patches/tsup@8.5.1.patch"
   }
 }
