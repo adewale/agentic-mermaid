@@ -83,6 +83,37 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — R2 direct recorder and cold Swimlane joins
+
+`151a23db1` joins R2-4: the cold Swimlane path calls the existing normalized
+projection/final-family policy without encoding discarded graph/cache roots.
+Cache-fill/hit encoding retains its original record order and dynamic fields.
+Thirteen focused tests / 350 assertions and lint pass. Seven programmes across
+21 cold/fill/warm calls are raw-JSON exact for SVG, full layout/paint receipts,
+creation/emission work, events, measurement queries and retained programme.
+Evidence: `/workspace/basalt-artifacts/swimlane-cold-assessment/`.
+
+`4889c87fd` joins R2-1: actual slab indices replace sourcePointRefs and recipe
+self-checks. Original curve return sites report source endpoint indices; derived
+endpoints/controls still append in the same order. No routing math is copied.
+Recorder refusal sites fall from 150 to 93, with closed-programme/resource gates
+retained. Owning writer/certify tests pass 86 / 28,585, plus explicit repeated
+source/zero-radius/curved endpoint controls. Fourteen clean old/new cases exactly
+preserve raw geometry columns/revisions, connector indices/commands, SVG, complete
+receipts/work and refusals, including 63/64 caps and 28,005-point pressure.
+Evidence: `/workspace/basalt-evidence/recorder-direct-bindings-comparison.*`.
+Joined canonical checks and combined broad replay are pending after the remaining
+R2 units; no new timing result or cutover is claimed.
+
+The corrected seven-entry DTS probe also fails with the CI worker OOM. It finds
+five retained TS programmes with 6,172 source-file instances / 1,342 distinct
+paths: a cached config read loses the resolved tsconfig directory. A disposable
+three-line fix preserves that directory; the unchanged seven-entry configuration
+then emits every declaration with one programme and default heap. Evidence:
+`actual-seven-{counts,fixed}.log` and programme groups under the DTS diagnosis.
+This is a successful diagnostic fix, not yet the maintained CLI build proof;
+the lane is packaging an isolated reproducible dependency patch.
+
 ### 2026-12-22 — Joined checks pass; round 2 accepted
 
 `ed3b74440` removes three key-to-itself reference WeakMaps. The lane's 35 tests /

@@ -245,7 +245,7 @@ cross-examination; corrections are noted in each.
   - G1 is 656/656 and G3 seeded defects still fail.
   - Writer tests pass.
 
-Response: **In progress.** Positioned-only recording is retired at b8bd11fbb. Contracts owns removal of sourcePointRefs and own-slab/recipe comparisons, with actual path-index bindings, unchanged emitted observations and exact Phase A charges. Original command provenance must preserve reused endpoint rows and appended derived controls.
+Response: **Implemented; joined gates pending.** 4889c87fd removes sourcePointRefs and 57 own-slab/recipe refusal sites. Original command return sites supply actual source indices; derived endpoints/controls still append in original order. Owning 86 tests / 28,585 assertions and 14 clean raw geometry/revision/index/SVG/full-receipt/work/refusal controls pass, including caps and pressure. Closed programme/resource gates remain. Combined canonical checks and broad replay follow the remaining R2 units.
 
 ### R2-2. Route accessors build new projections on every read (important; speed)
 
@@ -273,7 +273,7 @@ Response: **In progress.** Positioned-only recording is retired at b8bd11fbb. Co
     0.5% in the same profile.
   - G1 and G4 are unchanged.
 
-Response: **Accepted.** Root will share the consumed node-shape definition and create edge projections at row creation/replacement, preserving routeCertificate presence and fresh live box frames. The cloneObject target and G1/G4 remain required; no timing result is claimed.
+Response: **In progress.** Oracle will share the consumed node-shape definition and create edge projections at row creation/replacement, preserving routeCertificate presence and fresh live box frames. The in-place junction claim setter also requires synchronization; staged enumeration policies must remain intact. The cloneObject target and G1/G4 remain required; no timing result is claimed.
 
 ### R2-3. Catch-all handlers turn programming errors into "uncertain" receipts (minor)
 
@@ -295,7 +295,7 @@ Response: **Accepted.** Root will share the consumed node-shape definition and c
   fails before the change and passes after. Budget-exhaustion tests still
   pass.
 
-Response: **Accepted.** Contracts owns a separate follow-up after R2-1. Only explicit Phase A depth/node/payment limits may become uncertain; unrelated programming exceptions must propagate. Existing atomic charges and exhaustion stay unchanged.
+Response: **In progress.** Contracts owns a separate follow-up after R2-1. Only explicit Phase A depth/node/payment limits may become uncertain; unrelated programming exceptions must propagate. Existing atomic charges and exhaustion stay unchanged.
 
 ### R2-4. The cold Swimlane path builds and discards a whole cache program (minor)
 
@@ -318,4 +318,4 @@ Response: **Accepted.** Contracts owns a separate follow-up after R2-1. Only exp
   - `basalt-swimlane-cold.test.ts` and the cache-hit against cold byte
     comparison pass.
 
-Response: **In progress.** Oracle owns the cold receipt-only path through the existing assessFinalProjection. Cache-hit encoding and dynamic field order stay unchanged. Cold/cache byte and complete receipt proof will precede integration.
+Response: **Fixed in source; joined gates pending.** 151a23db1 calls the shared projection/final-family assessment on the cold path without constructing discarded cache roots. The original encoder keeps its record order/dynamic fields. Thirteen tests / 350 assertions pass. All seven programmes across 21 cold/fill/warm calls are raw-JSON exact for SVG, full receipts/work, events, measurement queries and retained cache programme. Evidence: /workspace/basalt-artifacts/swimlane-cold-assessment/. No speed claim yet.
