@@ -9,6 +9,7 @@ import { type PixelTextBlock } from '../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import type { GraphPhaseBytes } from './phase-bytes.ts'
+import { decodeXML } from 'entities'
 
 import { createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
 import type { GeometrySlab, PixelGeometryUnit } from '../core/geometry.ts'
@@ -102,13 +103,13 @@ export function createLeafPaintList<Unit extends PixelGeometryUnit>(slab: Geomet
 /** Writes only admitted typed leaves, without Scene reconstruction or SVG
  * finishing scans. Shared prepared typography is reused, not remeasured.
  */
-export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<Unit>, palette?: DiagramColors, captureBackend = false, phases?: GraphPhaseBytes): WrittenLeaves {
+export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<Unit>, palette?: DiagramColors, captureBackend = false, phases?: GraphPhaseBytes, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>): WrittenLeaves {
   let xmlValid = true
   const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
   const emitted = createGeometrySlab('raw-pixel', list.geometry.identities)
   const observed: WrittenLeafOperation[] = [], leaves: string[] = [], backendLeaves: string[] | undefined = captureBackend ? [] : undefined
   const scale = list.geometry.unit === 'layout-grid' ? 1 / 128 : 1
-  const resolveColor = palette ? createCommonPaletteCssResolver(palette) : undefined
+  const resolveColor = commonColors ?? (palette ? createCommonPaletteCssResolver(palette) : undefined)
   for (const op of list.operations) {
     captureLeafPaint(op.paint)
     if (op.className !== undefined && !CLASS_TOKENS.test(op.className)) throw new TypeError('Writer class names must be inert CSS tokens')
@@ -122,8 +123,9 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (captureBackend) {
         backendAttributes += ` ${name}="${source}"`
       }
+      const color = typeof value === 'string' && commonColors && (name === 'fill' || name === 'stroke') ? commonColors.css(escapeAttr(value)) : undefined
       if (typeof value === 'string' && (name === 'fill' || name === 'stroke') && resolveColor) {
-        value = resolveColor.attribute(value) ?? value
+        value = color === undefined ? resolveColor.attribute(value) ?? value : decodeXML(color)
         if (safeCssPaint(value) === undefined) throw new TypeError('Resolved writer paint must remain non-fetching safe CSS')
       }
       const text = typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
@@ -136,8 +138,9 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (name === 'font-size') typography.fontSize = text
       if (name === 'font-weight') typography.fontWeight = text
       if (name === 'letter-spacing') typography.letterSpacing = text
-      const encoded = escapeAttr(text, xml)
-      if (phases) phases.attribute(name, source!, encoded)
+      const encoded = color ?? escapeAttr(text, xml)
+      if (color !== undefined) xml(text)
+      if (phases) phases.attribute(name, source!, encoded, undefined, color)
       return ` ${name}="${encoded}"`
     }
     const hooks = (): string => op.className !== undefined ? attribute('class', emittedClass = op.className) : ''
