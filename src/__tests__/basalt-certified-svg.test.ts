@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { SaxesParser } from 'saxes'
-import { renderMermaidSVG, createMermaidRenderer } from '../index.ts'
+import { renderMermaidSVG, renderMermaidSVGWithReceipt, createMermaidRenderer } from '../index.ts'
 import { writeCertifiedColdRouteGraphSvg, withCertifiedRouteCandidates } from '../basalt/graph/candidate.ts'
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { writeRouteGraphSvgWithTitleCheck, writeRouteGraphSvg } from '../basalt/svg/graph-connectors.ts'
 import { isConstructedGraphSvg } from '../basalt/svg/graph-document.ts'
 import type { RenderOptions } from '../types.ts'
+import type { LayoutOptimizationEvidence } from '../layout/optimization-budget.ts'
 import type { TextMeasurementProfile } from '../text-measurement-profile.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 
@@ -141,4 +142,36 @@ test('successful finishing appends drawing rows while preserving every checked l
     captured.owners.forEach((owner, at) => expect(state.placement.identities.entries[at]).toBe(owner))
     expect(output.svg).toBe(renderMermaidSVG(`---\ntitle: Prefix custody\n---\n${fixture.source}`))
   })
+})
+
+
+test('two nested balanced child requests cannot spend the closed parent request allowance', () => {
+  const chart = (id: string) => `flowchart TD\n${id}A[One]\n${id}B[Two]\n${id}C[Three]\n${id}D[Four]\n${id}A --> ${id}D\n${id}B --> ${id}C`
+  const source = chart('SelectedParent'), options = { graphLayout: { quality: 'balanced' as const } }
+  const run = (closed: boolean) => {
+    let nested = false
+    const children: Array<LayoutOptimizationEvidence | undefined> = []
+    const profile: TextMeasurementProfile = { id: 'closed-nested-budget', version: '1.0.0', measure: input => {
+      if (!nested) {
+        nested = true
+        for (const id of ['SelectedChildOne', 'SelectedChildTwo']) children.push(closed
+          ? writeCertifiedColdRouteGraphSvg(chart(id), options, {}).layout.layoutOptimization
+          : renderMermaidSVGWithReceipt(chart(id), options).receipt.layoutOptimization)
+      }
+      return input.text.length * input.fontSize * 0.5
+    } }
+    if (closed) {
+      const result = writeCertifiedColdRouteGraphSvg(source, options, { textMeasurement: profile })
+      return { svg: result.output.svg, optimization: result.layout.layoutOptimization, children }
+    }
+    const result = createMermaidRenderer({ textMeasurement: profile }).renderMermaidSVGWithReceipt(source, options)
+    return { svg: result.svg, optimization: result.receipt.layoutOptimization, children }
+  }
+  const expected = run(false), actual = run(true)
+  expect(actual.svg).toBe(expected.svg)
+  expect(actual.optimization).toEqual(expected.optimization)
+  expect(actual.children).toEqual(expected.children)
+  expect(actual.optimization?.additionalProducerCalls).toBe(1)
+  expect(actual.optimization?.primaryProducerCalls).toBe(1)
+  expect(actual.optimization?.selected).toEqual(['prefer-model-order'])
 })
