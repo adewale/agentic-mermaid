@@ -1041,6 +1041,38 @@ test('actual producer certificates preserve object identity, own presence and ne
   })
 })
 
+test('lane shape snapshots retain live frames and resolved source geometry through writes and rollback', async () => {
+  const { createRouteBaseLanes } = await import('../basalt/graph/route/contract-lanes.ts')
+  const { shapeRoutingProfile } = await import('../shape-outline.ts')
+  routeSource('flowchart LR\nsubgraph G[Group]\nS[Source]\nend\nG --> T[Target]', state => {
+    const at = state.nodes.findIndex(node => node.source.id === 'S'), row = state.nodes[at]!
+    const source = { ...row.source, shape: 'rectangle' as const, semanticShape: 'rect', borders: 'lt', inlineStyle: { rx: '99' } }
+    const inlineStyle = { rx: '7', ry: '3' }
+    state.nodes[at] = { ...row, source, inlineStyle }
+    const lanes = createRouteBaseLanes(state), frame = state.checkpoint()
+    const setFrame = (box: number, x: number, y: number, width: number, height: number) => state.geometry.setBox(box, { owner: state.geometry.boxes.owner[box]!, role: state.geometry.boxes.role[box]!, ...rectangleFromSize(x, y, width, height) })
+    try {
+      setFrame(row.box, -0, -0, 100.125, 40.25)
+      const before = lanes.shape(at)
+      expect(Object.is(before.x, -0)).toBe(true); expect(Object.is(before.y, -0)).toBe(true)
+      expect(before.inlineStyle).toBe(inlineStyle)
+      expect(shapeRoutingProfile(before)).toEqual(shapeRoutingProfile({ ...state.box(row.box), ...source, inlineStyle }))
+      setFrame(row.box, 17.125, -19.25, 120.5, 61.75)
+      const after = lanes.shape(at)
+      expect(after).not.toBe(before)
+      expect({ x: after.x, y: after.y, width: after.width, height: after.height }).toEqual({ x: 17.125, y: -19.25, width: 120.5, height: 61.75 })
+      expect(Object.is(before.x, -0)).toBe(true); expect(before.width).toBe(100.125)
+      const group = state.groups.findIndex(group => group.source.id === 'G'), groupRow = state.groups[group]!
+      setFrame(groupRow.box, -0, 0.125, 240.25, 80.5)
+      const groupShape = lanes.shape(state.nodes.length + group)
+      expect(groupShape.shape).toBe('rectangle'); expect(Object.is(groupShape.x, -0)).toBe(true)
+      expect(groupShape.width).toBe(240.25)
+    } finally { state.rollback(frame) }
+    const restored = lanes.shape(at), original = state.box(row.box)
+    expect({ x: restored.x, y: restored.y, width: restored.width, height: restored.height }).toEqual({ x: original.x, y: original.y, width: original.width, height: original.height })
+  })
+})
+
 test.each([false, true])('fresh direct audit and BASE probes match original lane decisions without publishing geometry (blocked=%s)', async blocked => {
   const { createRouteAuditLanes, createRouteBaseLanes, createRouteCaptionLanes, createRouteClosingLanes } = await import('../basalt/graph/route/contract-lanes.ts')
   const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
