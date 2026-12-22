@@ -1334,6 +1334,7 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
         }
         return
       }
+      if (item.kind === 'bound-glyph') throw new TypeError('Owned glyph children require their actual artwork group')
       let wrapper: GraphWrapper, childOwner: number | undefined
       if (item.kind === 'node-group') {
         const recipe = item.metadata
