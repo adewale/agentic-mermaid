@@ -211,19 +211,23 @@ function resolveRouteGraphRequest(input: ParsedDiagram | string, options: Render
     withViewportCandidateSearch<T>(place: (producer: RouteGraphProducer) => RouteProduction, read: ViewportSearchRead<RouteProduction, number>, use: (selected: RouteProduction) => T): T {
       return withSources((source, produce, verify) => {
         if (!context.renderOptions.graphLayout?.viewport) return produce(source, flowchart ? flowchartGraphLayoutOptions(context, source) : stateGraphLayoutOptions(context), producer => use(place(producer)))
-        const diagramTitle = flowchart ? frontmatterTitle(context.source.frontmatter) : undefined
-        const options = (graph: MermaidGraph, selected: RenderOptions) => flowchart ? flowchartViewportPlacementOptions(graph, selected, context.styleFace, diagramTitle) : stateGraphLayoutOptions(context)
-        const optimization = flowchart ? flowchartViewportSearchPolicy(source, context.renderOptions) : undefined
-        const selected = optimization ? optimization.searchFlowchartViewportRead(source, context.renderOptions, {
-          place: (graph, selected, decisions) => {
-            verify()
-            return withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => produce(graph, options(graph, selected), place))
-          },
-          wrap: (graph, selected) => { verify(); applyFlowchartLabelWrapping(graph, selected, context.styleFace) },
-          recoverable: error => error instanceof LayoutCertificationError,
-          emit: emitGraphLayoutDecision,
-        }, read) : produce(source, options(source, context.renderOptions), place)
-        return synchronous(() => use(selected))
+        const runtime = layoutOptimization(true)
+        const search = (): T => {
+          const diagramTitle = flowchart ? frontmatterTitle(context.source.frontmatter) : undefined
+          const options = (graph: MermaidGraph, selected: RenderOptions) => flowchart ? flowchartViewportPlacementOptions(graph, selected, context.styleFace, diagramTitle) : stateGraphLayoutOptions(context)
+          const optimization = flowchart ? flowchartViewportSearchPolicy(source, context.renderOptions) : undefined
+          const selected = optimization ? optimization.searchFlowchartViewportRead(source, context.renderOptions, {
+            place: (graph, selected, decisions) => {
+              verify()
+              return withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => produce(graph, options(graph, selected), place))
+            },
+            wrap: (graph, selected) => { verify(); applyFlowchartLabelWrapping(graph, selected, context.styleFace) },
+            recoverable: error => error instanceof LayoutCertificationError,
+            emit: emitGraphLayoutDecision,
+          }, read) : produce(source, options(source, context.renderOptions), place)
+          return synchronous(() => use(selected))
+        }
+        return runtime ? runtime.withLayoutOptimizationBudget(source, context.renderOptions.graphLayout, search) : search()
       })
     },
   })
