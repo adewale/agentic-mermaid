@@ -1,10 +1,10 @@
-import { visitGroupMarkFields } from './scene/marks.ts'
+import { visitGroupMarkFields, drawPathArtworkProgram } from './scene/marks.ts'
 import { semanticChildId, type SvgSemanticIdentity } from './scene/identity.ts'
 import type { SceneOwner, SceneRole } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphImagePlaceholderRecipe, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphConnectorRecipe, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -85,10 +85,10 @@ export function graphDrawingAppearance(ctx: Pick<RenderContext<PositionedGraph>,
 /** The original shell field schema over this producer's actual identity.
  * Created only for the selected typed consumer, with immutable operation
  * references replacing its scalar open/close slots during accounting. */
-function graphGroupFieldProgram(id: string, role: SceneRole, identity: SvgSemanticIdentity, channels?: SemanticChannels, owner?: SceneOwner, join = '\n'): GraphGroupFieldProgram {
+function graphGroupFieldProgram(id: string, role: SceneRole, identity: SvgSemanticIdentity, channels?: SemanticChannels, owner?: SceneOwner, join = '\n', transform?: Parameters<typeof visitGroupMarkFields>[0]['transform']): GraphGroupFieldProgram {
   if (identity.classNames) Object.freeze(identity.classNames)
   Object.freeze(identity)
-  const fields = Object.freeze({ id, role, channels }), subject = Object.freeze(owner ?? { id: identity.id, role: identity.role })
+  const fields = Object.freeze({ id, role, channels, ...(transform ? { transform } : {}) }), subject = Object.freeze(owner ?? { id: identity.id, role: identity.role })
   const program: GraphGroupFieldProgram = (open, close, children, write) => visitGroupMarkFields(fields, open, close, children, join, identity, subject, undefined, write)
   return Object.freeze(program)
 }
@@ -1013,7 +1013,7 @@ export function renderKnownIconNode<T, Frame>(marks: DrawingFactory<T>, factory:
   const frame = factory.frame(reference), shape = factory.body(marks, reference, nodeOutlineFields({ ...frame, shape: node.shape, semanticShape: node.semanticShape, inlineStyle: node.inlineStyle, borders: node.borders }, node.id, style), node.shape === 'circle' ? 'derived' : 'full-frame')
   const area = flowchartImagePlacement(frame, node.imageFrame, node.labelBlock), size = Math.min(area.image.width, area.image.height)
   const cx = area.image.x + area.image.width / 2, y = area.image.y + (area.image.height - size) / 2
-  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, { x: frame.x + frame.width / 2, y: area.labelCenterY }, ink => drawFlowchartIcon(marks, node, cx, y, size, ink, selected.glyph, recipe => factory.artwork(marks, reference, recipe), selected.programs))
+  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, { x: frame.x + frame.width / 2, y: area.labelCenterY }, ink => drawFlowchartIcon(marks, node, cx, y, size, ink, selected.glyph, (recipe, source, group) => factory.artwork(marks, reference, recipe, source, group), selected.programs))
 }
 function iconFallbackFields(node: Pick<GraphNodeDrawingMetadata, 'id' | 'icon' | 'iconFallbackBlock'>, cx: number, y: number, size: number, hasArea: boolean, ink: string): Parameters<DrawingFactory<never>['text']>[0] {
   const token = iconFallbackToken(node.icon!)
@@ -1118,10 +1118,14 @@ function renderFlowchartMedia<T>(marks: DrawingFactory<T>, node: PositionedNode,
 }
 
 /** Shared exact icon scalars before selecting literal or numeric artwork. */
-function drawFlowchartIcon<T>(marks: DrawingFactory<T>, node: Pick<GraphNodeDrawingMetadata, 'id' | 'icon'>, cx: number, y: number, size: number, ink: string, glyph: MindmapIconGlyph, typed?: (recipe: GraphKnownIconArtworkRecipe) => T, programs?: GraphKnownIconArtworkRecipe['programs']): T {
+function drawFlowchartIcon<T>(marks: DrawingFactory<T>, node: Pick<GraphNodeDrawingMetadata, 'id' | 'icon'>, cx: number, y: number, size: number, ink: string, glyph: MindmapIconGlyph, typed?: (recipe: GraphKnownIconArtworkRecipe, source: GraphKnownIconArtworkProgram, group: GraphGroupFieldProgram) => T, programs?: GraphKnownIconArtworkRecipe['programs']): T {
   const scale = size / 24
   const id = `node:${node.id}:icon`
-  if (typed && programs) return typed({ id, icon: node.icon!, programs, children: programs.map((_program, index) => ({ id: semanticChildId(id, 'path', index), role: 'icon' })), x: cx - size / 2, y, scale, ink })
+  if (typed && programs) {
+    const transform = Object.freeze({ kind: 'matrix' as const, a: scale, b: 0, c: 0, d: scale, e: cx - size / 2, f: y }), owner = Object.freeze({ id: node.id, role: 'node' as const }), paint = Object.freeze({ fill: ink, stroke: ink, strokeWidth: '0.8' })
+    const source: GraphKnownIconArtworkProgram = (factory, open, close) => drawPathArtworkProgram(factory, { id, paths: programs, open, transform, owner, paint }, close)
+    return typed({ id, icon: node.icon!, programs, children: programs.map((_program, index) => ({ id: semanticChildId(id, 'path', index), role: 'icon' })), x: cx - size / 2, y, scale, ink }, source, graphGroupFieldProgram(id, 'icon', { id, role: 'icon', classNames: ['flowchart-icon'] }, undefined, owner, '', transform))
+  }
   return marks.pathArtwork({ id, paths: glyph.paths,
     owner: { id: node.id, role: 'node' },
     open: `<g class="flowchart-icon" data-icon="${escapeAttr(node.icon!)}" transform="translate(${cx - size / 2} ${y}) scale(${scale})">`,

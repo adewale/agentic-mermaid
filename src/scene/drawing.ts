@@ -205,8 +205,9 @@ export interface GraphKnownIconArtworkRecipe {
   readonly scale: number
   readonly ink: string
 }
+export type GraphKnownIconArtworkProgram = <T, Slot>(factory: marks.PathArtworkProgramFactory<CuratedIconPath, Slot, T, T>, open: Slot, close: Slot) => T
 export interface GraphKnownIconNodeFactory<T, Frame> extends Pick<GraphImageNodeFactory<T, Frame>, 'frame' | 'body'> {
-  artwork(marks: DrawingFactory<T>, reference: Frame, recipe: GraphKnownIconArtworkRecipe): T
+  artwork(marks: DrawingFactory<T>, reference: Frame, recipe: GraphKnownIconArtworkRecipe, source: GraphKnownIconArtworkProgram, groupSource: GraphGroupFieldProgram): T
 }
 /** Actual graph resources and final-order edge metadata; no raw SVG/attrs. */
 export interface GraphMarkerDefinitionsRecipe {

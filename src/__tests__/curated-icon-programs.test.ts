@@ -48,11 +48,18 @@ test('actual known-icon source producer preserves body, artwork pose, child iden
     const factory: GraphKnownIconNodeFactory<SceneNode, PositionedNode> = {
       frame: node => node,
       body: (marks, _reference, fields) => marks.shape(fields),
-      artwork(marks, _reference, recipe) {
+      artwork(marks, _reference, recipe, source, groupSource) {
         actual = recipe
-        return marks.pathArtwork({ id: recipe.id, paths: recipe.programs.map(iconPathLiteral), owner: { id: node.id, role: 'node' },
-          open: `<g class="flowchart-icon" data-icon="${escapeAttr(recipe.icon)}" transform="translate(${recipe.x} ${recipe.y}) scale(${recipe.scale})">`,
-          transform: { kind: 'matrix', a: recipe.scale, b: 0, c: 0, d: recipe.scale, e: recipe.x, f: recipe.y }, paint: { fill: recipe.ink, stroke: recipe.ink, strokeWidth: '0.8' } })
+        const open = `<g class="flowchart-icon" data-icon="${escapeAttr(recipe.icon)}" transform="translate(${recipe.x} ${recipe.y}) scale(${recipe.scale})">`
+        const drawn = source<SceneNode, string>({
+          shape(fields) { return marks.shape({ ...fields, geometry: { kind: 'path', d: iconPathLiteral(fields.geometry.d) } }) },
+          group(fields) { return marks.group(fields) },
+        }, open, '</g>')
+        if (drawn.kind !== 'group') throw new Error('Missing actual artwork group')
+        const normalized: Record<PropertyKey, unknown> = {}
+        groupSource(drawn.open, drawn.close, drawn.children, (key, value) => { normalized[key] = value })
+        expect(normalized).toEqual(drawn)
+        return drawn
       },
     }
     expect(isKnownIconNode(node)).toBe(true)
