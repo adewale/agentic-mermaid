@@ -12,7 +12,7 @@ import { rectangleFromEdges } from '../../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { scopeCss, createSvgStyleScopeHash, SVG_STYLE_SCOPE_PREFIX } from '../../svg-style-scope.ts'
-import { buildStyleBlock, createCommonPaletteCssResolver, svgOpenTag, svgRootStyle } from '../../theme.ts'
+import { buildStyleBlock, createCommonPaletteCssResolver, visitSvgOpenTagParts } from '../../theme.ts'
 import { isRecordedGraphDocument, assertRecordedGraphSource, writeGraphConnectors, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, type LeafPaint } from './leaves.ts'
 import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './viewport.ts'
@@ -85,8 +85,45 @@ export interface WrittenGraphDocument {
   }>
   readonly limitations: readonly string[]
 }
-const outputs = new WeakSet<object>()
+/** Actual pre-finishing root operands and character count from the shared
+ * common-template program. This is source accounting, not computed paint. */
+export interface GraphSourceHeaderRead {
+  readonly characters: number
+  readonly attributes: readonly Readonly<{ name: string; value: string }>[]
+}
+export interface ConstructedGraphPaintInputs {
+  readonly recorded: RecordedGraphDocument
+  readonly header: GraphSourceHeaderRead
+}
+const outputs = new WeakMap<object, ConstructedGraphPaintInputs>()
 export function isConstructedGraphSvg(value: unknown): value is WrittenGraphDocument { return value !== null && typeof value === 'object' && outputs.has(value) }
+/** Reuse the existing output authority; symbols/revisions or a copied result
+ * alone never authorize a source association. Reading also rejects a stale
+ * borrowed slab after mutation or value-restoring rollback. */
+export function readConstructedGraphPaintInputs(value: unknown): ConstructedGraphPaintInputs {
+  const input = value && typeof value === 'object' ? outputs.get(value) : undefined
+  if (!input) throw new TypeError('Graph paint requires its authentic written document')
+  assertRecordedGraphSource(input.recorded)
+  return input
+}
+
+function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean) {
+  const recipe = recorded.header, attributes: Array<Readonly<{ name: string; value: string }>> = []
+  // Only the backend needs a raw tag. Final construction consumes the same
+  // actual attribute values and counts their exact encoder pieces directly.
+  let root = emitRoot ? '' : undefined, characters = 0
+  visitSvgOpenTagParts(recipe.width, recipe.height, recipe.colors, recipe.transparent, undefined,
+    part => { characters += part.length; if (root !== undefined) root += part },
+    (name, value) => attributes.push(Object.freeze({ name, value })))
+  const style = buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport)
+  const header: GraphSourceHeaderRead = Object.freeze({ characters: characters + '\n'.length + style.length, attributes: Object.freeze(attributes) })
+  return { root, style, header, attribute(name: 'xmlns' | 'width' | 'height' | 'viewBox' | 'style'): string {
+    const field = attributes.find(attribute => attribute.name === name)
+    if (!field) throw new TypeError('Common graph header lost its actual root attribute')
+    return field.value
+  } }
+}
+
 function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument): { svg: string; observation: WrittenGraphWrapper } {
   const kind = wrapper.kind
   const className = kind === 'edge-label' || kind === 'subgraph' || kind === 'concurrency-region' ? kind : wrapper.className!
@@ -254,7 +291,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   return { components, chunks, surfaces: Object.freeze(surfaces), final,
     emission: Object.freeze({ identity: Symbol('graph document emission'), source, leafGeometry, connectorGeometry, surfaceGeometry: surfaceSlab.snapshot(), tape: Object.freeze(tape) }) }
 }
-function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy): WrittenGraphDocument {
+function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy): WrittenGraphDocument {
   assertRecordedGraphSource(recorded)
   const written = Object.freeze({ svg, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, source: output.components.source, surfaces: output.surfaces, emission: document ? Object.freeze({ ...output.emission, document }) : output.emission,
     viewport: Object.freeze({ status: 'unverified' as const,
@@ -265,15 +302,16 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
       ...(policy ? { sourcePolicy: policy } : {}),
     }),
     limitations: Object.freeze(['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The existing viewport policy mixes written header/shapes with raw paint/text; it is not final glyph/shape/shadow ink or computed CSS proof. Unsupported drawing contexts keep a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
-  outputs.add(written)
+  outputs.set(written, Object.freeze({ recorded, header }))
   return written
 }
 /** Exact default backend document boundary for the admitted graph subset. */
 export function writeGraphDocument(recorded: RecordedGraphDocument, options: GraphDocumentOptions = {}): WrittenGraphDocument {
   if (Object.keys(options).some(key => key !== 'pageBackdrop') || options.pageBackdrop !== undefined && typeof options.pageBackdrop !== 'boolean') throw new TypeError('Unsupported graph backend option')
-  const output = body(recorded, false, '', options.pageBackdrop ?? false), recipe = recorded.header
-  const open = canonicalizeSceneNodeSerialization(svgOpenTag(recipe.width, recipe.height, recipe.colors, recipe.transparent)) + '\n' + buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport)
-  return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output)
+  const output = body(recorded, false, '', options.pageBackdrop ?? false), common = commonHeader(recorded, true)
+  if (common.root === undefined) throw new TypeError('Backend graph header was not emitted')
+  const open = canonicalizeSceneNodeSerialization(common.root) + '\n' + common.style
+  return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output, common.header)
 }
 /** Static final construction, without old finishing scans or certificate reuse.
  * Its bounded unconnected source-envelope projection preserves the original
@@ -283,13 +321,14 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const prefix = options.idPrefix ?? '', compact = options.compact ?? false
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean' || options.pageBackdrop !== undefined && typeof options.pageBackdrop !== 'boolean' || options.title !== undefined && typeof options.title !== 'string' || options.description !== undefined && typeof options.description !== 'string') throw new TypeError('Invalid graph finishing option')
   const output = body(recorded, true, prefix, options.pageBackdrop ?? false), recipe = recorded.header, colors = createCommonPaletteCssResolver(recipe.colors)
-  const width = formatSvgNumber(recipe.width), height = formatSvgNumber(recipe.height), policy = graphSourceViewportPolicy(recorded)
-  const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : `0 0 ${width} ${height}`
-  let css = colors.css(buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport).slice(7, -8))
+  const policy = graphSourceViewportPolicy(recorded), common = commonHeader(recorded, false)
+  const width = common.attribute('width'), height = common.attribute('height')
+  const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
+  let css = colors.css(common.style.slice(7, -8))
   const shadowId = 'bm-shadow'.startsWith(prefix) ? 'bm-shadow' : prefix + 'bm-shadow'
   if (shadowId !== 'bm-shadow' && css.includes('url(#bm-shadow)')) css = escapeAttr(decodeXML(css.replace(/\r\n?/g, '\n')).replaceAll('url(#bm-shadow)', `url(#${shadowId})`))
-  const rootStyle = colors.css(svgRootStyle(recipe.colors, recipe.transparent))
-  let attrs = ` xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"`
+  const rootStyle = colors.css(common.attribute('style'))
+  let attrs = ` xmlns="${common.attribute('xmlns')}" width="${width}" height="${height}"`
   attrs += policy?.expanded ? ` style="${rootStyle}" viewBox="${viewBox}"` : ` viewBox="${viewBox}" style="${rootStyle}"`
   const text = (value: string): string => sanitizeDisplayLines(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   let accessibility = ''
@@ -301,7 +340,7 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const document: GraphFinalDocumentContext = Object.freeze({ fontFamilyTemplate: recipe.font,
     styling: Object.freeze({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(shadowId), fontImport: css.includes('@import ') }),
     root: Object.freeze({ width, height, viewBox, style: rootStyle, className: scope }), scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
-  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, document, policy)
+  if (!compact) return result(recorded, root + accessibility + '\n' + style + output.chunks.map(chunk => chunk.value).join(''), output, common.header, document, policy)
   const chunks: string[] = [], structural = (value: string): string => value.replace(/>\s*\r?\n\s*</g, '><')
   let pending = root
   const protectedChunk = (value: string): void => { chunks.push(structural(pending), value); pending = '' }
@@ -310,5 +349,5 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   pending += '\n'; protectedChunk(style)
   for (const chunk of output.chunks) { if (chunk.kind === 'text') protectedChunk(chunk.value); else pending += chunk.value }
   chunks.push(structural(pending))
-  return result(recorded, chunks.join(''), output, document, policy)
+  return result(recorded, chunks.join(''), output, common.header, document, policy)
 }

@@ -31,12 +31,13 @@ import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import { directDrawingOf, type DrawingProducer } from '../scene/drawing.ts'
 import { certifyDirectPaint } from '../scene/paint-certification.ts'
+import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import type { DiagramColors } from '../theme.ts'
-import { writeGraphDocument, writeFinalGraphSvg, isConstructedGraphSvg } from '../basalt/svg/graph-document.ts'
+import { writeGraphDocument, writeFinalGraphSvg, isConstructedGraphSvg, readConstructedGraphPaintInputs } from '../basalt/svg/graph-document.ts'
 import { lowerGraphScene, lowerGraphDrawing, graphDrawingAppearance } from '../renderer.ts'
 import { recordGraphDocument, recordRouteGraphDocument, writeRouteGraphSvg, isRecordedGraphDocument, recordGraphConnectors, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
 import { recordGraphNode, writeGraphNode } from '../basalt/svg/graph-node.ts'
@@ -1282,6 +1283,33 @@ function currentGraphWriterOracle(value: ReturnType<typeof nativeRouteRequest>, 
 }
 
 describe('Basalt same-current-geometry connected rectangle writer', () => {
+  test('full paint input custody binds the actual raw root program and rejects copied or stale outputs', () => {
+    const source = '---\ntitle: Bound source header\n---\nflowchart TD\nA[Alpha]', options = { padding: 13.141592653589793, font: 'IBM Plex Sans', shadow: true, transparent: true, compact: true, idPrefix: 'owned-' }
+    const value = nativeRouteRequest(source, options), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    const backend = writeGraphDocument(recorded), final = writeFinalGraphSvg(recorded, { compact: options.compact, idPrefix: options.idPrefix })
+    const expected = lowerGraphScene(currentGraphWriterOracle(value, source, options, recorded)).parts[0]
+    if (!expected || expected.kind !== 'document' || expected.element !== 'open') throw new Error('Expected actual original document prelude')
+    const prelude = sceneNodeSerialization(expected), binding = readConstructedGraphPaintInputs(final)
+    expect(binding.recorded).toBe(recorded)
+    expect(binding.header.characters).toBe(prelude.length)
+    expect(readConstructedGraphPaintInputs(backend).header).toEqual(binding.header)
+    expect(backend.svg.startsWith(prelude)).toBe(true)
+    expect(binding.header.attributes.find(attribute => attribute.name === 'viewBox')?.value).toBe(`0 0 ${final.viewport.sourceFrame.width} ${final.viewport.sourceFrame.height}`)
+    expect(Object.isFrozen(binding)).toBe(true)
+    expect(Object.isFrozen(binding.header.attributes)).toBe(true)
+    expect(() => readConstructedGraphPaintInputs({ ...final })).toThrow('authentic')
+    const foreign = nativeRouteRequest('flowchart TD\nX[Omega]', options), other = recordRouteGraphDocument(foreign.state, foreign.canvas, foreign.request)
+    expect(foreign.state.nodes[0]!.box).toBe(value.state.nodes[0]!.box)
+    expect(readConstructedGraphPaintInputs(writeFinalGraphSvg(other)).recorded).toBe(other)
+    expect(() => readConstructedGraphPaintInputs({ ...final, source: other.geometry, components: { ...final.components, source: other.geometry } })).toThrow('authentic')
+    const checkpoint = value.state.checkpoint(), length = value.state.geometry.points.x.length
+    value.state.geometry.appendPoint({ owner: value.state.nodes[0]!.owner, role: 'curve-control', x: 1, y: 2 })
+    expect(() => readConstructedGraphPaintInputs(final)).toThrow()
+    value.state.rollback(checkpoint)
+    expect(value.state.geometry.points.x.length).toBe(length)
+    expect(() => readConstructedGraphPaintInputs(final)).toThrow()
+  })
+
   test('resources, final occurrences and prepared companion labels match the old renderer on the same current geometry', () => {
     const sources = [
       'flowchart LR\nA e1@-->|First| B\nA e2@-->|Second| B\nB -->|Return| A\nclassDef hot stroke:#996633,stroke-width:3px\nclass e1 hot',
