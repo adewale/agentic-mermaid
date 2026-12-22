@@ -1,4 +1,5 @@
-import { emittedDefaultTextBands, paintedStrokeExtent } from '../../scene/bounds.ts'
+import { emittedDefaultTextBands } from '../../scene/emitted-text-bounds.ts'
+import { paintedStrokeExtent } from '../../scene/bounds.ts'
 import type { SceneOwner } from '../../scene/ir.ts'
 import { MAX_OCCLUSION_OPERATIONS, MAX_OCCLUSION_PAIRS, type PaintCertificationIssue, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { MIN_DEVICE_SCALE } from '../../scene/stroke-joins.ts'

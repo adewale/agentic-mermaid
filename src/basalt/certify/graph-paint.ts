@@ -1,5 +1,6 @@
+import { emittedDefaultTextBands } from '../../scene/emitted-text-bounds.ts'
 import { writtenMarkerDescriptor } from '../svg/marker-definition.ts'
-import { connectorMarkerPaintRegions, emittedDefaultTextBands, paintedStrokeExtent } from '../../scene/bounds.ts'
+import { connectorMarkerPaintRegions, paintedStrokeExtent } from '../../scene/bounds.ts'
 import { MAX_OCCLUSION_OPERATIONS, MAX_OCCLUSION_PAIRS, contains, TOLERANCE, markerInkWitnesses, markerHasInk, type PaintCertificationIssue, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import type { MarkerDescriptor } from '../../scene/ir.ts'
 import { MIN_DEVICE_SCALE } from '../../scene/stroke-joins.ts'
