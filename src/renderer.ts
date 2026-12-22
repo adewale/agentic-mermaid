@@ -867,7 +867,7 @@ export function isOrdinaryImageNode(node: Pick<GraphNodeDrawingMetadata, 'shape'
 }
 /** Original icon-before-image choice; pass the actual source reading so the
  * default adapter keeps its existing Get order and never reads ignored image. */
-function graphIconMediaSelected(icon: GraphNodeDrawingMetadata['icon']): boolean { return Boolean(icon) }
+export function graphIconMediaSelected(icon: GraphNodeDrawingMetadata['icon']): boolean { return Boolean(icon) }
 /** Current media bodies can retain either semantic spelling after successive
  * metadata declarations. The actual captured frame is never re-derived here. */
 function isCurrentIconMediaNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
