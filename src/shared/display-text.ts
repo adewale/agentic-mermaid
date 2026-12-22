@@ -1,3 +1,4 @@
+import { discretionaryBreakKind } from './discretionary-breaks.ts'
 import { performanceExperimentEnabled } from '../experimental-performance.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
 import type { LabelDisplay } from '../multiline-utils.ts'
@@ -25,6 +26,10 @@ const displayPlans = new WeightedLru<string, PreparedDisplayText>(512, 4 * 1024 
 const retainedPlans = new WeakSet<object>()
 const immutableDisplayParts = createImmutableParts()
 export function isImmutableDisplayTextPart(value: object): boolean { return immutableDisplayParts.has(value) }
+/** Only a real source array/default species result receives immutable custody. */
+export function filterDiscretionaryDisplayClusters(clusters: NonNullable<DisplayRun['clusters']>): readonly NonNullable<DisplayRun['clusters']>[number][] {
+  return immutableDisplayParts.filter(clusters, cluster => !discretionaryBreakKind(cluster.text))
+}
 function retainPlan(plan: PreparedDisplayText): PreparedDisplayText { retainedPlans.add(plan); return plan }
 
 /** Capture a supplied interpretation without reading its source a second time. */
@@ -34,7 +39,7 @@ function immutablePlan(plan: PreparedDisplayText): PreparedDisplayText {
     source: plan.source, display: plan.display, ...(plan.transform ? { transform: plan.transform } : {}),
     lineStarts: immutableDisplayParts.freeze([...plan.lineStarts]),
     lines: immutableDisplayParts.freeze(plan.lines.map(line => immutableDisplayParts.freeze(line.map(run => immutableDisplayParts.freeze({
-      ...run, ...(run.clusters ? { clusters: immutableDisplayParts.freeze(run.clusters.map(cluster => immutableDisplayParts.freeze({ ...cluster }))) } : {}),
+      ...run, ...(run.clusters ? { clusters: immutableDisplayParts.freeze(immutableDisplayParts.map(run.clusters, cluster => immutableDisplayParts.freeze({ ...cluster }))) } : {}),
     }))))),
   }))
 }
@@ -73,7 +78,7 @@ export function replaceDisplayTextTokens(prepared: PreparedDisplayText, pattern:
         sourceStarts.push(cluster.sourceStart); sourceEnds.push(cluster.sourceEnd)
       }
     }
-    const clusters: NonNullable<DisplayRun['clusters']>[number][] = []
+    const clusters = immutableDisplayParts.array<NonNullable<DisplayRun['clusters']>[number]>()
     const append = (text: string, start: number, end: number, decoded: boolean): void => {
       let offset = start
       for (const cluster of graphemes(text)) {
@@ -118,7 +123,7 @@ export function concatDisplayText(parts: readonly DisplayTextInput[]): PreparedD
       if (index > 0) { lines.push([]); lineStarts.push(offset + prepared.lineStarts[index]!) }
       for (const run of runs) lines.at(-1)!.push(immutableDisplayParts.freeze({
         ...run, sourceStart: offset + run.sourceStart, sourceEnd: offset + run.sourceEnd,
-        ...(run.clusters ? { clusters: immutableDisplayParts.freeze(run.clusters.map(cluster => immutableDisplayParts.freeze({ ...cluster, sourceStart: offset + cluster.sourceStart, sourceEnd: offset + cluster.sourceEnd }))) } : {}),
+        ...(run.clusters ? { clusters: immutableDisplayParts.freeze(immutableDisplayParts.map(run.clusters, cluster => immutableDisplayParts.freeze({ ...cluster, sourceStart: offset + cluster.sourceStart, sourceEnd: offset + cluster.sourceEnd }))) } : {}),
       }))
     }
     source += prepared.source
@@ -178,7 +183,7 @@ export function prepareDisplayText(source: DisplayTextInput, display: LabelDispl
         return immutableDisplayParts.freeze({ ...run, clusters })
       }
       let sourceAt = run.sourceStart
-      const clusters = graphemes(run.text).map(cluster => {
+      const clusters = immutableDisplayParts.map(graphemes(run.text, immutableDisplayParts.from), cluster => {
         const result = immutableDisplayParts.sourceSpan(sanitizeTextControls(cluster), sourceAt, sourceAt + cluster.length)
         sourceAt += cluster.length
         return result
@@ -202,7 +207,7 @@ function transformPreparedDisplayText(prepared: PreparedDisplayText, transform: 
     let at = 0, transformedAt = 0
     return immutableDisplayParts.freeze(line.map(run => {
       const start = transformedAt
-      const clusters = (run.clusters ?? [{ text: run.text, sourceStart: run.sourceStart, sourceEnd: run.sourceEnd }]).map(cluster => {
+      const clusters = immutableDisplayParts.map(run.clusters ?? immutableDisplayParts.array({ text: run.text, sourceStart: run.sourceStart, sourceEnd: run.sourceEnd }), cluster => {
         const length = transform === 'uppercase' || capitalized?.has(at) ? cluster.text.toUpperCase().length : transform === 'lowercase' ? cluster.text.toLowerCase().length : cluster.text.length
         const text = transformed.slice(transformedAt, transformedAt + length)
         at += cluster.text.length; transformedAt += length

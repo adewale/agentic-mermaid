@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { renderMermaidSVG, renderMermaidSVGWithReceipt, createMermaidRenderer } from '../index.ts'
 import { writeCertifiedColdRouteGraphSvg, writeCertifiedRouteGraphSvg, withCertifiedColdRouteGraph, type CertifiedRouteSelection } from '../basalt/graph/candidate.ts'
 import { withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../layout/backend.ts'
 import type { RenderOptions } from '../types.ts'
@@ -134,4 +134,32 @@ test('the raw viewport selection owns the same whole-search budget without requi
   expect(dimensions).toEqual({ width: Number(svgWidth), height: Number(svgHeight) })
   expect(dimensions).toEqual({ width: 473.796875, height: 235.203125 })
   expect(closed.layout.layoutOptimization?.selected).toEqual(['viewport-wrap:172px'])
+})
+
+
+test('a new discretionary hyphen rejects only its actual wrapping alternative before spending producer work', () => {
+  const source = acceptedViewport.replaceAll('AcceptViewport', 'HyphenGuardViewport').replace('Authentication and authorization', 'Authentication\u00adauthorization')
+  const selected = { ...options, graphLayout: { viewport: { width: 420, height: 600 } } }
+  const actual = writeCertifiedColdRouteGraphSvg(source, selected, {}), expected = renderMermaidSVGWithReceipt(source, selected)
+  expect(actual.output.svg).toBe(expected.svg)
+  expect(actual.layout.layoutOptimization).toEqual(expected.receipt.layoutOptimization)
+  expect(actual.layout.layoutOptimization).toEqual({ additionalProducerLimit: 2, additionalProducerCalls: 1, primaryProducerCalls: 1, alternativesAttempted: 1, selected: ['viewport-wrap:239px'] })
+})
+
+test('strict viewport wrapping preserves an actual host failure and restores the surrounding execution', () => {
+  const source = acceptedViewport.replaceAll('AcceptViewport', 'FailGuardViewport'), selected: RenderOptions = { ...options, layoutSafety: 'strict', graphLayout: { viewport: { width: 420, height: 600 } } }
+  const failure = new Error('actual viewport wrapping measurement failure')
+  let calls = 0, completedStages = 0, stagesAtFailure = 0
+  const profile = { id: 'test:viewport/wrap-failure', version: '1.0.0', measure(input: { text: string }) {
+    if (input.text === 'A') { calls++; stagesAtFailure = completedStages; throw failure }
+    return input.text.length * 8
+  } }
+  expect(() => createMermaidRenderer({ textMeasurement: profile }).renderMermaidSVGWithReceipt(source, selected)).toThrow(failure)
+  expect(calls).toBe(1)
+  calls = 0
+  expect(() => withRouteStageObserver(() => { completedStages++ }, () => writeCertifiedColdRouteGraphSvg(source, selected, { textMeasurement: profile }))).toThrow(failure)
+  expect(calls).toBe(1)
+  expect(stagesAtFailure).toBeGreaterThan(0)
+  const normal = 'flowchart LR\nViewportAfterFailureA --> ViewportAfterFailureB'
+  expect(writeCertifiedColdRouteGraphSvg(normal, options, {}).output.svg).toBe(renderMermaidSVG(normal, options))
 })
