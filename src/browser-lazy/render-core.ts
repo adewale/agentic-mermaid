@@ -7,19 +7,22 @@ import type { GraphicalSvgArtifact } from '../graphical-render.ts'
 import { captureRenderOptions, capturedRenderBackend, resolveRenderRequestForExecution, type ResolvedRenderRequest } from '../render-contract.ts'
 import { deferredDependency } from '../layout/certification-error.ts'
 import { measureRenderStage } from '../render-stages.ts'
+import { stagedGraphicalRenderer, type StagedGraphicalRenderer } from '../graphical-staging-slot.ts'
 
 export async function renderLoadedFamilySvg(
   source: string,
   options: RenderOptions,
   family: FamilyDescriptor,
+  stagedRenderer: StagedGraphicalRenderer | null = stagedGraphicalRenderer() ?? null,
 ): Promise<string> {
-  return (await renderLoadedFamilySvgWithReceipt(source, options, family)).svg
+  return (await renderLoadedFamilySvgWithReceipt(source, options, family, stagedRenderer)).svg
 }
 
 export async function renderLoadedFamilySvgWithReceipt(
   source: string,
   options: RenderOptions,
   family: FamilyDescriptor,
+  stagedRenderer: StagedGraphicalRenderer | null = stagedGraphicalRenderer() ?? null,
 ): Promise<GraphicalSvgArtifact> {
   options = captureRenderOptions(options)
   if (capturedRenderBackend(options) !== 'default') await import('../scene/builtin-backends.ts')
@@ -31,7 +34,7 @@ export async function renderLoadedFamilySvgWithReceipt(
       request ??= measureRenderStage('request', () => resolveRenderRequestForExecution(source, options, 'svg', undefined, {
         expectedFamilyId: family.id,
         familyDescriptor: family,
-      }))
+      }, stagedRenderer))
       return executeResolvedGraphicalRequest(request)
     } catch (error) {
       // Only the dependency demanded by this render is fetched. Replay the
