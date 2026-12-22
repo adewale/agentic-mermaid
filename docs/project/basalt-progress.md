@@ -76,6 +76,27 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-22 — Remaining consumer rechecks removed; allocation diagnosis
+
+Local `c63859110` removes viewport revision/source-binding rechecks and consumes
+actual writer tape order directly. Paint predicates and budgets are unchanged.
+It also replaces point projection's callback with a counted loop and one
+path-map lookup. Independent producer/consumer review found no semantic
+regression; owning tests and lint pass. This checkpoint is saved on the WIP
+remote branch, with combined typechecks/replay and any further speed claim
+still pending. The normal branch remains qualified source `5019874fb` plus its
+log at `7e045cefb`.
+
+A bounded diagnostic repeated the same 27 cases and four renders per case at
+clean `6edd` and `501`, adding memory samples outside timings. `501` has higher
+transient peaks, especially on Pele-100, Mermaid-3856 and xmiksay-397. After the
+same final GC, both heaps are about 56 MB; RSS is 241 MB at `501` and 370 MB at
+`6edd`. Persistent retention and a specific allocation cause are not
+established. The extra observations are not speed evidence. Raw samples,
+source stamps and limits are in
+`/workspace/basalt-artifacts/memory-owned/summary.json`. No default GC or
+runtime flag was added.
+
 ### 2026-12-22 — Owned stages qualified
 
 At `5019874fb`, admission, slab, route, cache, writer and certification consumers
