@@ -151,7 +151,7 @@ export type QueryBand = Rectangle
 
 export type SpatialQueryScope = { readonly kind: PrimitiveRef['kind']; readonly role?: BoxRole | PointRole }
 
-/** Uniform-grid candidate lookup, not a shape-intersection or certification
+/** Ordered primitive-bounds lookup, not a shape-intersection or certification
  * verdict. Results match brute-force primitive bounds, in box/point/path/ellipse then
  * row order. Path bounds enclose all its points; empty paths have no bounds.
  * Interior overlap uses rectanglesOverlap's predicate, including its treatment
