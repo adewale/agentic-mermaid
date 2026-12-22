@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
 import '../index.ts'
-import { renderMermaidSVG } from '../index.ts'
+import { renderMermaidSVG, renderMermaidSVGWithReceipt, createMermaidRenderer } from '../index.ts'
 import { positionFamilyForDirectRender } from '../positioning.ts'
 import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf } from '../render-contract.ts'
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { writeRouteGraphSvg, readRecordedGraphConnectorPaint } from '../basalt/svg/graph-connectors.ts'
-import { writeCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
+import { writeCertifiedRouteGraphSvg, writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
+import { finishWrittenGraphSvg, writeGraphDocument } from '../basalt/svg/graph-document.ts'
 import { inspectWrittenGraphPaint, certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
 import { lowerGraphDrawing } from '../renderer.ts'
@@ -21,10 +22,62 @@ import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
 import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
+import type { TextMeasurementProfile } from '../text-measurement-profile.ts'
 
 const body = 'subgraph One[Long actual first lane header]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA handoff@-->|caption| B\nstyle One stroke:#663399,stroke-width:128px\nstyle Two stroke:#336699,stroke-width:96px'
 
 const cases = ['LR', 'RL', 'TD', 'BT'].flatMap(direction => [13.125, 13.141592653589793].map(padding => ({ direction, padding, shadow: false })))
+
+test('finished paint binding is conditional on actual advances, font ink and final presentation', () => {
+  const ascii = 'flowchart LR\nA[Alpha] --> B[Beta]'
+  const profile: TextMeasurementProfile = { id: 'test:bound-fitted-profile', version: '1.0.0', measure: input => input.text.length * input.fontSize * 0.8 }
+  const fixtures: Array<{ source: string; complete: boolean; options?: RenderOptions; profile?: TextMeasurementProfile }> = [
+    { source: ascii, complete: true },
+    { source: 'stateDiagram-v2\nAlpha --> Beta', complete: true },
+    { source: ascii, complete: true, profile },
+    { source: ascii, options: { font: "'Share Tech Mono', monospace" }, complete: true },
+    { source: 'flowchart LR\nA["`plain `code` text`"] --> B[Beta]', complete: true },
+    { source: 'flowchart LR\nA["<b>Bold</b> normal"] --> B[Beta]', complete: true },
+    { source: 'flowchart LR\nA[界] --> B[Beta]', complete: false },
+    { source: ascii, options: { font: 'Arial' }, complete: false },
+    { source: ascii, options: { font: 'Arial, Inter' }, complete: false },
+    { source: 'flowchart LR\nA["<i>Italic</i> normal"] --> B[Beta]', complete: false },
+    { source: ascii, options: { shadow: true }, complete: false },
+    { source: ascii, options: { embedFontImport: true }, complete: false },
+  ]
+  for (const fixture of fixtures) {
+    const options = { embedFontImport: false, ...fixture.options }, resolution = fixture.profile ? { textMeasurement: fixture.profile } : {}
+    const value = writeCertifiedColdRouteGraphSvg(fixture.source, options, resolution), read = inspectWrittenGraphPaint(value.output), result = finishWrittenGraphSvg(value.output)
+    const expected = fixture.profile ? createMermaidRenderer({ textMeasurement: fixture.profile }).renderMermaidSVGWithReceipt(fixture.source, options) : renderMermaidSVGWithReceipt(fixture.source, options)
+    const expectedPaint = expected.receipt.layoutCertification
+    if (!expectedPaint || expectedPaint.scope !== 'builtin-scene') throw new Error('Expected original graphical paint certification')
+    expect(value.output.svg).toBe(expected.svg)
+    expect(read.complete).toBe(fixture.complete)
+    expect(result.paint.status).toBe(fixture.complete ? expectedPaint.status : 'unverified')
+    expect(result.paint.issues.some(issue => issue.id === 'written-graph')).toBe(!fixture.complete)
+    expect(result.svg).toBe(value.output.svg)
+    expect(result.outputDigest).toBeTruthy()
+    if (fixture.complete) {
+      expect(result.paint.issues).toEqual(expectedPaint.issues)
+      expect(result.paint.viewport).toEqual(expectedPaint.viewport)
+      expect(result.paint.coverage).toEqual(expectedPaint.coverage)
+    }
+    if (fixture.source.includes('界')) expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(true)
+  }
+  const output = writeCertifiedColdRouteGraphSvg(ascii, { embedFontImport: false }, {}).output
+  expect(inspectWrittenGraphPaint(writeGraphDocument(output.inputs.recorded)).complete).toBe(false)
+})
+
+test('strict finishing accepts proven bindings and still refuses unfitted ink', () => {
+  const options: RenderOptions = { embedFontImport: false, layoutSafety: 'strict' }, source = 'flowchart LR\nA[Alpha] --> B[Beta]'
+  const value = writeCertifiedColdRouteGraphSvg(source, options, {})
+  const result = finishWrittenGraphSvg(value.output)
+  expect(result.paint.status).toBe('passed')
+  expect(result.svg).toBe(renderMermaidSVG(source, options))
+  const unfitted = writeCertifiedColdRouteGraphSvg('flowchart LR\nA[界] --> B[Beta]', options, {}).output
+  expect(() => finishWrittenGraphSvg(unfitted)).toThrow('Final paint certification failed')
+  expect(certifyWrittenGraphPaint(unfitted).status).toBe('unverified')
+})
 
 test('a formatted zero-length route cannot borrow its nonzero raw marker tangent', () => {
   for (const vertical of [true, false]) withRouteGraphProducer('flowchart LR\nA[Start] --> B[Stop]', { embedFontImport: false }, {}, producer => {
@@ -59,6 +112,7 @@ test('an opaque later cover still fails the marker on an emitted zero-length cur
     state.geometry.setBox(cover.box, { owner: cover.owner, role: 'node', ...rectangleFromSize(30, 9980, 500, 50) })
     const output = writeRouteGraphSvg(state, canvas, request), receipt = certifyWrittenGraphPaint(output)
     expect(receipt.status).toBe('failed')
+    expect(inspectWrittenGraphPaint(output).complete).toBe(true)
     expect(receipt.issues).toContainEqual({ code: 'MARKER_OCCLUDED', id: 'edge:A->B#0', by: 'node-shape:C', message: 'Endpoint marker is fully covered by later opaque artwork with no owned repaint' })
     expect(receipt.issues.filter(issue => ['LABEL_CONTAINMENT', 'TEXT_OCCLUDED', 'CONNECTOR_CARD_CROSSING', 'MARKER_OCCLUDED'].includes(issue.code))).toHaveLength(1)
     expect(inspectWrittenGraphPaint(output).gaps).toEqual([])
@@ -170,7 +224,7 @@ for (const { direction, padding, shadow } of cases) {
       expect(expectedSvg).toContain('viewBox="-243 -243 1868.06371638 638"')
     }
     expect(actual.issues.filter(issue => issue.id !== 'written-graph') as typeof expected.issues).toEqual(expected.issues)
-    expect(actual.status).toBe(expected.status === 'failed' ? 'failed' : 'unverified')
+    expect(actual.status).toBe(expected.status)
     for (const [at, surface] of output.surfaces.entries()) if (surface.kind === 'group-lane-path') {
       const path = readWrittenGraphPath(output, at)
       expect(path.signature).toBe(surface.pathData!)
