@@ -11,7 +11,7 @@ export function isOwnedScene(scene: object): boolean { return ownedScenes.has(sc
 /** Finalize data constructed by an owned drawing program in place. Public
  * constructors and external scenes still use the defensive copying boundary.
  * Charge the same property visits as direct emission's generic snapshot. */
-function visitOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean, depth: number, materializeDeferred: boolean, freeze: boolean): T {
+function visitOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean, depth: number, materializeDeferred: boolean, freeze: boolean, child?: (value: unknown, depth: number) => void): T {
   if (depth > (materializeDeferred ? SCENE_VALIDATION_LIMITS.maxDepth * 4 : 64)) throw new RangeError('Owned drawing data is too deeply nested')
   if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'string' || typeof value === 'number') return value
   if (typeof value !== 'object' || !pay()) throw new TypeError('Unsupported owned drawing data')
@@ -26,7 +26,9 @@ function visitOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean, de
       const projection = materializeOwnTerminalProjection(value, key, descriptor)
       Object.defineProperty(value, key, { value: projection, enumerable: true, configurable: true, writable: true })
     }
-    visitOwnedDrawingData((value as Record<string, unknown>)[key], pay, depth + 1, materializeDeferred, freeze)
+    const field = (value as Record<string, unknown>)[key]
+    if (child) child(field, depth + 1)
+    else visitOwnedDrawingData(field, pay, depth + 1, materializeDeferred, freeze)
   }, () => { deferred = deferredTerminalProjectionInput(value) })
   if (deferred && !pay(3)) throw new RangeError('Owned drawing data exceeds its work allowance')
   return freeze ? Object.freeze(value) : value
@@ -51,6 +53,12 @@ export function freezeOwnedDrawingData<T>(value: T, pay: (count?: number) => boo
  * capture behaviour. This function cannot bind a certification or output. */
 export function payOwnedDrawingData(value: unknown, pay: (count?: number) => boolean, depth = 0): void {
   visitOwnedDrawingData(value, pay, depth, false, false)
+}
+
+/** Traverse an actual constructor-owned roster using the original array key,
+ * length and property visits; each actual operation supplies its field read. */
+export function payOwnedDrawingRoster(value: readonly unknown[], pay: (count?: number) => boolean, depth: number, read: (value: unknown, depth: number) => void): void {
+  visitOwnedDrawingData(value, pay, depth, false, false, read)
 }
 
 /** Account one real constructor's final ordered field program. The transient

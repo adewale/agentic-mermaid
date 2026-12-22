@@ -7,8 +7,8 @@ import { relationAccessibility } from '../../scene/accessibility.ts'
 import { visitDrawingHeaderFields } from '../../scene/drawing.ts'
 import { createPaintWork, readDirectPaintHeader, reserveDirectPaintParts, readDirectPaintPart, reserveDirectPaintGroup, MAX_OCCLUSION_OPERATIONS } from '../../scene/direct-paint-emission.ts'
 import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
-import { payOwnedDrawingFields, payOwnedDrawingData } from '../../scene/owned-data.ts'
-import { visitShapeMarkFields, visitTextMarkFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite } from '../../scene/marks.ts'
+import { payOwnedDrawingFields, payOwnedDrawingData, payOwnedDrawingRoster } from '../../scene/owned-data.ts'
+import { visitPathGeometryFields, visitDocumentStackGeometryFields, visitShapeMarkFields, visitTextMarkFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite } from '../../scene/marks.ts'
 import type { DrawingFactory, GraphConnectorRecipe, CommonDocumentRecipe, GraphEdgeLabelGroupRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphNumericNodeRecipe, GraphSemanticPathNodeRecipe, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphImagePlaceholderRecipe, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner } from '../../scene/ir.ts'
 import { indentLines } from '../../scene/serialization.ts'
@@ -102,6 +102,9 @@ function predeclareRouteDrawing(identities: IdentityTable, input: RouteRectangle
   for (const entry of unique.values()) identities.intern(entry)
 }
 interface NoteLeader { readonly owner: number; readonly identity: number; readonly path: number; readonly sourceBox: number; readonly targetOwner: number; readonly targetKind: 'node' | 'group'; readonly id: string; readonly from: string; readonly to: string; readonly paint: GraphStateNoteLeaderRecipe['paint'] }
+type PendingSemanticPath = Readonly<{ kind: 'path'; program: SemanticNodePathProgram<Readonly<{ x: number; y: number }>> }>
+type PendingSemanticGeometry = PendingSemanticPath | Readonly<{ kind: 'compound'; children: readonly [PendingSemanticPath, PendingSemanticPath, PendingSemanticPath] }>
+type PendingSemanticFields = Omit<GraphSemanticPathNodeRecipe, 'geometry'> & { readonly geometry: PendingSemanticGeometry }
 type PendingGraphItem =
   | { kind: 'leaf'; token: LabelToken }
   | { kind: 'bound-leaf'; leaf: BoundGraphLeaf }
@@ -115,7 +118,7 @@ type PendingGraphItem =
   | { kind: 'document-path'; metadata: GraphDocumentNodePathRecipe }
   | { kind: 'bound-icon'; owner: number; box: number; fields: Parameters<DrawingFactory<never>['text']>[0] }
   | { kind: 'bound-image'; owner: number; box: number; recipe: GraphImagePlaceholderRecipe }
-  | { kind: 'bound-semantic-path'; owner: number; box: number; fields: GraphSemanticPathNodeRecipe }
+  | { kind: 'bound-semantic-path'; owner: number; box: number; fields: PendingSemanticFields }
   | { kind: 'connector'; metadata: GraphConnectorRecipe }
   | { kind: 'bound-connector'; token: ConnectorToken; reference: number }
   | { kind: 'node-group'; metadata: Omit<GraphNodeGroupRecipe<never>, 'children' | 'labelChild' | 'frameChild'>; children: readonly ChildHandle[]; labelChild?: GraphHandle; frameChild?: GraphHandle }
@@ -697,10 +700,35 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
       if (!native || marks !== factory || owner === undefined || !node || !isSemanticPathNode(node) || slab.boxes.owner[at] !== owner || fields.role !== 'node' || fields.geometry.kind !== semanticPathProgramKind(node.semanticShape)) refuse()
       const vertex = (value: Readonly<{ x: number; y: number }>) => { only(value, ['x', 'y']); return Object.freeze({ x: finite(value.x), y: finite(value.y) }) }
       const program = fields.geometry
-      const geometry = program.kind === 'document-stack-paths' ? Object.freeze({ kind: 'document-stack-paths' as const, sheets: Object.freeze([mapSemanticPathProgram(program.sheets[0], vertex, vertex), mapSemanticPathProgram(program.sheets[1], vertex, vertex), mapSemanticPathProgram(program.sheets[2], vertex, vertex)] as const) }) : mapSemanticPathProgram(program, vertex, vertex, value => finite(value, true))
+      const path = (program: SemanticNodePathProgram<Readonly<{ x: number; y: number }>>): PendingSemanticPath => Object.freeze({ kind: 'path', program: mapSemanticPathProgram(program, vertex, vertex, value => finite(value, true)) })
+      // This IS the closed pending paint operation consumed by flatten below.
+      // Scalar d slots reference it; no disposable geometry is made for fees.
+      const geometry: PendingSemanticGeometry = program.kind === 'document-stack-paths'
+        ? Object.freeze({ kind: 'compound', children: Object.freeze([path(program.sheets[0]), path(program.sheets[1]), path(program.sheets[2])] as const) }) : path(program)
       const paint = captureLeafPaint(fields.paint), childPaints = fields.childPaints?.map(captureLeafPaint)
       if (program.kind === 'document-stack-paths' ? childPaints?.length !== 3 : childPaints !== undefined) refuse()
-      return storePending({ kind: 'bound-semantic-path', owner, box: at, fields: Object.freeze({ id: text(fields.id), role: 'node', geometry, paint, ...(childPaints ? { childPaints: Object.freeze(childPaints) } : {}) }) })
+      const captured: PendingSemanticFields = Object.freeze({ id: text(fields.id), role: 'node', geometry, paint, ...(childPaints ? { childPaints: Object.freeze(childPaints) } : {}) })
+      const readPath = (operation: PendingSemanticPath, depth: number): void => {
+        payOwnedDrawingFields(write => visitPathGeometryFields(operation, write), sourceWork.pay, depth, (key, value, childDepth) => {
+          if (key === 'd') { if (value !== operation) refuse() }
+          else payOwnedDrawingData(value, sourceWork.pay, childDepth)
+        })
+      }
+      sourceFields(write => visitShapeMarkFields({ id: fields.id, role: fields.role, geometry, paint: fields.paint, ...(fields.childPaints ? { childPaints: fields.childPaints } : {}) }, write), (key, value, depth) => {
+        if (key !== 'geometry') { payOwnedDrawingData(value, sourceWork.pay, depth); return }
+        if (value !== geometry) refuse()
+        if (geometry.kind === 'path') readPath(geometry, depth)
+        else payOwnedDrawingFields(write => visitDocumentStackGeometryFields(geometry.children, write), sourceWork.pay, depth, (key, value, childDepth) => {
+          if (key !== 'children') { payOwnedDrawingData(value, sourceWork.pay, childDepth); return }
+          if (value !== geometry.children) refuse()
+          payOwnedDrawingRoster(geometry.children, sourceWork.pay, childDepth, (child, atDepth) => {
+            const operation = geometry.children.find(operation => operation === child)
+            if (!operation) refuse()
+            readPath(operation, atDepth)
+          })
+        })
+      })
+      return storePending({ kind: 'bound-semantic-path', owner, box: at, fields: captured })
     },
   }
   const images: GraphImageNodeFactory<GraphToken | null, number> = {
@@ -1157,8 +1185,8 @@ function recordGraph(input: GraphRecordingInput, source: string, options: Readon
           surfaces.push(Object.freeze({ kind: 'semantic-path', owner: pathOwner, sourceBox: item.box, ...(childIndex ? {} : { identity }), diagnosticIdentity: Object.freeze({ id: fields.id, role: fields.role }), paint: childIndex === undefined ? sourcePaint : fields.childPaints![childIndex]!, program: refs, ...(compound ? { compound } : {}) }))
           events.push(Object.freeze({ kind: 'surface', index: surfaces.length - 1, indent, sourceBox: item.box, ...(compound ? { compound } : {}) }))
         }
-        if (geometry.kind === 'document-stack-paths') for (const [at, sheet] of geometry.sheets.entries()) append(sheet, at)
-        else append(geometry)
+        if (geometry.kind === 'compound') for (const [at, path] of geometry.children.entries()) append(path.program, at)
+        else append(geometry.program)
         return
       }
       if (item.kind === 'bound-connector') {
