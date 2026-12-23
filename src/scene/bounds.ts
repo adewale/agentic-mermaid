@@ -654,6 +654,49 @@ function edgeReaches(edges: string | undefined, glyph: string | undefined): bool
   return edges === undefined || glyph === undefined || glyph === ' ' || edges.includes(glyph)
 }
 
+const asciiText = (text: string): boolean => !/[^\x20-\x7e]/u.test(text)
+const preparedLineText = (line: PixelTextLine): string => line.runs.map(run => run.text).join('')
+/** A block holding non-ASCII text, which the writer leaves to viewer shaping. */
+const viewerShapedBlock = (block: PixelTextBlock): boolean => block.lineBlocks.some(line => !asciiText(preparedLineText(line)))
+/** Whether the writer draws a prepared line without a fitted advance
+ * (textLength): it is not drawn from its prepared block, it is not ASCII, or
+ * its block needs viewer shaping and the line has no fragments of its own. */
+function drawnUnfitted(line: PixelTextLine, text: string, written: boolean, shaped: boolean): boolean {
+  return !written || !asciiText(text) || (shaped && !line.fragments)
+}
+
+/** The code points the `natural` ink of TEXT_INK_OVERHANG was measured on:
+ * printable ASCII, Latin-1 and Latin Extended-A. */
+const NATURAL_INK_DOMAIN = /^[\x20-\x7e\u00a0-\u017f]*$/u
+
+/** Why text drawn without a fitted advance is not measured, or undefined
+ * when it is. Such text is measured only when every code point is in the
+ * natural ink table's domain and the stack resolves to a bundled face
+ * (undefined: the default face, Inter). Otherwise its band holds only the
+ * class estimate's advance, which says nothing about where the viewer's
+ * glyphs, or a fallback face's, end: a row of 24 U+2030 ends 1.67em past it.
+ * Both the Scene and the written-SVG certificates apply this one rule. */
+export function unmeasuredUnfittedText(text: string, fontFamily: string | undefined): string | undefined {
+  if (fontFamily !== undefined && !hasBundledTextInkFont(fontFamily)) return `is set in ${fontFamily.split(',')[0]!.trim()}, not a bundled face`
+  if (NATURAL_INK_DOMAIN.test(text)) return undefined
+  const outside = [...text].find(char => !NATURAL_INK_DOMAIN.test(char))!
+  return `holds U+${outside.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')} '${outside}', outside the printable ASCII, Latin-1 and Latin Extended-A characters whose ink was measured`
+}
+
+/** The first displayed line of a text node that the writer draws without a
+ * fitted advance and that unmeasuredUnfittedText rejects, with the reason.
+ * Uses the same fitted predicate and face as the node's ink allowance. */
+export function unmeasuredTextLine(node: Extract<SceneNode, { kind: 'text' }>, documentFont: string | undefined): Readonly<{ text: string; reason: string }> | undefined {
+  const block = node.block ?? preparePixelText(node.text, { display: node.display, fontSize: node.fontSize, fontWeight: node.fontWeight ?? 500, letterSpacing: node.letterSpacing })
+  const written = node.measurement === 'prepared' && node.block !== undefined, shaped = viewerShapedBlock(block), font = block.fontFamily ?? documentFont
+  for (const line of block.lineBlocks) {
+    const text = preparedLineText(line)
+    const reason = text.trim() && drawnUnfitted(line, text, written, shaped) ? unmeasuredUnfittedText(text, font) : undefined
+    if (reason) return { text, reason }
+  }
+  return undefined
+}
+
 /** Horizontal and downward ink allowance for one text node, in px. A line is
  * fitted (textLength) when the writer draws it from its prepared block, it is
  * ASCII, and either it has its own fragments or no line needs viewer shaping. */
@@ -670,15 +713,13 @@ export function preparedTextInkAllowance(block: PixelTextBlock, em: number, writ
   // to the default face; text set in a bundled monospace face keeps it.
   const inter = TEXT_INK_OVERHANG.inter!
   const monospace: readonly [number, number] = [Math.max(face.monospace[0], inter.monospace[0]), Math.max(face.monospace[1], inter.monospace[1])]
-  const ascii = (text: string) => !/[^\x20-\x7e]/u.test(text)
-  const lineText = (line: PixelTextBlock['lineBlocks'][number]) => line.runs.map(run => run.text).join('')
-  const shaped = block.lineBlocks.some(line => !ascii(lineText(line)))
+  const shaped = viewerShapedBlock(block)
   let left = 0, right = 0
   for (const line of block.lineBlocks) {
     if (emitted && line !== emitted.line) continue
-    const text = emitted?.text ?? lineText(line)
+    const text = emitted?.text ?? preparedLineText(line)
     if (text === '') continue
-    if (!written || !ascii(text) || (shaped && !line.fragments)) {
+    if (drawnUnfitted(line, text, written, shaped)) {
       left = Math.max(left, face.natural[0] * em)
       right = Math.max(right, face.natural[1] * em)
       continue
