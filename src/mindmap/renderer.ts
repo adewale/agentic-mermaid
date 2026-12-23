@@ -13,7 +13,7 @@ import { semanticChildId, semanticRelationIds } from '../scene/identity.ts'
 import { escapeAttr, escapeDisplayAttr } from '../multiline-utils.ts'
 import { resolveMindmapIcon } from './icons.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
-import { projectConnectorPath } from '../scene/connector-geometry.ts'
+import { projectConnectorPath } from '../scene/connector-path-projection.ts'
 
 const FONT_SIZE = 13
 

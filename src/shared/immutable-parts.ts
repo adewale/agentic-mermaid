@@ -12,12 +12,14 @@ const supportedPrototype = (value: object, prototype: object | null): boolean =>
   ? prototype === immutableArrayPrototype : prototype === immutableObjectPrototype || prototype === null
 
 export function createImmutableParts(known: (value: object) => boolean = () => false) {
-  // One owner slot: sealed data (1) is independent from actual array birth (2).
-  const parts = new WeakMap<object, number>()
-  const has = (value: object): boolean => !!((parts.get(value) ?? 0) & 1) || known(value)
-  const ownsArray = (value: object): boolean => !!((parts.get(value) ?? 0) & 2)
+  // Sealed data is independent from actual array birth. Two sets, not one
+  // map of bits: after a collection the engine keeps each table's peak
+  // capacity, and a set entry is half the size of a map entry.
+  const sealed = new WeakSet<object>(), born = new WeakSet<object>()
+  const has = (value: object): boolean => sealed.has(value) || known(value)
+  const ownsArray = (value: object): boolean => born.has(value)
   const freeze = <T extends object>(value: T): Readonly<T> => {
-    if ((parts.get(value) ?? 0) & 1) return value
+    if (sealed.has(value)) return value
     const prototype = immutablePrototype(value)
     immutableFreeze(value)
     // Caller-dispatched results (a map override, a Proxy) reach these sites.
@@ -29,7 +31,7 @@ export function createImmutableParts(known: (value: object) => boolean = () => f
       if (!descriptor || !immutableOwn(descriptor, 'value')) return false
       const child = descriptor.value
       return child === null || typeof child !== 'object' && typeof child !== 'function' || has(child)
-    })) parts.set(value, (parts.get(value) ?? 0) | 1)
+    })) sealed.add(value)
     return value
   }
   // This constructor owns all fields. No supplied object can acquire immutable
@@ -37,7 +39,7 @@ export function createImmutableParts(known: (value: object) => boolean = () => f
   const sourceSpan = (text: string, sourceStart: number, sourceEnd: number) => {
     if (typeof text !== 'string' || typeof sourceStart !== 'number' || typeof sourceEnd !== 'number') throw new TypeError('Source spans require scalar text and offsets')
     const span = immutableFreeze({ text, sourceStart, sourceEnd })
-    parts.set(span, 1)
+    sealed.add(span)
     return span
   }
   // The unbound intrinsic creates an ordinary array with own data slots.
@@ -47,7 +49,8 @@ export function createImmutableParts(known: (value: object) => boolean = () => f
     const indices = { __proto__: null, length: text.length }
     const spans = immutableFrom(indices, (_, i) => sourceSpan(text[i]!, start + i, start + i + 1))
     immutableFreeze(spans)
-    parts.set(spans, 3)
+    sealed.add(spans)
+    born.add(spans)
     return spans
   }
   const data = (descriptor: PropertyDescriptor | undefined, expected: unknown): boolean => !!descriptor && immutableOwn(descriptor, 'value') && descriptor.value === expected
@@ -60,24 +63,24 @@ export function createImmutableParts(known: (value: object) => boolean = () => f
     const species = immutableDescriptor(immutableArrayConstructor, Symbol.species)
     return !!species && !!immutableSpecies && immutableOwn(species, 'get') && immutableOwn(immutableSpecies, 'get') && species.get === immutableSpecies.get && species.set === immutableSpecies.set
   }
-  const array = <T>(...values: T[]): T[] => { parts.set(values, 2); return values }
+  const array = <T>(...values: T[]): T[] => { born.add(values); return values }
   const from = <T, U>(source: () => Iterable<T>, mapValue: (value: T, index: number) => U): U[] => {
     const intrinsic = data(immutableDescriptor(immutableGlobal, 'Array'), immutableArrayConstructor)
       && data(immutableDescriptor(immutableArrayConstructor, 'from'), immutableFrom)
     // Keep the original callee/this lookup before the source expression.
     const value = Array.from(source(), mapValue)
-    if (intrinsic) parts.set(value, 2)
+    if (intrinsic) born.add(value)
     return value
   }
   const map = <T, U>(source: readonly T[], mapValue: (value: T, index: number, array: readonly T[]) => U): U[] => {
     const intrinsic = originalMethod(source, 'map'), value = source.map(mapValue)
-    if (intrinsic) parts.set(value, 2)
+    if (intrinsic) born.add(value)
     return value
   }
   const filter = <T>(source: readonly T[], predicate: (value: T, index: number, array: readonly T[]) => unknown): readonly T[] => {
     const intrinsic = originalMethod(source, 'filter'), value = source.filter(predicate)
     if (!intrinsic) return value
-    parts.set(value, 2)
+    born.add(value)
     return freeze(value)
   }
   return { has, freeze, sourceSpan, codeUnitSpans, ownsArray, array, from, map, filter }

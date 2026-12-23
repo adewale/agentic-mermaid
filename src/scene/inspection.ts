@@ -111,26 +111,26 @@ function geometryRead(geometry: Geometry): PaintGeometryRead {
     paintedBounds: (paint, transform) => shapePaintBounds(geometry, paint, undefined, undefined, transform),
   }
   switch (geometry.kind) {
-    case 'rect': return Object.freeze({ ...common, kind: 'rect', x: () => geometry.x, y: () => geometry.y, width: () => geometry.width, height: () => geometry.height, rx: () => geometry.rx, ry: () => geometry.ry })
-    case 'circle': return Object.freeze({ ...common, kind: 'circle', cx: () => geometry.cx, cy: () => geometry.cy, r: () => geometry.r })
-    case 'ellipse': return Object.freeze({ ...common, kind: 'ellipse', cx: () => geometry.cx, cy: () => geometry.cy, rx: () => geometry.rx, ry: () => geometry.ry })
-    case 'line': return Object.freeze({ ...common, kind: 'line', x1: () => geometry.x1, y1: () => geometry.y1, x2: () => geometry.x2, y2: () => geometry.y2 })
-    case 'polygon': return Object.freeze({ ...common, kind: 'polygon', points: () => geometry.points })
-    case 'polyline': return Object.freeze({ ...common, kind: 'polyline', points: () => geometry.points })
-    case 'path': return Object.freeze({ ...common, kind: 'path', path: (): PaintPathRead => ({ kind: 'legacy', d: geometry.d }) })
-    case 'compound': return Object.freeze({ ...common, kind: 'compound', children: Object.freeze(geometry.children.map(geometryRead)) })
+    case 'rect': return { ...common, kind: 'rect', x: () => geometry.x, y: () => geometry.y, width: () => geometry.width, height: () => geometry.height, rx: () => geometry.rx, ry: () => geometry.ry }
+    case 'circle': return { ...common, kind: 'circle', cx: () => geometry.cx, cy: () => geometry.cy, r: () => geometry.r }
+    case 'ellipse': return { ...common, kind: 'ellipse', cx: () => geometry.cx, cy: () => geometry.cy, rx: () => geometry.rx, ry: () => geometry.ry }
+    case 'line': return { ...common, kind: 'line', x1: () => geometry.x1, y1: () => geometry.y1, x2: () => geometry.x2, y2: () => geometry.y2 }
+    case 'polygon': return { ...common, kind: 'polygon', points: () => geometry.points }
+    case 'polyline': return { ...common, kind: 'polyline', points: () => geometry.points }
+    case 'path': return { ...common, kind: 'path', path: (): PaintPathRead => ({ kind: 'legacy', d: geometry.d }) }
+    case 'compound': return { ...common, kind: 'compound', children: geometry.children.map(geometryRead) }
   }
 }
 /** Preserve the existing connector controller behind explicit reads. The
  * legacy adapter borrows its actual route; a written operation binding supplies
  * corresponding source-owned scalar/command and marker-placement reads. */
 export function connectorPaintRead(source: DirectConnectorPaintSource): ConnectorPaintRead {
-  return Object.freeze({ kind: 'connector', lineStyle: source.lineStyle, endpoints: source.endpoints,
-    route: Object.freeze({ geometry: geometryRead(source.route.geometry), closed: source.route.closed }),
+  return { kind: 'connector', lineStyle: source.lineStyle, endpoints: source.endpoints,
+    route: { geometry: geometryRead(source.route.geometry), closed: source.route.closed },
     stroke: source.stroke, markers: source.markers, ...(source.transform ? { transform: source.transform } : {}),
     hasJoins: () => connectorStrokeHasJoins(source.route),
     markerRegions: (parent?: SceneTransform) => connectorMarkerPaintRegions(source, parent),
-  })
+  }
 }
 // Source and world transform have exactly the lifetime of this occurrence.
 // Direct inspection retains only the reduced paint fields, never a Scene node.
@@ -155,7 +155,7 @@ export function paintPrimitiveReadSource(primitive: ScenePaintGeometry): DirectP
   if (entry.reads) return entry.reads
   const source = entry.direct ?? entry.node
   if (!source) return undefined
-  entry.reads = source.kind === 'shape' ? Object.freeze({ kind: 'shape', geometry: geometryRead(source.geometry), paint: source.paint, ...(source.childPaints ? { childPaints: source.childPaints } : {}), ...(source.transform ? { transform: source.transform } : {}), ...(source.overlapGroup !== undefined ? { overlapGroup: source.overlapGroup } : {}) }) : source.kind === 'connector' ? connectorPaintRead(source) : source
+  entry.reads = source.kind === 'shape' ? { kind: 'shape', geometry: geometryRead(source.geometry), paint: source.paint, ...(source.childPaints ? { childPaints: source.childPaints } : {}), ...(source.transform ? { transform: source.transform } : {}), ...(source.overlapGroup !== undefined ? { overlapGroup: source.overlapGroup } : {}) } : source.kind === 'connector' ? connectorPaintRead(source) : source
   return entry.reads
 }
 
@@ -259,22 +259,16 @@ export interface DirectPaintEntry {
 /** `colors.font` names the document face, which text paint bounds enclose. */
 export type PaintInspectionHeader = Pick<SceneDoc, 'family' | 'width' | 'height'> & { readonly colors?: Readonly<Partial<SceneDoc['colors']>> }
 
-const ownedAncestors = new WeakSet<readonly SceneOwner[]>()
 const emptyAncestors: readonly SceneOwner[] = Object.freeze([])
-ownedAncestors.add(emptyAncestors)
 
 function ownerSnapshot(owner: SceneOwner): SceneOwner {
-  return Object.freeze({ id: owner.id, role: owner.role })
+  return { id: owner.id, role: owner.role }
 }
 
 /** An occurrence owns one inert ancestry snapshot, shared by its leaves. */
 export function directPaintAncestors(parent: readonly SceneOwner[] | undefined, owner: SceneOwner): readonly SceneOwner[] {
   const snapshot = ownerSnapshot(owner)
-  const prefix = parent === undefined ? emptyAncestors : ownedAncestors.has(parent) ? parent
-    : Array.from(parent, ownerSnapshot)
-  const ancestors = Object.freeze([...prefix, snapshot])
-  ownedAncestors.add(ancestors)
-  return ancestors
+  return [...parent ?? emptyAncestors, snapshot]
 }
 
 export interface DirectPaintGroupRead {
@@ -299,7 +293,7 @@ export function directPaintGroupContext(groups: readonly DirectPaintGroupRead[])
 }
 /** Preserve the source's transform Get sites as well as matrix association. */
 export function directPaintOccurrenceMatrix(parent: AffineMatrix | undefined, transform: () => SceneTransform | undefined): AffineMatrix {
-  return !parent && !transform() ? IDENTITY_PAINT_MATRIX : Object.freeze(composeMatrices(parent ?? IDENTITY_MATRIX, transformMatrix(transform())))
+  return !parent && !transform() ? IDENTITY_PAINT_MATRIX : composeMatrices(parent ?? IDENTITY_MATRIX, transformMatrix(transform()))
 }
 
 /** Original parent decision, including an identity parent for own transforms. */
@@ -309,7 +303,7 @@ export function directPaintParentTransform(parent: AffineMatrix | undefined, tra
 }
 
 export function retainTurnedPaintOutline(primitive: ScenePaintGeometry, matrix: AffineMatrix, own: Rectangle | undefined): void {
-  if (own && finite(own)) turnedOutlines.set(primitive, Object.freeze([{ x: own.x, y: own.y }, { x: own.right, y: own.y }, { x: own.right, y: own.bottom }, { x: own.x, y: own.bottom }].map(point => Object.freeze(transformPoint(point, matrix)))))
+  if (own && finite(own)) turnedOutlines.set(primitive, [{ x: own.x, y: own.y }, { x: own.right, y: own.y }, { x: own.right, y: own.bottom }, { x: own.x, y: own.bottom }].map(point => transformPoint(point, matrix)))
 }
 
 /** Feed direct occurrences directly without allocating intermediate entries. */
@@ -317,7 +311,6 @@ export function createOwnedDirectPaintRecorder(header: PaintInspectionHeader) {
   const recorder = createPaintRecorder(header, undefined, true)
   return {
     leaf(node: DirectPaintEntry['node'], key: string, parentMatrix?: AffineMatrix, ancestors: readonly SceneOwner[] = emptyAncestors, conditional = false, groupOpacity = 1, owner?: SceneOwner) {
-      if (!ownedAncestors.has(ancestors)) throw new TypeError('Direct paint ancestors must be owned snapshots')
       recorder.leaf(node, key, parentMatrix, ancestors, conditional, groupOpacity, owner)
     },
     finish: recorder.finish,
@@ -328,8 +321,7 @@ export function inspectDirectPaintGeometry(header: PaintInspectionHeader, entrie
   const recorder = createPaintRecorder(header, undefined, true)
   let index = 0
   for (const entry of entries) {
-    const ancestors = entry.ancestors === undefined ? emptyAncestors : ownedAncestors.has(entry.ancestors) ? entry.ancestors
-      : Object.freeze(Array.from(entry.ancestors, ownerSnapshot))
+    const ancestors = entry.ancestors === undefined ? emptyAncestors : Array.from(entry.ancestors, ownerSnapshot)
     recorder.leaf(entry.node, entry.key ?? `native.${index}`, entry.parentMatrix, ancestors, entry.conditional ?? false, entry.groupOpacity ?? 1, entry.owner)
     index++
   }
@@ -338,10 +330,10 @@ export function inspectDirectPaintGeometry(header: PaintInspectionHeader, entrie
 
 function directPaintSource(node: Exclude<SceneNode, { kind: 'group' }>): DirectPaintSource {
   switch (node.kind) {
-    case 'shape': return Object.freeze({ kind: node.kind, geometry: node.geometry, paint: node.paint, ...(node.childPaints ? { childPaints: node.childPaints } : {}), ...(node.transform ? { transform: node.transform } : {}), ...(node.overlapGroup !== undefined ? { overlapGroup: node.overlapGroup } : {}) })
-    case 'connector': return Object.freeze({ kind: node.kind, lineStyle: node.lineStyle, endpoints: node.endpoints, route: node.route, stroke: node.stroke, markers: node.markers, ...(node.transform ? { transform: node.transform } : {}) })
-    case 'text': return Object.freeze({ kind: node.kind, paint: node.paint })
-    case 'document': return Object.freeze({ kind: node.kind })
+    case 'shape': return { kind: node.kind, geometry: node.geometry, paint: node.paint, ...(node.childPaints ? { childPaints: node.childPaints } : {}), ...(node.transform ? { transform: node.transform } : {}), ...(node.overlapGroup !== undefined ? { overlapGroup: node.overlapGroup } : {}) }
+    case 'connector': return { kind: node.kind, lineStyle: node.lineStyle, endpoints: node.endpoints, route: node.route, stroke: node.stroke, markers: node.markers, ...(node.transform ? { transform: node.transform } : {}) }
+    case 'text': return { kind: node.kind, paint: node.paint }
+    case 'document': return { kind: node.kind }
   }
 }
 
@@ -360,7 +352,7 @@ export function createPaintOccurrenceRecorder(header: PaintInspectionHeader) {
     else if (measurement === 'fallback') coverage.fallbackText++
     return primitive
   }
-  return { primitives, retain, finish: (): ScenePaintGeometryInspection => Object.freeze({ version: 1, family: header.family, bounds: Object.freeze({ width: header.width, height: header.height }), primitives: Object.freeze(primitives), coverage: Object.freeze(coverage) }) }
+  return { primitives, retain, finish: (): ScenePaintGeometryInspection => ({ version: 1, family: header.family, bounds: { width: header.width, height: header.height }, primitives, coverage }) }
 }
 
 function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDetails, direct = false) {
@@ -375,19 +367,19 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
     const bounds = hidden ? undefined : nodePaintBounds(node, parentTransform, documentFont)
     const measured = !!bounds && finite(bounds)
     const status = hidden ? 'non-painting' : measured ? 'measured' : 'unmeasured'
-    const primitive: ScenePaintGeometry = Object.freeze({
+    const primitive: ScenePaintGeometry = {
       key, id: node.id, kind: node.kind, role: node.role,
-      // Direct-drawing ancestry contains only our frozen snapshots, including when
-      // callers supplied mutable ancestor objects. Never share a raw owner.
+      // Direct-drawing ancestry holds this module's own owner snapshots; any
+      // other owner is reduced to its id and role.
       owner: direct && ancestors.includes(owner) ? owner : ownerSnapshot(owner),
       ancestors,
       order: primitives.length, coverage: status,
       ...(conditional || node.visibility === 'conditional' || !Number.isFinite(groupOpacity) ? { visibility: 'conditional' as const } : {}),
       ...(groupOpacity < 1 ? { groupOpacity } : {}),
-      ...(measured ? { bounds: Object.freeze(bounds!) } : {}),
+      ...(measured ? { bounds: bounds! } : {}),
       ...(!hidden && !measured ? { reason: node.kind === 'document' ? 'opaque-visible-content' : 'missing-paint-geometry' } : {}),
-      ...(node.kind === 'text' ? { text: Object.freeze({ measurement: node.measurement ?? 'unavailable', ...retainText?.(node.text, node.block, true) }) } : {}),
-    })
+      ...(node.kind === 'text' ? { text: { measurement: node.measurement ?? 'unavailable', ...retainText?.(node.text, node.block, true) } } : {}),
+    }
     // A non-scaling stroke's width is fixed after the matrix; its own-frame
     // box would misstate it, so such a primitive keeps only its bounds.
     if (measured && (matrix[1] !== 0 || matrix[2] !== 0) && (node.kind === 'text' || node.kind === 'shape') && node.paint.vectorEffect !== 'non-scaling-stroke') {
@@ -403,15 +395,15 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
       const [la, lb, lc, ld, le, lf] = matrix
       const bounds = local && transformedBounds(local, { kind: 'matrix', a: la, b: lb, c: lc, d: ld, e: le, f: lf })
       const measured = !!bounds && finite(bounds)
-      const inline: ScenePaintGeometry = Object.freeze({
+      const inline: ScenePaintGeometry = {
         key: `${key}.label.${labelIndex}`, id: label.id ?? `${node.id}:label:${labelIndex}`, kind: 'text', role: 'label',
         owner: primitive.owner, ancestors: primitive.ancestors, order: primitives.length,
         coverage: hidden ? 'non-painting' : measured ? 'measured' : 'unmeasured',
         ...(primitive.visibility ? { visibility: primitive.visibility } : {}),
         ...(groupOpacity < 1 ? { groupOpacity } : {}),
-        ...(measured ? { bounds: Object.freeze(bounds!) } : !hidden ? { reason: 'missing-inline-label-geometry' } : {}),
-        text: Object.freeze({ measurement: label.block ? 'prepared' : 'fallback', ...retainText?.(label.text, label.block) }),
-      })
+        ...(measured ? { bounds: bounds! } : !hidden ? { reason: 'missing-inline-label-geometry' } : {}),
+        text: { measurement: label.block ? 'prepared' : 'fallback', ...retainText?.(label.text, label.block) },
+      }
       retain(inline, { direct: source, node: source ? undefined : node, matrix, untransformed: false }, () => hidden ? undefined : label.block ? 'prepared' : 'fallback')
     })
     return primitive
@@ -442,14 +434,14 @@ function inspectScene(scene: SceneDoc, retainText?: TextDetails, evidence?: Sket
     const primitive = recorder.leaf(leaf.node, key, parent, ancestors, conditional, groupOpacity, undefined, untransformed)
     if (leaf.ink) sketchInk.set(primitive, leaf.ink)
   }
-  evidence?.backdrop.forEach((leaf, index) => record(leaf, `backdrop.${index}`, IDENTITY_MATRIX, Object.freeze([]), false, 1, true))
+  evidence?.backdrop.forEach((leaf, index) => record(leaf, `backdrop.${index}`, IDENTITY_MATRIX, emptyAncestors, false, 1, true))
   const walk = (nodes: readonly SceneNode[], prefix: string, parent: AffineMatrix, ancestors: readonly SceneOwner[], conditional = false, groupOpacity = 1, untransformed = true): void => {
     nodes.forEach((node, index) => {
       const key = `${prefix}.${index}`
       if (node.kind === 'group') {
         const emitted = assertInertGroup(node)
         const own = node.identity ?? { id: node.id, role: node.role }
-        walk(node.children.map(child => child.node), key, composeMatrices(parent, transformMatrix(node.transform)), Object.freeze([...ancestors, ownerSnapshot(own)]), conditional || node.visibility === 'conditional' || emitted.style || node.paint?.fill !== undefined, multiplySceneOpacity(groupOpacity, sceneGroupOpacity(node.paint?.opacity)), untransformed && !node.transform)
+        walk(node.children.map(child => child.node), key, composeMatrices(parent, transformMatrix(node.transform)), [...ancestors, ownerSnapshot(own)], conditional || node.visibility === 'conditional' || emitted.style || node.paint?.fill !== undefined, multiplySceneOpacity(groupOpacity, sceneGroupOpacity(node.paint?.opacity)), untransformed && !node.transform)
       } else {
         const sketched = evidence?.leaves.get(key)
         if (sketched) sketched.forEach((leaf, index) => record(leaf, `${key}.sketch.${index}`, parent, ancestors, conditional, groupOpacity, untransformed))
@@ -457,6 +449,6 @@ function inspectScene(scene: SceneDoc, retainText?: TextDetails, evidence?: Sket
       }
     })
   }
-  walk(scene.parts, 'scene', IDENTITY_MATRIX, Object.freeze([]))
+  walk(scene.parts, 'scene', IDENTITY_MATRIX, emptyAncestors)
   return recorder.finish()
 }

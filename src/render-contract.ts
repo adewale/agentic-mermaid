@@ -1,4 +1,4 @@
-import { bindCapturedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import type { StagedGraphicalRenderer } from './render-options-snapshot.ts'
 import { capturedOptionStyle, RenderConfigError } from './render-options-snapshot.ts'
 export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
@@ -1853,7 +1853,7 @@ function resolveExecutionPlan(
     capabilityDecision,
     ...(executionDecision ? { executionDecision } : {}),
     ...(textMeasurement ? { textMeasurement } : {}),
-    stagedGraphicalRenderer: stagedRenderer === undefined ? undefined : bindCapturedGraphicalRenderer(stagedRenderer),
+    stagedGraphicalRenderer: stagedRenderer,
   })
 }
 

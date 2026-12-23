@@ -5,7 +5,7 @@ import { renderC4Terminal } from '../ascii/c4.ts'
 import * as pixelText from '../shared/prepared-text.ts'
 import * as cellText from '../ascii/prepared-text.ts'
 import type { C4Body } from '../c4/types.ts'
-import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
+import { assertC4DiagramWork } from '../shared/family-work-limits.ts'
 import * as routing from '../c4/routing.ts'
 
 const SOURCE = 'C4Deployment\nNode(parent,"Production","Linux") {\nContainer(api,"API","Go")\n}\nRel(api,parent,"Reports")'

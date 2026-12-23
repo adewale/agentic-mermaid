@@ -3,9 +3,10 @@ import { erCardinalityEnvelope, erCardinalityInk, erLabelPillInk, type ErGeometr
 import { ErRouteWorkLimitError, ErRouteGeometryError } from './errors.ts'
 export { ErRouteWorkLimitError, ErRouteGeometryError } from './errors.ts'
 import { resolveLabelContent, type DisplayTextInput } from '../shared/display-text.ts'
-import { assertErDiagramWork, DIAGRAM_WORK_LIMITS } from '../shared/diagram-limits.ts'
+import { DIAGRAM_WORK_LIMITS } from '../shared/diagram-limits.ts'
+import { assertErDiagramWork } from '../shared/family-work-limits.ts'
 import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
-import { projectRoundedConnectorPath } from '../scene/connector-geometry.ts'
+import { projectRoundedConnectorPath } from '../scene/rounded-connector-path.ts'
 import { visitTypedPathSegments } from '../scene/bounds.ts'
 /**
  * ER measured layout adapters.

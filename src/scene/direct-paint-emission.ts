@@ -1,4 +1,4 @@
-import { freezeOwnedDrawingData } from './owned-data.ts'
+import { payOwnedDrawingData } from './owned-data.ts'
 import type { SceneNode, SceneDoc, ConnectorMark, MarkerDescriptor } from './ir.ts'
 import type { ScenePaintGeometryInspection, ScenePaintGeometry } from './inspection.ts'
 import { scanSvgStartTags, decodedSvgAttributeValue } from '../svg-structure.ts'
@@ -339,7 +339,8 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
     return Object.freeze(result)
   }
   const snapshot = <T>(value: T): T | undefined => {
-    try { return owned ? freezeOwnedDrawingData(value, pay) : copy(value) as T } catch { return undefined }
+    // A built-in producer's own node is trusted as built: pay its walk, keep it as is.
+    try { if (!owned) return copy(value) as T; payOwnedDrawingData(value, pay); return value } catch { return undefined }
   }
   const same = (a: unknown, b: unknown): boolean => sameDirectPaintData(a, b, pay, owned)
   return {
@@ -351,7 +352,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       if (length === undefined) return items
       const retained: T[] = []
       for (let index = 0; index < length; index++) retained.push(readDirectPaintPart(items, index, markUncertain))
-      return Object.freeze(retained)
+      return owned ? retained : Object.freeze(retained)
     },
     uncertain(): void { uncertain = true },
     /** `maxWidth` is the producer's declared root cap. Only with a viewBox

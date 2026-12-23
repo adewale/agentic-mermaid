@@ -15,7 +15,7 @@ import { c4LegendEntries, type C4LegendEntry } from './legend.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { planC4Identity } from './identity.ts'
 import { c4Frames, c4LabelBox, c4MarkerRectangles, placeC4PixelLabels, c4PixelVisibilityDiagnostics } from './pixel-labels.ts'
-import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
+import { assertC4DiagramWork } from '../shared/family-work-limits.ts'
 import { C4_RELATIONSHIP_LIMIT, C4RouteWorkLimitError } from './errors.ts'
 
 export interface PositionedC4Diagram extends PositionedGraph {

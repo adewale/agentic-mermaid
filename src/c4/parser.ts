@@ -1,4 +1,5 @@
-import { assertC4DiagramWork, assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
+import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
+import { assertC4DiagramWork } from '../shared/family-work-limits.ts'
 import { observeParserMutation, observeParserStatement, observeParserToken, parserObservationActive } from '../shared/parser-observation.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
