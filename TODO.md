@@ -337,6 +337,14 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
+- [ ] **TRANS-16 — `expectedFilesWithLazyBuild`, the lazy-only publish
+  chunk expectation** (`todo`). The package check reads
+  every split build's metafile through `packageFilesWithBuildGraphs`
+  (`scripts/ci/verify-publish-package.ts`). The former lazy-only
+  `expectedFilesWithLazyBuild` remains only because its unit test in
+  `src/__tests__/verify-publish-package.test.ts` still imports it; move that
+  test to the build-graph function and delete the old export together.
+
 - [ ] **TRANS-15 — `withSwimlanePlacement`, the old name of the family
   placement routine** (`todo`). The graph engine's placement lifecycle for
   families that finish with their own stages moved from

@@ -12,6 +12,10 @@ interface PackageJson {
 }
 interface ExpectedManifest { schemaVersion: 2; files: string[] }
 
+/** Metafiles of the code-splitting builds whose outputs ship in dist/:
+ * Node/bundler ESM (tsup.config.ts), browser lazy and ZenUML browser ESM. */
+const BUILD_GRAPHS = ['dist/metafile-node.json', 'dist/metafile-esm.json', 'dist/metafile-zenuml.json'] as const
+
 const REQUIRED_PACKAGE_FILES = [
   'package.json',
   'README.md',
@@ -30,13 +34,46 @@ export function normalizePackagePath(path: string): string {
     /[A-Z0-9]/.test(hash) ? `-[hash]${extension}` : whole)
 }
 
-/** Lazy chunk topology belongs to the emitted compiler graph. A source change
- * may merge or split chunks without changing the public package contract. */
+/** Superseded by packageFilesWithBuildGraphs; kept only for the unit test
+ * until it moves to that function (TODO.md, Open transitions). */
 export function expectedFilesWithLazyBuild(files: readonly string[], outputs: readonly string[]): string[] {
   const lazyChunk = (path: string) => path.startsWith('dist/browser-lazy/chunks/') && path.endsWith('.js')
   const chunks = outputs.filter(lazyChunk)
   if (chunks.length === 0) throw new Error('Lazy compiler graph contains no emitted chunks')
   return [...files.filter(path => !lazyChunk(path)), ...chunks.map(normalizePackagePath)]
+}
+
+interface BuildGraph {
+  outputs: Record<string, { imports?: readonly { path: string; external?: boolean }[] }>
+}
+
+/** Code-splitting builds name their chunks by content hash, and a source
+ * change may merge, split or add chunks without changing the public package.
+ * The reviewed manifest lists the files shipped on purpose; each build's own
+ * metafile adds the modules those files import, statically or dynamically. A
+ * module that no listed file reaches is not expected, so it fails as a stray. */
+export function packageFilesWithBuildGraphs(listed: readonly string[], graphs: readonly BuildGraph[]): { expected: string[]; reached: string[] } {
+  const listedSet = new Set(listed)
+  const reached = new Set<string>()
+  for (const { outputs } of graphs) {
+    const pending = Object.keys(outputs).filter(path => listedSet.has(path))
+    const seen = new Set(pending)
+    for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
+      if (!listedSet.has(path)) reached.add(path)
+      for (const imported of outputs[path]?.imports ?? []) {
+        if (imported.external || seen.has(imported.path)) continue
+        seen.add(imported.path)
+        pending.push(imported.path)
+      }
+    }
+  }
+  const sorted = [...reached].sort()
+  return { expected: [...listed, ...sorted.map(normalizePackagePath)], reached: sorted }
+}
+
+/** Hashed outputs of a split build belong to its graph, not the manifest. */
+function isGraphChunk(path: string, graphs: readonly BuildGraph[]): boolean {
+  return normalizePackagePath(path) !== path && graphs.some(graph => path in graph.outputs)
 }
 
 function countBy(paths: readonly string[]): Map<string, number> {
@@ -94,8 +131,7 @@ if (import.meta.main) {
   const packageJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as PackageJson
   const expected = JSON.parse(readFileSync(join(import.meta.dir, 'publish-package-files.json'), 'utf8')) as ExpectedManifest
   const writeManifest = process.argv.includes('--write-manifest')
-  const lazyBuild = JSON.parse(readFileSync(join(root, 'dist/metafile-esm.json'), 'utf8')) as { outputs: Record<string, unknown> }
-  const expectedFiles = expectedFilesWithLazyBuild(expected.files, Object.keys(lazyBuild.outputs))
+  const graphs = BUILD_GRAPHS.map(path => JSON.parse(readFileSync(join(root, path), 'utf8')) as BuildGraph)
   if (!writeManifest && (expected.schemaVersion !== 2 || !Array.isArray(expected.files) || expected.files.length === 0)) {
     throw new Error('publish-package-files.json must contain a non-empty schemaVersion 2 file manifest')
   }
@@ -124,13 +160,15 @@ if (import.meta.main) {
   }
   const packResult = result[0]
   const files = packResult?.files?.map(file => file.path) ?? []
+  const listed = writeManifest
+    ? files.filter(path => !isGraphChunk(path, graphs)).map(normalizePackagePath).sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
+    : expected.files
   if (writeManifest) {
-    const normalized = files.filter(path => !path.startsWith('dist/browser-lazy/chunks/')).map(normalizePackagePath).sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
-    writeFileSync(join(import.meta.dir, 'publish-package-files.json'), `${JSON.stringify({ schemaVersion: 2, files: normalized }, null, 2)}\n`)
-    process.stdout.write(`wrote scripts/ci/publish-package-files.json (${normalized.length} files); review the diff\n`)
+    writeFileSync(join(import.meta.dir, 'publish-package-files.json'), `${JSON.stringify({ schemaVersion: 2, files: listed }, null, 2)}\n`)
+    process.stdout.write(`wrote scripts/ci/publish-package-files.json (${listed.length} files); review the diff\n`)
   }
-  const emittedChunks = Object.keys(lazyBuild.outputs).filter(path => path.startsWith('dist/browser-lazy/chunks/') && path.endsWith('.js'))
-  const problems = publishPackageProblems(packageJson, files, writeManifest ? files.map(normalizePackagePath) : expectedFiles, emittedChunks)
+  const { expected: expectedFiles, reached } = packageFilesWithBuildGraphs(listed, graphs)
+  const problems = publishPackageProblems(packageJson, files, expectedFiles, reached)
   if (problems.length > 0) {
     process.stderr.write(problems.map(problem => `- ${problem}`).join('\n') + '\n')
     process.exit(1)
