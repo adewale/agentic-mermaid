@@ -1143,6 +1143,8 @@ if a family's Basalt path is not faster than its current one.
       Fixing that comes before porting.
     - **Execution.** The owner's session runs and integrates the work with
       its own agents: decision 12's integration note continues.
+    - **Work breakdown.** `basalt-kit-plan.md` lists 37 packages in five
+      waves, each with owned files, dependencies and gates.
 
 ## 11. Sources
 
