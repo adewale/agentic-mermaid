@@ -74,7 +74,10 @@ export function snapshotAsyncRenderOptions(options: RenderOptions): Readonly<Ren
 /** Internal synchronous selection only. The default browser graph has no
  * dependency on the staged renderer or its implementation. */
 export type StagedGraphicalRenderer = (request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]) => ResolvedGraphicalExecution | undefined
-export type FamilyStagedGraphicalResolver = (request: ResolvedRenderRequest) => Promise<StagedGraphicalRenderer | null>
+/** `selection` is 'default' when the graph-kit switch asks, with no private
+ * scope open; a family whose Basalt producer the switch does not serve by
+ * default resolves null for it. */
+export type FamilyStagedGraphicalResolver = (request: ResolvedRenderRequest, selection?: 'default') => Promise<StagedGraphicalRenderer | null>
 type AsyncStagedGraphicalResolver = (request: ResolvedRenderRequest, family: FamilyStagedGraphicalResolver | undefined) => Promise<StagedGraphicalRenderer | null>
 export interface CapturedGraphicalSelection {
   readonly render: StagedGraphicalRenderer | null
@@ -83,9 +86,14 @@ export interface CapturedGraphicalSelection {
 let selection: CapturedGraphicalSelection = { render: null, resolveAsync: undefined }
 
 // The graph-kit switch (Basalt plan decision 14, package W2.9), on since the
-// cutover: Basalt serves every graph-kit family it can serve; a request it
-// declines, and every other family, keeps the original path. It is not a
-// render option; tests of the original path turn it off.
+// cutover: Basalt serves Flowchart and State SVG through its staged producer
+// and Class and ER through their hook-level kits (Architecture, C4 and Block
+// have no other layout); a request it declines, and every other family, keeps the
+// original path. Swimlane, Agentflow, Use Case and Block SVG keep the
+// original path by default: their staged producers cache nothing, so a
+// repeat render of one source took 20-180 times as long as the original
+// path's cached one (G7). It is not a render option; tests of the original
+// path turn it off.
 let basaltGraphKit = true
 // The synchronous entries install Basalt's staged SVG renderers here
 // (basalt/graph-kit.ts). The lazy browser entry installs none: it fetches
@@ -100,6 +108,7 @@ const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
   return undefined
 }
 const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family ? family(request) : Promise.resolve(null)
+const familyDefault: AsyncStagedGraphicalResolver = (request, family) => family ? family(request, 'default') : Promise.resolve(null)
 
 export function basaltGraphKitSelected(): boolean { return basaltGraphKit }
 
@@ -117,7 +126,7 @@ export function stagedGraphicalRenderer(): StagedGraphicalRenderer | undefined {
  * With the graph kit on and no private scope, an async entry asks the loaded
  * family for its Basalt renderer. */
 export function captureGraphicalSelection(): CapturedGraphicalSelection {
-  if (basaltGraphKit && selection.render === null && selection.resolveAsync === undefined) return { render: null, resolveAsync: familyResolved }
+  if (basaltGraphKit && selection.render === null && selection.resolveAsync === undefined) return { render: null, resolveAsync: familyDefault }
   return { render: stagedGraphicalRenderer() ?? null, resolveAsync: selection.resolveAsync }
 }
 

@@ -9,6 +9,7 @@ export default createBrowserFamilyDescriptor(descriptorData, BLOCK_SVG_HOOKS)
 /** Internal provider, used only by the captured async staging selection
  * (the graph-kit switch): Basalt's Block entry, which declines a request it
  * does not serve. */
-export async function resolveNativeGraphicalRenderer(_request: ResolvedRenderRequest): Promise<StagedGraphicalRenderer | null> {
-  return (await import('../../basalt/families/block/svg.ts')).renderStagedBlock
+export async function resolveNativeGraphicalRenderer(_request: ResolvedRenderRequest, selection?: 'default'): Promise<StagedGraphicalRenderer | null> {
+  // The graph-kit default leaves this family on the original path (render-options-snapshot.ts).
+  return selection === 'default' ? null : (await import('../../basalt/families/block/svg.ts')).renderStagedBlock
 }

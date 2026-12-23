@@ -12,6 +12,8 @@ const expected: GraphicalStagingHooks = { flowchart: undefined, state: undefined
 
 /** Internal provider, used only by the captured async staging selection:
  * Basalt's Swimlane entry, fetched for a request it may serve. */
-export function resolveNativeGraphicalRenderer(request: ResolvedRenderRequest): Promise<StagedGraphicalRenderer | null> {
+export function resolveNativeGraphicalRenderer(request: ResolvedRenderRequest, selection?: 'default'): Promise<StagedGraphicalRenderer | null> {
+  // The graph-kit default leaves this family on the original path (render-options-snapshot.ts).
+  if (selection === 'default') return Promise.resolve(null)
   return resolveNativeGraphicalRendererFor(request, expected, async () => (await import('../../basalt/families/swimlane/svg.ts')).renderStagedSwimlane)
 }

@@ -400,8 +400,8 @@ gone from code and current docs. Dated documents may keep old words.
 
 - [ ] **TRANS-15 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
-  `render-options-snapshot.ts`) is on: it selects Basalt for Flowchart,
-  State, Swimlane, Agentflow, Use Case and Block SVG (staged SVG producers),
+  `render-options-snapshot.ts`) is on: it selects Basalt for Flowchart and
+  State SVG (the staged SVG producer),
   every output of Class and ER (hook-level kits), and positioned Flowchart
   and State consumers (the Scene adapter, installed by `basalt/graph-kit.ts`
   through `installGraphKitLayout`). Architecture, C4 and Block lay out only
@@ -409,8 +409,12 @@ gone from code and current docs. Dated documents may keep old words.
   `withBasaltAsyncPublicSvg`, `withBasaltSwimlaneSvg`,
   `withBasalt{Agentflow,Usecase,Block}Svg`, `withBasaltGraphLayout`, and the
   per-family staging predicates; tests of the original path turn the switch
-  off (`onOriginalPath`). Delete the scopes and the switch once no family
-  falls back to the original path.
+  off (`onOriginalPath`). Swimlane, Agentflow, Use Case and Block have staged
+  SVG producers that only their private scopes select: they cache nothing,
+  so with them on by default a repeat render of one source took 20-180 times
+  as long as the original path's cached one (G7). Give them a repeat-render
+  cache, then serve them by default. Delete the scopes and the switch once no
+  family falls back to the original path.
 
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word
