@@ -1,0 +1,93 @@
+# Basalt: rules for lane agents and reviewers
+
+Read this before working on a Basalt lane or review, on any machine. The plan
+is [basalt-backend-plan.md](basalt-backend-plan.md) (§4.5, §6 and the owner
+decisions in §10 bind), current state is in
+[basalt-progress.md](basalt-progress.md) "Resume here", review findings are in
+[basalt-review.md](basalt-review.md), and project rules are in `CLAUDE.md`.
+
+## Lanes
+
+- **Branches.** `basalt-backend` is the integration branch; only the
+  integrator pushes it. A lane commits only on its own `basalt/<name>`
+  branch, never force-pushes, and merges nothing into it except
+  `origin/basalt-backend` or the candidate branch its brief names.
+- **Files.** A lane edits only what its brief assigns and none of the files
+  the brief lists as another lane's. If the fix belongs in one of those,
+  it writes the patch to a scratch file, stops on that part and reports it
+  with evidence.
+- **Commits.** One coherent change per commit, with the contract and the
+  measured evidence in the message. A commit that answers a review finding
+  fills that finding's `Response:` line in the same commit. No model names
+  in the repository. No pull requests, issues or GitHub comments.
+- **Output.** Public SVG stays byte-identical unless the brief says the
+  change alters output: `bun eval/basalt/ci/digest.ts <checkout>` prints
+  the corpus digest (`5c26de4c5e29c74a` over 1,312 renders, `errors 0`).
+  Basalt's receipts are never more favourable than the current pipeline's,
+  and work counts (`checks.operations`) are never compared across
+  pipelines (decisions 15 and 28).
+- **No special cases.** A finding earns code only by occurring in real
+  input (`CLAUDE.md`). No fallback, retry, budget or branch for one
+  diagram, size or family.
+- **Tests.** A test protects a behaviour and fails when the fix is
+  reverted; show red then green. No `todo` or skip to get green.
+- **Speed.** Time both arms in one process in per-thread CPU with a
+  self-against-self control (`bun eval/basalt/probe/cold.mjs paired cold
+  corpus`, and `paired-both` for the gate; decisions 27, 31, 32 and 34). A
+  change is a gain only when its interval does not overlap the control's.
+  Count work (calls, reads, writes, cache misses) on both pipelines before
+  trusting a profile (decision 35). Never invent a number.
+- **Before reporting.** Merge the current `origin/basalt-backend`, then
+  run `eval/basalt/ci/lane-check.sh <checkout>` and quote its output. A
+  failure that also fails on the base is pre-existing: say so. Any other
+  is the lane's to fix.
+- **Open questions.** If the work depends on a question put to the owner,
+  build the integrator's recommended answer on the branch and say which
+  parts depend on it (decision 30).
+- **Report.** What changed (branch, commits) or was found; evidence with
+  intervals and controls; gates run and their results; what remains; and
+  whether the integrator can take it as is. Say plainly if nothing was
+  worth changing.
+
+## Review rounds
+
+Two reviewers read the same revisions independently, then each tries to
+disprove the other's findings. Reviewers are read-only: no commits, pushes
+or edits. "No findings" is a valid result. At most five findings each,
+ranked, with no style nits and no risk without a demonstrated or concretely
+constructible failure.
+
+- **Reviewer A, correctness and safety: try to break it.**
+  - A removed guard whose protection is now nowhere: a caller object
+    (getter, Proxy, mutation after the call, shared array) that changes
+    cached or shared state, corrupts output or reaches the SVG unescaped.
+  - Admission that does not copy what later stages trust.
+  - Output that differs from the base, or between cold and warm renders,
+    pipelines or orders. Vary options (decision 35): a non-bundled font, a
+    fresh `idPrefix`, `compact`, `security: 'strict'`,
+    `graphLayout.quality`, the looks, and text outside the measured
+    characters.
+  - Rollback paths that leave changed geometry after a rejected pass.
+  - Deleted tests that protected a public contract with no replacement.
+- **Reviewer B, design, size and speed: what a professional would object
+  to.**
+  - Defensive machinery that survived under another name, or moved
+    without shrinking.
+  - Duplication: two versions of a stage, adapters keeping two paths
+    alive, tests that restate the implementation.
+  - Structure a newcomer could not follow.
+  - Hot paths that allocate per point or edge, or read far more often
+    than they write.
+  - Memory retained after a render, including with a fresh `idPrefix` per
+    render.
+  - Code that grew where the change should have deleted it.
+- **Each finding gives:** title and severity (blocker, important, minor);
+  where (file and line at the head); the claim in plain sentences; the
+  evidence (input, command and actual output, and whether it was run);
+  whether the change introduced it; a concrete, minimal suggested change;
+  how to confirm the fix; and confidence.
+- **The integrator** checks each surviving finding against the code, logs
+  at most five per round in `basalt-review.md` with a blank `Response:`
+  line, and reports dropped findings and reviewer-health flags to the
+  owner. A finding that would change direction goes to the owner, not the
+  log.
