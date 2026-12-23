@@ -47,6 +47,7 @@ import { appendFinalRouteCanvas } from '../basalt/graph/route/canvas.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../experimental-performance.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { expectBasaltChecksParity } from './helpers/certification-operations.ts'
 
 function legacyGraphContext(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedGraph> & { request: ResolvedRenderRequest } {
@@ -307,7 +308,9 @@ describe('Basalt actual companion edge labels', () => {
       'flowchart TD\nA ~~~|Still labeled| B',
     )
     let labels = 0, retained = 0, distinct = 0, invisible = 0
-    for (const source of sources) for (const options of [{}, { idPrefix: 'labels-', compact: true, shadow: true, font: 'IBM Plex Sans', style: { roles: { edge: { bendRadius: 12, fontSize: 15 } } } }] satisfies RenderOptions[]) {
+    // One request lays out and records, so the written label keeps the
+    // positioned edge's prepared block.
+    for (const source of sources) for (const options of [{}, { idPrefix: 'labels-', compact: true, shadow: true, font: 'IBM Plex Sans', style: { roles: { edge: { bendRadius: 12, fontSize: 15 } } } }] satisfies RenderOptions[]) withRequestLocalCaches(() => {
       const ctx = graphContext(source, options), recorded = recordSourceGraph(source, ctx.request.renderOptions)
       const written = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: Boolean(sceneBackendContext(ctx.request).style) })
       const actual = publicConnectorParts(written.svg), oracle = publicConnectorParts(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
@@ -339,7 +342,7 @@ describe('Basalt actual companion edge labels', () => {
       }
       expect(written.components.labelLeaves!.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
       labels += oracle.labels.length
-    }
+    })
     expect(labels).toBeGreaterThan(10)
     expect(retained).toBe(labels)
     expect(distinct).toBeGreaterThan(0)
