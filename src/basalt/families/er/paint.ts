@@ -23,7 +23,7 @@ import { buildShadowDefs, buildStyleBlock, type DiagramColors, svgOpenTag } from
 import type { Point, RenderContext } from '../../../types.ts'
 import { erRelationshipMidpoint as midpoint, erRelationshipBlock, retainedErRelationshipLabels, separateRelationshipLabels } from './labels.ts'
 import { ER_STYLE } from './model.ts'
-import { erAttributeBlocks, erCommentColumnWidth, erEmptyAttributeBlock, erGroupBlock, erHeaderBlock } from './place.ts'
+import { type ErAttributeBlocks, erAttributeBlocks, erCommentColumnWidth, erEmptyAttributeBlock, erGroupBlock, erHeaderBlock } from './place.ts'
 
 /** What the drawing reads from the request besides the layout. */
 export type ErPaintContext = Omit<RenderContext<PositionedErDiagram>, 'positioned'>
@@ -244,11 +244,12 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
   })
 
   // Attribute rows
-  const commentColumn = erCommentColumnWidth(attributes)
+  const attributeBlocks = entity.attributeBlocks ?? attributes.map(erAttributeBlocks)
+  const commentColumn = erCommentColumnWidth(attributeBlocks)
   for (let i = 0; i < attributes.length; i++) {
     const attr = attributes[i]!
     const rowY = attrTop + i * rowHeight + rowHeight / 2
-    for (const node of renderAttribute(marks, attr, id, x, rowY, width, style, ink, commentColumn, entity.attributeBlocks?.[i])) {
+    for (const node of renderAttribute(marks, attr, id, x, rowY, width, style, ink, commentColumn, attributeBlocks[i]!)) {
       children.push({ indent: 2, node })
     }
   }
@@ -303,11 +304,10 @@ function renderAttribute<T>(
   style: ResolvedRenderStyle,
   ink: (tone: string) => string,
   commentColumn: number,
-  prepared?: ReturnType<typeof erAttributeBlocks>,
+  blocks: ErAttributeBlocks,
 ): T[] {
   const rowNodes: T[] = []
   const attrId = `attr:${entityId}:${attr.name}`
-  const blocks = prepared ?? erAttributeBlocks(attr)
   // Key text sits on its theme-tinted badge; type and name sit on the entity fill.
   const keyTextColor = style.nodeTextColor ?? 'var(--_text-sec)'
   const attrTextColor = ink(keyTextColor)

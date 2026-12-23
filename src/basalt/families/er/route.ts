@@ -26,7 +26,7 @@ import { diagramTitleBand, positionDiagramTitle, type ResolvedRenderStyle, title
 import type { Direction, Point, PositionedEdge, PositionedNode } from '../../../types.ts'
 import { type ErCaptionScene, erCaptionInk, erCharge, erRelationshipBlock, erRelationshipStyle, placeRelationshipLabels, retainedErCaptions } from './labels.ts'
 import { ER_METRICS as M } from './model.ts'
-import { erAttributeBlocks, erEmptyAttributeBlock, erGroupBlock, erHeaderBlock, type EntitySizeMap, type ErKernelPlacement, pathPoints } from './place.ts'
+import { type EntitySizeMap, erGroupBlock, type ErKernelPlacement, pathPoints } from './place.ts'
 import { addEntity, addGroup, addRelationship, anchorOf, boxAt, canvasOf, type ErBox, type ErLayout, moveBox, placeBox, routeOf, setAnchor, setCanvas, setRouteOf } from './positioned.ts'
 
 const entityBox = (layout: ErLayout, at: number): ErBox => boxAt(layout, layout.entityBoxes[at]!)
@@ -44,11 +44,6 @@ function subjectBox(layout: ErLayout, id: string): Framed | undefined {
 
 export function prepareErText(layout: ErLayout): void {
   const { style, styleFace } = layout.model
-  for (const entity of layout.entities) {
-    entity.labelBlock = erHeaderBlock(resolveLabelContent(entity.label, entity.labelContent), style)
-    entity.attributeBlocks = entity.attributes.map(erAttributeBlocks)
-    if (entity.attributes.length === 0) entity.emptyAttributeBlock = erEmptyAttributeBlock()
-  }
   for (const group of layout.groups) group.labelBlock ??= erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
   for (const rel of layout.relationships) rel.labelBlock ??= erRelationshipBlock(rel, style, styleFace)
 }
@@ -680,6 +675,7 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
   for (const child of solve.entities) {
     const entity = entityLookup.get(child.id)
     if (entity) {
+      const { headerHeight, labelBlock, attributeBlocks, emptyAttributeBlock } = entitySizes.get(entity.id)!
       const classStyle: Record<string, string> = { ...defaultStyle }
       for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, checkedAuthoredStyle(diagram.classDefs.get(name), `classDef ${name}`))
       solved.set(entity.id, child.box)
@@ -688,13 +684,14 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
         label: entity.label,
         ...(entity.labelContent ? { labelContent: entity.labelContent } : {}),
         attributes: entity.attributes,
-        headerHeight: entitySizes.get(entity.id)!.headerHeight,
+        headerHeight,
         rowHeight: M.rowHeight,
         ...(entity.className ? { className: entity.className } : {}),
         ...(Object.keys(classStyle).length > 0 || entity.inlineStyle ? {
           inlineStyle: { ...classStyle, ...checkedAuthoredStyle(entity.inlineStyle, `style ${entity.id}`) },
         } : {}),
         ...(entity.groupId ? { groupId: entity.groupId } : {}),
+        labelBlock, attributeBlocks, ...(emptyAttributeBlock ? { emptyAttributeBlock } : {}),
       }, boxAt(layout, child.box))
     }
   }
