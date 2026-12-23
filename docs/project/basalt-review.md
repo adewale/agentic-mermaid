@@ -1261,7 +1261,7 @@ R9-3 (below). The integrator reproduced R9-1.
   `layoutSafety: 'strict'` and `verifyMermaid` agree. Today the strict and
   verify assertions fail.
 
-Response:
+Response: **Fixed** by "Check a Scene flow value as a finite number, not against the extent" on `basalt/one-validator`. `validateChannels` checks `channels.value` with `Number.isFinite` only; `importance` and `progress` keep their bounds. The source above now renders by default and under `layoutSafety: 'strict'`, and `verifyMermaid` returns `ok: true` (its `FLOW_IMBALANCE` warning stays advisory). A row added to the paint-certification proof test (strict render, layout and verify each certify the source) fails without the fix on the `channels.value` refusal and passes with it. CHANGELOG entry under Unreleased, Fixed. Pie, XYChart, Treemap and Radar values of 2,000,000 already agreed on every path; only Sankey puts a value in `channels`. Corpus digest unchanged (`5c26de4c5e29c74a`). R9-2 removes the trusted walk that skipped `channels`.
 
 ### R9-2 (important): trusted Scene validation is a second, hand-mirrored copy of the validator's budget walk
 
@@ -1298,7 +1298,7 @@ Response:
   probe gives the same bytes and error classes; the R9-1 agreement row
   passes.
 
-Response:
+Response: **Fixed (option b)** by "Walk a trusted direct drawing with the one Scene validator" on `basalt/one-validator`. The ten `chargeDrawn*` functions are deleted (`grep -c chargeDrawn` is 0). `validateNode` and its helpers now walk a trusted drawing too: `state.trusted` skips the shape checks and keeps each charge and bound at its one site (node count, points, text bytes, path data, marker resources, serialization), so a built-in drawing is charged by the same code that strict render and `verify` run. A points list is charged in one step and only the point that crosses the limit gets a diagnostic path; path data is parsed again only when it is long enough to exceed the limit; no closures. Full validation's diagnostics, order included, are unchanged. Evidence: corpus digest `5c26de4c5e29c74a` over 1,312 renders; the 656 real receipts are equal and `checks.operations` is unchanged (14,512,239 in total); the 6,300 adversarial renders give identical bytes, receipts and error classes; the seven constructed oversized inputs of f6ccb7098 refuse with identical messages and diagnostics. Paired timing over the 252 real diagrams of the 23 direct families, two runs: 1.000 [0.958, 1.058] with A/A 0.936 [0.895, 0.997], and 1.015 [0.980, 1.050] with A/A 1.018 [0.975, 1.063]; no measurable change. The file is 88 lines shorter. The parity cases are kept: they now check that trusted mode keeps the per-list point bound and the path-data bound, and each fails if trusted mode drops it.
 
 ### R9-3 (minor): a position-cache child still counts the security walk that built-in drawings no longer run
 
