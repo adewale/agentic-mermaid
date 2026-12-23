@@ -642,10 +642,10 @@ in cross-examination and by the owner's session.**
   are deleted. Evidence on the change's own branch against its base:
   - Receipts and refusals byte-identical on all 217 real flowchart and state
     diagrams through `assessRouteFinalLayout` and `encodeRouteFinalFields`,
-    in report and strict mode, unperturbed and with the ten seeded defects
+    in report and strict mode, unperturbed and with nine seeded defects
     (node overlap, node off canvas, non-finite node, group shrink and shift,
     edge label off canvas, edge point off canvas, all edges moved, infinite
-    point, label without an anchor).
+    point). A tenth, a label without an anchor, applied to no real diagram.
   - The Swimlane path (`assessSwimlaneFinalLayout`, `encodeSwimlaneFinalFields`)
     is byte-identical on the same defects. No real diagram takes it as
     authored (its 21 sources are `swimlane-beta`), so the run used the 19 of
