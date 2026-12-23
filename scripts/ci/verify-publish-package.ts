@@ -34,15 +34,6 @@ export function normalizePackagePath(path: string): string {
     /[A-Z0-9]/.test(hash) ? `-[hash]${extension}` : whole)
 }
 
-/** Superseded by packageFilesWithBuildGraphs; kept only for the unit test
- * until it moves to that function (TODO.md, Open transitions). */
-export function expectedFilesWithLazyBuild(files: readonly string[], outputs: readonly string[]): string[] {
-  const lazyChunk = (path: string) => path.startsWith('dist/browser-lazy/chunks/') && path.endsWith('.js')
-  const chunks = outputs.filter(lazyChunk)
-  if (chunks.length === 0) throw new Error('Lazy compiler graph contains no emitted chunks')
-  return [...files.filter(path => !lazyChunk(path)), ...chunks.map(normalizePackagePath)]
-}
-
 interface BuildGraph {
   outputs: Record<string, { imports?: readonly { path: string; external?: boolean }[] }>
 }
