@@ -4,9 +4,10 @@
 //
 // It turns the graph-kit switch on (render-options-snapshot.ts), as the
 // cutover will: Basalt serves every Flowchart, State, Swimlane and Class
-// request it accepts, through every public entry, and every positioned
-// consumer (PNG, `layoutSafety: 'strict'`, Scene, verify) of a Flowchart or
-// State request Basalt's Scene adapter accepts. A request it declines takes
+// request it accepts, through every public entry (a default-look PNG
+// rasterises the SVG Basalt writes), and every positioned consumer (sketch
+// looks, `layoutSafety: 'strict'`, Scene, verify) of a Flowchart or State
+// request Basalt's Scene adapter accepts. A request it declines takes
 // the current pipeline, as do the other families and ASCII. A scope a test
 // opens itself (`withBasaltPublicSvg`, a probe renderer, the async native
 // selection) still wins, and `onOriginalPath` turns the switch off.

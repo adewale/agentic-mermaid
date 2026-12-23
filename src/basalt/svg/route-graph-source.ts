@@ -4,6 +4,7 @@ import type { CachedFinalGraphProgram } from '../../experimental/position-cache.
 
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
 import { type ResolvedRenderRequest } from '../../render-contract.ts'
+import { graphicalOutputColors } from '../../shared/graphical-output.ts'
 
 import { paintNode, type NodePaintSource } from '../paint/nodes.ts'
 import { connectorOccurrences, paintConnectors, type ConnectorOccurrence, type ConnectorSource } from '../paint/connectors.ts'
@@ -80,7 +81,7 @@ function prepareDrawingEdgeMetadata(row: RouteDrawingInputs['edges'][number]): G
     ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(labelContent ? { labelContent } : {}) }
 }
 function prepareDrawing(source: RouteDrawingInputs, groupRoots: readonly number[], canvas: number, request: ResolvedRenderRequest, title?: RouteTitle): RouteRectangleDrawing {
-  const colors = request.appearance.colors, appearance = drawingAppearance(request, colors)
+  const colors = graphicalOutputColors(request), appearance = drawingAppearance(request, colors)
   const nodes = prepareDrawingNodes(source)
   const groups = source.groups.map((row, reference) => ({ reference, owner: row.owner, box: row.box, metadata: prepareDrawingGroupMetadata(row), children: row.children }))
   const notes = source.notes.map((row, reference) => ({ reference, owner: row.owner, box: row.box, targetOwner: row.targetOwner, targetKind: row.targetKind,

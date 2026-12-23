@@ -27,10 +27,17 @@ test('a throwing nested staging scope restores the enclosing selection and the d
   expect(JSON.parse(child.stdout)).toEqual({ nestedStages: true, legacyStages: 0 })
 })
 
-for (const scenario of ['bypass', 'assertions']) test(`strong Scene, PNG and layout-consumer requests take Basalt's layout but not its SVG writer (${scenario})`, async () => {
+for (const scenario of ['bypass', 'assertions']) test(`strong Scene, sketch PNG and layout-consumer requests take Basalt's layout but not its SVG writer (${scenario})`, async () => {
   const child = await run(process.execPath, [program, 'native', scenario], { ...options, env: { ...options.env, ...(scenario === 'assertions' ? { AGENTIC_MERMAID_SCENE_ASSERTIONS: '1' } : {}) } })
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   expect(JSON.parse(child.stdout)).toEqual({ bypasses: scenario === 'assertions' ? 4 : 3 })
+})
+
+test('with the graph kit on, a default-look PNG rasterises the SVG Basalt writes and other looks lower a Scene', async () => {
+  const child = await run(process.execPath, [program, 'native', 'kit-png'], options)
+  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
+  const written = { writer: true, scene: false, rasterisesSvg: true }, scene = { writer: false, scene: true, rasterisesSvg: true }
+  expect(JSON.parse(child.stdout)).toEqual({ flowchart: written, state: written, tufte: written, sketch: scene, strict: scene, fontImport: true })
 })
 
 test('a conservative first drawing retains its exact receipt and secured output without a warm replay', async () => {

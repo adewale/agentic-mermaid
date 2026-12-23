@@ -15,7 +15,7 @@ import { composeGeometryCertification } from '../../scene/geometry-certification
 import { certifyDirectPaint, MAX_ISSUES, PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { unmeasuredPaintText, type ScenePaintGeometryInspection } from '../../scene/inspection.ts'
 import { assertFinalSvgByteBudget } from '../../scene/scene-validation-core.ts'
-import { paintCertificationRefuses } from '../../shared/graphical-output.ts'
+import { graphicalOutputColors, paintCertificationRefuses } from '../../shared/graphical-output.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import type { DiagramKind } from '../../agent/types.ts'
 import type { PositionedDiagram } from '../../types.ts'
@@ -41,7 +41,7 @@ export function checkFamilyView(request: ResolvedRenderRequest, kind: DiagramKin
  * built-in family with a direct producer. No cache is read or written. */
 export function writeFamilyDrawing<P extends PositionedDiagram>(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[], draw: DrawingProducer<P>, positioned: P,
   checked: { readonly view: FamilyPositionedView; readonly uncertifiedLayout?: UncertifiedLayoutReceipt }, layoutCost?: LayoutCostReceipt): ResolvedGraphicalExecution {
-  const plan = resolvedRenderExecutionPlanOf(request), colors = request.appearance.colors
+  const plan = resolvedRenderExecutionPlanOf(request), colors = graphicalOutputColors(request)
   return withTextMeasurementExecution(plan.textMeasurement, () => {
     const drawing = measureRenderStage('drawing', () => {
       if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
