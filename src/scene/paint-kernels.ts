@@ -690,7 +690,7 @@ export function solidInteriors(scene: DirectPaintHeader, primitives: readonly Sc
     const outline = key === undefined ? undefined : outlines.get(primitive.owner.id)?.get(key)
     return outline && (outline.order > primitive.order || outline.order === primitive.order && outline.index >= index) ? outline.width : undefined
   }
-  type Shape = { primitive: ScenePaintPrimitive; geometry: PaintGeometryRead; pieces?: readonly PaintGeometryRead[]; paints: readonly MarkPaint[]; keys: readonly (string | undefined)[]; matrix: AffineMatrix }
+  type Shape = { primitive: ScenePaintPrimitive; geometry: PaintGeometryRead; pieces?: readonly PaintGeometryRead[]; paints: readonly MarkPaint[]; keys: readonly (string | undefined)[]; matrix: AffineMatrix; inspected: boolean }
   const shapes: Shape[] = []
   // A compound's own outline matches only a piece that is itself compound.
   let compoundPieces = false
@@ -711,10 +711,13 @@ export function solidInteriors(scene: DirectPaintHeader, primitives: readonly Sc
       if (contact > 0) remember(contacts, primitive, keys[index], index, contact)
       if ((width > 0 || contact > 0) && pieces?.[index]?.kind === 'compound') compoundPieces = true
     }
-    shapes.push({ primitive, geometry, ...(pieces ? { pieces } : {}), paints, keys, matrix })
+    // The inspection already derived an untransformed single piece's painted
+    // box from this geometry and paint (conditional paint is excluded above).
+    const inspected = !pieces && !node.childPaints && scenePrimitiveUntransformed(primitive)
+    shapes.push({ primitive, geometry, ...(pieces ? { pieces } : {}), paints, keys, matrix, inspected })
   }
   const surfaces: Surface[] = []
-  for (const { primitive, geometry, pieces, paints, keys, matrix: m } of shapes) {
+  for (const { primitive, geometry, pieces, paints, keys, matrix: m, inspected } of shapes) {
     const parts = pieces ?? [geometry]
     const filled = parts.map((piece, index) => possibleShapeFill(piece, paints[index]!))
     const stroked = parts.map((piece, index) => possibleShapeStroke(piece, paints[index]!))
@@ -727,7 +730,7 @@ export function solidInteriors(scene: DirectPaintHeader, primitives: readonly Sc
       if (!(index in parts) || !filled[index] && !stroked[index]) continue
       // Do not keep an invisible sibling's geometry in the possible ink box.
       // Unknown child bounds retain the original conservative primitive box.
-      const part = parts[index]!.paintedBounds(paints[index]!, transform) ?? primitive.bounds!
+      const part = (inspected ? primitive.bounds : parts[index]!.paintedBounds(paints[index]!, transform)) ?? primitive.bounds!
       partBounds[index] = part
       bounds = unionSceneBounds(bounds, part)
     }
