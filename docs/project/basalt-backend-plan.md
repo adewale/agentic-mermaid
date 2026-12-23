@@ -1504,6 +1504,50 @@ if a family's Basalt path is not faster than its current one.
     - **`mermaid-6337` is fixed before the flip.** It is confirmed at
       1.18–1.20 in both pairs of runs that flagged it.
 
+35. Five changes to how the work runs (owner decision, 23 December 2026).
+    These amend decisions 25, 26 and 30.
+    - **A parked item never shares a lane with a critical merge.** The
+      `output-cache` lane had its four review fixes pushed for about four
+      hours while the same lane worked on R9-4. R9-4 moves to its own
+      branch, and `output-cache` joins batch 3 without it.
+    - **The gates run a fixed option matrix.** G1a, G1b, G4 and the memory
+      check ran default options only. Every serious finding of 23 December
+      came from an option they did not vary:
+      - `font: 'Arial'`: 207 of 217 real diagrams lost their passed
+        certificate under Basalt;
+      - a new `idPrefix` per render: the marker cache retained drawings
+        (R11-1);
+      - `graphLayout.quality`: receipts differed cold to warm;
+      - text outside the measured characters: callers shared certificate
+        issues (R11-4).
+
+      The gate tools and the memory check take a small fixed matrix over a
+      sample of real diagrams: a non-bundled font, a fresh `idPrefix`,
+      `compact`, `security: 'strict'`, `graphLayout.quality`, and the
+      `tufte` and `hand-drawn` looks.
+    - **Local CI and G7 timing run on their own machines.** One 4-vCPU
+      container at load 10–14 made a CI run take 105 minutes, produced
+      load-only failures in every run, and made timing noisy. Two separate
+      cloud sessions do this work: one runs `eval/basalt/ci/ci-local.sh` on
+      a named commit and reports, and one runs the G7 gate on a quiet
+      machine. The cap of four agents (decision 26) is per machine. The
+      scripts live in `eval/basalt/ci/`.
+    - **Work is counted, not only timed.** The gains of 23 December came
+      from reads repeated far more often than writes: shapes re-checked
+      about 43,000 times a render, 35,051 index rows nothing queried,
+      23,842 route-view reads in caption seating. Profiles showed none of
+      them; call counters compared between the two pipelines did. The
+      route-pass table of decision 33 counts work per pass on both
+      pipelines.
+    - **The A2 choice comes forward.** §9 asks for Flowchart's and State's
+      ratios before A2 is staffed. They are already known: Mermaid 13
+      renders the corpus in about a twentieth of the time, and the cost is
+      in routing and placement, which porting more families does not
+      change. The choice between A2, routing cost and measuring more
+      characters for `layoutSafety: 'strict'` goes to the owner when the
+      route-pass table reports. G5 runs as soon as a slot is free, since
+      the flip's output is byte-identical.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
