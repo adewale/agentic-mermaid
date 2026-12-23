@@ -1339,6 +1339,57 @@ if a family's Basalt path is not faster than its current one.
       inputs block only on invariant breaks: crash, lost content, or an
       unreadable or uncertified drawing.
 
+26. How the work runs to the cutover (owner decision, 23 December 2026).
+    - **Local CI.** One sub-agent acts as CI. GitHub CI is not used for this
+      work. It runs the local equivalent of CI's required jobs, the full unit
+      suite and the `unit-basalt` mode included, on every integration
+      candidate, and reports new and fixed failures against the last
+      `basalt-backend` baseline. A candidate is pushed only when it adds no
+      failure.
+    - **Lanes prove their work.** Before reporting, a lane merges the current
+      `basalt-backend` and runs the lane check script. The script runs
+      typecheck, lint, the corpus digest, and every related test file in
+      both modes.
+    - **Critical path first.** The cutover order is:
+      1. G7(a), including the fixed per-render cost on small diagrams;
+      2. measuring the combined head;
+      3. decision 24 packaging;
+      4. W4.1 for Flowchart and State;
+      5. G5/G6.
+    - **Parked until after the cutover:**
+      - decision 23 for the 23 directly drawn families;
+      - R9-4;
+      - W5.12.
+    - **At most four agents at once on the machine.** Review rounds count
+      toward the cap.
+    - **Integration in batches.** One candidate takes several lanes, then
+      gets one CI run and one review round.
+
+27. G7(a) is measured in per-thread CPU time (owner decision, 23 December
+    2026). This amends decision 13.
+    - **Why.** Wall-time ratios on the shared 4-vCPU machine (load 10–20)
+      flag as many diagrams when Basalt is compared with itself as in the
+      real comparison. A preempted render waits whole 4 ms scheduler ticks.
+      In CPU time, the tiny Flowchart outliers cost 0.1–0.4 ms more on
+      Basalt, not 10 ms.
+    - **New rule.** Both pipelines are timed in one process in per-thread
+      CPU time, with an A/A control, and rounds are sized to about 100 ms
+      per arm. A diagram counts as beyond the band only when it is beyond it
+      in two runs, and the same run's self-against-self check flags none.
+      Wall-time ratios are reported beside the gate, but they are not the
+      gate. G7(b) is unchanged.
+28. Work counts are not compared across surfaces (owner decision, 23
+    December 2026). `checks.operations` is the work one surface's
+    certification did. The resolved-Scene API and the SVG check different
+    things, so their counts differ. Tests compare certificate status and
+    content across surfaces, never work counts. Within one surface, work
+    counts stay deterministic (G4).
+29. Wide-glyph certification waits until after the cutover (owner decision,
+    23 December 2026). No pipeline fits advances for CJK characters. So
+    `flowchart LR\nA["界"] --> B` certifies as unverified, and strict mode
+    throws. This predates Basalt and is out of scope until the Flowchart and
+    State cutover is done.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

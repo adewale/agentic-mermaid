@@ -214,7 +214,9 @@ describe('Basalt actual graph connector and marker writer', () => {
     }
     let defaults = 0, fixed = 0, roundedRefs = 0
     const kinds = new Set<string>()
-    for (const source of sources) for (const options of [{}, { idPrefix: 'facts-', compact: true, shadow: true, style: { roles: { edge: { bendRadius: 12, lineWidth: 0.9 } } } }] satisfies RenderOptions[]) {
+    // The palette row follows the plain one: equal markers in another palette
+    // must not reuse the first palette's paint.
+    for (const source of sources) for (const options of [{}, { fg: '#00ff00' }, { idPrefix: 'facts-', compact: true, shadow: true, style: { roles: { edge: { bendRadius: 12, lineWidth: 0.9 } } } }] satisfies RenderOptions[]) {
       const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), result = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: Boolean(sceneBackendContext(ctx.request).style) }), written = result.components
       expect(result.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       const markers: Array<{ attributes: Record<string, string>; elements: Array<{ name: string; attributes: Record<string, string> }> }> = [], connectors: Array<Record<string, string>> = []

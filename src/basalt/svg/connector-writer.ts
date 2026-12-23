@@ -19,6 +19,17 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { buildShadowDefs, createCommonPaletteCssResolver } from '../../theme.ts'
 import { createGeometrySlab } from '../core/slab.ts'
 import { refuse } from './graph-presentation.ts'
+import { deepFreeze } from '../../shared/plain-data.ts'
+
+/** One marker resource as the writer emits it: bytes, source accounting and
+ * written facts. Requests with equal inputs share one build, so it is frozen. */
+interface BuiltMarker { readonly svg: string; readonly backendSvg?: string; readonly source: SourceMarkerLiteral; readonly definition: WrittenMarkerDefinition }
+/** A marker's build follows from its descriptor, the writer options and, at
+ * the final boundary, the palette function that spells its paints. Builds are
+ * kept per palette function (a pure function, so one object gives one
+ * spelling), then by the descriptor and options as JSON. A key holding `null`
+ * may stand for a non-finite number, so such a marker is built every time. */
+const builtMarkers = new WeakMap<object, Map<string, BuiltMarker>>(), UNPAINTED = {}, BUILT_MARKERS = 256
 
 export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean; boundary?: 'backend' | 'final' }> = {}, captureBackend = false, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>): WrittenGraphConnectors {
   if (Object.keys(options).some(key => !['idPrefix', 'compact', 'boundary'].includes(key))) refuse()
@@ -53,9 +64,26 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
   const newline = compact ? '' : '\n', outer = compact ? '' : '  ', inner = compact ? '' : '    '
   const sourceRecord = recorded.data
   const markerLiterals = new Map<MarkerDescriptor, SourceMarkerLiteral>()
+  // Outside the final boundary paint is written as given; inside it, only the
+  // request's palette function spells marker paint (see `attribute` below).
+  const palette = !final ? UNPAINTED : commonColors?.css
+  let builds = palette && builtMarkers.get(palette)
+  if (palette && !builds) builtMarkers.set(palette, builds = new Map())
   const resources = recorded.markers.map(marker => {
     const original = sourceRecord.resources.get(marker.id)
     if (!original) refuse()
+    const key = JSON.stringify([original, marker === original ? 0 : marker, prefix, final, compact, captureBackend])
+    let built = builds?.get(key)
+    if (!built) {
+      built = buildMarker(marker, original)
+      if (builds && !key.includes('null')) { if (builds.size >= BUILT_MARKERS) builds.clear(); builds.set(key, built) }
+    }
+    markerLiterals.set(original, built.source)
+    markerBindings.set(marker.id, ({ definition: markerDefinitions.length, id: built.definition.id }))
+    markerDefinitions.push(built.definition)
+    return built
+  })
+  function buildMarker(marker: RecordedGraphConnectors['markers'][number], original: MarkerDescriptor): BuiltMarker {
     const id = resourceId(marker.id), numbers: Record<string, number> = {}
     const sourceTags: DirectPaintDefinitionTag<SourceMarkerLiteral>[] = []
     let sourceCharacters = 0, trimmedCharacters = 0, sourceMarker: SourceMarkerLiteral | undefined
@@ -126,12 +154,9 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     // counts retain original whitespace even when final compaction removes it.
     let svg = '', backendSvg = '', backendAt = 0; visitMarkerResourceRosterParts(lines, part => { sourceCharacters += part.length; trimmedCharacters += part.length; svg += compact ? '' : part; if (backendLines) backendSvg += part }, value => { svg += value; if (backendLines) backendSvg += backendLines[backendAt++]! })
     sourceMarker = ({ id: marker.id, characters: sourceCharacters, trimmedCharacters, tags: (sourceTags) })
-    markerLiterals.set(original, sourceMarker)
-    const definition = markerDefinitions.length
-    markerDefinitions.push(({ id, declaredShape: marker.shape, width: numbers.markerWidth!, height: numbers.markerHeight!, refX: numbers.refX!, refY: numbers.refY!, orient: 'auto', coordinateSpace: 'marker-local', units: ({ ...(marker.units ? { attribute: marker.units } : {}), effective: marker.units ?? 'strokeWidth' }), ownAttributes: MARKER_CONTAINER_ABSENCE, elements: (facts) }))
-    markerBindings.set(marker.id, ({ definition, id }))
-    return { svg, source: sourceMarker, ...(captureBackend ? { backendSvg } : {}) }
-  })
+    const definition: WrittenMarkerDefinition = ({ id, declaredShape: marker.shape, width: numbers.markerWidth!, height: numbers.markerHeight!, refX: numbers.refX!, refY: numbers.refY!, orient: 'auto', coordinateSpace: 'marker-local', units: ({ ...(marker.units ? { attribute: marker.units } : {}), effective: marker.units ?? 'strokeWidth' }), ownAttributes: MARKER_CONTAINER_ABSENCE, elements: (facts) })
+    return deepFreeze({ svg, source: sourceMarker, definition, ...(captureBackend ? { backendSvg } : {}) })
+  }
   const sourceShadow = buildShadowDefs(recorded.colors), shadow = sourceShadow.replace('id="bm-shadow"', `id="${resourceId('bm-shadow')}"`)
   const actualShadow = compact ? shadow.trimStart().replace(/\n\s*/g, '') : shadow
   let definitions = '', backendDefinitions = '', definitionCharacters = 0
