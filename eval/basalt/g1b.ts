@@ -172,8 +172,12 @@ async function capture(argv: string[]) {
     await import(`${root}/src/basalt/graph-kit.ts`)
     const { selectBasaltGraphKit } = await import(`${root}/src/render-options-snapshot.ts`)
     const { withBasaltGraphLayout } = await import(`${root}/src/basalt/scene/layout.ts`)
-    selectBasaltGraphKit(true)
+    selectBasaltGraphKit('kit')
     within = run => withBasaltGraphLayout(run)
+  } else {
+    // Since the Flowchart and State cutover the default is Basalt for those two.
+    const snapshot = await import(`${root}/src/render-options-snapshot.ts`)
+    if (snapshot.basaltGraphKitSelection) snapshot.selectBasaltGraphKit('current')
   }
   const index = await import(`${root}/src/index.ts`), agent = await import(`${root}/src/agent/index.ts`)
   const paint = await (await import('../shared/painted-text.ts')).paintedTextApi(root)

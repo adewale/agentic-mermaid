@@ -31,7 +31,7 @@ const file = temp.file('sources.json', JSON.stringify(sources))
 const ORDERS = ['svg', 'layout', 'verify', 'png', 'other', 'writes'] as const
 type Row = { source: number; step: string; output: 'svg' | 'layout'; hash: string; error: boolean }
 
-test.each(['current', 'basalt', 'staged'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
+test.each(['current', 'default', 'basalt', 'staged'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
   const runs = await Promise.all(ORDERS.map(order => run(process.execPath, [child, pipeline, order, file], options)))
   const rows: Array<Row & { order: string }> = []
   for (const [at, result] of runs.entries()) {
