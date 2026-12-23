@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
 import { layoutElkGraphPlacementSync } from '../layout-engine.ts'
-import { layoutSwimlaneGeometry } from '../swimlane/layout.ts'
+import { layoutSwimlaneGeometry } from '../basalt/swimlane/lanes.ts'
 import { positionedSwimlaneAccess } from '../swimlane/positioned-access.ts'
 import { withSwimlanePlacement } from '../basalt/swimlane/place.ts'
 import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'

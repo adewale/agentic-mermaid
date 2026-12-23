@@ -35,6 +35,15 @@ export function sanitizeTextControls(
 const XML_UNCARRIABLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff\p{Cs}]/u
 const XML_UNCARRIABLE_ALL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff\p{Cs}]/gu
 
+/** The first character XML 1.0 cannot carry in any form, as `U+XXXX`, or
+ * undefined. Admission of a style scalar (a colour, a font family) refuses
+ * such a value with this name instead of letting the write boundary below
+ * replace it, which would silently draw a different colour. */
+export function xmlUncarriableCodePoint(value: string): string | undefined {
+  const match = XML_UNCARRIABLE.exec(value)
+  return match ? `U+${match[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}` : undefined
+}
+
 /**
  * The XML write boundary's last line of defence: XML 1.0 cannot carry C0
  * controls other than TAB/LF/CR, U+FFFE/U+FFFF or lone surrogates in any

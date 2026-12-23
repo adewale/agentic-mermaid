@@ -14,7 +14,7 @@ const objectSink: GraphProjectionSink<unknown> = { value: value => value, record
  * non-finite value throws the same error before any assessment. Edge
  * identities are named only when a finding reports an edge; they come from
  * the projection itself. */
-export function prepareFinalProjectionCheck<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Group>): (family: 'flowchart' | 'state') => FamilyRubricViolation[] {
+export function prepareFinalProjectionCheck<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Group>): (family: 'flowchart' | 'state' | 'swimlane') => FamilyRubricViolation[] {
   const nodes = read.nodes(), frames = nodes.map(read.nodeFrame), nodeRects: Rect[] = [], nodeLabels: (Rect | undefined)[] = []
   for (const [at, node] of nodes.entries()) {
     const point = projectedNodeLabelPoint(read, node), frame = frames[at]!
