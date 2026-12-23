@@ -413,7 +413,8 @@ test('finished viewport and Swimlane hits avoid cold production and genuine cold
 
 test('numeric cold fills preserve actual complete legacy fields, property order, construction and logical source residency', () => {
   const note = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#15'), fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
-  if (!note || !fan) throw new Error('Expected actual source fixtures')
+  const regions = officialDiagrams().find(row => row.id === 'official/state:stateDiagram.md#16')
+  if (!note || !fan || !regions) throw new Error('Expected actual source fixtures')
   const flags = PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'position-cache' && performanceExperimentEnabled(flag))
   const opaque = (item: object) => isImmutablePixelTextPart(item) ? estimatedResidency(item, 16 * 1024 * 1024) : undefined
   const repaired = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-3739.mmd', import.meta.url), 'utf8')
@@ -427,7 +428,7 @@ test('numeric cold fills preserve actual complete legacy fields, property order,
     }
     return result
   }
-  const cases: Array<[string, RenderOptions]> = [[nested, {}], [bundled, { graphLayout: { quality: 'balanced' } }], [repaired, {}], [fan.source, {}], [`---\ntitle: Full final State fields\n---\n${note.source}`, { padding: 13.125, shadow: true }]]
+  const cases: Array<[string, RenderOptions]> = [[nested, {}], [bundled, { graphLayout: { quality: 'balanced' } }], [repaired, {}], [fan.source, {}], [regions.source, {}], [`---\ntitle: Full final State fields\n---\n${note.source}`, { padding: 13.125, shadow: true }]]
   for (const [body, options] of cases) {
     const source = body + '\n%% numeric full final fields', request = resolveRenderRequestForExecution(source, options, 'svg')
     const expected = withPerformanceExperiments(flags, () => positionFamilyForDirectRender(request)), projection = retainedFamilyProjection(expected)

@@ -114,8 +114,13 @@ export function encodeRouteFinalFields(read: CertifiedRouteRead, metadata: reado
     return writer.record(fields)
   })
   const groups = (at: number): FinalFieldValue => {
-    const row = drawing.groups[at]!, source = graphGroupMetadata(row.source.id, row.source, row.labelBlock, row.inlineStyle)
-    const fields: Array<readonly [string, FinalFieldValue]> = [...entries(source.beforeGeometry), ...frame(row.box), ['children', writer.list(row.children.map(groups))], ...entries(source.afterGeometry), ['headerHeight', writer.value(row.headerHeight)]]
+    // A titled group is measured before placement (graphGroupTitleBlocks);
+    // any other group's block is retained after its geometry (retainGraphText).
+    const row = drawing.groups[at]!, titled = Boolean(row.source.label) && !row.source.concurrencyRegion
+    const source = graphGroupMetadata(row.source.id, row.source, titled ? row.labelBlock : undefined, row.inlineStyle)
+    const fields: Array<readonly [string, FinalFieldValue]> = [...entries(source.beforeGeometry), ...frame(row.box), ['children', writer.list(row.children.map(groups))], ...entries(source.afterGeometry)]
+    if (!titled) fields.push(['labelBlock', writer.value(row.labelBlock)])
+    fields.push(['headerHeight', writer.value(row.headerHeight)])
     const members = read.membership.get(at)
     if (members !== undefined) fields.push(['nodeIds', writer.value(members)])
     return writer.record(fields)
