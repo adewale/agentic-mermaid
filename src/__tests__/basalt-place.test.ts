@@ -104,7 +104,7 @@ test('single-leaf placement is observed after grid fitting before positioned ext
 
 test('dense placement retains declared ownership, source ports, hierarchy routes and exact boxes in slab', async () => {
   const { parseMermaid } = await import('../parser.ts')
-  const { prepareGraphPlacement } = await import('../layout-engine.ts')
+  const { prepareGraphPlacement } = await import('../basalt/graph/place/setup.ts')
   const { elkPlacementTarget } = await import('../basalt/graph/place/target.ts')
   const { createPlacementTopology, compilePlacementTopology } = await import('../basalt/graph/place/topology.ts')
   const { placeGraph } = await import('../basalt/graph/place/direct.ts')

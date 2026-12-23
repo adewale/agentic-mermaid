@@ -12,8 +12,8 @@ import { admitFamilyScene } from './admission.ts'
 import { sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import type { SceneDoc } from './ir.ts'
-import { certifyDirectPaint, certifyScenePaint, type PaintLayoutCertification } from './paint-certification.ts'
-import { inspectSketchedScenePaintGeometry } from './inspection.ts'
+import { certifyDirectPaint, MAX_ISSUES, type PaintLayoutCertification } from './paint-certification.ts'
+import { inspectScenePaintGeometry, inspectSketchedScenePaintGeometry, unmeasuredPaintText, type ScenePaintGeometryInspection } from './inspection.ts'
 import { sketchEvidenceRendererOf, type SketchRender } from './sketch-evidence.ts'
 import type { StyleBackendContext } from './backend.ts'
 import { observeCache, observeFallback } from '../performance-observations.ts'
@@ -129,6 +129,21 @@ function withGeometryCertification(certification: PaintLayoutCertification, layo
   return composeGeometryCertification(certification, layout.uncertifiedLayout, layoutCost)
 }
 
+/** A proof that read text drawn without a fitted advance outside the measured
+ * domain read only the class estimate's band for it, so it cannot pass: the
+ * certificate is unverified, not failed, as the drawing may be fine. As the
+ * Basalt written-paint reader does, one issue is added after the checker's
+ * own, unless it failed or its issues are at the cap. */
+function withUnmeasuredText(certification: PaintLayoutCertification, inspection: ScenePaintGeometryInspection): PaintLayoutCertification {
+  const texts = unmeasuredPaintText(inspection)
+  if (!texts.length || certification.status === 'failed' || certification.issues.length >= MAX_ISSUES) return certification
+  const first = texts[0]!
+  const others = texts.length > 1 ? ` (and ${texts.length - 1} more text${texts.length > 2 ? 's' : ''}: ${texts.slice(1, 4).map(text => text.id).join(', ')}${texts.length > 4 ? ', ...' : ''})` : ''
+  const chars = [...first.text], quoted = chars.length > 40 ? `${chars.slice(0, 40).join('')}...` : first.text
+  const message = `Text "${quoted}" is drawn without a fitted advance and ${first.reason}${others}; its occupied band is only an estimate`
+  return { ...certification, status: 'unverified', issues: [...certification.issues, { code: 'OUTPUT_SCOPE', id: first.id, message }] }
+}
+
 export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification {
   const existing = direct.get(layout)?.get(request)
   const drawing = existing?.drawing ?? retainedDirectDrawing(request, layout)
@@ -137,7 +152,7 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
     observeCache('paint-certification', entry.certification ? 'hit' : 'miss', undefined, 'direct')
     if (entry.certification) return entry.certification
     const evidence = entry.evidence!
-    const certification = withGeometryCertification(certifyDirectPaint(evidence.header, evidence.paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow }), layout)
+    const certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, evidence.paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow }), evidence.paint), layout)
     entry.certification = certification
     const retained: RetainedDirectDrawing = Object.freeze({ svg: drawing.svg, preparedText: drawing.preparedText, certification })
     const lower = resolvedRenderExecutionPlanOf(request).family.lowerScene
@@ -155,9 +170,13 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
   const plan = resolvedRenderExecutionPlanOf(request)
   // A sketch is certified from what it painted, which it reports as it draws.
   const sketch = !request.appearance.colors.shadow ? retainedSketchRender(request, layout) : undefined
-  if (sketch) return entry.certification = withGeometryCertification(certifyDirectPaint(scene, inspectSketchedScenePaintGeometry(scene, sketch.evidence), retainedFamilyProjection(layout), { outputGaps: sketch.evidence.unproved, fixedViewport: true }), layout)
+  if (sketch) {
+    const paint = inspectSketchedScenePaintGeometry(scene, sketch.evidence)
+    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, retainedFamilyProjection(layout), { outputGaps: sketch.evidence.unproved, fixedViewport: true }), paint), layout)
+  }
   const supported = !request.appearance.colors.shadow && (plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default')
-  return entry.certification = withGeometryCertification(certifyScenePaint(scene, retainedFamilyProjection(layout), { outputSupported: supported }), layout)
+  const paint = inspectScenePaintGeometry(scene)
+  return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, retainedFamilyProjection(layout), { outputSupported: supported }), paint), layout)
 }
 
 /** Keep construction evidence request-local. Only a compact artifact

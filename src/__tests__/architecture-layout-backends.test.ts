@@ -10,6 +10,7 @@ import { layoutArchitectureDiagram } from '../architecture/layout.ts'
 import { parseArchitectureDiagram } from '../architecture/parser.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
+import { paintVerdictBesideUnmeasuredText } from './helpers/paint-verdict.ts'
 
 const elkOptions = { graphLayout: {} }
 const highContrastElk = { graphLayout: {}, style: ['accessible-high-contrast', 'catppuccin-latte'], bg: '#111827', transparent: false, seed: 19, security: 'default' as const, embedFontImport: false }
@@ -40,7 +41,7 @@ describe('Architecture layout backends', () => {
     const rendered = renderMermaidSVGWithReceipt(source, options)
     // Curved marker/junction occupied envelopes may remain unverified. Keep
     // the existing fixture certification requirements explicit.
-    if (_name !== 'high-contrast stock alignment') expect(rendered.receipt.layoutCertification?.status).toBe('passed')
+    if (_name !== 'high-contrast stock alignment') expect(paintVerdictBesideUnmeasuredText(rendered.receipt.layoutCertification)).toBe('passed')
     else {
       const status = rendered.receipt.layoutCertification?.status
       expect(status === 'passed' || status === 'unverified').toBe(true)

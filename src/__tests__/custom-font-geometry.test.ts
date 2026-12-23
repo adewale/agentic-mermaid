@@ -158,7 +158,8 @@ style A font-family:Missing Font\, Inter`
     const warnings: Array<{ code: string }> = []
     const output = renderMermaidPNGWithReceipt(cjk, { wrappingWidth: 60, loadSystemFonts: false, onWarning: warning => warnings.push(warning) })
     expect(warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'PNG_FONT_COVERAGE' })]))
-    expect(output.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+    // No bundled face draws these glyphs, so their ink was never measured.
+    expect(output.receipt.layoutCertification).toMatchObject({ status: 'unverified', issues: [{ code: 'OUTPUT_SCOPE', id: 'node-label:A', message: expect.stringContaining("U+6F22 '漢'") }] })
   })
 
   test('positioned lines and monospace semantic text use their layout measurement authorities', () => {

@@ -5,7 +5,7 @@ import { graphFinalSnapshotOperations, finalGraphProgramFields } from '../../lay
 import type { FinalGraphSnapshotOperations } from '../../layout/positioned-values.ts'
 import { encodeRouteFinalFields, encodeSwimlaneFinalFields, assessRouteFinalLayout, assessSwimlaneFinalLayout } from './final-cache.ts'
 import { runElkGraphBackend, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../../layout/backend.ts'
-import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidateOrder, withLayoutCost } from '../../layout-engine.ts'
+import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidateOrder, withLayoutCost } from './place/candidates.ts'
 import { withRequestLayoutOptimization, positionedCachePolicy, retainRequestGraphLayoutDecision } from '../../positioning.ts'
 import type { LayoutOptimizationEvidence } from '../../layout/optimization-budget.ts'
 import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.ts'

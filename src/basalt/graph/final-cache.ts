@@ -6,7 +6,9 @@ import { type RouteStorage } from './route/model.ts'
 import { projectGraphFields } from '../../agent/layout-to-rendered.ts'
 import type { FlatFinalGraphProgram } from '../../layout/positioned-values.ts'
 import type { GraphProjectionRead, GraphProjectionSink } from '../../agent/layout-to-rendered.ts'
-import { prepareFinalProjectionCheck } from './final-check.ts'
+import { assessRenderedLayoutHardViolations } from '../../family-rubric.ts'
+import { projectionFromEntries } from '../../positioned-views/label-geometry.ts'
+import type { RenderedLayout } from '../../agent/types.ts'
 import { isImmutablePixelTextPart } from '../../shared/prepared-text.ts'
 import type { createSwimlaneStorage } from '../swimlane/storage.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
@@ -158,9 +160,8 @@ export function encodeRouteFinalFields(read: CertifiedRouteRead, metadata: reado
     } else rootFields.push([key, writer.value(value)])
   }
   const graph = writer.record(rootFields), projectionRead = routeProjectionRead(read.state, read.canvas, read.membership), projection = projectGraphFields(projectionRead, writer)
-  const check = prepareFinalProjectionCheck(projectionRead)
   checkRouteFinalRequest(read, request)
-  return finishFinalFields(writer, graph, projection, check, request, strategy, () => read.uncertifiedLayout)
+  return finishFinalFields(writer, graph, projection, projectionRead, request, strategy, () => read.uncertifiedLayout)
 }
 
 /** Assess the actual selected post-title fields without constructing a cache
@@ -168,9 +169,8 @@ export function encodeRouteFinalFields(read: CertifiedRouteRead, metadata: reado
  * projection's accessors. The final-family policy is shared. */
 export function assessRouteFinalLayout(read: CertifiedRouteRead, metadata: readonly (readonly [string, unknown])[], request: ResolvedRenderRequest, strategy: string): UncertifiedLayoutReceipt | undefined {
   for (const [key, value] of metadata) checkRouteFinalMetadataField(read, key, value)
-  const check = prepareFinalProjectionCheck(routeProjectionRead(read.state, read.canvas, read.membership))
   checkRouteFinalRequest(read, request)
-  return finalProjectionReceipt(check, () => undefined, request, strategy, () => read.uncertifiedLayout)
+  return finalProjectionReceipt(routeProjectionRead(read.state, read.canvas, read.membership), () => undefined, request, strategy, () => read.uncertifiedLayout)
 }
 
 function checkRouteFinalMetadataField(read: CertifiedRouteRead, key: string, value: unknown): void {
@@ -209,14 +209,14 @@ export function encodeSwimlaneFinalFields(read: ReturnType<typeof createSwimlane
     return [key, value]
   }))
   const projectionRead = swimlaneProjectionRead(read), projection = projectGraphFields(projectionRead, writer)
-  const captured = finishFinalFields(writer, root, projection, prepareFinalProjectionCheck(projectionRead), request, strategy, () => read.uncertifiedLayout)
+  const captured = finishFinalFields(writer, root, projection, projectionRead, request, strategy, () => read.uncertifiedLayout)
   return { ...captured, program: { ...captured.program, mutable: true as const } }
 }
 
 /** Cold rendering needs the same final-family assessment, without a retained
  * graph/cache root. The normalized projection and policy are unchanged. */
 export function assessSwimlaneFinalLayout(read: ReturnType<typeof createSwimlaneStorage>, request: ResolvedRenderRequest, strategy: string): UncertifiedLayoutReceipt | undefined {
-  return finalProjectionReceipt(prepareFinalProjectionCheck(swimlaneProjectionRead(read)), () => undefined, request, strategy, () => read.uncertifiedLayout)
+  return finalProjectionReceipt(swimlaneProjectionRead(read), () => undefined, request, strategy, () => read.uncertifiedLayout)
 }
 
 function swimlaneProjectionRead(read: ReturnType<typeof createSwimlaneStorage>): GraphProjectionRead<typeof read.nodes[number], typeof read.edges[number], typeof read.groups[number]> {
@@ -232,15 +232,21 @@ function swimlaneProjectionRead(read: ReturnType<typeof createSwimlaneStorage>):
   }
 }
 
-function finalProjectionReceipt(check: ReturnType<typeof prepareFinalProjectionCheck>, retain: () => void, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined): UncertifiedLayoutReceipt | undefined {
+const objectSink: GraphProjectionSink<unknown> = { value: value => value, record: fields => projectionFromEntries(fields), list: values => values }
+
+/** The original final family check over the normalized projection of the
+ * selected rows (`projectGraphFields`), read as plain records. A non-finite
+ * value throws the projection's own error before any assessment. */
+function finalProjectionReceipt<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Group>, retain: () => void, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined): UncertifiedLayoutReceipt | undefined {
   const family = resolvedRenderExecutionPlanOf(request).family.id
-  if (family !== 'flowchart' && family !== 'state') throw new TypeError('Final family fields require the actual graph family')
-  return withFinalFamilyCheck(strategy, () => finalFamilyReceipt(request, strategy, check(family), retain, previous))
+  if (family !== 'flowchart' && family !== 'state' && family !== 'swimlane') throw new TypeError('Final family fields require the actual graph family')
+  const projected = projectGraphFields(read, objectSink) as Omit<RenderedLayout, 'kind'>
+  return withFinalFamilyCheck(strategy, () => finalFamilyReceipt(request, strategy, assessRenderedLayoutHardViolations({ ...projected, kind: family }), retain, previous))
 }
 
-function finishFinalFields(writer: ReturnType<typeof finalFieldWriter>, graph: FinalFieldValue, projection: FinalFieldValue, check: ReturnType<typeof prepareFinalProjectionCheck>, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined) {
+function finishFinalFields<Node, Edge, Group>(writer: ReturnType<typeof finalFieldWriter>, graph: FinalFieldValue, projection: FinalFieldValue, read: GraphProjectionRead<Node, Edge, Group>, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined) {
   let retainedProjection: FinalFieldValue | undefined
-  const uncertifiedLayout = finalProjectionReceipt(check, () => { retainedProjection = projection }, request, strategy, previous)
+  const uncertifiedLayout = finalProjectionReceipt(read, () => { retainedProjection = projection }, request, strategy, previous)
   if (!retainedProjection) throw new TypeError('Final family projection was not retained')
   const resultFields: Array<readonly [string, FinalFieldValue]> = [['positioned', graph]]
   if (uncertifiedLayout) resultFields.push(['uncertifiedLayout', writer.value(uncertifiedLayout)])

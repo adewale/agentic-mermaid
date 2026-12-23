@@ -1,6 +1,7 @@
 import { isOwnedFamily } from '../../experimental/owned-family.ts'
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
-import { graphWithLayoutLinkCurves, graphPlacementSetup, prepareGraphLayoutText } from '../../layout-engine.ts'
+import { graphPlacementSetup } from './place/setup.ts'
+import { graphWithLayoutLinkCurves, prepareGraphLayoutText } from './place/candidates.ts'
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import { flowchartViewportPlacementOptions, flowchartViewportSearchPolicy } from '../../layout/flowchart-viewport.ts'
 import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.ts'
@@ -12,8 +13,8 @@ import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../..
 import { isOriginalEnrolledDefaultBackend } from '../../scene/backend.ts'
 import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
 import { anticipateCrossingCounts } from '../../shared/edge-crossings.ts'
-import { FLOWCHART_SVG_HOOKS, prepareFlowchartLayoutGraph, flowchartGraphLayoutOptions } from '../../svg-family-hooks/flowchart.ts'
-import { STATE_SVG_HOOKS, prepareStateLayoutGraph, stateGraphLayoutOptions } from '../../svg-family-hooks/state.ts'
+import { prepareFlowchartLayoutGraph, flowchartGraphLayoutOptions } from '../../flowchart/layout-input.ts'
+import { prepareStateLayoutGraph, stateGraphLayoutOptions } from '../../state/layout-input.ts'
 import { flowchartUsesSwimlaneLayout } from '../../swimlane/config.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import type { RenderOptions, MermaidGraph } from '../../types.ts'
@@ -71,12 +72,21 @@ export function withResolvedRouteGraphRequest<T>(request: ResolvedRenderRequest,
   return use(routeGraphRequest(request))
 }
 
-export function routeGraphRequest(request: ResolvedRenderRequest): RouteGraphRequest {
+/** Layout only, for the Scene adapter. Flowchart and State layout reads no
+ * paint backend (src/scene/paint-margin.ts), so any backend's request is
+ * served; only Basalt's own SVG writer needs the default backend. */
+export function withResolvedRouteGraphLayoutRequest<T>(request: ResolvedRenderRequest, use: (scope: RouteGraphRequest) => T): T {
+  return use(routeGraphRequest(request, 'layout'))
+}
+
+export function routeGraphRequest(request: ResolvedRenderRequest, consumer: 'svg' | 'layout' = 'svg'): RouteGraphRequest {
   const plan = resolvedRenderExecutionPlanOf(request)
-  if (!isOwnedFamily(plan.family) || !isOriginalEnrolledDefaultBackend(plan.backend?.backend)) unsupported()
-  const flowchart = plan.family.id === 'flowchart' && plan.family.layout === FLOWCHART_SVG_HOOKS.layout
-  const state = plan.family.id === 'state' && plan.family.layout === STATE_SVG_HOOKS.layout
-  if (!flowchart && !state) unsupported()
+  if (!isOwnedFamily(plan.family) || (consumer === 'svg' && !isOriginalEnrolledDefaultBackend(plan.backend?.backend))) unsupported()
+  // An owned descriptor is first-party, and both installers build the
+  // flowchart and state descriptors from their hook tables, so the id names
+  // the original hooks without importing them.
+  const flowchart = plan.family.id === 'flowchart'
+  if (!flowchart && plan.family.id !== 'state') unsupported()
   const context = effectiveFamilyLayoutContext(request), swimlane = flowchart && flowchartUsesSwimlaneLayout(context.source.config)
   type UseProducer = <Value>(source: MermaidGraph, familyOptions: RouteProductionOptions, use: (producer: RouteGraphProducer) => Value) => Value
   const withSources = <T>(use: (source: MermaidGraph, produce: UseProducer) => T): T => {

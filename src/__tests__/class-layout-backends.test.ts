@@ -22,6 +22,7 @@ import { missingSvgLabels } from './helpers/svg-labels.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { graphStressSamples } from '../../eval/layout-compare/generated.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
+import { paintVerdictBesideUnmeasuredText } from './helpers/paint-verdict.ts'
 
 const elkOptions = { graphLayout: {} }
 const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/class-backends.mmd', import.meta.url), 'utf8')
@@ -469,7 +470,7 @@ C ..|> F : sends a notification payload`
         }
       }
     }
-    expect(result.receipt.layoutCertification?.status).toBe('passed')
+    expect(paintVerdictBesideUnmeasuredText(result.receipt.layoutCertification)).toBe('passed')
     expect(result.svg.match(/class="class-relationship"/g)).toHaveLength(5)
     for (const label of ['owns entry', 'translates request payload', 'sends a notification payload']) expect(result.svg).toContain(label)
   })
@@ -590,7 +591,7 @@ note "free note 37"
     expect(layoutClassDiagram(model, options)).toEqual(placed)
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual(model.relationships.map(rel => [rel.from, rel.to, rel.label]))
     const rendered = renderMermaidSVGWithReceipt(source, options)
-    expect(rendered.receipt.layoutCertification?.status).toBe('passed')
+    expect(paintVerdictBesideUnmeasuredText(rendered.receipt.layoutCertification)).toBe('passed')
     expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'primary' })])
     const boxes = new Map<string, { x: number; y: number; width: number; height: number }>()
     const attributes = (tag: string) => Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(match => [match[1]!, match[2]!]))
@@ -1337,7 +1338,7 @@ test.each([{ name: 'hierarchical ELK', backend: 'elk', hierarchicalNamespaces: t
  expect(positioned.namespaces).toHaveLength(2)
  expect(positioned.notes).toHaveLength(2)
  const rendered = renderMermaidSVGWithReceipt(source,options)
- expect(rendered.receipt.layoutCertification?.status).toBe('passed')
+ expect(paintVerdictBesideUnmeasuredText(rendered.receipt.layoutCertification)).toBe('passed')
  expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({selected:backend,role:'primary'})])
  expect(rendered.svg).toContain('owned note 33')
  expect(rendered.svg).toContain('free note 33')
@@ -1699,7 +1700,7 @@ test('ELK seats a crowded RTL owned note with real leading vertical room and fre
  const observer=spyOn(classLayoutModule,'layoutClassDiagram').mockImplementation((...args:Parameters<typeof original>)=>{const p=original(...args);capture.positioned=p;return p})
  try{
   const result=renderMermaidSVGWithReceipt(source,{class:{hierarchicalNamespaces:true},graphLayout:{}})
-  expect(result.receipt.layoutCertification?.status).toBe('passed')
+  expect(paintVerdictBesideUnmeasuredText(result.receipt.layoutCertification)).toBe('passed')
   if(!capture.positioned)throw new Error('The Class owning boundary was not observed')
   const p=capture.positioned,note=p.notes[0]!,node=p.classes.find(c=>c.id===note.for)!
   expect(p.title?.text).toBe('Class compact 15')
