@@ -790,7 +790,7 @@ dropped one; three survived, one important and two minor.
 - **How to confirm:**
   - The two tests above, and the G1 digest over 656 diagrams, are unchanged.
   - No `hasOnlyXmlCharacters` or `xmlValid` remains in `src/basalt/svg`.
-- Response:
+- Response: done on `basalt/certify-b`. Basalt's one attribute escape is now `escapeWrittenAttr` (`leaves.ts`: `escapeAttr(xmlCarriableText(v))`), used by the leaf, connector and document writers. `xmlCarriableChunks`, `repaired`, the `xml` observers, `writeSvgDocument`'s `observe` option and every `xmlValid` field are gone; no `hasOnlyXmlCharacters` or `xmlValid` remains in `src/basalt/svg`. The two tests pass, and both fail with the repair removed from the escape. G1 digest unchanged (`5c26de4c5e29c74a`, 1312 renders).
 
 ### R6-3 (minor): W2.1 and W2.2 left 12 dead functions and a duplicate shape table in `renderer.ts`
 
