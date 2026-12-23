@@ -19,17 +19,31 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { buildShadowDefs, createCommonPaletteCssResolver } from '../../theme.ts'
 import { createGeometrySlab } from '../core/slab.ts'
 import { refuse } from './graph-presentation.ts'
-import { deepFreeze } from '../../shared/plain-data.ts'
 
 /** One marker resource as the writer emits it: bytes, source accounting and
- * written facts. Requests with equal inputs share one build, so it is frozen. */
-interface BuiltMarker { readonly svg: string; readonly backendSvg?: string; readonly source: SourceMarkerLiteral; readonly definition: WrittenMarkerDefinition }
+ * written facts. Requests with equal inputs share one build, so it holds plain
+ * data only: a closure here would keep the building request's drawing alive. */
+interface BuiltMarker {
+  readonly svg: string
+  readonly backendSvg?: string
+  readonly source: Pick<SourceMarkerLiteral, 'id' | 'characters' | 'trimmedCharacters'> & Readonly<{ tags: readonly Pick<SourceMarkerLiteral['tags'][number], 'name' | 'attributeCount'>[] }>
+  readonly definition: WrittenMarkerDefinition
+}
 /** A marker's build follows from its descriptor, the writer options and, at
  * the final boundary, the palette function that spells its paints. Builds are
  * kept per palette function (a pure function, so one object gives one
  * spelling), then by the descriptor and options as JSON. A key holding `null`
  * may stand for a non-finite number, so such a marker is built every time. */
 const builtMarkers = new WeakMap<object, Map<string, BuiltMarker>>(), UNPAINTED = {}, BUILT_MARKERS = 256
+
+/** One request's reader of a built marker's source accounting. */
+function markerLiteral(source: BuiltMarker['source']): SourceMarkerLiteral {
+  const literal: SourceMarkerLiteral = { ...source, tags: source.tags.map(tag => ({ ...tag, marker() {
+    if (tag.name !== 'marker') refuse()
+    return { id: source.id, ended: true, bytes: () => literal }
+  } })) }
+  return literal
+}
 
 export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean; boundary?: 'backend' | 'final' }> = {}, captureBackend = false, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>): WrittenGraphConnectors {
   if (Object.keys(options).some(key => !['idPrefix', 'compact', 'boundary'].includes(key))) refuse()
@@ -78,15 +92,16 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
       built = buildMarker(marker, original)
       if (builds && !key.includes('null')) { if (builds.size >= BUILT_MARKERS) builds.clear(); builds.set(key, built) }
     }
-    markerLiterals.set(original, built.source)
+    const source = markerLiteral(built.source)
+    markerLiterals.set(original, source)
     markerBindings.set(marker.id, ({ definition: markerDefinitions.length, id: built.definition.id }))
     markerDefinitions.push(built.definition)
-    return built
+    return { svg: built.svg, backendSvg: built.backendSvg, source }
   })
   function buildMarker(marker: RecordedGraphConnectors['markers'][number], original: MarkerDescriptor): BuiltMarker {
     const id = resourceId(marker.id), numbers: Record<string, number> = {}
-    const sourceTags: DirectPaintDefinitionTag<SourceMarkerLiteral>[] = []
-    let sourceCharacters = 0, trimmedCharacters = 0, sourceMarker: SourceMarkerLiteral | undefined
+    const sourceTags: Array<BuiltMarker['source']['tags'][number]> = []
+    let sourceCharacters = 0, trimmedCharacters = 0
     type Attribute = Readonly<{ name: string; emitted: string; encoded?: string; source(write: (part: string) => void): void; points?: readonly Readonly<{ x: number; y: number }>[] }>
     const attribute = (name: string, value: string | number): Attribute => {
       const encoded = final && commonColors && (name === 'fill' || name === 'stroke') ? commonColors.css(escapeAttr(String(value))) : undefined
@@ -109,10 +124,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
         svg += `${attr.name}="${encoded}"`
       })
       backendLines?.push(backendLine)
-      sourceTags.push(({ name: tag, attributeCount: attrs.length, marker() {
-        if (tag !== 'marker' || !sourceMarker) refuse()
-        return { id: marker.id, ended: true, bytes: () => sourceMarker! }
-      } }))
+      sourceTags.push({ name: tag, attributeCount: attrs.length })
       return svg
     }
     const lines = visitMarkerResource(original, {}, {
@@ -153,9 +165,8 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     // Source and required output share these original join events. Source
     // counts retain original whitespace even when final compaction removes it.
     let svg = '', backendSvg = '', backendAt = 0; visitMarkerResourceRosterParts(lines, part => { sourceCharacters += part.length; trimmedCharacters += part.length; svg += compact ? '' : part; if (backendLines) backendSvg += part }, value => { svg += value; if (backendLines) backendSvg += backendLines[backendAt++]! })
-    sourceMarker = ({ id: marker.id, characters: sourceCharacters, trimmedCharacters, tags: (sourceTags) })
     const definition: WrittenMarkerDefinition = ({ id, declaredShape: marker.shape, width: numbers.markerWidth!, height: numbers.markerHeight!, refX: numbers.refX!, refY: numbers.refY!, orient: 'auto', coordinateSpace: 'marker-local', units: ({ ...(marker.units ? { attribute: marker.units } : {}), effective: marker.units ?? 'strokeWidth' }), ownAttributes: MARKER_CONTAINER_ABSENCE, elements: (facts) })
-    return deepFreeze({ svg, source: sourceMarker, definition, ...(captureBackend ? { backendSvg } : {}) })
+    return { svg, source: { id: marker.id, characters: sourceCharacters, trimmedCharacters, tags: sourceTags }, definition, ...(captureBackend ? { backendSvg } : {}) }
   }
   const sourceShadow = buildShadowDefs(recorded.colors), shadow = sourceShadow.replace('id="bm-shadow"', `id="${resourceId('bm-shadow')}"`)
   const actualShadow = compact ? shadow.trimStart().replace(/\n\s*/g, '') : shadow
