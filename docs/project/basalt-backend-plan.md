@@ -1591,6 +1591,39 @@ if a family's Basalt path is not faster than its current one.
       record in one row on identical bytes, under a newer Chromium (158
       against 154).
 
+38. The order of work after the Flowchart and State cutover (owner
+    decision, 23 December 2026). This replaces §9's stage A2 as written.
+    - **Evidence.**
+      - Routing is 46% of a Basalt render and 48% of the current
+        pipeline's. The route-pass table found about 6% of same-output
+        savings and no large one; three are taken on the `route-savings`
+        lane (about 5% together on diagrams with edges), and two were
+        refused because they change output on constructed graphs.
+      - The second placement costs 11% of render time on 8 real diagrams.
+        A study over all 656 real diagrams and 4,000 generated ones found
+        no predictor of the winner that holds outside the six real
+        comparisons, and making the usual winner the default redraws 33
+        real diagrams, 16 of them worse. The comparison stays.
+      - Mermaid 13 renders the corpus in about a twentieth of the time. It
+        routes inside the layered layout and has no counterpart to the lane
+        proofs, arrival trials, caption seating or placement comparison.
+      - W5.12 (one measured-text table per request) closed with no change:
+        repeats cost 0.4% of a Flowchart or State render.
+    - **Order.**
+      1. Cut over the eight families already on Basalt: Class, ER,
+         Architecture, C4, Block, Agentflow, Usecase and Swimlane. This is
+         gates, receipts and packaging, and deletes the old layout code of
+         those families.
+      2. Measure symbols and emoji, so that `layoutSafety: 'strict'` no
+         longer refuses the 22 real diagrams (3%) whose labels hold
+         characters outside the measured set. This brings forward part of
+         what decision 29 deferred.
+      3. Hold the port of the other 23 families and their four new kits.
+         Their cost is not in what Basalt rebuilt. It is reconsidered when
+         steps 1 and 2 are done.
+    - **Not opened.** No geometry-changing work (Phase B) starts from this
+      decision.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
