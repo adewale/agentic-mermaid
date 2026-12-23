@@ -548,8 +548,8 @@ revision. A lane reports each as passed, failed or not run.
 | G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
-| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs (`cold.mjs paired cold corpus`; decision 16). (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. |
-| G8 payload | Compressed startup and lazy payloads within the ceilings in `scripts/build/browser-lazy-budgets.json` (raised 20% by decision 16), measured on the actual request graph; the synchronous bundles within 20% of their pre-Basalt size (decision 16). |
+| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs (`cold.mjs paired cold corpus`, which times both paths twice per round in a seeded shuffled order; decision 16). (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). |
+| G8 payload | Compressed startup and lazy payloads within the ceilings in `scripts/build/browser-lazy-budgets.json` (raised 20% by decision 16), measured on the actual request graph (`bun run check:browser-lazy`). The synchronous bundles (the ESM entries index, ascii and svg, each with the chunks it imports statically, and the browser IIFE), built from the published tsup configuration and gzipped at level 9, stay within 120% of their size at the pre-Basalt tree 9dd3e47 (`bun run check:browser-sync`; decision 16). |
 
 **Programme target** (owner decision, 21 December 2026). The ideal is Agentic
 Mermaid ÷ Mermaid 13 warm time ≤ 1.25 as a geometric mean across families, no
@@ -1168,6 +1168,12 @@ if a family's Basalt path is not faster than its current one.
       measured against their size at `9dd3e47`, before the Basalt work.
     - **G7 outliers.** A real diagram counts against G7(a) only if it is
       beyond the A/A band in each of two runs.
+    - **G7 timing order.** G7 is measured with balanced order: each round
+      times public, Basalt, public and Basalt in a seeded shuffled order.
+      The earlier fixed rotation (public, Basalt, public) timed Basalt
+      only ever after a public render. A render is faster after one of
+      the same path, so that rotation read Basalt 8–10% slower on the same
+      code. Paired readings before 23 December 2026 carry that bias.
     - **Certifier.** W2.3 is reversed unless keeping it makes things
       better. The Basalt paint certifier's gains and decision 15's own-work
       budget move into the shared certifier as options, and the fork and
@@ -1180,6 +1186,40 @@ if a family's Basalt path is not faster than its current one.
       pixel layout or Scene admission.
     - **Paint geometry.** Paint geometry is derived once and shared between
       drawing-time inspection and the checker.
+
+17. Shared direct-drawing path (owner decisions, 23 December 2026). These
+    apply now, to the 23 families still on the current pipeline, without
+    waiting for A2.
+    - **Owned-data charge.** `payOwnedDrawingData` (`src/scene/owned-data.ts`)
+      walks every property of data the renderer has just built, only to
+      charge work units: 10.7% of a sequence render and 5.7% of pie. It is
+      replaced by a counted charge of the same kind, made once, as decision
+      11 does for Basalt. Receipts may change in `checks.operations` only.
+    - **Decision 8 extends to the shared direct-drawing writer.** Our own
+      direct drawing is no longer re-validated as a Scene or re-scanned
+      after it is written: Scene validation is up to 11.6% of sequence, and
+      `finishBackendGraphicalDrawing` (`scanStartTags` and the
+      output-security walk) is 11.9–12.5%.
+    - **What carries the guarantees instead.** Admission and the writer's
+      one escape do, as §4.5 describes, proven at the writer by tests.
+    - **What keeps its checks.** Output this code did not write: external
+      or optional backends, and passed-through markup.
+
+18. Terminal receipts carry no pixel connector evidence (owner decision, 23
+    December 2026). Decision 16 takes pixel layout and Scene admission out
+    of the terminal receipt path.
+    - **What changes.** For built-in families, `terminalStyle.connectorProjection`
+      reports `not-evaluated`, and terminal receipts no longer carry the
+      `TERMINAL_CONNECTOR_*` diagnostics. That evidence described a pixel
+      drawing the terminal never makes.
+    - **What is unchanged.** Terminal text is byte-identical. Extension
+      families keep the admitted connector projection, which their
+      `renderAscii` may read.
+    - **Measured.** Over the real corpus, a terminal render with its receipt
+      takes 0.40× the time cold and 0.49× warm. Heap after GC falls from
+      105–113 MB to 82 MB.
+    - **Later.** A terminal-native connector check built from the cell
+      document can be added as its own package.
 
 ## 11. Sources
 

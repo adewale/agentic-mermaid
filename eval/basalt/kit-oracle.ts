@@ -46,6 +46,9 @@ const cacheChild = value('--cache-child') as 'AB' | 'BA' | undefined
 // Read at module load by src/elk-instance.ts and src/experimental-performance.ts.
 if (!cacheChild) { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
 
+// No shipped entry loads Basalt while the switch is off (review R7-2): the
+// oracle installs the graph kit before it turns the switch on.
+await import('../../src/basalt/graph-kit.ts')
 const { renderMermaidSVGWithReceipt, renderResolvedScene } = await import('../../src/index.ts')
 const { renderMermaidPNG, layoutMermaidWithReceipt, verifyMermaid } = await import('../../src/agent/index.ts')
 const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-lazy.ts')
