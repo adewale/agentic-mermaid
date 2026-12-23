@@ -2158,18 +2158,17 @@ describe('Basalt authentic final output gate', () => {
     }
   })
 
-  test('actual illegal XML attribute scalars keep original final refusal; illegal palette scalars are refused at admission', () => {
-    for (const value of ['\u0000', '\v', '\f', '\ud800', '\ufffe']) {
+  test('illegal XML attribute scalars are written as the inert characters the public render writes; illegal palette scalars are refused at admission', () => {
+    for (const [value, written] of [['\u0000', '?'], ['\v', '?'], ['\f', '?'], ['\ud800', '\ufffd'], ['\ufffe', '\ufffd']] as const) {
       const request = nativeRouteRequest('flowchart LR\nA[Original label]'), recorded = recordRouteGraphDocument(request.state, request.canvas, request.request)
       const event = recorded.events.find(event => event.kind === 'open' && event.wrapper.kind === 'node')
       if (!event || event.kind !== 'open') throw new Error('Missing actual node wrapper')
       // Exercise the writer's scalar sink, independently of caller admission.
       Object.assign(event.wrapper, { publicId: `Actual${value}ID` })
       const output = writeFinalGraphSvg(recorded)
-      expect(output.svg).toContain(`Actual${value}ID`)
-      const error = 'OutputSecurityPolicy rejected an invalid SVG document envelope'
-      expect(() => applyOutputSecurityPolicy(output.svg)).toThrow(error)
-      expect(() => finishWrittenGraphSvg(output)).toThrow(error)
+      expect(output.svg).toContain(`data-id="Actual${written}ID"`)
+      expect(() => applyOutputSecurityPolicy(output.svg)).not.toThrow()
+      expect(finishWrittenGraphSvg(output).svg).toBe(output.svg)
     }
     // A colour holding a character XML cannot carry (VT is not even CSS
     // whitespace; FF is, but XML forbids it) is refused where it is admitted,
@@ -2273,6 +2272,32 @@ describe('Basalt authentic final output gate', () => {
     }
   })
 
+  test('a floating State note is written as a node read as a note, as the public render writes it', () => {
+    for (const source of ['stateDiagram-v2\nnote "x" as N1', 'stateDiagram-v2\nA --> B\nnote "floating" as N1\nnote right of A: attached', 'stateDiagram-v2\nstate G {\n  X --> Y\n  note "inner" as N2\n}\nnote "outer" as N1'])
+      for (const options of [{}, { compact: true, idPrefix: 'p-', style: 'look:tufte' }] as RenderOptions[]) {
+        const value = nativeRouteRequest(source, options), output = writeRouteGraphSvg(value.state, value.canvas, value.request)
+        expect(finishWrittenGraphSvg(output).svg).toBe(renderMermaidSVG(source, options))
+        expect(output.svg).toContain('data-floating-note-id="N1" data-role="note"')
+        expect(certifyWrittenGraphPaint(output).status).toBe('passed')
+      }
+  })
+  test('characters XML cannot carry in authored ids are written as the public render writes them', () => {
+    for (const source of ['stateDiagram-v2\n  \ud800\u202e --> B', 'stateDiagram-v2\n  s1: x\ud83d\ude00y\n  s1 --> s2: a\udfffb'])
+      for (const options of [{}, { compact: true, idPrefix: 'p-' }] as RenderOptions[]) {
+        const value = nativeRouteRequest(source, options)
+        expect(finishWrittenGraphSvg(writeRouteGraphSvg(value.state, value.canvas, value.request)).svg).toBe(renderMermaidSVG(source, options))
+      }
+  })
+  test('a written graph without its own captured header read stays unknown', () => {
+    const value = nativeRouteRequest('flowchart LR\nA --> B')
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    expect(certifyWrittenGraphPaint(writeFinalGraphSvg(recorded)).status).toBe('passed')
+    const { capturedHeader: _captured, ...program } = recorded.paint.program
+    recorded.paint = { ...recorded.paint, program }
+    const output = writeFinalGraphSvg(recorded)
+    expect(output.inputs.sourceEmission.uncertain).toBe(true)
+    expect(certifyWrittenGraphPaint(output).status).toBe('unverified')
+  })
   test('keeps a genuine known paint failure failed after security and hashing', () => {
     const value = nativeRouteRequest('flowchart LR\nA[Wide actual target] -->|Covered| B', {}, {}, state => {
       const row = state.nodes[0]!, body = state.box(row.box)

@@ -50,6 +50,8 @@ const { renderMermaidSVGWithReceipt, renderResolvedScene } = await import('../..
 const { renderMermaidPNG, layoutMermaidWithReceipt, verifyMermaid } = await import('../../src/agent/index.ts')
 const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-lazy.ts')
 const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
+const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
+const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
 const basaltClass = await import('../../src/basalt/families/class/index.ts')
 const { installBasaltClassKit } = await import('../../src/svg-family-hooks/class.ts')
 const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
@@ -139,10 +141,12 @@ function declineReason(request: ResolvedRenderRequest): string {
 }
 
 /** Arm B: the public call with the graph-kit switch on. The switch is
- * global, so it stays on across the lazy entry's awaits. */
+ * global, so it stays on across the lazy entry's awaits. Positioned consumers
+ * get the Scene adapter for the synchronous part, as the switch will once the
+ * positioning seam's selection has an installed default. */
 async function basaltOn<T>(run: () => T | Promise<T>): Promise<T> {
   selectBasaltGraphKit(true)
-  try { return await run() } finally { selectBasaltGraphKit(false) }
+  try { return await withBasaltGraphLayout(run) } finally { selectBasaltGraphKit(false) }
 }
 
 // Class: Basalt serves through the family's hooks (every output), not a
@@ -175,14 +179,21 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
   }
   if (kind.scope === 'sync') {
     const facets = await basaltOn(() => {
-      const selected = stagedGraphicalRenderer()
+      const selected = stagedGraphicalRenderer(), layout = stagedGraphLayout()
       if (!selected) throw new Error('The graph-kit switch installed no staged renderer')
+      // A request the SVG writer declines may still take Basalt's layout (the Scene adapter).
+      const render = () => layout ? withStagedGraphLayout((request, layoutSource) => {
+        let value: ReturnType<typeof layout> | undefined
+        try { value = layout(request, layoutSource) } catch (error) { served = true; consulted = true; throw error }
+        if (value) { served = true; consulted = true }
+        return value
+      }, () => kind.public(source)) : kind.public(source)
       return withStagedGraphicalRenderer((request, diagnostics) => {
         let output: ReturnType<typeof selected> | undefined
         try { output = selected(request, diagnostics) } catch (error) { served = true; consulted = true; throw error }
         record(output, request)
         return output
-      }, () => kind.public(source))
+      }, render)
     })
     return { facets, service: service() }
   }

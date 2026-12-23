@@ -1,13 +1,13 @@
 /** Class finishing on the slab: the repairs that move geometry after ELK
  * (title band, contact projection, arrivals beside namespace titles, note and
- * annotation seats) in the positioned pipeline's order. Moved from
- * src/class/layout.ts, owned-surfaces.ts, elk-contacts.ts and
- * annotation-seats.ts, then the final checks (checks.ts). Inputs whose
- * header-route repair or self-contact construction would act, or that would
- * need the rounded header-peer proof, are declined (ClassDecline). */
+ * annotation seats, self-loop contacts, header-route repair) in the
+ * positioned pipeline's order. Moved from src/class/layout.ts,
+ * owned-surfaces.ts, elk-contacts.ts and annotation-seats.ts, then the final
+ * checks (checks.ts, header-lanes.ts). */
 import { classInterfaceMarker } from '../../../class/interface-occurrences.ts'
 import { CLASS_TEXT_CANDIDATE_LIMIT, classEndpointTextCandidates, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y, type ClassMarkerPiece } from '../../../class/relationship-paint.ts'
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
+import { writtenCoordinateGapLessThan } from '../../../layout/measured-route-safety.ts'
 import { simplifyOrthogonal } from '../../../layout/orthogonal-polyline.ts'
 import { connectorMarkerPaintRegions } from '../../../scene/bounds.ts'
 import { connector } from '../../../scene/marks.ts'
@@ -21,14 +21,10 @@ import { assertFinalSharpContacts, assertOwnedSurfaces } from './checks.ts'
 import { CLASS_METRICS as M, cardinalityText, roleText } from './model.ts'
 import { CLASS_NOTE_ADJACENT, noteFramesClear, rankedNoteSeats } from './notes.ts'
 import { boxOf, type ClassPlacement, frameTitleBlock, placeClassTitle, pointOf, routePoints, seatCardinalities } from './place.ts'
-import { chargeClassWork, type ClassWork, compareWrittenSum, emitted, emittedBox, emittedPoint, expanded, frameHeader, HEADER_DETOUR_GAP, markerEntersBox, markerPaint, routeBreaksHeader, segmentEntersBox } from './surfaces.ts'
+import { assertHeaderPeersClear, carrierSupport, HEADER_ESCAPE_GAP, newRoundedCornersClear, repairHeaderRoutes, supportMayMeet } from './header-lanes.ts'
+import { chargeClassWork, type ClassWork, compareWrittenSum, emitted, emittedBox, emittedPoint, HEADER_DETOUR_GAP, markerEntersBox, markerPaint, segmentEntersBox } from './surfaces.ts'
 
 /** Basalt does not serve this input yet; the public path does. */
-export class ClassDecline extends Error {
-  constructor(reason: string) { super(`Basalt class declines: ${reason}`); this.name = 'ClassDecline' }
-}
-
-const HEADER_ESCAPE_GAP = 8
 type Sized = Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>
 
 /** A sum of two written fields that the writer can spell exactly, or undefined. */
@@ -57,8 +53,8 @@ function movePoint(p: ClassPlacement, at: number, x: number, y: number): void {
   p.slab.setPoint(at, { owner: q.owner[at]!, role: q.role[at]!, x, y })
 }
 /** Card geometry plus the fields the surface rules read. */
-interface CardView extends Rectangle { id: string; isInterface: boolean; headerHeight: number; labelBlock: PixelTextBlock; interfaceBox?: Rectangle }
-function cards(p: ClassPlacement): CardView[] {
+export interface CardView extends Rectangle { id: string; isInterface: boolean; headerHeight: number; labelBlock: PixelTextBlock; interfaceBox?: Rectangle }
+export function cards(p: ClassPlacement): CardView[] {
   return p.cards.map(card => {
     const cls = p.model.diagram.classes[card.node]!
     return { ...boxOf(p.slab, card.box), id: cls.id, isInterface: !!cls.isInterface, headerHeight: card.headerHeight, labelBlock: roleText(p.model, resolveLabelContent(cls.label, cls.labelContent), 'node'), ...(card.interfaceBox !== undefined ? { interfaceBox: boxOf(p.slab, card.interfaceBox) } : {}) }
@@ -96,8 +92,7 @@ const pay = (work: ClassWork, strategy: string, message: string) => (): void => 
 /** Exact raw rectangle/normal contacts, retained before the title translation. */
 function retainContacts(p: ClassPlacement, work: ClassWork): Contact[] {
   const charge = pay(work, 'class-elk-contact', 'Class contact projection proof work limit'), contacts: Contact[] = []
-  for (let i = 0; i < p.cards.length; i++) charge()
-  const index = new Map(p.cards.map((card, at) => [p.model.diagram.classes[card.node]!.id, at]))
+  const index = new Map(p.cards.map((card, at) => { charge(); return [p.model.diagram.classes[card.node]!.id, at] }))
   for (const [ri, rel] of p.model.diagram.relationships.entries()) for (const from of [true, false]) {
     charge()
     const at = index.get(from ? rel.from : rel.to), points = routePoints(p.slab, p.routes[ri]!.path)
@@ -122,11 +117,10 @@ function projectContacts(p: ClassPlacement, contacts: readonly Contact[], work: 
     const face = addWritten(node[axis], size)
     if (face === undefined) throw new LayoutCertificationError([{ strategy: 'class-elk-contact', violations: ['Exact written Class rectangle face is not representable'] }])
     if (!(Number(formatSvgNumber(b[axis])) > face) || Number(formatSvgNumber(b[other])) !== Number(formatSvgNumber(a[other]))) throw new LayoutCertificationError([{ strategy: 'class-elk-contact', violations: ['Written Class contact has no outward lead'] }])
-    charge()
     updates.push({ route, from, axis, value: face })
   }
-  for (let i = 0; i < updates.length; i++) charge()
   for (const { route, from, axis, value } of updates) {
+    charge()
     const points = routePoints(p.slab, p.routes[route]!.path), at = from ? 0 : points.length - 1
     points[at] = { ...points[at]!, [axis]: value }
     setRoute(p, route, points)
@@ -190,26 +184,67 @@ function seatArrivalsBesideTitles(p: ClassPlacement): Set<number> {
   return moved
 }
 
-/** The header-route repair acts only on a route that breaks a header band. */
-function declineHeaderRepair(p: ClassPlacement): void {
-  if (!p.frames.length) return
-  const style = p.model.style
-  for (const frame of p.frames) {
-    const header = frameHeader(p, frame), band = expanded({ x: header.x, y: header.y, width: header.width, height: header.headerHeight }, style.lineWidth / 2)
-    for (const route of p.routes) if (routeBreaksHeader(header, band, routePoints(p.slab, route.path), style)) throw new ClassDecline('a relationship needs the namespace header-route repair')
-  }
-}
-
-/** A self loop the ELK contact constructor would rebuild. */
-function declineSelfContacts(p: ClassPlacement): void {
+/** Rebuild a sharp, unmarked, unlabelled self loop whose solver legs are
+ * diagonal as a rectangular loop from its literal endpoint face and its
+ * existing parallel inner support (new geometry, not a tolerance). Returns
+ * the rebuilt relationships. */
+export function constructSelfContacts(p: ClassPlacement, work: ClassWork): Set<number> | undefined {
   const style = p.model.style
   if (style.edgeBendRadius !== 0 || style.cornerRadius !== 0) return
+  const charge = pay(work, 'class-elk-contact', 'Class contact projection proof work limit'), w = (value: number): number => Number(formatSvgNumber(value))
+  let changed: Set<number> | undefined
   for (const [ri, rel] of p.model.diagram.relationships.entries()) {
+    charge()
     if (rel.from !== rel.to || rel.markerAt !== 'none' || rel.label !== undefined || rel.fromCardinality !== undefined || rel.toCardinality !== undefined) continue
     const points = routePoints(p.slab, p.routes[ri]!.path)
     if (points.length !== 4) continue
     const [A, B, C, D] = points as [Point, Point, Point, Point]
-    if (!((A.x === B.x || A.y === B.y) && (C.x === D.x || C.y === D.y))) throw new ClassDecline('a self relationship needs the ELK contact constructor')
+    if ((A.x === B.x || A.y === B.y) && (C.x === D.x || C.y === D.y)) continue
+    const card = cardById(p, rel.from)
+    if (!card || card.isInterface) continue
+    charge()
+    if (![A.x, A.y, B.x, B.y, C.x, C.y, D.x, D.y, card.x, card.y, card.width, card.height, style.lineWidth].every(Number.isFinite) || !(card.width > 0 && card.height > 0 && style.lineWidth > 0)) continue
+    const a = { x: w(A.x), y: w(A.y) }, b = { x: w(B.x), y: w(B.y) }, c = { x: w(C.x), y: w(C.y) }, d = { x: w(D.x), y: w(D.y) }
+    if ((a.x === b.x || a.y === b.y) && (c.x === d.x || c.y === d.y)) continue
+    const x = w(card.x), y = w(card.y), width = w(card.width), height = w(card.height)
+    let axis: 'x' | 'y' | undefined, sign = 0
+    // Strict cross-coordinate interior excludes corners and ambiguous normals.
+    if (a.x === d.x && a.y > y && d.y > y && compareWrittenSum(a.y, y, height) < 0 && compareWrittenSum(d.y, y, height) < 0) {
+      if (a.x === x) { axis = 'x'; sign = -1 } else if (compareWrittenSum(a.x, x, width) === 0) { axis = 'x'; sign = 1 }
+    } else if (a.y === d.y && a.x > x && d.x > x && compareWrittenSum(a.x, x, width) < 0 && compareWrittenSum(d.x, x, width) < 0) {
+      if (a.y === y) { axis = 'y'; sign = -1 } else if (compareWrittenSum(a.y, y, height) === 0) { axis = 'y'; sign = 1 }
+    }
+    if (!axis) continue
+    const cross = axis === 'x' ? 'y' : 'x'
+    if (b[axis] !== c[axis] || Math.sign(b[axis] - a[axis]) !== sign || a[cross] === d[cross] || Math.sign(c[cross] - b[cross]) !== Math.sign(d[cross] - a[cross])) continue
+    // Already-written outward geometry is kept byte for byte.
+    if (a[cross] === b[cross] && c[cross] === d[cross]) continue
+    charge()
+    if (writtenCoordinateGapLessThan(formatSvgNumber(a[cross]), formatSvgNumber(d[cross]), formatSvgNumber(w(style.lineWidth))) !== false) continue
+    const first = { x: B.x, y: B.y }, last = { x: C.x, y: C.y }
+    first[cross] = A[cross]; last[cross] = D[cross]
+    last[axis] = first[axis]
+    setRoute(p, ri, [A, first, last, D])
+    ;(changed ??= new Set()).add(ri)
+  }
+  return changed
+}
+/** On the final geometry, each rebuilt loop is still a rectangular loop
+ * whose legs are a stroke apart and whose envelope meets no marker. */
+export function assertSelfContactsClear(p: ClassPlacement, changed: ReadonlySet<number> | undefined, work: ClassWork): void {
+  if (!changed?.size) return
+  const charge = pay(work, 'class-elk-contact', 'Class contact projection proof work limit')
+  const refuse = (): never => { throw new LayoutCertificationError([{ strategy: 'class-elk-contact', violations: ['Constructed Class self contact has unproved final support'] }]) }
+  const width = Number(formatSvgNumber(p.model.style.lineWidth)), markers = markerPaint(p, charge)
+  for (const ri of changed) {
+    charge()
+    const points = routePoints(p.slab, p.routes[ri]!.path)
+    if (points.length !== 4) refuse()
+    const [a, b, c, d] = points.map(q => { charge(); return emittedPoint(q) }) as [Point, Point, Point, Point], vertical = a.x === b.x
+    if (vertical ? b.y !== c.y || c.x !== d.x || a.y !== d.y || a.x === d.x || a.y === b.y : a.y !== b.y || b.x !== c.x || c.y !== d.y || a.x !== d.x || a.y === d.y || a.x === b.x) refuse()
+    if (writtenCoordinateGapLessThan(formatSvgNumber(vertical ? a.x : a.y), formatSvgNumber(vertical ? d.x : d.y), formatSvgNumber(width)) !== false) refuse()
+    const supports = [[a, b], [b, c], [c, d]].map(segment => carrierSupport(segment, width, charge))
+    for (const marker of markers) for (const support of supports) if (supportMayMeet(support, marker.box, charge)) refuse()
   }
 }
 
@@ -261,7 +296,7 @@ function circlePolygon(cx: number, cy: number, r: number, points: readonly Point
   }
   return area !== 0 && inside
 }
-function carrierEntersMarker(a0: Point, b0: Point, pieces: readonly ClassMarkerPiece[], width: number): boolean {
+export function carrierEntersMarker(a0: Point, b0: Point, pieces: readonly ClassMarkerPiece[], width: number): boolean {
   const a = emittedPoint(a0), b = emittedPoint(b0), dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy), half = width / 2
   if (!length || !(half > 0)) return false
   const nx = (-dy / length) * half, ny = (dx / length) * half
@@ -287,7 +322,6 @@ const noteReach = (note: Sized, node: Sized): number => Math.hypot(Math.max(0, n
 function repairNoteSeats(p: ClassPlacement, work: ClassWork): void {
   if (!p.notes.length) return
   const style = p.model.style, padding = M.padding
-  if (style.edgeBendRadius > 0) throw new ClassDecline('rounded routes beside notes need the rounded-corner proof')
   const charge = pay(work, 'class-owned-note', 'Class note proof work limit')
   const titleBlock = p.title?.block, minimumTop = Math.max(padding, p.title && titleBlock ? p.title.y + titleBlock.height / 2 + DIAGRAM_TITLE_GAP : padding)
   const frames = () => p.frames.map(frame => ({ ...boxOf(p.slab, frame.box) }))
@@ -303,6 +337,7 @@ function repairNoteSeats(p: ClassPlacement, work: ClassWork): void {
     if (fixed.some(box => { charge(); return overlapsWritten(note, box) }) || paint.some(m => { charge(); return markerEntersNote(m.pieces, note) })) return false
     if (!noteFramesClear(note, frames(), all.find(c => { charge(); return c.id === note.for }), charge)) return false
     for (const route of p.routes) { const points = routePoints(p.slab, route.path); for (let i = 1; i < points.length; i++) { charge(); if (roundedHit(points[i - 1]!, points[i]!, note, 2)) return false } }
+    if (style.edgeBendRadius > 0) for (const route of p.routes) { charge(); if (!newRoundedCornersClear(routePoints(p.slab, route.path), [], [note], [], style, charge)) return false }
     if (note.targetX !== undefined && note.targetY !== undefined) {
       const a = { x: note.targetX, y: note.targetY }, b = { x: note.noteX ?? note.x, y: note.noteY ?? note.y + note.height / 2 }
       if (fixed.some(box => { charge(); return segmentEntersBox(a, b, box) }) || paint.some(m => { charge(); return carrierEntersMarker(a, b, m.pieces, 1) })) return false
@@ -332,7 +367,7 @@ function repairNoteSeats(p: ClassPlacement, work: ClassWork): void {
     if (!seat) throw new LayoutCertificationError([{ strategy: 'class-owned-note', violations: [`No safe note seat for ${note.for ?? 'unattached annotation'}`] }])
     const dx = Math.max(0, padding - seat.x), dy = Math.max(0, minimumTop - seat.y)
     if (!Number.isFinite(p.width + dx) || !Number.isFinite(p.height + dy)) throw new LayoutCertificationError([{ strategy: 'class-owned-note', violations: ['No finite leading room for note'] }])
-    for (let k = 0; k < Object.keys(seat).length; k++) charge()
+    charge()
     const place = p.notes[i]!
     moveBox(p, place.box, seat.x, seat.y)
     if (seat.targetX !== undefined) { if (place.target >= 0) movePoint(p, place.target, seat.targetX, seat.targetY!); if (place.anchor >= 0) movePoint(p, place.anchor, seat.noteX!, seat.noteY!) }
@@ -403,7 +438,7 @@ function repairAnnotationSeats(p: ClassPlacement, work: ClassWork, changed?: Rea
     if (rel.label) add('caption', captionAnchor(p, edge, points), captionBlock(p, edge))
     for (const side of ['from', 'to'] as const) if (rel[`${side}Cardinality`]) add(side, cardinalityAnchor(p, edge, side, points), cardinalityBlock(p, edge, side))
   }
-  const paint = markerPaint(p, charge).filter(() => { charge(); return true })
+  const paint = markerPaint(p, charge)
   const boxes: Rectangle[] = []
   if (p.title) {
     charge()
@@ -502,8 +537,8 @@ function repairAnnotationSeats(p: ClassPlacement, work: ClassWork, changed?: Rea
     if (!clearStatic(seat, point)) throw new LayoutCertificationError([{ strategy: 'class-owned-annotation', violations: ['Unproved final annotation seat'] }])
     for (const other of seats) if (other !== seat && !clearTexts(seat, point, other)) throw new LayoutCertificationError([{ strategy: 'class-owned-annotation', violations: ['Unproved final text separation'] }])
   }
-  for (let i = 0; i < seats.length; i++) charge()
   for (const seat of seats) {
+    charge()
     if (!seat.next || (seat.next.x === seat.center.x && seat.next.y === seat.center.y)) continue
     const point = { x: seat.next.x, y: seat.next.y + (seat.role === 'caption' ? RELATION_LABEL_OFFSET_Y : 0) }
     setAnchor(p, seat.edge, seat.role === 'caption' ? 'label' : `${seat.role}Cardinality`, point)
@@ -515,14 +550,13 @@ export function finishClass(p: ClassPlacement, work: ClassWork): void {
   const relationships = p.model.diagram.relationships
   for (const frame of p.frames) frame.labelBlock = frameTitleBlock(p, frame)
   const literal = p.model.paintBackendId === undefined || p.model.paintBackendId === 'backend:default'
-  if (literal) declineSelfContacts(p)
+  const selfContacts = literal ? constructSelfContacts(p, work) : undefined
   const contacts = retainContacts(p, work)
   placeClassTitle(p)
   seatInterfaceBoxes(p)
   projectContacts(p, contacts, work)
-  if (p.model.style.edgeBendRadius === 0 && p.frames.length && relationships.length && !chargeClassWork(work)) throw new LayoutCertificationError([{ strategy: 'class-final-sharp-contacts', violations: ['Class final contact capture work limit'] }])
-  const changed = seatArrivalsBesideTitles(p)
-  declineHeaderRepair(p)
+  const seated = seatArrivalsBesideTitles(p), changed = repairHeaderRoutes(p, work)
+  for (const ri of seated) changed.add(ri)
   const firstCard = (): Point | undefined => p.cards[0] ? boxOf(p.slab, p.cards[0].box) : undefined
   const reproject = (before: Point | undefined): void => { const after = firstCard(); if (after?.x !== before?.x || after?.y !== before?.y) projectContacts(p, contacts, work) }
   if (relationships.some(rel => rel.markerAt !== 'none')) {
@@ -538,7 +572,8 @@ export function finishClass(p: ClassPlacement, work: ClassWork): void {
     reproject(before)
     if (changed.size) repairAnnotationSeats(p, work, changed)
   }
+  assertSelfContactsClear(p, selfContacts, work)
   assertOwnedSurfaces(p)
-  if (p.model.style.edgeBendRadius !== 0 && changed.size) throw new ClassDecline('a rounded route seated beside a namespace title needs the header-peer proof')
-  assertFinalSharpContacts(p, work, changed.size > 0)
+  if (p.model.style.edgeBendRadius !== 0) assertHeaderPeersClear(p, changed, work)
+  assertFinalSharpContacts(p, work, changed.size > 0 || !!selfContacts?.size)
 }

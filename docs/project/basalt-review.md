@@ -635,7 +635,27 @@ in cross-examination and by the owner's session.**
   real flowchart and state diagrams, in report and strict mode and with the
   seeded defects used for W1.5. Also check the Swimlane final-check path
   (`final-cache.ts:212,219`), which neither reviewer measured.
-- Response:
+- Response: Accepted. `finalProjectionReceipt` now projects the selected
+  rows with `projectGraphFields` into plain records, before the final-family
+  wrapper as before, and assesses them with
+  `assessRenderedLayoutHardViolations`; `final-check.ts` and its guard test
+  are deleted. Evidence on the change's own branch against its base:
+  - Receipts and refusals byte-identical on all 217 real flowchart and state
+    diagrams through `assessRouteFinalLayout` and `encodeRouteFinalFields`,
+    in report and strict mode, unperturbed and with nine seeded defects
+    (node overlap, node off canvas, non-finite node, group shrink and shift,
+    edge label off canvas, edge point off canvas, all edges moved, infinite
+    point). A tenth, a label without an anchor, applied to no real diagram.
+  - The Swimlane path (`assessSwimlaneFinalLayout`, `encodeSwimlaneFinalFields`)
+    is byte-identical on the same defects. No real diagram takes it as
+    authored (its 21 sources are `swimlane-beta`), so the run used the 19 of
+    them that parse as `layout: swimlane` flowcharts plus the SDK fixture: 20
+    diagrams.
+  - Public digest and staged digest unchanged on all 656 real diagrams
+    (default and tufte, cold and warm; 2,624 of 2,624 staged equal public).
+  - Timing of the check alone, interleaved in one process: oracle over copy
+    0.962 geometric mean (95% interval 0.902–1.02), A/A 0.997 (0.979–1.023).
+    No measurable difference either way.
 
 ### R5-2 (minor): the writer still charges the original drawer's marker units and compares Basalt's data with itself
 
@@ -666,4 +686,13 @@ in cross-examination and by the owner's session.**
 - **How to confirm:** The SVG digest and the receipts are identical except
   `checks.operations` on all 434 renders. A test with a missing captured
   header still gives an unknown verdict.
-- Response:
+- Response: fixed on `basalt/writer-pass` (commit "Charge Basalt's own marker
+  units and drop the self-comparisons", R5-2). `sameFieldData` and
+  `markupCost` are deleted; `sameData` compares by identity; each marker
+  costs a constant 16 units; the header is unknown unless
+  `program.capturedHeader` is present. Over 651 renders (217 flowchart and
+  state diagrams, default, `look:tufte` and strict) the SVG digests and the
+  receipts are identical except `checks.operations` (sum down 13.3% default,
+  12.8% `look:tufte`; strict unchanged). Public digests are identical on all
+  656 real diagrams. A new test strips the captured header and gets an
+  unknown verdict; it fails before the change.

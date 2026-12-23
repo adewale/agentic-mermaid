@@ -9,6 +9,7 @@ import { withGraphPlacementInputObserver } from '../layout-engine.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
 import { placeGraph } from '../basalt/graph/place/direct.ts'
+import { withPerformanceExperiments, PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled } from '../experimental-performance.ts'
 import { extractDirectRoutes } from '../basalt/graph/route/index.ts'
 import { keepRouteGroupEndsOffCorners } from '../basalt/graph/route/extract.ts'
 import { type RouteStorage } from '../basalt/graph/route/model.ts'
@@ -16,7 +17,11 @@ import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 
-function routeSource(source: string, visit?: (state: RouteStorage, tracks?: ParallelTracks) => void, execute: () => unknown = () => renderMermaidSVG(source, { embedFontImport: false })): RouteStorage {
+// A render that another test file left in the positioned-layout cache would
+// skip graph placement, so the default source runs with that cache off.
+const renderCold = (source: string) => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'position-cache' && performanceExperimentEnabled(flag)), () => renderMermaidSVG(source, { embedFontImport: false }))
+
+function routeSource(source: string, visit?: (state: RouteStorage, tracks?: ParallelTracks) => void, execute: () => unknown = () => renderCold(source)): RouteStorage {
   const states: RouteStorage[] = []
   withGraphPlacementInputObserver(event => {
     const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()

@@ -1,7 +1,14 @@
 // Class probe: Basalt's class stages against the public class pipeline, per
 // real class diagram (eval/quality/real-diagrams.ts).
 //
-//   bun eval/basalt/class-probe.ts [--ids a,b] [--rounds N] [--json]
+//   bun eval/basalt/class-probe.ts [--ids a,b] [--rounds N] [--sources file.json]
+//
+// --sources replaces the real diagrams with a JSON list of
+// { source, options?, id? } inputs (targeted inputs for finishing stages that
+// real diagrams never reach). For each input the probe also names the
+// positioned path's finishing stages that acted on it: the header-route
+// repair, the self-loop contact construction, the rounded header-peer proof
+// and the rounded note-seat check.
 //
 // Each diagram renders once through the public API. The class layout hook's
 // request context is captured there and handed to Basalt's internal entry
@@ -30,18 +37,30 @@ const argv = process.argv.slice(2)
 const value = (name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined }
 const ids = value('--ids')?.split(',')
 const rounds = Number(value('--rounds') ?? 5)
+const sourcesFile = value('--sources')
 
 const { spyOn } = await import('bun:test')
 // Installed families copy the hook table when src/agent/families.ts loads,
 // so the capture is installed before anything imports the public API.
 const hooks = await import('../../src/render-family-hooks.ts')
 let captured: { ctx: Ctx; positioned: Positioned } | undefined
+let failedCtx: Ctx | undefined
 const original = hooks.CLASS_RENDER_HOOKS.layout
 spyOn(hooks.CLASS_RENDER_HOOKS, 'layout').mockImplementation(ctx => {
+  failedCtx = ctx as Ctx
   const result = original(ctx)
+  failedCtx = undefined
   captured = { ctx: ctx as Ctx, positioned: result.positioned as Positioned }
   return result
 })
+/** The class layout hook's refusal and Basalt's for the same request. */
+function sameRefusal(ctx: Ctx): string | undefined {
+  let publicError: unknown, basaltError: unknown
+  try { original(ctx) } catch (error) { publicError = error }
+  try { layoutBasaltClass(ctx) } catch (error) { basaltError = error }
+  const describe = (error: unknown) => error instanceof Error ? `${error.constructor.name}: ${error.message}${error.cause instanceof Error ? ` (cause ${error.cause.constructor.name}: ${error.cause.message})` : ''}` : String(error)
+  return describe(publicError) === describe(basaltError) ? undefined : `public ${describe(publicError).slice(0, 200)} basalt ${describe(basaltError).slice(0, 200)}`
+}
 // The drawing producer is swapped per render: the public one, or Basalt's.
 const drawing = await import('../../src/scene/drawing.ts')
 const originalLower = hooks.CLASS_RENDER_HOOKS.lowerScene
@@ -50,9 +69,22 @@ spyOn(hooks.CLASS_RENDER_HOOKS, 'lowerScene').mockImplementation(ctx => (basaltL
 const installed = hooks.CLASS_RENDER_HOOKS.lowerScene
 drawing.adaptOwnedSceneLowering(originalLower, installed)
 drawing.inheritDirectDrawing(originalLower, installed)
+// Which positioned-path finishing stages acted on the current render.
+const surfaces = await import('../../src/class/owned-surfaces.ts')
+const contacts = await import('../../src/class/elk-contacts.ts')
+const lanes = await import('../../src/class/header-lanes.ts')
+let stages = new Set<string>()
+const repairHeader = surfaces.repairClassHeaderRoutes
+spyOn(surfaces, 'repairClassHeaderRoutes').mockImplementation((...args) => { const changed = repairHeader(...args); if (changed.size) stages.add('header-route repair'); return changed })
+const constructSelf = contacts.constructClassElkSelfContacts
+spyOn(contacts, 'constructClassElkSelfContacts').mockImplementation((...args) => { const changed = constructSelf(...args); if (changed?.size) stages.add('self contacts'); return changed })
+const peers = lanes.assertClassHeaderPeersClear
+spyOn(lanes, 'assertClassHeaderPeersClear').mockImplementation((diagram, changed, style, charge) => { if (changed.size && style.edgeBendRadius > 0) stages.add('rounded header peers'); return peers(diagram, changed, style, charge) })
+const noteSeats = surfaces.repairClassNoteSeats
+spyOn(surfaces, 'repairClassNoteSeats').mockImplementation((diagram, style, padding, work) => { if (diagram.notes.length && style.edgeBendRadius > 0) stages.add('rounded note seats'); return noteSeats(diagram, style, padding, work) })
 const { renderMermaidSVG } = await import('../../src/index.ts')
 const { layoutClassDiagram } = await import('../../src/class/layout.ts')
-const { layoutBasaltClass, ClassDecline } = await import('../../src/basalt/families/class/index.ts')
+const { layoutBasaltClass } = await import('../../src/basalt/families/class/index.ts')
 const { boxOf, pointOf, routePoints } = await import('../../src/basalt/families/class/place.ts')
 const { basaltClassDrawing, positionedClassView } = await import('../../src/basalt/families/class/index.ts')
 const { renderClassSvg } = await import('../../src/class/renderer.ts')
@@ -63,7 +95,10 @@ const { realDiagrams } = await import('../quality/real-diagrams.ts')
 type Ctx = Parameters<typeof layoutBasaltClass>[0]
 type Positioned = ReturnType<typeof layoutClassDiagram>
 
-const diagrams = (await realDiagrams()).filter(d => d.id.startsWith('official/class:') || d.family === 'class').filter(d => !ids || ids.includes(d.id))
+type Input = { id: string; source: string; options?: Parameters<typeof renderMermaidSVG>[1] }
+const diagrams: Input[] = (sourcesFile
+  ? (await Bun.file(sourcesFile).json() as Array<{ id?: string; source: string; options?: Input['options'] }>).map((input, index) => ({ ...input, id: input.id ?? `input-${index}` }))
+  : (await realDiagrams()).filter(d => d.id.startsWith('official/class:') || d.family === 'class')).filter(d => !ids || ids.includes(d.id))
 
 const pt = (p: { x: number; y: number } | undefined) => p ? [p.x, p.y] : null
 /** The placement as the positioned fields it corresponds to. */
@@ -102,39 +137,43 @@ function firstDifference(a: unknown, b: unknown, path = ''): string | undefined 
 }
 
 /** Render once more with Basalt's layout drawing every mark. */
-function basaltSvg(source: string, ctx: Ctx): { svg: string; paint?: PaintCtx } {
+function basaltSvg(source: string, options: Input['options'], ctx: Ctx): { svg: string; paint?: PaintCtx } {
   const { placement } = layoutBasaltClass(ctx)
   let paint: PaintCtx | undefined
   const draw = basaltClassDrawing(placement)
   const lower = drawing.sceneLowering<Positioned>(<T,>(marks: DrawingFactory<T>, context: PaintCtx) => { paint = context; return draw(marks, context) })
   basaltLower = lower as never
   drawing.inheritDirectDrawing(lower, installed)
-  try { return { svg: renderMermaidSVG(source), paint } } finally {
+  try { return { svg: renderMermaidSVG(source, options), paint } } finally {
     basaltLower = undefined
     drawing.inheritDirectDrawing(originalLower, installed)
   }
 }
 const firstByte = (a: string, b: string): string => { let i = 0; while (a[i] === b[i]) i++; return `byte ${i}: basalt ${JSON.stringify(a.slice(Math.max(0, i - 30), i + 50))} public ${JSON.stringify(b.slice(Math.max(0, i - 30), i + 50))}` }
 
-const rows: Array<{ id: string; same: boolean; viewSame?: boolean; difference?: string; ctx?: Ctx; svgSame?: boolean; svgDifference?: string; paint?: PaintCtx }> = []
+const rows: Array<{ id: string; same: boolean; refused?: boolean; refusalSame?: boolean; viewSame?: boolean; difference?: string; ctx?: Ctx; svgSame?: boolean; svgDifference?: string; paint?: PaintCtx; stages: string[] }> = []
 for (const diagram of diagrams) {
   captured = undefined
+  failedCtx = undefined
+  stages = new Set()
   let publicError: string | undefined, publicSvg: string | undefined
-  try { publicSvg = renderMermaidSVG(diagram.source) } catch (error) { publicError = String(error) }
-  if (!captured) { rows.push({ id: diagram.id, same: false, difference: `no class layout (${publicError ?? 'not a class render'})` }); continue }
+  try { publicSvg = renderMermaidSVG(diagram.source, diagram.options) } catch (error) { publicError = String(error) }
+  const acted = [...stages]
+  if (!captured && failedCtx) { const difference = sameRefusal(failedCtx); rows.push({ id: diagram.id, same: false, refused: true, refusalSame: !difference, ...(difference ? { difference } : {}), stages: acted }); continue }
+  if (!captured) { rows.push({ id: diagram.id, same: false, difference: `no class layout (${publicError ?? 'not a class render'})`, stages: acted }); continue }
   const { ctx, positioned } = captured
   let difference: string | undefined
-  let declined = false
+  let failed = false
   let viewSame = false
   try {
     const run = layoutBasaltClass(ctx)
     difference = firstDifference(basaltView(run), publicView(positioned))
     viewSame = Bun.deepEquals(positionedClassView(run.placement), positioned, true)
-  } catch (error) { declined = error instanceof ClassDecline; difference = `${declined ? 'declined' : 'basalt error'}: ${String(error)}` }
-  const row: (typeof rows)[number] = { id: diagram.id, same: !difference, viewSame, ...(difference ? { difference } : {}), ...(declined ? {} : { ctx }) }
-  if (!declined && publicSvg !== undefined) {
+  } catch (error) { failed = true; difference = `basalt error: ${String(error)}` }
+  const row: (typeof rows)[number] = { id: diagram.id, same: !difference, viewSame, ...(difference ? { difference } : {}), ...(failed ? {} : { ctx }), stages: acted }
+  if (!failed && publicSvg !== undefined) {
     try {
-      const { svg, paint } = basaltSvg(diagram.source, ctx)
+      const { svg, paint } = basaltSvg(diagram.source, diagram.options, ctx)
       row.svgSame = svg === publicSvg
       if (!row.svgSame) row.svgDifference = firstByte(svg, publicSvg)
       if (paint) row.paint = paint
@@ -142,12 +181,20 @@ for (const diagram of diagrams) {
   }
   rows.push(row)
 }
-const same = rows.filter(row => row.same).length
-console.log(`layout geometry identical ${same}/${rows.length}`)
-for (const row of rows) if (!row.same) console.log(`  ${row.id}: ${row.difference}`)
-console.log(`positioned view identical ${rows.filter(row => row.viewSame).length}/${rows.length}`)
-console.log(`svg identical ${rows.filter(row => row.svgSame).length}/${rows.length}`)
-for (const row of rows) if (!row.svgSame) console.log(`  ${row.id}: ${row.svgDifference ?? row.difference}`)
+const same = rows.filter(row => row.same).length, refused = rows.filter(row => row.refused)
+if (refused.length) console.log(`refused by the class layout: ${refused.length}; Basalt refuses with the same error on ${refused.filter(row => row.refusalSame).length}`)
+console.log(`layout geometry identical ${same}/${rows.length - refused.length}`)
+for (const row of rows) if (!row.same && (!row.refused || !row.refusalSame)) console.log(`  ${row.id}: ${row.difference}`)
+console.log(`positioned view identical ${rows.filter(row => row.viewSame).length}/${rows.length - refused.length}`)
+console.log(`svg identical ${rows.filter(row => row.svgSame).length}/${rows.length - refused.length}`)
+for (const row of rows) if (!row.svgSame && !row.refused) console.log(`  ${row.id}: ${row.svgDifference ?? row.difference}`)
+const acting = new Map<string, { inputs: number; svgSame: number }>()
+for (const row of rows) for (const stage of row.stages) {
+  const entry = acting.get(stage) ?? { inputs: 0, svgSame: 0 }
+  entry.inputs++; if (row.svgSame) entry.svgSame++
+  acting.set(stage, entry)
+}
+for (const [stage, { inputs, svgSame }] of acting) console.log(`positioned-path stage acted: ${stage} on ${inputs} inputs; Basalt svg identical on ${svgSame}`)
 
 // ---------------------------------------------------------------- timing
 const timed = rows.filter(row => row.ctx)

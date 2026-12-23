@@ -337,6 +337,44 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
+- [ ] **TRANS-13 — Basalt c4 kit beside the positioned c4 pipeline**
+  (`todo`). `src/basalt/families/c4/**` holds moved copies of the c4
+  family's pixel stages until the graph-kit cutover (decision 14) deletes
+  `src/c4/layout.ts`, `routing.ts`, `compaction.ts`, `pixel-labels.ts` and
+  `renderer.ts`. `paint.ts` repeats the part of `lowerGraphDrawing`
+  (`src/renderer.ts`) that C4 reaches: header, marker definitions, title and
+  routed connectors. `PositionedC4Diagram` is declared in both layouts, and
+  `positioned-views/c4.ts` reads `c4BoundaryTitleAnchor` from the original
+  `routing.ts`. The stages still compute on the positioned graph shape, not
+  slab rows. The semantic modules (parser, config, projection, identity,
+  legend, placement) stay shared with ASCII and the agent surfaces.
+
+- [ ] **TRANS-12 — Basalt er kit beside the positioned er pipeline**
+  (`todo`). `src/basalt/families/er/**` holds moved copies of the er
+  family's stages until the graph-kit cutover (decision 14) deletes
+  `src/er/layout.ts`, `label-layout.ts` and `renderer.ts`: `ER_METRICS` and
+  `ER_STYLE` duplicate `ER` and `ER_STYLE_DEFAULTS`, and the text blocks,
+  caption seats and drawing repeat their positioned counterparts. The ELK
+  solve and the finished geometry live on the slab, and the positioned view
+  is read from it (`positioned.ts`); routing and finishing (`route.ts`)
+  still compute on the positioned er shape between the two, and move onto
+  slab rows before cutover, as the class kit's did.
+
+- [ ] **TRANS-11 — Basalt class kit beside the positioned class pipeline**
+  (`todo`). `src/basalt/families/class/**` holds moved copies of the class
+  layout's stages until the graph-kit cutover (decision 14) deletes
+  `src/class/layout.ts`, `owned-surfaces.ts`, `header-lanes.ts`,
+  `elk-contacts.ts` and `annotation-seats.ts`: `CLASS_METRICS` duplicates
+  `CLS`, `HeaderRouteCapacityError` duplicates `ClassHeaderRouteCapacityError`,
+  and `header-lanes.ts` and the self-loop contact construction in `route.ts`
+  repeat their positioned counterparts on the slab. The class model's
+  `ambientTextTable` measures under the request's installed measurement
+  profile instead of `createMeasuredTextTable`, which installs its own; it
+  goes when Basalt owns the request's measurement profile. The marker-ink
+  verdict (`ClassPlacement.markerInk`) is not yet read by any receipt; at
+  cutover an `'unverified'` verdict must make the layout certification
+  unverified, never passed (decision 15).
+
 - [ ] **TRANS-7 — Basalt writer imports of moved path and work helpers**
   (`todo`). The shared browser core no longer holds the header, lane and node
   path templates, the rounded connector projection, or the per-family work
@@ -348,17 +386,6 @@ gone from code and current docs. Dated documents may keep old words.
   because `basalt/graph/resolved-produce.ts` and `basalt/svg/direct-rectangle.ts`
   import it there. Point those imports at the new modules, then drop the
   re-export and move the graph check beside the other family checks.
-- [ ] **TRANS-8 — Flowchart/State layout input re-exported by the hook
-  modules** (`todo`). `prepareFlowchartLayoutGraph`,
-  `flowchartGraphLayoutOptions`, `prepareStateLayoutGraph` and
-  `stateGraphLayoutOptions` now live in `flowchart/layout-input.ts` and
-  `state/layout-input.ts`, so Basalt's staging no longer imports the hook
-  tables (and with them `layoutGraphSync` and the positioned projection).
-  `svg-family-hooks/{flowchart,state}.ts` still re-export them because
-  `basalt/svg/direct-rectangle.ts` imports them there and compares
-  `plan.family.layout` with the hook table. Point it at the new modules with
-  the id check `basalt/graph/resolved-produce.ts` uses, then drop the
-  re-exports.
 - [ ] **TRANS-9 — Graph placement setup re-exported by `layout-engine.ts`**
   (`todo`). The placement input (ELK graph construction, port hints, state
   note room) moved to `basalt/graph/place/setup.ts` and the candidate policy
@@ -368,8 +395,8 @@ gone from code and current docs. Dated documents may keep old words.
   `buildRoutePortHints`, `placementPortPitches`, `ELK_PORT_SPACING`,
   `graphPlacementSetup`, `graphCandidatePolicy`, `graphPlacementRoutingSetup`,
   `groupsNarrowerThanTitlesBy` and `prepareGraphLayoutText` for
-  `basalt/svg/direct-rectangle.ts`, `basalt/swimlane/place.ts`,
-  `basalt/graph/route/ports.ts` and `usecase/layout.ts`. Point those at the
+  `basalt/swimlane/place.ts`, `basalt/graph/route/ports.ts` and
+  `usecase/layout.ts`. Point those at the
   new modules, then drop the re-exports. Basalt's placement cache still keys
   and stores through `elk-instance.ts`, shared with the old path so a public
   render and a Basalt render of one graph reuse one ELK result; give Basalt

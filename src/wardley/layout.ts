@@ -4,7 +4,7 @@ import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../s
 import type { Point, RenderOptions } from '../types.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import type { Geometry } from '../scene/ir.ts'
-import { pointOnRoutingBoundary } from '../shape-outline.ts'
+import { pointOnRoutingBoundary } from '../shape-boundary-contact.ts'
 import type { WardleyBody, PositionedWardley, WardleyPlacedText, WardleyPlacedNode } from './types.ts'
 import { wardleyPipelineGroups } from './identity.ts'
 

@@ -59,19 +59,20 @@ if (scenario === 'conservative') {
   assert.ok(retained && retained.type === 'return' && retained.value !== undefined)
   console.log(JSON.stringify({ emitted: writes.mock.calls.length, checked: checks.mock.calls.length, finishedHits, status: 'unverified' }))
 } else if (scenario === 'bypass' || scenario === 'assertions') {
-  const source = 'flowchart LR\nBypassAlpha --> BypassBeta'
+  // One source per request, so none reads a layout another one cached.
+  const source = (at: number) => `flowchart LR\nBypassAlpha${at} --> BypassBeta${at}`
   const values = [
-    () => renderer.renderMermaidSVGWithReceipt(source, { embedFontImport: false, layoutSafety: 'strict' }),
-    () => executeGraphicalRequest(source, { embedFontImport: false }, 'png'),
-    () => executeGraphicalRequest(source, { embedFontImport: false }, 'svg', undefined, {}, { validate() {}, consume(_, layout) { assert.ok(layout.positioned.width > 0) } }),
-    ...(scenario === 'assertions' ? [() => renderer.renderMermaidSVGWithReceipt(source, { embedFontImport: false })] : []),
+    () => renderer.renderMermaidSVGWithReceipt(source(0), { embedFontImport: false, layoutSafety: 'strict' }),
+    () => executeGraphicalRequest(source(1), { embedFontImport: false }, 'png'),
+    () => executeGraphicalRequest(source(2), { embedFontImport: false }, 'svg', undefined, {}, { validate() {}, consume(_, layout) { assert.ok(layout.positioned.width > 0) } }),
+    ...(scenario === 'assertions' ? [() => renderer.renderMermaidSVGWithReceipt(source(3), { embedFontImport: false })] : []),
   ]
   for (const run of values) {
     let stages = 0
     const before = writes.mock.calls.length, result = withRouteStageObserver(() => stages++, () => withBasaltPublicSvg(run))
     assert.ok(result.svg.length > 0)
-    assert.equal(stages, 0)
-    assert.equal(writes.mock.calls.length, before)
+    assert.ok(stages > 0, 'the Scene adapter lays the request out on the route slab')
+    assert.equal(writes.mock.calls.length, before, 'the Basalt SVG writer declines the request')
   }
   console.log(JSON.stringify({ bypasses: values.length }))
 } else if (scenario === 'nested') {

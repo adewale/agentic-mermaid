@@ -23,7 +23,7 @@ import {
   connectorEndpointMarkerAnchors,
   connectorMidpointMarkerAnchors,
   type ConnectorMarkerAnchor,
-} from './connector-geometry.ts'
+} from './connector-contours.ts'
 import { joinMayMiter } from './stroke-joins.ts'
 
 export interface ConnectorTerminalProjectionInput {

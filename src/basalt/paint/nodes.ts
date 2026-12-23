@@ -62,15 +62,19 @@ const semanticPathBody = (node: Body): boolean => isSemanticPathShape(node.seman
 const mediaBody = (node: Body): boolean => classicBody(node) || numericSemanticBody(node) || semanticPathBody(node)
   || (node.semanticShape === 'icon' || node.semanticShape === 'image') && ['rectangle', 'rounded', 'circle'].includes(node.shape) && (node.shape !== 'rectangle' || allBorders(node))
 
-export type NodePaintProgram = 'rectangle' | 'diamond' | 'classic-numeric' | 'numeric-semantic' | 'semantic-path' | 'known-icon' | 'unknown-icon' | 'image'
+export type NodePaintProgram = 'rectangle' | 'diamond' | 'classic-numeric' | 'numeric-semantic' | 'semantic-path' | 'floating-note' | 'known-icon' | 'unknown-icon' | 'image'
 /** The one body program that paints `node`, or undefined when none does. */
 export function nodePaintProgram(node: Body & Media): NodePaintProgram | undefined {
   if (noMedia(node)) {
     if (node.shape === 'diamond' && node.semanticShape === undefined) return 'diamond'
-    if ((node.shape === 'rectangle' || node.shape === 'rounded') && node.semanticShape === undefined && allBorders(node)) return 'rectangle'
+    // Agentflow's service body is a rounded rectangle with the theme's radius.
+    if ((node.shape === 'rectangle' || node.shape === 'rounded' || node.shape === 'service') && node.semanticShape === undefined && allBorders(node)) return 'rectangle'
     if (classicBody(node)) return 'classic-numeric'
     if (numericSemanticBody(node)) return 'numeric-semantic'
     if (semanticPathBody(node)) return 'semantic-path'
+    // A State note declared on its own (`note "text" as N1`) is a node whose
+    // outline is the folded note polygon and whose role is the note's.
+    if (node.shape === 'state-note' && node.semanticShape === undefined) return 'floating-note'
     return undefined
   }
   // The icon is chosen before the image, as the source declares them.
@@ -96,12 +100,16 @@ export function isSemanticPathNodeBody(node: Body): boolean { return semanticPat
 function usesSourceFrame(node: Pick<NodePaintSource, 'shape' | 'semanticShape'>): boolean {
   if (node.semanticShape === 'icon' || node.semanticShape === 'image') return node.shape === 'rectangle' || node.shape === 'rounded'
   return node.semanticShape === undefined
-    ? ['rectangle', 'rounded', 'stadium', 'state-fork', 'state-join', 'subroutine'].includes(node.shape)
+    ? ['rectangle', 'rounded', 'service', 'stadium', 'state-fork', 'state-join', 'subroutine'].includes(node.shape)
     : ['rect', 'rounded', 'stadium', 'fr-rect', 'div-rect', 'win-pane', 'lin-rect', 'tag-rect'].includes(node.semanticShape)
 }
 /** Unnamed terminals, bars and choices have no label; history keeps H/H*. */
 export function nodeHasLabel(node: Pick<NodePaintSource, 'shape' | 'label'>): boolean {
   return !!node.label || !['state-start', 'state-end', 'state-fork', 'state-join', 'state-choice'].includes(node.shape)
+}
+/** A floating State note is a node in the graph but a note to its readers. */
+export function nodeRole(node: Pick<NodePaintSource, 'shape'>): 'node' | 'note' {
+  return node.shape === 'state-note' ? 'note' : 'node'
 }
 export function nodeChildIds(id: string): { shape: string; label: string } {
   return { shape: `node-shape:${id}`, label: `node-label:${id}` }
@@ -125,7 +133,7 @@ function selectedSurfacePaint(inlineStyle: NodePaintSource['inlineStyle'], style
 }
 function outlineFields(node: ShapeRoutingInput, id: string, style: ResolvedRenderStyle, paint = nodeShapePaint(node.inlineStyle, style)): GraphNumericNodeRecipe {
   const piece = shapeOutline(node, paint, style.cornerRadius)
-  return { id: nodeChildIds(id).shape, role: node.shape === 'state-note' ? 'note' : 'node', geometry: piece.geometry, paint: piece.paint,
+  return { id: nodeChildIds(id).shape, role: nodeRole(node), geometry: piece.geometry, paint: piece.paint,
     ...(piece.childPaints ? { childPaints: piece.childPaints } : {}), ...(piece.solid ? { solidFill: true } : {}) }
 }
 /** The label and media ink: the author's color, else the Style's text color,
@@ -155,7 +163,7 @@ function nodeGroup<T>(marks: DrawingFactory<T>, node: NodePaintSource, frame: Fr
   if (media) children.push({ indent: 2, node: media })
   if (label) children.push({ indent: 2, node: label })
   const semantic = node.semanticShape || undefined, href = includeInteraction && node.href ? node.href : undefined, floatingNoteId = node.floatingNoteId
-  const role = node.shape === 'state-note' ? 'note' : 'node'
+  const role = nodeRole(node)
   const recipe: GraphNodeGroupRecipe<T> = {
     id: `node:${node.id}`, publicId: node.id, role, className, label: node.label, shape: node.shape,
     ...(semantic ? { semanticShape: semantic } : {}), ...(href ? { href } : {}),
@@ -239,7 +247,7 @@ export function paintNode<T>(marks: DrawingFactory<T>, factories: NodePaintFacto
     case undefined: return refuse()
     case 'rectangle': {
       const frame = factories.rectangles.frame(at), paint = selectedSurfacePaint(node.inlineStyle, style)
-      const { rx, ry } = rectangleDrawingRadii(node.inlineStyle, frame.width, frame.height, rectangleShapeRadius(node.shape as 'rectangle' | 'rounded', style.cornerRadius))
+      const { rx, ry } = rectangleDrawingRadii(node.inlineStyle, frame.width, frame.height, rectangleShapeRadius(node.shape as 'rectangle' | 'rounded' | 'service', style.cornerRadius))
       const geometry: GraphRectangleGeometryProgram = write => { write('kind', 'rect'); write('x', frame.x); write('y', frame.y); write('width', frame.width); write('height', frame.height); write('rx', rx); write('ry', ry) }
       const shape = factories.rectangles.rectangle(marks, at, { id: nodeChildIds(node.id).shape, role: 'node', rx, ry, paint }, geometry)
       return labelledNode(marks, node, frame, shape, style, colors, includeInteraction)
@@ -252,7 +260,8 @@ export function paintNode<T>(marks: DrawingFactory<T>, factories: NodePaintFacto
       return labelledNode(marks, node, frame, shape, style, colors, includeInteraction)
     }
     case 'classic-numeric':
-    case 'numeric-semantic': {
+    case 'numeric-semantic':
+    case 'floating-note': {
       const frame = factories.numerics.frame(at)
       const fields = outlineFields({ ...frame, shape: node.shape, ...(node.semanticShape !== undefined ? { semanticShape: node.semanticShape } : {}), borders: node.borders, inlineStyle: node.inlineStyle }, node.id, style)
       const shape = factories.numerics.outline(marks, at, fields, usesSourceFrame(node) ? 'full-frame' : 'derived')

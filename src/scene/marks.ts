@@ -23,7 +23,7 @@ import type { SvgSemanticIdentity } from './identity.ts'
 import { ensureSvgIdentity, semanticChildId, semanticIdentityForSvg } from './identity.ts'
 import { relationAccessibility } from './accessibility.ts'
 import { displayText, escapeAttr, escapeXml } from '../multiline-utils.ts'
-import { resolveLabelContent } from '../shared/display-text.ts'
+import { resolveLabelContent } from '../shared/display-text-reading.ts'
 import type { LabelDisplay } from '../multiline-utils.ts'
 import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
 import {
@@ -33,7 +33,7 @@ import {
   connectorSubpaths,
   pathMoveCount,
   sameConnectorPoint,
-} from './connector-geometry.ts'
+} from './connector-contours.ts'
 import { connectorInlineLabelText } from './bounds.ts'
 import { setConnectorTerminalProjection, copyDeferredTerminalProjection, deferredTerminalProjectionInput } from './deferred-terminal-projection.ts'
 import type { parseSvgTransform } from './transforms.ts'
