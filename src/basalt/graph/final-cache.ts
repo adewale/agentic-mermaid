@@ -239,7 +239,7 @@ const objectSink: GraphProjectionSink<unknown> = { value: value => value, record
  * value throws the projection's own error before any assessment. */
 function finalProjectionReceipt<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Group>, retain: () => void, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined): UncertifiedLayoutReceipt | undefined {
   const family = resolvedRenderExecutionPlanOf(request).family.id
-  if (family !== 'flowchart' && family !== 'state') throw new TypeError('Final family fields require the actual graph family')
+  if (family !== 'flowchart' && family !== 'state' && family !== 'swimlane') throw new TypeError('Final family fields require the actual graph family')
   const projected = projectGraphFields(read, objectSink) as Omit<RenderedLayout, 'kind'>
   return withFinalFamilyCheck(strategy, () => finalFamilyReceipt(request, strategy, assessRenderedLayoutHardViolations({ ...projected, kind: family }), retain, previous))
 }

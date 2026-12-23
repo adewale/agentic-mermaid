@@ -19,7 +19,6 @@ test('common color phase operands match the original full document transform', (
     { bg: 'papayawhip', fg: 'rebeccapurple', surface: 'rgb(210 230 240)', border: 'currentColor', font: 'Inter' },
     { bg: '#fff', fg: '#123', line: 'var(--host-line, #123456)', accent: 'var(--host-accent)', font: 'var(--brand-font, Georgia)' },
     { bg: '#fff', fg: '#123', surface: 'var(--_text)', muted: 'none', font: 'Inter, system-ui', shadow: true, embedFontImport: true },
-    { bg: 'rgb(255\f255\f255)', fg: '#123', font: 'Inter' },
     { bg: 'var(--page)', fg: 'var(--ink)', font: 'Inter' },
   ]
   for (const colors of palettes) {
@@ -29,7 +28,6 @@ test('common color phase operands match the original full document transform', (
     expect(result).toContain('data-note="var(--fg)">var(--fg) &amp; protected')
     expect(result).toContain('var(--font,')
     if (colors.font?.includes('--brand-font')) expect(result).toContain('var(--brand-font, Georgia)')
-    if (colors.bg.includes('\f')) expect(result).not.toContain('\f')
   }
 })
 

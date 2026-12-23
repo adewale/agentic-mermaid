@@ -477,6 +477,21 @@ describe('Basalt actual graph connector and marker writer', () => {
     expect(invisible).toBeGreaterThan(0)
     expect(backedOff).toBeGreaterThan(0)
   })
+
+  // The original's Scene admission bounds a connector's hit stroke, max(6,
+  // width), at the Scene extent, so the public render refuses past it.
+  test.each([
+    ['linkStyle 0 stroke-width:1e9px', true],
+    ['linkStyle default stroke-width:1000001', true],
+    ['linkStyle 0 stroke-width:1e6px', false],
+  ])('an edge stroke width past the Scene extent is refused like the original (%s)', (style, refused) => {
+    const source = `flowchart LR\n  A --> B\n  ${style}`
+    const refusal = (run: () => unknown): string | undefined => { try { run(); return undefined } catch (error) { return String(error) } }
+    const original = refusal(() => { const ctx = legacyGraphContext(source); renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []) })
+    const basalt = refusal(() => recordSourceGraph(source))
+    expect({ original: original?.includes('hit.strokeWidth: must not exceed 1000000 user units'), basalt: basalt?.includes('hit.strokeWidth: must not exceed 1000000 user units') })
+      .toEqual(refused ? { original: true, basalt: true } : { original: undefined, basalt: undefined })
+  })
 })
 
 describe('Basalt actual companion edge labels', () => {
@@ -2142,7 +2157,7 @@ describe('Basalt authentic final output gate', () => {
     }
   })
 
-  test('actual illegal XML attribute and palette scalars keep original final refusal without rewriting emitted bytes', () => {
+  test('actual illegal XML attribute scalars keep original final refusal; illegal palette scalars are refused at admission', () => {
     for (const value of ['\u0000', '\v', '\f', '\ud800', '\ufffe']) {
       const request = nativeRouteRequest('flowchart LR\nA[Original label]'), recorded = recordRouteGraphDocument(request.state, request.canvas, request.request)
       const event = recorded.events.find(event => event.kind === 'open' && event.wrapper.kind === 'node')
@@ -2155,13 +2170,18 @@ describe('Basalt authentic final output gate', () => {
       expect(() => applyOutputSecurityPolicy(output.svg)).toThrow(error)
       expect(() => finishWrittenGraphSvg(output)).toThrow(error)
     }
-    // These admitted color functions contain XML-illegal whitespace. The
-    // stylesheet sink, rather than a second completed-document scan, refuses it.
-    for (const bg of ['rgb(1,\v2,3)', 'color-mix(in srgb, red 50%,\fblue)']) {
-      const output = writeDirectRectangleSvg('flowchart TD\nA', { bg, embedFontImport: true })
-      const error = 'OutputSecurityPolicy rejected an invalid SVG document envelope'
-      expect(() => applyOutputSecurityPolicy(output.svg)).toThrow(error)
-      expect(() => finishWrittenGraphSvg(output)).toThrow(error)
+    // A colour holding a character XML cannot carry (VT is not even CSS
+    // whitespace; FF is, but XML forbids it) is refused where it is admitted,
+    // by the public and Basalt pipelines alike. The writer would otherwise
+    // replace the character and silently draw some other colour.
+    for (const [bg, code] of [['rgb(1,\v2,3)', 'U+000B'], ['color-mix(in srgb, red 50%,\fblue)', 'U+000C'], ['\fred', 'U+000C']] as const) {
+      const error = `render option "bg" must be a safe, non-fetching CSS paint: it contains ${code}, which SVG (XML) cannot carry`
+      expect(() => renderMermaidSVG('flowchart TD\nA', { bg })).toThrow(error)
+      expect(() => writeDirectRectangleSvg('flowchart TD\nA', { bg, embedFontImport: true })).toThrow(error)
+    }
+    for (const source of ['flowchart TD\nA:::c\nclassDef c fill:rgb(1,\v2,3)', 'flowchart TD\nA\nstyle A stroke:rgb(1,\f2,3)']) {
+      expect(() => renderMermaidSVG(source)).toThrow('is not a CSS color')
+      expect(() => writeDirectRectangleSvg(source)).toThrow('is not a CSS color')
     }
     expect(() => writeDirectRectangleSvg('flowchart TD\nA', { bg: 'url(javascript:alert(1))' })).toThrow('safe, non-fetching CSS paint')
   })

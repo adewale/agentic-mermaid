@@ -404,12 +404,13 @@ export function routeCandidateMarkersClear(edge: PositionedEdge, points: readonl
 /** Request-local marker broad phase for a write-free staged proposal. Unknown
  * mappings remain candidates. Raw, escaped or nested executions take the full
  * live validation path; no acceptance decision is cached. */
-export function geometryMarkerPeers<Edge>(edges: readonly Edge[], geometry: (edge: Edge) => MarkerGeometry, style: LabelMetricsStyle, owns: () => boolean, terminals: TerminalAssignment<Edge>): GeometryMarkerPeers<Edge> {
+export function geometryMarkerPeers<Edge>(edges: readonly Edge[], geometry: (edge: Edge) => MarkerGeometry, style: LabelMetricsStyle, owns: () => boolean, terminals: TerminalAssignment<Edge>, retained?: GeometryMarkerRetention<Edge>): GeometryMarkerPeers<Edge> {
   type Entry = MarkerIndexEntry & { peer: Edge }
   let index: MarkerPeerIndex<Entry> | undefined, revision: RecordRevision | undefined
   return { edges, geometry, shares: (a, b, end) => terminals.shares(a, b, end),
     query(bounds) {
       if (!owns()) return undefined
+      if (retained && (!index || !revision || !sameRevision(revision, style))) { index = refreshRetainedMarkerPeers(retained, edges, geometry, style); revision = recordRevision(style) }
       if (!index || !revision || !sameRevision(revision, style)) {
         const entries = edges.map((peer, order): Entry => {
           const value = geometry(peer), visible = value.style !== 'invisible' && !!(value.hasArrowStart || value.hasArrowEnd)
@@ -421,4 +422,31 @@ export function geometryMarkerPeers<Edge>(edges: readonly Edge[], geometry: (edg
       return index.query(bounds)
     },
   }
+}
+
+type RetainedGeometryEntry<Edge> = MarkerIndexEntry & { peer: Edge; revision: ReturnType<typeof markerRevision> }
+/** Marker views a caller keeps across successive peer sets over one roster
+ * (one per geometry revision). An entry is reused only while its peer and
+ * every coordinate and marker field it was measured from are unchanged, as
+ * in the layout pass's own retained index; the index is refit in place. */
+export interface GeometryMarkerRetention<Edge> { entries: RetainedGeometryEntry<Edge>[]; index?: MarkerPeerIndex<RetainedGeometryEntry<Edge>>; style?: RecordRevision }
+
+function refreshRetainedMarkerPeers<Edge>(retained: GeometryMarkerRetention<Edge>, edges: readonly Edge[], geometry: (edge: Edge) => MarkerGeometry, style: LabelMetricsStyle): MarkerPeerIndex<RetainedGeometryEntry<Edge>> {
+  const sameStyle = retained.style !== undefined && sameRevision(retained.style, style)
+  if (!sameStyle || retained.entries.length !== edges.length) retained.index = undefined
+  for (let order = 0; order < edges.length; order++) {
+    const peer = edges[order]!, value = geometry(peer), prior = retained.entries[order]
+    if (sameStyle && prior?.peer === peer && sameMarker(prior.revision, value as PositionedEdge)) continue
+    const visible = value.style !== 'invisible' && !!(value.hasArrowStart || value.hasArrowEnd)
+    const known = !visible || mappingKnown(value, style)
+    const view = visible && known ? markerView(value, style, false) : { regions: [], points: [], directional: false }
+    const entry: RetainedGeometryEntry<Edge> = { peer, order, revision: markerRevision(value as PositionedEdge), known, view, first: prior?.first ?? 0 }
+    retained.entries[order] = entry
+    if (prior && slots(prior) === slots(entry)) retained.index?.replace(entry)
+    else retained.index = undefined
+  }
+  retained.entries.length = edges.length
+  retained.index ??= markerIndex(retained.entries)
+  if (!sameStyle) retained.style = recordRevision(style)
+  return retained.index
 }

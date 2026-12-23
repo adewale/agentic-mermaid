@@ -1488,6 +1488,9 @@ test('required contract-stage admission matches the original ordered allowance a
     'flowchart RL\nN6((a longer label goes here))\nN2 ---> N0\nN6 ===>|warnings| N0\nN1 ----> N6',
     'flowchart TD\nA[Budget done] -->|done| B[Budget b]\nA --> B\nA --> B\nB --> C',
     'flowchart LR\nA{Budget vertex} --> B[Budget off-port]',
+    // Real diagrams: in the first the pass lowers port rate, which its bend
+    // improvement allows, so the stage must read its conditions after the pass.
+    ...['mermaid-rs-renderer-163', 'merman-189', 'beautiful-mermaid-25-overflow'].map(name => readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')),
   ]
   for (const [index, source] of sources.entries()) {
     const offPort = index === 3
@@ -1520,7 +1523,13 @@ test('required contract-stage admission matches the original ordered allowance a
       const parallel = routes.routeParallelLanes(state, tracks); routes.routeDuplicateLanes(state, parallel)
       const before = measureRouteContractMetrics(state), frame = state.checkpoint(), columns = state.geometry.snapshot(), rows = [...state.edges]
       let error: ReturnType<typeof failure> | undefined
-      try { const result = runRouteContractStage(state, parallel); expect(result.before).toEqual(before); expect(result.after).toEqual(measureRouteContractMetrics(state)) }
+      try {
+        // The full measure is the oracle: the stage always reads the budgeted
+        // metrics after the pass, and any condition it reads equals it too.
+        const result = runRouteContractStage(state, parallel), after = measureRouteContractMetrics(state)
+        expect(result.before).toEqual(before)
+        expect(result.after).toEqual(Object.fromEntries(Object.keys({ straight: 0, bends: 0, portRate: 0, ...result.after }).map(metric => [metric, after[metric as keyof typeof after]])))
+      }
       catch (caught) { error = failure(caught) }
       if (offPort) expect(error).toEqual({ metric: 'straight', before: 1, after: 0, allowance: 0 })
       actual.push({ before, after: measureRouteContractMetrics(state), tracksSeated: parallel.tracksSeated, error,
@@ -1705,10 +1714,13 @@ test('real source12 and source13 controllers settle genuine private routes and p
       const parallel = routes.routeParallelLanes(state, tracks); routes.routeDuplicateLanes(state, parallel)
       const input = (state).lanes, handles = input.edges.map((_, at) => at)
       const geometry = () => ({ paths: input.edges.map(edge => input.pathPoints(edge.path)), labels: input.edges.map(edge => edge.label === undefined ? undefined : input.point(edge.label)), claims: input.edges.map(edge => edge.presentation.routeCertificate), ownClaims: input.edges.map(edge => Object.hasOwn(edge.presentation, 'routeCertificate')), bundled: handles.map(input.isBundled), constructed: handles.map(input.hasConstructed), metrics: { bends: state.preContractMetrics.bends, crossings: countPolylineCrossings(handles.map(at => ({ points: input.pathPoints(input.edges[at]!.path), visible: input.edges[at]!.presentation.style !== 'invisible' }))) } })
-      seatRouteSourceLanes(state)
+      const seat = seatRouteSourceLanes(state)
       const seated = geometry()
-      exchangeRouteArrivals(state)
-      actual.push([seated, geometry()])
+      const exchange = exchangeRouteArrivals(state), exchanged = geometry()
+      // A stage reuses the previous stage's crossing reading only while the
+      // routes are unchanged; every reading equals an independent count.
+      expect([seat.after.crossings, exchange.before.crossings, exchange.after.crossings]).toEqual([seated.metrics.crossings, seated.metrics.crossings, exchanged.metrics.crossings])
+      actual.push([seated, exchanged])
     }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText))))
     if (failures.length) throw failures[0]
     expect(seen).toBe(actual.length); expect(seen).toBeGreaterThan(0)

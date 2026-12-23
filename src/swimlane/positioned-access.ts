@@ -10,8 +10,8 @@ import { bundledLabelCandidates } from '../layout/passes/bundled-labels.ts'
 import { labelTouchesNeighborRoute } from '../layout/passes/parallel-lanes.ts'
 import { translateGeometryToNonNegativeOrigin } from '../layout/route-geometry.ts'
 import type { PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph } from '../types.ts'
-import type { SwimlaneAccess } from './access.ts'
-import { assembleSwimlaneFinal, positionedSwimlaneEdge } from './controller.ts'
+import type { SwimlaneAccess } from '../basalt/swimlane/access.ts'
+import { assembleSwimlaneFinal, positionedSwimlaneEdge } from '../basalt/swimlane/controller.ts'
 
 /** The actual Swimlane final root constructor. Its field programme records
  * emission order, never a second set of geometry values. Header safety and
@@ -35,7 +35,7 @@ const defineSourceData = Object.defineProperty
 
 /** Only the source adapter materializes positioned records. The controller
  * depends on required primitive operations, not on coordinate-shaped views. */
-export const positionedSwimlaneAccess = Object.freeze<SwimlaneAccess<PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph>>({
+export const positionedSwimlaneAccess = /* @__PURE__ */ Object.freeze<SwimlaneAccess<PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph>>({
   measure(graph, options, style) {
     const local = layoutElkGraphPlacementSync(graph, options)
     retainGraphText({ ...local, edges: [] }, style)

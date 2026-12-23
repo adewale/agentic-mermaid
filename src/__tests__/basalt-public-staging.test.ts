@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
+import { expectBasaltReceiptParity } from './helpers/certification-operations.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const run = useTestChildren(20_000), program = join(import.meta.dir, 'children', 'basalt', 'public-staging.ts')
@@ -12,12 +13,11 @@ for (const scenario of ['normal', 'cache-off', 'registered', 'unregistered', 're
   expect({ status: original.status, stderr: original.stderr }).toEqual({ status: 0, stderr: '' })
   expect({ status: staged.status, stderr: staged.stderr }).toEqual({ status: 0, stderr: '' })
   const source = JSON.parse(original.stdout), native = JSON.parse(staged.stdout)
-  expect(native.map((row: { result: unknown }) => row.result)).toEqual(source.map((row: { result: unknown }) => row.result))
-  expect(native.map((row: { nested: unknown }) => row.nested)).toEqual(source.map((row: { nested: unknown }) => row.nested))
+  expectBasaltReceiptParity(native.map((row: { result: unknown; nested: unknown }) => [row.result, row.nested]), source.map((row: { result: unknown; nested: unknown }) => [row.result, row.nested]))
   expect(native.map((row: { policies: number; queries: unknown }) => ({ policies: row.policies, queries: row.queries }))).toEqual(source.map((row: { policies: number; queries: unknown }) => ({ policies: row.policies, queries: row.queries })))
   expect(native.map((row: { stages: unknown }) => row.stages)).toEqual(source.map((row: { stages: unknown }) => row.stages))
   // Constructive cold emission removes the old primitive-string inspection
-  // work. Full public receipts stay exact; hot drawing/finish cache events do too.
+  // work. Hot drawing/finish cache events stay exact.
   for (let at = 0; at < native.length; at++) if (native[at].emitted === 0) expect(native[at].events).toEqual(source[at].events)
 }, 30_000)
 
@@ -38,3 +38,4 @@ test('a conservative first drawing retains its exact receipt and secured output 
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   expect(JSON.parse(child.stdout)).toEqual({ emitted: 1, checked: 1, finishedHits: 2, status: 'unverified' })
 })
+

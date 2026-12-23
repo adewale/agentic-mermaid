@@ -26,6 +26,7 @@ import type { PositionedErDiagram } from '../er/types.ts'
 import type { PositionedIshikawa } from '../ishikawa/types.ts'
 import { classMarkerResources } from '../class/relationship-paint.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
+import { useTestChildren } from './helpers/test-child.ts'
 import { rectangleFromEdges } from '../shared/rectangle.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { join } from 'node:path'
@@ -547,10 +548,15 @@ test.each([
   ...['flowchart:flowchart.md#89', 'flowchart:flowchart.md#90', 'flowchart:flowchart.md#91', 'flowchart:flowchart.md#106', 'flowchart:flowchart.md#107',
     'c4:c4.md#0', 'c4:c4.md#1', 'c4:c4.md#2', 'timeline:timeline.md#5', 'wardley:wardley.md#8', 'wardley:wardley.md#18',
     'usecase:usecase.md#11', 'usecase:usecase.md#13', 'usecase:usecase.md#14', 'agentflow:agentflow.md#4'].map(id => [`official/${id}`, 'passed'] as const),
-  ...['mermaid-7492.mmd', 'mermaid-v13-1177.mmd', 'mermaid-v13-674-agentflow-markers.mmd', 'mermaid-v13-674-flowchart-markers.mmd', 'xmiksay-mermaid-396-c4.mmd',
+  ...['mermaid-7492.mmd', 'mermaid-v13-1177.mmd', 'mermaid-v13-674-agentflow-markers.mmd', 'mermaid-v13-674-flowchart-markers.mmd',
     'mermaid-3856.mmd', 'pele-3-grouped-fan-in.mmd'].map(id => [id, 'passed'] as const),
+  // Its em-dash captions are drawn without a fitted advance: the proof holds
+  // every other check and names only that text.
+  ['xmiksay-mermaid-396-c4.mmd', 'unverified'],
 ] as const)('real diagram %s certifies its actual paint as %s', (id, status) => {
-  expect(renderMermaidSVGWithReceipt(realPaintSource(id), { embedFontImport: false }).receipt.layoutCertification?.status).toBe(status)
+  const proof = renderMermaidSVGWithReceipt(realPaintSource(id), { embedFontImport: false }).receipt.layoutCertification!
+  expect(proof.status).toBe(status)
+  expect(proof.issues.map(issue => issue.code)).toEqual(status === 'passed' ? [] : ['OUTPUT_SCOPE'])
 })
 
 test('final paint order catches fully hidden text, including artwork with the same owner', () => {
@@ -674,6 +680,34 @@ test('missing preparation, opaque content and conditional output remain unverifi
   expect(proof.coverage.conditional).toBe(1)
   expect(certifyScenePaint(scene([label()]), undefined, { outputSupported: false }).status).toBe('unverified')
 })
+
+// Text drawn without a fitted advance (viewer-shaped, non-ASCII) is
+// measured only inside the natural ink table's domain and in a bundled face.
+// 60 U+2194 overflow their node, cross the edge and leave the canvas while
+// the class estimate says the band fits: neither pipeline may pass them.
+const unfittedTextChild = useTestChildren(30_000)
+test('both pipelines certify text drawn without a fitted advance only when its ink was measured', async () => {
+  const cases = [
+    [`flowchart LR\nB["${'↔'.repeat(60)}"] --> C[x]`, {}, 'node-label:B', "U+2194 '↔'"],
+    ['flowchart LR\nA["连接所有行并返回"] --> B[x]', {}, 'node-label:A', "U+8FDE '连'"],
+    ['flowchart LR\nA["Café"] --> B[x]', { font: 'Comic Sans MS' }, 'node-label:A', 'Comic Sans MS, not a bundled face'],
+    ['flowchart LR\nA["Hello World"] --> B[x]', {}, undefined, undefined],
+    ['flowchart LR\nA["Café Ångström přímo"] --> B[x]', {}, undefined, undefined],
+  ] as const
+  const child = await unfittedTextChild(process.execPath, [join(import.meta.dir, 'children', 'paint', 'unfitted-text-certification.ts'), JSON.stringify(cases.map(([source, options]) => [source, options]))],
+    { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '0' } })
+  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
+  const results = JSON.parse(child.stdout) as Array<Record<'current' | 'basalt', { svg: string; status: string; issues: Array<{ code: string; id?: string; message: string }> }>>
+  for (const [at, [source, , id, reason]] of cases.entries()) {
+    const { current, basalt } = results[at]!
+    expect(basalt.svg, source).toBe(current.svg)
+    for (const proof of [current, basalt]) {
+      expect(proof.status, source).toBe(id ? 'unverified' : 'passed')
+      expect(proof.issues.map(issue => issue.code), source).toEqual(id ? ['OUTPUT_SCOPE'] : [])
+    }
+    if (id) expect(current.issues[0], source).toMatchObject({ id, message: expect.stringContaining(reason) })
+  }
+}, 60_000)
 
 test('built-in families expose request-bound graphical, verification, layout and quality proof', () => {
   for (const family of knownBuiltinFamilies()) {
@@ -1614,10 +1648,15 @@ test('a downscaled non-scaling two-point polyline still reports actual stroke/ca
   expect(certifyScenePaint(scene([edge, card]))).toMatchObject({ status: 'unverified', issues: [expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'scaled-polyline', by: 'C' })] })
 })
 
+// Its emoji names are drawn without a fitted advance, so strict safety would
+// refuse it: the proof holds every clearance check and names only that text.
 test('the retained Class clearance witness certifies with the sole ELK backend', () => {
   const { source } = JSON.parse(readFileSync(new URL('./fixtures/class-clearance-witness.json', import.meta.url), 'utf8')) as { source: string }
-  const rendered = renderMermaidSVGWithReceipt(source, { class: { hierarchicalNamespaces: true }, graphLayout: {}, layoutSafety: 'strict', idPrefix: 'class-clearance-' })
-  expect(rendered.receipt.layoutCertification?.status).toBe('passed')
+  const rendered = renderMermaidSVGWithReceipt(source, { class: { hierarchicalNamespaces: true }, graphLayout: {}, idPrefix: 'class-clearance-' })
+  const proof = rendered.receipt.layoutCertification!
+  expect(proof).toMatchObject({ status: 'unverified', issues: [{ code: 'OUTPUT_SCOPE', message: expect.stringContaining("U+1F469 '👩'") }] })
+  expect(proof.issues).toHaveLength(1)
+  expect(Object.hasOwn(proof, 'geometry')).toBe(false)
   expect(rendered.receipt.layoutDecisions).toContainEqual(expect.objectContaining({ requested: 'elk', selected: 'elk' }))
 })
 

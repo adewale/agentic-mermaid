@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { deserialize } from 'node:v8'
+import { expectBasaltReceiptParity } from './helpers/certification-operations.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const run = useTestChildren(20_000), program = join(import.meta.dir, 'children', 'basalt', 'public-staging-async.ts')
@@ -11,7 +12,7 @@ for (const scenario of ['normal', 'deferred']) test(`async captured staging runs
   const native = await run(process.execPath, [program, scenario, 'native'], options)
   expect({ status: source.status, stderr: source.stderr }).toEqual({ status: 0, stderr: '' })
   expect({ status: native.status, stderr: native.stderr }).toEqual({ status: 0, stderr: '' })
-  expect(deserialize(Buffer.from(native.stdout.trim(), 'base64'))).toEqual(deserialize(Buffer.from(source.stdout.trim(), 'base64')))
+  expectBasaltReceiptParity(deserialize(Buffer.from(native.stdout.trim(), 'base64')), deserialize(Buffer.from(source.stdout.trim(), 'base64')))
 }, 30_000)
 
 for (const scenario of ['off', 'policy', 'inherited']) test(`async selection preserves ${scenario} lifecycle`, async () => {
