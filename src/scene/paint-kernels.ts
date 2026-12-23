@@ -633,65 +633,39 @@ export function possibleShapeStroke(piece: PaintGeometryRead, paint: MarkPaint):
   return sceneGroupOpacity(paint.opacity) !== 0 && sceneGroupOpacity(paint.strokeOpacity) !== 0
     && paintedStrokeExtent(paint, ['polygon', 'polyline', 'path', 'compound'].includes(piece.kind)) !== 0
 }
-/** A filled rectangle's inset is known to be solid, unlike an arbitrary path's
- * conservative envelope. Rounded corners are excluded before transformation.
- */
-/** Common outline geometry is scalar. Compare those fields directly rather
- * than serializing the owner, geometry and transform twice for every surface. */
-type OutlineValues = readonly (number | string | undefined)[]
-function outlineGeometrySnapshot(geometry: PaintGeometryRead): OutlineValues {
-  return geometry.outline()
-}
-
-function sameOutlineValues(a: readonly unknown[], b: readonly unknown[]): boolean {
-  if (a.length !== b.length) return false
-  for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false
-  return true
-}
-
-/** Opaque outline widths by owner and exact outline geometry, with where each
- * is painted. A piece's border band is credited only from an outline painted
- * at or after the piece (its own stroke, a later sibling, a later primitive):
- * an earlier one lies beneath the piece's fill, which covers the band. */
-function outlineWidths() {
-  // Outlines are recorded in paint order; each keeps the last one painted,
-  // which is credited when it is painted at or after the queried piece.
-  type Outline = { role: string; geometry: OutlineValues; matrix: readonly number[]; order: number; index: number; width: number }
-  const owners = new Map<string, Outline[]>(), lookups = new Map<string, Map<string, Outline>>()
-  const key = (role: string, geometry: OutlineValues, matrix: readonly number[]) => JSON.stringify([role, geometry, matrix])
-  const find = (primitive: ScenePaintPrimitive, geometry: PaintGeometryRead): { id: string; role: string; matrix: readonly number[]; captured: OutlineValues; outline?: Outline } => {
-    const { id, role } = primitive.owner, matrix = scenePrimitiveMatrix(primitive)!, captured = outlineGeometrySnapshot(geometry)
-    // Hostile compound shapes may share one owner. Keep scans bounded.
-    const lookup = lookups.get(id)
-    const outline = lookup ? lookup.get(key(role, captured, matrix))
-      : owners.get(id)?.find(other => other.role === role && sameOutlineValues(matrix, other.matrix) && sameOutlineValues(captured, other.geometry))
-    return { id, role, matrix, captured, ...(outline ? { outline } : {}) }
+/** An outline's identity: its owner role, world matrix and outline values,
+ * compared as `===` compares them. Numbers keep their exact spelling and
+ * strings carry their length, so no two value lists share a key. A NaN
+ * equals nothing, so its outline has no key and matches no other. */
+function outlineKey(role: string, matrix: readonly number[], geometry: PaintGeometryRead): string | undefined {
+  let key = role + '|' + matrix.join(',')
+  for (const value of matrix) if (value !== value) return undefined
+  for (const value of geometry.outline()) {
+    if (typeof value === 'number') {
+      if (value !== value) return undefined
+      key += '|n' + value
+    } else key += value === undefined ? '|u' : '|s' + value.length + ':' + value
   }
-  return {
-    set(primitive: ScenePaintPrimitive, geometry: PaintGeometryRead, width: number, index: number): void {
-      const found = find(primitive, geometry)
-      if (found.outline) { Object.assign(found.outline, { order: primitive.order, index, width }); return }
-      const outline = { role: found.role, geometry: found.captured, matrix: [...found.matrix], order: primitive.order, index, width }
-      const list = owners.get(found.id) ?? []
-      list.push(outline); owners.set(found.id, list)
-      const lookup = lookups.get(found.id)
-      if (lookup) lookup.set(key(outline.role, outline.geometry, outline.matrix), outline)
-      else if (list.length > 8) lookups.set(found.id, new Map(list.map(other => [key(other.role, other.geometry, other.matrix), other])))
-    },
-    get(primitive: ScenePaintPrimitive, geometry: PaintGeometryRead, index: number): number | undefined {
-      const { outline } = find(primitive, geometry)
-      return outline && (outline.order > primitive.order || outline.order === primitive.order && outline.index >= index) ? outline.width : undefined
-    },
-  }
+  return key
 }
 
+/** The opaque surfaces of the measured shape rows. Each row is read once:
+ * its pieces, their paints and their outline keys. A piece's border band is
+ * credited only from an opaque outline of the same owner and exact outline
+ * geometry painted at or after the piece (its own stroke, a later sibling, a
+ * later primitive): an earlier one lies beneath the piece's fill, which
+ * covers the band. Outlines are recorded in paint order and each keeps the
+ * last one painted. A filled rectangle's inset is known to be solid, unlike an
+ * arbitrary path's conservative envelope; rounded corners are excluded before
+ * transformation. */
 export function solidInteriors(scene: DirectPaintHeader, primitives: readonly ScenePaintPrimitive[]): Surface[] {
   const resolved = new Map<string, boolean>()
   const opaque = (fill: string): boolean => {
-    if (resolved.has(fill)) return resolved.get(fill)!
-    const value = resolveInlineColorAttribute(fill, scene.colors)
-    const result = !!value && tryParseCssColor(value)?.[3] === 1
-    resolved.set(fill, result)
+    let result = resolved.get(fill)
+    if (result === undefined) {
+      const value = resolveInlineColorAttribute(fill, scene.colors)
+      resolved.set(fill, result = !!value && tryParseCssColor(value)?.[3] === 1)
+    }
     return result
   }
   // A dashed outline's gaps show the fill: it is an outline to touch, not a
@@ -701,69 +675,80 @@ export function solidInteriors(scene: DirectPaintHeader, primitives: readonly Sc
     const width = Number(paint.strokeWidth?.replace(/px$/, '') ?? 1)
     return Number.isFinite(width) && width > 0 ? width : 0
   }
-  const outlines = outlineWidths(), contactOutlines = outlineWidths()
+  type Outline = { order: number; index: number; width: number }
+  type Outlines = Map<string, Map<string, Outline>>
+  const borders: Outlines = new Map(), contacts: Outlines = new Map()
+  const remember = (outlines: Outlines, primitive: ScenePaintPrimitive, key: string | undefined, index: number, width: number): void => {
+    if (key === undefined) return
+    let owner = outlines.get(primitive.owner.id)
+    if (!owner) outlines.set(primitive.owner.id, owner = new Map())
+    const outline = owner.get(key)
+    if (outline) { outline.order = primitive.order; outline.index = index; outline.width = width }
+    else owner.set(key, { order: primitive.order, index, width })
+  }
+  const credited = (outlines: Outlines, primitive: ScenePaintPrimitive, key: string | undefined, index: number): number | undefined => {
+    const outline = key === undefined ? undefined : outlines.get(primitive.owner.id)?.get(key)
+    return outline && (outline.order > primitive.order || outline.order === primitive.order && outline.index >= index) ? outline.width : undefined
+  }
+  type Shape = { primitive: ScenePaintPrimitive; geometry: PaintGeometryRead; pieces?: readonly PaintGeometryRead[]; paints: readonly MarkPaint[]; keys: readonly (string | undefined)[]; matrix: AffineMatrix }
+  const shapes: Shape[] = []
+  // A compound's own outline matches only a piece that is itself compound.
+  let compoundPieces = false
   for (const primitive of primitives) {
     const node = paintPrimitiveReadSource(primitive)
+    // A translucent wrapper lets what lies beneath show through.
     if (node?.kind !== 'shape' || primitive.coverage !== 'measured' || primitive.visibility === 'conditional' || primitive.groupOpacity !== undefined) continue
-    // Each border band needs its own emitted opaque outline. A
-    // compound's summary paint need not be used by any of its SVG children.
-    const pieces = node.geometry.kind === 'compound' ? node.geometry.children : [node.geometry]
-    for (let index = 0; index < pieces.length; index++) {
-      const paint = node.geometry.kind === 'compound' ? node.childPaints?.[index] ?? node.paint : node.paint
-      const width = opaqueOutlineWidth(paint), contact = opaqueOutlineWidth(paint, true)
-      if (width > 0) outlines.set(primitive, pieces[index]!, width, index)
-      if (contact > 0) contactOutlines.set(primitive, pieces[index]!, contact, index)
+    const matrix = scenePrimitiveMatrix(primitive)!, geometry = node.geometry
+    // Each border band needs its own emitted opaque outline. A compound's
+    // summary paint need not be used by any of its SVG children: each child
+    // replaces it completely and has its own fill alpha.
+    const pieces = geometry.kind === 'compound' ? geometry.children : undefined
+    const paints = pieces ? pieces.map((_, index) => node.childPaints?.[index] ?? node.paint) : [node.paint]
+    const keys = (pieces ?? [geometry]).map(piece => outlineKey(primitive.owner.role, matrix, piece))
+    for (let index = 0; index < keys.length; index++) {
+      const width = opaqueOutlineWidth(paints[index]!), contact = opaqueOutlineWidth(paints[index]!, true)
+      if (width > 0) remember(borders, primitive, keys[index], index, width)
+      if (contact > 0) remember(contacts, primitive, keys[index], index, contact)
+      if ((width > 0 || contact > 0) && pieces?.[index]?.kind === 'compound') compoundPieces = true
     }
+    shapes.push({ primitive, geometry, ...(pieces ? { pieces } : {}), paints, keys, matrix })
   }
   const surfaces: Surface[] = []
-  for (const primitive of primitives) {
-    const node = paintPrimitiveReadSource(primitive)
-    if (!node || node.kind !== 'shape' || primitive.visibility === 'conditional' || primitive.coverage !== 'measured') continue
-    // A translucent wrapper lets what lies beneath show through. Each SVG
-    // child replaces the summary paint completely and has its own fill alpha.
-    if (primitive.groupOpacity !== undefined) continue
-    const { geometry, paint: shapePaint, childPaints } = node
-    const pieces = geometry.kind === 'compound' ? geometry.children : undefined
-    const singleGeometry = pieces ? undefined : geometry
-    const paints = pieces?.map((_, index) => childPaints?.[index] ?? shapePaint)
-    const singlePaint = pieces ? undefined : shapePaint
-    const filled = pieces?.map((piece, index) => possibleShapeFill(piece, paints![index]!))
-    const singleFilled = pieces ? false : possibleShapeFill(singleGeometry!, singlePaint!)
-    const stroked = pieces?.map((piece, index) => possibleShapeStroke(piece, paints![index]!))
-    const singleStroked = pieces ? false : possibleShapeStroke(singleGeometry!, singlePaint!)
-    if (!(filled ? filled.some(Boolean) : singleFilled) && !(stroked ? stroked.some(Boolean) : singleStroked)) continue
-    const m = scenePrimitiveMatrix(primitive)!
+  for (const { primitive, geometry, pieces, paints, keys, matrix: m } of shapes) {
+    const parts = pieces ?? [geometry]
+    const filled = parts.map((piece, index) => possibleShapeFill(piece, paints[index]!))
+    const stroked = parts.map((piece, index) => possibleShapeStroke(piece, paints[index]!))
+    if (!filled.some(Boolean) && !stroked.some(Boolean)) continue
     const [a, b, c, d, e, f] = m
     const transform: SceneTransform = { kind: 'matrix', a, b, c, d, e, f }
     let bounds: Rectangle | undefined
-    const partBounds: Array<Rectangle | undefined> | undefined = pieces ? [] : undefined
-    for (let index = 0, count = pieces?.length ?? 1; index < count; index++) {
-      if (pieces && !(index in pieces)) continue
-      const geometry = pieces ? pieces[index]! : singleGeometry!, paint = paints ? paints[index]! : singlePaint!
-      if (!(filled ? filled[index] : singleFilled) && !(stroked ? stroked[index] : singleStroked)) continue
+    const partBounds: Array<Rectangle | undefined> = []
+    for (let index = 0; index < parts.length; index++) {
+      if (!(index in parts) || !filled[index] && !stroked[index]) continue
       // Do not keep an invisible sibling's geometry in the possible ink box.
       // Unknown child bounds retain the original conservative primitive box.
-      const painted = geometry.paintedBounds(paint, transform)
-      const part = painted ?? primitive.bounds!
-      if (partBounds) partBounds[index] = part
+      const part = parts[index]!.paintedBounds(paints[index]!, transform) ?? primitive.bounds!
+      partBounds[index] = part
       bounds = unionSceneBounds(bounds, part)
     }
     if (!bounds) continue
-    const candidate = { primitive, bounds, borderWidth: outlines.get(primitive, geometry, 0), contactWidth: contactOutlines.get(primitive, geometry, 0), ...(pieces ? {
-      partBorderWidths: pieces.map((child, index) => outlines.get(primitive, child, index) ?? 0),
-      partContactWidths: pieces.map((child, index) => contactOutlines.get(primitive, child, index) ?? 0),
-      partOwnBorderWidths: paints!.map(paint => opaqueOutlineWidth(paint)),
-      partOwnContactWidths: paints!.map(paint => opaqueOutlineWidth(paint, true)),
-      partFilled: filled!, partBounds: partBounds!,
+    const ownKey = pieces ? compoundPieces ? outlineKey(primitive.owner.role, m, geometry) : undefined : keys[0]
+    const candidate: Surface = { primitive, bounds, borderWidth: credited(borders, primitive, ownKey, 0), contactWidth: credited(contacts, primitive, ownKey, 0), ...(pieces ? {
+      partBorderWidths: keys.map((key, index) => credited(borders, primitive, key, index) ?? 0),
+      partContactWidths: keys.map((key, index) => credited(contacts, primitive, key, index) ?? 0),
+      partOwnBorderWidths: paints.map(paint => opaqueOutlineWidth(paint)),
+      partOwnContactWidths: paints.map(paint => opaqueOutlineWidth(paint, true)),
+      partFilled: filled, partBounds,
     } : {}) }
     // A rotated/sheared AABB is not a solid rectangle. Keep it out of this
     // exact test instead of interpreting empty corners as painted pixels.
     if (Math.abs(m[1]) > 1e-12 || Math.abs(m[2]) > 1e-12) { surfaces.push(candidate); continue }
     const interiors: Rectangle[] = [], strokeInteriors: Rectangle[] = []
-    for (let index = 0, count = pieces?.length ?? 1; index < count; index++) {
-      if (pieces && !(index in pieces)) continue
-      const g = pieces ? pieces[index]! : singleGeometry!, paint = paints ? paints[index]! : singlePaint!
-      if (g.kind === 'rect' && m[0] === 1 && m[3] === 1 && m[1] === 0 && m[2] === 0
+    for (let index = 0; index < parts.length; index++) {
+      if (!(index in parts)) continue
+      const g = parts[index]!, paint = paints[index]!
+      if (g.kind !== 'rect') continue
+      if (m[0] === 1 && m[3] === 1 && m[1] === 0 && m[2] === 0
         && paint.vectorEffect !== 'non-scaling-stroke' && paint.stroke && opaque(paint.stroke)
         && sceneGroupOpacity(paint.opacity) === 1 && sceneGroupOpacity(paint.strokeOpacity) === 1 && !paint.strokeDasharray
         && paintedStrokeExtent(paint, false) !== undefined) {
@@ -777,11 +762,11 @@ export function solidInteriors(scene: DirectPaintHeader, primitives: readonly Sc
           rectangleFromEdges(g.x() + rx, g.y() + g.height() - half, g.x() + g.width() - rx, g.y() + g.height() + half),
         ]) if (band.x < band.right && band.y < band.bottom) strokeInteriors.push(transformedBounds(band, transform)!)
       }
-      if (!(filled ? filled[index] : singleFilled) || g.kind !== 'rect' || sceneGroupOpacity(paint.opacity) !== 1 || sceneGroupOpacity(paint.fillOpacity) !== 1 || !paint.fill || !opaque(paint.fill)) continue
+      if (!filled[index] || sceneGroupOpacity(paint.opacity) !== 1 || sceneGroupOpacity(paint.fillOpacity) !== 1 || !paint.fill || !opaque(paint.fill)) continue
       const rx = Math.min(g.width() / 2, g.rx() ?? g.ry() ?? 0), ry = Math.min(g.height() / 2, g.ry() ?? g.rx() ?? 0)
-      const a = transformPoint({ x: g.x() + rx, y: g.y() + ry }, m)
-      const b = transformPoint({ x: g.x() + g.width() - rx, y: g.y() + g.height() - ry }, m)
-      interiors.push(rectangleFromEdges(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)))
+      const p = transformPoint({ x: g.x() + rx, y: g.y() + ry }, m)
+      const q = transformPoint({ x: g.x() + g.width() - rx, y: g.y() + g.height() - ry }, m)
+      interiors.push(rectangleFromEdges(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y)))
     }
     surfaces.push({ ...candidate, interiors, strokeInteriors })
   }
