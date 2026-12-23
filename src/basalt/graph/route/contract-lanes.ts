@@ -52,7 +52,10 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   if (mode === 'audit') for (const at of edges) { const edge = data(at), value = claim(at); if (edge.edgeIndex !== undefined && value) claimedClasses[edge.edgeIndex] = value.routeClass }
   const classes = mode === 'audit' ? claimedClasses : mode === 'producer' ? input.producerClasses : undefined
   const bundleExempt = (at: number): boolean => mode === 'producer' ? input.isBundled(at) && input.hasConstructed(at) : claim(at)?.invariant === 'bundle' && input.hasConstructed(at)
-  const sideUse = classes ? routeGeometrySideUse({ nodes, edges, id, shape, edge: data, points }, input.direction, classes, bundleExempt, axis) : undefined
+  const measureSideUse = () => routeGeometrySideUse({ nodes, edges, id, shape, edge: data, points }, input.direction, classes!, bundleExempt, axis)
+  // A write-free audit reads side use only for a hitch candidate, so it is
+  // measured on first read, from the geometry and claims it was created over.
+  const sideUse = !classes ? undefined : mode === 'audit' && !producer ? deferredSideUse(input, measureSideUse) : measureSideUse()
   const terminals = assignTerminalRoster<Member>(edges, data), nodeByBox = new Map(nodes.map(at => [input.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [input.edges[at]!.path, at]))
   const boxesAscend = nodes.every(at => at === 0 || input.nodes[at]!.box > input.nodes[at - 1]!.box)
   const nearEdges = (x: number, y: number, right: number, bottom: number): readonly number[] => {
@@ -119,11 +122,16 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   }
   let markerRevision = -1, markerPeers: ReturnType<typeof geometryMarkerPeers<Member>> | undefined
   const markers = () => { if (!markerPeers || markerRevision !== input.geometry.revision) { markerRevision = input.geometry.revision; markerPeers = geometryMarkerPeers<Member>(edges, at => ({ ...data(at), points: points(at) }), input.style, input.ownsInputs, terminals) }; return markerPeers }
-  const warningInputs = input.edges.map(edge => edge.presentation), warningIds = positionedEdgeWarningIds(warningInputs)
-  const warnings = warningInputs.map(edge => warningIds.get(edge)!)
+  // Warning IDs read only authored endpoints, IDs and source order, which no
+  // route write changes, so they are built when a hitch first names one.
+  let warnings: string[] | undefined
+  const warning = (at: number): string => {
+    if (!warnings) { const inputs = input.edges.map(edge => edge.presentation), ids = positionedEdgeWarningIds(inputs); warnings = inputs.map(edge => ids.get(edge)!) }
+    return warnings[at]!
+  }
   const nodeMap = new Map(nodes.map(at => [id(at), at]))
   return { read, axis, sideUse, edges, node: (name: string) => nodeMap.get(name), shape, edge: (at: number) => data(at), points: (at: number) => points(at), claim, bundleExempt,
-    warning: (at: number) => warnings[at]!,
+    warning,
     label: (at: number) => label(at),
     unlabelled(at: number): Subject {
       const subject: Subject = { owner: at, points: [], label: label(at), metadata: copyMetadata(at, true) }
@@ -188,6 +196,24 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     },
   }
 }
+/** Side use measured when first read. The audit that defers it never writes;
+ * a write between creation and first read would change the measure, so it is
+ * refused rather than answered from the later geometry. */
+function deferredSideUse(input: RouteLaneInputs, measure: () => Map<string, number>): ReadonlyMap<string, number> {
+  const revision = input.geometry.revision, rows = input.edges.slice()
+  let value: Map<string, number> | undefined
+  const map = (): Map<string, number> => {
+    if (value) return value
+    if (input.geometry.revision !== revision || rows.some((row, at) => input.edges[at] !== row)) throw new Error('Audit side use read after a route write')
+    return value = measure()
+  }
+  return {
+    get: key => map().get(key), has: key => map().has(key), get size() { return map().size },
+    forEach: (run, self) => map().forEach(run, self), entries: () => map().entries(), keys: () => map().keys(), values: () => map().values(),
+    [Symbol.iterator]: () => map()[Symbol.iterator](),
+  }
+}
+
 /** Exact laneContextFor BASE policy for the source terminal repair. */
 export function createRouteBaseLanes(storage: RouteStorage) { return contractLaneRead((storage).lanes, 'base') }
 /** Final claimed-class/clearance policy used by the original hitch audit. */
