@@ -1548,6 +1548,21 @@ if a family's Basalt path is not faster than its current one.
       route-pass table reports. G5 runs as soon as a slot is free, since
       the flip's output is byte-identical.
 
+36. Reviewers and independent lanes run on their own machines (owner
+    decision, 23 December 2026). This extends decision 35.
+    - **Reviewers.** Each review round's two reviewers run as separate
+      cloud sessions, at the same time, so a round never waits for an
+      agent slot. They are read-only and report to the integrator, which
+      relays the cross-examination.
+    - **Lanes.** A lane whose files no other lane touches may run on its
+      own machine and push its own `basalt/<name>` branch. The rules it
+      follows and the check it runs are in the repository
+      (`docs/project/basalt-lanes.md`, `eval/basalt/ci/lane-check.sh`).
+    - **The limit is now integration, not machines.** Every lane still
+      needs its merge, one CI run per batch and one review round per
+      batch. The integrator starts a lane only when it can take the result,
+      and keeps lanes on disjoint files.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
