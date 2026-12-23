@@ -1671,4 +1671,12 @@ before it merges.
 - **How to confirm:** one map in `createRouteCandidateRead`; corpus digest
   unchanged; the seeded-defect tests still fail on their defects.
 
-Response:
+Response: Fixed in `candidate-read.ts` by "Keep one record per production in
+the candidate read" on `basalt/r11`; `deferredSideUse` is still open. One
+map holds each production's retained record and final read, made on the first
+`facts(handle)`, with no identity or length comparison. With the stale
+branch replaced by a throw there were 0 hits over the 656 real diagrams
+under three option sets, and the candidate and seeded-defect tests passed.
+`deferredSideUse` in `contract-lanes.ts` was left alone because another lane
+owns `src/basalt/graph/route/`; its revision and row check still has to be
+removed.
