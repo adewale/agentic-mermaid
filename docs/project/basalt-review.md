@@ -1849,4 +1849,9 @@ Response:
   wording in `src/layout/positioned-metadata.ts:6` and two test headers.
 - **How to confirm:** read the rows against the code.
 
-Response:
+Response: Fixed by "Describe the request-local and output caches as the code
+has them" on `basalt/small-fixes`. Both rows now follow
+`shared/request-local.ts`, `output-cache.ts` and every
+`withRequestLocalCaches` call site. The stale "position cache" wording is
+gone from `positioned-metadata.ts`, `property-output-cache-soundness.test.ts`
+and `basalt-scene-adapter.test.ts`.
