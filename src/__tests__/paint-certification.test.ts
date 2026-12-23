@@ -2463,3 +2463,32 @@ test.each(['hand-drawn', 'freehand', 'watercolor', 'chalkboard'])('a %s render i
   const proof = renderMermaidSVGWithReceipt('flowchart LR\nA[Start] --- B[End]', { embedFontImport: false, style: [look] }).receipt.layoutCertification!
   expect(proof).toMatchObject({ status: 'passed', issues: [] })
 })
+
+// A built-in direct drawing is kept as built, so it pays for the records
+// capture keeps and not for a field-by-field copy (owner decision 17). The
+// rest of the 400,000-operation allowance belongs to the paint checks: a
+// large document still completes them, and a huge one is still refused. The
+// unit-test preload selects the Scene path, so the public render runs in a child.
+test('a large direct drawing completes its paint checks and a huge one exhausts the work allowance', () => {
+  const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
+  const probe = paintTemp.file('direct-work-allowance.ts', `
+    import {renderMermaidSVGWithReceipt} from ${entry('../index.ts')}
+    const sources = {
+      sequence: count => 'sequenceDiagram\\n  participant A\\n  participant B\\n' + Array.from({length: count}, (_, index) => '  A->>B: message ' + index + '\\n').join(''),
+      mindmap: count => 'mindmap\\n  root((r))\\n' + Array.from({length: count}, (_, index) => '    n' + index + '\\n').join(''),
+    }
+    console.log(JSON.stringify([['sequence', 600], ['sequence', 2000], ['mindmap', 500], ['mindmap', 1000]].map(([family, count]) => {
+      const proof = renderMermaidSVGWithReceipt(sources[family](count)).receipt.layoutCertification
+      return {family, count, status: proof.status, issues: [...new Set(proof.issues.map(issue => issue.code))], withinAllowance: proof.checks.operations <= proof.checks.maxOperations}
+    })))
+  `)
+  const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
+  expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
+  const rows = JSON.parse(new TextDecoder().decode(result.stdout))
+  expect(rows).toEqual([
+    { family: 'sequence', count: 600, status: 'passed', issues: [], withinAllowance: true },
+    { family: 'sequence', count: 2000, status: 'unverified', issues: expect.arrayContaining(['CHECK_BUDGET']), withinAllowance: true },
+    { family: 'mindmap', count: 500, status: 'passed', issues: [], withinAllowance: true },
+    { family: 'mindmap', count: 1000, status: 'unverified', issues: expect.arrayContaining(['CHECK_BUDGET']), withinAllowance: true },
+  ])
+}, 60000)

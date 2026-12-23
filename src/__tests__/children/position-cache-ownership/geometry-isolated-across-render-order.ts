@@ -8,6 +8,7 @@ import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../../../ex
 import type { FamilyLayoutResult } from '../../../agent/families.ts'
 import type { Finite } from '../../../agent/types.ts'
 import type { PositionedGraph } from '../../../types.ts'
+import { withoutCertificationOperations } from '../../helpers/certification-operations.ts'
 
 // argv: the family ('flowchart' | 'state') and backend ('elk' | 'long-link').
 const family = process.argv[2] as 'flowchart' | 'state'
@@ -78,13 +79,17 @@ const restore = replaceFamilyForTest(family, { ...original,
     return invalid ? { ...view, bounds: { ...view.bounds, w: NaN as Finite } } : view
   }
 })
+// Replaced against built-in: a replaced family's drawing is copied at capture
+// and pays for that copy, so the two receipts differ by design in
+// checks.operations and in nothing else.
 try {
-  assert.deepEqual(renderMermaidSVGWithReceipt(source, options), first)
+  assert.deepEqual(withoutCertificationOperations(renderMermaidSVGWithReceipt(source, options)), withoutCertificationOperations(first))
   assert.throws(() => { graphOf(callerOwned!).nodes[0]!.label = 'poisoned replacement node' }, TypeError)
   assert.throws(() => { graphOf(callerOwned!).edges[0]!.points[0]!.x = NaN }, TypeError)
-  assert.deepEqual(renderMermaidSVGWithReceipt(source, options), first)
+  assert.deepEqual(withoutCertificationOperations(renderMermaidSVGWithReceipt(source, options)), withoutCertificationOperations(first))
   assert.equal(projections, 2)
   invalid = true
   assert.throws(() => renderMermaidSVGWithReceipt(source, options), { code: 'LAYOUT_CERTIFICATION_FAILED' })
 } finally { restore() }
+// Original after against the first original: the whole receipt, checks.operations included.
 assert.deepEqual(renderMermaidSVGWithReceipt(source, options), first)
