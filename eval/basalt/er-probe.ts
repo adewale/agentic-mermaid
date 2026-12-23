@@ -9,10 +9,11 @@
 // Each diagram renders once through the public API. The er layout hook's
 // request context is captured there and handed to Basalt's internal entry
 // (src/basalt/families/er), outside the public render. The probe reports
-// whether the positioned er diagram Basalt produces deep-equals the public
-// one (every entity, frame, route, caption seat, text block and the canvas),
-// with the first difference; when the public layout refuses, whether Basalt
-// refuses with the same error.
+// whether the positioned er diagram Basalt reads back from its slab
+// deep-equals the public one (every entity, frame, route, caption seat, text block and the canvas),
+// with the first difference, and whether the two are strictly equal (key
+// order included) and project the same public positioned view; when the
+// public layout refuses, whether Basalt refuses with the same error.
 //
 // The same render is then repeated with Basalt's er drawing installed as the
 // family's drawing producer: the public request, paint certification and SVG
@@ -59,6 +60,7 @@ drawing.inheritDirectDrawing(originalLower, installed)
 const { renderMermaidSVG } = await import('../../src/index.ts')
 const { layoutBasaltEr, basaltErDrawing } = await import('../../src/basalt/families/er/index.ts')
 const { renderErSvg } = await import('../../src/er/renderer.ts')
+const { projectErPositioned } = await import('../../src/positioned-views/er.ts')
 const { DefaultBackend } = await import('../../src/scene/backend.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
 type PaintCtx = Parameters<ReturnType<typeof basaltErDrawing>>[1]
@@ -92,9 +94,9 @@ function sameRefusal(ctx: Ctx): string | undefined {
 
 /** Render once more with Basalt's layout drawing every mark. */
 function basaltSvg(input: Input, ctx: Ctx): { svg: string; paint?: PaintCtx } {
-  const { positioned } = layoutBasaltEr(ctx)
+  const { layout } = layoutBasaltEr(ctx)
   let paint: PaintCtx | undefined
-  const draw = basaltErDrawing(positioned)
+  const draw = basaltErDrawing(layout)
   const lower = drawing.sceneLowering<Positioned>(<T,>(marks: DrawingFactory<T>, context: PaintCtx) => { paint = context; return draw(marks, context) })
   basaltLower = lower as never
   drawing.inheritDirectDrawing(lower, installed)
@@ -105,7 +107,7 @@ function basaltSvg(input: Input, ctx: Ctx): { svg: string; paint?: PaintCtx } {
 }
 const firstByte = (a: string, b: string): string => { let i = 0; while (a[i] === b[i]) i++; return `byte ${i}: basalt ${JSON.stringify(a.slice(Math.max(0, i - 30), i + 50))} public ${JSON.stringify(b.slice(Math.max(0, i - 30), i + 50))}` }
 
-const rows: Array<{ id: string; same: boolean; refused?: boolean; difference?: string; ctx?: Ctx; svgSame?: boolean; svgDifference?: string; paint?: PaintCtx }> = []
+const rows: Array<{ id: string; same: boolean; viewSame?: boolean; refused?: boolean; difference?: string; ctx?: Ctx; svgSame?: boolean; svgDifference?: string; paint?: PaintCtx }> = []
 for (const diagram of diagrams) {
   captured = undefined
   failedCtx = undefined
@@ -113,10 +115,20 @@ for (const diagram of diagrams) {
   try { publicSvg = renderMermaidSVG(diagram.source, diagram.options) } catch (error) { publicError = describe(error) }
   if (!captured && failedCtx) { const difference = sameRefusal(failedCtx); rows.push({ id: diagram.id, same: !difference, refused: true, ...(difference ? { difference } : {}) }); continue }
   if (!captured) { rows.push({ id: diagram.id, same: false, difference: `no er layout (${publicError ?? 'not an er render'})` }); continue }
-  const { ctx, positioned } = captured
-  let difference: string | undefined, failed = false
-  try { difference = firstDifference(layoutBasaltEr(ctx).positioned, positioned) } catch (error) { failed = true; difference = `basalt error: ${describe(error)}` }
-  const row: (typeof rows)[number] = { id: diagram.id, same: !difference, ...(difference ? { difference } : {}), ...(failed ? {} : { ctx }) }
+  // Set by the layout spy during the render; flow analysis cannot see that.
+  const caught = captured as unknown as { ctx: Ctx; positioned: Positioned }, ctx = caught.ctx
+  // The positioned layout leaves terminal-zone fields (id, label, shape and a
+  // zero size) on some route points; no projection reads them, and Basalt's
+  // slab keeps a point's x and y only.
+  const positioned: Positioned = { ...caught.positioned, relationships: caught.positioned.relationships.map(rel => ({ ...rel, points: rel.points.map(({ x, y }) => ({ x, y })) })) }
+  let difference: string | undefined, failed = false, viewSame = false
+  try {
+    const basalt = layoutBasaltEr(ctx).positioned
+    difference = firstDifference(basalt, positioned)
+    const view = (p: Positioned) => JSON.stringify(projectErPositioned({ positioned: p, options: {} }))
+    viewSame = Bun.deepEquals(basalt, positioned, true) && view(basalt) === view(positioned)
+  } catch (error) { failed = true; difference = `basalt error: ${describe(error)}` }
+  const row: (typeof rows)[number] = { id: diagram.id, same: !difference, viewSame, ...(difference ? { difference } : {}), ...(failed ? {} : { ctx }) }
   if (!failed && publicSvg !== undefined) {
     try {
       const { svg, paint } = basaltSvg(diagram, ctx)
@@ -131,6 +143,7 @@ const refused = rows.filter(row => row.refused), placed = rows.filter(row => !ro
 if (refused.length) console.log(`refused by the er layout: ${refused.length}; Basalt refuses with the same error on ${refused.filter(row => row.same).length}`)
 console.log(`positioned er diagram identical ${placed.filter(row => row.same).length}/${placed.length}`)
 for (const row of rows) if (!row.same) console.log(`  ${row.id}: ${row.difference}`)
+console.log(`strictly equal with the same positioned view ${placed.filter(row => row.viewSame).length}/${placed.length}`)
 console.log(`svg identical ${placed.filter(row => row.svgSame).length}/${placed.length}`)
 for (const row of placed) if (!row.svgSame) console.log(`  ${row.id}: ${row.svgDifference ?? row.difference}`)
 
@@ -170,6 +183,6 @@ report('layout+paint', painted.length, compare(painted.map(row => {
   const ctx = row.ctx!, paint = row.paint!
   return {
     A: () => renderErSvg({ ...paint, positioned: original(ctx).positioned as Positioned }),
-    B: () => DefaultBackend.render(drawing.sceneLowering<Positioned>(basaltErDrawing(layoutBasaltEr(ctx).positioned))({ ...paint, positioned: undefined as never }), { seed: 0 }),
+    B: () => DefaultBackend.render(drawing.sceneLowering<Positioned>(basaltErDrawing(layoutBasaltEr(ctx).layout))({ ...paint, positioned: undefined as never }), { seed: 0 }),
   }
 })), 'A = layout hook + er renderer, B = Basalt layout + paint, both serialized by the default backend')

@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 import { bundledInterMetrics } from '../builtin-font-metrics.ts'
-import { basaltErDrawing, layoutErModel } from '../basalt/families/er/index.ts'
+import { basaltErDrawing, layoutErModel, positionedErView } from '../basalt/families/er/index.ts'
 import { erModel } from '../basalt/families/er/model.ts'
 import { layoutErDiagram } from '../er/layout.ts'
 import { parseErDiagram } from '../er/parser.ts'
+import type { PositionedErDiagram } from '../er/types.ts'
 import { lowerErScene } from '../er/renderer.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { sceneLowering } from '../scene/drawing.ts'
@@ -17,6 +18,10 @@ import type { RenderOptions } from '../types.ts'
 // er layout and renderer, the oracle, on cases where those rules interact.
 const parse = (source: string, title?: string) => ({ ...parseErDiagram(source.split('\n').map(line => line.trim()).filter(Boolean)), ...(title ? { title } : {}) })
 const colors = { bg: '#ffffff', fg: '#111111' }
+// The positioned layout leaves terminal-zone fields (id, label, shape and a
+// zero size) on some route points; no projection reads them, and Basalt's
+// slab keeps a point's x and y only.
+const routePointsOnly = (positioned: PositionedErDiagram): PositionedErDiagram => ({ ...positioned, relationships: positioned.relationships.map(rel => ({ ...rel, points: rel.points.map(({ x, y }) => ({ x, y })) })) })
 // The public request's text measurement, so the cases see its geometry.
 const INTER = createTextMeasurementExecution(bundledInterMetrics(), 'Inter')
 
@@ -62,7 +67,7 @@ const CASES: Array<{ name: string; source: string; title?: string; options?: Ren
 for (const { name, source, title, options = {}, styleFace } of CASES) {
   test(`er layout on Basalt equals the positioned er layout: ${name}`, () => {
     const diagram = parse(source, title)
-    withTextMeasurementExecution(INTER, () => expect(layoutErModel(erModel(diagram, options, source, styleFace))).toStrictEqual(layoutErDiagram(structuredClone(diagram), options, styleFace)))
+    withTextMeasurementExecution(INTER, () => expect(positionedErView(layoutErModel(erModel(diagram, options, source, styleFace)))).toStrictEqual(routePointsOnly(layoutErDiagram(structuredClone(diagram), options, styleFace))))
   })
   test(`er drawing on Basalt writes the positioned renderer's bytes: ${name}`, () => {
     const diagram = parse(source, title), ctx = { colors, resolved: { renderOptions: options, ...(styleFace ? { styleFace } : {}) } }
