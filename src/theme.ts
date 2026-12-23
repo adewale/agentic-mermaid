@@ -663,7 +663,8 @@ export function resolvedColorValue(value: string, colors: DiagramColors): string
   if (isHexColor(value)) return value
   const reference = value.match(/^var\(\s*--([\w-]+)\s*(?:,\s*(#[0-9a-fA-F]{3,8})\s*)?\)$/)
   if (!reference) return undefined
-  return diagramColorVariables(colors)?.get(reference[1]!) ?? reference[2]
+  const palette = paletteByValue(colors)
+  return (palette ? palette.variables : diagramColorVariables(colors))?.get(reference[1]!) ?? reference[2]
 }
 
 /** Whether a fill hides what is painted under it: a color that resolves to
@@ -675,15 +676,86 @@ export function opaqueFillValue(value: string | undefined, colors: DiagramColors
   return rgba !== null && rgba[3] === 1
 }
 
+// Color resolution is a pure function of the palette's color fields and the
+// CSS paint definitions in scope. Both are read by value on every call, so a
+// palette object that changes between calls resolves with its current fields;
+// equal inputs share one prepared resolution and its resolved values, within
+// a render and across renders.
+const PALETTE_FIELDS = ['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border', 'font'] as const
+const MAX_KEY_UNITS = 256 * 1024
+// Each resolution retains at most this many UTF-16 units of resolved values.
+const MEMO_UNITS = 16 * 1024
+const MEMO_WEIGHT = MEMO_UNITS * 2 + 4096
+type PaletteByValue = { key: string; colors: DiagramColors; variables: ReadonlyMap<string, string> | undefined }
+const palettes = new WeightedLru<string, PaletteByValue>(32, 256 * 1024)
+const frozenPalettes = new WeakMap<object, PaletteByValue>()
+const resolutions = new WeightedLru<string, ColorResolution | null>(8, 8 * (MEMO_WEIGHT * 2) + 2 * MAX_KEY_UNITS)
+const colorPhases = new WeightedLru<string, (value: string) => string>(8, 8 * MEMO_WEIGHT + 2 * MAX_KEY_UNITS)
+const contextDefinitions = new WeightedLru<string, readonly (readonly [string, string])[]>(32, 512 * 1024)
+
+/** The palette's color fields, read once, when reading them observes nothing
+ * else: a plain object of data properties with string or absent fields.
+ * Accessors, inherited fields and other values resolve afresh on each call.
+ * A frozen palette cannot change, so its first reading is kept with it. */
+function paletteByValue(colors: DiagramColors): PaletteByValue | undefined {
+  const frozen = frozenPalettes.get(colors)
+  if (frozen && PALETTE_FIELDS.every(name => Object.hasOwn(colors, name) || !(name in colors))) return frozen
+  const prototype = Object.getPrototypeOf(colors)
+  if (prototype !== Object.prototype && prototype !== null) return undefined
+  for (const name of Reflect.ownKeys(colors)) if (!('value' in Object.getOwnPropertyDescriptor(colors, name)!)) return undefined
+  const fields: (string | undefined)[] = []
+  // Each field is self-delimiting: absent, or its length and its text.
+  let key = ''
+  for (const name of PALETTE_FIELDS) {
+    if (!Object.hasOwn(colors, name)) { if (name in colors) return undefined; fields.push(undefined); key += '-'; continue }
+    const value = colors[name]
+    if (value !== undefined && typeof value !== 'string') return undefined
+    fields.push(value)
+    key += value === undefined ? '-' : `${value.length}:${value}`
+  }
+  let palette = palettes.get(key)
+  if (!palette) {
+    const [bg, fg, line, accent, muted, surface, border, font] = fields as [string, string, ...(string | undefined)[]]
+    const snapshot: DiagramColors = { bg, fg, line, accent, muted, surface, border, font }
+    palette = { key, colors: snapshot, variables: diagramColorVariables(snapshot) }
+    palettes.set(key, palette, key.length * 4 + 4096)
+  }
+  if (Object.isFrozen(colors)) frozenPalettes.set(colors, palette)
+  return palette
+}
+
+/** A bounded string memo: past its budget it starts afresh. */
+function textMemo<V extends string | undefined>(compute: (value: string) => V): (value: string) => V {
+  const values = new Map<string, V>()
+  let units = 0
+  return value => {
+    const known = values.get(value)
+    if (known !== undefined || values.has(value)) return known as V
+    const result = compute(value)
+    units += value.length + (result?.length ?? 0)
+    if (units > MEMO_UNITS) { values.clear(); units = value.length + (result?.length ?? 0) }
+    values.set(value, result)
+    return result
+  }
+}
+
 /** Read each owned CSS context separately: a final root declaration need not
  * end with a semicolon. Family aliases may contain exact non-hex paints or
  * live references, including intentionally absent outlines. */
-function cssPaintDefinitions(projection: SvgCssProjection): Map<string, string> {
+function cssPaintDefinitions(contexts: Iterable<string>): Map<string, string> {
   const definitions = new Map<string, string>()
-  for (const range of projection.styleContexts) {
-    const css = projection.source.slice(range.start, range.end)
-    appendCssPaintDefinitions(css, definitions)
-  }
+  for (const css of contexts) for (const [name, value] of contextPaintDefinitions(css)) definitions.set(name, value)
+  return definitions
+}
+
+/** The paint definitions of one CSS context, in source order. */
+function contextPaintDefinitions(css: string): readonly (readonly [string, string])[] {
+  const known = contextDefinitions.get(css)
+  if (known) return known
+  const found = new Map<string, string>()
+  appendCssPaintDefinitions(css, found)
+  const definitions = [...found]
+  if (css.length <= MAX_KEY_UNITS) contextDefinitions.set(css, definitions, css.length * 2 + estimatedResidency(definitions, 1024 * 1024))
   return definitions
 }
 
@@ -711,8 +783,14 @@ function appendCssPaintDefinitions(css: string, definitions: Map<string, string>
  * is returned as-is since the eventual host supplies their values.
  */
 export function inlineResolvedColors(svg: string, colors: DiagramColors): string {
-  const resolution = colorResolution(colors, svg)
-  return resolution ? resolveSvgColors(svg, resolution) : svg
+  // Some family renderers define concrete custom properties on the SVG root
+  // before using them in style-block fallbacks. Learn those up front so
+  // var(--family-token, fallback) prefers the authored token over fallback.
+  const palette = paletteByValue(colors)
+  if (palette && !palette.variables) return svg
+  const projection = projectSvgCss(svg)
+  const resolution = colorResolution(palette?.colors ?? colors, cssPaintDefinitions(projection.styleContexts.map(range => svg.slice(range.start, range.end))), palette)
+  return resolution ? resolveSvgColors(svg, resolution, projection) : svg
 }
 
 /** Resolve one Scene paint with the same CSS and XML rules as an SVG fill.
@@ -720,7 +798,8 @@ export function inlineResolvedColors(svg: string, colors: DiagramColors): string
  * character reference or whitespace must not acquire a different fallback.
  * No SVG context exists here, so there are no family variable definitions. */
 export function resolveInlineColorAttribute(value: string, colors: DiagramColors): string | undefined {
-  return createCommonPaletteCssResolver(colors).attribute(value)
+  const resolution = colorResolution(colors)
+  return resolution ? resolution.attribute(value) : decodeXML(escapeAttr(value))
 }
 
 /** Common document/paint values. Actual common contexts use the original
@@ -736,71 +815,64 @@ export function createCommonPaletteCssResolver(colors: DiagramColors, styleConte
     return { css, attribute: value => decodeXML(css(escapeAttr(value))) }
   }
   const resolution = colorResolution(colors)
-  return {
-    css: value => resolution ? resolution.resolveCss(value, resolution.vars, 10) : value,
-    attribute: value => resolvedInlineColorAttribute(escapeAttr(value), resolution),
-  }
+  return resolution ?? { css: value => value, attribute: value => decodeXML(escapeAttr(value)) }
 }
 
 /** The original color phase over the common document's actual, source-ordered
  * CSS contexts. Values remain XML-encoded: this is the transform before late
  * namespace/formatting, not the decoded paint used by the finished writer. */
 export function createCommonColorPhaseResolver(colors: DiagramColors, styleContexts: readonly string[]): (value: string) => string {
+  const palette = paletteByValue(colors)
+  const key = palette && `${palette.key}\u0000${JSON.stringify(styleContexts)}`
+  const known = key === undefined ? undefined : colorPhases.get(key)
+  if (known) return known
   const contexts = styleContexts.map(xmlCarriableText)
-  const resolution = colorResolution(colors, undefined, contexts)
+  const resolution = colorResolution(palette?.colors ?? colors, cssPaintDefinitions(contexts), palette)
   if (!resolution) return xmlCarriableText
   const definitions = new Map<string, string>()
-  for (const css of contexts) appendCssPaintDefinitions(resolution.resolveCss(css, resolution.vars, 10), definitions)
-  return value => {
-    const resolved = resolution.resolveCss(xmlCarriableText(value), resolution.vars, 10)
+  for (const css of contexts) appendCssPaintDefinitions(resolution.css(css), definitions)
+  const phase = textMemo(value => {
+    const resolved = resolution.css(xmlCarriableText(value))
     return definitions.size ? resolution.resolveCss(resolved, definitions, 5) : resolved
-  }
+  })
+  if (key !== undefined && key.length <= MAX_KEY_UNITS) colorPhases.set(key, phase, key.length * 2 + MEMO_WEIGHT)
+  return phase
 }
 
-/** One consumer can reuse immutable palette preparation without retaining it
- * across calls. Mutable, inherited and accessor colors still resolve afresh. */
+/** Scene paints resolve by palette value; this factory remains for callers
+ * that hold one resolver per pass. */
 export function createInlineColorAttributeResolver(): typeof resolveInlineColorAttribute {
-  let palette: DiagramColors | undefined
-  let resolution: ReturnType<typeof colorResolution>
-  return (value, colors) => {
-    const escaped = escapeAttr(value)
-    if (colors !== palette) {
-      const fields = Object.isFrozen(colors) ? Object.getOwnPropertyDescriptors(colors) as Record<PropertyKey, PropertyDescriptor> : undefined
-      const reusable = fields && Reflect.ownKeys(fields).every(name => 'value' in fields[name]!)
-        && ['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border', 'font'].every(name => {
-          const field = fields[name]
-          return Object.hasOwn(fields, name) && (field!.value === undefined || typeof field!.value === 'string')
-        })
-      if (!reusable) return resolvedInlineColorAttribute(escaped, colorResolution(colors))
-      resolution = colorResolution(colors)
-      palette = colors
-    }
-    return resolvedInlineColorAttribute(escaped, resolution)
-  }
+  return resolveInlineColorAttribute
 }
 
-function resolvedInlineColorAttribute(escaped: string, resolution: ReturnType<typeof colorResolution>): string | undefined {
-  const resolved = resolution ? resolution.resolveCss(escaped, resolution.vars, 10) : escaped
-  // Scene admission excludes context-breaking palette values. Preserve the
-  // full SVG path even for a direct caller that supplies such a substitution.
-  if (resolution && /[<"]/.test(resolved)) {
-    const svg = resolveSvgColors(`<rect fill="${escaped}"/>`, resolution)
-    return decodedSvgAttributeValue(scanSvgStartTags(svg)[0]!, 'fill')
-  }
-  return decodeXML(resolved)
+type ColorResolution = {
+  vars: ReadonlyMap<string, string>
+  SKIP_VARS: ReadonlySet<string>
+  resolveCss: (input: string, definitions: ReadonlyMap<string, string>, passes: number) => string
+  /** A CSS value resolved against `vars`. */
+  css: (value: string) => string
+  /** A Scene paint resolved like an SVG fill attribute, then decoded. */
+  attribute: (value: string) => string | undefined
 }
 
-function colorResolution(colors: DiagramColors, svg?: string, styleContexts?: readonly string[]) {
-  const palette = diagramColorVariables(colors)
+/** The resolution of `colors` over family `definitions`, shared by value when
+ * the palette's fields can be read by value. */
+function colorResolution(colors: DiagramColors, definitions?: ReadonlyMap<string, string>, known?: PaletteByValue): ColorResolution | undefined {
+  const palette = known ?? paletteByValue(colors)
+  if (!palette) return buildColorResolution(colors, diagramColorVariables(colors), definitions)
+  const key = definitions?.size ? `${palette.key}\u0000${JSON.stringify([...definitions])}` : palette.key
+  const cached = resolutions.get(key)
+  if (cached !== undefined) return cached ?? undefined
+  const resolution = buildColorResolution(palette.colors, palette.variables, definitions)
+  if (key.length <= MAX_KEY_UNITS) resolutions.set(key, resolution ?? null, key.length * 2 + MEMO_WEIGHT * 2)
+  return resolution
+}
+
+function buildColorResolution(colors: DiagramColors, palette: ReadonlyMap<string, string> | undefined, definitions: ReadonlyMap<string, string> | undefined): ColorResolution | undefined {
   if (!palette) return undefined
   const rc = resolveColors(colors)
 
-  // Some family renderers define concrete custom properties on the SVG root
-  // before using them in style-block fallbacks. Learn those up front so
-  // var(--family-token, fallback) prefers the authored token over fallback.
-  const projection = svg === undefined ? undefined : projectSvgCss(svg)
-  const vars = projection ? cssPaintDefinitions(projection) : new Map<string, string>()
-  if (styleContexts) for (const css of styleContexts) appendCssPaintDefinitions(css, vars)
+  const vars = new Map<string, string>(definitions)
   for (const [name, value] of palette) if (name.startsWith('_') || value !== undefined && !vars.has(name)) vars.set(name, value)
   // Literal RGB/named pages were normalized for concrete color-mix math;
   // their authored root tokens must not undo that internal normalization.
@@ -848,23 +920,33 @@ function colorResolution(colors: DiagramColors, svg?: string, styleContexts?: re
     return text
   }
 
-  return { vars, SKIP_VARS, resolveCss, projection }
+  const resolution: ColorResolution = {
+    vars,
+    SKIP_VARS,
+    resolveCss,
+    css: textMemo(value => resolveCss(value, vars, 10)),
+    attribute: textMemo(value => {
+      const escaped = escapeAttr(value)
+      const resolved = resolution.css(escaped)
+      // Scene admission excludes context-breaking palette values. Preserve the
+      // full SVG path even for a direct caller that supplies such a substitution.
+      if (/[<"]/.test(resolved)) {
+        const svg = `<rect fill="${escaped}"/>`
+        const resolvedSvg = resolveSvgColors(svg, resolution, projectSvgCss(svg))
+        return decodedSvgAttributeValue(scanSvgStartTags(resolvedSvg)[0]!, 'fill')
+      }
+      return decodeXML(resolved)
+    }),
+  }
+  return resolution
 }
 
-function resolveSvgColors(svg: string, resolution: NonNullable<ReturnType<typeof colorResolution>>): string {
-  const { vars, SKIP_VARS, resolveCss } = resolution
-  const projection = resolution.projection ?? projectSvgCss(svg)
+function resolveSvgColors(svg: string, resolution: ColorResolution, projection: SvgCssProjection): string {
+  const { SKIP_VARS, resolveCss } = resolution
   // Resolve only actual CSS-bearing contexts. Text/title/desc and ordinary
   // data attributes are authored content, even when they happen to contain a
   // string such as `var(--fg)` or `color-mix(...)`.
-  const resolvedValues = new Map<string, string>()
-  let text = transformSvgCssValues(svg, css => {
-    const prior = resolvedValues.get(css)
-    if (prior !== undefined) return prior
-    const resolved = resolveCss(css, vars, 10)
-    resolvedValues.set(css, resolved)
-    return resolved
-  }, projection)
+  let text = transformSvgCssValues(svg, resolution.css, projection)
 
   // Phase 2 rewrites only var() references it may resolve and color-mix()
   // calls. When neither occurs anywhere in the document it would return the
@@ -881,7 +963,7 @@ function resolveSvgColors(svg: string, resolution: NonNullable<ReturnType<typeof
   // Phase 2: Extract CSS variable definitions from <style> blocks and resolve
   // any remaining var() references (e.g. --xychart-color-0 defined in style)
   let textProjection = projectSvgCss(text)
-  const cssDefs = cssPaintDefinitions(textProjection)
+  const cssDefs = cssPaintDefinitions(textProjection.styleContexts.map(range => text.slice(range.start, range.end)))
 
   if (cssDefs.size > 0) {
     for (let pass = 0; pass < 5; pass++) {

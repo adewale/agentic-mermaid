@@ -581,3 +581,89 @@ the second pipeline: `Structure`, function executables and code blocks
 together account for about 4.3k of the 5.5k-object difference. The gap does
 not grow with the corpus (4.5 MB on 22 diagrams), and data objects differ
 little. It leaves only when cutover deletes the original path.
+
+## Round 5, 23 December 2026, 01:35–02:25 UTC
+
+Target: integrated `basalt-backend`, `4d7dd9c41` to `214004271` (123 files
+under `src/` and `eval/`, +1,818 / −1,407). The range covers decisions 14
+and 15, the writer replay removal, staging eligibility decided once, the
+ELK cache stored as columns, the freeze removals, the shared browser core
+split, the route access changes, the slab final check, the unwired Scene
+adapter, the kit oracle and the `test:basalt` preload.
+
+**Correctness reviewer: no findings.** Its checks:
+- **Public output.** All 656 real diagrams under eight option sets, cold
+  and warm: 0 of 5,248 entries differ, both between the base and the head
+  default path and between the base and the head Basalt-staged path. The
+  prefix and compact sets exercise the rewritten backend capture.
+- **Shared caches.** 216 flowchart and state diagrams rendered eight times
+  each, with the original and Basalt paths mixed in either order: 0 of
+  1,728 differ from the base.
+- **Certificates.** Status and issue codes match between the base original
+  path and the head Basalt path on 432 flowchart and state renders (default
+  and `look:tufte`). Basalt is never more favourable.
+- **Caller mutation.** Writes to every reachable property of receipts throw,
+  because receipts are frozen. The next render is unchanged.
+- **Swimlane.** The lazy flowchart-lanes facade gives output byte-identical
+  to the eager sync render.
+
+**Performance and simplicity reviewer: two minor findings, both confirmed
+in cross-examination and by the owner's session.**
+
+### R5-1 (minor): `final-check.ts` is a second copy of the projection rules
+
+- **Where:** `src/basalt/graph/final-check.ts:17-58`, called from
+  `src/basalt/graph/final-cache.ts:161,171,212,219`.
+- **Claim:** `prepareFinalProjectionCheck` copies by hand the rules that
+  `projectGraphFields` already applies: label point, label bounds, finite
+  checks in order and group membership. Its own guard test
+  (`basalt-final-cache.test.ts:481`) uses the existing form as its oracle:
+  `assessRenderedLayoutHardViolations({ ...projectGraphFields(read,
+  objectSink), kind })`.
+- **Evidence:** The two forms gave identical verdicts on all 217 real
+  flowchart and state diagrams (216 in the second reviewer's run).
+  - The first reviewer timed the copy at 1,027–1,137 ms against 648–652 ms
+    for the oracle form, over five interleaved runs with the order swapped.
+  - The second reviewer could not reproduce the gap at load 30 (339 against
+    297 ms, with overlapping ranges).
+  - The commit's own 73.4 → 10.4 ms compares the copy with the field-tree
+    code it replaced, which is a different question.
+- **Suggested change:** Call the oracle form in `finalProjectionReceipt`,
+  then delete `final-check.ts` and its guard test. This removes 58 source
+  lines and 34 test lines, and leaves one copy of the projection rules.
+- **How to confirm:** Receipts and refusals are byte-identical on all 217
+  real flowchart and state diagrams, in report and strict mode and with the
+  seeded defects used for W1.5. Also check the Swimlane final-check path
+  (`final-cache.ts:212,219`), which neither reviewer measured.
+- Response:
+
+### R5-2 (minor): the writer still charges the original drawer's marker units and compares Basalt's data with itself
+
+- **Where:** `src/basalt/svg/graph-paint-work.ts:41,66,68-69,77-97`, and
+  `src/scene/direct-paint-emission.ts:123`.
+- **Claim:** Commit `33dbe2ece` says these were kept as value checks
+  without charges. Two parts of that do not hold:
+  - `markupCost` recomputes the original drawer's marker-markup formula
+    with a reflective walk, and is paid as work. Decision 14 cut this kind
+    of work-unit replay.
+  - The marker `sameData` check (`sameFieldData`, a deep
+    `getOwnPropertyNames` walk) and the header comparison always come out
+    true on Basalt's own data.
+- **Evidence:** Over the corpus, 217 of 217 header comparisons were equal,
+  and all 816 marker comparisons had `prior === marker` and returned true.
+  Replacing the three with constants over 434 renders (default and strict)
+  left the SVG digest and the receipts identical except
+  `checks.operations`, whose sum fell by 12%.
+- **Suggested change:**
+  - Delete `sameFieldData` and `markupCost`.
+  - Compare markers by identity in `sameData`. A different object under the
+    same id is then re-checked, which is the safe direction.
+  - Use a constant, Basalt-owned unit per marker.
+  - Keep the header comparison's one real role: when
+    `readDirectPaintHeader` returns undefined, line 36 falls back to a
+    header with `none` colours. Replace the comparison with "unknown unless
+    `program.capturedHeader` is present", not with a bare `true`.
+- **How to confirm:** The SVG digest and the receipts are identical except
+  `checks.operations` on all 434 renders. A test with a missing captured
+  header still gives an unknown verdict.
+- Response:

@@ -1,12 +1,12 @@
-import { LayoutCertificationError } from '../layout/certification-error.ts'
-import { mergeUncertifiedLayout } from '../layout/uncertified-layout.ts'
-import type { CertificationFinding } from '../layout/certification.ts'
-import type { MermaidGraph, PositionedEdge } from '../types.ts'
-import type { ResolvedRenderStyle } from '../styles.ts'
-import { resolveEdgeInlineStyle } from '../color-resolver.ts'
-import { graphClassNames } from '../shared/graph-classes.ts'
-import { graphTextBlock } from '../graph-text.ts'
-import { resolveLabelContent } from '../shared/display-text.ts'
+import { LayoutCertificationError } from '../../layout/certification-error.ts'
+import { mergeUncertifiedLayout } from '../../layout/uncertified-layout.ts'
+import type { CertificationFinding } from '../../layout/certification.ts'
+import type { MermaidGraph, PositionedEdge } from '../../types.ts'
+import type { ResolvedRenderStyle } from '../../styles.ts'
+import { resolveEdgeInlineStyle } from '../../color-resolver.ts'
+import { graphClassNames } from '../../shared/graph-classes.ts'
+import { graphTextBlock } from '../../graph-text.ts'
+import { resolveLabelContent } from '../../shared/display-text.ts'
 
 export type SwimlaneFieldWrite = (key: PropertyKey, value: unknown) => void
 

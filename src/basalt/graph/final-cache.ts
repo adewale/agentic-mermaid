@@ -234,7 +234,7 @@ function swimlaneProjectionRead(read: ReturnType<typeof createSwimlaneStorage>):
 
 function finalProjectionReceipt(check: ReturnType<typeof prepareFinalProjectionCheck>, retain: () => void, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined): UncertifiedLayoutReceipt | undefined {
   const family = resolvedRenderExecutionPlanOf(request).family.id
-  if (family !== 'flowchart' && family !== 'state') throw new TypeError('Final family fields require the actual graph family')
+  if (family !== 'flowchart' && family !== 'state' && family !== 'swimlane') throw new TypeError('Final family fields require the actual graph family')
   return withFinalFamilyCheck(strategy, () => finalFamilyReceipt(request, strategy, check(family), retain, previous))
 }
 

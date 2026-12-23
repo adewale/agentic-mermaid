@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
-import { layoutSwimlane, layoutSwimlaneGeometry } from '../swimlane/layout.ts'
+import { layoutSwimlane } from '../swimlane/layout.ts'
+import { layoutSwimlaneGeometry } from '../basalt/swimlane/lanes.ts'
 
 import { createSwimlaneStorage } from '../basalt/swimlane/storage.ts'
 import { positionedSwimlaneAccess } from '../swimlane/positioned-access.ts'
