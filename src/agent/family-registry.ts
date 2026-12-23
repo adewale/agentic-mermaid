@@ -1762,7 +1762,7 @@ function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
 
 function detectorClaims(descriptor: FamilyDescriptor, header: string): boolean {
   const normalized = normalizedHeader(header)
-  if (!descriptorOwnsDetectionLine(descriptor, normalized)) return false
+  if (!descriptorOwnsDetectionLine(detectionEntry(descriptor), normalized)) return false
   return descriptor.detect(normalized) || Boolean(descriptor.detectLoose?.(normalized))
 }
 
@@ -2039,9 +2039,13 @@ function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId
 
 /** Built-ins enter this authority only after their implementation is loaded. */
 const REGISTRY = new Map<FamilyId, FamilyDescriptor>()
+// Header routing order and each descriptor's normalized headers, derived from
+// the registry when first needed after a change.
+interface DetectionEntry { readonly descriptor: FamilyDescriptor; readonly headers: readonly string[] }
+let detectionOrder: readonly DetectionEntry[] | undefined
 // Every installed-family change advances the routing revision.
-function setRegisteredFamily(id: FamilyId, descriptor: FamilyDescriptor): void { REGISTRY.set(id, descriptor); noteFamilyRoutingChange() }
-function deleteRegisteredFamily(id: FamilyId): void { if (REGISTRY.delete(id)) noteFamilyRoutingChange() }
+function setRegisteredFamily(id: FamilyId, descriptor: FamilyDescriptor): void { REGISTRY.set(id, descriptor); detectionOrder = undefined; noteFamilyRoutingChange() }
+function deleteRegisteredFamily(id: FamilyId): void { if (REGISTRY.delete(id)) { detectionOrder = undefined; noteFamilyRoutingChange() } }
 
 /** @internal Complete first-party hooks, loaded eagerly by the library or on
  * demand by its hosted worker. Extensions use the conformance boundary. */
@@ -2244,21 +2248,31 @@ export function knownBuiltinFamilies(): BuiltinFamilyId[] {
  * ordinary header arguments and gitGraph's colon form while preventing a
  * broad extension predicate from swallowing future headers such as
  * `auditDiagramV2` or an unrelated upstream family. */
-function descriptorOwnsDetectionLine(descriptor: FamilyDescriptor, line: string): boolean {
-  return [...descriptor.headers, ...descriptor.aliases].some(candidate => {
-    const header = normalizedHeader(candidate)
+function descriptorOwnsDetectionLine({ descriptor, headers }: DetectionEntry, line: string): boolean {
+  return headers.some(header => {
     if (!line.startsWith(header)) return false
     const boundary = line[header.length]
     return boundary === undefined || boundary === ':' || /\s/.test(boundary) || (descriptor.id === 'timeline' && (boundary === '#' || boundary === '%' || boundary === ';'))
   })
 }
 
+function registeredDetectionOrder(): readonly DetectionEntry[] {
+  return detectionOrder ??= Array.from(REGISTRY.values())
+    .sort((a, b) => b.collisionPriority - a.collisionPriority || compareCodePointStrings(a.id, b.id))
+    .map(detectionEntry)
+}
+
+function detectionEntry(descriptor: FamilyDescriptor): DetectionEntry {
+  return { descriptor, headers: [...descriptor.headers, ...descriptor.aliases].map(normalizedHeader) }
+}
+
 /** Descriptor-driven routing for built-ins and installed extensions. */
 export function detectRegisteredFamilyDescriptorFromFirstLine(firstLine: string, mode: 'strict' | 'loose' = 'strict'): FamilyDescriptor | null {
   const line = normalizeFamilyDetectionLine(firstLine)
-  const descriptors = Array.from(REGISTRY.values()).sort((a, b) => b.collisionPriority - a.collisionPriority || compareCodePointStrings(a.id, b.id))
-  for (const descriptor of descriptors) {
-    if (!descriptorOwnsDetectionLine(descriptor, line)) continue
+  // A detector may change the registry; this walk keeps the order it started with.
+  for (const entry of registeredDetectionOrder()) {
+    if (!descriptorOwnsDetectionLine(entry, line)) continue
+    const { descriptor } = entry
     const detector = mode === 'loose' ? (descriptor.detectLoose ?? descriptor.detect) : descriptor.detect
     // Return the immutable descriptor from this exact registry snapshot. A
     // detector is executable extension code and may mutate registry state; a
