@@ -338,6 +338,21 @@ download no larger than today, G7(a) on the family's real diagrams reported.
 | W4.4 ⚑ | Render core split: positioned-path P5/P6 (paint certification over Scene, Scene validation, backend conformance) loaded only for positioned families and the Scene adapter path | `src/graphical-render.ts`, `browser-lazy/render-core.ts` | W2.9 (in flight in part: `g8-shared-core`) | G8: every family under ceiling; Flowchart −≈55 KB gzip (estimate) | 2–3 h |
 | W4.5 | Decision 9 and gate report for the kit cutover: line delta, G1–G8, heap, G7 per family, ratio to Mermaid 13 | none (report) | W4.1–W4.4 | — | 2 h |
 
+### Wave 5: speed and size against pre-Basalt (owner, 23 December 2026)
+
+The plan requires cold start and heap no worse than today. G7 compares
+Basalt with the current pipeline, which has itself slowed since `9dd3e47`, so
+these packages measure against `9dd3e47`. They use separate processes,
+interleaved order and an A/A control.
+
+| WP | Work | Owned files | Depends on | Extra gates | Size |
+| --- | --- | --- | --- | --- | --- |
+| W5.1 | Find and recover the shared-pipeline slowdown since `9dd3e47`. The switch-on candidate measured 1.088× [1.075, 1.103] for new renders and 1.089× for repeats; within one process Basalt is level with the current public path. Bisect, then undo each cost no contract requires. | shared pipeline (found by bisection) | — | corpus digest; time against `9dd3e47` | 1 day |
+| W5.2 | Swimlane (1.61×) and agentflow (1.25×) against `9dd3e47` on the candidate: explain each and fix it. | `src/basalt/swimlane/**`, `src/basalt/families/{swimlane,agentflow}/**` | W2.9 candidate | per-family G7 | 4–6 h |
+| W5.3 | ELK runs about 20% longer under Basalt on large diagrams: compare the ELK inputs Basalt and the public path build, and make Basalt's no more expensive. | `src/basalt/graph/place/**`, ELK call sites | — | kernel time per diagram | 3–4 h |
+| W5.4 | Route finishing and caption seating: `mermaid-6131` is 1.08× even timed alone, and Basalt's route stages cost about 8% more than the public passes on slow diagrams, spread thinly (inward-approach repair, contract closing, layer alignment). Profile and cut. | `src/route-finishing.ts`, `src/graph-paint-support.ts`, `src/basalt/graph/route/**` | — | balanced paired timing | 1 day |
+| W5.5 | Small costs: the per-occurrence `JSON.stringify` key of marker resource facts (about 1.3% of samples); per-row write versions held by the route store, replacing the separate staleness checks of the route views, group frames, marker views and crossings. | `src/scene/bounds.ts`, `src/basalt/graph/route/{data,access,labels,bundles}.ts`, `src/layout/route-marker-clearance.ts` | — | profile share drops; corpus digest | 4–6 h |
+
 ### Which packages move G7 most
 
 | Rank | Package | Evidence |
