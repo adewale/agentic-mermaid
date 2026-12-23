@@ -6,6 +6,7 @@ import { shapePaints, textPaints, type PaintGeometryRead, type ScenePaintGeometr
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
 import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, hasBundledTextInkFont, type PaintBoundsScalar } from '../../scene/bounds.ts'
 import { certifyPaintReads, MAX_ISSUES, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
+import { basaltGraphPaintCertifierSelected, certifyGraphPaintRows, type GraphPaintBudget } from '../certify/graph-paint-certifier.ts'
 import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../scene/inspection.ts'
 import type { MarkPaint, SceneTransform } from '../../scene/ir.ts'
 import { composeMatrices, type AffineMatrix } from '../../scene/transforms.ts'
@@ -297,11 +298,12 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
 
 /** The original full controller over actual emitted operands. Incomplete
  * binding domains retain their scope; failures and unknowns are never promoted. */
-export function certifyWrittenGraphPaint(output: WrittenGraphDocument): PaintLayoutCertification {
+export function certifyWrittenGraphPaint(output: WrittenGraphDocument, budget?: GraphPaintBudget): PaintLayoutCertification {
   const read = inspectWrittenGraphPaint(output), input = output.inputs, source = input.sourceEmission
-  const result = certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported: !input.recorded.header.colors.shadow,
-    emittedViewport: { expanded: output.viewport.relation === 'source-policy-expanded', viewport: output.viewport },
-  })
+  const outputSupported = !input.recorded.header.colors.shadow, viewport = { expanded: output.viewport.relation === 'source-policy-expanded', viewport: output.viewport }
+  const result = basaltGraphPaintCertifierSelected()
+    ? certifyGraphPaintRows(source.header, read.inspection, { outputSupported, gaps: read.gaps, viewport, uncertain: source.uncertain, ...(input.program.visitLabels ? { labels: input.program.visitLabels } : {}) }, budget)
+    : certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported, emittedViewport: viewport })
   if (read.complete && result.status === 'passed') return result
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
   // Development scope cannot consume an original failure slot or change the
