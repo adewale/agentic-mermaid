@@ -72,8 +72,11 @@ for (const { name, source, title, options = {}, styleFace } of CASES) {
   test(`er drawing on Basalt writes the positioned renderer's bytes: ${name}`, () => {
     const diagram = parse(source, title), ctx = { colors, resolved: { renderOptions: options, ...(styleFace ? { styleFace } : {}) } }
     const [basaltLayout, positionedLayout] = withTextMeasurementExecution(INTER, () => [layoutErModel(erModel(diagram, options, source, styleFace)), layoutErDiagram(structuredClone(diagram), options, styleFace)])
-    const basalt = sceneLowering(basaltErDrawing(basaltLayout))({ ...ctx, positioned: undefined } as never)
-    const positioned = lowerErScene({ ...ctx, positioned: positionedLayout } as never)
+    // A render draws under the same measurement it laid out with.
+    const [basalt, positioned] = withTextMeasurementExecution(INTER, () => [
+      sceneLowering(basaltErDrawing(basaltLayout))({ ...ctx, positioned: undefined } as never),
+      lowerErScene({ ...ctx, positioned: positionedLayout } as never),
+    ])
     expect(DefaultBackend.render(basalt, { seed: 0 })).toBe(DefaultBackend.render(positioned, { seed: 0 }))
   })
 }
