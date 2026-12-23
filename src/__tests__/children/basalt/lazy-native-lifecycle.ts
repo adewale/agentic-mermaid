@@ -3,10 +3,14 @@ import { spyOn } from 'bun:test'
 import { renderMermaidSVGWithReceiptAsync } from '../../../browser-lazy.ts'
 import { renderLoadedFamilySvgWithReceipt } from '../../../browser-lazy/render-core.ts'
 import descriptor, { resolveNativeGraphicalRenderer } from '../../../browser-lazy/families/flowchart.ts'
-import { captureGraphicalSelection, stagedGraphicalRenderer, withBasaltAsyncPublicSvg, withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
+import { captureGraphicalSelection, selectBasaltGraphKit, stagedGraphicalRenderer, withBasaltAsyncPublicSvg, withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
 import * as native from '../../../browser-lazy/native-graphical.ts'
 import * as writer from '../../../basalt/svg/graph-document.ts'
 import * as contract from '../../../render-contract.ts'
+
+// The private scopes are measured against the current pipeline, which is no
+// longer the default for Flowchart and State (Basalt plan decision 26).
+selectBasaltGraphKit('current')
 
 const source = 'flowchart LR\nLazyAlpha -->|caption| LazyBeta', options = { embedFontImport: false }
 const failure = new Error('actual native dependency acquisition failed')

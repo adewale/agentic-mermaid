@@ -29,7 +29,7 @@ import { withTextMeasurementExecution, textMeasurementCacheIdentity } from './te
 import type { PositionedDiagram } from './types.ts'
 import { effectiveFamilyLayoutContext } from './layout/family-layout-context.ts'
 import { stagedGraphLayout } from './basalt/scene/selection.ts'
-import { basaltGraphKitSelected, stagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { basaltGraphKitSelection, stagedGraphicalRenderer } from './render-options-snapshot.ts'
 
 // A certification and its consumers use one projection of the same final
 // artifact. Keep this internal evidence outside descriptor-owned return data.
@@ -160,12 +160,12 @@ export function positionedCachePolicy(familyId: FamilyId, request: ResolvedRende
   const drawing = privateDrawing ? drawingLayoutOf(descriptor) : undefined
   // The current pipeline and Basalt store different receipts (and their own
   // geometry and drawings) for the same request, so an entry belongs to the
-  // pipeline selected when it was produced: the graph-kit switch, a staged
-  // SVG renderer (the request's captured one, else the scope's) or a staged
-  // Scene layout selects Basalt. Without it, whichever pipeline rendered a
-  // source first decided the other's certificate.
+  // pipeline selected when it was produced: the graph-kit switch's setting,
+  // and whether a staged SVG renderer (the request's captured one, else the
+  // scope's) or a staged Scene layout may serve it. Without it, whichever
+  // pipeline rendered a source first decided the other's certificate.
   const captured = executionPlan.stagedGraphicalRenderer
-  const pipeline = basaltGraphKitSelected() || (captured === undefined ? stagedGraphicalRenderer() : captured) || stagedGraphLayout() ? 'basalt' : 'current'
+  const pipeline = [basaltGraphKitSelection(), !!((captured === undefined ? stagedGraphicalRenderer() : captured) || stagedGraphLayout())]
   const cacheParts = cacheEnabled ? [...LAYOUT_INPUT_ROOTS.map(root => roots[root]), projectionOptions, pipeline,
     layoutDebugEnvIdentity(), PERFORMANCE_EXPERIMENTS.map(performanceExperimentEnabled)] : undefined
   if (metricsIdentity !== undefined) cacheParts?.push(metricsIdentity)

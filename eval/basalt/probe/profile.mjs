@@ -19,6 +19,8 @@ if (mode === 'run') {
   if (!template) throw Error(`Unknown input; choose real:<id> or one of ${Object.keys(fixtures).join(', ')}`)
   const path = process.argv[5] ?? 'public'
   const { renderMermaidSVG } = await import('../../../src/index.ts')
+  // `public` is the current pipeline (Basalt is the default since the cutover).
+  ;(await import('../../../src/render-options-snapshot.ts')).selectBasaltGraphKit('current')
   const render = path === 'basalt'
     ? (m => source => m.withBasaltPublicSvg(() => renderMermaidSVG(source)))(await import('../../../src/basalt/graph/public-staging.ts'))
     : path === 'basalt-direct'

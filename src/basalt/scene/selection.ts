@@ -11,10 +11,19 @@ export type StagedGraphLayout = (request: ResolvedRenderRequest, source: Readonl
 // This module imports nothing at run time, so the positioning seam can ask
 // for a staged layout without loading Basalt into every family's bundle.
 let selected: StagedGraphLayout | undefined
+// The default for Flowchart and State (basalt/flowchart-state.ts installs the
+// Scene adapter), consulted while the graph-kit switch selects Basalt.
+let installed: { layout: StagedGraphLayout; active: () => boolean } | undefined
 
-export function stagedGraphLayout(): StagedGraphLayout | undefined { return selected }
+export function stagedGraphLayout(): StagedGraphLayout | undefined {
+  return selected ?? (installed?.active() ? installed.layout : undefined)
+}
 
-/** Private, synchronous and default-off. No public option selects it. */
+/** Install the default staged layout, served while `active()` holds and no
+ * private scope selected another. */
+export function installStagedGraphLayout(layout: StagedGraphLayout, active: () => boolean): void { installed = { layout, active } }
+
+/** Private and synchronous. No public option selects it. */
 export function withStagedGraphLayout<T>(next: StagedGraphLayout, run: () => T): T {
   const previous = selected
   selected = next

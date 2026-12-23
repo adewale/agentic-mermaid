@@ -1,9 +1,10 @@
 // Kit oracle: the identity proof for moving the graph kit to Basalt.
 //
 // Every real diagram (eval/quality/real-diagrams.ts) of the graph-kit families
-// goes through two arms: A, the current public path, and B, the same public
-// call with the graph-kit switch on (selectBasaltGraphKit in
-// src/render-options-snapshot.ts), so Basalt serves every request it can. For each output kind it compares the bytes the
+// goes through two arms: A, the public call with the graph-kit switch at
+// 'current' (selectBasaltGraphKit in src/render-options-snapshot.ts), the
+// current pipeline, and B, the same call at 'kit', so Basalt serves every
+// request it can. For each output kind it compares the bytes the
 // two arms produce and reports, per kind, facet and family, how many are
 // identical, different, or declined by Basalt (B fell back to the public path).
 //
@@ -46,8 +47,8 @@ const cacheChild = value('--cache-child') as 'AB' | 'BA' | undefined
 // Read at module load by src/elk-instance.ts and src/experimental-performance.ts.
 if (!cacheChild) { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
 
-// No shipped entry loads Basalt while the switch is off (review R7-2): the
-// oracle installs the graph kit before it turns the switch on.
+// No shipped entry loads the eight families that have not cut over (review
+// R7-2): the oracle installs the whole graph kit before it selects it.
 await import('../../src/basalt/graph-kit.ts')
 const { renderMermaidSVGWithReceipt, renderResolvedScene } = await import('../../src/index.ts')
 const { renderMermaidPNG, layoutMermaidWithReceipt, verifyMermaid } = await import('../../src/agent/index.ts')
@@ -154,13 +155,16 @@ function declineReason(request: ResolvedRenderRequest): string {
   return failing.join(' + ') || 'staging predicate (family hooks or backend identity)'
 }
 
-/** Arm B: the public call with the graph-kit switch on. The switch is
- * global, so it stays on across the lazy entry's awaits. Positioned consumers
- * get the Scene adapter for the synchronous part, as the switch will once the
- * positioning seam's selection has an installed default. */
+// Arm A: since the Flowchart and State cutover the default selection is
+// Basalt for those two, so the oracle selects the current pipeline outright.
+selectBasaltGraphKit('current')
+
+/** Arm B: the public call with the graph-kit switch at 'kit'. The switch is
+ * global, so it stays set across the lazy entry's awaits. Positioned
+ * consumers get the Scene adapter for the synchronous part. */
 async function basaltOn<T>(run: () => T | Promise<T>): Promise<T> {
-  selectBasaltGraphKit(true)
-  try { return await withBasaltGraphLayout(run) } finally { selectBasaltGraphKit(false) }
+  selectBasaltGraphKit('kit')
+  try { return await withBasaltGraphLayout(run) } finally { selectBasaltGraphKit('current') }
 }
 
 // Class, er, architecture and C4: Basalt serves through the family's hooks

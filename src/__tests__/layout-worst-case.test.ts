@@ -75,7 +75,7 @@ const CASES: Array<{ name: string; source: string; limit?: string; terminal?: tr
 
 describe('worst-case layout inputs finish within a bounded time', () => {
   for (const { name, source, limit, terminal, basaltOpen } of CASES) {
-    test.todoIf(!!basaltOpen && process.env.AM_TEST_BACKEND === 'basalt')(name, () => {
+    test.todoIf(!!basaltOpen && process.env.AM_TEST_BACKEND !== 'current')(name, () => {
       const started = performance.now()
       let outcome: string
       try {

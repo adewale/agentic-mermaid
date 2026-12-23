@@ -25,5 +25,12 @@ export function assertScenesOf(request: ResolvedRenderRequest): void {
 
 /** Whether a built-in Scene lowered for `request` is cross-checked at admission. */
 export function sceneAssertionsEnabled(request?: ResolvedRenderRequest): boolean {
-  return enabledByEnvironment || (request !== undefined && (assertedRequests.has(request) || request.renderOptions.layoutSafety === 'strict'))
+  return enabledByEnvironment || (request !== undefined && sceneChecksRequested(request))
+}
+
+/** Whether the request itself (verify, strict layout safety) needs its Scene
+ * lowered and cross-checked; the process-wide switch does not count. Basalt's
+ * SVG writer lowers no Scene, so it declines exactly these requests. */
+export function sceneChecksRequested(request: ResolvedRenderRequest): boolean {
+  return assertedRequests.has(request) || request.renderOptions.layoutSafety === 'strict'
 }

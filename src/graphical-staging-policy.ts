@@ -2,7 +2,7 @@ import type { ResolvedRenderRequest } from './render-contract.ts'
 import { resolvedRenderExecutionPlanOf } from './render-contract.ts'
 import { isOwnedFamily } from './experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend } from './scene/backend.ts'
-import { sceneAssertionsEnabled } from './scene/assertions.ts'
+import { sceneChecksRequested } from './scene/assertions.ts'
 import { directDrawingOf, originalDirectDrawingOf } from './scene/drawing.ts'
 import type { FamilyDescriptor } from './agent/families.ts'
 
@@ -22,7 +22,7 @@ export function graphicalStagingOutput(request: ResolvedRenderRequest): boolean 
 /** The original predicate, using the genuine hooks already loaded by a family. */
 export function originalGraphicalStagingEligibleFor(request: ResolvedRenderRequest, expected: GraphicalStagingHooks): boolean {
   const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  if (!graphicalStagingOutput(request) || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
+  if (!graphicalStagingOutput(request) || plan.mode !== 'scene' || sceneChecksRequested(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
   const hooks = family.id === 'flowchart' ? expected.flowchart : family.id === 'state' ? expected.state : family.id === 'swimlane' ? expected.swimlane : undefined
   if (!hooks || family.layout !== hooks.layout || family.lowerScene !== hooks.lowerScene) return false

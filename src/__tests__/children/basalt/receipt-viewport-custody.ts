@@ -5,15 +5,16 @@
 import { renderMermaidSVGWithReceipt } from '../../../agent/index.ts'
 import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
 import '../../../basalt/graph-kit.ts'
-import { selectBasaltGraphKit } from '../../../render-options-snapshot.ts'
+import { basaltGraphKitSelection, selectBasaltGraphKit } from '../../../render-options-snapshot.ts'
+import { onOriginalPath } from '../../helpers/original-path.ts'
 
 // The thick stroke makes the certificate repair the viewport, so finishing a
 // cached render reads the certificate's viewport into the SVG viewBox.
 const source = 'flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:120px'
 const paths: Record<string, (render: () => ReturnType<typeof renderMermaidSVGWithReceipt>) => ReturnType<typeof renderMermaidSVGWithReceipt>> = {
-  public: render => render(),
+  public: render => onOriginalPath(render),
   staged: render => withBasaltPublicSvg(render),
-  kit: render => { selectBasaltGraphKit(true); try { return render() } finally { selectBasaltGraphKit(false) } },
+  kit: render => { const selected = basaltGraphKitSelection(); selectBasaltGraphKit('kit'); try { return render() } finally { selectBasaltGraphKit(selected) } },
 }
 type Rendered = ReturnType<typeof renderMermaidSVGWithReceipt>
 const paint = (rendered: Rendered) => {
