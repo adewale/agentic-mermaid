@@ -20,8 +20,8 @@ import { directDrawingOf } from './scene/drawing.ts'
 import type { PaintLayoutCertification } from './scene/paint-certification.ts'
 
 /** A finished graphical render: its secured SVG and the evidence its receipt
- * reports. Everything reachable from it is frozen, so one entry answers any
- * number of callers and none of them can change what the next one receives. */
+ * reports. The cache keeps its own copy and hands each caller a fresh one, so
+ * no caller can change what the next one receives. */
 export interface GraphicalOutput {
   readonly svg: string
   readonly securityDiagnostics: readonly OutputSecurityDiagnostic[]
@@ -67,34 +67,32 @@ function bypass(reason: string): undefined {
   return undefined
 }
 
+/** A fresh copy of a cached output for one caller. */
 export function cachedGraphicalOutput(key: string): GraphicalOutput | undefined {
   const output = outputs.get(key)
   observeCache('graphical-output', output ? 'hit' : 'miss')
-  return output
+  return output && evidenceCopy(output) as GraphicalOutput
 }
 
-/** Keep an owned, frozen copy of a finished render's output and evidence.
+/** Keep the cache's own copy of a finished render's output and evidence.
  * `finished` is the request's key once the render is done: a producer or
  * pipeline that changed while it ran makes it differ from the key looked up,
  * and then the output is not stored under either. */
-export function retainGraphicalOutput(key: string, finished: string | undefined, output: GraphicalOutput): GraphicalOutput {
-  const owned = frozenCopy(output) as GraphicalOutput
-  const weight = key.length * 2 + owned.svg.length * 2 + 4096
+export function retainGraphicalOutput(key: string, finished: string | undefined, output: GraphicalOutput): void {
+  const weight = key.length * 2 + output.svg.length * 2 + 4096
   if (finished !== key) observeCache('graphical-output', 'store-skipped', 'changed-producer')
   else if (weight > MAX_WEIGHT) observeCache('graphical-output', 'store-skipped', 'weight-limit')
-  else outputs.set(key, owned, weight)
-  return owned
+  else outputs.set(key, evidenceCopy(output) as GraphicalOutput, weight)
 }
 
-/** Receipt evidence is plain data: records, arrays and primitives. The copy
- * is the cache's own, so nothing the render or its first caller still holds
- * can change it. */
-function frozenCopy(value: unknown): unknown {
+/** Receipt evidence is records, arrays and primitives. A copy has the same
+ * shape as what a cold render hands its caller, a record or array frozen
+ * exactly where the original was, so a cached receipt is as mutable as an
+ * uncached one and shares nothing with the cache or another caller. */
+function evidenceCopy(value: unknown): unknown {
   if (value === null || typeof value !== 'object') return value
-  if (Array.isArray(value)) return Object.freeze(value.map(frozenCopy))
-  const copy: Record<string, unknown> = {}
-  for (const key of Object.keys(value)) copy[key] = frozenCopy((value as Record<string, unknown>)[key])
-  return Object.freeze(copy)
+  const copy = Array.isArray(value) ? value.map(evidenceCopy) : Object.fromEntries(Object.keys(value).map(key => [key, evidenceCopy((value as Record<string, unknown>)[key])]))
+  return Object.isFrozen(value) ? Object.freeze(copy) : copy
 }
 
 /** Test and benchmark seam: forget every cached output. */

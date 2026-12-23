@@ -327,10 +327,12 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
   if (key === undefined) return graphicalSvgArtifact(request, rendered, securityDiagnostics)
   const layoutCertification = Object.hasOwn(rendered, 'layoutCertification') ? rendered.layoutCertification : undefined
   const evidence = layoutOptimization()?.layoutOptimizationEvidenceOf(request)
-  return graphicalOutputArtifact(request, retainGraphicalOutput(key, graphicalOutputKey(request, pipeline()), {
+  const output: GraphicalOutput = {
     svg: rendered.svg, securityDiagnostics, layoutDecisions: graphLayoutDecisionsOf(request),
     ...(layoutCertification ? { layoutCertification } : {}), ...(evidence ? { layoutOptimization: evidence } : {}),
-  }))
+  }
+  retainGraphicalOutput(key, graphicalOutputKey(request, pipeline()), output)
+  return graphicalOutputArtifact(request, output)
 }
 
 /** Complete an already-rendered private request without positioning again. */

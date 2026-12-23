@@ -1517,4 +1517,4 @@ Response:
   off, on miss and on hit, and that writing to one caller's receipt does
   not change a later hit.
 
-Response:
+Response: **Fixed** by "Hand each caller its own copy of cached receipt evidence" on `basalt/output-cache`. The cache stores its own copy on insert and hands each hit a fresh copy; the miss caller gets the render's own evidence, as an uncached caller does. A copy freezes a record or array exactly where the original was, so receipts have the same mutability with the cache on and off: `layoutCertification.issues` stays mutable where the unmeasured-text step builds it, and `layoutDecisions` stays frozen as its producer makes it. `output-cache.test.ts` now compares, per path, which receipt records are frozen with the cache off, on a miss and on a hit, for three sources on all three pipelines (wide glyph for `issues`, `graphLayout` for `layoutDecisions`, strict security), writes into each served receipt and checks a later hit still equals the cold receipt. It failed before the fix on the miss (`issues` frozen) and passes after, in both test modes. Corpus digest `5c26de4c5e29c74a` with the switch off and on.

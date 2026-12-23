@@ -110,19 +110,37 @@ test('an output is served only to requests whose drawing producer wrote it', asy
   expect(rows.racedRepeat!.outcomes).toEqual(['hit'])
 })
 
-test('a caller writing anywhere in its receipt changes nothing a later caller receives', () => {
+/** Which records and arrays reachable from a receipt are frozen, by path. */
+function frozenness(value: unknown, path = 'receipt', out: Record<string, boolean> = {}): Record<string, boolean> {
+  if (value === null || typeof value !== 'object') return out
+  out[path] = Object.isFrozen(value)
+  for (const key of Object.keys(value)) frozenness((value as Record<string, unknown>)[key], `${path}.${key}`, out)
+  return out
+}
+
+test("a receipt is the caller's own: as mutable with the cache on as off, and writing to it changes no later receipt", () => {
   const cases: Array<[string, RenderOptions]> = [
+    // Layout decisions in the receipt.
     ['flowchart LR\n  ScribbleA -->|caption| ScribbleB\n  linkStyle 0 stroke-width:120px', { graphLayout: {} }],
     ['flowchart LR\n  ScribbleSecurityA --> ScribbleSecurityB', { embedFontImport: true, security: 'strict' }],
+    // Certification issues in the receipt (a wide glyph has no fitted advance).
+    ['flowchart LR\nA[wide 界 text] --> B\nB --> A', {}],
   ]
   for (const [source, options] of cases) for (const name of Object.keys(pipelines)) {
     const unique = `${source}\n%% ${name}`
-    const cold = pipelines[name]!(() => withCache(false, () => render(unique, options)))
+    const label = `${source.split('\n')[1]} on ${name}`
+    const receipt = () => pipelines[name]!(() => renderMermaidSVGWithReceipt(unique, options)).receipt
+    const cold = withCache(false, receipt)
+    const coldJson = JSON.parse(JSON.stringify(cold)) as unknown
     withCache(true, () => {
-      for (let repeat = 0; repeat < 2; repeat++) scribble(pipelines[name]!(() => renderMermaidSVGWithReceipt(unique, options)).receipt)
+      for (const outcome of ['miss', 'hit']) {
+        const served = receipt()
+        expect({ label, outcome, frozen: frozenness(served) }).toEqual({ label, outcome, frozen: frozenness(cold) })
+        scribble(served)
+      }
       const later = pipelines[name]!(() => render(unique, options))
       expect(later.outcomes).toEqual(['hit'])
-      expect({ svg: later.svg, receipt: later.receipt }).toEqual({ svg: cold.svg, receipt: cold.receipt })
+      expect({ label, receipt: later.receipt }).toEqual({ label, receipt: coldJson })
     })
   }
 })
