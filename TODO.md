@@ -337,6 +337,16 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
+- [ ] **TRANS-9 — Basalt er kit beside the positioned er pipeline**
+  (`todo`). `src/basalt/families/er/**` holds moved copies of the er
+  family's stages until the graph-kit cutover (decision 14) deletes
+  `src/er/layout.ts`, `label-layout.ts` and `renderer.ts`: `ER_METRICS` and
+  `ER_STYLE` duplicate `ER` and `ER_STYLE_DEFAULTS`, and the text blocks,
+  caption seats and drawing repeat their positioned counterparts. Placement
+  is on the slab; routing and finishing (`route.ts`) still work on the
+  positioned er shape read off the slab, and move onto slab rows before
+  cutover, as the class kit's did.
+
 - [ ] **TRANS-8 — Basalt class kit beside the positioned class pipeline**
   (`todo`). `src/basalt/families/class/**` holds moved copies of the class
   layout's stages until the graph-kit cutover (decision 14) deletes
