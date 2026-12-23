@@ -1685,12 +1685,16 @@ before it merges.
 - **How to confirm:** one map in `createRouteCandidateRead`; corpus digest
   unchanged; the seeded-defect tests still fail on their defects.
 
-Response: Fixed in `candidate-read.ts` by "Keep one record per production in
-the candidate read" on `basalt/r11`; `deferredSideUse` is still open. One
-map holds each production's retained record and final read, made on the first
-`facts(handle)`, with no identity or length comparison. With the stale
-branch replaced by a throw there were 0 hits over the 656 real diagrams
-under three option sets, and the candidate and seeded-defect tests passed.
-`deferredSideUse` in `contract-lanes.ts` was left alone because another lane
-owns `src/basalt/graph/route/`; its revision and row check still has to be
-removed.
+Response: Fixed. In `candidate-read.ts`, by "Keep one record per production
+in the candidate read" on `basalt/r11`: one map holds each production's
+retained record and final read, made on the first `facts(handle)`, with no
+identity or length comparison. With the stale branch replaced by a throw
+there were 0 hits over the 656 real diagrams under three option sets, and
+the candidate and seeded-defect tests passed. In `contract-lanes.ts`, by
+"Drop the staleness check from the audit's deferred side use" on
+`basalt/small-fixes`: `deferredSideUse` still measures on first read and no
+longer compares the revision and edge rows. With that check replaced by a
+counted throw there were 0 hits in 305 measurements over the 370 real
+graph-kit diagrams, default and `look:tufte`, and 0 in 1,479 over the
+`basalt-*`, candidate, certification and route-contract tests in default and
+Basalt modes. Basalt's SVG and receipts are unchanged on those 740 renders.
