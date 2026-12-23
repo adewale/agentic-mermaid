@@ -102,7 +102,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     }
     return undefined
   }
-  const connector = (event: GraphEvent, id: string, parentTransform?: SceneTransform): { reads: ConnectorPaintRead; bounds?: Rectangle; hidden: boolean } | undefined => {
+  const connector = (event: GraphEvent, id: string, world: SceneTransform, parentTransform?: SceneTransform): { reads: ConnectorPaintRead; bounds?: Rectangle; hidden: boolean } | undefined => {
     if (event.kind !== 'connector') return undefined
     const data = readRecordedGraphConnectorPaint(recorded, event), index = event.noteLeader ? recorded.operations.length + event.index : event.index
     const fact = output.components.observation.operations[index]
@@ -176,14 +176,11 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     const unknownOrientation = sourceUnknownOrientation || !!markers.start && !contours[0]?.startTangent || !!markers.end && !contours.at(-1)?.endTangent
     if (unknownOrientation) gap(id, sourceUnknownOrientation ? 'Original unknown-orientation marker signature has no scalar binding yet' : 'Actual emitted marker orientation has no scalar binding')
     const written = { ...data, stroke, markers, route: { ...data.route, contours } }
-    const reads: ConnectorPaintRead = ({ kind: 'connector', lineStyle: data.lineStyle, endpoints: data.endpoints, stroke, markers,
-      route: ({ geometry, closed: data.route.closed }), hasJoins,
-      markerRegions(parent?: SceneTransform) {
-        if (unknownOrientation) return []
-        return connectorMarkerReadRegions(written, { endpoints: anchors(), midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, parent)
-      },
-    })
     const hidden = data.lineStyle === 'invisible'
+    // Each end's marker region, placed in the world once, as drawn.
+    const regions = hidden || unknownOrientation ? [] : connectorMarkerReadRegions(written, { endpoints: anchors(), midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, world)
+    const reads: ConnectorPaintRead = ({ kind: 'connector', lineStyle: data.lineStyle, endpoints: data.endpoints, stroke, markers,
+      route: ({ geometry, closed: data.route.closed }), hasJoins, markerRegions: () => regions })
     const bounds = hidden ? undefined : connectorPaintReadBounds(written, { bounds: geometry.bounds, hasJoins,
       anchors, midpoints: () => [], singleCubic() {
         if (route.kind !== 'path' || route.commands.length !== 1 || stroke.lineCap !== 'butt' || stroke.nonScaling) return undefined
@@ -221,6 +218,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
   const occurrence = (entry: GraphSourcePaintOccurrence): void => {
     const parent = writtenParent(entry.eventStart), groupOpacity = entry.context.groupOpacity
     const parentTransform: SceneTransform | undefined = parent ? { kind: 'matrix', a: parent[0], b: parent[1], c: parent[2], d: parent[3], e: parent[4], f: parent[5] } : undefined
+    const [a, b, c, d, e, f] = directPaintOccurrenceMatrix(parent, () => undefined), world: SceneTransform = { kind: 'matrix', a, b, c, d, e, f }
     const events = recorded.events.slice(entry.eventStart, entry.eventEnd)
     let reads: DirectPaintReadSource, hidden = groupOpacity === 0, bounds: Rectangle | undefined, measurement: 'prepared' | undefined, ownTransform: SceneTransform | undefined, ownBounds: (() => Rectangle | undefined) | undefined
     if (entry.kind === 'document') { reads = ({ kind: 'document' }); hidden = true }
@@ -279,11 +277,14 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
             paintedBounds: (paint: MarkPaint, transform?: SceneTransform) => shapePaintReadBounds({ kind: () => 'compound', bounds: local, stroke: (box, extent, _cap, nonScaling, matrix) => paintedBox(box, extent, nonScaling, matrix) }, paint, paints, undefined, transform),
           })
         }
-        reads = ({ kind: 'shape', geometry, paint: summary, ...(paints ? { childPaints: paints } : {}) })
         if (!hidden) bounds = geometry.paintedBounds(summary, parentTransform)
+        // A compound's summary envelope covers its pieces under every paint;
+        // each piece's own envelope is recorded beside it for the checker.
+        const pieceEnvelopes = hidden ? undefined : paints ? pieces.map(piece => piece.geometry.paintedBounds(piece.paint, world)) : [bounds]
+        reads = ({ kind: 'shape', geometry, paint: summary, ...(paints ? { childPaints: paints } : {}), ...(pieceEnvelopes ? { pieceEnvelopes } : {}) })
       }
     } else {
-      const binding = events[0] && connector(events[0], entry.id, parentTransform)
+      const binding = events[0] && connector(events[0], entry.id, world, parentTransform)
       if (!binding) { gap(entry.id, 'Actual connector scalar/marker binding is unfinished'); reads = ({ kind: 'document' }) }
       else { reads = binding.reads; bounds = binding.bounds; hidden = groupOpacity === 0 || binding.hidden }
     }
