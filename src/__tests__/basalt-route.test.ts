@@ -1517,6 +1517,7 @@ test('required contract-stage admission matches the original ordered allowance a
     // improvement allows, so the stage must read its conditions after the pass.
     ...['mermaid-rs-renderer-163', 'merman-189', 'beautiful-mermaid-25-overflow'].map(name => readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')),
   ]
+  let conditioned = 0
   for (const [index, source] of sources.entries()) {
     const offPort = index === 3
     const actual: unknown[] = []
@@ -1550,10 +1551,12 @@ test('required contract-stage admission matches the original ordered allowance a
       let error: ReturnType<typeof failure> | undefined
       try {
         // The full measure is the oracle: the stage always reads the budgeted
-        // metrics after the pass, and any condition it reads equals it too.
+        // metrics on both sides of the pass, and any condition it reads, over
+        // the routes as they were or as they are, equals it too.
         const result = runRouteContractStage(state, parallel), after = measureRouteContractMetrics(state)
-        expect(result.before).toEqual(before)
-        expect(result.after).toEqual(Object.fromEntries(Object.keys({ straight: 0, bends: 0, portRate: 0, ...result.after }).map(metric => [metric, after[metric as keyof typeof after]])))
+        for (const [reading, full] of [[result.before, before], [result.after, after]] as const) expect(reading).toEqual(Object.fromEntries(Object.keys({ straight: 0, bends: 0, portRate: 0, ...reading }).map(metric => [metric, full[metric as keyof typeof full]])))
+        expect(Object.keys(result.before)).toEqual(Object.keys(result.after))
+        if (Object.hasOwn(result.before, 'hard')) conditioned++
       }
       catch (caught) { error = failure(caught) }
       if (offPort) expect(error).toEqual({ metric: 'straight', before: 1, after: 0, allowance: 0 })
@@ -1565,6 +1568,7 @@ test('required contract-stage admission matches the original ordered allowance a
     }, () => layoutGraphSync(parseMermaid(source))))
     expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
   }
+  expect(conditioned).toBeGreaterThanOrEqual(3)
 })
 
 test('private points-only settlement owns copied source references and restores real route, claim and construction state', async () => {
