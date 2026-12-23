@@ -5,6 +5,7 @@ import { parseClassDiagram } from '../class/parser.ts'
 import { lowerClassScene } from '../class/renderer.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
 import { basaltClassDrawing, layoutClassModel, positionedClassView } from '../basalt/families/class/index.ts'
+import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { assertClassMarkerInk } from '../basalt/families/class/marker-ink.ts'
 import { classModel } from '../basalt/families/class/model.ts'
 import { createClassWork } from '../basalt/families/class/surfaces.ts'
@@ -45,9 +46,12 @@ for (const { name, source, title, options = {}, styleFace } of DRAWINGS) test(`c
   expect(DefaultBackend.render(basalt, { seed: 0 })).toBe(DefaultBackend.render(positioned, { seed: 0 }))
 })
 
-for (const { name, source, title, options = {}, styleFace } of DRAWINGS) test(`class positioned view equals the positioned layout: ${name}`, () => {
+// A custom measurement profile installed around layout measures Basalt's text
+// as it measures the positioned layout's (italic text far wider here).
+const WIDE_ITALIC = createTextMeasurementExecution({ id: 'test:class-italic', version: '1.0.0', measure: input => input.fontStyle === 'italic' ? 320 : input.text.length * 7 }, 'Inter')
+for (const { name, source, title, options = {}, styleFace } of DRAWINGS) for (const [profile, execution] of [['default', undefined], ['custom', WIDE_ITALIC]] as const) test(`class positioned view equals the positioned layout: ${name}, ${profile} measurement`, () => {
   const diagram = parse(source, title)
-  expect(positionedClassView(layoutClassModel(classModel(diagram, options, source, styleFace)))).toStrictEqual(layoutClassDiagram(structuredClone(diagram), options, styleFace))
+  withTextMeasurementExecution(execution, () => expect(positionedClassView(layoutClassModel(classModel(diagram, options, source, styleFace)))).toStrictEqual(layoutClassDiagram(structuredClone(diagram), options, styleFace)))
 })
 
 // Two hollow markers meeting the same card: the later one's background fill
