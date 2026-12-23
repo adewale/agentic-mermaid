@@ -1,4 +1,4 @@
-import type { NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
+import type { NodePathLiteralWrite } from '../../scene/path-literal-writer.ts'
 
 /** The existing graph connector writer's two closed source programs. Operand
  * references stay in the actual operation; this driver retains no geometry. */

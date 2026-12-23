@@ -1,4 +1,5 @@
-import { collectNodePathLiteral, documentPathLiteral, documentRulePathLiteral, taggedDocumentPathLiteral, flagPathLiteral, storedDataPathLiteral, cloudPathLiteral, bracePathLiteral, delayPathLiteral, textPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
+import { documentPathLiteral, documentRulePathLiteral, taggedDocumentPathLiteral, flagPathLiteral, storedDataPathLiteral, cloudPathLiteral, bracePathLiteral, delayPathLiteral, textPathLiteral } from '../../scene/node-path-literals.ts'
+import { collectNodePathLiteral, type NodePathLiteralWrite } from '../../scene/path-literal-writer.ts'
 import type { DocumentNodePathProgram, SemanticNodePathProgram } from '../../shape-outline.ts'
 import type { Point } from '../../types.ts'
 

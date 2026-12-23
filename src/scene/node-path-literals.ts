@@ -2,7 +2,6 @@
 // literals and already-computed operands; they admit no path command stream.
 // The same events supply required SVG bytes and scalar-string work reads.
 import { command, number, space, point, move, horizontal, vertical, quadratic, cubic, type NodePathLiteralWrite, type NodePathNumber } from './path-literal-writer.ts'
-export { collectNodePathLiteral, rawNodePathNumber, squareHeaderPathLiteral, roundedHeaderPathLiteral, type NodePathLiteralWrite, type NodePathNumber } from './path-literal-writer.ts'
 
 export function documentPathLiteral(write: NodePathLiteralWrite, format: NodePathNumber,
   x: number, y: number, topRightX: number, shoulderY: number, firstX: number, firstY: number,

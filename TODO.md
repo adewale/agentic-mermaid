@@ -368,17 +368,13 @@ gone from code and current docs. Dated documents may keep old words.
   `'unverified'` verdict must make the layout certification unverified,
   never passed (decision 15).
 
-- [ ] **TRANS-7 — Basalt writer imports of moved path and work helpers**
-  (`todo`). The shared browser core no longer holds the header, lane and node
-  path templates, the rounded connector projection, or the per-family work
-  checks. `scene/node-path-literals.ts` still re-exports
-  `collectNodePathLiteral`, `rawNodePathNumber` and the two header literals
-  from `scene/path-literal-writer.ts` because `basalt/svg/{paint-path,
-  graph-document,semantic-path}.ts` import them from the old module, and
-  `assertMermaidGraphWork` stays in `shared/diagram-limits.ts` (so in the core)
-  because `basalt/graph/resolved-produce.ts` and `basalt/svg/direct-rectangle.ts`
-  import it there. Point those imports at the new modules, then drop the
-  re-export and move the graph check beside the other family checks.
+- [ ] **TRANS-7 — Basalt writer imports of moved work helpers** (`todo`).
+  The shared browser core no longer holds the header, lane and node path
+  templates, the rounded connector projection, or the per-family work
+  checks. `assertMermaidGraphWork` stays in `shared/diagram-limits.ts` (so in
+  the core) because `basalt/graph/resolved-produce.ts` and
+  `basalt/svg/direct-rectangle.ts` import it there. Point those imports at
+  the family checks, then move the graph check beside them.
 - [ ] **TRANS-9 — Graph placement setup re-exported by `layout-engine.ts`**
   (`todo`). The placement input (ELK graph construction, port hints, state
   note room) moved to `basalt/graph/place/setup.ts` and the candidate policy
