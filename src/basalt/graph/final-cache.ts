@@ -3,6 +3,7 @@ import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../..
 import type { CertifiedRouteRead } from './candidate.ts'
 import { assembledGraphFields, graphNodeMetadata, graphGroupMetadata, stateNoteMetadata } from '../../layout/positioned-metadata.ts'
 import { type RouteStorage } from './route/model.ts'
+import { routeProjectionRead } from './route/projection.ts'
 import { projectGraphFields } from '../../agent/layout-to-rendered.ts'
 import type { FlatFinalGraphProgram } from '../../layout/positioned-values.ts'
 import type { GraphProjectionRead, GraphProjectionSink } from '../../agent/layout-to-rendered.ts'
@@ -79,25 +80,6 @@ export { finalProgramResidency } from '../../layout/final-graph-program.ts'
  * Its result is encoded directly, never a RenderedLayout/PositionedGraph. */
 export function encodeRouteProjection<Value = FinalFieldValue>(state: RouteStorage, canvas: number, membership: ReadonlyMap<number, readonly string[]>, writer: GraphProjectionSink<Value>, debug = false): Value {
   return projectGraphFields(routeProjectionRead(state, canvas, membership), writer, { debug })
-}
-
-/** The projection's source accessors over the selected slab rows. */
-function routeProjectionRead(state: RouteStorage, canvas: number, membership: ReadonlyMap<number, readonly string[]>): GraphProjectionRead<number, number, number> {
-  const input = (state).final, drawing = (state).drawing, geometry = input.geometry
-  const frame = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]! })
-  return {
-    nodes: () => drawing.nodes.map((_, at) => at), edges: () => input.edges.map((_, at) => at), groups: () => input.groupRoots,
-    width: () => geometry.boxes.width[canvas]!, height: () => geometry.boxes.height[canvas]!,
-    nodeId: at => drawing.nodes[at]!.source.id, nodeLabel: at => drawing.nodes[at]!.source.label, nodeShape: at => drawing.nodes[at]!.source.shape,
-    nodeBlock: at => drawing.nodes[at]!.labelBlock,
-    nodeFrame(at) { const row = drawing.nodes[at]!; return { ...frame(row.box), shape: row.source.shape, semanticShape: row.source.semanticShape, borders: row.source.borders, inlineStyle: row.inlineStyle } },
-    image: at => drawing.nodes[at]!.source.image, icon: at => drawing.nodes[at]!.source.icon, imageFrame: at => drawing.nodes[at]!.source.imageFrame,
-    edge: at => input.edges[at]!.presentation, edgeBlock: at => input.edges[at]!.labelBlock,
-    points: at => input.pathPoints(input.edges[at]!.path), anchor(at) { const value = input.edges[at]!.label; return value === undefined ? undefined : input.point(value) },
-    groupId: at => input.groups[at]!.id, groupLabel: at => input.groups[at]!.label, groupFrame: at => frame(input.groups[at]!.box),
-    children: at => input.groups[at]!.children, members: at => membership.get(at) ?? input.groups[at]!.nodeIds,
-    concurrency: at => input.groups[at]!.concurrencyRegion, headerHeight: at => input.groups[at]!.headerHeight,
-  }
 }
 
 /** Actual selected post-title source fields. This produces data only: cache

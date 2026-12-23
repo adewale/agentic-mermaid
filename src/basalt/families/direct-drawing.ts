@@ -19,6 +19,7 @@ import { paintCertificationRefuses } from '../../shared/graphical-output.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import type { DiagramKind } from '../../agent/types.ts'
 import type { PositionedDiagram } from '../../types.ts'
+import { withUnmeasuredText } from '../../scene/positioned.ts'
 
 /** The original final family check (`<kind>:final`) over a family's
  * inspection view: the positioning controller's report/strict policy, merged
@@ -32,21 +33,6 @@ export function checkFamilyView(request: ResolvedRenderRequest, kind: DiagramKin
     return finalFamilyReceipt(request, strategy, assessRenderedLayoutHardViolations({ ...projected, kind }), () => { view = projected }, previous)
   })
   return { view: view!, uncertifiedLayout }
-}
-
-/** The positioned path's rule for text drawn without a fitted advance
- * outside the measured domain (scene/positioned.ts, private there): the
- * proof read only the class estimate's band for it, so it cannot pass. One
- * issue is added after the checker's own, unless it failed or its issues are
- * at the cap. */
-function withUnmeasuredText(certification: PaintLayoutCertification, inspection: ScenePaintGeometryInspection): PaintLayoutCertification {
-  const texts = unmeasuredPaintText(inspection)
-  if (!texts.length || certification.status === 'failed' || certification.issues.length >= MAX_ISSUES) return certification
-  const first = texts[0]!
-  const others = texts.length > 1 ? ` (and ${texts.length - 1} more text${texts.length > 2 ? 's' : ''}: ${texts.slice(1, 4).map(text => text.id).join(', ')}${texts.length > 4 ? ', ...' : ''})` : ''
-  const chars = [...first.text], quoted = chars.length > 40 ? `${chars.slice(0, 40).join('')}...` : first.text
-  const message = `Text "${quoted}" is drawn without a fitted advance and ${first.reason}${others}; its occupied band is only an estimate`
-  return { ...certification, status: 'unverified', issues: [...certification.issues, { code: 'OUTPUT_SCOPE', id: first.id, message }] }
 }
 
 /** A family drawing on the direct writer, its paint certification against
