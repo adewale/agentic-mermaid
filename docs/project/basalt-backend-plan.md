@@ -314,8 +314,14 @@ identity and text tables. Cell layout rules stay in `src/ascii/`.
    in common. Other families write boxes straight into the slab from a small
    set of kits (§4.3).
 4. **Route.** The 19 passes are ported, in order, onto slab and index
-   accessors. Each pass declares the features it acts on (parallel edges,
-   self-loops, bundles, notes); a graph without the feature skips the pass.
+   accessors. A pass tied to an authored feature is skipped when the graph
+   lacks it: parallel and duplicate edges, notes, bundles (`mergeEdges`),
+   peer sizing, centring and fan-out (no node with two edges at one end),
+   and rank distance. The other passes (route contracts, port lanes,
+   arrivals, obstacle rerouting, label settling, layer alignment and
+   clipping) act on any edge and always run. Measured over the real corpus,
+   the skips save 0.65% of render time; the remaining route cost belongs to
+   W5.4.
    Metric budgets are computed from counters the index maintains, not by
    re-measuring the whole graph after each pass.
 5. **Paint.** Each family emits paint operations. Shapes, connectors, markers,
