@@ -160,6 +160,23 @@ describe('Section A canonical render contracts', () => {
     expect(resolveRenderRequest(source).familyConfig).toBeUndefined()
   })
 
+  test('a family shares one appearance among sources without configuration, and only those', () => {
+    const plain = resolveRenderRequest('flowchart LR\n  Shared --> Appearance')
+    expect(resolveRenderRequest('flowchart TD\n  Other --> Diagram').appearance).toBe(plain.appearance)
+    const titled = resolveRenderRequest('---\ntitle: Own\nflowchart:\n  nodeSpacing: 90\n---\nflowchart LR\n  Shared --> Appearance')
+    expect(titled.renderOptions.nodeSpacing).toBe(90)
+    expect(resolveRenderRequest('flowchart LR\n  Back --> Again').renderOptions).toBe(plain.renderOptions)
+    // Every built-in family, its second example resolved after its first: what
+    // it received is what resolving its own source alone gives.
+    for (const { id, example, editorExample } of BUILTIN_FAMILY_METADATA) {
+      resolveRenderRequest(example)
+      const request = resolveRenderRequest(editorExample)
+      const direct = resolveAppearance({ family: resolvedRenderExecutionPlanOf(request).family, source: request.source, options: {} })
+      expect({ id, digest: request.appearance.digest, familyConfig: request.familyConfig, renderOptions: request.renderOptions })
+        .toEqual({ id, digest: direct.appearance.digest, familyConfig: direct.familyConfig, renderOptions: direct.renderOptions })
+    }
+  })
+
   test('reused admitted request data keeps every digest value and bound of a full walk', () => {
     // A cached capability decision is admitted once and later charged by its
     // recorded totals. A fresh deep copy takes the full walk: both must agree

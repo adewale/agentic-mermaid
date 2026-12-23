@@ -55,12 +55,9 @@ describe('Architecture layout backends', () => {
       if (!parsed.ok) throw new Error('literal icon fixture must parse')
       const text = renderMermaidASCIIWithReceipt(parsed.value, { ...elkOptions, colorMode: 'none' })
       expect(text.text).toContain('Second line')
-      // Architecture projects pixel placement into cells, then independently
-      // builds graphical companion evidence. Attribute both real placements.
-      expect(text.receipt.layoutDecisions).toEqual([
-        expect.objectContaining({ selected: backend, role: 'primary' }),
-        expect.objectContaining({ selected: backend, role: 'companion' }),
-      ])
+      // Architecture projects its placement into cells; a built-in terminal
+      // receipt builds no graphical companion, so that is the only placement.
+      expect(text.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: backend, role: 'primary' })])
     }
   })
 

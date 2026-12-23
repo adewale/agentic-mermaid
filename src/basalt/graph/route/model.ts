@@ -6,6 +6,7 @@ import type { MarginInfo } from '../../../layout/geometry.ts'
 import { graphTextBlock } from '../../../graph-text.ts'
 import { createRouteLaneInputs, type RouteLaneInputs, type RouteLaneNode, type RouteLaneGroup } from './lane-inputs.ts'
 import { createRouteEdgeData, type RouteEdgeData } from './data.ts'
+import { createRouteCounters, type RouteCounters } from './counters.ts'
 import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, reindexConstructedGeometryRoute, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
 import { bindLayoutRouteEligibility, ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout/route-values.ts'
@@ -16,7 +17,7 @@ import { type PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { resolveLabelContent, type LabelContent } from '../../../shared/display-text.ts'
 import type { LayoutAuthoredGraph } from '../../../layout/certification.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
-import type { Rectangle } from '../../../shared/rectangle.ts'
+import { rectangleFromSize, type Rectangle } from '../../../shared/rectangle.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
 import { createSpatialIndex } from '../../core/index.ts'
 import type { GeometryView, GeometrySlab, SpatialIndex, GeometryCheckpoint, PointInput } from '../../core/geometry.ts'
@@ -170,6 +171,8 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const setupStyle = setup.style
   const lineWidth = setupStyle.lineWidth
   let bends = 0, straight = 0
+  // Created at first use; the junction publication drops them with the rows.
+  let counters: RouteCounters | undefined
   const addContributions = (visible: boolean, count: number, sign: 1 | -1): void => { if (visible) { bends += sign * routePointBends(count); straight += sign * routePointStraight(count) } }
   // Borrowed source values are replaced only by actual writes/copies. Numeric
   // columns remain authoritative for geometry and the spatial index.
@@ -265,6 +268,13 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       }
     },
     get preContractMetrics() { return { bends, straight } },
+    /** Port, endpoint-approach and crossing counts of the current routes. */
+    get counters(): RouteCounters {
+      // Counters made inside a journal frame never saw the frame's earlier
+      // writes, so rolling the frame back drops them.
+      if (!counters) { counters = createRouteCounters(storage); remember(() => { counters = undefined }) }
+      return counters
+    },
     addNode(value: RouteNode): void { const at = nodes.length; nodes.push(value); remember(() => { nodes.length = at }) },
     addGroup(value: RouteGroup, parent?: number): number { const at = groups.length; groups.push(value); if (parent === undefined) groupRoots.push(at); return at },
     addNote(sourceIndex: number, targetKind: 'node' | 'group', targetOwner: number, frame: Rectangle, textBlock: PixelTextBlock, across: boolean): number {
@@ -357,6 +367,21 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       // Pre-certificate bends use the existing member + current construction
       // evidence conjunction. A uniform translation retains it; an interior
       // edit loses it until an explicitly preserving rewrite renews it.
+      counters?.routeChanged(at)
+    },
+    /** Move or resize a node's body. Its source contacts and reserved label
+     * frames follow it (placement's kernel pieces stay as placed), and the
+     * counters recount the ends of its edges. */
+    setNodeBox(at: number, frame: { x: number; y: number; width: number; height: number }): void {
+      const node = nodes[at]!, old = box(node.box), dx = frame.x - old.x, dy = frame.y - old.y
+      geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(frame.x, frame.y, frame.width, frame.height) })
+      for (const portAt of placement.nodes[node.placed]!.ports) {
+        const port = placement.ports[portAt]!, row = portPoints[portAt]!, value = point(row)
+        storage.translateBox(port.box, dx, dy)
+        setPoint(row, { owner: node.owner, role: 'port', x: value.x + dx, y: value.y + dy })
+      }
+      for (const labelAt of placement.nodes[node.placed]!.labels) storage.translateBox(placement.labels[labelAt]!.box, dx, dy)
+      counters?.nodeChanged(at)
     },
     setLabel(at: number, value: { x: number; y: number } | undefined): void {
       const edge = edges[at]!
@@ -396,11 +421,11 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   // remains in this slab, with removed route ranges explicitly retired.
   function publishJunctionExpansion(): void {
     const { authored, contraction, owners } = pendingJunction!
-    const frame = storage.checkpoint(), before = { graph, nodes, groups, edges, bundleTokens, bundleMembers, bends, straight, sourceRoster, layout: storage.layout, lanes: storage.lanes, final: storage.final, noteInputs: storage.noteInputs, drawing: storage.drawing }
+    const frame = storage.checkpoint(), before = { graph, nodes, groups, edges, bundleTokens, bundleMembers, bends, straight, counters, sourceRoster, layout: storage.layout, lanes: storage.lanes, final: storage.final, noteInputs: storage.noteInputs, drawing: storage.drawing }
     let closed = false
     remember(() => {
       graph = before.graph; nodes = before.nodes; groups = before.groups; edges = before.edges; bundleTokens = before.bundleTokens; bundleMembers = before.bundleMembers
-      bends = before.bends; straight = before.straight; sourceRoster = before.sourceRoster
+      bends = before.bends; straight = before.straight; counters = before.counters; sourceRoster = before.sourceRoster
       storage.graph = graph; storage.nodes = nodes; storage.groups = groups; storage.edges = edges
       storage.layout = before.layout; storage.lanes = before.lanes; storage.final = before.final; storage.noteInputs = before.noteInputs; storage.drawing = before.drawing
     })
@@ -450,7 +475,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       edges = expanded
       sourceRoster = edges.map((_, at) => at)
       bundleTokens = expanded.map(row => tokens.get(row)!); bundleMembers = new Set(expanded.flatMap((row, at) => memberRows.has(row) ? [at] : []))
-      bends = 0; straight = 0
+      bends = 0; straight = 0; counters = undefined
       for (const [at, edge] of edges.entries()) { addContributions(edge.presentation.style !== 'invisible', geometry.paths.pointCount[edge.path]!, 1); if (bundleJustifiesBends(at) && edge.presentation.style !== 'invisible') bends -= routePointBends(geometry.paths.pointCount[edge.path]!) }
       const indices = new Map(edges.map((edge, at) => [edge, at]))
       for (const fan of fans) retainBundles(fan.map(row => indices.get(row)!))

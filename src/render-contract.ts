@@ -4,7 +4,7 @@ export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { DEFAULTS } from './layout/defaults.ts'
 import { parserObservationActive } from './shared/parser-observation.ts'
-import { isOwnedFamily } from './experimental/owned-family.ts'
+import { isOwnedFamily, requestNormalizationReadsDiagram } from './experimental/owned-family.ts'
 import { familyRoutingRevision } from './shared/family-router.ts'
 // ============================================================================
 // Canonical render-request waist.
@@ -1398,6 +1398,7 @@ const EMPTY_ADMITTED_OPTIONS: AdmittedRenderOptions = Object.freeze({
   serializable: immutableSnapshot({}),
 })
 const CAPTURED_OPTIONS = new WeakMap<object, AdmittedRenderOptions>()
+const NO_EXPLICIT_OPTION_FIELDS: readonly never[] = Object.freeze([])
 const CAPTURED_STYLE_REFERENCES = new WeakMap<object, readonly ResolvedStyleReference[]>()
 
 /** Snapshot once before an async feature load. Only this private membership,
@@ -1623,15 +1624,27 @@ function requestSourceSnapshot(shared: NormalizedMermaidSource): NormalizedMerma
 // resolveAppearance is a pure function of the family, the normalized source,
 // the admitted options and the style and face prepared from them; named style
 // references also read the style registry. Its deeply frozen result is reused
-// for a remembered source under the same registry revision, options and
-// prepared style identities. Entries live as long as the remembered source.
+// under the same registry revision, options and prepared style identities,
+// remembered against what it reads of the source:
+// - a source with no configuration of its own (no frontmatter, no init
+//   directive, no Mermaid config option) gives a first-party family nothing to
+//   read but the admitted options, unless the family's request normalizer
+//   reads the diagram itself, so the result is remembered against the family
+//   descriptor and shared by every such source of that family;
+// - any other remembered source keeps its own entries, which live as long as
+//   the source does.
 interface RememberedAppearance {
   readonly style: Readonly<StyleSpec> | undefined
   readonly face: Readonly<InternalStyleFace> | undefined
   readonly context: ResolvedAppearanceContext
 }
-const REMEMBERED_APPEARANCES = new WeakMap<NormalizedMermaidSource, Map<string, RememberedAppearance>>()
+const REMEMBERED_APPEARANCES = new WeakMap<NormalizedMermaidSource | FamilyDescriptor, Map<string, RememberedAppearance>>()
 const REMEMBERED_APPEARANCES_PER_SOURCE = 8
+
+function appearanceOwner(shared: NormalizedMermaidSource | undefined, { family, source }: ResolveAppearanceInput): NormalizedMermaidSource | FamilyDescriptor | undefined {
+  const configured = Object.keys(source.config).length > 0 || Object.keys(source.frontmatter).length > 0
+  return configured || !isOwnedFamily(family) || requestNormalizationReadsDiagram(family) ? shared : family
+}
 
 function appearanceMemoKey(admitted: AdmittedRenderOptions): string | undefined {
   // Captured options carry the style and references of their capture instant.
@@ -1646,12 +1659,14 @@ function rememberedAppearance(
   input: ResolveAppearanceInput,
 ): ResolvedAppearanceContext {
   // An active parser observer asks to see the family normalizer's actual parse.
-  if (!shared || key === undefined || parserObservationActive(input.family.id)) return resolveAppearance(input)
-  let entries = REMEMBERED_APPEARANCES.get(shared)
+  if (key === undefined || parserObservationActive(input.family.id)) return resolveAppearance(input)
+  const owner = appearanceOwner(shared, input)
+  if (!owner) return resolveAppearance(input)
+  let entries = REMEMBERED_APPEARANCES.get(owner)
   const remembered = entries?.get(key)
   if (remembered && remembered.style === input.style && remembered.face === input.styleFace) return remembered.context
   const context = resolveAppearance(input)
-  if (!entries) REMEMBERED_APPEARANCES.set(shared, entries = new Map())
+  if (!entries) REMEMBERED_APPEARANCES.set(owner, entries = new Map())
   entries.delete(key)
   entries.set(key, { style: input.style, face: input.styleFace, context })
   if (entries.size > REMEMBERED_APPEARANCES_PER_SOURCE) entries.delete(entries.keys().next().value as string)
@@ -1785,6 +1800,10 @@ function descriptorCapabilityDecision(family: FamilyDescriptor, backend: Backend
   return capabilityDecision
 }
 
+// Without a host measurement profile, the execution decision is a function of
+// the frozen family descriptor and the selected backend's identity.
+const EXECUTION_DECISIONS = new WeakMap<FamilyDescriptor, Map<string, RenderExecutionDecision>>()
+
 function resolveExecutionPlan(
   family: FamilyDescriptor,
   appearance: ResolvedAppearance,
@@ -1820,7 +1839,12 @@ function resolveExecutionPlan(
     ? undefined
     : createTextMeasurementExecution(resolutionOptions.textMeasurement ?? (fontMetrics === 'bundled-inter' ? bundledInterMetrics() : undefined), appearance.font)
   let executionDecision: RenderExecutionDecision | undefined
-  if (mode === 'scene' || mode === 'family-svg') {
+  const decisionKey = !textMeasurement && (mode === 'scene' || mode === 'family-svg') && Object.isFrozen(family)
+    ? `${mode}:${requestedBackendId ?? ''}:${backend?.identity.id ?? ''}:${backend?.identity.version ?? ''}:${resolutionOptions.backendPolicy !== undefined}`
+    : undefined
+  const decisions = decisionKey === undefined ? undefined : EXECUTION_DECISIONS.get(family)
+  executionDecision = decisionKey === undefined ? undefined : decisions?.get(decisionKey)
+  if (!executionDecision && (mode === 'scene' || mode === 'family-svg')) {
     const backendDecision: RenderExecutionDecision['backend'] = mode === 'scene'
       ? Object.freeze({
           mode: 'scene' as const,
@@ -1839,6 +1863,10 @@ function resolveExecutionPlan(
       ...decisionBody,
       digest: renderContractDigest(decisionBody),
     })
+    if (decisionKey !== undefined) {
+      if (decisions) decisions.set(decisionKey, executionDecision)
+      else EXECUTION_DECISIONS.set(family, new Map([[decisionKey, executionDecision]]))
+    }
   }
 
   const configDiagnostics = explicitMermaidConfig === undefined
@@ -1859,6 +1887,44 @@ function resolveExecutionPlan(
     ...(textMeasurement ? { textMeasurement } : {}),
     stagedGraphicalRenderer: stagedRenderer,
   })
+}
+
+// Two parts of the request receipt depend only on values that request
+// resolution already shares between requests: the cached capability decision
+// and the remembered render options. Each is derived and admitted once per
+// such value, so later receipts charge its recorded totals instead of walking
+// it again. A part that cannot be admitted on its own is not kept: the
+// receipt's own admission then walks it and reports the failure as before.
+const SHARED_CAPABILITY_DECISIONS = new WeakMap<CapabilityDecision, CapabilityDecision>()
+const OPTIONS_RECEIPTS = new WeakMap<RenderOptions, Record<string, unknown>>()
+
+function admittedPart<K extends object, V>(cache: WeakMap<K, V>, key: K, derive: () => V): V {
+  const kept = cache.get(key)
+  if (kept !== undefined) return kept
+  const value = derive()
+  if (!Object.isFrozen(key)) return value
+  try {
+    const admitted = omitUndefinedObjectFields(value) as V
+    cache.set(key, admitted)
+    return admitted
+  } catch {
+    return value
+  }
+}
+
+function sharedCapabilityDecisionOf(decision: CapabilityDecision): CapabilityDecision {
+  return admittedPart(SHARED_CAPABILITY_DECISIONS, decision, () => {
+    const resolutions = Object.freeze(decision.resolutions.filter(isSharedCapabilityResolution))
+    return Object.freeze({
+      version: decision.version,
+      accepted: resolutions.every(resolution => resolution.level !== 'required' || resolution.status === 'selected'),
+      resolutions,
+    })
+  })
+}
+
+function optionsReceiptOf(renderOptions: Readonly<RenderOptions>): Record<string, unknown> {
+  return admittedPart(OPTIONS_RECEIPTS, renderOptions, () => serializableOptions(renderOptions))
 }
 
 function isSharedCapabilityResolution(resolution: CapabilityResolution): boolean {
@@ -2026,8 +2092,10 @@ export function resolveRenderRequestForExecution(
   assertDiagramWorkLimit('sourceCharacters', source.originalText.length + source.text.length)
   if (family.id !== 'architecture') checkThemeVariableColors(source.config.themeVariables, family.id, admittedOptions)
   checkFamilyConfigColors(source.frontmatter, family.id)
-  const explicitOptionFields = Object.freeze(SHARED_RENDER_OPTION_FIELDS.filter(field => admittedOptions[field] !== undefined))
-  const resolutionDiagnostics = renderOptionApplicabilityDiagnostics(family, explicitOptionFields)
+  const explicitOptionFields = admitted === EMPTY_ADMITTED_OPTIONS
+    ? NO_EXPLICIT_OPTION_FIELDS
+    : Object.freeze(SHARED_RENDER_OPTION_FIELDS.filter(field => admittedOptions[field] !== undefined))
+  const resolutionDiagnostics = explicitOptionFields.length === 0 ? NO_EXPLICIT_OPTION_FIELDS : renderOptionApplicabilityDiagnostics(family, explicitOptionFields)
   const resolvedContext = rememberedAppearance(sharedSource, appearanceMemoKey(admitted), {
     family,
     source,
@@ -2062,22 +2130,15 @@ export function resolveRenderRequestForExecution(
   // callers use its digest to prove that SVG, PNG, terminal and layout
   // transports received the same source and appearance request. The full
   // request receipt below restores the exact output negotiation decision.
-  const sharedResolutions = Object.freeze(capabilityDecision.resolutions.filter(isSharedCapabilityResolution))
-  const sharedCapabilityDecision: CapabilityDecision = Object.freeze({
-    version: capabilityDecision.version,
-    accepted: sharedResolutions
-      .every(resolution => resolution.level !== 'required' || resolution.status === 'selected'),
-    resolutions: sharedResolutions,
-  })
   const sharedRequestReceipt = {
     version: RENDER_CONTRACT_VERSION,
     authoredSource: source.originalText,
     source: source.text,
-    options: serializableOptions(renderOptions),
+    options: optionsReceiptOf(renderOptions),
     appearance: appearance.digest,
     ...(familyConfig ? { familyConfig } : {}),
     ...(executionPlan.textMeasurement ? { textMeasurement: executionPlan.textMeasurement.identity } : {}),
-    capabilities: sharedCapabilityDecision,
+    capabilities: sharedCapabilityDecisionOf(capabilityDecision),
   }
   const sharedAdmitted = admittedRequestReceipt(sharedRequestReceipt, source) as Readonly<Record<string, unknown>>
   const sharedRequestDigest = deferredAdmittedDigest(sharedAdmitted)

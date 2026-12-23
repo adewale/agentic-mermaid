@@ -16,6 +16,7 @@ import { type RouteStorage } from '../basalt/graph/route/model.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
+import { measureRouteContractMetrics } from './helpers/route-counts.ts'
 
 // A render that another test file left in the output cache would skip graph
 // placement, so the default source runs with that cache off.
@@ -1392,7 +1393,6 @@ test('feedback clearance reads handle zero and current slab columns after an act
 
 test('the whole direct contract producer matches actual authored repairs, fixed-point decisions and final claims before enclosing pipeline admission', async () => {
   const routes = await import('../basalt/graph/route/index.ts')
-  const { measureRouteContractMetrics } = await import('../basalt/graph/route/contract-metrics.ts')
   const { measureRubricMetrics } = await import('../layout-rubric.ts')
   const requested = ['straight', 'hard', 'crossings', 'endpointApproaches', 'bends', 'portRate', 'opposingOverlaps'] as const
   const { applyDirectRouteContracts } = await import('../basalt/graph/route/contracts.ts')
@@ -1480,7 +1480,6 @@ test('the actual source hard allowance counts records rather than bend magnitude
 test('required contract-stage admission matches the original ordered allowance after actual parallel execution', async () => {
   const routes = await import('../basalt/graph/route/index.ts')
   const { runRouteContractStage } = await import('../basalt/graph/route/contracts.ts')
-  const { measureRouteContractMetrics } = await import('../basalt/graph/route/contract-metrics.ts')
   const { measureRubricMetrics } = await import('../layout-rubric.ts')
   const { LAYOUT_PIPELINE, layoutGraphSync } = await import('../layout-engine.ts')
   const { parseMermaid } = await import('../parser.ts')
@@ -1523,7 +1522,7 @@ test('required contract-stage admission matches the original ordered allowance a
       if (offPort) {
         for (const node of state.nodes) {
           const frame: readonly [number, number, number, number] = node.source.id === 'A' ? [0, 0, 100, 100] : [300, 70, 100, 100]
-          state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(...frame) })
+          state.setNodeBox(state.nodes.indexOf(node), rectangleFromSize(...frame))
         }
         state.setRoute(0, [{ x: 60, y: 90 }, { x: 300, y: 90 }]); state.clearRouteCertificate(0)
       }

@@ -6,37 +6,36 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 23 December 2026, 09:30 UTC, by the integrator (owner's session). The
-earlier "STOPPED" entry is superseded: work resumed under decisions 12–16
-(plan §10).
+Updated 23 December 2026, 19:40 UTC, by the integrator (owner's session).
+Decisions 24–30 (plan §10) set the current rules: local CI by an agent,
+batch integration, critical path first, the CPU-time G7(a) gate.
 
 - **State.**
   - All ten graph-kit families render on Basalt behind the graph-kit switch,
     which is off by default.
-  - The switch-on candidate is `basalt/flip`. It turns the switch on and
-    deletes the old class, er, architecture, c4 and block layouts (−10,469
-    lines). It is not merged: it renders about 9% slower than `9dd3e47`, and
-    the SVG bundle is 20.9% over its pre-Basalt size, against the 20%
-    allowance.
-- **Gates on `basalt-backend`.**
-  - G1: the digest `5c26de4c5e29c74a` over 1,312 renders holds.
-  - G3: switch-on certificates are identical on 1,312 renders.
-  - G7(b), repeat renders: Basalt is 0.48× public.
-  - G7(a), new renders: about 0.97 with the balanced-order tool, which
-    decision 16 adopts. Diagrams beyond the band in both of two runs: 2.
-  - G8: ceilings were raised 20% (decision 16); a fresh run is needed.
-  - Memory: Basalt 363 MB peak RSS and 66 MB heap after GC, against
-    pre-Basalt 363 and 62.
-- **Running lanes.**
-  - `regress`: W5.1, the shared-pipeline slowdown since `9dd3e47`, plus the
-    synchronous-bundle check.
-  - `certify-unify`: reversing W2.3, and paint geometry derived once.
-  - `terminal`: terminal receipts without pixel layout or Scene admission.
-  - `caching` and `survey`: measurement only.
-- **Next.**
-  - Merge the cutover with W4.1–W4.6, once G7 holds against the current
-    pipeline and the cost both paths share is reported (decision 16).
-  - Wave 5 and the packages added on 23 December.
+  - Batch 1 is merged (see the integration record below). Batch 2 is the
+    candidate `basalt/batch2`: `colours`, `fixed-cost`, `packaging` and
+    `outliers` on top of batch 1. Its local CI run is next.
+  - The flip (W4.1 for Flowchart and State) is being built on `basalt/flip2`.
+- **Gates.**
+  - G1: the digest `5c26de4c5e29c74a` over 1,312 renders holds on
+    `basalt-backend` and on `basalt/batch2`. G1a and G1b ran on the `gates`
+    lane with 0 failures and 0 differences.
+  - G7(a), CPU time, on `basalt/batch2`: 0.971 [0.961–0.981] and 0.973
+    [0.963–0.984]. Four diagrams are slower than the band in both runs, and
+    one self-against-self comparison is beyond it in both; the `outliers2`
+    lane is on the four. On `basalt-backend` itself: 1.011 [1.004–1.017].
+  - G7(b): 1.002 on the `output-cache` lane, which is not merged yet.
+  - G8: passes on the default path; with the switch on it passes on
+    `packaging` (in batch 2). Enforcing it on the switch-on path is built
+    on `basalt/g8-on`, waiting for the owner.
+  - Memory: Basalt 359 MB peak RSS and 66.0 MB heap after GC, head public
+    390 and 67.0, pre-Basalt 358 and 61.4 (18:15 check).
+  - G5/G6: not run.
+- **Running lanes.** `flip`, `cache-followup` (review round 10 findings and
+  R9-4 on `basalt/output-cache`), `outliers2`.
+- **Next.** Local CI on batch 2, then merge it; merge `output-cache` after
+  its follow-up; G7 on the combined head; the flip; G5/G6.
 - **Where things are.**
   - Review findings: `docs/project/basalt-review.md`.
   - Packages: `docs/project/basalt-kit-plan.md`, waves 0–5.
@@ -77,6 +76,31 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-23 — Batch 1 merged after local CI
+
+Batch 1 joins `envelope`, `w510`, `frontend` (with the render-style memo
+reverted), `terminal`, `route-counters`, `gates` and the decision 18 note.
+Local CI ran on it and on its base `e50a927aa`, both on this 4-vCPU
+container.
+- **Same as the base:** every step's status. The layout gate passes over
+  1,099 inputs, with 0 broken and 0 regressed. `package` fails on both: the
+  publish manifest lists 24 files, the build makes 79.
+- **New failure, fixed here:** four switch-on tests in
+  `browser-lazy.test.ts` compared a built-in descriptor's receipt with a
+  spread copy's. Since c309a4cb8 the copy is charged for a copy the
+  built-in no longer makes (11,418 against 11,013 operations). They now
+  compare without work counts, under decision 28.
+- **Load-only failures:** `agent-source-preserving-edit`, `layout-worst-case`,
+  `property-readability`, `timeline-layout` and `layout-equivalence` timed
+  out under load and pass when their files run alone.
+- **Still failing, as on the base:** the 3 `position-cache-ownership` tests
+  (deleted by `output-cache`), and the switch-on `custom-font-geometry`,
+  `layout-optimization`, `paint-certification` ER sibling and
+  `parsed-model-handoff` tests.
+- **Not covered locally:** the semantic job, other platforms, font subsets,
+  the browser lanes, the tarball and published-version checks, and the
+  layout gate's slowdown limit.
 
 ### 2026-12-22 — Strict/frame/legacy/site checkpoint qualified
 

@@ -11,7 +11,7 @@ import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from 
 import { type MarkerPaintPiece } from './marker-paint-pieces.ts'
 import { createPaintWork, directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 import { leastStretch, MIN_DEVICE_SCALE, skippableSegment } from './stroke-joins.ts'
-import { paintViewportFromExtrema, PAINT_ARITHMETIC_NOISE as ARITHMETIC_NOISE, type PaintViewport } from './paint-viewport.ts'
+import { paintEnvelopeExtrema, paintViewportFromExtrema, PAINT_ARITHMETIC_NOISE as ARITHMETIC_NOISE, type PaintViewport } from './paint-viewport.ts'
 import { CLIPPED_MARKER_PAINT, CLIPPED_RETAINED_PAINT, FIXED_VIEWPORT_PAINT, MAX_ISSUES, MAX_OCCLUSION_PAIRS, TOLERANCE, box, boxCorners, compareMarkerPaintSeparation, compareMarkerStrokeInk, contains, emittedEndpointMarker, lineCrossesInterior, markerHasInk, markerInkWitnesses, markerMayHaveOpaqueFill, markerPaintIdentity, openPolylineReach, orderedPaintQuery, outsideFilledBody, outsideMarkerPolygon, overlaps, paintPathSegments, pointBounds, possibleShapeFill, prepareReadMarkerPolygonInk, roundedCover, separatedCubicStroke, separatedStraightStroke, solidInteriors, tree, viewportBox, type DirectPaintHeader, type MarkerPolygonProof, type Surface, type Tree } from './paint-kernels.ts'
 export { MAX_OCCLUSION_PAIRS, MAX_ISSUES, TOLERANCE, contains, readPaintPathRing, paintPathRings, markerInkWitnesses, markerHasInk, prepareMarkerPolygonInk, compareMarkerStrokeInk } from './paint-kernels.ts'
 export type { DirectPaintHeader, PaintPathRingSegments, MarkerPolygonProof } from './paint-kernels.ts'
@@ -135,21 +135,20 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     outputScope('Retained emission is paired with a different document header')
     scene = emissionWork.header
   }
-  let x0 = 0, y0 = 0, x1 = scene.width, y1 = scene.height, conditional = 0
+  let conditional = 0
   for (const primitive of inspection.primitives) {
     if (!emissionWork && hasDirectEmissionOccurrence(primitive)) outputScope('Direct paint occurrences have no bound emission context')
     if (primitive.visibility === 'conditional') { conditional++; continue }
     if (primitive.coverage === 'unmeasured') unmeasuredPaint(primitive.id, primitive.reason ?? 'Paint geometry is unavailable')
     if (primitive.text && primitive.coverage !== 'non-painting' && primitive.text.measurement !== 'prepared') issue({ code: 'UNPREPARED_TEXT', id: primitive.id, message: 'Text was not retained from layout preparation' })
-    const b = primitive.bounds
-    if (b) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom) }
   }
   if (conditional) issue({ code: 'CONDITIONAL_PAINT', message: `${conditional} primitives depend on unresolved paint or interaction state` })
   if (options.outputSupported === false || scene.family.startsWith('family:')) outputScope('Selected backend, style or external family has no built-in final-paint proof')
   for (const gap of options.outputGaps ?? []) issue({ code: 'OUTPUT_SCOPE', id: gap.id, message: gap.message })
-  const { repaired, viewport } = options.emittedViewport
-    ? { repaired: options.emittedViewport.expanded, viewport: Object.freeze({ x: options.emittedViewport.viewport.x, y: options.emittedViewport.viewport.y, width: options.emittedViewport.viewport.width, height: options.emittedViewport.viewport.height }) }
-    : paintViewportFromExtrema(scene.width, scene.height, x0, y0, x1, y1, options.fixedViewport)
+  const emitted = options.emittedViewport, extrema = emitted ? undefined : paintEnvelopeExtrema(scene.width, scene.height, inspection.primitives)
+  const { repaired, viewport } = emitted
+    ? { repaired: emitted.expanded, viewport: Object.freeze({ x: emitted.viewport.x, y: emitted.viewport.y, width: emitted.viewport.width, height: emitted.viewport.height }) }
+    : paintViewportFromExtrema(scene.width, scene.height, extrema!.x0, extrema!.y0, extrema!.x1, extrema!.y1, options.fixedViewport)
   const finalBounds = viewportBox(viewport)
   if (repaired && inspection.primitives.some(primitive => {
     const node = paintPrimitiveReadSource(primitive)

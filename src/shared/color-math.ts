@@ -158,6 +158,8 @@ export function luma255(r: number, g: number, b: number): number {
 
 /** Parse concrete CSS colors used by Mermaid config into RGBA. */
 export function tryParseCssColor(color: string): RgbaColor | null {
+  // Most paint in a drawing is a theme variable, which no form below reads.
+  if (color.startsWith('var(')) return null
   const value = color.trim().toLowerCase()
   const named = Object.hasOwn(CSS_NAMED_COLORS, value) ? CSS_NAMED_COLORS[value] : undefined
   if (named) {

@@ -155,17 +155,12 @@ describe('terminal text security boundary', () => {
     { source: 'flowchart LR\nA -- "x&#27;y&#7;z #lt;b#gt;literal#lt;/b#gt; <b>MiXeD</b><br/>next" --> B', expected: 'x?y?z <b>literal</b> MiXeD\nnext', replaced: true },
     { source: 'sequenceDiagram\nA->>B: #lt;b#gt;literal#lt;/b#gt; *MiXeD*\u001b\u009d<br/>next', expected: '<b>literal</b> MiXeD??\nnext', replaced: true },
     { source: 'flowchart LR\nA -- "#lt;b#gt;literal#lt;/b#gt;<br/>#92;n" --> B', expected: '<b>literal</b>\n\\n', replaced: false },
-  ])('sanitizes connector receipt labels and provenance as well as emitted cells: $source', ({ source, expected, replaced }) => {
+  ])('sanitizes connector labels in emitted cells and carries no unsanitized receipt copy: $source', ({ source, expected, replaced }) => {
     for (const style of [undefined, { roles: { edge: { textTransform: 'uppercase' as const } } }]) {
       const rendered = renderMermaidASCIIWithReceipt(source, { colorMode: 'none', style })
-      const projection = rendered.terminalStyle.connectorProjection
-      expect(projection.connectors.flatMap(item => item.labels.map(label => label.text))).toEqual([expected])
+      // A built-in receipt holds no pixel connector copy of the labels.
+      expect(rendered.terminalStyle.connectorProjection).toMatchObject({ evidence: 'not-evaluated', count: 0, connectors: [] })
       for (const line of expected.split('\n')) expect(rendered.text).toContain(line)
-      const serializedProjection = JSON.stringify(projection, (_key, value) => {
-        if (typeof value === 'string') expect(containsTerminalControl(value)).toBe(false)
-        return value
-      })
-      expect(serializedProjection).not.toMatch(/\\u00(?:0[0-9b-f]|1[0-9a-f]|7f|[89][0-9a-f])/)
       expect(containsTerminalControl(rendered.text)).toBe(false)
       expect(rendered.terminalStyle.diagnostics.some(item => item.code === 'TERMINAL_CONTROL_CHARACTERS_REPLACED')).toBe(replaced)
     }
@@ -387,32 +382,6 @@ describe('canonical terminal output policy', () => {
     }
   })
 
-  test('terminal cell rendering does not depend on optional graphical hooks', () => {
-    const descriptor = getFamily('flowchart')!
-    const originalAscii = descriptor.renderAscii!
-    const restore = replaceFamilyForTest('flowchart', {
-      ...descriptor,
-      lowerScene() {
-        throw new Error('optional Scene projection unavailable')
-      },
-      renderAscii(context) {
-        return originalAscii(context)
-      },
-    })
-    try {
-      const rendered = renderMermaidASCIIWithReceipt(SOURCE, { useAscii: true, colorMode: 'none' })
-      expect(rendered.text).toContain('Start')
-      expect(rendered.terminalStyle.diagnostics).toContainEqual({
-        code: 'TERMINAL_CONNECTOR_PROJECTION_UNAVAILABLE',
-        feature: 'connectors',
-        message: 'Optional Scene connector projection failed; the terminal cell renderer continued independently.',
-      })
-      expect(rendered.terminalStyle.connectorProjection.evidence).toBe('unavailable')
-    } finally {
-      restore()
-    }
-  })
-
   test('every registered family preserves terminal semantics in every color mode', () => {
     const plain = (value: string) =>
       value
@@ -495,26 +464,30 @@ describe('canonical terminal output policy', () => {
     expect(regions.filter(region => region.kind === 'node').map(region => region.id)).toEqual(['A', 'B'])
   })
 
-  test('built-in text avoids optional graphical work and full receipts memoize its evidence', () => {
+  test('a built-in render and its full receipt run no pixel layout and no Scene lowering or admission', () => {
     const descriptor = getFamily('flowchart')!
-    let calls = 0
+    const calls = { layout: 0, lowerScene: 0 }
     const restore = replaceFamilyForTest('flowchart', {
       ...descriptor,
       layout(context) {
-        calls++
+        calls.layout++
         return descriptor.layout!(context)
+      },
+      lowerScene(context) {
+        calls.lowerScene++
+        return descriptor.lowerScene!(context)
       },
     })
     try {
-      const rendered = renderMermaidASCIIWithReceipt(SOURCE, { colorMode: 'none' })
+      const diagnostics: string[] = []
+      const rendered = renderMermaidASCIIWithReceipt(SOURCE, { colorMode: 'none', onProjectionDiagnostic: item => diagnostics.push(item.code) })
       expect(rendered.text).toContain('Start')
-      expect(calls).toBe(0)
-      expect(rendered.terminalStyle.connectorProjection.evidence).toBe('scene')
-      expect(calls).toBe(1)
       const receipt = rendered.receipt
       expect(rendered.receipt).toBe(receipt)
-      expect(rendered.terminalStyle.connectorProjection.count).toBeGreaterThan(0)
-      expect(calls).toBe(1)
+      expect(receipt.layoutCertification?.status).toBe('passed')
+      expect(rendered.terminalStyle.connectorProjection).toMatchObject({ evidence: 'not-evaluated', count: 0, connectors: [] })
+      expect([...(receipt.diagnostics ?? []).map(item => item.code), ...diagnostics].filter(code => code.startsWith('TERMINAL_CONNECTOR_'))).toEqual([])
+      expect(calls).toEqual({ layout: 0, lowerScene: 0 })
     } finally {
       restore()
     }
@@ -560,46 +533,6 @@ describe('canonical terminal output policy', () => {
     expect(parsed.value.body.kind).toBe('preserved')
     expect(() => renderMermaidASCIIWithReceipt(parsed.value, { colorMode: 'none' })).toThrow(MermaidFamilyDetectionError)
     expect(() => renderMermaidASCIIWithMeta(parsed.value, { colorMode: 'none' })).toThrow(MermaidFamilyDetectionError)
-  })
-
-  test('Gantt defers graphical evidence and retains its captured explicit clock', () => {
-    const source = 'gantt\n  dateFormat YYYY-MM-DD\n  Build :build, 2026-10-01, 10d'
-    const descriptor = getFamily('gantt')!
-    let calls = 0
-    let observedClock: string | undefined
-    const restore = replaceFamilyForTest('gantt', {
-      ...descriptor,
-      layout(context) {
-        calls++
-        observedClock = context.renderOptions.ganttToday
-        return descriptor.layout!(context)
-      },
-    })
-    try {
-      const options = { colorMode: 'none' as const, ganttToday: '2026-10-05' }
-      const delayed = renderMermaidASCIIWithReceipt(source, options)
-      const marker = terminalDocumentOf(delayed)!
-        .regions()
-        .find(region => region.id === 'today-marker')!
-      expect(marker.ownedCellSpans!.length).toBeGreaterThan(0)
-      expect(calls).toBe(0)
-      // Mutating the caller's object before consuming the receipt cannot move
-      // its marker or change the date passed to optional graphical layout.
-      options.ganttToday = '2026-10-08'
-      const delayedStyle = delayed.terminalStyle
-      expect(observedClock).toBe('2026-10-05')
-      expect(calls).toBe(1)
-      // An eager render lays out afresh (decision 21: no geometry is shared
-      // between requests) with the same explicit clock, and agrees.
-      observedClock = undefined
-      const eager = renderMermaidASCIIWithReceipt(source, { colorMode: 'none', ganttToday: '2026-10-05', onProjectionDiagnostic() {} })
-      expect(eager.text).toBe(delayed.text)
-      expect(eager.terminalStyle).toEqual(delayedStyle)
-      expect(eager.receipt).toEqual(delayed.receipt)
-      expect([calls, observedClock as string | undefined]).toEqual([2, '2026-10-05'])
-    } finally {
-      restore()
-    }
   })
 
   test('model reuse respects admitted entity decoding in labels, headers and grammar', () => {

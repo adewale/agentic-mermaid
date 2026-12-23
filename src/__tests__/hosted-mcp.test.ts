@@ -937,16 +937,6 @@ describe('render receipt views', () => {
     }
   })
 
-  test('the staged terminal receipt collapses per-edge connector diagnostics', async () => {
-    const ctx = makeContext()
-    const full = payloadOf(await handleHostedRequest(call('render_ascii', { source: STAGED, receipt: 'full' }), ctx))
-    const summary = payloadOf(await handleHostedRequest(call('render_ascii', { source: STAGED }), ctx))
-    const limitations = (full.receipt.diagnostics as Diagnostic[]).filter(d => d.code === 'TERMINAL_CONNECTOR_DECLARED_LIMITATION')
-    expect(limitations.length).toBe(3 * 9 + 2) // one per edge
-    expect(summary.receipt.diagnostics.length).toBeLessThan(5)
-    expect(JSON.stringify(summary.receipt).length * 5).toBeLessThan(JSON.stringify(full.receipt).length)
-  })
-
   test('summary keeps unselected capabilities, historical layout fallbacks and uncertified geometry', () => {
     const geometry = { status: 'uncertified', strategy: 'best-effort', attempts: 2, violations: [{ kind: 'edgeThroughNode', detail: 'A-B' }] }
     const fallback = { requested: 'agentic', fallback: 'elk', selected: 'elk', reason: 'unsupported', attempts: [], implementation: 'elk' }

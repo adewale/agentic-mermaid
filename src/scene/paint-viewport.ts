@@ -21,3 +21,16 @@ export function paintViewportFromExtrema(width: number, height: number, x0: numb
   }
   return { repaired, viewport: Object.freeze(repaired ? expanded : { x: 0, y: 0, width, height }) }
 }
+
+/** The canvas joined with every unconditional painted envelope: the one union
+ * that sizes a viewport, whether the checker repairs a Scene's or a writer
+ * emits its own from the envelopes it recorded. */
+export function paintEnvelopeExtrema(width: number, height: number, primitives: readonly Readonly<{ visibility?: 'conditional'; bounds?: Readonly<{ x: number; y: number; right: number; bottom: number }> }>[]): Readonly<{ x0: number; y0: number; x1: number; y1: number }> {
+  let x0 = 0, y0 = 0, x1 = width, y1 = height
+  for (const primitive of primitives) {
+    const b = primitive.bounds
+    if (primitive.visibility === 'conditional' || !b) continue
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom)
+  }
+  return { x0, y0, x1, y1 }
+}
