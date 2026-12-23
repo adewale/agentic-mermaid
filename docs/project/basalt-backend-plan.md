@@ -1344,6 +1344,31 @@ if a family's Basalt path is not faster than its current one.
     - **Integration in batches.** One candidate takes several lanes, then
       gets one CI run and one review round.
 
+27. G7(a) is measured in per-thread CPU time (owner decision, 23 December
+    2026). This amends decision 13.
+    - **Why.** Wall-time ratios on the shared 4-vCPU machine (load 10–20)
+      flag as many diagrams when Basalt is compared with itself as in the
+      real comparison. A preempted render waits whole 4 ms scheduler ticks.
+      In CPU time, the tiny Flowchart outliers cost 0.1–0.4 ms more on
+      Basalt, not 10 ms.
+    - **New rule.** Both pipelines are timed in one process in per-thread
+      CPU time, with an A/A control, and rounds are sized to about 100 ms
+      per arm. A diagram counts as beyond the band only when it is beyond it
+      in two runs, and the same run's self-against-self check flags none.
+      Wall-time ratios are reported beside the gate, but they are not the
+      gate. G7(b) is unchanged.
+28. Work counts are not compared across surfaces (owner decision, 23
+    December 2026). `checks.operations` is the work one surface's
+    certification did. The resolved-Scene API and the SVG check different
+    things, so their counts differ. Tests compare certificate status and
+    content across surfaces, never work counts. Within one surface, work
+    counts stay deterministic (G4).
+29. Wide-glyph certification waits until after the cutover (owner decision,
+    23 December 2026). No pipeline fits advances for CJK characters. So
+    `flowchart LR\nA["界"] --> B` certifies as unverified, and strict mode
+    throws. This predates Basalt and is out of scope until the Flowchart and
+    State cutover is done.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
