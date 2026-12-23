@@ -422,14 +422,20 @@ gone from code and current docs. Dated documents may keep old words.
   both, then specialize the controller to Basalt's slab and drop the generic
   `SwimlaneAccess` contract.
 
-- [ ] **TRANS-11 — Private Basalt scopes beside the graph-kit switch**
+- [ ] **TRANS-15 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
   `render-options-snapshot.ts`, off) selects Basalt for Flowchart, State,
-  Swimlane and Class through every entry. The earlier private scopes remain:
-  `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltSwimlaneSvg`,
-  the per-family staging predicates and their hook-identity checks. When the
-  cutover turns the switch on, delete the scopes and the switch with them, and
-  point the tests that open a scope at the default path.
+  Swimlane, Agentflow, Use Case and Block (staged SVG producers) and Class,
+  ER, Architecture and C4 (hook-level kits) through every entry. The earlier
+  private scopes remain: `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`,
+  `withBasaltSwimlaneSvg`, `withBasalt{Agentflow,Usecase,Block}Svg`,
+  `withBasaltGraphLayout`, the per-family staging predicates and their
+  hook-identity checks. The positioning seam's selection
+  (`src/basalt/scene/selection.ts`) has no installed default yet, so only the
+  Basalt test preload gives positioned Flowchart and State consumers the Scene
+  adapter behind the switch. When the cutover turns the switch on, delete the
+  scopes and the switch with them, and point the tests that open a scope at
+  the default path.
 
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word
