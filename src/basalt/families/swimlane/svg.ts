@@ -6,6 +6,7 @@ import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend, assertBackendConformance } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
+import { graphicalStagingOutput } from '../../../graphical-staging-policy.ts'
 import { directDrawingOf, originalDirectDrawingOf } from '../../../scene/drawing.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
@@ -34,7 +35,7 @@ export function withBasaltSwimlaneSvg<T>(run: () => T): T {
 /** The original staging predicate, for the Swimlane family's own hooks. */
 export function swimlaneStagingEligible(request: ResolvedRenderRequest): boolean {
   const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  if (request.output !== 'svg' || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
+  if (!graphicalStagingOutput(request) || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
   if (family.id !== 'swimlane' || family.layout !== SWIMLANE_SVG_HOOKS.layout || family.lowerScene !== SWIMLANE_SVG_HOOKS.lowerScene) return false
   if (request.renderOptions.layoutSafety === 'strict') return false

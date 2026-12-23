@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { spyOn } from 'bun:test'
-import { createMermaidRenderer, renderMermaidSVG, type RenderOptions } from '../../../index.ts'
+import { createMermaidRenderer, renderMermaidSVG, renderMermaidSVGWithReceipt, type RenderOptions } from '../../../index.ts'
+import { renderMermaidPNGWithReceipt } from '../../../agent/png.ts'
+import '../../../basalt/graph-kit.ts'
+import { selectBasaltGraphKit } from '../../../render-options-snapshot.ts'
+import * as positionedScene from '../../../scene/positioned.ts'
 import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
 import * as documentWriter from '../../../basalt/svg/graph-document.ts'
 import * as paintReader from '../../../basalt/svg/paint-read.ts'
@@ -65,7 +69,7 @@ if (scenario === 'conservative') {
   const source = (at: number) => `flowchart LR\nBypassAlpha${at} --> BypassBeta${at}`
   const values = [
     () => renderer.renderMermaidSVGWithReceipt(source(0), { embedFontImport: false, layoutSafety: 'strict' }),
-    () => executeGraphicalRequest(source(1), { embedFontImport: false }, 'png'),
+    () => executeGraphicalRequest(source(1), { embedFontImport: false, style: 'look:hand-drawn' }, 'png'),
     () => executeGraphicalRequest(source(2), { embedFontImport: false }, 'svg', undefined, {}, { validate() {}, consume(_, layout) { assert.ok(layout.positioned.width > 0) } }),
     ...(scenario === 'assertions' ? [() => renderer.renderMermaidSVGWithReceipt(source(3), { embedFontImport: false })] : []),
   ]
@@ -77,6 +81,35 @@ if (scenario === 'conservative') {
     assert.equal(writes.mock.calls.length, before, 'the Basalt SVG writer declines the request')
   }
   console.log(JSON.stringify({ bypasses: values.length }))
+} else if (scenario === 'kit-png') {
+  // Basalt plan decision 19 through the graph-kit switch and the public PNG
+  // API: a default-look PNG rasterises the SVG Basalt writes, the SVG
+  // renderMermaidSVG returns; a sketch look or strict safety lowers a Scene.
+  selectBasaltGraphKit(true)
+  const lowered = spyOn(positionedScene, 'retainedPositionedScene')
+  const png = (source: string, options: RenderOptions) => {
+    const before = { writes: writes.mock.calls.length, scenes: lowered.mock.calls.length }
+    const rendered = renderMermaidPNGWithReceipt(source, options)
+    return { writer: writes.mock.calls.length > before.writes, scene: lowered.mock.calls.length > before.scenes, digest: rendered.receipt.graphicalProjectionDigest }
+  }
+  const svgDigest = (source: string, options: RenderOptions) => renderMermaidSVGWithReceipt(source, options).receipt.graphicalProjectionDigest
+  const rows: Record<string, unknown> = {}
+  for (const [name, source, options] of [
+    ['flowchart', 'flowchart LR\nKitPngAlpha -->|caption| KitPngBeta', {}],
+    ['state', 'stateDiagram-v2\n[*] --> KitPngReady\nKitPngReady --> [*]: done', {}],
+    ['tufte', 'flowchart TD\nKitTufteAlpha --> KitTufteBeta', { style: 'look:tufte' }],
+    ['sketch', 'flowchart LR\nKitSketchAlpha --> KitSketchBeta', { style: 'look:hand-drawn' }],
+    ['strict', 'flowchart LR\nKitStrictAlpha --> KitStrictBeta', { layoutSafety: 'strict' }],
+  ] as const) {
+    const { digest, ...path } = png(source, options)
+    rows[name] = { ...path, rasterisesSvg: digest === svgDigest(source, options) }
+  }
+  // The retained drawing is shared by outputs. After an SVG drawn with the
+  // font import, the PNG of the same request is drawn with the import off.
+  const imported = 'flowchart LR\nKitImportAlpha --> KitImportBeta'
+  renderMermaidSVGWithReceipt(imported, { embedFontImport: true })
+  rows.fontImport = png(imported, { embedFontImport: true }).digest === svgDigest(imported, { embedFontImport: false })
+  console.log(JSON.stringify(rows))
 } else if (scenario === 'nested') {
   const source = 'flowchart LR\nNestedAlpha --> NestedBeta'
   let nestedStages = 0, legacyStages = 0

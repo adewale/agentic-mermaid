@@ -19,6 +19,7 @@ import type { StyleBackendContext } from './backend.ts'
 import { observeCache, observeFallback } from '../performance-observations.ts'
 import { cachedDirectDrawing, retainDirectDrawing, type RetainedDirectDrawing } from '../experimental/position-cache.ts'
 import { composeGeometryCertification } from './geometry-certification.ts'
+import { graphicalOutputColors } from '../shared/graphical-output.ts'
 
 interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification; sketch?: SketchRender }
 type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText'>
@@ -47,8 +48,7 @@ export function retainedPositionedScene(request: ResolvedRenderRequest, layout: 
   observeCache('positioned-scene', 'miss')
   const plan = resolvedRenderExecutionPlanOf(request)
   if (!plan.family.lowerScene) throw new Error(`Resolved ${request.output} family has no Scene lowering`)
-  const colors = request.output === 'png' && request.appearance.colors.embedFontImport !== false
-    ? { ...request.appearance.colors, embedFontImport: false } : request.appearance.colors
+  const colors = graphicalOutputColors(request)
   const assertions = sceneAssertionsEnabled(request)
   const lower = () => {
     const scene = plan.family.lowerScene!({ positioned: positionedForSceneLowering(layout), colors, resolved: resolvedFamilyRenderContextOf(request) })
@@ -114,8 +114,7 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
     return undefined
   }
   const drawingProducer = producer
-  const colors = request.output === 'png' && request.appearance.colors.embedFontImport !== false
-    ? { ...request.appearance.colors, embedFontImport: false } : request.appearance.colors
+  const colors = graphicalOutputColors(request)
   const drawing = withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(drawingProducer,
     { positioned: positionedForDirectProducer(layout, drawingProducer), colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family) && drawingProducer === originalDirectDrawingOf(plan.family.lowerScene)))
   requests.set(request, { drawing, retained: undefined, producer: drawingProducer, evidence: drawing })
