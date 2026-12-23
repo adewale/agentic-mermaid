@@ -1563,6 +1563,34 @@ if a family's Basalt path is not faster than its current one.
       batch. The integrator starts a lane only when it can take the result,
       and keeps lanes on disjoint files.
 
+37. G5 for the Flowchart and State cutover (owner decision, 23 December
+    2026).
+    - **Result.** Trident's three counts equal the baseline for the cutover
+      candidate (`basalt/flip2` at `9ff012790`), for `basalt-backend` and
+      for a rebuilt `9dd3e47`:
+
+      | Measure | All | Flowchart | State |
+      | --- | --- | --- | --- |
+      | Completions (3 runs each of Node SVG, Chromium SVG, Chromium PNG, terminal) | 1,334 / 1,342 | 285 / 287 | 52 / 52 |
+      | Drawing Correctness, SVG | 125 / 127 | 71 / 72 | 8 / 8 |
+      | Drawing Correctness, terminal | 126 / 127 | 71 / 72 | 8 / 8 |
+      | Fidelity, re-scored: passed / failed / unsupported / blocked | 3,024 / 137 / 597 / 1,086 | 901 / 27 / 91 / 22 | 98 / 4 / 20 / 2 |
+
+      No diagram's result differs. SVG and terminal output are
+      byte-identical for all 1,342 documentation inputs, and every Flowchart
+      and State input that renders went through Basalt.
+    - **Fidelity is accepted on the re-scored evidence.** Trident scores
+      Fidelity only for archives on its reviewed list, which names the
+      original package, so officially the candidate reads 0 passed and
+      4,844 blocked. Re-totalled with Trident's own code without that block,
+      all 6,439 test rows and 6,344 audit rows equal the recorded baseline.
+      Fidelity runs Mermaid's parser tests and does not reach the renderer.
+      The owner accepts this as sufficient; Trident is not changed to admit
+      the candidate's archive.
+    - **Not part of the three counts.** `layout:observe` differs from the
+      record in one row on identical bytes, under a newer Chromium (158
+      against 154).
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
