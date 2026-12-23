@@ -548,10 +548,11 @@ revision. A lane reports each as passed, failed or not run.
 
 | Gate | Requirement |
 | --- | --- |
-| G1 geometry | Phase A: slab geometry equals the current pipeline's on the layout grid for every real diagram of the family (docs corpus and user-issue fixtures), compared after every pass for graph families. Each difference is classified and reviewed; none is waved through. |
+| G1a invariants | Over the real diagrams of the family (docs corpus and user-issue fixtures) and one-step variants of each (an added edge, an added isolated node): no crash, content conserved (every source element drawn once), hard rubric metrics zero, and no certificate worse than its baseline unless listed. A render error fails the gate; it is not hashed as output (decision 25). Run by `bun eval/basalt/kit-oracle.ts --g1a`; `quality:check` gates Flowchart and State. |
+| G1b differences | Every byte difference from the baseline is classified: numeric within 1e-6, which passes; geometric with invariants and `quality:impact` unchanged, which passes once the owner approves it by name; worse on a real diagram, which needs `layout-tradeoff-approved`. Phase A no longer requires exact reproduction: a difference is reported with its class and approved, not engineered away (decision 25, amending decision 6). Classified by `eval/basalt/g1b.ts`. |
 | G2 meaning | Existing semantic tests pass with Basalt selected: identities, parents, endpoints, owned ink, serializer round-trip, terminal agreement. |
 | G3 certification | Status is never more favourable than the current pipeline's on equal geometry, with one exception (decision 15): where a work or output budget runs out, the rule is that a check is never certified unless it completed. Seeded defects (overlap, detached endpoint, hidden marker, clipped label) are reported as failed. |
-| G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. |
+| G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. Each pipeline gives identical bytes and receipts with itself: repeated renders, cold and warm caches; different call orders, including layout, `verify` and PNG before SVG; and after a caller writes to returned values (decision 25). |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
 | G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off), in per-thread CPU time (decision 27): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs, while no self-against-self ratio is beyond it in both (`cold.mjs paired cold corpus`, run twice, then `cold.mjs paired-both`). The tool times both paths twice per round in a seeded shuffled order (decision 16), with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (this thread only, nanosecond steps), and sizes rounds to about 100 ms per arm, at least 5. Per diagram it takes the median over rounds of each round's ratio; the band is the 95th percentile of \|log(public ÷ public again)\| over diagrams, so one run alone puts about 2.5% of self-against-self ratios beyond it. Wall-time figures are reported under `wall` and are not the gate. At `875038e4b` two corpus runs read 1.026 (1.018–1.035) and 1.029 (1.022–1.036), A/A 0.998 and 1.000, band 1.095 and 1.091; 10 diagrams were slower in both runs and no self-against-self ratio was beyond the band in both, so G7(a) is not met. Each run took about 3 minutes. (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). |
@@ -753,7 +754,8 @@ if a family's Basalt path is not faster than its current one.
 4. The Trident changes are described in §5.1 for the owner to consider; none
    is made yet.
 5. "BM" and "ZM" are read correctly (§5).
-6. Phase A must reproduce today's geometry exactly (G1). Geometry-changing
+6. Phase A must reproduce today's geometry exactly (G1; amended by decision
+   25: differences are classified, not forbidden). Geometry-changing
    work stays in Phase B, which this plan does not authorise.
 
 **Owner decision, 22 December 2026: profile the cold path now**
@@ -1132,7 +1134,7 @@ if a family's Basalt path is not faster than its current one.
       do the old pipeline's modules lose their last users, and decision 9
       is measured at that cutover.
     - **Kept.** Decision 6 (geometry identical, G1 byte-identical public
-      SVG), G3 (certification never more favourable than the original),
+      SVG; since amended by decision 25, which splits G1 into G1a and G1b), G3 (certification never more favourable than the original),
       G4, G7 (decision 13) and G8.
     - **Cut.**
       - The Phase A compatibility replays (work-unit charges and
@@ -1201,6 +1203,20 @@ if a family's Basalt path is not faster than its current one.
       charge work units: 10.7% of a sequence render and 5.7% of pie. It is
       replaced by a counted charge of the same kind, made once, as decision
       11 does for Basalt. Receipts may change in `checks.operations` only.
+      Done in W5.10 (`c309a4cb8`): the walk is deleted, and the charge is
+      what capture keeps, counted from the emission (part slots, fragments,
+      groups, leaf occurrences and connector labels, marker references, and
+      the characters of the root tag and definitions it reads back). Budget
+      outcomes move in one direction only: a document that completed still
+      completes with the same certificate apart from `checks.operations`,
+      and some that ran out now complete. Largest constructed size that
+      passes, before and after: sequence 500 → 1,020 messages, mindmap 300 →
+      500 children, journey 300 → at least 2,000 tasks, xychart 1,400 → at
+      least 10,000 points, pie 1,700 → at least 10,000 slices (beyond those,
+      the node-count and diagram work limits refuse first, as before). No
+      real diagram changes outcome or SVG. A replaced or borrowed producer's
+      drawing is still copied and still pays for the copy, so its receipt
+      differs from the built-in producer's in `checks.operations`.
     - **Decision 8 extends to the shared direct-drawing writer.** Our own
       direct drawing is no longer re-validated as a Scene or re-scanned
       after it is written: Scene validation is up to 11.6% of sequence, and
@@ -1218,6 +1234,11 @@ if a family's Basalt path is not faster than its current one.
       reports `not-evaluated`, and terminal receipts no longer carry the
       `TERMINAL_CONNECTOR_*` diagnostics. That evidence described a pixel
       drawing the terminal never makes.
+    - **Layout decisions (owner, 23 December 2026).** A terminal receipt
+      lists only placements that ran. `layoutDecisions` no longer has a
+      `'companion'` entry. It is absent for families whose cells follow their
+      own rules. Architecture lists the one `'primary'` placement it
+      projects into cells.
     - **What is unchanged.** Terminal text is byte-identical. Extension
       families keep the admitted connector projection, which their
       `renderAscii` may read.
@@ -1401,6 +1422,45 @@ if a family's Basalt path is not faster than its current one.
       affected lane builds the integrator's recommended answer on its branch,
       and other work continues. Nothing that depends on the answer merges
       until the owner answers. A different answer redoes only that branch.
+
+31. Two owner answers on the gates (23 December 2026).
+    - **G8 is not enforced on the switch-on path before the flip.** Until
+      the flip, `check:browser-lazy` judges only the default path, and the
+      switch-on figures stay informational. The flip makes the switch-on
+      path the default, so G8 judges it then. The `basalt/g8-on` lane, which
+      built the opposite answer, is not merged.
+    - **G7(a) confirms flagged diagrams with longer timing.** This amends
+      decision 27. A diagram slower than the band in both runs is timed
+      again, with 100 interleaved rounds per arm. It counts against the gate
+      only if it is still beyond the band. The reason is that the gate's 5–7
+      rounds per diagram are too few for small diagrams. On `mermaid-4813`,
+      single rounds ranged from 0.64 to 1.64, and on the same code the list
+      of diagrams slower in both runs was 4 in one pair of runs and 1 in
+      the next.
+
+32. Two more owner answers on the gates (23 December 2026).
+    - **G7(a)'s self-check uses the same two-run rule as Basalt.** This
+      settles decision 27's wording. A run is void only when the same
+      self-against-self comparison is beyond the band in both runs, as
+      `paired-both` reports in `selfFlagsInBoth`. A single run's self-flags
+      do not void it: the band is the 95th percentile of public's own
+      drift, so about 5% of self-comparisons fall outside it in every run
+      by construction. Today's runs had 8 to 16 self-flags each, and 0, 0,
+      1 and 0 that were beyond the band in both runs of a pair. A
+      self-comparison flagged in both runs is re-timed as in decision 31
+      before it voids the run.
+    - **Switching Basalt on may add 1–9 requests per graph-kit family.**
+      This amends decision 24's expectation of 1–2. Every family stays
+      within its ceilings with the switch on, as measured on the
+      `packaging` lane. The extra requests are the kit's lazily loaded
+      pieces:
+      - Usecase +9, Agentflow +6, State +5, Flowchart +4;
+      - Block and Swimlane +3, Architecture +2;
+      - Class, ER and C4 +1;
+      - the other 23 families 0.
+
+      Merging the pieces to reach 1–2 would make the families that use
+      part of the kit download more bytes.
 
 ## 11. Sources
 

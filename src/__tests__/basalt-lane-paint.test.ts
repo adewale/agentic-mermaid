@@ -7,7 +7,7 @@ import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { writeRouteGraphSvg, readRecordedGraphConnectorPaint } from '../basalt/svg/graph-connectors.ts'
 import { writeCertifiedRouteGraphSvg, writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
 import { finishWrittenGraphSvg, writeGraphDocument } from '../basalt/svg/graph-document.ts'
-import { inspectWrittenGraphPaint, certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
+import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
 import { lowerGraphDrawing } from '../renderer.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
@@ -57,7 +57,7 @@ test('finished paint binding is conditional on actual advances, font ink and fin
   ]
   for (const fixture of fixtures) {
     const options = { embedFontImport: false, ...fixture.options }, resolution = fixture.profile ? { textMeasurement: fixture.profile } : {}
-    const value = writeCertifiedColdRouteGraphSvg(fixture.source, options, resolution), read = inspectWrittenGraphPaint(value.output), result = finishWrittenGraphSvg(value.output)
+    const value = writeCertifiedColdRouteGraphSvg(fixture.source, options, resolution), read = value.output.paintRead!, result = finishWrittenGraphSvg(value.output)
     const expected = fixture.profile ? createMermaidRenderer({ textMeasurement: fixture.profile }).renderMermaidSVGWithReceipt(fixture.source, options) : renderMermaidSVGWithReceipt(fixture.source, options)
     const expectedPaint = expected.receipt.layoutCertification
     if (!expectedPaint || expectedPaint.scope !== 'builtin-scene') throw new Error('Expected original graphical paint certification')
@@ -75,7 +75,7 @@ test('finished paint binding is conditional on actual advances, font ink and fin
     if (fixture.source.includes('界')) expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(true)
   }
   const output = writeCertifiedColdRouteGraphSvg(ascii, { embedFontImport: false }, {}).output
-  expect(inspectWrittenGraphPaint(writeGraphDocument(output.inputs.recorded)).complete).toBe(false)
+  expect(writeGraphDocument(output.inputs.recorded).paintRead!.complete).toBe(false)
 })
 
 test('strict finishing accepts proven bindings and still refuses unfitted ink', () => {
@@ -104,7 +104,7 @@ test('a formatted zero-length route cannot borrow its nonzero raw marker tangent
     if (vertical) expect(Math.abs(tangent!.y)).toBeGreaterThan(Math.abs(tangent!.x))
     const points = output.components.observation.geometry.points, first = fact.route.start, last = fact.route.commands.at(-1)!.end
     expect(points.x[first!]).toBe(points.x[last!]); expect(points.y[first!]).toBe(points.y[last!])
-    const read = inspectWrittenGraphPaint(output), connector = read.inspection.primitives.map(paintPrimitiveReadSource).find(value => value?.kind === 'connector')
+    const read = output.paintRead!, connector = read.inspection.primitives.map(paintPrimitiveReadSource).find(value => value?.kind === 'connector')
     if (connector?.kind !== 'connector') throw new Error('Expected the actual connector paint read')
     const markers = connector.markerRegions()
     expect(markers).toHaveLength(1)
@@ -122,10 +122,10 @@ test('an opaque later cover still fails the marker on an emitted zero-length cur
     state.geometry.setBox(cover.box, { owner: cover.owner, role: 'node', ...rectangleFromSize(30, 9980, 500, 50) })
     const output = writeRouteGraphSvg(state, canvas, request), receipt = certifyWrittenGraphPaint(output)
     expect(receipt.status).toBe('failed')
-    expect(inspectWrittenGraphPaint(output).complete).toBe(true)
+    expect(output.paintRead!.complete).toBe(true)
     expect(receipt.issues).toContainEqual({ code: 'MARKER_OCCLUDED', id: 'edge:A->B#0', by: 'node-shape:C', message: 'Endpoint marker is fully covered by later opaque artwork with no owned repaint' })
     expect(receipt.issues.filter(issue => ['LABEL_CONTAINMENT', 'TEXT_OCCLUDED', 'CONNECTOR_CARD_CROSSING', 'MARKER_OCCLUDED'].includes(issue.code))).toHaveLength(1)
-    expect(inspectWrittenGraphPaint(output).gaps).toEqual([])
+    expect(output.paintRead!.gaps).toEqual([])
   })
 })
 
@@ -138,7 +138,7 @@ test('coincident endpoints do not erase the emitted controls that determine mark
     if (fact.route?.kind !== 'path') throw new Error('Expected the actual curve writer')
     const points = output.components.observation.geometry.points, first = fact.route.start, last = fact.route.commands.at(-1)!.end
     expect(points.x[first]).toBe(points.x[last]); expect(points.y[first]).toBe(points.y[last])
-    const read = inspectWrittenGraphPaint(output), connector = read.inspection.primitives.map(paintPrimitiveReadSource).find(value => value?.kind === 'connector')
+    const read = output.paintRead!, connector = read.inspection.primitives.map(paintPrimitiveReadSource).find(value => value?.kind === 'connector')
     if (connector?.kind !== 'connector') throw new Error('Expected the actual connector paint read')
     expect(JSON.parse(connector.markerRegions()[0]!.repaint)[1]).toBe(-90)
     expect(read.gaps).toEqual([])
@@ -149,7 +149,7 @@ test('connector paint consumes emitted resources and rounded strokes with prefix
   const source = 'flowchart LR\nA((Round)) <--> B[Box]\nB o--o C{Choice}\nC x--x A\nlinkStyle 0 stroke:#123456,stroke-width:2.123456789012345px\nlinkStyle 1 stroke:rgb(10 20 30),stroke-width:3.125px\nlinkStyle 2 stroke:#654321,stroke-width:2px'
   withRouteGraphProducer(source, { embedFontImport: false, idPrefix: 'emitted-', compact: true, style: { roles: { edge: { bendRadius: 12, lineWidth: 0.9 } } } }, {}, producer => {
     const { state, canvas, request } = producer.produce(), output = writeRouteGraphSvg(state, canvas, request)
-    const connectors = inspectWrittenGraphPaint(output).inspection.primitives.map(paintPrimitiveReadSource).filter(value => value?.kind === 'connector')
+    const connectors = output.paintRead!.inspection.primitives.map(paintPrimitiveReadSource).filter(value => value?.kind === 'connector')
     let widths = 0, count = 0
     for (const [at, fact] of output.components.observation.operations.entries()) {
       const connector = connectors[at]
@@ -178,7 +178,7 @@ test('icon paint uses the ancestor transform actually emitted in the document', 
   const icon = scanSvgStartTags(output.svg).find(tag => tag.attributes.some(attribute => attribute.name === 'class' && attribute.value === 'flowchart-icon'))!
   const transform = icon.attributes.find(attribute => attribute.name === 'transform')!.value
   const expected = parseSvgTransform(transform)!
-  const read = inspectWrittenGraphPaint(output)
+  const read = output.paintRead!
   let checked = 0
   for (const [at, occurrence] of output.inputs.program.occurrences.entries()) {
     const event = output.inputs.recorded.events[occurrence.eventStart]
@@ -198,7 +198,7 @@ for (const { direction, padding, shadow } of cases) {
     const request = resolveRenderRequestForExecution(source, options, 'svg'), layout = positionFamilyForDirectRender(request)
     const context: RenderContext<PositionedGraph> = { positioned: layout.positioned as PositionedGraph, colors: request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(request) }
     const original = drawDirect(lowerGraphDrawing as DrawingProducer, context, 'flowchart', sceneBackendContext(request).style, true)
-    const output = writeCertifiedRouteGraphSvg(source, options, {}).output, read = inspectWrittenGraphPaint(output)
+    const output = writeCertifiedRouteGraphSvg(source, options, {}).output, read = output.paintRead!
     // Unit preload deliberately exercises Scene assertions. Its raw header
     // can round differently from the actual direct header on fractional input.
     if (padding === 13.125) expect(output.svg).toBe(expectedSvg)

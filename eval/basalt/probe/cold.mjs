@@ -101,15 +101,36 @@ if (path === 'check') {
 }
 if (path === 'paired-both') {
   // G7(a)'s count: inputs beyond their own run's band in both runs, for Basalt / public
-  // and for the self-against-self ratios (which must count none).
+  // and for the self-against-self ratios (decision 32: a self-comparison voids the
+  // runs only when it is beyond the band in both). Each input flagged in both runs is
+  // timed again with 100 interleaved rounds per arm and counts only if it is still
+  // beyond the band (decision 31). The confirming run uses the smaller of the two
+  // runs' bands, since a few inputs cannot set a band of their own.
   const runs = [read(mode), read(third)]
   const beyond = (run, key) => new Set(run.rows.filter(r => r[key] > run.aaBand).map(r => r.id))
   const both = key => { const [x, y] = runs.map(run => beyond(run, key)); return [...x].filter(id => y.has(id)) }
   const slower = both('ratio'), self = { public: both('aa'), basalt: both('bb') }
+  const flagged = [...new Set([...slower, ...self.public, ...self.basalt])]
+  const band = Math.min(...runs.map(run => run.aaBand)), confirmRounds = 100
+  let confirm
+  if (flagged.length && runs.every(run => run.measure === 'thread-cpu')) {
+    const child = Bun.spawnSync([process.execPath, import.meta.path, 'paired', 'cold', runs[0].set ?? 'corpus'], {
+      stderr: 'inherit', env: { ...process.env, AM_PAIRED_IDS: JSON.stringify(flagged), AM_PAIRED_ROUNDS: String(confirmRounds) },
+    })
+    if (child.exitCode !== 0) throw Error(`confirming run exited ${child.exitCode}`)
+    const rows = JSON.parse(child.stdout.toString()).rows
+    const still = (ids, key) => ids.filter(id => (rows.find(r => r.id === id)?.[key] ?? Infinity) > band)
+    confirm = {
+      rounds: confirmRounds, band,
+      rows: rows.map(r => ({ id: r.id, ratio: +r.ratio.toFixed(3), aa: +r.aa.toFixed(3), bb: +r.bb.toFixed(3) })),
+      slower: still(slower, 'ratio'), self: { public: still(self.public, 'aa'), basalt: still(self.basalt, 'bb') },
+    }
+  }
   console.log(JSON.stringify({
     measure: runs.map(run => run.measure ?? 'wall'), timeRatio: runs.map(run => run.timeRatio), interval95: runs.map(run => run.interval95), aaBand: runs.map(run => run.aaBand),
     slowerInBoth: slower.length, selfFlagsInBoth: self.public.length + self.basalt.length,
     slower: slower.map(id => ({ id, ratio: runs.map(run => +run.rows.find(r => r.id === id).ratio.toFixed(2)) })), self,
+    ...(confirm ? { confirm, slowerConfirmed: confirm.slower.length, selfFlagsConfirmed: confirm.self.public.length + confirm.self.basalt.length } : {}),
   }, null, 1))
   process.exit(0)
 }
@@ -142,7 +163,10 @@ if (path === 'paired') {
   const measure = mode === 'cold' ? 'thread-cpu' : 'wall'
   const clock = mode === 'cold' ? await cpuClocks() : undefined
   const [untimed, minimumRounds] = mode === 'cold' ? [1, 5] : [15, 20]
-  const diagrams = await selectDiagrams(third ?? 'quick')
+  // paired-both's confirming run: only the flagged inputs, a fixed number of rounds.
+  const only = process.env.AM_PAIRED_IDS ? new Set(JSON.parse(process.env.AM_PAIRED_IDS)) : undefined
+  const fixedRounds = Number(process.env.AM_PAIRED_ROUNDS) || undefined
+  const diagrams = (await selectDiagrams(third ?? 'quick')).filter(diagram => !only || only.has(diagram.id))
   const median = values => { const v = [...values].sort((x, y) => x - y), h = v.length >> 1; return v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2 }
   // One sample: [thread CPU ms, wall ms, process CPU ms] when cold, wall ms only when warm.
   const time = (render, source) => {
@@ -166,9 +190,9 @@ if (path === 'paired') {
       const a = renderMermaidSVG(diagram.source), b = selectedBasalt(diagram.source)
       for (let i = 1; i < untimed; i++) { renderMermaidSVG(diagram.source); basalt(diagram.source) }
       // About 100 ms per arm (decision 27), from one more untimed render of each path.
-      const rounds = clock
+      const rounds = fixedRounds ?? (clock
         ? Math.min(1000, Math.max(minimumRounds, Math.ceil(200 / (time(renderMermaidSVG, diagram.source)[0] + time(basalt, diagram.source)[0]))))
-        : minimumRounds
+        : minimumRounds)
       const t = { a: [], b: [], aa: [], bb: [] }
       const arms = [['a', renderMermaidSVG], ['b', basalt], ['aa', renderMermaidSVG], ['bb', basalt]]
       for (let round = 0; round < rounds; round++) {

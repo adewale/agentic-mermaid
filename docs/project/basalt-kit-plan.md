@@ -120,7 +120,10 @@ Structural findings that shape the plan:
 
 ## 2. The P groups: what Basalt uses, what replaces it, how to prove it
 
-Identity proof for every row: **G1 digest** (all 656 real diagrams through
+Proof for every row: **G1** as decision 25 defines it (plan §6): G1a over the
+family's real diagrams and one-step variants, and every byte difference from
+the **G1 digest** classified by G1b; a row meant to preserve output shows the
+digest unchanged (all 656 real diagrams through
 `renderMermaidSVG`, cold then warm, default and `look:tufte`; 2,624 SVGs,
 digest `2afcd7aaa088a117` at `de8f693f1`) plus `cold.mjs paired cold corpus`
 `identicalOutput` on the 217 Flowchart/State diagrams. Where a row touches
@@ -253,7 +256,8 @@ statically. Gate: heap after GC ≤ 66.7 MB on the same 217-diagram fixture
 Rules for every package: branch from current `basalt-backend`; one coherent
 commit per package; owned files listed, nothing else edited. Gates in every
 package: `bun run typecheck`, `bunx biome lint <changed>`, focused `bun test`
-for touched behaviour, **G1 digest** unchanged, `cold.mjs paired cold corpus`
+for touched behaviour, **G1** (decision 25: G1a passes, and the **G1 digest**
+is unchanged or each difference is classified by G1b), `cold.mjs paired cold corpus`
 `identicalOutput` 217/217 with ratio and A/A, **line delta** of `src/`
 (`git diff --numstat`, reported split inside/outside `src/basalt/`). Extra
 gates named per package. Packages marked ⚑ edit files that
@@ -308,8 +312,9 @@ the whole interval below 1.00, so W1.3 and W1.4 are required.
 
 Each package: family model → identity table and slab, family paint
 operations, family placement/routing on Basalt stages; the family's lazy
-descriptor gains `renderStagedSvg`. Gates: W0.2 oracle 100% identical for the
-family (SVG, tufte, sketch, PNG, Scene, layout JSON), G3, the family's G8
+descriptor gains `renderStagedSvg`. Gates: G1a for the family, and every
+difference the W0.2 oracle reports for it (SVG, tufte, sketch, PNG, Scene,
+layout JSON) classified by G1b (decision 25), G3, the family's G8
 download no larger than today, G7(a) on the family's real diagrams reported.
 
 | WP | Family | Owned files | Depends on | Size |
@@ -357,7 +362,7 @@ interleaved order and an A/A control.
 | W5.7 | Feature-gated stage skipping (plan §4.2(4)): route stages are 27.5% of a 7-node flowchart and `route/pipeline.ts` has one early return. First measure which stages write nothing on the real corpus; build skips only for those, or drop the promise. | `src/basalt/graph/route/pipeline.ts` | — | corpus digest | 4–6 h |
 | W5.8 | ELK options resolved once per graph into typed values: `importOptionObject` re-keys each node's options per render, and each `numberOption` read re-parses a string (`src/elk-layered/kernel/options.ts`, from `src/basalt/graph/place/direct.ts:91-118`), about 1.8% of a flowchart/state render. | ELK option import, `place/direct.ts` | — | corpus digest | 3–4 h |
 | W5.9 | Small front-end costs: parse each CSS colour once per render (`tryParseCssColor` from `paintedStrokeExtent`, `toneOnFill`, `absentPaint`, 0.8%); stop sorting family descriptors on every render (`detectRegisteredFamilyDescriptorFromFirstLine`, `src/agent/family-registry.ts:2256`, 0.4%); the `include` key in `src/scene/bounds.ts:478` with W5.5's marker key. | the named files | — | corpus digest | 3–4 h |
-| W5.10 | Decision 17, owned-data charge: replace the `payOwnedDrawingData` walk (`src/scene/owned-data.ts:59`, called from `src/scene/direct-paint-emission.ts:343`) with a counted charge made once. A counted charge that skips the walk moves which very large inputs exhaust the budget, in both directions; an exact count costs as much as the walk. The owner chose the gain (23 December): budget outcomes on very large inputs may shift, with the shifted cases listed in the commit and none among the real diagrams. | `src/scene/owned-data.ts` and its call sites | — | G1; G3 receipts identical except `checks.operations` | 3–4 h |
+| W5.10 | Decision 17, owned-data charge: replace the `payOwnedDrawingData` walk (`src/scene/owned-data.ts:59`, called from `src/scene/direct-paint-emission.ts:343`) with a counted charge made once. A counted charge that skips the walk moves which very large inputs exhaust the budget, in both directions; an exact count costs as much as the walk. The owner chose the gain (23 December): budget outcomes on very large inputs may shift, with the shifted cases listed in the commit and none among the real diagrams. **Done** (`basalt/w510`, `c309a4cb8`): the walk is deleted; a built-in drawing pays for what capture keeps, counted from the emission, and no longer for a copy it does not make. Outcomes move in one direction only (largest constructed size that passes: sequence 500 → 1,020, mindmap 300 → 500, journey 300 → 2,000+, xychart 1,400 → 10,000+, pie 1,700 → 10,000+; a pie that now completes gets its viewBox fitted to its paint). Evidence: corpus digest `5c26de4c5e29c74a` over 1,312 renders; certificates of all 656 real diagrams (default and tufte) identical except `checks.operations` (largest 197,833 → 148,689); render time 0.957 [0.941, 0.974] of the mean of two base arms, A/A 0.983 [0.966, 1.001], three runs at machine load about 20. Tests: one public-API case (a large sequence and mindmap complete, a huge one reports `CHECK_BUDGET`); four child tests leave `checks.operations` out only where a replaced producer's receipt is compared with the built-in one, and keep it where a later original render is compared with a fresh original. Before `9e6b49186`, two of those children already failed on the base on an operations difference, of 4 (`replaced-producer-cannot-poison-original`) and 15 (`geometry-isolated-across-render-order`), not 15 for both as the commit message says. | `src/scene/owned-data.ts` and its call sites | — | G1; G3 receipts identical except `checks.operations` | 3–4 h |
 | W5.11 | Decision 17, trust the shared direct drawing: stop Scene validation of our own direct drawing and the `finishBackendGraphicalDrawing` re-scan (`scanStartTags`, output-security walk) for output this code wrote. Keep the checks for external backends and passed-through markup; prove escaping at the writer. | Scene validation, `finishBackendGraphicalDrawing`, the direct-drawing writer | — | G1; G3; security tests at the writer; adversarial inputs (XML-illegal characters, markup in labels, ids, styles) | 1 day |
 | W5.12 | One measured-text table per request (plan §4.1). 40% of text preparations repeat a (text, options) pair already measured in the same render, on both pipelines: placement then route prepare (`src/layout/graph-measurement.ts:21`, `src/basalt/graph/route/prepare.ts:38`), edge labels (`place/setup.ts:1002`, `route/model.ts:322`), ER (`families/er/place.ts`, `route.ts`, `erCommentColumnWidth`) and every `produce()` candidate (`graph/production.ts:54-66`). Build the table once before candidates; placement stores the block index on its rows and routing reads it. About 1.1% of corpus CPU. | text measurement call sites, `src/basalt/graph/{place,route}/**`, `src/basalt/families/er/**` | W5.3, W5.4 file overlap | corpus digest; balanced paired timing | 4–6 h |
 | W5.13 | Route counters maintained, not recounted (plan §4.2(4)). Crossings are counted by four pieces of code (`route/ports.ts:18`, `route/access.ts:101-106`, `contract-metrics.ts:28-46`, the rubric); 41% of whole-graph counts are on geometry already counted, and nine stages rebuild port and approach counters. Keep pair, port and approach counters on the route store for the whole route run, updated by slab writes and undone by the write log. The final certification sweep stays independent. About 1.4% of corpus CPU. | `src/basalt/graph/route/{access,ports,contract-metrics,hard-metrics}.ts`, the route store | W5.5 (write versions) | corpus digest; balanced paired timing | 1 day |

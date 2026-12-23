@@ -384,6 +384,30 @@ jobs:
               if (child.exitCode !== 0) throw new Error("Source edit review failed: " + label);
             }
           '
+      # Decision 25 diagnostics (plan §6). The quality job gates G1a on
+      # Flowchart and State; here G1a covers the other graph-kit families,
+      # and G1b classifies every byte difference between this head's current
+      # pipeline and its Basalt pipeline over the graph kit.
+      - name: G1a on the other graph-kit families (diagnostic)
+        id: g1a-kit
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          LAYOUT_REVIEW: ${{ runner.temp }}/layout-review
+        run: |
+          mkdir -p "$LAYOUT_REVIEW"
+          bun eval/basalt/kit-oracle.ts --g1a --families swimlane,agentflow,usecase,class,er,c4,block,architecture | tee "$LAYOUT_REVIEW/g1a-graph-kit.txt"
+      - name: G1b current against Basalt over the graph kit (diagnostic)
+        id: g1b-kit
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          LAYOUT_REVIEW: ${{ runner.temp }}/layout-review
+        run: |
+          sets="$RUNNER_TEMP/g1b"
+          bun eval/basalt/g1b.ts capture --out "$sets/current" --pipeline current --families flowchart,state,swimlane,agentflow,usecase,class,er,c4,block,architecture
+          bun eval/basalt/g1b.ts capture --out "$sets/basalt" --pipeline basalt --families flowchart,state,swimlane,agentflow,usecase,class,er,c4,block,architecture
+          bun eval/basalt/g1b.ts classify "$sets/current" "$sets/basalt" | tee "$LAYOUT_REVIEW/g1b-graph-kit.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

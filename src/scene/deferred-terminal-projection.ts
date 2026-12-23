@@ -69,8 +69,8 @@ export function setConnectorTerminalProjection(node: ConnectorMark, input: Conne
   install(node, Object.freeze(input))
 }
 
-/** The owned snapshot and defensive copy both reserve this original private
- * input/getter custody slot after ordinary properties, without materializing it. */
+/** The defensive copy reserves this private input/getter custody slot after
+ * ordinary properties, without materializing it. */
 export function payDeferredTerminalProjection(pay: (count?: number) => boolean): boolean { return pay(3) }
 
 /** A getter borrowed by a forged object is not registered and is never trusted. */

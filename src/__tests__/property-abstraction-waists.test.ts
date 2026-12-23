@@ -190,7 +190,7 @@ describe('property: FamilyDescriptor render waist', () => {
         expect(renderAsciiReceipt().text).toBe(ascii.text)
         expect(svg).not.toContain(PERTURBED_FG)
         expect(ascii.terminalStyle.theme.fg).not.toBe(PERTURBED_FG)
-        expect(ascii.terminalStyle.connectorProjection.evidence).toBe('scene')
+        expect(ascii.terminalStyle.connectorProjection.evidence).toBe('not-evaluated')
 
         // normalizeRequest: the frozen request context is the contract; a
         // palette patch it returns reaches both the SVG and the terminal theme.
@@ -218,10 +218,9 @@ describe('property: FamilyDescriptor render waist', () => {
           expect(intrinsicWidth(renderSvg())).toBeCloseTo(intrinsicWidth(svg) + PERTURBED_WIDTH, 6)
         })
 
-        // layout and lowerScene: SVG rendering surfaces a failing hook. The
-        // terminal text does not depend on either hook, but its connector
-        // semantics are read through them, so the receipt loses its Scene
-        // evidence while the text stays byte-identical.
+        // layout and lowerScene: SVG rendering surfaces a failing hook. A
+        // built-in terminal render and its receipt call neither hook, so both
+        // stay identical.
         for (const hook of ['layout', 'lowerScene'] as const) {
           const failure = `perturbed ${hook} hook`
           withFamilyHooks(
@@ -236,7 +235,7 @@ describe('property: FamilyDescriptor render waist', () => {
               expect(renderSvg).toThrow(failure)
               const perturbed = renderAsciiReceipt()
               expect(perturbed.text).toBe(ascii.text)
-              expect(perturbed.terminalStyle.connectorProjection.evidence).toBe('unavailable')
+              expect(perturbed.terminalStyle).toEqual(ascii.terminalStyle)
             },
           )
         }

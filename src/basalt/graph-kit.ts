@@ -17,7 +17,8 @@ import { renderStagedUsecase } from './families/usecase/svg.ts'
 import { renderStagedBlock } from './families/block/svg.ts'
 import * as basaltClass from './families/class/index.ts'
 import * as basaltEr from './families/er/index.ts'
-import { layoutArchitectureOnBasalt } from './families/architecture/layout.ts'
+import { installBasaltArchitecturePlacement } from '../ascii/architecture.ts'
+import { layoutArchitectureOnBasalt, placeArchitectureOnBasalt } from './families/architecture/layout.ts'
 import { drawArchitectureOnBasalt } from './families/architecture/paint.ts'
 import { layoutC4OnBasalt } from './families/c4/layout.ts'
 import { drawC4OnBasalt } from './families/c4/paint.ts'
@@ -28,4 +29,6 @@ installBasaltGraphKit([renderStagedSwimlane, renderStagedAgentflow, renderStaged
 installBasaltClassKit(basaltClass)
 installBasaltErKit(basaltEr)
 installBasaltArchitectureKit(layoutArchitectureOnBasalt, drawArchitectureOnBasalt)
+// The terminal projects Basalt's architecture placement alone, without routes.
+installBasaltArchitecturePlacement(placeArchitectureOnBasalt)
 installBasaltC4Kit(layoutC4OnBasalt, drawC4OnBasalt)

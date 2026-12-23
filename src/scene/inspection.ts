@@ -84,11 +84,19 @@ export type PaintGeometryRead = PaintGeometryCommon & (
   | Readonly<{ kind: 'path'; path(): PaintPathRead }>
   | Readonly<{ kind: 'compound'; children: readonly PaintGeometryRead[] }>
 )
-export type ShapePaintRead = Omit<Extract<DirectPaintSource, { kind: 'shape' }>, 'geometry'> & { readonly geometry: PaintGeometryRead }
+export type ShapePaintRead = Omit<Extract<DirectPaintSource, { kind: 'shape' }>, 'geometry'> & {
+  readonly geometry: PaintGeometryRead
+  /** Each piece's painted envelope in world coordinates, which a written
+   * drawing records once from the numbers it wrote; the checker reads these
+   * rather than deriving them again. */
+  readonly pieceEnvelopes?: readonly (Rectangle | undefined)[]
+}
 export type PaintConnectorGeometryRead = Extract<PaintGeometryRead, { kind: 'line' | 'polyline' | 'path' }>
 export type ConnectorPaintRead = Omit<DirectConnectorPaintSource, 'route'> & {
   readonly route: Pick<DirectConnectorPaintSource['route'], 'closed'> & { readonly geometry: PaintConnectorGeometryRead }
   hasJoins(): boolean
+  /** A written drawing returns the regions it recorded, already placed in
+   * world coordinates, and ignores `parent`. */
   markerRegions(parent?: SceneTransform): readonly ConnectorMarkerPaintRegion[]
 }
 export type DirectPaintReadSource = ShapePaintRead | ConnectorPaintRead | Exclude<DirectPaintSource, { kind: 'shape' | 'connector' }>

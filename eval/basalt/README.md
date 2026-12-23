@@ -306,3 +306,32 @@ nothing to the repository and has no tests of its own. Each diagram costs
 about 37 renders (22 compared, 15 timed), so the whole corpus took 28
 minutes on a shared 4-vCPU machine; use `--quick`, `--families` or `--kinds`
 per package.
+
+## Verification gates G1a and G1b (decision 25)
+
+`kit-oracle.ts --g1a` is G1a (plan §6): over the selected real graph-kit
+diagrams and two one-step variants of each (an edge added between the first
+and last top-level node, an isolated node added), written by the typed
+editing surface, each pipeline (switch off, switch on) must render without
+error, draw every node, container and relation of the parsed model exactly
+once (`g1a.ts` reads `data-id`, `data-from` and `data-to`), have no hard
+rubric violation, and give a certificate no worse than the current
+pipeline's unless `g1a-allow.json` lists the source with a reason. It exits
+1 on any failure and reports time per pipeline. All 370 diagrams take about
+3.5 minutes; Flowchart and State, which `quality:check` gates, about 2.3.
+
+`g1b.ts` is G1b: `capture` writes one SVG set (per diagram the SVG, and in
+`index.json` the certificate status, public layout and painting), for a
+pipeline (`--pipeline`) and a checkout (`--root`); `classify` puts each byte
+difference between two sets in numeric (within 1e-6, passes), geometric
+(invariants and `quality:impact` metrics unchanged), worse, or unclassified,
+and fails on any of the last three without an entry in
+`g1b-approvals.json` naming the diagram and class.
+
+```sh
+bun eval/basalt/kit-oracle.ts --g1a --families flowchart,state
+bun eval/basalt/g1b.ts capture --out /tmp/g1b/current --families flowchart,state
+bun eval/basalt/g1b.ts capture --out /tmp/g1b/basalt --pipeline basalt --families flowchart,state
+bun eval/basalt/g1b.ts classify /tmp/g1b/current /tmp/g1b/basalt
+bun eval/basalt/g1b.ts capture --out /tmp/g1b/base --root ../base-checkout   # two revisions
+```

@@ -167,6 +167,7 @@ interface ResolvedTerminalStyle {
   colorMode: 'none' | 'ansi16' | 'ansi256' | 'truecolor' | 'html'
   theme: Readonly<{ fg: string; border: string; line: string; arrow: string; accent?: string; bg?: string; corner?: string; junction?: string }>
   diagnostics: readonly TerminalProjectionDiagnostic[]
+  /** Scene connector evidence for extension families; built-in families report 'not-evaluated' and no connectors. */
   connectorProjection: { evidence: 'scene' | 'unavailable' | 'not-evaluated'; count: number; topologies: Readonly<Record<'line' | 'polyline' | 'path', number>>; realizations: Readonly<Record<string, number>>; relationships: readonly string[]; directions: readonly string[]; markerPositions: Readonly<{ start: number; mid: number; end: number }>; labelCount: number; connectors: readonly TerminalConnectorProjection[]; digest: string }
   digest: string
 }
