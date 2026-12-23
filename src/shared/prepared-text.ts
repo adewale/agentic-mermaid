@@ -7,7 +7,7 @@ import type { TextTransform } from '../types.ts'
 import { LINE_HEIGHT_RATIO, measureFittedTextWidth, measureTextWidth, measureSystemFontSafeTextWidth, measureMonospaceTextWidth, getCharWidth, isKnownMonospaceFontFamily } from '../text-metrics.ts'
 import { EMOJI_SEQUENCE_JOINER, graphemes, isEmojiSequenceCluster } from './graphemes.ts'
 import { serializeStyledSegment } from './inline-format.ts'
-import { isImmutableDisplayTextPart, filterDiscretionaryDisplayClusters, prepareDisplayText, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text.ts'
+import { isImmutableDisplayTextPart, filterDiscretionaryDisplayClusters, prepareDisplayText, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text-reading.ts'
 import { createImmutableParts } from './immutable-parts.ts'
 import { customTextMeasurementActive, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 

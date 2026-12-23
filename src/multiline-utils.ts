@@ -9,7 +9,7 @@
 import { LINE_HEIGHT_RATIO } from './text-metrics.ts'
 import { formatSvgNumber } from './shared/svg-number.ts'
 import { HAS_FORMAT_TAGS } from './shared/inline-format.ts'
-import { prepareDisplayText, type DisplayRun, type DisplayTextInput } from './shared/display-text.ts'
+import { prepareDisplayText, type DisplayRun, type DisplayTextInput } from './shared/display-text-reading.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { sanitizeDisplayLines } from './shared/text-controls.ts'
 

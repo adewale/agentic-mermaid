@@ -102,7 +102,7 @@ function convexOverlap(left: readonly Point[], right: readonly Point[], charge?:
   }
   return axes.length > 0
 }
-function polygonBox(points: readonly Point[], r: Rectangle, charge?: () => void): boolean {
+export function polygonBox(points: readonly Point[], r: Rectangle, charge?: () => void): boolean {
   if (r.width <= 0 || r.height <= 0) return false
   return convexOverlap(points, [{ x: r.x, y: r.y }, { x: r.x + r.width, y: r.y }, { x: r.x + r.width, y: r.y + r.height }, { x: r.x, y: r.y + r.height }], charge)
 }
@@ -122,7 +122,7 @@ export interface MarkerPaint { box: Rectangle; edge: number; endpoint: 'from' | 
 export function markerPaint(placement: ClassPlacement, charge?: () => void): MarkerPaint[] {
   const { model, slab } = placement, style = model.style, resources = classMarkerResources(style), result: MarkerPaint[] = []
   model.diagram.relationships.forEach((rel, edge) => {
-    charge?.(); charge?.(); charge?.()
+    charge?.()
     const startId = rel.markerAt === 'from' || rel.markerAt === 'both' ? getMarkerDefId(rel.fromType ?? rel.type) : null
     const endId = rel.markerAt === 'to' || rel.markerAt === 'both' ? getMarkerDefId(rel.toType ?? rel.type) : null
     const points = routePoints(slab, placement.routes[edge]!.path)
@@ -214,7 +214,6 @@ export function classMarkerHeaderInsets(placement: ClassPlacement, current: Read
   const half = emitted(style.lineWidth) / 2
   if (!(half > 0)) return next
   const pay = (): void => { if (work && !chargeClassWork(work)) throw new LayoutCertificationError([{ strategy: 'class-header-capacity', violations: ['Class header capacity proof work limit'] }]) }
-  for (let i = 0; i < placement.cards.length; i++) pay()
   const glyphs = new Map(paint.map(p => { pay(); return [`${p.edge}:${p.endpoint}`, p] }))
   const demands = new Map<string, { count: number; free: number }>()
   for (let index = 0; index < diagram.relationships.length; index++) {
@@ -272,7 +271,7 @@ export function classMarkerMinimums(placement: ClassPlacement, ledger: ClassWork
   const work = (): boolean => chargeClassWork(ledger)
   const pay = (count: number): boolean => { for (let i = 0; i < count; i++) if (!work()) return false; return true }
   const width = Number.parseFloat(formatSvgNumericAttribute('stroke-width', String(style.lineWidth)))
-  if (!(width > 0) || !Number.isFinite(width) || !pay(5)) return new Map()
+  if (!(width > 0) || !Number.isFinite(width)) return new Map()
   const resources = classMarkerResources(style), templates = new Map<string, { low: number; high: number }>()
   const cards = new Map<string, { index: number; box: Rectangle }>(), faces = new Map<string, Map<Face, Port[]>>(), result = new Map<number, { width: number; height: number }>()
   for (const card of placement.cards) {

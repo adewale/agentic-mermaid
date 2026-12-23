@@ -75,6 +75,9 @@ export interface ClassPlacement {
   routes: ClassRoute[]
   notes: ClassNotePlace[]
   title?: PositionedDiagramTitle
+  /** The marker-ink check's verdict, when the check ran (canonical marker
+   * paint): 'unverified' when it stopped before checking every pair. */
+  markerInk?: 'passed' | 'unverified'
 }
 
 /** The sizing loop's inputs that a later pass may change. */
@@ -162,7 +165,7 @@ export const routePoints = (slab: GeometrySlab<'raw-pixel'>, path: number): Poin
 
 /** One ELK pass: graph from the model and the loop state, Basalt's direct
  * kernel, then the class geometry read off the placement slab. */
-function placePass(model: ClassModel, state: ClassPlacementState): ClassPlacement {
+export function placePass(model: ClassModel, state: ClassPlacementState): ClassPlacement {
   const { diagram, options, style } = model
   const nodeSpacing = options.nodeSpacing ?? M.nodeSpacing, layerSpacing = options.layerSpacing ?? M.layerSpacing
   const namespaces = flattenNamespaces(diagram.namespaces, undefined, options.class?.hierarchicalNamespaces !== false)

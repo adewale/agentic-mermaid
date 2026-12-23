@@ -10,6 +10,7 @@ import { assertClassMarkerInk } from '../basalt/families/class/marker-ink.ts'
 import { classModel } from '../basalt/families/class/model.ts'
 import { createClassWork } from '../basalt/families/class/surfaces.ts'
 import { DefaultBackend } from '../scene/backend.ts'
+import { MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
 import { sceneLowering } from '../scene/drawing.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import type { Point, RenderOptions } from '../types.ts'
@@ -72,5 +73,13 @@ test.each([
   const basalt = () => assertClassMarkerInk(placement, palette, createClassWork())
   const oracle = () => assertClassMarkerMeaning(positioned, placement.model.style, palette)
   if (refused) { expect(oracle).toThrow('covers actual stroke ink'); expect(basalt).toThrow('covers actual stroke ink') }
-  else { expect(oracle).not.toThrow(); expect(basalt).not.toThrow() }
+  else { expect(oracle).not.toThrow(); expect(basalt()).toBe('passed') }
+  // Decision 15: a check stopped by the work limit is never passed. With
+  // too little work left to finish, the refusal is not found and the
+  // verdict is unverified, at every remaining allowance.
+  for (const remaining of [0, 1, 5, 20]) {
+    const work = createClassWork()
+    work.operations = MAX_OCCLUSION_OPERATIONS - remaining
+    expect(assertClassMarkerInk(placement, palette, work)).toBe('unverified')
+  }
 })

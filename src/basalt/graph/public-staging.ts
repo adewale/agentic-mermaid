@@ -6,6 +6,7 @@ import { originalGraphicalStagingEligible } from '../../graphical-staging-eligib
 import { directDrawingFinishingIdentity, finishBackendGraphicalDrawing, type ResolvedGraphicalExecution } from '../../graphical-render.ts'
 import { cachedDirectDrawingForOwner, retainDirectDrawingForOwner, finishedDirectDrawingForOwner, retainFinishedDirectDrawingForOwner, type RetainedDirectDrawing } from '../../experimental/position-cache.ts'
 import { withResolvedCertifiedRouteGraph, type RouteGraphSvgContinuation } from './resolved-candidate.ts'
+import { withBasaltGraphLayout } from '../scene/layout.ts'
 import { withWrittenGraphSvgPaint } from '../svg/graph-document.ts'
 import { assertBackendConformance } from '../../scene/backend.ts'
 import { paintCertificationRefuses } from '../../shared/graphical-output.ts'
@@ -16,9 +17,11 @@ import { observeCache } from '../../performance-observations.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../render-stages.ts'
 
 /** Private default-off selection. The scope is synchronous; async browser
- * entries capture its operation before awaiting. No public option selects it. */
+ * entries capture its operation before awaiting. No public option selects it.
+ * Requests the SVG writer declines (PNG, sketch looks, strict, Scene,
+ * verify, layout JSON) still take Basalt's layout through the Scene adapter. */
 export function withBasaltPublicSvg<T>(run: () => T): T {
-  return withStagedGraphicalRenderer(renderStagedGraph, run)
+  return withStagedGraphicalRenderer(renderStagedGraph, () => withBasaltGraphLayout(run))
 }
 
 export function renderStagedGraph(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {
