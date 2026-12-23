@@ -1162,4 +1162,27 @@ Cross-examination confirmed both findings.
 - **How to confirm.**
   - The staged and switch-on corpus digests are unchanged.
   - The G3 seeded defects still fail.
-- Response:
+- Response: Fixed on `basalt/r8`, a behaviour-preserving deletion.
+  - `graph-document.ts` `body()`: the owner, `active` and role comparisons
+    are deleted for circles and ellipses, polygons, lines, lane frames,
+    curated-icon poses, image landscapes, semantic paths and document
+    paths, with the polygon `count < 3` and circle `rx !== ry` gates. The
+    document path's H/V/Q agreement gate stays.
+  - `connector-writer.ts`: the note-leader point comparison is deleted.
+    The path-level check above it (span, owner, note role) is not in the
+    finding and stays.
+  - `viewport.ts`: the `point()` helper no longer compares owner, `active`
+    or role, and the text-anchor comparison is deleted. Bound connector and
+    note-leader spans are current path rows: `setPath`, `appendPath` and the
+    route and place writers append them with the path's owner, role `route`,
+    active. One role test stays because it is not tautological. A `line`
+    recorded without a source box has `route` endpoints, and the viewport
+    has always declined those. It stays as an explicit line check. In the
+    corpus, 78 of 78 recorded lines have a source box.
+  - The slab's `active` column stays.
+  - Evidence: corpus digest `5c26de4c5e29c74a` over 1,312 renders, 0 errors,
+    by default and with the switch on. The kit oracle `--quick` report
+    (64 diagrams, all output kinds) is identical to `basalt-backend`
+    apart from timing. `basalt-graph-certify`, `basalt-certified-svg`
+    and `basalt-writer` pass by default and with `AM_TEST_BACKEND=basalt`,
+    so their seeded defects still fail certification. No new test.
