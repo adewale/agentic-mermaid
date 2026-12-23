@@ -14,6 +14,7 @@ import type { Point } from '../../../types.ts'
 import type { GeometrySlab } from '../../core/geometry.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
 import { placeGraph } from '../../graph/place/direct.ts'
+import { measureRenderStage } from '../../../render-stages.ts'
 import { compilePlacementTopology, createPlacementTopology } from '../../graph/place/topology.ts'
 import { type CardSize, CLASS_METRICS as M, type ClassModel, cardinalityText, measureCards, noteText, roleText } from './model.ts'
 import { noteFramesClear, rankedNoteSeats } from './notes.ts'
@@ -243,7 +244,8 @@ function placePass(model: ClassModel, state: ClassPlacementState): ClassPlacemen
   if (target.children(root)!.length || target.edges(root)!.length) {
     const dense = compilePlacementTopology(topology, root)
     const canvas = model.identities.intern({ id: 'class-canvas', role: 'chrome' })
-    const placed = placeGraph(dense, { identities: model.identities, root: canvas, edges: model.relationOwners })
+    // The ELK solve is the 'elk' render stage, as on every graph family's path.
+    const placed = measureRenderStage('elk', () => placeGraph(dense, { identities: model.identities, root: canvas, edges: model.relationOwners }))
     const grid = placed.geometry.boxes
     placement.width = grid.width[placed.nodes[root]!.box]! / 128
     placement.height = grid.height[placed.nodes[root]!.box]! / 128

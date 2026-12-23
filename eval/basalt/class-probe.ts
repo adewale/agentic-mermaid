@@ -9,7 +9,9 @@
 // per diagram, whether Basalt's layout geometry equals the positioned class
 // diagram the public pipeline drew (every card, interface glyph box, frame,
 // route, text anchor, note, the canvas and the title), and the first
-// difference or Basalt's decline reason for the rest.
+// difference or Basalt's decline reason for the rest, and whether the whole
+// positioned view Basalt projects (text blocks and paint fields included)
+// deep-equals the public one.
 //
 // The same render is then repeated with Basalt's class drawing installed as
 // the family's drawing producer: the public request, paint certification
@@ -52,7 +54,7 @@ const { renderMermaidSVG } = await import('../../src/index.ts')
 const { layoutClassDiagram } = await import('../../src/class/layout.ts')
 const { layoutBasaltClass, ClassDecline } = await import('../../src/basalt/families/class/index.ts')
 const { boxOf, pointOf, routePoints } = await import('../../src/basalt/families/class/place.ts')
-const { basaltClassDrawing } = await import('../../src/basalt/families/class/index.ts')
+const { basaltClassDrawing, positionedClassView } = await import('../../src/basalt/families/class/index.ts')
 const { renderClassSvg } = await import('../../src/class/renderer.ts')
 const { DefaultBackend } = await import('../../src/scene/backend.ts')
 type PaintCtx = Parameters<ReturnType<typeof basaltClassDrawing>>[1]
@@ -114,7 +116,7 @@ function basaltSvg(source: string, ctx: Ctx): { svg: string; paint?: PaintCtx } 
 }
 const firstByte = (a: string, b: string): string => { let i = 0; while (a[i] === b[i]) i++; return `byte ${i}: basalt ${JSON.stringify(a.slice(Math.max(0, i - 30), i + 50))} public ${JSON.stringify(b.slice(Math.max(0, i - 30), i + 50))}` }
 
-const rows: Array<{ id: string; same: boolean; difference?: string; ctx?: Ctx; svgSame?: boolean; svgDifference?: string; paint?: PaintCtx }> = []
+const rows: Array<{ id: string; same: boolean; viewSame?: boolean; difference?: string; ctx?: Ctx; svgSame?: boolean; svgDifference?: string; paint?: PaintCtx }> = []
 for (const diagram of diagrams) {
   captured = undefined
   let publicError: string | undefined, publicSvg: string | undefined
@@ -123,8 +125,13 @@ for (const diagram of diagrams) {
   const { ctx, positioned } = captured
   let difference: string | undefined
   let declined = false
-  try { difference = firstDifference(basaltView(layoutBasaltClass(ctx)), publicView(positioned)) } catch (error) { declined = error instanceof ClassDecline; difference = `${declined ? 'declined' : 'basalt error'}: ${String(error)}` }
-  const row: (typeof rows)[number] = { id: diagram.id, same: !difference, ...(difference ? { difference } : {}), ...(declined ? {} : { ctx }) }
+  let viewSame = false
+  try {
+    const run = layoutBasaltClass(ctx)
+    difference = firstDifference(basaltView(run), publicView(positioned))
+    viewSame = Bun.deepEquals(positionedClassView(run.placement), positioned, true)
+  } catch (error) { declined = error instanceof ClassDecline; difference = `${declined ? 'declined' : 'basalt error'}: ${String(error)}` }
+  const row: (typeof rows)[number] = { id: diagram.id, same: !difference, viewSame, ...(difference ? { difference } : {}), ...(declined ? {} : { ctx }) }
   if (!declined && publicSvg !== undefined) {
     try {
       const { svg, paint } = basaltSvg(diagram.source, ctx)
@@ -138,6 +145,7 @@ for (const diagram of diagrams) {
 const same = rows.filter(row => row.same).length
 console.log(`layout geometry identical ${same}/${rows.length}`)
 for (const row of rows) if (!row.same) console.log(`  ${row.id}: ${row.difference}`)
+console.log(`positioned view identical ${rows.filter(row => row.viewSame).length}/${rows.length}`)
 console.log(`svg identical ${rows.filter(row => row.svgSame).length}/${rows.length}`)
 for (const row of rows) if (!row.svgSame) console.log(`  ${row.id}: ${row.svgDifference ?? row.difference}`)
 

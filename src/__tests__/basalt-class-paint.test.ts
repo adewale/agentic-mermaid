@@ -4,7 +4,7 @@ import { assertClassMarkerMeaning } from '../class/marker-admission.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { lowerClassScene } from '../class/renderer.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
-import { basaltClassDrawing, layoutClassModel } from '../basalt/families/class/index.ts'
+import { basaltClassDrawing, layoutClassModel, positionedClassView } from '../basalt/families/class/index.ts'
 import { assertClassMarkerInk } from '../basalt/families/class/marker-ink.ts'
 import { classModel } from '../basalt/families/class/model.ts'
 import { createClassWork } from '../basalt/families/class/surfaces.ts'
@@ -14,7 +14,8 @@ import type { InternalStyleFace } from '../scene/style-registry.ts'
 import type { Point, RenderOptions } from '../types.ts'
 
 // Basalt's class drawing against the positioned class renderer, the oracle,
-// as backend bytes; and Basalt's marker admission against the positioned one.
+// as backend bytes; its positioned view against the positioned layout; and
+// Basalt's marker admission against the positioned one.
 const parse = (source: string, title?: string) => {
   const lines = source.split('\n').slice(1)
   return { ...parseClassDiagram(lines, lines), ...(title ? { title } : {}) }
@@ -42,6 +43,11 @@ for (const { name, source, title, options = {}, styleFace } of DRAWINGS) test(`c
   const basalt = sceneLowering(basaltClassDrawing(layoutClassModel(classModel(diagram, options, source, styleFace))))({ ...(ctx as object), positioned: undefined } as never)
   const positioned = lowerClassScene({ ...(ctx as object), positioned: layoutClassDiagram(structuredClone(diagram), options, styleFace) } as never)
   expect(DefaultBackend.render(basalt, { seed: 0 })).toBe(DefaultBackend.render(positioned, { seed: 0 }))
+})
+
+for (const { name, source, title, options = {}, styleFace } of DRAWINGS) test(`class positioned view equals the positioned layout: ${name}`, () => {
+  const diagram = parse(source, title)
+  expect(positionedClassView(layoutClassModel(classModel(diagram, options, source, styleFace)))).toStrictEqual(layoutClassDiagram(structuredClone(diagram), options, styleFace))
 })
 
 // Two hollow markers meeting the same card: the later one's background fill

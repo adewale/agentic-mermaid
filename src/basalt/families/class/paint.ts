@@ -41,7 +41,7 @@ type HighlightRun = NonNullable<TextMark['spans']>[number]
 export type ClassPaintContext = Pick<RenderContext<PositionedClassDiagram>, 'colors' | 'resolved'>
 
 /** Card paint: default classDef, the card's assigned classes, then inline style. */
-function cardPaint(model: ClassModel, cls: ClassNode): Record<string, string> | undefined {
+export function cardPaint(model: ClassModel, cls: ClassNode): Record<string, string> | undefined {
   const defs = model.diagram.classDefs
   if (!defs.size && !cls.inlineStyle) return undefined
   const defaults = cls.isInterface ? undefined : defs.get('default')
