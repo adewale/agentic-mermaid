@@ -169,11 +169,11 @@ export function renderMermaidASCII(
  *   appearance and drawing diagnostics; `layoutCertification` checks the
  *   retained cell document against the exact encoded text, in cells only.
  * - `terminalStyle`: the terminal appearance projection.
- * Two parts are graphical, not terminal, facts: `terminalStyle.connectorProjection`
- * and the TERMINAL_CONNECTOR_* diagnostics come from the request's pixel layout
- * and Scene lowering, computed on first access to `receipt` or `terminalStyle`;
- * Architecture's cells project its pixel placement. Cell certification stays
- * distinct from pixel certification, and text-only output from a consumed receipt. */
+ * A built-in family's result computes no pixel layout or Scene: its
+ * `terminalStyle.connectorProjection` is `not-evaluated`. Only an extension
+ * family receives the Scene connector projection, computed on first access to
+ * `receipt` or `terminalStyle`. Cell certification stays distinct from pixel
+ * certification, and text-only output from a consumed receipt. */
 export interface RenderedAscii {
   text: string
   receipt: RenderRequestReceipt
@@ -300,13 +300,16 @@ function renderWithinWidth(
   let projectedStyle: ResolvedTerminalStyle | undefined
   const connectorStyle = (): ResolvedTerminalStyle => {
     if (projectedStyle) return projectedStyle
+    // A built-in terminal adapter draws from its own cell layout, and its
+    // receipt reports that drawing: it computes no pixel layout or Scene.
+    // An extension's renderer may draw from the Scene connector projection,
+    // so an extension still receives it, admitted and cross-checked.
+    if (isBuiltinFamilyId(family.id)) return projectedStyle = appearance
     let connectorScene: SceneDoc | null = null
     let failed = false
     if (family.lowerScene && family.layout) {
       try {
         const layout = positionResolvedFamily(diagramType, request, normalizedSource)
-        // ASCII draws from the connectors' terminal projections, so their
-        // derivation is always cross-checked here.
         connectorScene = admitFamilyScene(family, family.lowerScene({
           positioned: layout.positioned,
           colors: connectorSceneColors(request.appearance.colors),
@@ -321,9 +324,9 @@ function renderWithinWidth(
     }
     return projectedStyle = withTerminalConnectorScene(appearance, connectorScene, failed)
   }
-  // Preserve callback ordering. Direct terminal output otherwise needs only appearance;
-  // full receipts evaluate the same
-  // graphical evidence on first access and retain it for subsequent accesses.
+  // Preserve callback ordering. An extension's direct output otherwise needs
+  // only appearance; its full receipt evaluates the graphical evidence on first
+  // access and retains it for subsequent accesses.
   if (options.onProjectionDiagnostic) connectorStyle()
   for (const diagnostic of projectedStyle?.diagnostics ?? []) options.onProjectionDiagnostic?.(diagnostic)
   const theme: AsciiTheme = appearance.theme

@@ -112,12 +112,10 @@ end`
     ['ER literal', 'relationship', 'erDiagram\nA ||--o{ B : "#lt;b#gt;literal#lt;/b#gt; **MiXeD**"', ['<b>literal</b> MiXeD']],
     ['Class ordinary', 'relationship', 'classDiagram\nA --> B : **MiXeD**', ['MiXeD']],
     ['Class literal', 'relationship', 'classDiagram\nA --> B : #lt;b#gt;literal#lt;/b#gt; **MiXeD**', ['<b>literal</b> MiXeD']],
-  ] as const)('%s connector receipts keep untransformed display text', (_family, role, source, expected) => {
+  ] as const)('%s connector labels draw untransformed display text', (_family, _role, source, expected) => {
     for (const useAscii of [false, true]) {
       for (const style of [undefined, { roles: { edge: { textTransform: 'uppercase' as const, letterSpacing: 2 } } }]) {
         const rendered = renderMermaidASCIIWithReceipt(source, { colorMode: 'none', useAscii, style })
-        const messages = rendered.terminalStyle.connectorProjection.connectors.filter(connector => connector.role === role)
-        expect(messages.flatMap(message => message.labels.map(label => label.text))).toEqual([...expected])
         for (const label of expected) expect(rendered.text).toContain(label)
       }
     }
