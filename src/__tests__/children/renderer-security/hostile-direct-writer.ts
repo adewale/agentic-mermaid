@@ -53,7 +53,8 @@ for (const [family, make] of Object.entries(HOSTILE_SOURCES)) {
     const drawing: string[] = []
     try {
       const svg = withPerformanceObserver(observation => {
-        if (observation.owner === 'direct-drawing' && (observation.kind === 'fallback' || observation.kind === 'cache')) drawing.push(observation.outcome ?? observation.kind)
+        if (observation.owner !== 'direct-drawing') return
+        drawing.push(observation.kind === 'cache' ? observation.outcome : observation.kind)
       }, () => renderMermaidSVG(make(text), { security, idPrefix: 'p-' }))
       rows.push({ family, payload, security, svg, direct: drawing.includes('miss') && !drawing.includes('bypass') && !drawing.includes('fallback') })
     } catch (error) {
