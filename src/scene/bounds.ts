@@ -427,23 +427,27 @@ function markerLocalInk(geometry: Geometry): { points: ScenePoint[]; reach: numb
  * per resource. Many connectors draw the same few markers, written as fresh
  * but equal descriptors, so the facts are kept under the descriptor's JSON,
  * which the repaint key spells out anyway. JSON writes a non-finite number
- * as null, so a descriptor whose JSON holds null is read afresh each time. */
+ * as null, so a descriptor whose JSON holds null is read afresh each time.
+ * `frame` is the painted local frame of markerBoundsAt; `ink` is read only
+ * for a marker drawn at its own scale (see the hull below). */
 interface MarkerResourceFacts {
   readonly json: string
-  /** The painted local frame of markerBoundsAt; null when unmeasured. */
-  frame?: MarkerLocalFrame | null
-  ink?: { points: readonly ScenePoint[]; reach: number; joins: boolean } | null
-  inkExtent?: number | null
-  bandHalf?: number | null
+  readonly frame: MarkerLocalFrame | undefined
+  readonly ink: { points: readonly ScenePoint[]; reach: number; joins: boolean } | undefined
+  readonly inkExtent: number | undefined
+  readonly bandHalf: number | undefined
 }
 const markerResources = new Map<string, MarkerResourceFacts>()
 function markerResourceFacts(marker: MarkerDescriptor): MarkerResourceFacts {
   const json = JSON.stringify({ ...marker, orient: marker.orient ?? 'auto' })
-  if (json.includes('null')) return { json }
   let facts = markerResources.get(json)
   if (!facts) {
-    if (markerResources.size >= 256) markerResources.clear()
-    markerResources.set(json, facts = { json })
+    const ink = marker.geometry && (marker.scale ?? 1) === 1 ? markerLocalInk(marker.geometry) : undefined
+    facts = { json, frame: markerLocalFrame(marker, true), ink, inkExtent: ink && paintedStrokeExtent(marker.paint ?? {}, ink.joins), bandHalf: paintedStrokeExtent({ ...marker.paint, strokeLinecap: 'butt' }, false) }
+    if (!json.includes('null')) {
+      if (markerResources.size >= 256) markerResources.clear()
+      markerResources.set(json, facts)
+    }
   }
   return facts
 }
@@ -479,27 +483,22 @@ export function connectorMarkerReadRegions(node: {
   const include = (position: ConnectorMarkerPaintRegion['position'], marker: MarkerDescriptor | undefined, anchor: ScenePoint | undefined, tangent?: ScenePoint): void => {
     if (!marker || !anchor) return
     const angle = typeof marker.orient === 'number' ? marker.orient : tangent ? Math.atan2(tangent.y, tangent.x) * 180 / Math.PI + (position === 'start' && marker.orient === 'auto-start-reverse' ? 180 : 0) : undefined
-    const strokeWidth = numericStrokeWidth(node.stroke.width)
+    const strokeWidth = numericStrokeWidth(node.stroke.width), unitScale = marker.units === 'userSpaceOnUse' ? 1 : strokeWidth
     const facts = markerResourceFacts(marker)
-    if (facts.frame === undefined) facts.frame = markerLocalFrame(marker, true) ?? null
     const local = facts.frame && markerFrameBoundsAt(facts.frame, anchor, strokeWidth, true, angle)
     const matrix = transformMatrix(transform)
     // Equality is about the actual resource, orientation, unit scale and
     // composed linear transform, rather than an owner or resource count.
-    // The array is written element by element, exactly as JSON writes it.
-    const repaint = `[${facts.json},${JSON.stringify(angle ?? ['unknown', read.geometrySignature()])},${JSON.stringify(marker.units === 'userSpaceOnUse' ? 1 : strokeWidth)},${JSON.stringify(matrix.slice(0, 4))}]`
+    // The JSON array, with the descriptor's JSON written in from the facts.
+    const repaint = `[${facts.json},${JSON.stringify([angle ?? ['unknown', read.geometrySignature()], unitScale, matrix.slice(0, 4)]).slice(1)}`
     let hull: ScenePoint[] | undefined, padding: number | undefined, placement: AffineMatrix | undefined
     const polygon = marker.geometry?.kind === 'polygon'
     const sizeScale = marker.viewBox && marker.size ? Math.min(marker.size.width / marker.viewBox.width, marker.size.height / marker.viewBox.height) : 1
     // A marker is drawn at scale one whatever its `scale` hint says, so a
-    // hull is placed only for a marker whose hint is one.
-    if (includeHull && angle !== undefined && marker.geometry && (marker.scale ?? 1) === 1 && facts.ink === undefined) {
-      facts.ink = (polygon ? { points: (marker.geometry as Extract<Geometry, { kind: 'polygon' }>).points, reach: 0, joins: true } : markerLocalInk(marker.geometry)) ?? null
-      facts.inkExtent = facts.ink ? paintedStrokeExtent(marker.paint ?? {}, facts.ink.joins) ?? null : null
-    }
-    const ink = includeHull && angle !== undefined && marker.geometry && (marker.scale ?? 1) === 1 ? facts.ink : undefined
+    // hull is placed only for a marker whose hint is one (facts.ink).
+    const ink = includeHull && angle !== undefined ? facts.ink : undefined
     if (ink && ink.points.length <= 64) {
-      const scale = sizeScale * (marker.units === 'userSpaceOnUse' ? 1 : strokeWidth)
+      const scale = sizeScale * unitScale
       const radians = angle! * Math.PI / 180, cosine = Math.cos(radians), sine = Math.sin(radians)
       const refX = marker.ref?.x ?? 0, refY = marker.ref?.y ?? 0
       // Data rather than a closure, so equal regions compare equal.
@@ -508,7 +507,7 @@ export function connectorMarkerReadRegions(node: {
       hull = ink.points.map(point => transformPoint(point, placement!))
       const [a, b, c, d] = matrix
       const norm = (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2
-      const extent = facts.inkExtent ?? undefined
+      const extent = facts.inkExtent
       padding = extent === undefined ? undefined : (ink.reach + extent) * scale * norm
       if (padding === undefined || !Number.isFinite(padding) || !hull.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) hull = placement = undefined
     }
@@ -516,8 +515,7 @@ export function connectorMarkerReadRegions(node: {
     if (marker.shape === 'circle' || marker.shape === 'cross' || marker.geometry && !polygon) {
       const [a, b, c, d] = matrix
       const least = Math.abs(Math.hypot(a + d, b - c) - Math.hypot(a - d, b + c)) / 2
-      if (facts.bandHalf === undefined) facts.bandHalf = paintedStrokeExtent({ ...marker.paint, strokeLinecap: 'butt' }, false) ?? null
-      const band = 2 * (facts.bandHalf ?? 0) * sizeScale * Math.min(1, marker.scale ?? 1) * (marker.units === 'userSpaceOnUse' ? 1 : strokeWidth) * least
+      const band = 2 * (facts.bandHalf ?? 0) * sizeScale * Math.min(1, marker.scale ?? 1) * unitScale * least
       symbolBand = Number.isFinite(band) && band > 0 ? band : 0
     }
     result.push({ position, resource: marker.id, anchor: transformPoint(anchor, matrix), repaint, ...(hull ? { hull, padding, placement } : {}), ...(symbolBand !== undefined ? { symbolBand } : {}), ...(local ? { bounds: transformedBounds(local, transform) } : {}) })
