@@ -2042,7 +2042,13 @@ const REGISTRY = new Map<FamilyId, FamilyDescriptor>()
 // Header routing order and each descriptor's normalized headers, derived from
 // the registry when first needed after a change.
 interface DetectionEntry { readonly descriptor: FamilyDescriptor; readonly headers: readonly string[] }
-let detectionOrder: readonly DetectionEntry[] | undefined
+interface DetectionOrder {
+  readonly entries: readonly DetectionEntry[]
+  /** Each normalized header or alias, to the positions in `entries` that declare it. */
+  readonly byHeader: ReadonlyMap<string, readonly number[]>
+  readonly longestHeader: number
+}
+let detectionOrder: DetectionOrder | undefined
 // Every installed-family change advances the routing revision.
 function setRegisteredFamily(id: FamilyId, descriptor: FamilyDescriptor): void { REGISTRY.set(id, descriptor); detectionOrder = undefined; noteFamilyRoutingChange() }
 function deleteRegisteredFamily(id: FamilyId): void { if (REGISTRY.delete(id)) { detectionOrder = undefined; noteFamilyRoutingChange() } }
@@ -2256,10 +2262,36 @@ function descriptorOwnsDetectionLine({ descriptor, headers }: DetectionEntry, li
   })
 }
 
-function registeredDetectionOrder(): readonly DetectionEntry[] {
-  return detectionOrder ??= Array.from(REGISTRY.values())
+function registeredDetectionOrder(): DetectionOrder {
+  if (detectionOrder) return detectionOrder
+  const entries = Array.from(REGISTRY.values())
     .sort((a, b) => b.collisionPriority - a.collisionPriority || compareCodePointStrings(a.id, b.id))
     .map(detectionEntry)
+  const byHeader = new Map<string, number[]>()
+  let longestHeader = 0
+  entries.forEach(({ headers }, index) => {
+    for (const header of headers) {
+      const owners = byHeader.get(header)
+      if (!owners) byHeader.set(header, [index])
+      else if (owners.at(-1) !== index) owners.push(index)
+      longestHeader = Math.max(longestHeader, header.length)
+    }
+  })
+  return detectionOrder = { entries, byHeader, longestHeader }
+}
+
+/** Positions, in routing order, of the descriptors whose header or alias
+ * starts the line at a header boundary (descriptorOwnsDetectionLine's rule). */
+function detectionCandidates({ entries, byHeader, longestHeader }: DetectionOrder, line: string): number[] {
+  const candidates: number[] = []
+  for (let end = 1; end <= Math.min(longestHeader, line.length); end++) {
+    const boundary = line[end]
+    const ordinary = boundary === undefined || boundary === ':' || /\s/.test(boundary)
+    if (!ordinary && boundary !== '#' && boundary !== '%' && boundary !== ';') continue
+    const owners = byHeader.get(line.slice(0, end))
+    if (owners) for (const index of owners) if (ordinary || entries[index]!.descriptor.id === 'timeline') candidates.push(index)
+  }
+  return candidates.length < 2 ? candidates : [...new Set(candidates)].sort((a, b) => a - b)
 }
 
 function detectionEntry(descriptor: FamilyDescriptor): DetectionEntry {
@@ -2270,9 +2302,9 @@ function detectionEntry(descriptor: FamilyDescriptor): DetectionEntry {
 export function detectRegisteredFamilyDescriptorFromFirstLine(firstLine: string, mode: 'strict' | 'loose' = 'strict'): FamilyDescriptor | null {
   const line = normalizeFamilyDetectionLine(firstLine)
   // A detector may change the registry; this walk keeps the order it started with.
-  for (const entry of registeredDetectionOrder()) {
-    if (!descriptorOwnsDetectionLine(entry, line)) continue
-    const { descriptor } = entry
+  const order = registeredDetectionOrder()
+  for (const index of detectionCandidates(order, line)) {
+    const { descriptor } = order.entries[index]!
     const detector = mode === 'loose' ? (descriptor.detectLoose ?? descriptor.detect) : descriptor.detect
     // Return the immutable descriptor from this exact registry snapshot. A
     // detector is executable extension code and may mutate registry state; a
