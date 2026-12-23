@@ -8,13 +8,12 @@ import { withAccessibilityFields } from '../../../shared/accessibility-directive
 import { type DisplayTextInput, prepareDisplayText, resolveLabelContent } from '../../../shared/display-text.ts'
 import { assertClassDiagramWork } from '../../../shared/family-work-limits.ts'
 import { withParserSource } from '../../../shared/parser-source.ts'
-import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { checkAllClassLikeAuthoredStyles } from '../../../shared/style-props.ts'
 import { FONT_SIZES, FONT_WEIGHTS, type RenderStyleDefaults, resolveRenderStyle, type ResolvedRenderStyle, STROKE_WIDTHS } from '../../../styles.ts'
 import type { RenderOptions } from '../../../types.ts'
 import { createIdentityTable } from '../../core/ids.ts'
 import type { IdentityTable, MeasuredTextTable } from '../../core/tables.ts'
-import { createMeasuredTextTable } from '../../core/text.ts'
+import { type PixelTextBlock, type PixelTextOptions, preparePixelText } from '../../../shared/prepared-text.ts'
 
 export { classStatementEnds }
 
@@ -86,7 +85,27 @@ export function classModel(diagram: ClassDiagram, options: RenderOptions, source
   return {
     diagram, options, styleFace, paintBackendId, identities, classOwners, relationOwners,
     style: resolveRenderStyle(options, CLASS_STYLE, styleFace),
-    text: createMeasuredTextTable('px'),
+    text: ambientTextTable(),
+  }
+}
+
+/** The request's measured-text table. Class text is measured under the
+ * measurement profile the request installed around layout and drawing (a
+ * custom textMeasurement included), so this table measures in that context
+ * rather than installing its own (createMeasuredTextTable would). Equal
+ * input and options share one entry. */
+function ambientTextTable(): MeasuredTextTable<'px'> {
+  const entries: PixelTextBlock[] = [], index = new Map<string, number>()
+  const field = (value: unknown): unknown => value === undefined ? ['undefined'] : typeof value === 'number' && !Number.isFinite(value) ? ['number', String(value)] : Object.is(value, -0) ? ['number', '-0'] : value
+  return {
+    unit: 'px',
+    entries,
+    measure(input, options: PixelTextOptions) {
+      const key = JSON.stringify([input, ...[options.display, options.transform, options.fontSize, options.fontWeight, options.letterSpacing, options.maxWidth, options.safeFont, options.monospace, options.fontFamily].map(field)])
+      let at = index.get(key)
+      if (at === undefined) { at = entries.push(preparePixelText(input, options)) - 1; index.set(key, at) }
+      return at
+    },
   }
 }
 
