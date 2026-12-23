@@ -99,11 +99,21 @@ function finalRead(produced: ProducedRouteGeometry, retained: Retained) {
  * This owns no request, title projection, publication or final receipt issuer. */
 export function createRouteCandidateRead<Produced extends ProducedRouteGeometry>(producer: RouteGeometryProducer<Produced>) {
   const retained = new Map<Produced, Retained>()
+  // A final read holds the storage's final inputs and index lists of their
+  // node, edge and note rows; its other reads are live. It serves until the
+  // storage publishes other final inputs or one of those rosters changes length.
+  const reads = new Map<Produced, { final: Produced['state']['final']; nodes: number; edges: number; notes: number; value: ReturnType<typeof finalRead> }>()
   const facts = (handle: Produced) => {
     const produced = handle
     let value = retained.get(handle)
     if (!value) { value = { membership: new Map() }; retained.set(handle, value) }
-    return { produced, retained: value, ...finalRead(produced, value) }
+    const final = produced.state.final
+    let read = reads.get(handle)
+    if (!read || read.final !== final || read.nodes !== final.nodes.length || read.edges !== final.edges.length || read.notes !== final.notes.notes.length) {
+      read = { final, nodes: final.nodes.length, edges: final.edges.length, notes: final.notes.notes.length, value: finalRead(produced, value) }
+      reads.set(handle, read)
+    }
+    return { produced, retained: value, ...read.value }
   }
   const authority: FinalCandidateAuthority<Produced> = {
     correspondence: handle => { const value = facts(handle); return layoutCorrespondenceFindings(value.input.authored, value.read, value.input.style) },
