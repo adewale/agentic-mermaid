@@ -1,6 +1,6 @@
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { decodeXML } from 'entities'
-import { graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from '../../shared/graphical-output.ts'
+import { graphicalOutputSecurityMode, paintCertificationRefuses } from '../../shared/graphical-output.ts'
 import { applyOutputSecurityFindings, isSafeActionHref, type SecurityFindings, type OutputSecurityDiagnostic } from '../../output-security.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint, readWrittenGraphPaint, type WrittenGraphPaintRead } from './paint-read.ts'
@@ -86,7 +86,6 @@ export interface WrittenGraphDocument {
   readonly backendSvg?: string
   inputs: ConstructedGraphPaintInputs
   finishing?: GraphFinalOptions
-  completion?: FinishedWrittenGraphSvg
   /** Admission of the actual style-scoped bytes, before optional compaction. */
   admitPrecompact?: () => void
   readonly svg: string
@@ -122,13 +121,6 @@ export interface ConstructedGraphPaintInputs {
   readonly creation: GraphCreationPaintWork
   readonly sourceEmission: GraphSourceEmissionWork
   readonly program: GraphSourcePaintProgram
-}
-export interface FinishedWrittenGraphSvg {
-  readonly output: WrittenGraphDocument
-  readonly svg: string
-  readonly paint: PaintLayoutCertification
-  readonly outputDigest: string
-  readonly diagnostics: readonly Readonly<OutputSecurityDiagnostic>[]
 }
 export interface UndigestedWrittenGraphSvg {
   readonly output: WrittenGraphDocument
@@ -415,30 +407,10 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   return result(recorded, written.svg, output, read, common.header, document, policy, options, { active: [], refs: common.references }, backendSvg, budget.assert)
 }
 
-/** Finish the constructed direct output under its admitted request.
- * This binds security/digest to the actual bytes; incomplete paint bindings
- * retain their unknown verdict and are never upgraded by this gate. */
-export function finishWrittenGraphSvg(output: WrittenGraphDocument): FinishedWrittenGraphSvg {
-  if (output.completion) return output.completion
-  return withGraphSvgPaint(output, undefined, (paint, secure) => {
-    const secured = secure(), outputDigest = renderedSvgDigest(secured.svg)
-    const completion = ({ output, svg: secured.svg,
-      paint: ({ ...paint, outputDigest }), outputDigest,
-      diagnostics: secured.diagnostics,
-    })
-    output.completion = completion
-    return completion
-  }, false)
-}
-
 /** The actual checked paint is available at the original backend-cache
  * publication point, before refusal/security. Only secure continues finishing;
  * public request receipts retain their original lazy digest. */
 export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined, use: (paint: PaintLayoutCertification, secure: () => UndigestedWrittenGraphSvg) => T): T {
-  return withGraphSvgPaint(output, layout, use, true)
-}
-
-function withGraphSvgPaint<T>(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined, use: (paint: PaintLayoutCertification, secure: () => UndigestedWrittenGraphSvg) => T, measureSecurity: boolean): T {
   const input = output.inputs, request = input.recorded.drawing!.request
   validateDirectSceneHeader(input.recorded.data.finalHeader!)
   const paint = composeGeometryCertification(certifyWrittenGraphPaint(output), layout?.uncertifiedLayout, layout?.layoutCost)
@@ -447,8 +419,7 @@ function withGraphSvgPaint<T>(output: WrittenGraphDocument, layout: GraphLayoutP
     if (output.boundary === 'backend') assertFinalSvgByteBudget(output.svg, 'constructed final SVG output')
     output.admitPrecompact?.()
     if (output.finishing?.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')
-    const apply = () => applyOutputSecurityFindings(output.svg, graphicalOutputSecurityMode(request) ?? 'default', output.security)
-    const secured = measureSecurity ? measureRenderStage('svg-security', apply) : apply()
+    const secured = measureRenderStage('svg-security', () => applyOutputSecurityFindings(output.svg, graphicalOutputSecurityMode(request) ?? 'default', output.security))
     assertFinalSvgByteBudget(secured.svg, 'final SVG output')
     return ({ output, svg: secured.svg, paint,
       diagnostics: (secured.diagnostics.map(diagnostic => ({ ...diagnostic }))),

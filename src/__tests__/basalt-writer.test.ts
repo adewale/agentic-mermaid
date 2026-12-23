@@ -28,7 +28,6 @@ import { certifyDirectPaint, paintFailureIsDrawable, paintPathRings } from '../s
 import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.ts'
 import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
 import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
-import { canonicalTextDigest } from '../render-contract.ts'
 import { inspectScenePaintGeometry } from '../scene/inspection.ts'
 import { sceneAssertionsEnabled } from '../scene/assertions.ts'
 import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
@@ -39,9 +38,9 @@ import { scanSvgStartTags } from '../svg-structure.ts'
 import { inlineResolvedColors, type DiagramColors } from '../theme.ts'
 import { formatSvgNumbers } from '../svg-postprocess.ts'
 import { xmlCarriableText } from '../shared/text-controls.ts'
-import { writeGraphDocument, writeFinalGraphSvg, finishWrittenGraphSvg } from '../basalt/svg/graph-document.ts'
+import { writeGraphDocument, writeFinalGraphSvg, withWrittenGraphSvgPaint, type WrittenGraphDocument } from '../basalt/svg/graph-document.ts'
 import { lowerGraphScene, lowerGraphDrawing, graphDrawingAppearance } from '../renderer.ts'
-import { recordRouteGraphDocument, writeRouteGraphSvg, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
+import { recordRouteGraphDocument, withRouteGraphSvgTitleCheck, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
 import { shapeOutline } from '../shape-outline.ts'
 import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
 import { withGraphPlacementInputObserver } from '../layout-engine.ts'
@@ -51,6 +50,10 @@ import { createTextMeasurementExecution, withTextMeasurementExecution } from '..
 import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../experimental-performance.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { expectBasaltChecksParity } from './helpers/certification-operations.ts'
+
+/** The write and finish steps a public render runs on its selected rows. */
+const writeRequest = (value: ReturnType<typeof nativeRouteRequest>) => withRouteGraphSvgTitleCheck(value.state, value.canvas, value.request, (_title, write) => write())
+const finishRequest = (output: WrittenGraphDocument) => withWrittenGraphSvgPaint(output, undefined, (_paint, secure) => secure())
 
 /** A built-in producer's own direct drawing carries the colours and numbers
  * finishing writes for backend bytes (W5.14). */
@@ -815,7 +818,7 @@ describe('Basalt authentic same-slab rectangle documents', () => {
       expect(captured.components.observation.operations).toEqual(ordinary.components.observation.operations)
       expect(captured.components.observation.markerDefinitions).toEqual(ordinary.components.observation.markerDefinitions)
       expect(certifyWrittenGraphPaint(captured)).toEqual(certifyWrittenGraphPaint(ordinary))
-      const fresh = nativeRouteRequest(source, selected), written = writeRouteGraphSvg(fresh.state, fresh.canvas, fresh.request)
+      const fresh = nativeRouteRequest(source, selected), written = writeRequest(fresh)
       expect(written.svg).toBe(renderMermaidSVG(source, selected))
       expect(written.source.identity).toBe(fresh.state.geometry.identity)
       expect(written.viewport.status).toBe('unverified')
@@ -835,7 +838,7 @@ describe('Basalt authentic same-slab rectangle documents', () => {
     const source = '---\ntitle: Paint margin\n---\nflowchart TD\nA', value = nativeRouteRequest(source, { padding: 3.141592653589793 })
     expect(value.state.setup.layoutPadding).toBe(8)
     expect(value.request.renderOptions.padding).toBe(3.141592653589793)
-    expect(writeRouteGraphSvg(value.state, value.canvas, value.request).svg).toBe(renderMermaidSVG(source, { padding: 3.141592653589793 }))
+    expect(writeRequest(value).svg).toBe(renderMermaidSVG(source, { padding: 3.141592653589793 }))
     expect(value.request.renderOptions.padding).toBe(3.141592653589793)
   })
   test('explicit media bodies in mixed, nested and numeric-node documents retain original whole output', () => {
@@ -1364,7 +1367,7 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
 describe('Basalt bounded source viewport policy', () => {
   test('a genuine admitted thick rectangle preserves original body bytes while matching the existing repaired final root', () => {
     const source = 'flowchart TD\nA[Action]\nstyle A stroke-width:128px'
-    const value = nativeRouteRequest(source), written = writeRouteGraphSvg(value.state, value.canvas, value.request)
+    const value = nativeRouteRequest(source), written = writeRequest(value)
     expect(written.svg).toBe(renderMermaidSVG(source))
     expect(written.viewport.status).toBe('unverified')
     expect(written.viewport.relation).toBe('source-policy-expanded')
@@ -1429,7 +1432,7 @@ describe('Basalt bounded source viewport policy', () => {
 test('existing viewport policy uses actual written header and shape fields with raw text for fractional style context', () => {
   const source = 'flowchart TD\nA[Action]\nstyle A stroke-width:128px'
   const options = { style: { roles: { node: { cornerRadius: 7.125 }, edge: { bendRadius: 6.5 } } }, shadow: true, idPrefix: 'written-viewport-', compact: true, font: 'IBM Plex Sans', transparent: true, padding: 13.141592653589793 } satisfies RenderOptions
-  const value = nativeRouteRequest(source, options), written = writeRouteGraphSvg(value.state, value.canvas, value.request), context = graphContext(source, options)
+  const value = nativeRouteRequest(source, options), written = writeRequest(value), context = graphContext(source, options)
   // Unit preload deliberately selects the separate asserted Scene route. This
   // compatibility oracle executes the actual original direct producer instead.
   const producer = directDrawingOf(resolvedRenderExecutionPlanOf(context.request).family.lowerScene)
@@ -1911,12 +1914,12 @@ describe('Basalt authentic final output gate', () => {
     const source = '---\ntitle: Protected <script> & title\n---\nflowchart LR\naccTitle: Protected "double" and \'single\' & <script>\naccDescr: Inert url(https://description.invalid)\nA["<b>Bold</b><br/>url(https://text.invalid) & 界"]\nB@{ img: "https://image.invalid/a.png", label: "Inert image URL" }\nA -->|Read| B'
     for (const font of ['Inter', 'IBM Plex Sans', 'var(--diagram-font)']) for (const security of ['default', 'strict'] as const) {
       const options: RenderOptions = { font, embedFontImport: true, shadow: true, compact: true, idPrefix: 'safe-', security }
-      const value = nativeRouteRequest(source, options), output = writeRouteGraphSvg(value.state, value.canvas, value.request)
+      const value = nativeRouteRequest(source, options), output = writeRequest(value)
       const evaluate = (run: () => { svg: string; diagnostics: readonly unknown[] }) => {
         try { const result = run(); return { svg: result.svg, diagnostics: result.diagnostics } } catch (error) { return String(error) }
       }
       const expected = evaluate(() => applyOutputSecurityPolicy(output.svg, security))
-      expect(evaluate(() => finishWrittenGraphSvg(output))).toEqual(expected)
+      expect(evaluate(() => finishRequest(output))).toEqual(expected)
       expect(output.svg).toContain('data-image-src="https://image.invalid/a.png"')
       expect(output.svg).toContain('<title id="safe-svg-title">Protected "double" and \'single\' &amp; &lt;script&gt;</title>')
       const imports = output.svg.includes('@import')
@@ -1943,7 +1946,7 @@ describe('Basalt authentic final output gate', () => {
       const output = writeFinalGraphSvg(recorded)
       expect(output.svg).toContain(`data-id="Actual${written}ID"`)
       expect(() => applyOutputSecurityPolicy(output.svg)).not.toThrow()
-      expect(finishWrittenGraphSvg(output).svg).toBe(output.svg)
+      expect(finishRequest(output).svg).toBe(output.svg)
     }
     // A colour holding a character XML cannot carry (VT is not even CSS
     // whitespace; FF is, but XML forbids it) is refused where it is admitted,
@@ -1959,20 +1962,18 @@ describe('Basalt authentic final output gate', () => {
     expect(() => renderMermaidSVG('flowchart TD\nA', { bg: 'url(javascript:alert(1))' })).toThrow('safe, non-fetching CSS paint')
   })
 
-  test('retains final bytes, diagnostics and digest across repeat requests', () => {
+  test('finishing keeps the final bytes and the security diagnostics, however often it runs', () => {
     const source = '---\ntitle: Actual secured title\n---\nflowchart LR\nA[Alpha]'
     for (const options of [{}, { compact: true, idPrefix: 'secured-', font: 'IBM Plex Sans' }, { security: 'strict', transparent: true }] satisfies RenderOptions[]) {
-      const value = nativeRouteRequest(source, options), output = writeRouteGraphSvg(value.state, value.canvas, value.request)
-      const result = finishWrittenGraphSvg(output), expected = applyOutputSecurityPolicy(output.svg, options.security)
+      const value = nativeRouteRequest(source, options), output = writeRequest(value)
+      const result = finishRequest(output), expected = applyOutputSecurityPolicy(output.svg, options.security)
       expect(result.output).toBe(output)
       expect(result.svg).toBe(renderMermaidSVG(source, options))
       expect(result.svg).toBe(expected.svg)
       expect(result.diagnostics).toEqual(expected.diagnostics)
-      expect(result.outputDigest).toBe(canonicalTextDigest(JSON.stringify(output.svg)))
-      expect(result.paint.outputDigest).toBe(result.outputDigest)
       expect(result.paint.status).toBe('font' in options ? 'unverified' : 'passed')
 
-      expect(finishWrittenGraphSvg(output)).toEqual(result)
+      expect(finishRequest(output)).toEqual(result)
     }
   })
 
@@ -2018,7 +2019,7 @@ describe('Basalt authentic final output gate', () => {
       expectBasaltChecksParity(actual.checks, expected.checks)
       expect(paintFailureIsDrawable(expected)).toBe(true)
       expect(paintFailureIsDrawable(actual)).toBe(true)
-      expect(finishWrittenGraphSvg(output).paint.status).toBe('failed')
+      expect(finishRequest(output).paint.status).toBe('failed')
     }
   })
 
@@ -2035,12 +2036,12 @@ describe('Basalt authentic final output gate', () => {
       expect(captured.svg).toBe(output.svg)
       if (width > 1_000_000) {
         expect(() => drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)).toThrow('scene.width')
-        expect(() => finishWrittenGraphSvg(output)).toThrow('scene.width')
-        expect(() => finishWrittenGraphSvg(captured)).toThrow('scene.width')
+        expect(() => finishRequest(output)).toThrow('scene.width')
+        expect(() => finishRequest(captured)).toThrow('scene.width')
       } else {
         expect(drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true).svg).toBe(writtenColours(writeGraphDocument(recorded).svg, oracle.colors))
-        expect(finishWrittenGraphSvg(output).svg).toBe(output.svg)
-        expect(finishWrittenGraphSvg(captured).paint).toEqual(finishWrittenGraphSvg(output).paint)
+        expect(finishRequest(output).svg).toBe(output.svg)
+        expect(finishRequest(captured).paint).toEqual(finishRequest(output).paint)
       }
     }
   })
@@ -2048,8 +2049,8 @@ describe('Basalt authentic final output gate', () => {
   test('a floating State note is written as a node read as a note, as the public render writes it', () => {
     for (const source of ['stateDiagram-v2\nnote "x" as N1', 'stateDiagram-v2\nA --> B\nnote "floating" as N1\nnote right of A: attached', 'stateDiagram-v2\nstate G {\n  X --> Y\n  note "inner" as N2\n}\nnote "outer" as N1'])
       for (const options of [{}, { compact: true, idPrefix: 'p-', style: 'look:tufte' }] as RenderOptions[]) {
-        const value = nativeRouteRequest(source, options), output = writeRouteGraphSvg(value.state, value.canvas, value.request)
-        expect(finishWrittenGraphSvg(output).svg).toBe(renderMermaidSVG(source, options))
+        const value = nativeRouteRequest(source, options), output = writeRequest(value)
+        expect(finishRequest(output).svg).toBe(renderMermaidSVG(source, options))
         expect(output.svg).toContain('data-floating-note-id="N1" data-role="note"')
         expect(certifyWrittenGraphPaint(output).status).toBe('passed')
       }
@@ -2058,7 +2059,7 @@ describe('Basalt authentic final output gate', () => {
     for (const source of ['stateDiagram-v2\n  \ud800\u202e --> B', 'stateDiagram-v2\n  s1: x\ud83d\ude00y\n  s1 --> s2: a\udfffb'])
       for (const options of [{}, { compact: true, idPrefix: 'p-' }] as RenderOptions[]) {
         const value = nativeRouteRequest(source, options)
-        expect(finishWrittenGraphSvg(writeRouteGraphSvg(value.state, value.canvas, value.request)).svg).toBe(renderMermaidSVG(source, options))
+        expect(finishRequest(writeRequest(value)).svg).toBe(renderMermaidSVG(source, options))
       }
   })
   test('a written graph without its own captured header read stays unknown', () => {
@@ -2071,17 +2072,17 @@ describe('Basalt authentic final output gate', () => {
     expect(output.inputs.sourceEmission.uncertain).toBe(true)
     expect(certifyWrittenGraphPaint(output).status).toBe('unverified')
   })
-  test('keeps a genuine known paint failure failed after security and hashing', () => {
+  test('keeps a genuine known paint failure failed after security', () => {
     const value = nativeRouteRequest('flowchart LR\nA[Wide actual target] -->|Covered| B', {}, {}, state => {
       const row = state.nodes[0]!, body = state.box(row.box)
       state.setLabel(0, { x: body.x + body.width / 2, y: body.y + body.height / 2 })
     })
-    const output = writeRouteGraphSvg(value.state, value.canvas, value.request), result = finishWrittenGraphSvg(output)
+    const output = writeRequest(value), result = finishRequest(output)
     expect(result.paint.status).toBe('failed')
     expect(result.paint.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED')
     expect(output.paintRead!.complete).toBe(true)
     expect(result.paint.limitations).toContain('Written operation binding and final output-security/digest qualification are incomplete')
     expect(result.svg).toBe(output.svg)
-    expect(finishWrittenGraphSvg(output)).toEqual(result)
+    expect(finishRequest(output)).toEqual(result)
   })
 })
