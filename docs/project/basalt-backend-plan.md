@@ -548,8 +548,8 @@ revision. A lane reports each as passed, failed or not run.
 | G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
-| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band (`cold.mjs paired cold corpus`). (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. |
-| G8 payload | Compressed startup and lazy payloads within the existing ceilings, measured on the actual request graph. |
+| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs (`cold.mjs paired cold corpus`; decision 16). (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. |
+| G8 payload | Compressed startup and lazy payloads within the ceilings in `scripts/build/browser-lazy-budgets.json` (raised 20% by decision 16), measured on the actual request graph; the synchronous bundles within 20% of their pre-Basalt size (decision 16). |
 
 **Programme target** (owner decision, 21 December 2026). The ideal is Agentic
 Mermaid ÷ Mermaid 13 warm time ≤ 1.25 as a geometric mean across families, no
@@ -1158,6 +1158,28 @@ if a family's Basalt path is not faster than its current one.
       status is still never more favourable than the original's.
     - **Scale.** No real diagram comes close to either budget. The largest
       uses about 10% of Basalt's 400k paint allowance.
+16. Ceilings, G7 counting, the certifier and receipts (owner decisions,
+    23 December 2026).
+    - **Payload.** Every byte ceiling in `browser-lazy-budgets.json` (raw,
+      gzip and brotli, for the initial request and every family) is raised
+      by 20%. Request counts are unchanged.
+    - **Bundle size.** The same 20% allowance applies to the synchronous
+      bundles (the Node, ASCII and SVG entries and the browser IIFE),
+      measured against their size at `9dd3e47`, before the Basalt work.
+    - **G7 outliers.** A real diagram counts against G7(a) only if it is
+      beyond the A/A band in each of two runs.
+    - **Certifier.** W2.3 is reversed unless keeping it makes things
+      better. The Basalt paint certifier's gains and decision 15's own-work
+      budget move into the shared certifier as options, and the fork and
+      the test-only `certify/graph-paint.ts` are deleted. The fork stays
+      only if it is measurably better than the shared certifier with those
+      gains.
+    - **Receipt viewport.** A receipt reports the viewport at the precision
+      written into the SVG.
+    - **Terminal receipts.** The terminal receipt path no longer computes
+      pixel layout or Scene admission.
+    - **Paint geometry.** Paint geometry is derived once and shared between
+      drawing-time inspection and the checker.
 
 ## 11. Sources
 
