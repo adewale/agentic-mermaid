@@ -1,7 +1,8 @@
 import { isOwnedFamily } from '../../experimental/owned-family.ts'
-import { materializeFinalGraphProgram } from '../../layout/final-graph-program.ts'
+import { graphFinalSnapshotOperations, materializeFinalGraphProgram } from '../../layout/final-graph-program.ts'
 import { retainGraphLayoutDecision, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../../layout/backend.ts'
-import type { FinalSourceValue } from '../../layout/positioned-values.ts'
+import { finishPositionedGraph, retainSwimlaneFinalFieldOrder, type FinalSourceValue } from '../../layout/positioned-values.ts'
+import type { PositionedGraph } from '../../types.ts'
 import type { NormalizedMermaidSource } from '../../mermaid-source.ts'
 import { retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
@@ -35,7 +36,9 @@ function finalMetadata(read: CertifiedRouteRead): ReadonlyArray<readonly [FinalM
  *
  * The slab is encoded with the final-field programme the position cache
  * already stores for Basalt renders, and that programme is materialized once.
- * Nothing is cached here; the caller owns the returned objects.
+ * Nothing is cached here; the caller owns the returned objects. They are
+ * finished exactly as the old layout finishes its fresh result (frozen only
+ * under Scene assertions): a cache that shares the graph freezes it itself.
  */
 export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required<FinalSourceValue> {
   const family = resolvedRenderExecutionPlanOf(request).family.id
@@ -53,8 +56,11 @@ export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required
     })
     return scope.withViewportCandidateSearch(search.place, search.read, search.use)
   })))
-  const { result, projection } = materializeFinalGraphProgram(program, [])
+  const { result, projection } = materializeFinalGraphProgram({ ...program, mutable: true }, [])
   if (!projection) throw new TypeError('The final family check retained no projection')
+  const positioned = result.positioned as PositionedGraph
+  if (program.mutable) retainSwimlaneFinalFieldOrder(positioned, Object.keys(positioned), graphFinalSnapshotOperations)
+  else finishPositionedGraph(positioned, graphFinalSnapshotOperations)
   for (const decision of decisions) retainGraphLayoutDecision(result, decision)
   return { result, projection }
 }
