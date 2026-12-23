@@ -58,10 +58,6 @@ export function safeCssFontFamily(value: unknown): string | undefined {
   return font
 }
 
-export function isSafeCssFontFamily(value: string): boolean {
-  return safeCssFontFamily(value) !== undefined
-}
-
 export function requireSafeCssFontFamily(value: string): string {
   const safe = safeCssFontFamily(value)
   if (safe === undefined) throw new Error('font family must be a safe non-fetching CSS family or var() fallback')

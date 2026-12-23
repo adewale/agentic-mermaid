@@ -25,7 +25,8 @@ import {
   type RenderRequestReceipt,
   type ResolvedRenderRequest,
 } from './render-contract.ts'
-import { graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
+import { applyOutputSecurityFindings, applyWrittenOutputSecurityPolicy, writtenStylesheetFindings } from './output-security.ts'
+import { graphicalOutputColors, graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
 export { paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
 import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-structure.ts'
@@ -48,6 +49,7 @@ import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
 import { basaltGraphKitSelected, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { graphicalStagingOutput } from './graphical-staging-policy.ts'
 
 export interface ResolvedGraphicalExecution {
   readonly svg: string
@@ -71,15 +73,9 @@ function renderContextForPositionedFamily(
   request: ResolvedRenderRequest,
   layout: FamilyLayoutResult,
 ): RenderContext<PositionedDiagram> {
-  const appearanceColors = request.appearance.colors as DiagramColors
-  // PNG cannot consume a remote CSS @import. This output-only projection does
-  // not alter the shared request or appearance receipt.
-  const colors = request.output === 'png' && appearanceColors.embedFontImport !== false
-    ? { ...appearanceColors, embedFontImport: false }
-    : appearanceColors
   return {
     positioned: layout.positioned,
-    colors,
+    colors: graphicalOutputColors(request) as DiagramColors,
     resolved: resolvedFamilyRenderContextOf(request),
   }
 }
@@ -187,14 +183,17 @@ function renderPositionedWithTextMeasurement(
     rawSvg = measureRenderStage('backend', () => family.renderSvg!(context))
   }
   assertFinalSvgByteBudget(rawSvg, 'backend/family SVG output')
-  return finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture).rendered
+  return finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture, drawing?.written === true).rendered
 }
 
-/** The same original finishing body consumes new or cached backend bytes. */
+/** The same original finishing body consumes new or cached backend bytes.
+ * `written` marks bytes the built-in direct writer produced for the enrolled
+ * family's original producer; they are not walked again (owner decision 17). */
 export function finishBackendGraphicalDrawing(
   request: ResolvedRenderRequest, rawSvg: string, preparedText: boolean,
   layoutCertification: PaintLayoutCertification | undefined, colors: DiagramColors,
   injectAccessibilityEnabled: boolean, securityDiagnostics: OutputSecurityDiagnostic[], capture?: ScenePartCapture,
+  written = false,
 ): { rendered: ResolvedGraphicalExecution; diagnostics: readonly OutputSecurityDiagnostic[] } {
   const executionPlan = resolvedRenderExecutionPlanOf(request), family = executionPlan.family, effectiveOptions = request.renderOptions
   // Typed identities and family data attributes keep authored text verbatim
@@ -239,7 +238,12 @@ export function finishBackendGraphicalDrawing(
   // output-only projection: the shared request receipt retains authored
   // security intent, while no native/WASM/browser rasterizer can receive a
   // fetching reference from a conditional host backend.
-  const secured = measureRenderStage('svg-security', () => securityPolicy(svg, outputSecurity))
+  // Our own direct drawing is safe as written: the writer escapes every value
+  // and admission refused fetching or active CSS, so its stylesheets alone
+  // can carry a reference. The same decision then applies to those findings.
+  const secured = measureRenderStage('svg-security', () => written && securityPolicy === applyWrittenOutputSecurityPolicy
+    ? applyOutputSecurityFindings(svg, outputSecurity ?? 'default', writtenStylesheetFindings(svg))
+    : securityPolicy(svg, outputSecurity))
   securityDiagnostics.push(...secured.diagnostics)
   svg = secured.svg
   assertFinalSvgByteBudget(svg, 'final SVG output')
@@ -252,7 +256,9 @@ export function finishBackendGraphicalDrawing(
  * or the graph-kit switch selected, or none for the current pipeline. A
  * layout consumer needs the positioned layout, so it takes the current one. */
 function stagedRendererFor(request: ResolvedRenderRequest, consumeLayout?: GraphicalLayoutConsumer): StagedGraphicalRenderer | undefined {
-  if (request.output !== 'svg' || consumeLayout) return undefined
+  // A staged writer serves PNG too: the raster is drawn from the SVG it
+  // writes (Basalt plan decision 19). Layout JSON keeps the positioned path.
+  if (!graphicalStagingOutput(request) || consumeLayout) return undefined
   const captured = resolvedRenderExecutionPlanOf(request).stagedGraphicalRenderer
   return (captured === undefined ? stagedGraphicalRenderer() : captured) ?? undefined
 }

@@ -397,8 +397,8 @@ export interface FamilyOperations {
   layout?: (ctx: FamilyLayoutContext) => FamilyLayoutResult | PositionedDiagram
   /** Optional: this family's geometry depends on the frozen paint backend
    * (paint that leaves canonical bounds changes clearances). Only a declaring
-   * family's layout receives `paintBackendId`, and only for it does the backend
-   * enter the position-cache key; every other layout is paint-independent. */
+   * family's layout receives `paintBackendId`; every other layout is
+   * paint-independent. */
   layoutReadsPaintBackend?: true
   /**
    * Optional typed projection of that same positioned artifact for layout

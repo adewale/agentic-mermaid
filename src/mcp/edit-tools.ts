@@ -100,9 +100,3 @@ export function editToolEnvelope(args: Record<string, unknown>, mode: 'source' |
     : applyOps({ family: args.family as string, ops })
 }
 
-export function handleEditTool(id: number | string | null, args: Record<string, unknown>, mode: 'source' | 'family', maxBytes = Infinity, tooLargeHint = 'input exceeds the size cap'): JsonRpcResponse {
-  const refused = editToolRequestError(id, args, mode, maxBytes, tooLargeHint)
-  if (refused) return refused
-  const envelope = editToolEnvelope(args, mode)
-  return toolResult(id, envelope, !envelope.ok)
-}

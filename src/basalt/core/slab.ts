@@ -1,11 +1,6 @@
 import type { BoxColumns, BoxInput, BoxRole, EllipseColumns, EllipseInput, GeometryCheckpoint, GeometrySlab, GeometryUnit, GeometryView, PathColumns, PointColumns, PointInput, PointRole } from './geometry.ts'
 import type { IdentityTable } from './tables.ts'
 
-/** Transitional writer association; owned slabs carry the admitted table directly. */
-export function slabUsesIdentityTable<Unit extends GeometryUnit>(slab: GeometrySlab<Unit>, identities: IdentityTable): boolean {
-  return slab.identities === identities
-}
-
 type ColumnKey = Exclude<keyof BoxColumns | keyof PointColumns | keyof PathColumns | keyof EllipseColumns, 'length' | 'role'>
 
 type ColumnTable<Key extends ColumnKey> = { length: number } & Record<Key, Float64Array>

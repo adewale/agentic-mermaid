@@ -1,6 +1,6 @@
-// A layout or verify request of the same source runs first; a later Basalt SVG
-// request must still draw its floating notes. Prints one row per source and
-// warm-up: the staged SVG against the public SVG.
+// A layout or verify request of the same source runs first on the Basalt
+// selection; a later Basalt SVG request must still draw its floating notes.
+// Prints one row per source and warm-up: the staged SVG against the public SVG.
 import { renderMermaidSVG } from '../../../index.ts'
 import { layoutMermaidWithReceipt, verifyMermaid } from '../../../agent/index.ts'
 import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
@@ -14,7 +14,7 @@ const warmups = { layout: (source: string) => layoutMermaidWithReceipt(source, {
 const rows = []
 for (const [warmup, warm] of Object.entries(warmups)) for (const source of sources) {
   const unique = `${source}\n  %% ${warmup}`
-  warm(unique)
+  withBasaltPublicSvg(() => warm(unique))
   let staged: string
   try { staged = withBasaltPublicSvg(() => renderMermaidSVG(unique, {})) } catch (error) { staged = `error: ${error instanceof Error ? error.message : String(error)}` }
   rows.push({ warmup, source, same: staged === renderMermaidSVG(unique, {}), staged: staged.startsWith('error: ') ? staged : 'svg' })

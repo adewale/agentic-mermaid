@@ -640,7 +640,7 @@ flowchart TD
 | 0 | `oracle` | `eval/basalt/` differential harness | Dumps current geometry after each pass and at the end, per real diagram; compares with a slab; stage and edit benches |
 | 0 | `contracts` | `src/basalt/core/` interfaces only | Reviewed slab, table, index, paint-list and evidence interfaces; no behaviour |
 | 1 | `slab` | `src/basalt/core/slab`, `index`, `ids` | Property-tested store, write log and rollback, index queries equal to brute force |
-| 1 | `text` | `src/basalt/core/text` | Widths and breaks equal to today's measurement on the corpus |
+| 1 | `text` | `MeasuredTextTable` in `src/basalt/core/tables.ts` (the unshipped `core/text.ts` prototype was deleted) | Widths and breaks equal to today's measurement on the corpus |
 | 1 | `writer` | `src/basalt/svg` | Byte-identical SVG from recorded paint lists; security inspectors agree on the corpus |
 | 2 | `place` | `src/basalt/graph/place` | G1 after ELK for all nine ELK families; elkjs differential unchanged |
 | 2 | `route` | `src/basalt/graph/route` | G1 after each of the 19 passes; two agents may split pre-freeze and post-freeze passes |
@@ -1264,6 +1264,25 @@ if a family's Basalt path is not faster than its current one.
     (`Top --> Bot`) throws `LayoutMetricBudgetError` ("Layout pass
     'alignPortLanes' worsened straight from 1 to 0"). It does so at 9dd3e47
     too. It is fixed on this branch as a crash on real input.
+
+23. Paint envelopes derived once, at recording (owner decision, 23
+    December 2026). This completes decision 16's "derive paint geometry
+    once".
+    - **How.** The writer formats each element's numbers once as it records
+      the element. It computes the element's painted envelope (stroke and
+      markers included) from those formatted values, and stores it in a
+      column beside the element.
+    - **The viewBox** is the union of that column, so it is known before the
+      header is written.
+    - **The checker** reads the same column for containment, overlap,
+      crossing and marker checks, and no longer re-derives envelopes. One
+      envelope function remains.
+    - **Tests.** A test checks the function against the rendered ink of real
+      diagrams, in place of a second implementation at run time. Seeded
+      defect tests plant the defect in the producer, before recording,
+      because nothing writes the slab between recording and writing.
+    - **G1.** SVG stays byte-identical. A viewBox change on any real diagram
+      is reported rather than committed.
 
 ## 11. Sources
 

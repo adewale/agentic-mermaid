@@ -40,10 +40,6 @@ function cornerRoundedRectCommands(x: number, y: number, width: number, height: 
   cmd('V', y + tl); if (tl) cmd('A', tl, tl, 0, 0, 1, x + tl, y)
   cmd('Z')
 }
-/** A rectangle whose named corners are rounded by `r`, the others square. */
-export function cornerRoundedRectPath(x: number, y: number, width: number, height: number, r: number, c: GroupLaneCorners, observe: LanePathObserver | undefined = undefined): string {
-  return collectNodePathLiteral(write => visitLanePathLiteral(command => cornerRoundedRectCommands(x, y, width, height, r, c, command), write, observe))
-}
 
 function poolLaneCommands(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>, metadata: Pick<PositionedGroup, 'poolLane' | 'sideHeader'>, band: Rectangle, r: number, c: GroupLaneCorners, command: LanePathObserver): void {
   const { x, y } = group, x1 = x + group.width, y1 = y + group.height
@@ -60,8 +56,4 @@ function poolLaneCommands(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'he
   if (side === 'left') { cmd('M', band.right, y); cmd('V', y1) }
   else if (side === 'right') { cmd('M', band.x, y); cmd('V', y1) }
   else { cmd('M', x, y + band.height); cmd('H', x1) }
-}
-/** The original open-side pool outline and its independent inner divider. */
-export function poolLaneOutline(group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>, metadata: Pick<PositionedGroup, 'poolLane' | 'sideHeader'>, band: Rectangle, r: number, c: GroupLaneCorners, observe: LanePathObserver | undefined = undefined): string {
-  return collectNodePathLiteral(write => visitLanePathLiteral(command => poolLaneCommands(group, metadata, band, r, c, command), write, observe))
 }

@@ -13,8 +13,9 @@ import { measureRenderStage, withRenderStageContinuation } from '../../render-st
 
 /** Private default-off selection. The scope is synchronous; async browser
  * entries capture its operation before awaiting. No public option selects it.
- * Requests the SVG writer declines (PNG, sketch looks, strict, Scene,
- * verify, layout JSON) still take Basalt's layout through the Scene adapter. */
+ * The writer serves SVG and default-look PNG requests; those it declines
+ * (sketch looks, strict, Scene, verify, layout JSON) still take Basalt's
+ * layout through the Scene adapter. */
 export function withBasaltPublicSvg<T>(run: () => T): T {
   return withStagedGraphicalRenderer(renderStagedGraph, () => withBasaltGraphLayout(run))
 }
