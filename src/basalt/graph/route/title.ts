@@ -24,16 +24,16 @@ export interface RouteTitle {
 }
 
 /** Apply once after untitled canvas finalization using the actual admitted
- * request. No parser replay, legacy positioned value or paint receipt enters.
+ * request. The title is the request's frontmatter title unless the family
+ * names its own (Use Case's `title` statement). No parser replay, legacy positioned value or paint receipt enters.
  * Authenticity here belongs to the supplied title preparation. RouteStorage
  * does not retain its original measurement-execution identity: matching source
  * and title style cannot attest that this request measured earlier geometry.
  * The joining request constructor must preserve that pairing; this recipe is
  * not a prior-layout or text-ink certificate. */
-export function applyRouteTitle(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RouteTitle | undefined {
+export function applyRouteTitle(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, title = frontmatterTitle(request.source.frontmatter)): RouteTitle | undefined {
   const plan = resolvedRenderExecutionPlanOf(request)
 
-  const title = frontmatterTitle(request.source.frontmatter)
   if (title === undefined) return undefined
   const context = effectiveFamilyLayoutContext(request), visual = (context.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
   const actualStyle = resolveRenderStyle(context.renderOptions, visual?.styleDefaults, context.styleFace), padding = context.renderOptions.padding ?? DEFAULTS.padding

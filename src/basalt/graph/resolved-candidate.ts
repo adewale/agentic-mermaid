@@ -286,6 +286,18 @@ export function withCheckedColdRouteGraph<T>(producer: RouteGraphProducer,
     }))
 }
 
+/** One cold production through the default candidate selection, with the
+ * family's own title projection, for a graph family that draws with its own
+ * paint rather than the route writer. `use` receives the selected rows and
+ * their layout evidence. No cache is read or written. */
+export function withSelectedColdRoute<T>(producer: RouteGraphProducer, title: (state: RouteStorage, canvas: number) => RouteTitle | undefined,
+  use: (read: CertifiedRouteRead, layout: CertifiedRouteLayoutEvidence) => T): T {
+  return selectRouteCandidateProduction(producer, prepareColdRouteCandidates, (produced, checkTitle, selected) => {
+    const layout = checkTitle(title(produced.state, produced.canvas))
+    return use(selected().read(), layout)
+  })
+}
+
 /** Closed original-key upper cache lifecycle. It accepts only canonical
  * source/options/resolution; neither cache fields nor a selected store enter. */
 export function writeCertifiedRouteGraphForScope(scope: RouteGraphRequest): CertifiedRouteSvgResult {
