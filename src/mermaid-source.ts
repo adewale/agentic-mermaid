@@ -973,6 +973,8 @@ export function getFrontmatterList<T extends MermaidFrontmatterValue = MermaidFr
 }
 
 function runtimeConfigToFrontmatterMap(config: MermaidRuntimeConfig): MermaidFrontmatterMap {
+  // Every source is normalized over an empty runtime configuration.
+  if (emptyPlainMap(config)) return {}
   assertJsonConfigAdmission(config, 'Mermaid runtime configuration')
   return canonicalizeFrontmatterMap(toFrontmatterMap(config) ?? {})
 }
@@ -1097,7 +1099,15 @@ function mergeInto(target: MermaidFrontmatterMap, source: MermaidFrontmatterMap 
   }
 }
 
+/** A plain object with no own keys: admission, conversion and
+ * canonicalization all return a fresh empty map for it. */
+function emptyPlainMap(value: object): boolean {
+  const prototype = Object.getPrototypeOf(value)
+  return (prototype === Object.prototype || prototype === null) && Reflect.ownKeys(value).length === 0
+}
+
 function canonicalizeFrontmatterMap(raw: MermaidFrontmatterMap): MermaidFrontmatterMap {
+  if (emptyPlainMap(raw)) return {}
   assertJsonConfigAdmission(raw, 'Mermaid configuration')
   const topLevel = cloneFrontmatterMap(raw)
   const configRoot = isFrontmatterMap(topLevel.config) ? topLevel.config : undefined

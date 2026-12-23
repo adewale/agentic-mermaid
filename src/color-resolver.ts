@@ -187,6 +187,24 @@ const THEME_TEXT_TONES: ReadonlySet<string> = new Set(['var(--_text)', 'var(--_t
  */
 export function toneOnFill(tone: string, fill: string, colors: DiagramColors): string {
   if (!THEME_TEXT_TONES.has(tone)) return tone
+  // A frozen plain palette cannot change, so each tone on each fill is inked once.
+  const prototype = Object.getPrototypeOf(colors)
+  if (!Object.isFrozen(colors) || (prototype !== Object.prototype && prototype !== null)) return inkedToneOnFill(tone, fill, colors)
+  let inked = INKED_TONES.get(colors)
+  if (!inked) INKED_TONES.set(colors, inked = new Map())
+  const key = `${tone}\n${fill}`
+  let ink = inked.get(key)
+  if (ink === undefined) {
+    ink = inkedToneOnFill(tone, fill, colors)
+    if (inked.size < INKED_TONES_PER_PALETTE) inked.set(key, ink)
+  }
+  return ink
+}
+
+const INKED_TONES = new WeakMap<DiagramColors, Map<string, string>>()
+const INKED_TONES_PER_PALETTE = 256
+
+function inkedToneOnFill(tone: string, fill: string, colors: DiagramColors): string {
   const resolvedTone = resolvedColorValue(tone, colors)
   const resolvedFill = resolvedColorValue(fill, colors)
   const composite = resolvedTone && resolvedFill ? compositeCssColor(resolvedFill, resolvedColorValue('var(--bg)', colors) ?? '#ffffff') : null

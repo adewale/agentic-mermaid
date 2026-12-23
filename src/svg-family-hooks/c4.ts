@@ -10,6 +10,7 @@ import type { RenderContext } from '../types.ts'
 import type { PositionedC4Diagram } from '../c4/layout.ts'
 import type { C4Body } from '../c4/types.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
+import { normalizerReadsDiagram } from '../experimental/owned-family.ts'
 
 /** Basalt's C4 layout and drawing (basalt/families/c4), installed by the
  * entry that loads it: statically by the synchronous entries
@@ -34,7 +35,7 @@ const lowerBasaltC4Scene = sceneLowering<PositionedC4Diagram>(<T,>(marks: Drawin
  * display admission. Pixel and cell adapters consume this same semantic plan. */
 export const C4_SVG_HOOKS = {
   configDiagnostics: diagnoseC4Config,
-  normalizeRequest: ctx => {
+  normalizeRequest: normalizerReadsDiagram(ctx => {
     const wrapperLength = ctx.source.authoredWrapperLength ?? ctx.source.wrapperSource?.length ?? 0
     const wrapper = ctx.source.originalText.slice(0, wrapperLength)
     const body = parseC4Diagram(ctx.source.originalText.slice(wrapperLength))
@@ -55,7 +56,7 @@ export const C4_SVG_HOOKS = {
         themeVariables: ctx.source.config.themeVariables ?? {},
       },
     }
-  },
+  }),
   layout: ctx => {
     const config = ctx.familyConfig as {
       model: C4Body
