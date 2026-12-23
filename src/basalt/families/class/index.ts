@@ -3,6 +3,7 @@ import { ClassLayoutWorkLimitError } from '../../../class/errors.ts'
 import { resolveDiagramColors } from '../../../color-resolver.ts'
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
 import { runElkGraphBackend } from '../../../layout/backend.ts'
+import { observeWork } from '../../../performance-observations.ts'
 import { admitClassModel, type ClassModel } from './model.ts'
 import { assertClassMarkerInk } from './marker-ink.ts'
 import { type ClassPaintContext, drawBasaltClass } from './paint.ts'
@@ -29,10 +30,9 @@ export function layoutBasaltClass(ctx: FamilyLayoutContext): { model: ClassModel
 }
 
 export function layoutClassModel(model: ClassModel): ClassPlacement {
-  const diagram = model.diagram
-  if (diagram.classes.length === 0 && !diagram.namespaces.length && !diagram.notes.length) return runElkGraphBackend(model.options, () => emptyClassPlacement(model))
-  const work = createClassWork()
+  const diagram = model.diagram, work = createClassWork()
   try {
+    if (diagram.classes.length === 0 && !diagram.namespaces.length && !diagram.notes.length) return runElkGraphBackend(model.options, () => emptyClassPlacement(model))
     return runElkGraphBackend(model.options, () => {
       const { placement } = placeClass(model, work)
       finishClass(placement, work)
@@ -42,6 +42,9 @@ export function layoutClassModel(model: ClassModel): ClassPlacement {
   } catch (error) {
     if (error instanceof LayoutCertificationError && work.exhausted) throw new ClassLayoutWorkLimitError({ cause: error })
     throw error
+  } finally {
+    // The admission ledger's spend, reported as the positioned path does.
+    observeWork('class-layout-admission', work.operations)
   }
 }
 
