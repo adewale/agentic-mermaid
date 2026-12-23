@@ -968,7 +968,17 @@ is recorded below.
 - **How to confirm:**
   - The four bundles equal base within about 1 KB.
   - The kit oracle still reports Basalt serving all ten families.
-- Response:
+- Response: Fixed on `basalt-backend`. `src/svg.ts` and
+  `src/agent/families.ts` no longer import `basalt/graph-kit.ts`.
+  - The Basalt unit run and the kit oracle install the kit themselves.
+  - `selectBasaltGraphKit(true)` now refuses to run before the kit is
+    installed, so no comparison can pass vacuously.
+  - Minified gzip against the previous head: index 1,557,920 → 1,351,737,
+    svg 1,206,464 → 997,001, ascii 1,508,351 → 1,265,251. No Basalt family
+    module remains in these entries.
+  - The corpus digest is unchanged, and the oracle still serves Basalt.
+  - The cutover must restore the static import in the change that deletes
+    the old path.
 
 ### R7-3 (minor): two speed commits put `Object.freeze` back into src/basalt
 

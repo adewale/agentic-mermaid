@@ -16,23 +16,15 @@
 // and run without Scene cross-checks.
 import { mock } from 'bun:test'
 import { createRequire } from 'node:module'
-import { basaltGraphKitSelected, installBasaltGraphKit, selectBasaltGraphKit, type StagedGraphicalRenderer } from '../render-options-snapshot.ts'
+import { basaltGraphKitSelected, selectBasaltGraphKit } from '../render-options-snapshot.ts'
 import * as layoutSelection from '../basalt/scene/selection.ts'
 import type { StagedGraphLayout } from '../basalt/scene/selection.ts'
 
 const require = createRequire(import.meta.url)
 
-// The synchronous entries install Basalt when a test loads them. A test that
-// renders through a lower module gets the same producers, loaded on first use
-// so the preload adds no render modules to a test's graph.
-let loaded: StagedGraphicalRenderer | undefined
-installBasaltGraphKit([(request, diagnostics) => {
-  if (!loaded) {
-    require('../basalt/graph-kit.ts')
-    loaded = (require('../render-options-snapshot.ts') as typeof import('../render-options-snapshot.ts')).stagedGraphicalRenderer()
-  }
-  return loaded?.(request, diagnostics)
-}])
+// No shipped entry loads Basalt while the switch is off (review R7-2), so the
+// Basalt run installs the graph kit itself before turning the switch on.
+require('../basalt/graph-kit.ts')
 selectBasaltGraphKit(true)
 
 // The positioning seam's selection has no installed default yet (the cutover
