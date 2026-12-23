@@ -418,6 +418,19 @@ describe('built-in direct writers keep hostile authored text inert', () => {
     expect(drawn).toBeGreaterThanOrEqual(12)
   })
 
+  test('a trusted drawing still reports the font import in its own stylesheet', () => {
+    const line = child.stdout?.split('\n').find(text => text.startsWith('WRITTEN_REFERENCES '))
+    const references: { family: string; diagnostics: unknown; direct: boolean }[] = line ? JSON.parse(line.slice('WRITTEN_REFERENCES '.length)) : []
+    expect(references).toHaveLength(23)
+    for (const reference of references) {
+      expect(reference.direct, reference.family).toBe(true)
+      expect(reference.diagnostics, reference.family).toEqual([
+        { code: 'EXTERNAL_REFERENCE', reference: '@import' },
+        { code: 'EXTERNAL_REFERENCE', reference: expect.stringMatching(/^url\(https:\/\/fonts\.googleapis\.com\//) },
+      ])
+    }
+  })
+
   // A trusted drawing keeps this check: an entity can put a control character
   // into accTitle or accDescr, which XML cannot carry.
   test.each(['gitgraph', 'mindmap'])('%s accessibility text with a control character is still refused', family => {

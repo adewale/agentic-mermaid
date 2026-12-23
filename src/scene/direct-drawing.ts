@@ -34,6 +34,9 @@ export interface DirectDrawing {
   readonly paint: ScenePaintGeometryInspection
   readonly preparedText: boolean
   readonly header: Omit<SceneDoc, 'parts'>
+  /** Written by the enrolled family's original producer, which is trusted
+   * as written (owner decision 17); a borrowed producer's drawing is not. */
+  readonly written: boolean
 }
 
 /** Only the original built-in producers treat the factory result as opaque.
@@ -309,5 +312,5 @@ export function drawDirect(
   if (!finalHeader || !emission.same({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, paintHeader)) emission.uncertain()
   const paint = inspectPaint(paintHeader, parts, emission.observe)
   emission.finish(paint, paintHeader)
-  return { svg, header: paintHeader, preparedText, paint }
+  return { svg, header: paintHeader, preparedText, paint, written: privateGroups }
 }

@@ -3,7 +3,7 @@
 // AGENTIC_MERMAID_SCENE_ASSERTIONS=0, since Scene cross-checks route a render
 // through the Scene adapter instead. Prints one HOSTILE_RENDERS line; the
 // parent judges the bytes.
-const { renderMermaidSVG } = await import('../../../index.ts')
+const { renderMermaidSVG, renderMermaidSVGWithReceipt } = await import('../../../index.ts')
 const { sceneAssertionsEnabled } = await import('../../../scene/assertions.ts')
 const { withPerformanceObserver } = await import('../../../performance-observations.ts')
 if (sceneAssertionsEnabled()) throw new Error('Scene assertions must be off in this child')
@@ -63,3 +63,15 @@ for (const [family, make] of Object.entries(HOSTILE_SOURCES)) {
   }
 }
 console.log('HOSTILE_RENDERS ' + JSON.stringify(rows))
+
+// The one reference the writer itself may emit is the font import in its own
+// stylesheet (strict mode does not write it); it is still reported.
+const references: unknown[] = []
+for (const [family, make] of Object.entries(HOSTILE_SOURCES)) {
+  const drawing: string[] = []
+  const { receipt } = withPerformanceObserver(observation => {
+    if (observation.owner === 'direct-drawing' && observation.kind === 'cache') drawing.push(observation.outcome)
+  }, () => renderMermaidSVGWithReceipt(make('plain'), { font: 'Roboto', embedFontImport: true }))
+  references.push({ family, diagnostics: receipt.diagnostics, direct: drawing.includes('miss') })
+}
+console.log('WRITTEN_REFERENCES ' + JSON.stringify(references))
