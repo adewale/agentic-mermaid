@@ -54,7 +54,8 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
       const identities = createIdentityTable(request?.source.originalText ?? ''), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
       const groups = (values: MermaidGraph['subgraphs'], parent?: number): void => { for (const group of values) { const owner = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, owner); groups(group.children, owner) } }
       groups(working.subgraphs)
-      for (const id of working.nodes.keys()) identities.intern({ id, role: 'node', parent: parents.get(id) })
+      // A floating State note is a graph node owned, drawn and read as a note.
+      for (const [id, node] of working.nodes) identities.intern({ id, role: node.shape === 'state-note' ? 'note' : 'node', parent: parents.get(id) })
       // Internal authored occurrence identity; public draw IDs are allocated
       // later in actual extraction order and still retain authored edge.id.
       const authoredOwners = graph.edges.map((edge, at) => identities.intern({ id: `source-edge:${at}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))

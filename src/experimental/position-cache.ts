@@ -2,7 +2,7 @@ import { clonedKind, mapSnapshot, setSnapshot, positionedCustodyProof } from './
 export { positionedCustodyProof } from './positioned-custody.ts'
 import type { FinalGraphPublicationData } from '../basalt/graph/candidate.ts'
 import type { FamilyLayoutResult, FamilyPositionedView } from '../agent/families.ts'
-import { transferConstructedBundleRoute } from '../layout/bundle-routes.ts'
+import { transferConstructedBundleRoute } from '../layout/constructed-routes.ts'
 import { graphLayoutDecisionsOf, transferGraphLayoutDecisions } from '../layout/decision-evidence.ts'
 import { observeCache } from '../performance-observations.ts'
 import type { OutputSecurityDiagnostic } from '../output-security.ts'

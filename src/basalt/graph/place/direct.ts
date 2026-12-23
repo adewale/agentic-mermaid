@@ -59,6 +59,10 @@ export class NonFiniteDirectPlacementError extends Error {
   constructor() { super('ELK returned non-finite layout geometry'); this.name = 'NonFiniteDirectPlacementError' }
 }
 
+/** A placed node's owner: a node, or a floating State note. */
+function nodeIdentity(owners: PlacementOwners, id: string): number | undefined {
+  return owners.identities.find(id, 'node') ?? owners.identities.find(id, 'note')
+}
 function finiteEmission(...values: number[]): void {
   if (values.some(value => !Number.isFinite(value))) throw new NonFiniteDirectPlacementError()
 }
@@ -235,7 +239,7 @@ function materializePlacement(topology: DensePlacementTopology, owners: Placemen
     if (at === undefined || !Number.isSafeInteger(at) || at < 0 || at >= owners.identities.entries.length) throw new RangeError('Placement owner is outside the identity table')
     return at
   }
-  const nodeOwner = (owner: PlacementOwner): number => (owner.kind === 'root' ? ownerAt(owners.root) : owner.kind === 'empty-body' ? ownerAt(owners.identities.find(owner.group, 'group')) : ownerAt(owners.identities.find(owner.id, owner.kind)))
+  const nodeOwner = (owner: PlacementOwner): number => (owner.kind === 'root' ? ownerAt(owners.root) : owner.kind === 'empty-body' ? ownerAt(owners.identities.find(owner.group, 'group')) : ownerAt(owner.kind === 'node' ? nodeIdentity(owners, owner.id) : owners.identities.find(owner.id, owner.kind)))
   const nodeOwners = topology.nodes.map(row => nodeOwner(row.owner))
   const edgeOwner = (at: number): number => {
     const owner = ownerAt(owners.edges[topology.edges[at]!.sourceIndex])
@@ -354,7 +358,7 @@ function materializePlacement(topology: DensePlacementTopology, owners: Placemen
 function placeSingleNode(topology: DensePlacementTopology, owners: PlacementOwners, padding: number): DirectPlacement {
   const root = topology.root, row = topology.nodes[root]!, child = row.children?.[0]
   if (child === undefined || row.children?.length !== 1 || topology.edges.length || topology.ports.length || row.input.labels?.length || topology.nodes[child]!.children?.length) throw new Error('Direct singleton placement requires one unconnected leaf')
-  const input = topology.nodes[child]!, identity = input.owner.kind === 'node' ? owners.identities.find(input.owner.id, 'node') : undefined
+  const input = topology.nodes[child]!, identity = input.owner.kind === 'node' ? nodeIdentity(owners, input.owner.id) : undefined
   if (identity === undefined) throw new Error('Direct singleton leaf has no semantic owner')
   const slab = createGeometrySlab('layout-grid', owners.identities), width = fitSizeToLayoutGrid(input.input.width ?? 0), height = fitSizeToLayoutGrid(input.input.height ?? 0), outer = singleLeafOuterSize(width, height, padding)
   const append = (owner: number, role: 'region' | 'node' | 'label', x: number, y: number, width: number, height: number): number => slab.appendBox({ owner, role, x: x * 128, y: y * 128, width: width * 128, height: height * 128, right: (x + width) * 128, bottom: (y + height) * 128 })

@@ -1,4 +1,7 @@
 import type { Point, PositionedEdge } from '../types.ts'
+import { constructedBundleRoutes as constructed } from './constructed-routes.ts'
+
+export { transferConstructedBundleRoute } from './constructed-routes.ts'
 
 export interface BundleRouteGeometry {
   readonly source: string
@@ -6,8 +9,6 @@ export interface BundleRouteGeometry {
   readonly edgeIndex: number | undefined
   readonly coordinates: readonly number[]
 }
-
-const constructed = new WeakMap<object, BundleRouteGeometry>()
 
 type BundleSource = Pick<PositionedEdge, 'source' | 'target' | 'edgeIndex'>
 
@@ -58,14 +59,6 @@ export function hasConstructedGeometryRoute(owner: object, edge: BundleSource, p
       !(Math.abs(point.y - origin.y - owned.coordinates[i * 2 + 1]!) <= 1e-6)) return false
   }
   return true
-}
-
-/** A private snapshot copy of a constructed route keeps its ownership, so a
- * cached layout is audited exactly like the fresh one it was copied from.
- * Ownership stays bound to the copied ink: moving its interior still drops it. */
-export function transferConstructedBundleRoute(source: object, copy: object): void {
-  const owned = constructed.get(source)
-  if (owned) constructed.set(copy, owned)
 }
 
 /** Carry ownership only through a known construction-preserving operation:

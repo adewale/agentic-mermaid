@@ -1,5 +1,5 @@
 import type { ConnectorMark, SceneDoc, SceneNode, ScenePoint } from './ir.ts'
-import { connectorSegments } from './connector-geometry.ts'
+import { connectorSegments } from './connector-contours.ts'
 import { composeMatrices, IDENTITY_MATRIX, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 
 export interface SceneConnectorHit {

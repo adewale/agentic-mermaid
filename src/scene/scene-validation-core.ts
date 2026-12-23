@@ -33,7 +33,7 @@ import {
   connectorEndpointAnchors,
   connectorGeometryHasCurves,
   sameConnectorPoint,
-} from './connector-geometry.ts'
+} from './connector-contours.ts'
 import { assertRenderableMarker, serializeMarkerResources } from './marker-resources.ts'
 import { assertRenderableLinearGradient, LINEAR_GRADIENT_LIMITS, serializeLinearGradientResources } from './gradient-resources.ts'
 import { BUILTIN_SCENE_ROLE_TRAITS, sceneRoleTraits } from './roles.ts'

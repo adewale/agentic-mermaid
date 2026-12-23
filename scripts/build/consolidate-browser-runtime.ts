@@ -48,6 +48,26 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   const digest = createHash('sha256').update(recipe)
   for (const id of [...sharedIds].sort()) digest.update(basename(id)).update(files.get(id)!.text)
   const sharedName = 'chunk-' + digest.digest('hex').slice(0, 8).toUpperCase()
+  // esbuild splits by the set of entries that reach a module, and on-demand
+  // providers are entries too, so several chunks can serve exactly the same
+  // families. Link each such group into one chunk: every family downloads the
+  // same bytes in fewer requests; only a provider may fetch a sibling it
+  // would not otherwise need.
+  const servedFamilies = new Map<string, string>()
+  for (const path of Object.keys(meta.outputs)) {
+    if (initial.has(path) || shared.has(path) || meta.outputs[path]!.entryPoint) continue
+    const served = closures.flatMap((group, index) => group.has(path) ? [index] : [])
+    if (served.length) servedFamilies.set(path, served.join(','))
+  }
+  const groupNames = new Map<string, string>()
+  for (const key of new Set(servedFamilies.values())) {
+    const members = [...servedFamilies].filter(([, served]) => served === key).map(([path]) => resolve(cwd, path)).sort()
+    if (members.length < 2) continue
+    const group = createHash('sha256').update(recipe)
+    for (const id of members) group.update(basename(id)).update(files.get(id)!.text)
+    const name = 'chunk-' + group.digest('hex').slice(0, 8).toUpperCase()
+    for (const id of members) groupNames.set(id, name)
+  }
   const root = dirname(resolve(cwd, entry[0]))
   const entryName = graph === publicSvgGraph ? 'index' : basename(entry[0], '.js')
   const bundle = await rollup({
@@ -65,7 +85,7 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   })
   try {
     const linked = await bundle.generate({ format: 'es', entryFileNames: chunk => chunk.name === entryName ? `${entryName}.js` : 'chunks/[name].js', chunkFileNames: 'chunks/[name].js',
-      manualChunks: id => sharedIds.has(id) ? sharedName : undefined, onlyExplicitManualChunks: true,
+      manualChunks: id => sharedIds.has(id) ? sharedName : groupNames.get(id), onlyExplicitManualChunks: true,
       hoistTransitiveImports: false, generatedCode: 'es2015',
     })
     const outputs: Metafile['outputs'] = {}
