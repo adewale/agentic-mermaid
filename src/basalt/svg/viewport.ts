@@ -47,10 +47,8 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, compo
     x0 = Math.min(x0, bounds.x); y0 = Math.min(y0, bounds.y); x1 = Math.max(x1, bounds.right); y1 = Math.max(y1, bounds.bottom)
     return true
   }
-  const point = (at: number, owner: number, role: 'route' | 'curve-control' | 'shape-vertex', formatted = false): ScenePoint | undefined => {
-    const p = view.points
-    if (p.active[at] !== 1 || p.owner[at] !== owner || p.role[at] !== role) return undefined
-    const x = p.x[at]!, y = p.y[at]!
+  const point = (at: number, formatted = false): ScenePoint => {
+    const x = view.points.x[at]!, y = view.points.y[at]!
     return { x: formatted ? n(x) : x, y: formatted ? n(y) : y }
   }
   const shape = (kind: 'leaf' | 'surface', index: number): Readonly<{ owner: number; geometry?: Geometry; pathEnvelope?: Rectangle; paintBounds?: Rectangle; paint: LeafPaint }> | undefined => {
@@ -82,19 +80,13 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, compo
       return paintBounds ? { owner: op.owner, paintBounds, paint: op.paint } : undefined
     }
     if (op.kind === 'image-landscape') {
-      const points = op.vertices.map(at => point(at, op.owner, 'shape-vertex', true))
-      if (points.some(p => !p)) return undefined
-      const pathEnvelope = pointEnvelopeBounds(points.filter((p): p is ScenePoint => p !== undefined))
+      const pathEnvelope = pointEnvelopeBounds(op.vertices.map(at => point(at, true)))
       return pathEnvelope ? { owner: op.owner, pathEnvelope, paint: op.paint } : undefined
     }
     if (op.kind === 'semantic-path') {
       const points: ScenePoint[] = []
-      const read = (at: number, role: 'shape-vertex' | 'curve-control') => {
-        const p = point(at, op.owner, role, true)
-        if (!p) throw new TypeError('Stale semantic path operand')
-        points.push(p); return p
-      }
-      const program = mapSemanticPathProgram(op.program, at => read(at, 'shape-vertex'), at => read(at, 'curve-control'), n)
+      const read = (at: number) => { const p = point(at, true); points.push(p); return p }
+      const program = mapSemanticPathProgram(op.program, read, read, n)
       let pathEnvelope = pointEnvelopeBounds(points)
       if (program.kind === 'delay-path') {
         const start = program.vertices[1], end = program.vertices[2], r = program.radius
@@ -112,15 +104,17 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, compo
       return { owner: op.owner, geometry: op.kind === 'circle' ? { kind: 'circle', cx: e.cx[at]!, cy: e.cy[at]!, r: e.rx[at]! } : { kind: 'ellipse', cx: e.cx[at]!, cy: e.cy[at]!, rx: e.rx[at]!, ry: e.ry[at]! }, paint: op.paint }
     }
     if (op.kind === 'line') {
-      const start = point(op.start, op.owner, 'shape-vertex'), end = point(op.end, op.owner, 'shape-vertex')
-      if (!start || !end) return undefined
+      // A line recorded without a source box has route endpoints; this
+      // policy has only ever read shape lines.
+      if (view.points.role[op.start] !== 'shape-vertex') return undefined
+      const start = point(op.start), end = point(op.end)
       return { owner: op.owner, geometry: { kind: 'line', x1: start.x, y1: start.y, x2: end.x, y2: end.y }, paint: op.paint }
     }
     if (op.kind !== 'polygon') return undefined
     const start = view.paths.pointStart[op.path], count = view.paths.pointCount[op.path]
     if (start === undefined || count === undefined || view.paths.owner[op.path] !== op.owner) return undefined
     const points: ScenePoint[] = []
-    for (let at = start; at < start + count; at++) { const p = point(at, op.owner, 'shape-vertex'); if (!p) return undefined; points.push(p) }
+    for (let at = start; at < start + count; at++) points.push(point(at))
     return { owner: op.owner, geometry: { kind: 'polygon', points }, paint: op.paint }
   }
   const wrappers: GraphWrapper[] = []
@@ -169,7 +163,7 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, compo
         if (!op || wrappers.length !== 1 || wrapper?.kind !== 'note' || wrapper.owner !== op.owner) return undefined
         const start = view.paths.pointStart[op.path], count = view.paths.pointCount[op.path], points: ScenePoint[] = []
         if (start === undefined || count === undefined || count < 2 || view.paths.owner[op.path] !== op.owner) return undefined
-        for (let at = start; at < start + count; at++) { const p = point(at, op.owner, 'route', true); if (!p) return undefined; points.push(p) }
+        for (let at = start; at < start + count; at++) points.push(point(at, true))
         const local = geometryBounds({ kind: 'polyline', points }), extent = paintedStrokeExtent(op.paint, count !== 2)
         if (!local || extent === undefined || !include(connectorPaintEnvelope(local, extent, false, Number.parseFloat(op.paint.strokeWidth), []))) return undefined
         continue
@@ -182,22 +176,19 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, compo
       const points: ScenePoint[] = []
       let start: ScenePoint | undefined, end: ScenePoint | undefined, cubic: Rectangle | undefined
       if (op.route.kind === 'polyline') {
-        for (const at of op.route.points) { const p = point(at, op.identity, 'route', true); if (!p) return undefined; points.push(p) }
+        for (const at of op.route.points) points.push(point(at, true))
         start = points[0]; end = points.at(-1)
       } else {
-        start = point(op.route.start, op.identity, 'route', true)
-        if (!start) return undefined
+        start = point(op.route.start, true)
         points.push(start)
         for (const command of op.route.commands) {
-          if (command.kind === 'quadratic') { const p = point(command.control, op.identity, 'curve-control', true); if (!p) return undefined; points.push(p) }
+          if (command.kind === 'quadratic') points.push(point(command.control, true))
           if (command.kind === 'cubic') {
-            const first = point(command.control1, op.identity, 'curve-control', true), second = point(command.control2, op.identity, 'curve-control', true), last = point(command.end, op.identity, 'route', true)
-            if (!first || !second || !last) return undefined
+            const first = point(command.control1, true), second = point(command.control2, true), last = point(command.end, true)
             points.push(first, second)
             if (op.route.commands.length === 1) cubic = ribbonCubicPointBounds(start, first, second, last, Number.parseFloat(op.stroke.width) / 2)
           }
-          end = point(command.end, op.identity, 'route', true)
-          if (!end) return undefined
+          end = point(command.end, true)
           points.push(end)
         }
       }
@@ -237,7 +228,7 @@ export function graphSourceViewportPolicy(recorded: RecordedGraphDocument, compo
       if (!textOp || textOp.kind !== 'prepared-text') return undefined
       const op = textOp
       const at = op.primitive.index, points = view.points, block = leaves.texts[op.text]
-      if (!block || points.owner[at] !== op.owner || points.role[at] !== 'text-anchor' || points.active[at] !== 1) return undefined
+      if (!block) return undefined
       if (!textPaints(block.lineBlocks.some(line => line.runs.some(run => run.text.trim() !== '')), op.paint)) continue
       const extent = paintedStrokeExtent(op.paint, false)
       if (extent === undefined) return undefined

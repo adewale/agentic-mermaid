@@ -246,7 +246,6 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     if (op.kind === 'circle' || op.kind === 'ellipse') {
       tag = op.kind
       const ellipse = view.ellipses
-      if (ellipse.owner[op.ellipse] !== op.owner || op.kind === 'circle' && ellipse.rx[op.ellipse] !== ellipse.ry[op.ellipse]) throw new TypeError('Invalid owner-bound circle or ellipse')
       const cx = n(ellipse.cx[op.ellipse]!), cy = n(ellipse.cy[op.ellipse]!), rx = n(ellipse.rx[op.ellipse]!), ry = n(ellipse.ry[op.ellipse]!)
       geometry = attribute('cx', cx) + attribute('cy', cy)
       if (op.kind === 'circle') { geometry += attribute('r', rx); facts = ({ kind: 'circle', cx, cy, r: rx }) }
@@ -255,10 +254,8 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     } else if (op.kind === 'polygon') {
       tag = 'polygon'
       const start = view.paths.pointStart[op.path]!, count = view.paths.pointCount[op.path]!
-      if (view.paths.owner[op.path] !== op.owner || count < 3) throw new TypeError('Invalid owner-bound polygon span')
       const pointStart = surfaceSlab.points.length, values: string[] = []
       for (let at = start; at < start + count; at++) {
-        if (view.points.owner[at] !== op.owner || view.points.active[at] !== 1 || view.points.role[at] !== 'shape-vertex') throw new TypeError('Polygon requires current owner-bound shape vertices')
         const x = n(view.points.x[at]!), y = n(view.points.y[at]!)
         values.push(`${x},${y}`); surfaceSlab.appendPoint({ owner: op.owner, role: 'shape-vertex', x, y })
       }
@@ -269,8 +266,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       tag = 'line'
       facts = ({ kind: 'line', x1: n(view.points.x[op.start]!), y1: n(view.points.y[op.start]!), x2: n(view.points.x[op.end]!), y2: n(view.points.y[op.end]!) })
       geometry = attribute('x1', facts.x1) + attribute('y1', facts.y1) + attribute('x2', facts.x2) + attribute('y2', facts.y2)
-      const role = view.points.role[op.start]
-      if ((role !== 'route' && role !== 'shape-vertex') || view.points.role[op.end] !== role || view.points.owner[op.start] !== op.owner || view.points.owner[op.end] !== op.owner || view.points.active[op.start] !== 1 || view.points.active[op.end] !== 1) throw new TypeError('Invalid current owner-bound shape line')
+      const role = view.points.role[op.start]!
       const start = surfaceSlab.appendPoint({ owner: op.owner, role, x: facts.x1, y: facts.y1 })
       surfaceSlab.appendPoint({ owner: op.owner, role, x: facts.x2, y: facts.y2 })
       primitive = ({ kind: 'path', index: surfaceSlab.appendPath({ owner: op.owner, pointStart: start, pointCount: 2 }) })
@@ -278,7 +274,6 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       tag = 'path'
       const frame = (at: number) => {
         const boxes = view.boxes
-        if (boxes.owner[at] !== op.owner || boxes.role[at] !== 'group') throw new TypeError('Lane path requires its current owner-bound group frame')
         return { x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]!, right: boxes.right[at]!, bottom: boxes.bottom[at]! }
       }
       // These existing templates interpolate raw Float64 operands, unlike
@@ -290,16 +285,12 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     } else if (op.kind === 'curated-icon') {
       tag = 'path'
       const boxes = view.boxes, pose = op.pose
-      if (boxes.owner[pose] !== op.owner || boxes.role[pose] !== 'region') throw new TypeError('Curated artwork requires its current source pose')
       const writtenPose = surfaceSlab.appendBox({ owner: op.owner, role: 'region', ...rectangleFromSize(boxes.x[pose]!, boxes.y[pose]!, boxes.width[pose]!, boxes.height[pose]!) })
       geometry = attribute('d', iconPathLiteral(op.program), value => { pathData = value })
       facts = ({ kind: 'curated-icon', program: op.program, pose: writtenPose }); primitive = undefined
     } else if (op.kind === 'image-landscape') {
       tag = 'path'
-      const point = (at: number): number => {
-        if (view.points.owner[at] !== op.owner || view.points.role[at] !== 'shape-vertex' || view.points.active[at] !== 1) throw new TypeError('Image landscape requires actual owner-bound vertices')
-        return surfaceSlab.appendPoint({ owner: op.owner, role: 'shape-vertex', x: n(view.points.x[at]!), y: n(view.points.y[at]!) })
-      }
+      const point = (at: number): number => surfaceSlab.appendPoint({ owner: op.owner, role: 'shape-vertex', x: n(view.points.x[at]!), y: n(view.points.y[at]!) })
       const vertices = ([point(op.vertices[0]), point(op.vertices[1]), point(op.vertices[2]), point(op.vertices[3]), point(op.vertices[4])] as const)
       const coordinates = (at: number) => ({ x: surfaceSlab.points.x[at]!, y: surfaceSlab.points.y[at]! })
       const a = coordinates(vertices[0]), b = coordinates(vertices[1]), c = coordinates(vertices[2]), d = coordinates(vertices[3]), e = coordinates(vertices[4])
@@ -307,10 +298,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       facts = ({ kind: 'image-landscape', vertices }); primitive = undefined
     } else if (op.kind === 'semantic-path') {
       tag = 'path'
-      const emitted = (index: number, role: 'shape-vertex' | 'curve-control'): number => {
-        if (view.points.owner[index] !== op.owner || view.points.active[index] !== 1 || view.points.role[index] !== role) throw new TypeError('Semantic path requires current owner-bound vertices and controls')
-        return surfaceSlab.appendPoint({ owner: op.owner, role, x: n(view.points.x[index]!), y: n(view.points.y[index]!) })
-      }
+      const emitted = (index: number, role: 'shape-vertex' | 'curve-control'): number => surfaceSlab.appendPoint({ owner: op.owner, role, x: n(view.points.x[index]!), y: n(view.points.y[index]!) })
       const program = mapSemanticPathProgram(op.program, index => emitted(index, 'shape-vertex'), index => emitted(index, 'curve-control'), n)
       const read = (index: number) => ({ x: surfaceSlab.points.x[index]!, y: surfaceSlab.points.y[index]! })
       geometry = attribute('d', semanticPathData(mapSemanticPathProgram(program, read, read), formatSvgNumber), value => { pathData = value })
@@ -319,7 +307,6 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     } else if (op.kind === 'document-path') {
       tag = 'path'
       const emittedPoint = (index: number, role: 'shape-vertex' | 'curve-control') => {
-        if (view.points.owner[index] !== op.owner || view.points.active[index] !== 1 || view.points.role[index] !== role) throw new TypeError('Document path requires current owner-bound vertices and controls')
         const x = n(view.points.x[index]!), y = n(view.points.y[index]!)
         return { index: surfaceSlab.appendPoint({ owner: op.owner, role, x, y }), x, y }
       }
