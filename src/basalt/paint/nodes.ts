@@ -67,7 +67,8 @@ export type NodePaintProgram = 'rectangle' | 'diamond' | 'classic-numeric' | 'nu
 export function nodePaintProgram(node: Body & Media): NodePaintProgram | undefined {
   if (noMedia(node)) {
     if (node.shape === 'diamond' && node.semanticShape === undefined) return 'diamond'
-    if ((node.shape === 'rectangle' || node.shape === 'rounded') && node.semanticShape === undefined && allBorders(node)) return 'rectangle'
+    // Agentflow's service body is a rounded rectangle with the theme's radius.
+    if ((node.shape === 'rectangle' || node.shape === 'rounded' || node.shape === 'service') && node.semanticShape === undefined && allBorders(node)) return 'rectangle'
     if (classicBody(node)) return 'classic-numeric'
     if (numericSemanticBody(node)) return 'numeric-semantic'
     if (semanticPathBody(node)) return 'semantic-path'
@@ -99,7 +100,7 @@ export function isSemanticPathNodeBody(node: Body): boolean { return semanticPat
 function usesSourceFrame(node: Pick<NodePaintSource, 'shape' | 'semanticShape'>): boolean {
   if (node.semanticShape === 'icon' || node.semanticShape === 'image') return node.shape === 'rectangle' || node.shape === 'rounded'
   return node.semanticShape === undefined
-    ? ['rectangle', 'rounded', 'stadium', 'state-fork', 'state-join', 'subroutine'].includes(node.shape)
+    ? ['rectangle', 'rounded', 'service', 'stadium', 'state-fork', 'state-join', 'subroutine'].includes(node.shape)
     : ['rect', 'rounded', 'stadium', 'fr-rect', 'div-rect', 'win-pane', 'lin-rect', 'tag-rect'].includes(node.semanticShape)
 }
 /** Unnamed terminals, bars and choices have no label; history keeps H/H*. */
@@ -246,7 +247,7 @@ export function paintNode<T>(marks: DrawingFactory<T>, factories: NodePaintFacto
     case undefined: return refuse()
     case 'rectangle': {
       const frame = factories.rectangles.frame(at), paint = selectedSurfacePaint(node.inlineStyle, style)
-      const { rx, ry } = rectangleDrawingRadii(node.inlineStyle, frame.width, frame.height, rectangleShapeRadius(node.shape as 'rectangle' | 'rounded', style.cornerRadius))
+      const { rx, ry } = rectangleDrawingRadii(node.inlineStyle, frame.width, frame.height, rectangleShapeRadius(node.shape as 'rectangle' | 'rounded' | 'service', style.cornerRadius))
       const geometry: GraphRectangleGeometryProgram = write => { write('kind', 'rect'); write('x', frame.x); write('y', frame.y); write('width', frame.width); write('height', frame.height); write('rx', rx); write('ry', ry) }
       const shape = factories.rectangles.rectangle(marks, at, { id: nodeChildIds(node.id).shape, role: 'node', rx, ry, paint }, geometry)
       return labelledNode(marks, node, frame, shape, style, colors, includeInteraction)
