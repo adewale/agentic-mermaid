@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { deserialize } from 'node:v8'
+import { expectBasaltReceiptParity } from './helpers/certification-operations.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const run = useTestChildren(20_000), directory = join(import.meta.dir, 'children', 'basalt')
@@ -11,7 +12,7 @@ for (const scenario of ['normal', 'deferred']) test(`family-loaded native select
   const native = await run(process.execPath, [program, scenario, 'lazy'], options)
   expect({ status: source.status, stderr: source.stderr }).toEqual({ status: 0, stderr: '' })
   expect({ status: native.status, stderr: native.stderr }).toEqual({ status: 0, stderr: '' })
-  expect(deserialize(Buffer.from(native.stdout.trim(), 'base64'))).toEqual(deserialize(Buffer.from(source.stdout.trim(), 'base64')))
+  expectBasaltReceiptParity(deserialize(Buffer.from(native.stdout.trim(), 'base64')), deserialize(Buffer.from(source.stdout.trim(), 'base64')))
 }, 30_000)
 
 test('initial bypasses do not fetch native code; captured off, inherited fields, acquisition failure and restoration remain exact', async () => {

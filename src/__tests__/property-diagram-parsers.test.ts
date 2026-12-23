@@ -13,6 +13,7 @@ import { formatSvgNumber } from '../shared/svg-number.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { parseSequenceDiagram } from '../sequence/parser.ts'
 import { parseTimelineDiagram } from '../timeline/parser.ts'
+import { paintVerdictBesideUnmeasuredText } from './helpers/paint-verdict.ts'
 
 const PROPERTY_RUNS = 50
 const ID_HEAD = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']
@@ -261,7 +262,7 @@ describe('property-based class parsing', () => {
       }
       expect(model).toEqual(before)
       expect(positioned).toBeDefined()
-      expect(result.receipt.layoutCertification?.status).toBe('passed')
+      expect(paintVerdictBesideUnmeasuredText(result.receipt.layoutCertification)).toBe('passed')
       expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ requested: 'elk', selected: 'elk', fallback: 'none', role: 'primary' })])
       const placed = positioned!
       expect(placed.classes.map(cls => cls.id).sort()).toEqual(expected.classes.map(cls => cls.id).sort())

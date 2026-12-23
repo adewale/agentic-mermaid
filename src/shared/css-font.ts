@@ -2,6 +2,8 @@
 // enter both an SVG style attribute and a <style> block. This is an injection-
 // safety grammar, not a complete CSS font parser.
 
+import { xmlUncarriableCodePoint } from './text-controls.ts'
+
 // Space and tab are the only whitespace: XML forbids some \s characters and a
 // line break cannot sit inside a quoted CSS family name.
 const SAFE_FONT_CHARS_RE = /^[a-z0-9_,'(). \t-]+$/i
@@ -32,7 +34,8 @@ function singleQuotedFamilies(font: string): string | undefined {
 /** Return a trimmed non-fetching CSS font-family value, or undefined.
  * Double-quoted family names come back single-quoted. */
 export function safeCssFontFamily(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined
+  // trim() would otherwise accept a VT or FF the grammar refuses inside.
+  if (typeof value !== 'string' || xmlUncarriableCodePoint(value) !== undefined) return undefined
   const font = singleQuotedFamilies(value.trim())
   if (font === undefined || font.length === 0 || font.length > 256 || !SAFE_FONT_CHARS_RE.test(font)) return undefined
 

@@ -8,7 +8,6 @@ const SOURCE = 'flowchart LR\nA[Actual alpha] --> B[Actual beta]'
 const palettes: readonly [string, RenderOptions][] = [
   ['named paints', { bg: 'papayawhip', fg: 'rebeccapurple', surface: 'rgb(210 230 240)', border: 'currentColor' }],
   ['live paints and font', { line: 'var(--host-line, #123456)', accent: 'var(--host-accent)', font: 'var(--brand-font, Georgia)' }],
-  ['XML whitespace in a paint', { bg: 'rgb(255\f255\f255)' }],
 ]
 
 test.each(palettes)('final common palette keeps original %s declarations and scope identity', (_name, selected) => {

@@ -337,7 +337,7 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
-- [ ] **TRANS-9 — Basalt er kit beside the positioned er pipeline**
+- [ ] **TRANS-12 — Basalt er kit beside the positioned er pipeline**
   (`todo`). `src/basalt/families/er/**` holds moved copies of the er
   family's stages until the graph-kit cutover (decision 14) deletes
   `src/er/layout.ts`, `label-layout.ts` and `renderer.ts`: `ER_METRICS` and
@@ -347,7 +347,7 @@ gone from code and current docs. Dated documents may keep old words.
   positioned er shape read off the slab, and move onto slab rows before
   cutover, as the class kit's did.
 
-- [ ] **TRANS-8 — Basalt class kit beside the positioned class pipeline**
+- [ ] **TRANS-11 — Basalt class kit beside the positioned class pipeline**
   (`todo`). `src/basalt/families/class/**` holds moved copies of the class
   layout's stages until the graph-kit cutover (decision 14) deletes
   `src/class/layout.ts`, `owned-surfaces.ts`, `header-lanes.ts`,
@@ -373,6 +373,41 @@ gone from code and current docs. Dated documents may keep old words.
   because `basalt/graph/resolved-produce.ts` and `basalt/svg/direct-rectangle.ts`
   import it there. Point those imports at the new modules, then drop the
   re-export and move the graph check beside the other family checks.
+- [ ] **TRANS-8 — Flowchart/State layout input re-exported by the hook
+  modules** (`todo`). `prepareFlowchartLayoutGraph`,
+  `flowchartGraphLayoutOptions`, `prepareStateLayoutGraph` and
+  `stateGraphLayoutOptions` now live in `flowchart/layout-input.ts` and
+  `state/layout-input.ts`, so Basalt's staging no longer imports the hook
+  tables (and with them `layoutGraphSync` and the positioned projection).
+  `svg-family-hooks/{flowchart,state}.ts` still re-export them because
+  `basalt/svg/direct-rectangle.ts` imports them there and compares
+  `plan.family.layout` with the hook table. Point it at the new modules with
+  the id check `basalt/graph/resolved-produce.ts` uses, then drop the
+  re-exports.
+- [ ] **TRANS-9 — Graph placement setup re-exported by `layout-engine.ts`**
+  (`todo`). The placement input (ELK graph construction, port hints, state
+  note room) moved to `basalt/graph/place/setup.ts` and the candidate policy
+  (production, degradation ladder, strategy recipes, order improvement, title
+  preference) to `basalt/graph/place/candidates.ts`; the old pipeline imports
+  them from there. `layout-engine.ts` re-exports `prepareGraphPlacement`,
+  `buildRoutePortHints`, `placementPortPitches`, `ELK_PORT_SPACING`,
+  `graphPlacementSetup`, `graphCandidatePolicy`, `graphPlacementRoutingSetup`,
+  `groupsNarrowerThanTitlesBy` and `prepareGraphLayoutText` for
+  `basalt/svg/direct-rectangle.ts`, `basalt/swimlane/place.ts`,
+  `basalt/graph/route/ports.ts` and `usecase/layout.ts`. Point those at the
+  new modules, then drop the re-exports. Basalt's placement cache still keys
+  and stores through `elk-instance.ts`, shared with the old path so a public
+  render and a Basalt render of one graph reuse one ELK result; give Basalt
+  its own store only when the old graph path is gone.
+
+- [ ] **TRANS-10 — Swimlane's original path on Basalt's lane controller**
+  (`todo`). The lane controller (`basalt/swimlane/lanes.ts`, with its retry
+  controller and access contract beside it) is Basalt's. The Swimlane family
+  and flowcharts with `layout: swimlane` still draw through the original
+  path, `swimlane/layout.ts`, which runs that controller on positioned
+  records (`swimlane/positioned-access.ts`). At the Swimlane cutover delete
+  both, then specialize the controller to Basalt's slab and drop the generic
+  `SwimlaneAccess` contract.
 
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word
