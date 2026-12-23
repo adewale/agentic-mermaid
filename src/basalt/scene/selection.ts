@@ -11,8 +11,15 @@ export type StagedGraphLayout = (request: ResolvedRenderRequest, source: Readonl
 // This module imports nothing at run time, so the positioning seam can ask
 // for a staged layout without loading Basalt into every family's bundle.
 let selected: StagedGraphLayout | undefined
+// The graph-kit switch's layout (render-options-snapshot.ts), installed by the
+// synchronous entries' Basalt kit; it serves only while the switch is on.
+let installed: StagedGraphLayout | undefined
 
-export function stagedGraphLayout(): StagedGraphLayout | undefined { return selected }
+export function stagedGraphLayout(): StagedGraphLayout | undefined { return selected ?? installed }
+
+/** Install the graph-kit switch's layout: the Scene adapter, consulted by
+ * positioned consumers when no private scope selected another. */
+export function installGraphKitLayout(layout: StagedGraphLayout): void { installed = layout }
 
 /** Private, synchronous and default-off. No public option selects it. */
 export function withStagedGraphLayout<T>(next: StagedGraphLayout, run: () => T): T {

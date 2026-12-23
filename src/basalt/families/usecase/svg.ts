@@ -6,7 +6,7 @@ import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import { positionedGraphToRenderedView } from '../../../agent/layout-to-rendered.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend } from '../../../scene/backend.ts'
-import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
+import { sceneChecksRequested } from '../../../scene/assertions.ts'
 import { directDrawingOf, originalDirectDrawingOf } from '../../../scene/drawing.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
@@ -14,7 +14,6 @@ import { graphGroupMetadata, graphNodeMetadata } from '../../../layout/positione
 import { retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../../positioning.ts'
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
 import { withRenderStageContinuation } from '../../../render-stages.ts'
-import { USECASE_SVG_HOOKS } from '../../../svg-family-hooks/usecase.ts'
 import { parseUsecaseDiagram } from '../../../usecase/parser.ts'
 import type { PositionedEdge, PositionedGroup, PositionedNode } from '../../../types.ts'
 import { withPreparedRouteProducer } from '../../graph/resolved-produce.ts'
@@ -36,9 +35,9 @@ export function withBasaltUsecaseSvg<T>(run: () => T): T {
  * viewport request keeps the original path. */
 export function usecaseStagingEligible(request: ResolvedRenderRequest): boolean {
   const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  if (request.output !== 'svg' || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
+  if (request.output !== 'svg' || plan.mode !== 'scene' || sceneChecksRequested(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
-  if (family.id !== 'usecase' || family.layout !== USECASE_SVG_HOOKS.layout || family.lowerScene !== USECASE_SVG_HOOKS.lowerScene) return false
+  if (family.id !== 'usecase') return false
   if (request.renderOptions.layoutSafety === 'strict' || request.renderOptions.graphLayout?.viewport) return false
   const producer = directDrawingOf(family.lowerScene)
   return producer !== undefined && producer === originalDirectDrawingOf(family.lowerScene)

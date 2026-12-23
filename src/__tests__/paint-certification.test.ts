@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { onOriginalPath } from './helpers/original-path.ts'
 import * as marks from '../scene/marks.ts'
 import { readFileSync } from 'node:fs'
 import { connectorMarkerPaintRegions, nodePaintBounds } from '../scene/bounds.ts'
@@ -1462,32 +1463,36 @@ test('typed group endpoints do not exempt a same-named entity; ambiguous legacy 
   expect(certifyScenePaint(scene([frame, attached, card])).status).toBe('passed')
 })
 
+// The corruption is injected into the positioned view, which only the
+// original ER drawing reads; Basalt draws from its own layout.
 test('final ER certification rejects a group route corrupted through a same-named sibling entity after layout', () => {
-  const source = 'erDiagram\nsubgraph p\nsubgraph q\nX\nend\nq\nend\np ||--|| q : contains'
-  const family = getFamily('er')!
-  const restore = replaceFamilyForTest('er', { ...family, lowerScene(context) {
-    const value = context.positioned
-    const positioned = ('positioned' in value ? value.positioned : value) as PositionedErDiagram
-    const card = positioned.entities.find(entity => entity.id === 'q')!
-    const relationship = positioned.relationships[0]!
-    const first = relationship.points[0]!, last = relationship.points.at(-1)!
-    const cy = card.y + card.height / 2, left = card.x - 10, right = card.x + card.width + 10
-    relationship.points = [first, { x: first.x, y: first.y - 20 }, { x: left, y: first.y - 20 }, { x: left, y: cy }, { x: right, y: cy }, { x: right, y: last.y + 20 }, { x: last.x, y: last.y + 20 }, last]
-    const lowered = family.lowerScene!(context)
-    const primitive = inspectScenePrimitives(lowered).primitives.find(primitive => primitive.role === 'relationship')!
-    const connector = scenePrimitiveSource(primitive)!
-    if (connector.kind !== 'connector') throw new Error('Expected the built-in ER relationship')
-    // The drawn connector holds its route as written.
-    const written = (point: { x: number; y: number }) => ({ x: Number(formatSvgNumber(point.x)), y: Number(formatSvgNumber(point.y)) })
-    expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: written(first), owner: { id: 'p', role: 'group' } }, end: { point: written(last), owner: { id: 'q', role: 'group' } } })
-    return lowered
-  } })
-  try {
-    expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).toThrow('Final connector shaft crosses')
-    const verified = verifyMermaid(source)
-    expect(verified.layoutCertification?.status).toBe('failed')
-    expect(verified.layoutCertification?.issues).toContainEqual(expect.objectContaining({ code: 'CONNECTOR_CARD_CROSSING', by: expect.stringContaining('q') }))
-  } finally { restore() }
+  onOriginalPath(() => {
+    const source = 'erDiagram\nsubgraph p\nsubgraph q\nX\nend\nq\nend\np ||--|| q : contains'
+    const family = getFamily('er')!
+    const restore = replaceFamilyForTest('er', { ...family, lowerScene(context) {
+      const value = context.positioned
+      const positioned = ('positioned' in value ? value.positioned : value) as PositionedErDiagram
+      const card = positioned.entities.find(entity => entity.id === 'q')!
+      const relationship = positioned.relationships[0]!
+      const first = relationship.points[0]!, last = relationship.points.at(-1)!
+      const cy = card.y + card.height / 2, left = card.x - 10, right = card.x + card.width + 10
+      relationship.points = [first, { x: first.x, y: first.y - 20 }, { x: left, y: first.y - 20 }, { x: left, y: cy }, { x: right, y: cy }, { x: right, y: last.y + 20 }, { x: last.x, y: last.y + 20 }, last]
+      const lowered = family.lowerScene!(context)
+      const primitive = inspectScenePrimitives(lowered).primitives.find(primitive => primitive.role === 'relationship')!
+      const connector = scenePrimitiveSource(primitive)!
+      if (connector.kind !== 'connector') throw new Error('Expected the built-in ER relationship')
+      // The drawn connector holds its route as written.
+      const written = (point: { x: number; y: number }) => ({ x: Number(formatSvgNumber(point.x)), y: Number(formatSvgNumber(point.y)) })
+      expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: written(first), owner: { id: 'p', role: 'group' } }, end: { point: written(last), owner: { id: 'q', role: 'group' } } })
+      return lowered
+    } })
+    try {
+      expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).toThrow('Final connector shaft crosses')
+      const verified = verifyMermaid(source)
+      expect(verified.layoutCertification?.status).toBe('failed')
+      expect(verified.layoutCertification?.issues).toContainEqual(expect.objectContaining({ code: 'CONNECTOR_CARD_CROSSING', by: expect.stringContaining('q') }))
+    } finally { restore() }
+  })
 })
 
 test.each(['solid', 'dashed'] as const)('an open two-point %s polyline has the same join-free clearance as a line', lineStyle => {

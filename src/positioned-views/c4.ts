@@ -7,7 +7,7 @@ import type { RenderedLayoutLabel } from '../agent/types.ts'
 import { retainedLabelBounds, retainedLabelGeometry, canvasOf, labelContainerBounds } from './geometry.ts'
 import { c4ElementText, c4BoundaryText, c4RelationshipText } from '../c4/projection.ts'
 import { c4LegendEntries } from '../c4/legend.ts'
-import { c4BoundaryTitleAnchor } from '../c4/routing.ts'
+import { c4BoundaryTitleAnchor } from '../basalt/families/c4/route.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 
 /** Identity and membership come from authored C4 semantics, never from text

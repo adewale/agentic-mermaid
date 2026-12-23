@@ -7,6 +7,8 @@ import { sharedRenderOptionsOf } from './shared-render-options.ts'
 import { deferredDependency } from './layout/certification-error.ts'
 import { VERIFIED_FAMILY_LOADERS } from './browser-lazy/generated/verified-loaders.ts'
 
+const GRAPH_KIT_FAMILIES: ReadonlySet<string> = new Set(['flowchart', 'state', 'swimlane', 'agentflow', 'usecase', 'block', 'class', 'er', 'architecture', 'c4'])
+
 const host = globalThis as unknown as { onmessage: (event: MessageEvent<PreviewWorkerRequest | EditorRasterResponse>) => void; postMessage: (response: PreviewWorkerResponse, transfer?: Transferable[]) => void }
 let busy = false
 let raster: { id: number; resolve: (result: BrowserPngRasterResult) => void; reject: (error: Error) => void } | undefined
@@ -26,6 +28,9 @@ async function execute(request: PreviewWorkerRequest): Promise<EditorWorkerArtif
   const { source, options } = request
   const family = detectBuiltinFamilyFromFirstLine(normalizeMermaidRenderSource(source, options.mermaidConfig ?? {}).firstLine)
   if (family) await loadDependency(VERIFIED_FAMILY_LOADERS[family])
+  // The worker renders synchronously, so it installs Basalt's graph kit
+  // itself rather than through the async entry's family resolvers.
+  if (family && GRAPH_KIT_FAMILIES.has(family)) await loadDependency(() => import('./basalt/graph-kit.ts'))
   const graphicalOptions = request.operation === 'ascii' || request.operation === 'unicode' ? sharedRenderOptionsOf(options) : options
   if (capturedRenderBackend(captureRenderOptions(graphicalOptions)) !== 'default') await loadDependency(() => import('./scene/builtin-backends.ts'))
   const loaded = new Set<() => Promise<void>>()

@@ -15,20 +15,15 @@
 // and replay runs. See helpers/fc-parameters.ts.
 import fc from 'fast-check'
 
-// AM_TEST_BACKEND=basalt (`bun run test:basalt`) runs the same suites with
-// Basalt selected for every request it accepts (basalt-backend.preload.ts).
-const backend = process.env.AM_TEST_BACKEND
-if (backend !== undefined && backend !== 'basalt') {
-  throw new Error(`AM_TEST_BACKEND must be 'basalt' or unset, got: ${JSON.stringify(backend)}`)
-}
-
 // Built-in Scene cross-checks (src/scene/assertions.ts) run in every unit
 // test, and in the processes those tests spawn, so a lowering bug fails here
 // rather than only in verify. It must be set before src/ is imported. Basalt
-// lowers no Scene and declines a request whose Scene must be cross-checked, so
-// the Basalt run turns them off and leaves them to the default run.
-process.env.AGENTIC_MERMAID_SCENE_ASSERTIONS = backend === 'basalt' ? '0' : '1'
-if (backend === 'basalt') await import('./basalt-backend.preload.ts')
+// writes graph-kit SVG without lowering a Scene, so they check the Scenes that
+// are lowered: every other family, and positioned graph-kit consumers.
+process.env.AGENTIC_MERMAID_SCENE_ASSERTIONS = '1'
+// Basalt serves the graph kit in every test, as in every public entry, also
+// for a test that renders through a lower module (basalt-backend.preload.ts).
+await import('./basalt-backend.preload.ts')
 
 export const DEFAULT_FC_SEED = 20260702
 

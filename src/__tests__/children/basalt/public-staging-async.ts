@@ -15,6 +15,9 @@ import * as lazySolver from '../../../elk-solver.lazy.ts'
 import { DeferredDependencyError } from '../../../layout/certification-error.ts'
 import { executeResolvedGraphicalRequest } from '../../../graphical-render.ts'
 
+// The private scopes are measured against the original default: switch off.
+slot.selectBasaltGraphKit(false)
+
 const scenario = process.argv[2]!, lazy = process.argv[3] === 'lazy', native = lazy || process.argv[3] === 'native'
 const getRenderer = slot.stagedGraphicalRenderer
 const getter = spyOn(slot, 'stagedGraphicalRenderer'), writes = spyOn(writer, 'writeFinalGraphSvg')

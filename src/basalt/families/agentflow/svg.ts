@@ -6,7 +6,7 @@ import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend, assertBackendConformance } from '../../../scene/backend.ts'
-import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
+import { sceneChecksRequested } from '../../../scene/assertions.ts'
 import { directDrawingOf, originalDirectDrawingOf } from '../../../scene/drawing.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
@@ -14,7 +14,6 @@ import { retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from 
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
 import { observeCache } from '../../../performance-observations.ts'
-import { AGENTFLOW_SVG_HOOKS } from '../../../svg-family-hooks/agentflow.ts'
 import { ownedAgentflowRenderGraph } from '../../../agent/owned-render-model.ts'
 import { parseAgentflow } from '../../../agentflow/parser.ts'
 import { projectAgentflowGraph } from '../../../agentflow/projection.ts'
@@ -39,9 +38,9 @@ export function withBasaltAgentflowSvg<T>(run: () => T): T {
  * the original path. */
 export function agentflowStagingEligible(request: ResolvedRenderRequest): boolean {
   const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  if (request.output !== 'svg' || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
+  if (request.output !== 'svg' || plan.mode !== 'scene' || sceneChecksRequested(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
-  if (family.id !== 'agentflow' || family.layout !== AGENTFLOW_SVG_HOOKS.layout || family.lowerScene !== AGENTFLOW_SVG_HOOKS.lowerScene) return false
+  if (family.id !== 'agentflow') return false
   if (request.renderOptions.layoutSafety === 'strict' || request.renderOptions.graphLayout?.viewport) return false
   const producer = directDrawingOf(family.lowerScene)
   return producer !== undefined && producer === originalDirectDrawingOf(family.lowerScene)

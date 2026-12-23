@@ -82,11 +82,11 @@ export interface CapturedGraphicalSelection {
 }
 let selection: CapturedGraphicalSelection = { render: null, resolveAsync: undefined }
 
-// The graph-kit switch (Basalt plan decision 14, package W2.9): on, Basalt
-// serves every graph-kit family it can serve (Flowchart, State, Swimlane and
-// Class); a request it declines, and every other family, keeps the original
-// path. The cutover flips this one value. It is not a render option.
-let basaltGraphKit = false
+// The graph-kit switch (Basalt plan decision 14, package W2.9), on since the
+// cutover: Basalt serves every graph-kit family it can serve; a request it
+// declines, and every other family, keeps the original path. It is not a
+// render option; tests of the original path turn it off.
+let basaltGraphKit = true
 // The synchronous entries install Basalt's staged SVG renderers here
 // (basalt/graph-kit.ts). The lazy browser entry installs none: it fetches
 // Basalt through the loaded family's own resolver, so the initial download

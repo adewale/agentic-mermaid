@@ -12,6 +12,7 @@
 // This adapter can load before the MCP server. Enroll its render descriptors
 // explicitly instead of depending on the server's full family registry.
 import '../../src/browser-lazy/generated/synchronous.ts'
+import '../../src/basalt/graph-kit.ts'
 import { initWasm, Resvg } from '@resvg/resvg-wasm'
 import resvgWasmModule from './generated/resvg.wasm'
 import fontInterRegular from './generated/Inter-Regular.ttf'

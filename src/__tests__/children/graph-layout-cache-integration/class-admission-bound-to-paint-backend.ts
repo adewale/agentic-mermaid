@@ -12,6 +12,10 @@ import { DefaultBackend, registerBackend } from '../../../scene/backend.ts'
 import { LayoutCertificationError } from '../../../layout/backend.ts'
 import type { PositionedClassDiagram } from '../../../class/types.ts'
 import type { RenderOptions } from '../../../types.ts'
+import { selectBasaltGraphKit } from '../../../render-options-snapshot.ts'
+
+// ELK output is injected through the original Class layout's solver call.
+selectBasaltGraphKit(false)
 
 const id = 'backend:test/class-marker-admission-cache'
 const unregister = registerBackend({ ...DefaultBackend, id,

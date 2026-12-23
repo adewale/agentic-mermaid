@@ -10,6 +10,10 @@ import { withPerformanceObserver } from '../../../performance-observations.ts'
 import { withRenderStageObserver } from '../../../render-stages.ts'
 import { registerImmutableTextMeasurement } from '../../../text-measurement-profile.ts'
 import { executeGraphicalRequest } from '../../../graphical-render.ts'
+import { selectBasaltGraphKit } from '../../../render-options-snapshot.ts'
+
+// The private scopes are measured against the original default: switch off.
+selectBasaltGraphKit(false)
 
 const mode = process.argv[2]!, scenario = process.argv[3] ?? 'normal', native = mode === 'native'
 const writes = spyOn(documentWriter, 'writeFinalGraphSvg'), checks = spyOn(paintReader, 'certifyWrittenGraphPaint')
@@ -65,7 +69,6 @@ if (scenario === 'conservative') {
     () => renderer.renderMermaidSVGWithReceipt(source(0), { embedFontImport: false, layoutSafety: 'strict' }),
     () => executeGraphicalRequest(source(1), { embedFontImport: false }, 'png'),
     () => executeGraphicalRequest(source(2), { embedFontImport: false }, 'svg', undefined, {}, { validate() {}, consume(_, layout) { assert.ok(layout.positioned.width > 0) } }),
-    ...(scenario === 'assertions' ? [() => renderer.renderMermaidSVGWithReceipt(source(3), { embedFontImport: false })] : []),
   ]
   for (const run of values) {
     let stages = 0
@@ -73,6 +76,13 @@ if (scenario === 'conservative') {
     assert.ok(result.svg.length > 0)
     assert.ok(stages > 0, 'the Scene adapter lays the request out on the route slab')
     assert.equal(writes.mock.calls.length, before, 'the Basalt SVG writer declines the request')
+  }
+  if (scenario === 'assertions') {
+    // Process-wide Scene assertions check the Scenes that are built; they do
+    // not turn a plain SVG request away from the Basalt writer.
+    const before = writes.mock.calls.length
+    assert.ok(withBasaltPublicSvg(() => renderer.renderMermaidSVGWithReceipt(source(3), { embedFontImport: false })).svg.length > 0)
+    assert.equal(writes.mock.calls.length, before + 1, 'the Basalt SVG writer serves a plain request')
   }
   console.log(JSON.stringify({ bypasses: values.length }))
 } else if (scenario === 'nested') {

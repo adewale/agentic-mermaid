@@ -5,7 +5,7 @@ import { withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts
 import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend, assertBackendConformance } from '../../../scene/backend.ts'
-import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
+import { sceneChecksRequested } from '../../../scene/assertions.ts'
 import { directDrawingOf, originalDirectDrawingOf } from '../../../scene/drawing.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
@@ -14,7 +14,6 @@ import { positionedCachePolicy, retainRequestGraphLayoutDecision, withRequestLay
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
 import { observeCache } from '../../../performance-observations.ts'
-import { SWIMLANE_SVG_HOOKS } from '../../../svg-family-hooks/swimlane.ts'
 import { parseSwimlaneRenderSource } from '../../../swimlane/parser.ts'
 import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
 import { applyFlowchartLabelWrapping } from '../../../flowchart-config.ts'
@@ -34,9 +33,9 @@ export function withBasaltSwimlaneSvg<T>(run: () => T): T {
 /** The original staging predicate, for the Swimlane family's own hooks. */
 export function swimlaneStagingEligible(request: ResolvedRenderRequest): boolean {
   const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  if (request.output !== 'svg' || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
+  if (request.output !== 'svg' || plan.mode !== 'scene' || sceneChecksRequested(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
-  if (family.id !== 'swimlane' || family.layout !== SWIMLANE_SVG_HOOKS.layout || family.lowerScene !== SWIMLANE_SVG_HOOKS.lowerScene) return false
+  if (family.id !== 'swimlane') return false
   if (request.renderOptions.layoutSafety === 'strict') return false
   const producer = directDrawingOf(family.lowerScene)
   return producer !== undefined && producer === originalDirectDrawingOf(family.lowerScene)
