@@ -544,7 +544,7 @@ revision. A lane reports each as passed, failed or not run.
 | --- | --- |
 | G1 geometry | Phase A: slab geometry equals the current pipeline's on the layout grid for every real diagram of the family (docs corpus and user-issue fixtures), compared after every pass for graph families. Each difference is classified and reviewed; none is waved through. |
 | G2 meaning | Existing semantic tests pass with Basalt selected: identities, parents, endpoints, owned ink, serializer round-trip, terminal agreement. |
-| G3 certification | Status is never more favourable than the current pipeline's on equal geometry. Seeded defects (overlap, detached endpoint, hidden marker, clipped label) are reported as failed. |
+| G3 certification | Status is never more favourable than the current pipeline's on equal geometry, with one exception (decision 15): where a work or output budget runs out, the rule is that a check is never certified unless it completed. Seeded defects (overlap, detached endpoint, hidden marker, clipped label) are reported as failed. |
 | G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
@@ -1145,6 +1145,19 @@ if a family's Basalt path is not faster than its current one.
       its own agents: decision 12's integration note continues.
     - **Work breakdown.** `basalt-kit-plan.md` lists 37 packages in five
       waves, each with owned files, dependencies and gates.
+
+15. G3 at budget exhaustion (owner decision, 23 December 2026). Decision 14
+    removed the replay of the original pipeline's work and byte accounting.
+    Basalt now counts its own work, so its budgets no longer run out at
+    exactly the points where the original's do.
+    - **The rule.** When a work or output budget runs out, G3 means that a
+      check is never certified unless it completed. Basalt may pass an input
+      that the original would have left uncertain, but only after running
+      the full check.
+    - **Unchanged.** On equal geometry where no budget runs out, Basalt's
+      status is still never more favourable than the original's.
+    - **Scale.** No real diagram comes close to either budget. The largest
+      uses about 10% of Basalt's 400k paint allowance.
 
 ## 11. Sources
 
