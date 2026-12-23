@@ -1242,6 +1242,29 @@ if a family's Basalt path is not faster than its current one.
     the same fields: caller data is copied once into owned data there and
     trusted afterwards.
 
+21. One output cache (owner decision, 23 December 2026). A measurement of
+    every cache on the render path showed caching pays only for an exact
+    repeat of a source (20–39× faster). It costs about 7% on first renders
+    and 8–11% on each editing step. The position cache's tiers were behind
+    every cache incident: R3-1, R6-1, R7-1, an order-dependent test, and a
+    certificate leak between pipelines.
+    - The position, drawing and finished-output caches are replaced by one
+      output cache. It is keyed on the pipeline and the resolved request,
+      and stores plain data only: the SVG string and the receipt.
+    - The ELK layout cache and the SVG inspection cache are deleted.
+    - The colour caches and the normalized-source cache stay, because they
+      measurably pay. Marker facts and the text caches may move to request
+      scope if that measures no worse.
+    - A layout or `verify` call followed by an SVG render of the same text
+      no longer shares geometry.
+    - G7(b) compares two output-cache hits, for every family, including
+      those served by staged producers.
+22. Fix a layout crash outside Basalt (owner decision, 23 December 2026).
+    The user-issue diagram `beautiful-mermaid-133` with one added edge
+    (`Top --> Bot`) throws `LayoutMetricBudgetError` ("Layout pass
+    'alignPortLanes' worsened straight from 1 to 0"). It does so at 9dd3e47
+    too. It is fixed on this branch as a crash on real input.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
