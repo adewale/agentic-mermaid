@@ -19,7 +19,6 @@ type Subject = Scratch & { owner: number }
 type Member = number | Subject
 type QueryMetadata = RouteLaneInputs['edges'][number]['presentation'] & { readonly labelBlock?: RouteLaneInputs['edges'][number]['labelBlock'] }
 type Scratch = { points: readonly Point[]; label: Point | undefined; metadata: QueryMetadata }
-const PATHS = { kind: 'path' } as const, NODE_BOXES = { kind: 'box', role: 'node' } as const
 const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
 
 
@@ -56,11 +55,11 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   const pathsAscend = edges.every(at => at === 0 || input.edges[at]!.path > input.edges[at - 1]!.path)
   const nearEdges = (x: number, y: number, right: number, bottom: number): readonly number[] => {
     if (![x, y, right, bottom].every(Number.isFinite)) return edges
-    const refs = input.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching', PATHS)
+    const paths = input.index.pathsTouching(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)))
     // Hits come in path-row order, which is roster order when edge paths ascend.
     let hits: number[] = []
-    if (pathsAscend) for (const ref of refs) { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.push(at) }
-    else { const found = new Set<number>(); for (const ref of refs) { const at = edgeByPath.get(ref.index); if (at !== undefined) found.add(at) }; hits = [...found].sort((a, b) => a - b) }
+    if (pathsAscend) for (const path of paths) { const at = edgeByPath.get(path); if (at !== undefined) hits.push(at) }
+    else { const found = new Set<number>(); for (const path of paths) { const at = edgeByPath.get(path); if (at !== undefined) found.add(at) }; hits = [...found].sort((a, b) => a - b) }
     // Empty paths have no bounds, so they never repeat a query hit.
     let empty = false
     for (const path of input.index.emptyPaths()) { const at = edgeByPath.get(path); if (at !== undefined) { hits.push(at); empty = true } }
@@ -91,11 +90,11 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
       if (!nodes.length) return nodes
       if (!Number.isFinite(cross) || !input.index.boxesRoundTrip('node')) return nodes
       const band = axis.main === 'x' ? rectangleFromEdges(-Infinity, cross - CLEARANCE - 1, Infinity, cross + CLEARANCE + 1) : rectangleFromEdges(cross - CLEARANCE - 1, -Infinity, cross + CLEARANCE + 1, Infinity)
-      const refs = input.index.query(band, 'touching', NODE_BOXES)
+      const boxes = input.index.boxesTouching(band, 'node')
       // Hits come in box-row order, which is roster order when node boxes ascend.
-      if (boxesAscend) { const hits: number[] = []; for (const ref of refs) { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.push(at) } return hits }
+      if (boxesAscend) { const hits: number[] = []; for (const box of boxes) { const at = nodeByBox.get(box); if (at !== undefined) hits.push(at) } return hits }
       const hits = new Set<number>()
-      for (const ref of refs) { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
+      for (const box of boxes) { const at = nodeByBox.get(box); if (at !== undefined) hits.add(at) }
       return [...hits].sort((a, b) => a - b)
     },
     lanePeers(axis, cross, lo, hi) {

@@ -83,14 +83,12 @@ export interface GeometryView<Unit extends GeometryUnit> {
   identity: symbol
   unit: Unit
   /** Monotonically increases on every effective mutation, including rollback.
-   * Consumers must not reuse a spatial query or evidence for another revision.
+   * Consumers must not reuse evidence for another revision.
    */
   revision: number
   /** Increases on every effective box mutation, including rollback, and on no
    * other. A value derived from boxes alone holds while it is unchanged. */
   boxRevision: number
-  /** One derived index, updated by actual slab mutation operations. */
-  spatialIndex?: SpatialIndex<Unit>
   boxes: BoxColumns
   points: PointColumns
   paths: PathColumns
@@ -126,12 +124,16 @@ export interface GeometryCheckpoint { start: number; revision: number; parent: G
  * writes preserve exact operands and record only the undo needed by active passes.
  */
 export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Unit> {
+  /** One derived index, told of every path write. */
+  spatialIndex?: SpatialIndex
   identities: IdentityTable
   appendBox(input: BoxInput): number
   setBox(index: number, input: BoxInput): void
   appendEllipse(input: EllipseInput): number
   setEllipse(index: number, input: EllipseInput): void
   appendPoint(input: PointInput): number
+  /** Move a point no path uses. A route's vertices are replaced as a whole
+   * by replacePathPoints, which renews its indexed bounds. */
   setPoint(index: number, input: PointInput): void
   appendPath(input: PathInput): number
   setPath(index: number, input: PathInput): void
@@ -150,27 +152,20 @@ export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Un
   rollback(checkpoint: GeometryCheckpoint): void
 }
 
-export type QueryBand = Rectangle
-
-export type SpatialQueryScope = { readonly kind: PrimitiveRef['kind']; readonly role?: BoxRole | PointRole }
-
-/** Ordered primitive-bounds lookup, not a shape-intersection or certification
- * verdict. Results match brute-force primitive bounds, in box/point/path/ellipse then
- * row order. Path bounds enclose all its points; empty paths have no bounds.
- * Interior overlap uses rectanglesOverlap's predicate, including its treatment
- * of zero-size bounds inside a nonempty band. Touching also includes shared
- * edges; queries retain their caller's exact opposite edges like stored boxes.
+/** Ordered lookup of a slab's boxes and paths by bounds, a broad phase and
+ * never a shape intersection. A hit shares at least an edge with the band;
+ * callers keep their exact opposite edges, like stored boxes. Hits come in row
+ * order. An empty path has no bounds. The slab reports each path write; box
+ * columns are read in place.
  */
-export interface SpatialIndex<Unit extends GeometryUnit> {
-  unit: Unit
-  revision: number
-  /** Synchronize from this index's slab before querying. Never return stale hits. */
-  synchronize(): void
-  /** Refresh actual mutated rows; no kind acknowledges completed undo. */
-  update(kind?: PrimitiveRef['kind'], index?: number): void
-  /** Exact producer round-trip predicate used by lane broadphase fallback. */
+export interface SpatialIndex {
+  /** A path row was appended, changed or undone. */
+  pathChanged(index: number): void
+  /** Whether x + width and y + height give the stored opposite edges for every
+   * box of this role; otherwise a lane broad phase falls back to the roster. */
   boxesRoundTrip(role: BoxRole): boolean
   /** Empty current paths have no query bounds, but remain lane peers. */
   emptyPaths(): Iterable<number>
-  query(band: QueryBand, contact: 'interior' | 'touching', scope?: SpatialQueryScope): PrimitiveRef[]
+  boxesTouching(band: Rectangle, role?: BoxRole): number[]
+  pathsTouching(band: Rectangle): number[]
 }

@@ -77,7 +77,7 @@ export type RouteLayoutEdge = Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' |
 
 export interface RouteLayoutInputs {
   readonly geometry: GeometryView<'raw-pixel'>
-  readonly index: SpatialIndex<'raw-pixel'>
+  readonly index: SpatialIndex
   readonly identities: readonly IdentityEntry[]
   readonly nodes: readonly RouteLayoutNode[]
   readonly edges: readonly RouteLayoutEdge[]

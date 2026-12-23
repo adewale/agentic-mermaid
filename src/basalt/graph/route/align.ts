@@ -4,7 +4,6 @@ import { rectangleFromEdges, rectangleFromSize } from '../../../shared/rectangle
 import { LayoutMetricBudgetError } from '../../../layout/pass.ts'
 import type { AlignmentBox } from '../../../layout/passes/layer-alignment.ts'
 import type { RouteStorage } from './model.ts'
-const BOXES = { kind: 'box' } as const, PATHS = { kind: 'path' } as const
 
 /** Stage2 reads old route peers, writes actual slab boxes/endpoints, and uses
  * indexed candidate lookup with the unchanged shape/contact narrow phases. */
@@ -16,7 +15,7 @@ export function alignRouteLayers(state: RouteStorage) {
   for (const at of edges) for (const id of new Set([state.edges[at]!.presentation.source, state.edges[at]!.presentation.target])) { const row = incident.get(id) ?? []; row.push(at); incident.set(id, row) }
   const nearEdges = (x: number, y: number, right: number, bottom: number): number[] => {
     const hits = new Set<number>()
-    for (const ref of state.index.query(rectangleFromEdges(x, y, right, bottom), 'touching', PATHS)) if (ref.kind === 'path') { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.add(at) }
+    for (const path of state.index.pathsTouching(rectangleFromEdges(x, y, right, bottom))) { const at = edgeByPath.get(path); if (at !== undefined) hits.add(at) }
     return edges.filter(at => hits.has(at))
   }
   alignLayerGeometry<number, number>({
@@ -32,11 +31,10 @@ export function alignRouteLayers(state: RouteStorage) {
     *frames() { for (let at = 0; at < state.groups.length; at++) yield groupShape(at) },
     nearNodes(box: AlignmentBox) {
       const hits = new Set<number>()
-      for (const ref of state.index.query(rectangleFromSize(box.x, box.y, box.width, box.height), 'touching', BOXES)) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
+      for (const row of state.index.boxesTouching(rectangleFromSize(box.x, box.y, box.width, box.height))) { const at = nodeByBox.get(row); if (at !== undefined) hits.add(at) }
       return nodes.filter(at => hits.has(at))
     },
     queries: {
-      activate() { state.index.synchronize() },
       nearBox: (x, y, right, bottom, pad) => nearEdges(x - pad, y - pad, right + pad, bottom + pad),
       nearRoute(before, after, pad) {
         const points = [...before, ...after]

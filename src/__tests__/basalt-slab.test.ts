@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
-import type { BoxInput, EllipseInput, GeometryCheckpoint, GeometryUnit, GeometryView, PathInput, PointInput, PrimitiveRef } from '../basalt/core/geometry.ts'
+import type { BoxInput, EllipseInput, GeometryCheckpoint, GeometryUnit, GeometryView, PathInput, PointInput } from '../basalt/core/geometry.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createSpatialIndex } from '../basalt/core/index.ts'
 import { createGeometrySlab } from '../basalt/core/slab.ts'
@@ -8,7 +8,7 @@ import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 
 describe('current route point replacement', () => {
-  test('replaces the real two-to-four point route without moving unrelated references or indexing retired points', () => {
+  test('replaces the real two-to-four point route without moving unrelated references or indexing its retired points', () => {
     const slab = createGeometrySlab('raw-pixel', identities())
     const port = slab.appendPoint({ owner: 1, role: 'port', x: -1.3, y: 1 / 6 })
     const label = slab.appendPoint({ owner: 3, role: 'text-anchor', x: 32, y: 64 })
@@ -27,9 +27,11 @@ describe('current route point replacement', () => {
     expect([snapshot.points.active[oldStart], snapshot.points.active[oldStart + 1]]).toEqual([1, 1])
     expect([slab.points.x[port], slab.points.y[port], slab.points.role[port], slab.points.active[port]]).toEqual([-1.3, 1 / 6, 'port', 1])
     expect([slab.points.x[label], slab.points.y[label], slab.points.role[label], slab.points.active[label]]).toEqual([32, 64, 'text-anchor', 1])
-    const hits = index.query(rectangleFromSize(635, 113, 1, 1), 'touching')
-    expect(hits.some(hit => hit.kind === 'point' && (hit.index === oldStart || hit.index === oldStart + 1))).toBe(false)
-    expect(hits).toContainEqual({ kind: 'path', index: path })
+    expect(index.pathsTouching(rectangleFromSize(635, 113, 1, 1))).toEqual([path])
+    expect(index.pathsTouching(rectangleFromSize(400, 127, 1, 1))).toEqual([path])
+    slab.replacePathPoints(path, 3, next.slice(2))
+    expect(index.pathsTouching(rectangleFromSize(635, 113, 1, 1))).toEqual([])
+    slab.replacePathPoints(path, 3, next)
     next[0]!.x = -99
     expect(slab.points.x[start]).toBe(738.0234375)
   })
@@ -38,18 +40,18 @@ describe('current route point replacement', () => {
     const slab = createGeometrySlab('raw-pixel', identities())
     for (const x of [0.1, 1 / 6]) slab.appendPoint({ owner: 3, role: 'route', x, y: 0 })
     const path = slab.appendPath({ owner: 3, pointStart: 0, pointCount: 2 }), original = rows(slab), index = createSpatialIndex(slab), band = rectangleFromSize(-100, -100, 200, 200)
-    const oldHits = index.query(band, 'touching'), outer = slab.checkpoint()
+    const near = rectangleFromSize(-1, -1, 2, 2), outer = slab.checkpoint()
     slab.replacePathPoints(path, 3, [{ x: 10, y: 20 }, { x: 30, y: 40 }, { x: 50, y: 60 }, { x: 70, y: 80 }])
     const appended = slab.paths.pointStart[path]!, inner = slab.checkpoint()
     slab.replacePathPoints(path, 3, [{ x: -5, y: -6 }]); slab.commit(inner)
-    index.query(band, 'touching')
+    expect([index.pathsTouching(band), index.pathsTouching(near)]).toEqual([[path], []])
     const changed = slab.revision
     slab.rollback(outer)
     expect(rows(slab)).toEqual(original)
     expect([slab.points.active[0], slab.points.active[1]]).toEqual([1, 1])
     expect(slab.points.length).toBe(appended)
     expect(slab.revision).toBeGreaterThan(changed)
-    expect(index.query(band, 'touching')).toEqual(oldHits)
+    expect([index.pathsTouching(band), index.pathsTouching(near)]).toEqual([[path], [path]])
     const noop = slab.checkpoint(), epoch = slab.revision
     slab.replacePathPoints(path, 3, original.points.map(({ x, y }) => ({ x, y })))
     slab.rollback(noop); expect(slab.revision).toBe(epoch)
@@ -66,11 +68,13 @@ describe('current route point replacement', () => {
       for (const [at, values] of model.entries()) { const pointStart = slab.points.length; for (const value of values) slab.appendPoint({ owner: 3 + at, role: 'route', ...value }); slab.appendPath({ owner: 3 + at, pointStart, pointCount: values.length }) }
       const check = (expected: typeof model) => {
         expected.forEach((values, at) => { const start = slab.paths.pointStart[at]!; expect(slab.paths.pointCount[at]).toBe(values.length); expect(Array.from({ length: values.length }, (_, i) => ({ x: slab.points.x[start + i], y: slab.points.y[start + i] }))).toEqual(values) })
-        const hits = index.query(band, 'touching')
-        const actual = hits.filter(hit => hit.kind === 'point').map(hit => [slab.points.owner[hit.index], slab.points.x[hit.index], slab.points.y[hit.index]]).map(value => JSON.stringify(value)).sort()
-        const wanted = [[1, -50, -50], ...expected.flatMap((values, at) => values.map(value => [3 + at, value.x, value.y]))].map(value => JSON.stringify(value)).sort()
-        expect(actual).toEqual(wanted)
-        expect(hits.filter(hit => hit.kind === 'path').map(hit => hit.index)).toEqual(expected.flatMap((values, at) => values.length ? [at] : []))
+        expect(index.pathsTouching(band)).toEqual(expected.flatMap((values, at) => values.length ? [at] : []))
+        expect([...index.emptyPaths()].sort()).toEqual(expected.flatMap((values, at) => values.length ? [] : [at]))
+        for (const [at, values] of expected.entries()) if (values.length) {
+          const xs = values.map(value => value.x), ys = values.map(value => value.y), right = Math.max(...xs), bottom = Math.max(...ys)
+          expect(index.pathsTouching(rectangleFromEdges(right, bottom, right, bottom))).toContain(at)
+          expect(index.pathsTouching(rectangleFromEdges(right + 1, Math.min(...ys), right + 1, bottom))).not.toContain(at)
+        }
       }
       for (const op of operations) {
         const frame = slab.checkpoint(), next = model.map((values, at) => at === op.path ? op.values : values)
@@ -211,51 +215,39 @@ describe('Basalt identity and geometry ownership', () => {
   })
 })
 
-function bruteForce(model: ReturnType<typeof rows>, band: ReturnType<typeof rectangleFromSize>, contact: 'interior' | 'touching') {
-  const candidates: Array<{ kind: PrimitiveRef['kind']; index: number; x: number; y: number; right: number; bottom: number }> = []
-  model.boxes.forEach((box, index) => candidates.push({ ...box, kind: 'box', index }))
-  model.points.forEach((point, index) => candidates.push({ kind: 'point', index, x: point.x, y: point.y, right: point.x, bottom: point.y }))
-  model.paths.forEach((path, index) => {
-    const points = model.points.slice(path.pointStart, path.pointStart + path.pointCount)
-    if (points.length) candidates.push({ kind: 'path', index, x: Math.min(...points.map(point => point.x)), y: Math.min(...points.map(point => point.y)), right: Math.max(...points.map(point => point.x)), bottom: Math.max(...points.map(point => point.y)) })
-  })
-  model.ellipses.forEach((ellipse, index) => candidates.push({ kind: 'ellipse', index, x: ellipse.cx - ellipse.rx, y: ellipse.cy - ellipse.ry, right: ellipse.cx + ellipse.rx, bottom: ellipse.cy + ellipse.ry }))
-  return candidates.filter(b => contact === 'interior'
-    ? band.x < b.right && b.x < band.right && band.y < b.bottom && b.y < band.bottom
-    : band.x <= b.right && b.x <= band.right && band.y <= b.bottom && b.y <= band.bottom).map(({ kind, index }) => ({ kind, index }))
+function touching(bounds: { x: number; y: number; right: number; bottom: number }, band: ReturnType<typeof rectangleFromSize>) {
+  return band.x <= bounds.right && bounds.x <= band.right && band.y <= bounds.bottom && bounds.y <= band.bottom
+}
+function bruteForce(model: ReturnType<typeof rows>, band: ReturnType<typeof rectangleFromSize>) {
+  return {
+    boxes: model.boxes.flatMap((box, at) => touching(box, band) ? [at] : []),
+    nodes: model.boxes.flatMap((box, at) => box.role === 'node' && touching(box, band) ? [at] : []),
+    paths: model.paths.flatMap((path, at) => {
+      const points = model.points.slice(path.pointStart, path.pointStart + path.pointCount), xs = points.map(point => point.x), ys = points.map(point => point.y)
+      return points.length && touching({ x: Math.min(...xs), y: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }, band) ? [at] : []
+    }),
+  }
 }
 
 describe('Basalt ordered query bounds', () => {
-  test('keeps zero-size interior and touching rules, empty paths, and repeated queries after rollback', () => {
+  test('counts shared edges and corners as hits, never an empty path, and repeats after rollback', () => {
     const slab = createGeometrySlab('raw-pixel', identities())
-    const index = createSpatialIndex(slab)
-    expect(index.query(rectangleFromSize(0, 0, 10, 10), 'interior')).toEqual([])
-    slab.appendBox({ owner: 1, role: 'node', ...rectangleFromSize(0, 0, 10, 10) })
-    slab.appendPoint({ owner: 1, role: 'port', x: 0, y: 5 })
-    slab.appendPoint({ owner: 2, role: 'port', x: 5, y: 5 })
+    const index = createSpatialIndex(slab), query = rectangleFromSize(0, 0, 10, 10)
+    expect([index.boxesTouching(query), index.pathsTouching(query)]).toEqual([[], []])
+    slab.appendBox({ owner: 1, role: 'node', ...rectangleFromSize(10, 10, 5, 5) })
+    slab.appendBox({ owner: 1, role: 'node', ...rectangleFromSize(10.5, 0, 5, 5) })
+    slab.appendPoint({ owner: 3, role: 'route', x: -5, y: 5 })
+    slab.appendPoint({ owner: 3, role: 'route', x: 0, y: 5 })
     slab.appendPath({ owner: 3, pointStart: 0, pointCount: 0 })
     slab.appendPath({ owner: 3, pointStart: 0, pointCount: 2 })
-    const query = rectangleFromSize(0, 0, 10, 10)
-    expect(index.query(query, 'interior')).toEqual([{ kind: 'box', index: 0 }, { kind: 'point', index: 1 }, { kind: 'path', index: 1 }])
-    expect(index.query(query, 'touching')).toEqual([{ kind: 'box', index: 0 }, { kind: 'point', index: 0 }, { kind: 'point', index: 1 }, { kind: 'path', index: 1 }])
-    const before = index.query(query, 'interior'), token = slab.checkpoint()
-    slab.setPoint(1, { owner: 2, role: 'port', x: 25, y: 25 })
-    expect(index.query(query, 'interior')).toEqual([{ kind: 'box', index: 0 }, { kind: 'path', index: 1 }])
+    expect([index.boxesTouching(query), index.pathsTouching(query)]).toEqual([[0], [1]])
+    expect(index.pathsTouching(rectangleFromEdges(-Infinity, -Infinity, Infinity, Infinity))).toEqual([1])
+    expect([...index.emptyPaths()]).toEqual([0])
+    const token = slab.checkpoint()
+    slab.replacePathPoints(1, 3, [{ x: 25, y: 25 }, { x: 30, y: 25 }]); slab.replacePathPoints(0, 3, [{ x: 1, y: 1 }])
+    expect([index.pathsTouching(query), [...index.emptyPaths()]]).toEqual([[0], []])
     slab.rollback(token)
-    expect(index.query(query, 'interior')).toEqual(before)
-    expect(index.revision).toBe(slab.revision)
-  })
-
-  test('normalizes finite extreme and subnormal point coordinates without overflow or quantization', () => {
-    for (const x of [Number.MAX_VALUE, Number.MIN_VALUE]) {
-      const slab = createGeometrySlab('raw-pixel', identities())
-      slab.appendPoint({ owner: 1, role: 'port', x: -x, y: 0 })
-      slab.appendPoint({ owner: 2, role: 'port', x, y: 0 })
-      const index = createSpatialIndex(slab)
-      const band = rectangleFromEdges(-x, 0, 0, 0)
-      expect(index.query(band, 'touching')).toEqual([{ kind: 'point', index: 0 }])
-      expect(index.query(band, 'interior')).toEqual([])
-    }
+    expect([index.pathsTouching(query), [...index.emptyPaths()]]).toEqual([[1], [0]])
   })
 
   test('role-scoped queries exclude large containers and retain exact rounding fallback through nested undo', () => {
@@ -264,7 +256,7 @@ describe('Basalt ordered query bounds', () => {
     slab.appendBox({ owner: 1, role: 'group', ...rectangleFromSize(-1000, -1000, 2000, 2000) })
     const node = slab.appendBox({ owner: 2, role: 'node', ...rectangleFromSize(60, 60, 20, 20) })
     const band = rectangleFromEdges(64, 64, 64, 64)
-    expect(index.query(band, 'touching', { kind: 'box', role: 'node' })).toEqual([{ kind: 'box', index: node }])
+    expect(index.boxesTouching(band, 'node')).toEqual([node])
     expect(index.boxesRoundTrip('node')).toBe(true)
     const outer = slab.checkpoint(), raw = rectangleFromEdges(-48.79, 140.78, 20.13, 149.23)
     expect(raw.x + raw.width).not.toBe(raw.right)
@@ -273,12 +265,12 @@ describe('Basalt ordered query bounds', () => {
     const inner = slab.checkpoint()
     slab.setBox(node, { owner: 2, role: 'group', ...raw })
     expect(index.boxesRoundTrip('node')).toBe(true)
-    expect(index.query(band, 'touching', { kind: 'box', role: 'node' })).toEqual([])
+    expect(index.boxesTouching(band, 'node')).toEqual([])
     slab.rollback(inner)
     expect(index.boxesRoundTrip('node')).toBe(false)
     slab.rollback(outer)
     expect(index.boxesRoundTrip('node')).toBe(true)
-    expect(index.query(band, 'touching', { kind: 'box', role: 'node' })).toEqual([{ kind: 'box', index: node }])
+    expect(index.boxesTouching(band, 'node')).toEqual([node])
     expect(createSpatialIndex(slab)).toBe(index)
   })
 
@@ -295,34 +287,24 @@ describe('Basalt ordered query bounds', () => {
         slab.appendBox(box); model.boxes.push(box)
         slab.appendPoint(point); model.points.push(point)
         slab.appendPath(path); model.paths.push(path)
-        const ellipse: EllipseInput = { owner: i % 4, cx: item.x / 100, cy: item.y / 100, rx: item.width / 200, ry: item.height / 200 }
-        slab.appendEllipse(ellipse); model.ellipses.push(ellipse)
       })
       const check = () => {
-        for (const query of queries) for (const contact of ['interior', 'touching'] as const) {
+        for (const query of queries) {
           const band = rectangleFromSize(query.x / 100, query.y / 100, query.width / 100, query.height / 100)
-          const expected = bruteForce(model, band, contact)
-          expect(index.query(band, contact)).toEqual(expected)
-          for (const scope of [{ kind: 'box', role: 'node' }, { kind: 'path' }, { kind: 'point', role: 'route' }, { kind: 'ellipse' }] as const) {
-            expect(index.query(band, contact, scope)).toEqual(expected.filter(ref => ref.kind === scope.kind && (!('role' in scope) || (ref.kind === 'box' ? model.boxes[ref.index]!.role : model.points[ref.index]!.role) === scope.role)))
-          }
+          expect({ boxes: index.boxesTouching(band), nodes: index.boxesTouching(band, 'node'), paths: index.pathsTouching(band) }).toEqual(bruteForce(model, band))
         }
       }
       check()
       const token = slab.checkpoint(), before = structuredClone(model)
       if (model.points.length) {
-        const point: PointInput = { owner: 1, role: 'port', x: queries[0]!.x / 100, y: queries[0]!.y / 100 }
-        slab.setPoint(0, point); model.points[0] = point
-        const box: BoxInput = { owner: 1, role: 'marker', ...rectangleFromSize(point.x, point.y, 0, 0) }
+        const box: BoxInput = { owner: 1, role: 'marker', ...rectangleFromSize(queries[0]!.x / 100, queries[0]!.y / 100, 0, 0) }
         slab.setBox(0, box); model.boxes[0] = box
         const path: PathInput = { owner: 3, pointStart: 0, pointCount: 0 }
         slab.setPath(0, path); model.paths[0] = path
-        const ellipse: EllipseInput = { owner: 1, cx: point.x, cy: point.y, rx: 0, ry: 0 }
-        slab.setEllipse(0, ellipse); model.ellipses[0] = ellipse
       }
       check()
       slab.rollback(token)
-      model.boxes = before.boxes; model.points = before.points; model.paths = before.paths; model.ellipses = before.ellipses
+      model.boxes = before.boxes; model.points = before.points; model.paths = before.paths
       check()
     }), fcParameters({ numRuns: 200 }))
   })

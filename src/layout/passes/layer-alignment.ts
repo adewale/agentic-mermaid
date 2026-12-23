@@ -210,7 +210,8 @@ export interface LayerAlignmentAccess<Node, Edge> {
   frames(): Iterable<AlignmentBox>
   nearNodes?(box: AlignmentBox): readonly Node[]
   readonly queries?: {
-    activate(): void
+    /** Build the lookup, for a caller that defers it until a layer moves. */
+    activate?(): void
     nearBox(x: number, y: number, right: number, bottom: number, clearance: number): readonly Edge[]
     nearRoute(before: readonly Point[], after: readonly Point[], clearance: number): readonly Edge[]
     incident(id: string): readonly Edge[]
@@ -325,7 +326,7 @@ export function alignLayerGeometry<Node, Edge>(access: LayerAlignmentAccess<Node
 
     // Use the center of the range as the snap target
     const target = (min + max) / 2
-    if (indexed) access.queries!.activate()
+    if (indexed) access.queries!.activate?.()
 
     if (layer.some(node => {
       const oldPos = access.box(node)[isHorizontal ? 'x' : 'y']

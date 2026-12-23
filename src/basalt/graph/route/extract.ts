@@ -1,7 +1,6 @@
 import { routeEntersBox, slideGroupCornerContact, type EdgeSegment } from '../../../layout/passes/elk-edges.ts'
 import { rectangleFromEdges } from '../../../shared/rectangle.ts'
 import type { RouteStorage } from './model.ts'
-const BOXES = { kind: 'box' } as const
 
 /** Consume kernel pieces using explicit source occurrence and segment order.
  * Local kernel IDs never allocate semantic identity or a final drawing ID. */
@@ -64,9 +63,8 @@ export function keepRouteGroupEndsOffCorners(state: RouteStorage): { proposed: n
           proposed++
           state.setRoute(at, start ? candidate : candidate.toReversed())
           const band = rectangleFromEdges(Math.min(...prefix.map(point => point.x)), Math.min(...prefix.map(point => point.y)), Math.max(...prefix.map(point => point.x)), Math.max(...prefix.map(point => point.y)))
-          for (const hit of state.index.query(band, 'touching', BOXES)) {
-            if (hit.kind !== 'box') continue
-            const node = nodesByBox.get(hit.index)
+          for (const box of state.index.boxesTouching(band)) {
+            const node = nodesByBox.get(box)
             if (!node) continue
             const id = state.placement.nodes[node.placed]!.id
             if (id !== source && id !== target && routeEntersBox(prefix, state.box(node.box))) { blocked++; return true }

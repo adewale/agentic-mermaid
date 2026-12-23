@@ -139,7 +139,7 @@ test('published source-loop paths refresh the actual slab index without synthesi
     expect(router(0)).not.toBeNull()
     expect(state.geometry.revision).toBeGreaterThan(before)
     const bounds = routeBounds(state.pathPoints(row.path))
-    expect(state.index.query(bounds, 'touching').some(ref => ref.kind === 'path' && ref.index === row.path)).toBe(true)
+    expect(state.index.pathsTouching(bounds)).toContain(row.path)
     expect(state.edges[0]!.presentation).toBe(presentation)
     expect(Object.hasOwn(state.edges[0]!.presentation, 'routeCertificate')).toBe(Object.hasOwn(presentation, 'routeCertificate'))
   })

@@ -167,8 +167,7 @@ test('real peer sizing replaces its two-point route atomically and restores rang
   expect(state.edges.map(edge => edge.path)).toEqual(paths)
   expect([...state.portPoints]).toEqual(contacts)
   expect(state.edges.map(edge => edge.label)).toEqual(labels)
-  const hits = state.index.query(rectangleFromSize(635, 113, 1, 1), 'touching')
-  expect(hits.some(hit => hit.kind === 'point' && (hit.index === start || hit.index === start + 1))).toBe(false)
+  expect(state.index.pathsTouching(rectangleFromSize(500, 127, 1, 1))).toContain(edge.path)
   expect(state.geometry.revision).toBeGreaterThan(revision)
   state.rollback(frame)
   expect(state.pathPoints(edge.path)).toEqual(original)
@@ -177,7 +176,7 @@ test('real peer sizing replaces its two-point route atomically and restores rang
   expect(state.geometry.points.length).toBe(count)
   expect([state.geometry.points.active[start], state.geometry.points.active[start + 1]]).toEqual([1, 1])
   expect(state.nodes.map(node => state.box(node.box))).toEqual(boxes)
-  expect(state.index.query(rectangleFromSize(635, 113, 1, 1), 'touching')).toContainEqual({ kind: 'point', index: start })
+  expect(state.index.pathsTouching(rectangleFromSize(500, 127, 1, 1))).not.toContain(edge.path)
 })
 
 
@@ -232,7 +231,7 @@ test('official port-lane case shrinks current routes and rolls back body, activi
     expect(state.geometry.points.active[start]).toBe(0)
     const current = Array.from({ length: state.geometry.points.length }, (_, at) => Number(state.geometry.points.active[at] === 1 && state.geometry.points.role[at] === 'route')).reduce((a, b) => a + b, 0)
     expect(current).toBe(state.edges.reduce((sum, edge) => sum + state.geometry.paths.pointCount[edge.path]!, 0))
-    expect(state.index.query(rectangleFromSize(87, 219, 1, 1), 'touching')).not.toContainEqual({ kind: 'point', index: start })
+    expect(state.index.pathsTouching(rectangleFromSize(87, 219, 1, 1))).not.toContain(state.edges[first]!.path)
     state.rollback(frame)
     expect(state.pathPoints(state.edges[first]!.path)).toEqual(old)
     expect(state.nodes.map(node => state.box(node.box))).toEqual(boxes)
@@ -303,7 +302,6 @@ test('caption seating creates an owned anchor and nested rollback restores absen
   expect(state.geometry.points.active[anchor]).toBe(1)
   expect(state.geometry.points.length).toBe(length + 1)
   expect(state.preContractMetrics).toEqual(metrics)
-  expect(state.index.query(rectangleFromSize(9, -1, 2, 2), 'touching')).toContainEqual({ kind: 'point', index: anchor })
   // With the invisible trunk moved away, the sole seat is off-trunk but its
   // pill covers a foreign card. The explicit second family still picks it;
   // replacing this source rule with stronger paint admission would retain10.
@@ -318,7 +316,6 @@ test('caption seating creates an owned anchor and nested rollback restores absen
   expect(state.edges[at]).toBe(before)
   expect(state.edges[at]!.label).toBeUndefined()
   expect(state.geometry.points.length).toBe(length)
-  expect(state.index.query(rectangleFromSize(9, -1, 2, 2), 'touching')).not.toContainEqual({ kind: 'point', index: anchor })
 })
 
 test('centering rejects a mixed free fan-out regression and restores every journalled hard input', async () => {

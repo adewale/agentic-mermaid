@@ -2,7 +2,6 @@ import { portLaneJournal, type PortLaneStorage } from '../../../layout/passes/po
 import { rectangleFromEdges, rectangleFromSize } from '../../../shared/rectangle.ts'
 import type { FlowBox } from '../../../layout/passes/shared.ts'
 import type { RouteStorage } from './model.ts'
-const BOXES = { kind: 'box' } as const, PATHS = { kind: 'path' } as const
 
 /** Request-owned numeric access. Point/path edits and the store's counters
  * share the slab's nested journal; every query returns authored roster order. */
@@ -15,12 +14,12 @@ export function createRouteAccess(state: RouteStorage) {
   const nodeByBox = new Map(nodes.map(at => [state.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [state.edges[at]!.path, at]))
   const nearNodes = (x: number, y: number, right: number, bottom: number) => {
     const hits = new Set<number>()
-    for (const ref of state.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching', BOXES)) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
+    for (const box of state.index.boxesTouching(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)))) { const at = nodeByBox.get(box); if (at !== undefined) hits.add(at) }
     return nodes.filter(at => hits.has(at))
   }
   const nearEdges = (x: number, y: number, right: number, bottom: number) => {
     const hits = new Set<number>()
-    for (const ref of state.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching', PATHS)) if (ref.kind === 'path') { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.add(at) }
+    for (const path of state.index.pathsTouching(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)))) { const at = edgeByPath.get(path); if (at !== undefined) hits.add(at) }
     return edges.filter(at => hits.has(at))
   }
   const setBox = (at: number, value: FlowBox): void => state.setNodeBox(at, value)

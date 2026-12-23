@@ -6,7 +6,6 @@ import type { GeometrySlab, SpatialIndex } from '../../core/geometry.ts'
 import type { Point } from '../../../types.ts'
 import type { RouteEdge, RouteNode } from './model.ts'
 import type { RouteLaneInputs } from './lane-inputs.ts'
-const PATHS = { kind: 'path' } as const
 
 /** The route rows and live geometry the counters read. */
 interface CountedRoutes {
@@ -15,7 +14,7 @@ interface CountedRoutes {
   readonly placement: { readonly nodes: readonly { readonly id: string }[] }
   readonly lanes: Pick<RouteLaneInputs, 'nodeShape'>
   readonly geometry: Pick<GeometrySlab<'raw-pixel'>, 'recordUndo'>
-  readonly index: Pick<SpatialIndex<'raw-pixel'>, 'query'>
+  readonly index: Pick<SpatialIndex, 'pathsTouching'>
   pathPoints(path: number): readonly Readonly<Point>[]
 }
 
@@ -103,7 +102,7 @@ export function createRouteCounters(state: CountedRoutes): RouteCounters {
     let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity
     for (const point of route) { x = Math.min(x, point.x); y = Math.min(y, point.y); right = Math.max(right, point.x); bottom = Math.max(bottom, point.y) }
     const error = (Math.abs(x) + Math.abs(y) + Math.abs(right) + Math.abs(bottom)) * 4e-10 + 4e-9, found: number[] = []
-    for (const ref of index.query(rectangleFromEdges(x - error, y - error, right + error, bottom + error), 'touching', PATHS)) { const at = edgeByPath.get(ref.index); if (at !== undefined) found.push(at) }
+    for (const path of index.pathsTouching(rectangleFromEdges(x - error, y - error, right + error, bottom + error))) { const at = edgeByPath.get(path); if (at !== undefined) found.push(at) }
     return found
   }
 

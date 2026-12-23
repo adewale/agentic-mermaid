@@ -3,7 +3,6 @@ import { equalizePeerGeometry } from '../../../layout/passes/peers.ts'
 import { routeClearOfNodes } from '../../../layout/passes/shared.ts'
 import { rectangleFromEdges } from '../../../shared/rectangle.ts'
 import type { RouteStorage } from './model.ts'
-const BOXES = { kind: 'box' } as const
 
 /** Stage3 resizes actual bodies and reanchors their current route rows. The
  * shared controller owns proposal order and paint admission; the slab journal
@@ -27,7 +26,7 @@ export function equalizeRoutePeers(state: RouteStorage) {
       const hits = new Set<number>()
       if (points.length) {
         const frame = rectangleFromEdges(Math.min(...points.map(point => point.x)) - 1, Math.min(...points.map(point => point.y)) - 1, Math.max(...points.map(point => point.x)) + 1, Math.max(...points.map(point => point.y)) + 1)
-        for (const ref of state.index.query(frame, 'touching', BOXES)) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
+        for (const box of state.index.boxesTouching(frame)) { const at = nodeByBox.get(box); if (at !== undefined) hits.add(at) }
       }
       return routeClearOfNodes(points, nodes.filter(at => hits.has(at)).map(at => ({ id: id(at), ...state.box(state.nodes[at]!.box) })), exclude)
     },
