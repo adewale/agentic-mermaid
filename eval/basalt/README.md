@@ -332,3 +332,15 @@ bun eval/basalt/g1b.ts capture --out /tmp/g1b/basalt --pipeline basalt --familie
 bun eval/basalt/g1b.ts classify /tmp/g1b/current /tmp/g1b/basalt
 bun eval/basalt/g1b.ts capture --out /tmp/g1b/base --root ../base-checkout   # two revisions
 ```
+
+## Local CI (`ci/`)
+
+GitHub CI is not used for the Basalt work (plan decision 26), so these scripts
+run its steps on any machine with the repository and `bun install` done.
+
+| Command | What it does |
+| --- | --- |
+| `eval/basalt/ci/ci-local.sh <checkout> [base-rev]` | Runs the steps of `.github/workflows/ci.yml` that need no other platform, in order, and writes one log per step and a PASS/FAIL summary under `${CI_OUT:-/tmp/am-ci-local}/runs/<sha9>/`. The header lists the steps it covers and the jobs it cannot. |
+| `eval/basalt/ci/diff.sh <base-sha9> <candidate-sha9>` | Compares two runs: step status, new failures and fixed ones. Rerun each new failure's file alone before calling it real; a loaded machine produces timeouts. |
+| `bun eval/basalt/ci/digest.ts <checkout>` | The G1 corpus digest: every real diagram rendered cold then warm. A change meant to keep output unchanged prints its base's digest with `errors 0`. |
+
