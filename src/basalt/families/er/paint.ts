@@ -121,11 +121,11 @@ export function drawBasaltEr<T>(
   // diagrams print relationship labels on top of each other).
   const labelPos = retainedErRelationshipLabels(diagram) ?? separateRelationshipLabels(diagram, style, resolved.styleFace)
   const labelOccurrence = new Map<string, number>()
-  for (const rel of diagram.relationships) {
+  for (const [index, rel] of diagram.relationships.entries()) {
     const pairKey = relationshipPairKey(rel)
     const k = labelOccurrence.get(pairKey) ?? 0
     labelOccurrence.set(pairKey, k + 1)
-    parts.push(...renderRelationshipLabel(marks, rel, style, resolved.styleFace, `rel-label:${pairKey}#${k}`, `rel:${pairKey}#${k}`, labelPos.get(rel)))
+    parts.push(...renderRelationshipLabel(marks, rel, style, resolved.styleFace, `rel-label:${pairKey}#${k}`, `rel:${pairKey}#${k}`, labelPos.get(index)))
   }
 
   parts.push(marks.documentClose())

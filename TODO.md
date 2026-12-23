@@ -342,11 +342,10 @@ gone from code and current docs. Dated documents may keep old words.
   family's stages until the graph-kit cutover (decision 14) deletes
   `src/er/layout.ts`, `label-layout.ts` and `renderer.ts`: `ER_METRICS` and
   `ER_STYLE` duplicate `ER` and `ER_STYLE_DEFAULTS`, and the text blocks,
-  caption seats and drawing repeat their positioned counterparts. The ELK
-  solve and the finished geometry live on the slab, and the positioned view
-  is read from it (`positioned.ts`); routing and finishing (`route.ts`)
-  still compute on the positioned er shape between the two, and move onto
-  slab rows before cutover, as the class kit's did.
+  caption seats and drawing repeat their positioned counterparts. From the
+  ELK solve on, every stage (`route.ts`, the caption search in `labels.ts`)
+  reads and writes the slab rows, and the positioned view is read from them
+  (`positioned.ts`); only these duplicated copies remain.
 
 - [ ] **TRANS-11 — Basalt class kit beside the positioned class pipeline**
   (`todo`). `src/basalt/families/class/**` holds moved copies of the class
