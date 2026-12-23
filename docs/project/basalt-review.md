@@ -1046,3 +1046,143 @@ the shared certifier does not. `certifyPaintReads` cannot be deleted, because
 the direct-drawing families use it. But the proposal reverses kit-plan W2.3
 ("promote `certify/graph-paint.ts`; stop calling `certifyPaintReads`"), so the
 owner decides.
+
+## Round 8, 23 December 2026, 10:35–11:30 UTC
+
+Target: integrated `basalt-backend`, `65d000254` to `128f2cedc` (25 files
+under `src/`, `eval/` and `scripts/`, +375 / −433). That covers:
+- the round 7 fixes;
+- the graph kit taken out of the shipped entries;
+- the synchronous-bundle size check;
+- smaller grammar token tables;
+- the owned-data walk back to one loop;
+- the marker repaint key spelled without a second JSON pass.
+
+**Correctness reviewer: one finding.** Checks that found no difference:
+- **Byte identity:** 0 of 3,936 renders differ in SVG or receipt (656 real
+  diagrams under three option sets, cold and warm) between the two
+  revisions, on the public, staged and switch-on paths.
+- **Receipt viewport (R7-4):** on 62 constructed thick-stroke sources, the
+  repaired receipt viewport equals the written viewBox exactly.
+- **Marker facts and repaint key:** equivalent to the code they replace.
+
+**Performance and simplicity reviewer: one finding.**
+- **Memory:** no new retained structure.
+- **Bundles:** all four synchronous bundles are within their ceilings.
+
+Cross-examination confirmed both findings.
+
+### R8-1 (minor): a node stroke width near the float limit crashes the render
+
+- **Where:**
+  - `src/scene/paint-viewport.ts:20-21`;
+  - root cause: `src/scene/scene-validation-core.ts:348-370,391`.
+- **Claim.** An authored node stroke width is checked only for being
+  finite. An edge stroke width is refused above `MAX_SCENE_EXTENT` (1e6).
+  - Before c88ec2c64, `style A stroke-width:1.7e308px` wrote an unreadable
+    `viewBox="… Infinity …"`.
+  - It now throws an untyped `RangeError: SVG number must be finite`, and
+    `verify` reports `INTERNAL_ERROR` where it reported
+    `LAYOUT_UNCERTIFIED`.
+  - The cause was already present. The crash was introduced in this range.
+- **Evidence.**
+  - The integrator reproduced it at `128f2cedc`. `flowchart LR / A --> B /
+    style A stroke-width:1.7e308px` throws `RangeError`.
+  - `linkStyle 0 stroke-width:1e300px` throws `SceneValidationError`.
+  - A `classDef` on a flowchart node and on a state behaves the same way.
+- **Suggested change.** Bound every authored stroke width (`style`,
+  `classDef`, `linkStyle`) once, where inline and class styles are parsed
+  into paint, for both pipelines, with a typed error. Bounding it only in
+  `numericCss` would be removed with W5.11.
+  - Node widths between 1e6 and about 8.5e307 are refused afterwards, as
+    edge widths already are.
+  - Confirm with a corpus scan that no real diagram is affected.
+- **How to confirm.**
+  - The three sources above give a typed refusal on the public, staged and
+    switch-on paths.
+  - `verify` reports that refusal instead of `INTERNAL_ERROR`.
+  - The corpus digest is unchanged.
+- Response: Fixed on `basalt/r8`. `checkedAuthoredStyle`
+  (`src/shared/authored-style-paint.ts`), which every `style`, `classDef` and
+  `linkStyle` record passes on its way to layout in both pipelines, now
+  refuses a `stroke-width` whose `parseFloat` reading exceeds
+  `SCENE_VALIDATION_LIMITS.maxExtent` with a `SceneValidationError`
+  (`SCENE_BOUNDS`, path = the directive). The Gantt `todayMarker` check now
+  passes its width too.
+  - Basalt's edge-only `admitEdgeStrokeWidth` (`route-graph-source.ts`) is
+    deleted with its internal test; the public test replaces it. The Scene
+    admission check of `hit.strokeWidth` in `scene-validation-core.ts`
+    stays, because it also validates external Scenes.
+  - New test in `authored-style-color-admission.test.ts`: `style` and
+    `classDef` on a flowchart node, `classDef` on a state, `linkStyle 0`,
+    `linkStyle default` and `todayMarker`, at 1.7e308px, 2e6px and 1000001,
+    refused by `renderMermaidSVG` and ASCII. `verifyMermaid` reports
+    `RENDER_FAILED`, origin `source`, and 1e6px still renders. Without the fix
+    it fails (`RangeError: SVG number must be finite`). It passes on the
+    default run and with `AM_TEST_BACKEND=basalt`; the staged path
+    (`withBasaltPublicSvg`) refuses the same three sources.
+  - Corpus scan: 23 of 656 real diagrams author a stroke width, the largest
+    10; 0 exceed 1e6. The corpus digest is unchanged, `5c26de4c5e29c74a` over
+    1,312 renders, 0 errors, by default and with the switch on.
+  - Behaviour change, in CHANGELOG: node, group and todayMarker widths from
+    1e6 to about 8.5e307 are refused, as edge widths already were; ASCII
+    refuses the same sources.
+
+### R8-2 (minor): the Basalt graph writer re-checks rows recording just wrote
+
+- **Where.**
+  - `src/basalt/svg/graph-document.ts:250-322`, in `body()`;
+  - `connector-writer.ts:202`;
+  - `viewport.ts:52,240`.
+- **Claim.** Before writing each point or box, the writer compares owner,
+  `active === 1` and role. Recording (`graph-connectors.ts` `recordGraph`)
+  appends every one of these rows, with that owner and role, active, in
+  the same synchronous call. Nothing writes the slab between recording and
+  writing. So the checks re-validate data the producer just made, which
+  §4.5 removes, and R2-1 removed the same class from `graph-connectors.ts`.
+  - The polygon `count < 3` and circle `rx !== ry` gates are tautological
+    too: recording already refuses fewer than three points, and stores
+    `rx = ry`.
+  - The document path's fixed H/V/Q agreement checks producer-supplied
+    data and stays.
+- **Evidence.**
+  - Read at `128f2cedc`. The append sites are `graph-connectors.ts` 203,
+    278, 284, 290, 919 and about 976, 989, 1009.
+  - Recording and writing run back to back at 1162-1163 and 1209-1210.
+  - Note leaders read current path spans, and are undone by the same
+    journal as the slab.
+  - 0 errors on 656 real diagrams plus constructed cases on the staged and
+    switch-on paths. Not checked: a build with the checks removed.
+- **Suggested change.**
+  - Delete those comparisons and the two tautological gates. Keep the H/V/Q
+    gate.
+  - Keep the slab's `active` column: `core/index.ts:35`,
+    `families/class/place.ts:500` and `families/class/route.ts:388` still
+    read it.
+- **How to confirm.**
+  - The staged and switch-on corpus digests are unchanged.
+  - The G3 seeded defects still fail.
+- Response: Fixed on `basalt/r8`, a behaviour-preserving deletion.
+  - `graph-document.ts` `body()`: the owner, `active` and role comparisons
+    are deleted for circles and ellipses, polygons, lines, lane frames,
+    curated-icon poses, image landscapes, semantic paths and document
+    paths, with the polygon `count < 3` and circle `rx !== ry` gates. The
+    document path's H/V/Q agreement gate stays.
+  - `connector-writer.ts`: the note-leader point comparison is deleted.
+    The path-level check above it (span, owner, note role) is not in the
+    finding and stays.
+  - `viewport.ts`: the `point()` helper no longer compares owner, `active`
+    or role, and the text-anchor comparison is deleted. Bound connector and
+    note-leader spans are current path rows: `setPath`, `appendPath` and the
+    route and place writers append them with the path's owner, role `route`,
+    active. One role test stays because it is not tautological. A `line`
+    recorded without a source box has `route` endpoints, and the viewport
+    has always declined those. It stays as an explicit line check. In the
+    corpus, 78 of 78 recorded lines have a source box.
+  - The slab's `active` column stays.
+  - Evidence: corpus digest `5c26de4c5e29c74a` over 1,312 renders, 0 errors,
+    by default and with the switch on. The kit oracle `--quick` report
+    (64 diagrams, all output kinds) is identical to `basalt-backend`
+    apart from timing. `basalt-graph-certify`, `basalt-certified-svg`
+    and `basalt-writer` pass by default and with `AM_TEST_BACKEND=basalt`,
+    so their seeded defects still fail certification. No new test.

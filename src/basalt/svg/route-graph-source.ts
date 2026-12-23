@@ -4,6 +4,7 @@ import type { CachedFinalGraphProgram } from '../../experimental/position-cache.
 
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
 import { type ResolvedRenderRequest } from '../../render-contract.ts'
+import { graphicalOutputColors } from '../../shared/graphical-output.ts'
 
 import { paintNode, type NodePaintSource } from '../paint/nodes.ts'
 import { connectorOccurrences, paintConnectors, type ConnectorOccurrence, type ConnectorSource } from '../paint/connectors.ts'
@@ -14,7 +15,6 @@ import { paintStateNote } from '../paint/notes.ts'
 import type { ResolvedStateVisualConfig } from '../../state/config.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../../styles.ts'
 import type { RenderOptions } from '../../types.ts'
-import { SCENE_VALIDATION_LIMITS, SceneValidationError } from '../../scene/scene-validation-core.ts'
 import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
 
 
@@ -75,27 +75,18 @@ function prepareDrawingGroupMetadata(row: RouteDrawingInputs['groups'][number]):
     ...(source.concurrencyRegion ? { concurrencyRegion: true } : {}), ...(inlineStyle ? { inlineStyle } : {}),
     ...(source.poolLane ? { poolLane: source.poolLane } : {}), ...(source.sideHeader ? { sideHeader: source.sideHeader } : {}) }
 }
-/** A connector's hit stroke is max(6, its width), read as `parseFloat` reads
- * the authored length. The current pipeline's Scene admission refuses one past
- * the Scene extent; Basalt refuses the same input, before any drawing is kept. */
-function admitEdgeStrokeWidth(reference: number, width: string | undefined): void {
-  if (width === undefined) return
-  const parsed = parseFloat(width)
-  if (Number.isFinite(parsed) && parsed > SCENE_VALIDATION_LIMITS.maxExtent) throw new SceneValidationError([{ code: 'SCENE_BOUNDS', path: `edges[${reference}].hit.strokeWidth`, message: `must not exceed ${SCENE_VALIDATION_LIMITS.maxExtent} user units` }])
-}
-function prepareDrawingEdgeMetadata(row: RouteDrawingInputs['edges'][number], reference: number): GraphEdgeDrawingMetadata {
+function prepareDrawingEdgeMetadata(row: RouteDrawingInputs['edges'][number]): GraphEdgeDrawingMetadata {
   const { id, source, target, label, style, hasArrowStart, hasArrowEnd, startMarker, endMarker, curve, animate, animation, inlineStyle, classNames, labelContent } = row.presentation
-  admitEdgeStrokeWidth(reference, inlineStyle?.['stroke-width'])
   return { id, source, target, label, style, hasArrowStart, hasArrowEnd, startMarker, endMarker, curve, animate, animation,
     ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(labelContent ? { labelContent } : {}) }
 }
 function prepareDrawing(source: RouteDrawingInputs, groupRoots: readonly number[], canvas: number, request: ResolvedRenderRequest, title?: RouteTitle): RouteRectangleDrawing {
-  const colors = request.appearance.colors, appearance = drawingAppearance(request, colors)
+  const colors = graphicalOutputColors(request), appearance = drawingAppearance(request, colors)
   const nodes = prepareDrawingNodes(source)
   const groups = source.groups.map((row, reference) => ({ reference, owner: row.owner, box: row.box, metadata: prepareDrawingGroupMetadata(row), children: row.children }))
   const notes = source.notes.map((row, reference) => ({ reference, owner: row.owner, box: row.box, targetOwner: row.targetOwner, targetKind: row.targetKind,
     metadata: { id: row.source.id, target: row.source.target, side: row.source.side, text: row.source.text, textBlock: row.textBlock } }))
-  const edges = source.edges.map((row, reference) => ({ reference, owner: row.owner, metadata: prepareDrawingEdgeMetadata(row, reference) }))
+  const edges = source.edges.map((row, reference) => ({ reference, owner: row.owner, metadata: prepareDrawingEdgeMetadata(row) }))
   const occurrences = connectorOccurrences(edges.map(edge => edge.reference), reference => edges[reference]!.metadata, reference => source.geometry.paths.pointCount[source.edges[reference]!.path]!, new Set([...nodes.map(node => node.metadata.id), ...groups.map(group => group.metadata.id)]))
   return { source, canvas, request, ...(title ? { title } : {}), nodes, groups, groupRoots, noteInputs: { notes: source.notes }, notes, edges, occurrences, appearance, colors }
 }

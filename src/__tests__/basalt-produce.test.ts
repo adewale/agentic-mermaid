@@ -216,7 +216,9 @@ test('actual route stage observation restores scope on throw, rejects async work
     withRouteStageObserver((pass, _state, ran) => {
       calls.push(pass)
       if (pass === 'extractEdgesRecursively') producer.produce()
-      if (pass === 'applySymmetricParallelEdgeLanes' || pass === 'applyParallelDuplicateLanes' || pass === 'placeStateNotes') expect(ran).toBe(false)
+      // One edge: no fan, no rank distance, no parallel pair, no note.
+      if (['equalizePeerNodeDimensions', 'centerPeerBarycenters', 'honorLinkRankDistance', 'applySymmetricFanoutEmissions',
+        'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes', 'placeStateNotes'].includes(pass)) expect(ran).toBe(false)
     }, () => {
       expect(() => withRouteStageObserver(() => { throw new Error('borrowed observer failure') }, () => producer.produce())).toThrow('borrowed observer failure')
       producer.produce()

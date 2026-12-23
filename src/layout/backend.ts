@@ -55,12 +55,6 @@ function assertElkSelection(policy: GraphLayoutOptions | undefined): void {
   }
 }
 
-/** Specialized families retain their actual ELK producer evidence. */
-export function selectElkForGraphFamily(options: Pick<RenderOptions, 'graphLayout'>, _family: string): GraphLayoutDecision {
-  assertElkSelection(options.graphLayout)
-  return elkDecision()
-}
-
 function elkDecision(): GraphLayoutDecision {
   return { requested: 'elk', fallback: 'none', selected: 'elk', attempts: [{ backend: 'elk', outcome: 'selected' }], implementation: 'elk-layered@1' }
 }

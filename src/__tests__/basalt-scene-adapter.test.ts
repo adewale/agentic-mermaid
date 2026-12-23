@@ -68,8 +68,9 @@ describe('Basalt Scene adapter', () => {
     expect(renderPositionedMermaidSVG(newRequest, actual.result, []).svg).toBe(renderPositionedMermaidSVG(oldRequest, expected.result, []).svg)
   }, 60_000)
 
-  // The staged scope's SVG writer declines these requests; the positioning
-  // seam takes Basalt's layout and the projection its final check certified.
+  // The staged scope's SVG writer declines these requests, except the PNG,
+  // which rasterises the SVG it writes; the positioning seam takes Basalt's
+  // layout and the projection its final check certified.
   const surfaces: ReadonlyArray<readonly [string, string, (source: string) => unknown]> = [
     ['strict SVG and receipt', fixture('mermaid-3739.mmd'), source => renderMermaidSVGWithReceipt(source, { embedFontImport: false, layoutSafety: 'strict' })],
     ['PNG and receipt', official('official/state:stateDiagram.md#16'), source => { const rendered = renderMermaidPNGWithReceipt(source); return { png: Buffer.from(rendered.png).toString('base64'), receipt: rendered.receipt } }],

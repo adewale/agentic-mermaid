@@ -56,15 +56,6 @@ export function seatGroupedFanoutGeometry<Node, Edge, Group>(proposed: Array<{ e
   return retained && complete() || assignBundledGeometryLabels(proposed, { nodes: access.nodes.map(access.shape), edge: access.edge, setLabel: access.setLabel, seat: (edge, preferred) => seatCaptionGeometry(access, edge, style, preferred) }, direction, style, admit) && complete()
 }
 
-/** The forward edges of a fan-out the symmetric emitter owns, sorted by
- * target cross centre, or undefined. A rectangle or diamond source emits to
- * 2–3 rectangle leaves fed only by it, peers on one rank that do not reach
- * each other; a grouped rectangle source owns only targets in its groups.
- * `raw` is the source's forward edges. */
-export function symmetricFanout(source: PositionedNode, raw: readonly PositionedEdge[], edges: readonly PositionedEdge[], nodeMap: ReadonlyMap<string, PositionedNode>, groups: PositionedGroup[], direction: Direction, reaches: (from: string, to: string) => boolean): PositionedEdge[] | undefined {
-  return symmetricFanoutGeometry({ nodes: [...nodeMap.values()], edges, groups, id: node => node.id, shape: node => node, edge: edge => edge, group: group => group, children: group => group.children }, source, raw, direction, reaches)
-}
-
 /** Current symmetric emitter ownership, over actual frames and authored
  * relationship metadata. Local handles are independent of public draw IDs. */
 export function symmetricFanoutGeometry<Node, Edge, Group>(access: Pick<PortLaneRead<Node, Edge, Group>, 'nodes' | 'edges' | 'groups' | 'id' | 'shape' | 'edge' | 'group' | 'children'>, source: Node, raw: readonly Edge[], direction: Direction, reaches: (from: string, to: string) => boolean): Edge[] | undefined {

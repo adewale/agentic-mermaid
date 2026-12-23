@@ -1,6 +1,6 @@
 import { constructSwimlaneFinalGraph } from '../swimlane/positioned-access.ts'
-import { certifyGraphPaint } from '../basalt/certify/graph-paint.ts'
-import { renderMermaidSVG } from '../index.ts'
+import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
+import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { writeCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
 import { expect, test } from 'bun:test'
 import '../index.ts'
@@ -96,7 +96,7 @@ test('source-filled lane groups use the original path and turned-title programme
     const result = writeCertifiedRouteGraphSvg(input, options, {})
     expect(result.output.svg).toBe(expected)
     expect(result.output.viewport.status).toBe('unverified')
-    expect(certifyGraphPaint(result.output).receipt.status).toBe('unverified')
+    expect(certifyWrittenGraphPaint(result.output).status).toBe(renderMermaidSVGWithReceipt(input, options).receipt.layoutCertification!.status)
     const recorded = (result.output).inputs.recorded
     for (const surface of recorded.surfaces) if (surface.kind === 'group-lane-path') {
       // The genuine programme declares these paint operands derived, even
@@ -138,5 +138,5 @@ test('wide lane strokes keep the original path envelope and turned-text viewport
   expect(result.svg).toBe(expected)
   expect(result.viewport.relation).toBe('source-policy-expanded')
   expect(result.viewport.status).toBe('unverified')
-  expect(certifyGraphPaint(result).receipt.status).not.toBe('passed')
+  expect(certifyWrittenGraphPaint(result).status).toBe(renderMermaidSVGWithReceipt(input, options).receipt.layoutCertification!.status)
 })

@@ -1,12 +1,12 @@
 import type { ResolvedRenderRequest } from '../../../render-contract.ts'
 import { resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
 import type { OutputSecurityDiagnostic } from '../../../output-security.ts'
-import { withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
 import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import { positionedGraphToRenderedView } from '../../../agent/layout-to-rendered.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
+import { graphicalStagingOutput } from '../../../graphical-staging-policy.ts'
 import { directDrawingOf, originalDirectDrawingOf } from '../../../scene/drawing.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
@@ -25,18 +25,11 @@ import { drawUsecase, type UsecaseDrawingSource } from './paint.ts'
 import { placeUsecaseActorLabels } from './projection.ts'
 import { checkFamilyView, writeFamilyDrawing } from '../direct-drawing.ts'
 
-/** Internal selection for the Use Case family, not wired into any public
- * entry: a request it serves runs on Basalt's graph stages; any other
- * request, or one it declines, keeps the original path. */
-export function withBasaltUsecaseSvg<T>(run: () => T): T {
-  return withStagedGraphicalRenderer(renderStagedUsecase, run)
-}
-
 /** The original staging predicate, for the Use Case family's own hooks. A
  * viewport request keeps the original path. */
 export function usecaseStagingEligible(request: ResolvedRenderRequest): boolean {
   const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  if (request.output !== 'svg' || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
+  if (!graphicalStagingOutput(request) || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
   if (family.id !== 'usecase' || family.layout !== USECASE_SVG_HOOKS.layout || family.lowerScene !== USECASE_SVG_HOOKS.lowerScene) return false
   if (request.renderOptions.layoutSafety === 'strict' || request.renderOptions.graphLayout?.viewport) return false

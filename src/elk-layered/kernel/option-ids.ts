@@ -248,13 +248,27 @@ const legacyIds: readonly (readonly [string, string])[] = [["org.eclipse.elk.lay
 // set one keeps exact ELK behaviour.
 const extensionIds = ["agentic.layered.compaction.separateMeetingSegments", "agentic.layered.layering.freeChildBesideParent", "agentic.layered.compaction.lockFreeChildren", "agentic.layered.compaction.keepSegmentsOffNodes", "agentic.layered.placement.sidePortsBesideContent", "agentic.layered.placement.feedbackBelowContent", "agentic.layered.feedbackEdges.betweenLayers"] as const
 
-/** LayoutMetaDataService.getOptionDataBySuffix, without reflection or providers. */
+/** LayoutMetaDataService.getOptionDataBySuffix, without reflection or providers.
+ * A suffix names an id when it is the id's tail from the start of a segment,
+ * so the only suffixes that resolve are those tails: they are tabled once, on
+ * first use, instead of scanning every id for every option key. */
 export function resolveOptionId(suffix: string): string | null {
-  if (suffix.length === 0) return null
-  let result: string | null = null
-  for (const id of canonicalIds) if (id.endsWith(suffix) && (suffix.length === id.length || id.charAt(id.length - suffix.length - 1) === '.')) { if (result !== null) return null; result = id }
-  if (result !== null) return result
-  for (const id of extensionIds) if (id === suffix) return id
-  for (const [alias, id] of legacyIds) if (alias.endsWith(suffix) && (suffix.length === alias.length || alias.charAt(alias.length - suffix.length - 1) === '.')) { if (result !== null) return null; result = id }
-  return result
+  return (bySuffix ??= suffixTable()).get(suffix) ?? null
+}
+let bySuffix: ReadonlyMap<string, string | null> | undefined
+function suffixTable(): ReadonlyMap<string, string | null> {
+  const table = new Map<string, string | null>()
+  const tails = (id: string): string[] => {
+    const result = [id]
+    for (let dot = id.indexOf('.'); dot >= 0; dot = id.indexOf('.', dot + 1)) result.push(id.substring(dot + 1))
+    return result
+  }
+  // A tail two canonical ids share is ambiguous and resolves to nothing,
+  // without falling through to the extension or legacy names.
+  for (const id of canonicalIds) for (const tail of tails(id)) table.set(tail, table.has(tail) ? null : id)
+  for (const id of extensionIds) if (!table.has(id)) table.set(id, id)
+  const legacy = new Map<string, string | null>()
+  for (const [alias, id] of legacyIds) for (const tail of tails(alias)) legacy.set(tail, legacy.has(tail) ? null : id)
+  for (const [tail, id] of legacy) if (!table.has(tail)) table.set(tail, id)
+  return table
 }

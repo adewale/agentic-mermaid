@@ -55,23 +55,27 @@ export function runRouteStateNoteStage(state: RouteStorage) {
  * straight-line orchestration of the numeric consumers, not a graph adapter
  * or an alternate layout algorithm. Final canvas/selection/title stay later. */
 export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
-
+  // A stage gated on a feature writes nothing without it: peer sizing,
+  // barycentre centring and fan-out emission each need a node with two edges
+  // at one end, and rank distance an edge longer than one rank. The fact is
+  // read from the authored edges when storage is built, not by running a stage.
+  const { fans, rankDistance } = state.features
   alignRouteLayers(state)
   observeRouteStage('alignLayerNodes', state)
-  equalizeRoutePeers(state)
-  observeRouteStage('equalizePeerNodeDimensions', state)
+  if (fans) equalizeRoutePeers(state)
+  observeRouteStage('equalizePeerNodeDimensions', state, fans)
   alignRoutePorts(state)
   observeRouteStage('alignPortLanes', state)
-  centerRoutePeers(state)
-  observeRouteStage('centerPeerBarycenters', state)
-  honorRouteRanks(state)
-  observeRouteStage('honorLinkRankDistance', state)
+  if (fans) centerRoutePeers(state)
+  observeRouteStage('centerPeerBarycenters', state, fans)
+  if (rankDistance) honorRouteRanks(state)
+  observeRouteStage('honorLinkRankDistance', state, rankDistance)
   bundleRoutePaths(state)
   observeRouteStage('bundleEdgePaths', state)
   clipRouteShapes(state)
   observeRouteStage('clipEdgeToShape', state)
-  emitRouteFanouts(state)
-  observeRouteStage('applySymmetricFanoutEmissions', state)
+  if (fans) emitRouteFanouts(state)
+  observeRouteStage('applySymmetricFanoutEmissions', state, fans)
   const parallel = routeParallelLanes(state, tracks)
   observeRouteStage('applySymmetricParallelEdgeLanes', state, parallel.ran)
   const duplicate = routeDuplicateLanes(state, parallel)

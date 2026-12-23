@@ -1,10 +1,9 @@
 import { decodeXML } from 'entities'
 import type { PaintRootRead } from '../../scene/direct-paint-emission.ts'
 import type { CommonDocumentRecipe } from '../../scene/drawing.ts'
-import { canonicalizeSceneNodeSerialization } from '../../scene/serialization.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { safeCssFontFamily } from '../../shared/css-font.ts'
-import { buildShadowDefs, buildStyleBlock, svgOpenTag, visitSvgOpenTagParts, visitSvgRootAttributeParts, type DiagramColors } from '../../theme.ts'
+import { buildStyleBlock, visitSvgOpenTagParts, visitSvgRootAttributeParts, type DiagramColors } from '../../theme.ts'
 import { appendCssImportReference, appendCssUrlReference } from '../../output-security.ts'
 
 
@@ -19,17 +18,6 @@ export function captureCommonHeader(input: CommonDocumentRecipe): CommonDocument
   if (font !== (colors.font ?? 'Inter') || colors.font !== undefined && safeCssFontFamily(colors.font) === undefined) throw new TypeError('Common header font disagrees with palette')
   for (const flag of [colors.shadow, colors.embedFontImport]) if (flag !== undefined && typeof flag !== 'boolean') throw new TypeError('Common header resource flags must be boolean')
   return input
-}
-
-/** Compile only this closed recipe through existing legitimate theme/font
- * constructors. Canonicalization sees the root tag alone, never the document.
- * No externally supplied SVG, CSS or root override is admitted by this API.
- */
-export function writeCommonHeader(recipe: CommonDocumentRecipe): string {
-  const root = canonicalizeSceneNodeSerialization(svgOpenTag(recipe.width, recipe.height, recipe.colors, recipe.transparent))
-  const style = buildStyleBlock(recipe.font, false, recipe.colors.shadow, recipe.colors.embedFontImport)
-  const shadow = buildShadowDefs(recipe.colors)
-  return `${root}\n${style}${shadow ? `\n<defs>${shadow}</defs>` : ''}`
 }
 
 /** Compiled only from the existing constructor-owned common recipe. The

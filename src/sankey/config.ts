@@ -141,5 +141,3 @@ export function resolveSankeyVisualConfig(frontmatter: MermaidFrontmatterMap = {
   return config
 }
 
-/** Documented sankey config keys wired by this family. */
-export const SANKEY_WIRED_CONFIG_FIELDS = ['width', 'height', 'linkColor', 'nodeAlignment', 'showValues', 'prefix', 'suffix', 'labelStyle', 'nodeWidth', 'nodePadding', 'nodeColors'] as const

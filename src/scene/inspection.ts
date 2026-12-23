@@ -446,7 +446,14 @@ export function scenePrimitiveSketchInk(primitive: ScenePaintGeometry): SketchPa
  * differently is replaced, in place and with the leaf's own ancestry, by the
  * marks its evidence reports, and its backdrop lines lie under every part. */
 export function inspectSketchedScenePaintGeometry(scene: SceneDoc, evidence: SketchPaintEvidence): ScenePaintGeometryInspection {
-  return inspectScene(scene, undefined, evidence)
+  const inspection = inspectScene(scene, undefined, evidence)
+  sketched.add(inspection)
+  return inspection
+}
+const sketched = new WeakSet<ScenePaintGeometryInspection>()
+/** Whether any primitive of the inspection carries sketched ink. */
+export function scenePaintSketched(inspection: ScenePaintGeometryInspection): boolean {
+  return sketched.has(inspection)
 }
 
 function inspectScene(scene: SceneDoc, retainText?: TextDetails, evidence?: SketchPaintEvidence): ScenePaintGeometryInspection {

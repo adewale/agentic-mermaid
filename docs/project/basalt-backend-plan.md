@@ -314,8 +314,14 @@ identity and text tables. Cell layout rules stay in `src/ascii/`.
    in common. Other families write boxes straight into the slab from a small
    set of kits (§4.3).
 4. **Route.** The 19 passes are ported, in order, onto slab and index
-   accessors. Each pass declares the features it acts on (parallel edges,
-   self-loops, bundles, notes); a graph without the feature skips the pass.
+   accessors. A pass tied to an authored feature is skipped when the graph
+   lacks it: parallel and duplicate edges, notes, bundles (`mergeEdges`),
+   peer sizing, centring and fan-out (no node with two edges at one end),
+   and rank distance. The other passes (route contracts, port lanes,
+   arrivals, obstacle rerouting, label settling, layer alignment and
+   clipping) act on any edge and always run. Measured over the real corpus,
+   the skips save 0.65% of render time; the remaining route cost belongs to
+   W5.4.
    Metric budgets are computed from counters the index maintains, not by
    re-measuring the whole graph after each pass.
 5. **Paint.** Each family emits paint operations. Shapes, connectors, markers,
@@ -634,7 +640,7 @@ flowchart TD
 | 0 | `oracle` | `eval/basalt/` differential harness | Dumps current geometry after each pass and at the end, per real diagram; compares with a slab; stage and edit benches |
 | 0 | `contracts` | `src/basalt/core/` interfaces only | Reviewed slab, table, index, paint-list and evidence interfaces; no behaviour |
 | 1 | `slab` | `src/basalt/core/slab`, `index`, `ids` | Property-tested store, write log and rollback, index queries equal to brute force |
-| 1 | `text` | `src/basalt/core/text` | Widths and breaks equal to today's measurement on the corpus |
+| 1 | `text` | `MeasuredTextTable` in `src/basalt/core/tables.ts` (the unshipped `core/text.ts` prototype was deleted) | Widths and breaks equal to today's measurement on the corpus |
 | 1 | `writer` | `src/basalt/svg` | Byte-identical SVG from recorded paint lists; security inspectors agree on the corpus |
 | 2 | `place` | `src/basalt/graph/place` | G1 after ELK for all nine ELK families; elkjs differential unchanged |
 | 2 | `route` | `src/basalt/graph/route` | G1 after each of the 19 passes; two agents may split pre-freeze and post-freeze passes |
@@ -1220,6 +1226,97 @@ if a family's Basalt path is not faster than its current one.
       105–113 MB to 82 MB.
     - **Later.** A terminal-native connector check built from the cell
       document can be added as its own package.
+
+19. PNG rasterises Basalt's SVG for the graph kit (owner decision, 23
+    December 2026). With the graph-kit switch on, the default PNG look for
+    the graph-kit families rasterises the SVG Basalt writes, as §4.2(9)
+    intends. It no longer draws a second time through the Scene adapter and
+    `renderer.ts`. PNG bytes may change; the PNG is checked against the
+    written SVG, not against the old drawing. The sketch looks, strict mode,
+    `verify`, layout JSON and the resolved-Scene API still use the Scene
+    adapter until a later decision.
+20. One admission for parsed input (owner decision, 23 December 2026).
+    `src/basalt/admission.ts`, the §4.5 "one way in" for a parsed Flowchart
+    or State diagram, is wired into the public render path. It replaces,
+    rather than adds to, the checks the current input preparation makes on
+    the same fields: caller data is copied once into owned data there and
+    trusted afterwards.
+
+21. One output cache (owner decision, 23 December 2026). A measurement of
+    every cache on the render path showed caching pays only for an exact
+    repeat of a source (20–39× faster). It costs about 7% on first renders
+    and 8–11% on each editing step. The position cache's tiers were behind
+    every cache incident: R3-1, R6-1, R7-1, an order-dependent test, and a
+    certificate leak between pipelines.
+    - The position, drawing and finished-output caches are replaced by one
+      output cache. It is keyed on the pipeline and the resolved request,
+      and stores plain data only: the SVG string and the receipt.
+    - The ELK layout cache and the SVG inspection cache are deleted.
+    - The colour caches and the normalized-source cache stay, because they
+      measurably pay. Marker facts and the text caches may move to request
+      scope if that measures no worse.
+    - A layout or `verify` call followed by an SVG render of the same text
+      no longer shares geometry.
+    - G7(b) compares two output-cache hits, for every family, including
+      those served by staged producers.
+22. Fix a layout crash outside Basalt (owner decision, 23 December 2026).
+    The user-issue diagram `beautiful-mermaid-133` with one added edge
+    (`Top --> Bot`) throws `LayoutMetricBudgetError` ("Layout pass
+    'alignPortLanes' worsened straight from 1 to 0"). It does so at 9dd3e47
+    too. It is fixed on this branch as a crash on real input.
+
+23. Paint envelopes derived once, at recording (owner decision, 23
+    December 2026). This completes decision 16's "derive paint geometry
+    once".
+    - **How.** The writer formats each element's numbers once as it records
+      the element. It computes the element's painted envelope (stroke and
+      markers included) from those formatted values, and stores it in a
+      column beside the element.
+    - **The viewBox** is the union of that column, so it is known before the
+      header is written.
+    - **The checker** reads the same column for containment, overlap,
+      crossing and marker checks, and no longer re-derives envelopes. One
+      envelope function remains.
+    - **Tests.** A test checks the function against the rendered ink of real
+      diagrams, in place of a second implementation at run time. Seeded
+      defect tests plant the defect in the producer, before recording,
+      because nothing writes the slab between recording and writing.
+    - **G1.** SVG stays byte-identical. A viewBox change on any real diagram
+      is reported rather than committed.
+
+24. Request-count ceilings stay (owner decision, 23 December 2026). With the
+    switch on, eight families exceed their G8 request-count ceiling. Flowchart
+    makes 53 requests against 43, because the bundler splits code the Basalt
+    kits share into many small chunks. Their byte ceilings are met. The
+    ceilings are not raised. The cutover packages each Basalt kit as one
+    chunk, so that switching on adds one or two requests per family.
+25. Verification gates (owner decision, 23 December 2026). This amends
+    decision 6.
+    - **G1 is split in two.**
+      - **G1a (gate).** Over the real diagrams and one-step variants of each
+        (an added edge, an added isolated node): no crash, content conserved
+        (every source element drawn once), hard rubric metrics zero, and no
+        certificate worse than its baseline unless listed. A render error
+        fails the gate; it is not hashed as output.
+      - **G1b (gate on classification).** Every byte difference from the
+        baseline is classified:
+        - numeric within 1e-6, which passes;
+        - geometric with invariants and `quality:impact` unchanged, which
+          passes once the owner approves it by name;
+        - worse on a real diagram, which needs `layout-tradeoff-approved`.
+    - **Decision 6 is amended.** Phase A no longer requires exact
+      reproduction. A difference is reported with its class and approved,
+      not engineered away.
+    - **G4 is extended (gate).** Each pipeline gives identical bytes and
+      receipts with itself:
+      - repeated renders, cold and warm caches;
+      - different call orders, including layout, `verify` and PNG before
+        SVG;
+      - after a caller writes to returned values.
+    - **Diagnostics, not gates:** the one-ulp perturbation run, seeded-defect
+      kill rates, and geometry stability under edits. Generated or variant
+      inputs block only on invariant breaks: crash, lost content, or an
+      unreadable or uncertified drawing.
 
 ## 11. Sources
 
