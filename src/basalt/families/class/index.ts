@@ -7,13 +7,16 @@ import { admitClassModel, type ClassModel } from './model.ts'
 import { assertClassMarkerInk } from './marker-ink.ts'
 import { type ClassPaintContext, drawBasaltClass } from './paint.ts'
 import { type ClassPlacement, classMarkersAdmitted, emptyClassPlacement, placeClass, placeClassTitle } from './place.ts'
-import { finishClass } from './route.ts'
+import { positionedClassView } from './positioned.ts'
+import { ClassDecline, finishClass } from './route.ts'
 import { createClassWork } from './surfaces.ts'
 import type { DrawingDocument, DrawingFactory } from '../../../scene/drawing.ts'
+import type { PositionedClassDiagram } from '../../../class/types.ts'
 
 export type { ClassModel } from './model.ts'
 export type { ClassPlacement } from './place.ts'
 export { ClassDecline } from './route.ts'
+export { positionedClassView } from './positioned.ts'
 
 /** Internal entry, not wired into the public API: the class family on
  * Basalt's own data through finishing and marker admission (cards, frames,
@@ -59,3 +62,17 @@ export function placeClassModel(model: ClassModel): ClassPlacement {
 export function basaltClassDrawing(placement: ClassPlacement) {
   return <T>(marks: DrawingFactory<T>, ctx: ClassPaintContext): DrawingDocument<T> => drawBasaltClass(marks, placement, ctx)
 }
+
+const placements = new WeakMap<object, ClassPlacement>()
+/** The public class layout from Basalt: the positioned view of its
+ * placement, which stays retained for the drawing; undefined when Basalt
+ * declines the input. */
+export function basaltClassLayout(ctx: FamilyLayoutContext): PositionedClassDiagram | undefined {
+  let placement: ClassPlacement
+  try { placement = layoutBasaltClass(ctx).placement } catch (error) { if (error instanceof ClassDecline) return undefined; throw error }
+  const positioned = positionedClassView(placement)
+  placements.set(positioned, placement)
+  return positioned
+}
+/** The Basalt placement a positioned class view was made from. */
+export const retainedClassPlacement = (positioned: object): ClassPlacement | undefined => placements.get(positioned)
