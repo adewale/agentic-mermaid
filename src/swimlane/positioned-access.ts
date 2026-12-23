@@ -10,8 +10,8 @@ import { bundledLabelCandidates } from '../layout/passes/bundled-labels.ts'
 import { labelTouchesNeighborRoute } from '../layout/passes/parallel-lanes.ts'
 import { translateGeometryToNonNegativeOrigin } from '../layout/route-geometry.ts'
 import type { PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph } from '../types.ts'
-import type { SwimlaneAccess } from './access.ts'
-import { assembleSwimlaneFinal, positionedSwimlaneEdge } from './controller.ts'
+import type { SwimlaneAccess } from '../basalt/swimlane/access.ts'
+import { assembleSwimlaneFinal, positionedSwimlaneEdge } from '../basalt/swimlane/controller.ts'
 
 /** The actual Swimlane final root constructor. Its field programme records
  * emission order, never a second set of geometry values. Header safety and

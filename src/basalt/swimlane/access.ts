@@ -1,10 +1,10 @@
-import type { swimlanePartitions } from './model.ts'
-import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from '../types.ts'
-import type { Rectangle } from '../shared/rectangle.ts'
-import type { ResolvedRenderStyle } from '../styles.ts'
-import type { ShapeRoutingInput } from '../shape-outline.ts'
-import type { layoutElkGraphPlacementSync } from '../layout-engine.ts'
-import type { BundledLabelCandidate } from '../layout/passes/bundled-labels.ts'
+import type { swimlanePartitions } from '../../swimlane/model.ts'
+import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from '../../types.ts'
+import type { Rectangle } from '../../shared/rectangle.ts'
+import type { ResolvedRenderStyle } from '../../styles.ts'
+import type { ShapeRoutingInput } from '../../shape-outline.ts'
+import type { layoutElkGraphPlacementSync } from '../../layout-engine.ts'
+import type { BundledLabelCandidate } from '../../layout/passes/bundled-labels.ts'
 import type { SwimlaneFieldWrite } from './controller.ts'
 
 export type SwimlaneFrame = Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>

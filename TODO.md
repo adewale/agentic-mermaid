@@ -375,6 +375,15 @@ gone from code and current docs. Dated documents may keep old words.
   render and a Basalt render of one graph reuse one ELK result; give Basalt
   its own store only when the old graph path is gone.
 
+- [ ] **TRANS-8 — Swimlane's original path on Basalt's lane controller**
+  (`todo`). The lane controller (`basalt/swimlane/lanes.ts`, with its retry
+  controller and access contract beside it) is Basalt's. The Swimlane family
+  and flowcharts with `layout: swimlane` still draw through the original
+  path, `swimlane/layout.ts`, which runs that controller on positioned
+  records (`swimlane/positioned-access.ts`). At the Swimlane cutover delete
+  both, then specialize the controller to Basalt's slab and drop the generic
+  `SwimlaneAccess` contract.
+
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word
   (see the CHANGELOG). One remains because another repository reads it: the
