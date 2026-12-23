@@ -313,7 +313,7 @@ describe('built-in Scene cross-checks', () => {
     expect(() => admitSceneDocument(admitted, 'internal', true)).toThrow(/terminalProjection/)
   })
 
-  test('render skips them unless scene assertions are on; verify, strict renders and ASCII always run them', async () => {
+  test('render skips them unless scene assertions are on; verify and strict renders always run them; ASCII never lowers a Scene', async () => {
     // A lowering that stores a connector projection disagreeing with the one
     // derived from its own semantics. Fresh processes control the variable the
     // test preload sets.
@@ -333,11 +333,11 @@ describe('built-in Scene cross-checks', () => {
     const defect = (defaultRender: string) => [{ code: 'INTERNAL_ERROR', reason: expect.stringMatching(projectionMismatch), defaultRender }]
     const off = await probe(false)
     expect(off.render).toBe('rendered')
-    // Strict layout safety, verify and the ASCII connector projection, which
-    // all rely on the derived facts, still cross-check them.
+    // Strict layout safety and verify rely on the derived facts and still
+    // cross-check them. A built-in terminal render reads no Scene at all.
     expect(off.strict).toMatch(projectionMismatch)
     expect(off.verify).toEqual(defect('succeeds-unchecked'))
-    expect(off.ascii).toContain('TERMINAL_CONNECTOR_PROJECTION_UNAVAILABLE')
+    expect(off.ascii.filter(code => code.startsWith('TERMINAL_CONNECTOR_'))).toEqual([])
     expect(off.retainedBefore).toBe('rendered')
     expect(off.retainedAfter).toMatch(projectionMismatch)
     const on = await probe(true)

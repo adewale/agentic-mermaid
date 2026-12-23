@@ -235,8 +235,8 @@ The synchronous `agentic-mermaid/browser` entry remains an all-in-one bundle.
 
 `am render --options` accepts the same `graphLayout` object. Mermaid source configuration is preserved and is
 not an alias for these options. Terminal-cell placement retains its family
-rules; optional graphical companions and Architecture's pixel placement honor
-these preferences. See [graph placement](https://github.com/adewale/agentic-mermaid/blob/main/docs/design/system/layout-backends.md) for
+rules; Architecture's placement and extension families' graphical connector
+companions honor these preferences. See [graph placement](https://github.com/adewale/agentic-mermaid/blob/main/docs/design/system/layout-backends.md) for
 qualification and comparative measurement.
 
 ## Resolved paths and text

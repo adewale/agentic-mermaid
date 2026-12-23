@@ -56,6 +56,19 @@ read **Breaking changes** before upgrading.
     `'native'`;
   - the upstream family index marks a header Agentic Mermaid draws with
     `agenticStatus: 'builtin'`, was `'native'`.
+- **Terminal receipts carry no pixel connector evidence for built-in
+  families.** `renderMermaidASCIIWithReceipt` no longer computes a pixel
+  layout and Scene to describe connectors the terminal does not draw:
+  `terminalStyle.connectorProjection.evidence` is `'not-evaluated'` (was
+  `'scene'`, with pixel route points), and the receipt, `terminalStyle`,
+  `onProjectionDiagnostic` and `renderMermaidASCIIWithMeta` warnings no
+  longer report `TERMINAL_CONNECTOR_*` diagnostics. `layoutDecisions` no
+  longer lists a `'companion'` placement: it is absent for families whose
+  cells are placed by their own rules, and Architecture lists only the
+  `'primary'` placement it projects into cells. Terminal text and
+  `layoutCertification` are unchanged. Extension families still receive the
+  admitted Scene connector projection. A fully consumed terminal render of
+  the real diagrams takes 0.40× the time cold and 0.49× warm.
 
 ### Added
 
