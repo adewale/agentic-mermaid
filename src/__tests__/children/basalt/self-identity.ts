@@ -16,14 +16,18 @@ import { layoutMermaidWithReceipt, renderMermaidPNG, renderMermaidSVGWithReceipt
 import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
 import { readFileSync } from 'node:fs'
 import { onOriginalPath } from '../../helpers/original-path.ts'
+import '../../../basalt/graph-kit.ts'
+import { basaltGraphKitSelection, selectBasaltGraphKit } from '../../../render-options-snapshot.ts'
 
 const [pipeline, order, file] = process.argv.slice(2) as [string, string, string]
+const withSelection = <T>(next: 'flowchart-state' | 'kit', run: () => T): T => { const s = basaltGraphKitSelection(); selectBasaltGraphKit(next); try { return run() } finally { selectBasaltGraphKit(s) } }
 const PIPELINES: Record<string, <T>(run: () => T) => T> = {
   current: run => onOriginalPath(run),
-  basalt: run => run(),
+  default: run => withSelection('flowchart-state', run),
+  basalt: run => withSelection('kit', run),
   staged: run => onOriginalPath(() => withBasaltPublicSvg(run)),
 }
-const on = PIPELINES[pipeline]!, other = PIPELINES[pipeline === 'current' ? 'basalt' : 'current']!
+const on = PIPELINES[pipeline]!, other = PIPELINES[pipeline === 'current' ? 'default' : 'current']!
 
 const outcome = <T>(run: () => T): { value?: T; text: string } => {
   try { const value = run(); return { value, text: JSON.stringify(value) } } catch (error) { return { text: `error: ${(error as Error).name}: ${(error as Error).message}` } }

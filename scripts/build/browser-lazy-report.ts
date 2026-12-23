@@ -178,11 +178,13 @@ const INPUT_DEMANDS: readonly RegExp[] = [
   /^src\/elk-layered\/kernel\/layout\.ts$/,
   /node_modules\/elkjs\//,
 ]
-// The graph-kit switch (Basalt plan decision 14) adds one more edge: with it
-// on, the loaded family's resolveNativeGraphicalRenderer fetches its Basalt
-// entry. That edge is the family module's own dynamic import, or, for a
-// family module that names none (Flowchart, State), the shared graph entry's
-// in native-graphical.ts. With the switch off neither is taken.
+// The graph-kit switch (Basalt plan decision 14) adds one more edge: for a
+// family it selects, the loaded family's resolveNativeGraphicalRenderer
+// fetches its Basalt entry. That edge is the family module's own dynamic
+// import, or, for a family module that names none (Flowchart, State), the
+// shared graph entry's in native-graphical.ts. For any other family neither
+// is taken. By default ('flowchart-state', decision 26) it selects Flowchart
+// and State; 'kit' selects every graph-kit family and 'current' none.
 const SHARED_GRAPH_RESOLVER = 'src/browser-lazy/native-graphical.ts'
 const dynamicTargets = (input: string): string[] => (metafile.inputs[input]?.imports ?? []).filter(imported => imported.kind === 'dynamic-import').map(imported => imported.path)
 const outputOfInput = new Map<string, string>()
@@ -227,7 +229,8 @@ function renderClosure(roots: readonly string[]): string[] {
 // baseline.
 const elkConstructorOutputs = outputNames.filter(path => Object.keys(metafile.outputs[path]!.inputs).some(input => /^src\/elk-solver(?:\.lazy)?\.ts$/.test(input) || (MEASURE_ONLY && /^src\/elk-constructor(?:\.lazy)?\.ts$/.test(input))))
 if (elkConstructorOutputs.length === 0) throw new Error('ELK implementation has no emitted solver seam')
-type SwitchSetting = 'off' | 'on'
+type SwitchSetting = 'current' | 'flowchart-state' | 'kit'
+const switchTakes = (id: BrowserBuiltinFamilyId, setting: SwitchSetting) => setting === 'kit' || (setting === 'flowchart-state' && (id === 'flowchart' || id === 'state'))
 interface RenderPath {
   /** Static closure plus the dynamic chunks the render path takes; ELK when it reaches the solver seam. */
   files: string[]
@@ -236,25 +239,27 @@ interface RenderPath {
   elk: boolean
 }
 function renderPath(id: BrowserBuiltinFamilyId, setting: SwitchSetting): RenderPath {
-  const roots = [entry, renderCore, familyOutputs[id], ...(setting === 'on' ? switchTargets(id).filter(target => !INPUT_DEMANDS.some(pattern => pattern.test(target))).map(outputFor) : [])]
+  const roots = [entry, renderCore, familyOutputs[id], ...(switchTakes(id, setting) ? switchTargets(id).filter(target => !INPUT_DEMANDS.some(pattern => pattern.test(target))).map(outputFor) : [])]
   const reached = renderClosure(roots)
   const elk = elkConstructorOutputs.some(path => reached.includes(path))
   const files = elk ? staticClosure([...reached, elkOutput]) : reached
   return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk }
 }
 // The ceilings judge the path a default render takes: the switch setting of
-// the measured checkout. The other setting is reported for the cutover.
+// the measured checkout. The whole kit (or, at 'kit', none) is reported for
+// the cutovers still to come.
 async function graphKitSwitchSetting(): Promise<SwitchSetting> {
   try {
-    const snapshot = await import(pathToFileURL(join(ROOT, 'src/render-options-snapshot.ts')).href) as { basaltGraphKitSelected?: () => boolean }
-    return snapshot.basaltGraphKitSelected?.() ? 'on' : 'off'
+    const snapshot = await import(pathToFileURL(join(ROOT, 'src/render-options-snapshot.ts')).href) as { basaltGraphKitSelection?: () => SwitchSetting; basaltGraphKitSelected?: () => boolean }
+    // A checkout before the Flowchart and State cutover had an on/off switch.
+    return snapshot.basaltGraphKitSelection?.() ?? (snapshot.basaltGraphKitSelected?.() ? 'kit' : 'current')
   } catch (error) {
     if (!MEASURE_ONLY) throw error
-    return 'off'
+    return 'current'
   }
 }
 const defaultSwitch = await graphKitSwitchSetting()
-const otherSwitch: SwitchSetting = defaultSwitch === 'on' ? 'off' : 'on'
+const otherSwitch: SwitchSetting = defaultSwitch === 'kit' ? 'current' : 'kit'
 const defaultPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, renderPath(id, defaultSwitch)])) as Record<BrowserBuiltinFamilyId, RenderPath>
 const otherPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, renderPath(id, otherSwitch)])) as Record<BrowserBuiltinFamilyId, RenderPath>
 const familyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, defaultPaths[id].files])) as Record<BrowserBuiltinFamilyId, string[]>
@@ -402,8 +407,8 @@ const report = {
       },
     ]),
   ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; elk: boolean }>,
-  // Informational: the budgeted closure with the graph-kit switch set the
-  // other way, for the cutover that flips it.
+  // Informational: the budgeted closure with the graph-kit switch set to
+  // `otherSwitch`, for the cutovers still to come.
   switchedFamilies: {
     graphKitSwitch: otherSwitch,
     families: Object.fromEntries(

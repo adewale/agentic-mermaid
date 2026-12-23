@@ -299,9 +299,7 @@ describe('persistent preview worker queue', () => {
     } finally { h.client.dispose() }
   })
 
-  // Open Basalt bug: a viewport-fitted Flowchart drawn by Basalt reports no
-  // layoutOptimization.selected candidate in its receipt.
-  test.todoIf(process.env.AM_TEST_BACKEND === 'basalt')('editor Flowchart fitting respects source wrapping, swimlanes and explicit graph options in verified previews', async () => {
+  test('editor Flowchart fitting respects source wrapping, swimlanes and explicit graph options in verified previews', async () => {
     const h = workerHarness(), adapter = createBrowserEditorAdapter(() => h.client)
     const dependencies = { allowedFields: adapter.SHARED_RENDER_OPTION_FIELDS, validate: adapter.validateSerializableRenderOptions, resolvePaletteInput: () => '' }
     const pane = { fitLabelsToPane: true, paneWidth: 320, paneHeight: 480 }

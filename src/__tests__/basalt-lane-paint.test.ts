@@ -32,7 +32,7 @@ const body = 'subgraph One[Long actual first lane header]\nA[Alpha]\nend\nsubgra
 
 const cases = ['LR', 'RL', 'TD', 'BT'].flatMap(direction => [13.125, 13.141592653589793].map(padding => ({ direction, padding, shadow: false })))
 
-test('finished paint binding is conditional on actual advances, font ink and final presentation', () => {
+test('finished paint binding applies the Scene certificate\'s text rule and is conditional on final presentation', () => {
   const ascii = 'flowchart LR\nA[Alpha] --> B[Beta]'
   const profile: TextMeasurementProfile = { id: 'test:bound-fitted-profile', version: '1.0.0', measure: input => input.text.length * input.fontSize * 0.8 }
   const fixtures: Array<{ source: string; complete: boolean; options?: RenderOptions; profile?: TextMeasurementProfile }> = [
@@ -42,16 +42,20 @@ test('finished paint binding is conditional on actual advances, font ink and fin
     { source: ascii, options: { font: "'Share Tech Mono', monospace" }, complete: true },
     { source: 'flowchart LR\nA["`plain `code` text`"] --> B[Beta]', complete: true },
     { source: 'flowchart LR\nA["<b>Bold</b> normal"] --> B[Beta]', complete: true },
-    { source: 'flowchart LR\nA[界] --> B[Beta]', complete: false },
-    { source: ascii, options: { font: 'Arial' }, complete: false },
-    { source: ascii, options: { font: 'Arial, Inter' }, complete: false },
+    // Unfitted text outside the measured ink domain is the original's own
+    // unverified issue, not an unfinished binding.
+    { source: 'flowchart LR\nA[界] --> B[Beta]', complete: true },
+    // Fitted text in another face, or in italics, is measured as the Scene
+    // certificate measures it; its limitations name what the allowance omits.
+    { source: ascii, options: { font: 'Arial' }, complete: true },
+    { source: ascii, options: { font: 'Arial, Inter' }, complete: true },
     // Real fixture mermaid-6138. Both resvg rasterizers draw an unquoted
     // generic family in their default family, bundled Inter; a quoted name is
     // a family lookup, and a later bundled face would change the allowance.
     { source: "%%{init: {'fontFamily': 'monospace'}}%%\n" + ascii, complete: true },
-    { source: ascii, options: { font: "'monospace'" }, complete: false },
-    { source: ascii, options: { font: 'monospace, Caveat' }, complete: false },
-    { source: 'flowchart LR\nA["<i>Italic</i> normal"] --> B[Beta]', complete: false },
+    { source: ascii, options: { font: "'monospace'" }, complete: true },
+    { source: ascii, options: { font: 'monospace, Caveat' }, complete: true },
+    { source: 'flowchart LR\nA["<i>Italic</i> normal"] --> B[Beta]', complete: true },
     { source: ascii, options: { shadow: true }, complete: false },
     { source: ascii, options: { embedFontImport: true }, complete: false },
   ]
@@ -72,7 +76,7 @@ test('finished paint binding is conditional on actual advances, font ink and fin
       expect(result.paint.viewport).toEqual(expectedPaint.viewport)
       expect(result.paint.coverage).toEqual(expectedPaint.coverage)
     }
-    if (fixture.source.includes('界')) expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(true)
+    if (fixture.source.includes('界')) expect(result.paint.issues).toEqual([expect.objectContaining({ code: 'OUTPUT_SCOPE', id: 'node-label:A', message: expect.stringContaining("U+754C '界'") })])
   }
   const output = writeCertifiedColdRouteGraphSvg(ascii, { embedFontImport: false }, {}).output
   expect(writeGraphDocument(output.inputs.recorded).paintRead!.complete).toBe(false)

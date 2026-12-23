@@ -30,7 +30,7 @@ test('a throwing nested staging scope restores the enclosing selection and the d
 for (const scenario of ['bypass', 'assertions']) test(`strong Scene, sketch PNG and layout-consumer requests take Basalt's layout but not its SVG writer (${scenario})`, async () => {
   const child = await run(process.execPath, [program, 'native', scenario], { ...options, env: { ...options.env, ...(scenario === 'assertions' ? { AGENTIC_MERMAID_SCENE_ASSERTIONS: '1' } : {}) } })
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  expect(JSON.parse(child.stdout)).toEqual({ bypasses: scenario === 'assertions' ? 4 : 3 })
+  expect(JSON.parse(child.stdout)).toEqual({ bypasses: 3, plainWritten: true })
 })
 
 test('with the graph kit on, a default-look PNG rasterises the SVG Basalt writes and other looks lower a Scene', async () => {
