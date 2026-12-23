@@ -50,6 +50,10 @@ for (const entry of cases) {
       assert.deepEqual(actual, expected)
     }
     finally { inheritDirectDrawing(originalSource, lower) }
+    // A warm request is answered from the output cache under the producer
+    // installed when it was made, before any stage runs: the late replacement
+    // is never installed and draws nothing.
+    if (late && warm > 0) { assert.equal(calls, 0); continue }
     assert.equal(calls, 1)
     assert.equal(directDrawingOf(lower), producer)
     const reads: string[] = []

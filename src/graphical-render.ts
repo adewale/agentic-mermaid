@@ -313,7 +313,8 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
   consumeLayout?.validate(request)
   const staged = stagedRendererFor(request, consumeLayout)
   // The pipeline is part of the key: its producers' receipts may differ.
-  const key = consumeLayout ? undefined : graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout(), basaltGraphKitSelected()])
+  const pipeline = () => [servingStagedRenderer(staged), stagedGraphLayout(), basaltGraphKitSelected()]
+  const key = consumeLayout ? undefined : graphicalOutputKey(request, pipeline())
   const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
   if (cached) return graphicalOutputArtifact(request, cached)
   const securityDiagnostics: OutputSecurityDiagnostic[] = []
@@ -321,7 +322,7 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
   if (key === undefined) return graphicalSvgArtifact(request, rendered, securityDiagnostics)
   const layoutCertification = Object.hasOwn(rendered, 'layoutCertification') ? rendered.layoutCertification : undefined
   const evidence = layoutOptimization()?.layoutOptimizationEvidenceOf(request)
-  return graphicalOutputArtifact(request, retainGraphicalOutput(key, {
+  return graphicalOutputArtifact(request, retainGraphicalOutput(key, graphicalOutputKey(request, pipeline()), {
     svg: rendered.svg, securityDiagnostics, layoutDecisions: graphLayoutDecisionsOf(request),
     ...(layoutCertification ? { layoutCertification } : {}), ...(evidence ? { layoutOptimization: evidence } : {}),
   }))

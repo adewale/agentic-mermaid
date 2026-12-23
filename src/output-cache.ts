@@ -16,6 +16,7 @@ import { resolvedRequestKey } from './positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from './render-contract.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { isBuiltInBackend } from './scene/backend.ts'
+import { directDrawingOf } from './scene/drawing.ts'
 import type { PaintLayoutCertification } from './scene/paint-certification.ts'
 
 /** A finished graphical render: its secured SVG and the evidence its receipt
@@ -34,7 +35,8 @@ const MAX_WEIGHT = 32 * 1024 * 1024
 const outputs = new WeightedLru<string, GraphicalOutput>(MAX_ENTRIES, MAX_WEIGHT)
 
 // Small numbers for the objects a key must tell apart by identity: the
-// pipeline's staged producers, the family descriptor and the paint backend.
+// pipeline's staged producers, the family descriptor, its drawing producer
+// and the paint backend.
 const identities = new WeakMap<object, number>()
 let nextIdentity = 1
 function identityOf(value: object | null | undefined): number {
@@ -55,7 +57,8 @@ export function graphicalOutputKey(request: ResolvedRenderRequest, pipeline: rea
   if (plan.backend && !isBuiltInBackend(plan.backend.backend)) return bypass('host-backend')
   const resolved = resolvedRequestKey(request)
   if ('bypass' in resolved) return bypass(resolved.bypass)
-  const parts = [...pipeline.map(part => typeof part === 'boolean' ? Number(part) : identityOf(part)), identityOf(plan.family), identityOf(plan.backend?.backend), request.output, sceneAssertionsEnabled(request) ? 1 : 0]
+  const parts = [...pipeline.map(part => typeof part === 'boolean' ? Number(part) : identityOf(part)), identityOf(plan.family), identityOf(directDrawingOf(plan.family.lowerScene)),
+    identityOf(plan.backend?.backend), request.output, sceneAssertionsEnabled(request) ? 1 : 0]
   return `${parts.join('|')}|${resolved.key}`
 }
 
@@ -70,11 +73,15 @@ export function cachedGraphicalOutput(key: string): GraphicalOutput | undefined 
   return output
 }
 
-/** Keep an owned, frozen copy of a finished render's output and evidence. */
-export function retainGraphicalOutput(key: string, output: GraphicalOutput): GraphicalOutput {
+/** Keep an owned, frozen copy of a finished render's output and evidence.
+ * `finished` is the request's key once the render is done: a producer or
+ * pipeline that changed while it ran makes it differ from the key looked up,
+ * and then the output is not stored under either. */
+export function retainGraphicalOutput(key: string, finished: string | undefined, output: GraphicalOutput): GraphicalOutput {
   const owned = frozenCopy(output) as GraphicalOutput
   const weight = key.length * 2 + owned.svg.length * 2 + 4096
-  if (weight > MAX_WEIGHT) observeCache('graphical-output', 'store-skipped', 'weight-limit')
+  if (finished !== key) observeCache('graphical-output', 'store-skipped', 'changed-producer')
+  else if (weight > MAX_WEIGHT) observeCache('graphical-output', 'store-skipped', 'weight-limit')
   else outputs.set(key, owned, weight)
   return owned
 }
