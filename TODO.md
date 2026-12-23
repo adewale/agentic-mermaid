@@ -359,6 +359,21 @@ gone from code and current docs. Dated documents may keep old words.
   `plan.family.layout` with the hook table. Point it at the new modules with
   the id check `basalt/graph/resolved-produce.ts` uses, then drop the
   re-exports.
+- [ ] **TRANS-9 — Graph placement setup re-exported by `layout-engine.ts`**
+  (`todo`). The placement input (ELK graph construction, port hints, state
+  note room) moved to `basalt/graph/place/setup.ts` and the candidate policy
+  (production, degradation ladder, strategy recipes, order improvement, title
+  preference) to `basalt/graph/place/candidates.ts`; the old pipeline imports
+  them from there. `layout-engine.ts` re-exports `prepareGraphPlacement`,
+  `buildRoutePortHints`, `placementPortPitches`, `ELK_PORT_SPACING`,
+  `graphPlacementSetup`, `graphCandidatePolicy`, `graphPlacementRoutingSetup`,
+  `groupsNarrowerThanTitlesBy` and `prepareGraphLayoutText` for
+  `basalt/svg/direct-rectangle.ts`, `basalt/swimlane/place.ts`,
+  `basalt/graph/route/ports.ts` and `usecase/layout.ts`. Point those at the
+  new modules, then drop the re-exports. Basalt's placement cache still keys
+  and stores through `elk-instance.ts`, shared with the old path so a public
+  render and a Basalt render of one graph reuse one ELK result; give Basalt
+  its own store only when the old graph path is gone.
 
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word

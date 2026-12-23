@@ -1,4 +1,5 @@
-import { graphCandidateProduction, graphPlacementDegradations, prepareGraphPlacement, graphPlacementRoutingSetup } from '../../layout-engine.ts'
+import { prepareGraphPlacement } from './place/setup.ts'
+import { graphCandidateProduction, graphPlacementDegradations, graphPlacementRoutingSetup } from './place/candidates.ts'
 import { resolveRenderStyle } from '../../styles.ts'
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import { DeferredDependencyError } from '../../layout/certification-error.ts'
