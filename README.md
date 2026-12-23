@@ -228,6 +228,10 @@ syntax examples and compatibility notes.
 - [`examples/mcp-vs-cli-complex-diagrams.ts`](https://github.com/adewale/agentic-mermaid/blob/main/examples/mcp-vs-cli-complex-diagrams.ts)
 - [`examples/agent-improve-auth-flow.ts`](https://github.com/adewale/agentic-mermaid/blob/main/examples/agent-improve-auth-flow.ts)
 
+## Related projects
+
+- [Rayner](https://github.com/adewale/rayner), a sister project, turns a diagram into a step-by-step explanation. Each step marks parts of a captured Agentic Mermaid diagram from the state of a model you can test. Each project works without the other.
+
 ## Contributing and reporting bugs
 
 [Report a bug](https://github.com/adewale/agentic-mermaid/issues) with the Mermaid source, render options and the result you expected. For changes to the project, read the [contributor instructions](https://github.com/adewale/agentic-mermaid/blob/main/CLAUDE.md) for implementation and testing rules.
