@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib'
 import { decodeXML } from 'entities'
@@ -22,7 +22,7 @@ interface OutputRecord {
   inputs: Record<string, { bytesInOutput: number }>
 }
 interface Metafile {
-  inputs: Record<string, unknown>
+  inputs: Record<string, { imports: ImportRecord[] }>
   outputs: Record<string, OutputRecord>
 }
 interface TransferSize {
@@ -144,11 +144,6 @@ const staticFamilyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, 
 // costs every family at once, so the per-PR delta judges it on its own.
 const sharedCoreFiles = staticFamilyFiles[MEASURED_FAMILY_IDS[0]!]!.filter(file => !initialFiles.includes(file) && MEASURED_FAMILY_IDS.every(id => staticFamilyFiles[id].includes(file)))
 const elkFiles = staticClosure([elkOutput])
-const observedElkFamilies = MEASURED_FAMILY_IDS.filter(id => staticFamilyFiles[id].includes(elkOutput) || elkLoaders.some(loader => staticFamilyFiles[id].includes(loader)))
-// Preserve the existing default-render payload contract: ELK consumers still
-// pay for ELK when it is selected. Also report the static closure so
-// demand loading cannot masquerade as a smaller default ELK render.
-const familyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, staticClosure([entry, renderCore, familyOutputs[id], ...(observedElkFamilies.includes(id) ? [elkOutput] : [])])])) as Record<BrowserBuiltinFamilyId, string[]>
 const yamlOutputs = outputNames.filter(path => Object.keys(metafile.outputs[path]!.inputs).some(input => input.includes('node_modules/yaml/')))
 if (yamlOutputs.length === 0) throw new Error('YAML parser has no emitted implementation')
 const yamlRuntimeOutputs = outputNames.filter(path => Object.hasOwn(metafile.outputs[path]!.inputs, 'src/shared/mermaid-yaml-runtime.ts'))
@@ -158,14 +153,113 @@ const yamlProviderOutputs = yamlRuntimeOutputs.length ? yamlRuntimeOutputs : yam
 const yamlFiles = staticClosure(yamlProviderOutputs)
 if (yamlOutputs.some(path => !yamlFiles.includes(path))) throw new Error('YAML provider closure omits part of its parser')
 
-// A family can still demand ELK after its initial static download. Preserve
-// that transfer in the existing ceilings, deriving consumers from the emitted
-// solver seam rather than maintaining a second family roster. The older
-// non-lazy provider also identifies consumers when measuring a baseline.
+// What a render fetches is the family's static closure plus every chunk its
+// render path then imports dynamically. Dynamic imports are followed unless
+// their target is one of these input-conditional demands, which a render
+// fetches only for an input or option that needs it: frontmatter (YAML,
+// budgeted in full below), an HTML5 named reference, a dense graph, a
+// flowchart with `layout: swimlane`, a stateDiagram's comments (the State
+// family chunk), a parser error's positions, `layoutOptimization`,
+// `fontMetrics: 'bundled-inter'`, a non-default backend, and ELK (budgeted
+// below for every family whose path reaches its solver seam). A new dynamic
+// chunk therefore counts against the ceiling until it is named here.
+const INPUT_DEMANDS: readonly RegExp[] = [
+  /^src\/shared\/mermaid-yaml-runtime\.ts$/,
+  /node_modules\/yaml\//,
+  /node_modules\/entities\/dist\/[^/]+\/decode\.js$/,
+  /^src\/shared\/edge-crossings-indexed\.ts$/,
+  /^src\/swimlane\/layout\.ts$/,
+  /^src\/basalt\/swimlane\/lanes\.ts$/,
+  /^src\/browser-lazy\/families\/[^/]+\.ts$/,
+  /^src\/shared\/parser-source\.ts$/,
+  /^src\/layout\/optimization-runtime\.ts$/,
+  /^src\/inter-metrics-kernel\.ts$/,
+  /^src\/scene\/builtin-backends\.ts$/,
+  /^src\/elk-layered\/kernel\/layout\.ts$/,
+  /node_modules\/elkjs\//,
+]
+// The graph-kit switch (Basalt plan decision 14) adds one more edge: with it
+// on, the loaded family's resolveNativeGraphicalRenderer fetches its Basalt
+// entry. That edge is the family module's own dynamic import, or, for a
+// family module that names none (Flowchart, State), the shared graph entry's
+// in native-graphical.ts. With the switch off neither is taken.
+const SHARED_GRAPH_RESOLVER = 'src/browser-lazy/native-graphical.ts'
+const dynamicTargets = (input: string): string[] => (metafile.inputs[input]?.imports ?? []).filter(imported => imported.kind === 'dynamic-import').map(imported => imported.path)
+const outputOfInput = new Map<string, string>()
+for (const path of outputNames) for (const input of Object.keys(metafile.outputs[path]!.inputs)) outputOfInput.set(input, path)
+for (const path of outputNames) { const entryPoint = metafile.outputs[path]!.entryPoint; if (entryPoint) outputOfInput.set(entryPoint, path) }
+const familyModules = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, metafile.outputs[familyOutputs[id]]!.entryPoint!])) as Record<BrowserBuiltinFamilyId, string>
+const switchModules = new Set([...Object.values(familyModules), SHARED_GRAPH_RESOLVER])
+function switchTargets(id: BrowserBuiltinFamilyId): string[] {
+  const own = dynamicTargets(familyModules[id])
+  if (own.length) return own
+  const shared = (metafile.inputs[familyModules[id]]?.imports ?? []).some(imported => imported.kind !== 'dynamic-import' && imported.path === SHARED_GRAPH_RESOLVER)
+  return shared ? dynamicTargets(SHARED_GRAPH_RESOLVER) : []
+}
+function outputFor(input: string): string {
+  const output = outputOfInput.get(input)
+  if (!output) throw new Error(`Metafile has no output for dynamic import ${input}`)
+  return output
+}
+/** Static closure of the roots, extended through every dynamic import that
+ * is neither an input-conditional demand nor the graph-kit switch's edge. */
+function renderClosure(roots: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const visit = (path: string) => {
+    if (seen.has(path)) return
+    const output = metafile.outputs[path]
+    if (!output) throw new Error(`Metafile references missing output: ${path}`)
+    seen.add(path)
+    for (const imported of output.imports) if (imported.kind !== 'dynamic-import') visit(imported.path)
+    for (const input of Object.keys(output.inputs)) {
+      if (switchModules.has(input)) continue
+      for (const target of dynamicTargets(input)) if (!INPUT_DEMANDS.some(pattern => pattern.test(target))) visit(outputFor(target))
+    }
+  }
+  for (const root of roots) visit(root)
+  return [...seen].sort()
+}
+
+// A family can still demand ELK after its initial download. Preserve that
+// transfer in the ceilings, deriving consumers from the emitted solver seam on
+// the family's render path rather than maintaining a second family roster.
+// The older non-lazy provider also identifies consumers when measuring a
+// baseline.
 const elkConstructorOutputs = outputNames.filter(path => Object.keys(metafile.outputs[path]!.inputs).some(input => /^src\/elk-solver(?:\.lazy)?\.ts$/.test(input) || (MEASURE_ONLY && /^src\/elk-constructor(?:\.lazy)?\.ts$/.test(input))))
 if (elkConstructorOutputs.length === 0) throw new Error('ELK implementation has no emitted solver seam')
-const elkFamilies = MEASURED_FAMILY_IDS.filter(id => elkConstructorOutputs.some(path => staticFamilyFiles[id].includes(path)))
-const budgetedFamilyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, staticClosure([...staticFamilyFiles[id], ...yamlFiles, ...(elkFamilies.includes(id) ? elkFiles : [])])])) as Record<BrowserBuiltinFamilyId, string[]>
+type SwitchSetting = 'off' | 'on'
+interface RenderPath {
+  /** Static closure plus the dynamic chunks the render path takes; ELK when it reaches the solver seam. */
+  files: string[]
+  /** `files` plus the complete YAML transfer: what the ceilings judge. */
+  budgeted: string[]
+  elk: boolean
+}
+function renderPath(id: BrowserBuiltinFamilyId, setting: SwitchSetting): RenderPath {
+  const roots = [entry, renderCore, familyOutputs[id], ...(setting === 'on' ? switchTargets(id).filter(target => !INPUT_DEMANDS.some(pattern => pattern.test(target))).map(outputFor) : [])]
+  const reached = renderClosure(roots)
+  const elk = elkConstructorOutputs.some(path => reached.includes(path))
+  const files = elk ? staticClosure([...reached, elkOutput]) : reached
+  return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk }
+}
+// The ceilings judge the path a default render takes: the switch setting of
+// the measured checkout. The other setting is reported for the cutover.
+async function graphKitSwitchSetting(): Promise<SwitchSetting> {
+  try {
+    const snapshot = await import(pathToFileURL(join(ROOT, 'src/render-options-snapshot.ts')).href) as { basaltGraphKitSelected?: () => boolean }
+    return snapshot.basaltGraphKitSelected?.() ? 'on' : 'off'
+  } catch (error) {
+    if (!MEASURE_ONLY) throw error
+    return 'off'
+  }
+}
+const defaultSwitch = await graphKitSwitchSetting()
+const otherSwitch: SwitchSetting = defaultSwitch === 'on' ? 'off' : 'on'
+const defaultPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, renderPath(id, defaultSwitch)])) as Record<BrowserBuiltinFamilyId, RenderPath>
+const otherPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, renderPath(id, otherSwitch)])) as Record<BrowserBuiltinFamilyId, RenderPath>
+const familyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, defaultPaths[id].files])) as Record<BrowserBuiltinFamilyId, string[]>
+const budgetedFamilyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, defaultPaths[id].budgeted])) as Record<BrowserBuiltinFamilyId, string[]>
+const elkFamilies = MEASURED_FAMILY_IDS.filter(id => defaultPaths[id].elk)
 if (!MEASURE_ONLY) {
   if (yamlRuntimeOutputs.length !== 1) throw new Error('YAML must have one demand-loaded provider')
   if ([...yamlRuntimeOutputs, ...yamlOutputs].some(path => initialFiles.includes(path) || BROWSER_BUILTIN_FAMILY_IDS.some(id => familyFiles[id].includes(path)))) {
@@ -200,10 +294,12 @@ if (!MEASURE_ONLY) {
   // executed render imports it.
   const indexedCrossingPath = join(ROOT, indexedCrossingOutputs[0]!)
   const indexedCrossingLoads: string[] = []
+  const chunkLoads = new Set<string>()
   Bun.plugin({
     name: 'observe-indexed-crossings',
     setup(build) {
       build.onLoad({ filter: /\/browser-lazy\/chunks\/[^/]+\.js$/ }, args => {
+        chunkLoads.add(relative(ROOT, args.path))
         if (args.path === indexedCrossingPath) indexedCrossingLoads.push(args.path)
         return { contents: readFileSync(args.path, 'utf8'), loader: 'js' }
       })
@@ -254,9 +350,15 @@ if (!MEASURE_ONLY) {
   if (indexedCrossingLoads.length !== 1) throw new Error('Dense lazy render did not fetch the indexed crossing counter')
   const { renderMermaidSVG } = await import('../../src/index.ts')
   if (denseSvg !== renderMermaidSVG(dense)) throw new Error('Dense lazy render differs from the synchronous renderer')
+  // The executed renders check the derived paths: every chunk they fetched
+  // lies on a rendered family's budgeted path or behind a named demand.
+  const demandFiles = new Set(staticClosure(Object.keys(metafile.inputs).flatMap(dynamicTargets).filter(target => INPUT_DEMANDS.some(pattern => pattern.test(target))).map(outputFor)))
+  const renderedPaths = new Set((['flowchart', 'er', 'pie', 'state'] as const).flatMap(id => budgetedFamilyFiles[id]))
+  const unbudgeted = [...chunkLoads].filter(file => !renderedPaths.has(file) && !demandFiles.has(file))
+  if (unbudgeted.length) throw new Error(`Executed lazy renders fetched chunks outside their budgeted paths:\n${unbudgeted.join('\n')}`)
 
   if (initialFiles.includes(elkOutput) || MEASURED_FAMILY_IDS.some(id => staticFamilyFiles[id].includes(elkOutput))) {
-    throw new Error(`ELK must load only when placement demands it, never in a family static closure: ${observedElkFamilies.join(', ')}`)
+    throw new Error(`ELK must load only when placement demands it, never in a family static closure: ${elkFamilies.join(', ')}`)
   }
 }
 
@@ -280,8 +382,9 @@ const report = {
   ...(session ? { session } : {}),
   schemaVersion: 1 as const,
   compression: 'sum of each fetched file; gzip level 9; Brotli quality 11',
-  familyClosure: 'selected ELK transfer; static excludes on-demand providers; YAML and HTML entity downloads remain explicit',
-  budgetedFamilyClosure: 'static imports plus complete YAML transfer for frontmatter/directives and ELK transfer for families that can demand its constructor',
+  familyClosure: 'static imports plus the dynamic chunks the default render path takes, with ELK where that path reaches its solver; static excludes every dynamic import; YAML and HTML entity downloads remain explicit',
+  budgetedFamilyClosure: 'familyClosure plus complete YAML transfer for frontmatter/directives',
+  graphKitSwitch: defaultSwitch,
   yamlChunks: yamlProviderOutputs,
   yamlTransfer: transferSize(yamlFiles),
   familyCost: 'ELK-selected families include the sole graph solver; static excludes on-demand dependencies; YAML and HTML5 tables remain additional',
@@ -294,17 +397,25 @@ const report = {
       id,
       {
         requests: budgetedFamilyFiles[id].length,
-        elk: budgetedFamilyFiles[id].includes(elkOutput),
+        elk: defaultPaths[id].elk,
         ...transferSize(budgetedFamilyFiles[id]),
       },
     ]),
   ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; elk: boolean }>,
+  // Informational: the budgeted closure with the graph-kit switch set the
+  // other way, for the cutover that flips it.
+  switchedFamilies: {
+    graphKitSwitch: otherSwitch,
+    families: Object.fromEntries(
+      MEASURED_FAMILY_IDS.map(id => [id, { requests: otherPaths[id].budgeted.length, elk: otherPaths[id].elk, ...transferSize(otherPaths[id].budgeted) }]),
+    ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; elk: boolean }>,
+  },
   families: Object.fromEntries(
     MEASURED_FAMILY_IDS.map(id => [
       id,
       {
         requests: familyFiles[id].length,
-        elk: familyFiles[id].includes(elkOutput),
+        elk: defaultPaths[id].elk,
         ...transferSize(familyFiles[id]),
         static: { requests: staticFamilyFiles[id].length, ...transferSize(staticFamilyFiles[id]) },
       },
@@ -331,5 +442,5 @@ if (problems.length > 0) throw new Error(`Async browser size budgets exceeded:\n
 
 if (process.argv.includes('--json')) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
 else {
-  process.stdout.write(`browser lazy build verified: ${report.initial.gzip} B initial gzip; ` + `${observedElkFamilies.length} families budget the shared on-demand ELK transfer; ` + `${MEASURED_FAMILY_IDS.length - observedElkFamilies.length} family graphs exclude it\n`)
+  process.stdout.write(`browser lazy build verified: ${report.initial.gzip} B initial gzip; ` + `${elkFamilies.length} families budget the shared on-demand ELK transfer; ` + `${MEASURED_FAMILY_IDS.length - elkFamilies.length} family graphs exclude it\n`)
 }

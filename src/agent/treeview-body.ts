@@ -18,13 +18,6 @@ const text = (value: string, reserved = '') =>
   writeGrammarText(value, reserved + '%')
     .replace(/\r/g, '#13;')
     .replace(/\n/g, '#10;')
-export function parseTreeviewBody(lines: string[]): TreeviewBody | null {
-  try {
-    return parseTreeviewDiagram(['treeView-beta', ...lines])
-  } catch {
-    return null
-  }
-}
 export function renderTreeview(body: TreeviewBody): string {
   validateHierarchy(body.nodes)
   const lines = ['treeView-beta']
@@ -135,16 +128,6 @@ export function verifyTreeview(body: TreeviewBody, opts: VerifyOptions): LayoutW
     if (node.description) overflow(`${node.id}:description`, node.description)
   }
   return warnings
-}
-export function treeviewUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
-  try {
-    parseTreeviewDiagram(source)
-    return source
-      .split(/\r\n?|\n/)
-      .flatMap((line, index) => (/^(?:\s*)treeView-beta\s+%%/.test(line) ? [{ code: 'UNSUPPORTED_SYNTAX' as const, syntax: 'treeview_header_comment', line: index + 1, message: 'TreeView header comments are read as comments. Canonical export puts the pinned Mermaid header on its own line.' }] : []))
-  } catch {
-    return []
-  }
 }
 
 import { accessibilityFields } from '../shared/accessibility-directives.ts'

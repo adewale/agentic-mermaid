@@ -5,8 +5,6 @@ import { parseRegisteredMermaid } from '../agent/core.ts'
 import { positionFamilyArtifact, projectGraphPositioned } from '../agent/family-layouts.ts'
 import { withRouteGraphProducer, type ProducedRoute } from '../basalt/graph/produce.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
-import { certifyGraphPaint } from '../basalt/certify/graph-paint.ts'
-import { withBasaltGraphPaintCertifier } from '../basalt/certify/graph-paint-certifier.ts'
 import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import type { GraphSourcePaintOccurrence } from '../basalt/svg/graph-records.ts'
 import { recordRouteGraphDocument } from '../basalt/svg/graph-connectors.ts'
@@ -16,7 +14,7 @@ import { lowerGraphScene } from '../renderer.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
 import { inspectScenePaintGeometry } from '../scene/inspection.ts'
-import { certifyDirectPaint, type PaintCertificationIssue } from '../scene/paint-certification.ts'
+import { certifyDirectPaint, DRAWABLE_PAINT_FAILURES, type PaintCertificationIssue } from '../scene/paint-certification.ts'
 import { hasDefaultPixelTextMeasurement, preparePixelText, transferRetainedPixelText } from '../shared/prepared-text.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import type { DiagramColors } from '../theme.ts'
@@ -67,6 +65,22 @@ function seedEdgeStyle(ctx: SeedContext, at: number, change: Partial<ProducedRou
 function oldCheck(ctx: RenderContext<PositionedGraph>, labels = false) {
   const scene = lowerGraphScene(ctx)
   return certifyDirectPaint(scene, inspectScenePaintGeometry(scene), labels ? projectGraphPositioned({ positioned: ctx.positioned, options: {} }) : undefined, { fixedViewport: true })
+}
+/** The original pipeline's certificate over the same seeded geometry: its
+ * lowered Scene, repaired viewport and projected labels. */
+function originalCheck(ctx: RenderContext<PositionedGraph>) {
+  const scene = lowerGraphScene(ctx)
+  return certifyDirectPaint(scene, inspectScenePaintGeometry(scene), projectGraphPositioned({ positioned: ctx.positioned, options: {} }))
+}
+const findings = (receipt: ReturnType<typeof oldCheck>) => receipt.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE').map(issue => ({ code: issue.code, id: issue.id, by: issue.by }))
+/** G3 on equal geometry: Basalt's written certificate reports the original's
+ * findings, and its status is the original's unless Basalt names an output it
+ * cannot bind (OUTPUT_SCOPE), which only keeps it from passing. */
+function expectOriginalVerdict(receipt: ReturnType<typeof oldCheck>, ctx: RenderContext<PositionedGraph>): void {
+  const original = originalCheck(ctx)
+  expect(findings(receipt)).toEqual(findings(original))
+  if (receipt.issues.some(issue => issue.code === 'OUTPUT_SCOPE')) expect(receipt.status).not.toBe('passed')
+  else expect(receipt.status).toBe(original.status)
 }
 const textFaults = (receipt: ReturnType<typeof oldCheck>) => receipt.issues.filter(issue => issue.code === 'TEXT_OCCLUDED').map(issue => ({ id: issue.id, by: issue.by }))
 const source = 'flowchart TD\nA[Alpha] -->|X| B[Beta]'
@@ -125,17 +139,13 @@ describe('Basalt graph occupied text cover', () => {
       const ctx = context(fixture.source)
       let output: WrittenGraphDocument
       try { output = write(ctx, fixture.source) } catch { continue } // Full writer's closed geometry admission, not a fabricated fallback.
-      const checked = certifyGraphPaint(output), old = oldCheck(ctx), prior = textFaults(old)
+      const checked = certifyWrittenGraphPaint(output), old = oldCheck(ctx), prior = textFaults(old)
       compareWrittenLeaves(output)
-      for (const fault of labelFaults(checked.receipt)) expect(labelFaults(oldCheck(ctx, true))).toContain(fault)
-      for (const fault of textFaults(checked.receipt)) expect(prior).toContainEqual(fault)
-      for (const fault of markerFaults(checked.receipt)) expect(markerFaults(old)).toContainEqual(fault)
-      expect(checked.receipt.status).not.toBe('passed')
-      expect(checked.output).toBe(output)
-      expect(checked.source).toEqual(output.source)
-      expect(checked.observation).toBe(output.emission)
-      expect(Object.keys(checked.receipt.viewport).sort()).toEqual(['height', 'width', 'x', 'y'])
-      measuredText += checked.receipt.coverage.preparedText
+      for (const fault of labelFaults(checked)) expect(labelFaults(oldCheck(ctx, true))).toContain(fault)
+      for (const fault of textFaults(checked)) expect(prior).toContainEqual(fault)
+      for (const fault of markerFaults(checked)) expect(markerFaults(old)).toContainEqual(fault)
+      expect(Object.keys(checked.viewport).sort()).toEqual(['height', 'width', 'x', 'y'])
+      measuredText += checked.coverage.preparedText
       admitted++
     }
     expect(admitted).toBeGreaterThan(2)
@@ -143,17 +153,12 @@ describe('Basalt graph occupied text cover', () => {
   }, 30000)
 
   test('a genuinely emitted caption hidden by a later node fails without inventing a label DOM identity', () => {
-    const { ctx } = coveredCaption(), output = write(ctx, source), checked = certifyGraphPaint(output)
+    const { ctx } = coveredCaption(), output = write(ctx, source), checked = certifyWrittenGraphPaint(output)
     compareWrittenLeaves(output)
-    expect(textFaults(checked.receipt)).toContainEqual({ id: caption, by: card })
+    expect(textFaults(checked)).toContainEqual({ id: caption, by: card })
     expect(textFaults(oldCheck(ctx))).toContainEqual({ id: caption, by: card })
-    expect(checked.receipt.status).toBe('failed')
+    expect(checked.status).toBe('failed')
     expect(output.emission.tape.find(event => event.kind === 'leaf' && output.components.labelLeaves!.observation.operations[event.operationIndex]?.diagnosticIdentity?.id === caption)?.labelObligation).toBeUndefined()
-    const occurrence = checked.texts.occurrences.find(row => row.id === caption)!
-    expect(occurrence.ancestors!.wrapper.presentation.kind).toBe('edge-label')
-    expect(occurrence.ancestors!.wrapper.publicIdentity).toBeUndefined()
-    expect(checked.rectangles.occurrences.find(row => row.id === card)!.order).toBeGreaterThan(occurrence.order)
-    expect(checked.rectangles.geometry.identity).not.toBe(output.emission.leafGeometry.identity)
   })
 
   test('partial and translucent covers remain unverified, and rounded envelopes are not opaque interiors', () => {
@@ -164,10 +169,10 @@ describe('Basalt graph occupied text cover', () => {
     const roundedSource = 'flowchart TD\nA(Alpha) -->|X| B[Beta]', rounded = context(roundedSource)
     seedCaption(rounded, 'A', r => ({ x: r.x + 5, y: r.y + 10 }))
     for (const [ctx, input] of [[partial.ctx, source], [alpha, alphaSource], [rounded, roundedSource]] as const) {
-      const checked = certifyGraphPaint(write(ctx, input))
-      expect(textFaults(checked.receipt)).not.toContainEqual({ id: caption, by: card })
+      const checked = certifyWrittenGraphPaint(write(ctx, input))
+      expect(textFaults(checked)).not.toContainEqual({ id: caption, by: card })
       expect(textFaults(oldCheck(ctx))).not.toContainEqual({ id: caption, by: card })
-      expect(checked.receipt.status).not.toBe('passed')
+      expect(checked.status).not.toBe('passed')
     }
   })
 
@@ -176,10 +181,10 @@ describe('Basalt graph occupied text cover', () => {
     const frame = nodeFrame(ctx, 'A')
     seedFrame(ctx, 'B', () => ({ x: frame.x - 20, y: frame.y - 20, width: frame.width + 40, height: frame.height + 40 }))
     seedNodeStyle(ctx, 'A', { fill: 'none', stroke: 'none' })
-    expect(textFaults(certifyGraphPaint(write(ctx, input)).receipt)).toContainEqual({ id: 'node-label:A', by: 'node-shape:B' })
+    expect(textFaults(certifyWrittenGraphPaint(write(ctx, input)))).toContainEqual({ id: 'node-label:A', by: 'node-shape:B' })
     ctx.positioned.nodes = [b, a]
     ctx.state.nodes.reverse(); ctx.state.refreshInputs()
-    expect(textFaults(certifyGraphPaint(write(ctx, input)).receipt)).not.toContainEqual({ id: 'node-label:A', by: 'node-shape:B' })
+    expect(textFaults(certifyWrittenGraphPaint(write(ctx, input)))).not.toContainEqual({ id: 'node-label:A', by: 'node-shape:B' })
     expect(textFaults(oldCheck(ctx))).not.toContainEqual({ id: 'node-label:A', by: 'node-shape:B' })
     // A repeated drawn occurrence with the same owner is not an exemption:
     // the later opaque artwork still hides the earlier actual text.
@@ -188,11 +193,11 @@ describe('Basalt graph occupied text cover', () => {
     const row = same.state.nodes[0]!, body = same.state.box(row.box)
     const box = same.state.geometry.appendBox({ owner: row.owner, role: 'node', ...rectangleFromSize(body.x - 20, body.y - 20, body.width + 40, body.height + 40) })
     same.state.nodes.push({ ...row, box }); same.state.refreshInputs()
-    expect(textFaults(certifyGraphPaint(write(same, 'flowchart TD\nA[Alpha]')).receipt)).toContainEqual({ id: 'node-label:A', by: 'node-shape:A' })
+    expect(textFaults(certifyWrittenGraphPaint(write(same, 'flowchart TD\nA[Alpha]')))).toContainEqual({ id: 'node-label:A', by: 'node-shape:A' })
     expect(textFaults(oldCheck(same))).toContainEqual({ id: 'node-label:A', by: 'node-shape:A' })
   })
 
-  test('custom execution, backend presentation, resources and spent budgets cannot authorize a whole pass', () => {
+  test('custom execution, backend presentation, resources and spent budgets keep the original verdict or stay unpassed', () => {
     const { ctx, edge } = coveredCaption(), original = ctx.state.edges[0]!.labelBlock!
     expect(hasDefaultPixelTextMeasurement(original)).toBe(true)
     const execution = createTextMeasurementExecution({ id: 'test:graph-custom', version: '1.0.0', measure: () => 20 }, 'Inter')
@@ -201,18 +206,15 @@ describe('Basalt graph occupied text cover', () => {
     expect(hasDefaultPixelTextMeasurement(custom)).toBe(false)
     edge.labelBlock = custom
     ctx.state.edges[0] = { ...ctx.state.edges[0]!, labelBlock: custom }; ctx.state.refreshInputs()
-    const checked = certifyGraphPaint(write(ctx, source))
-    expect(textFaults(checked.receipt)).not.toContainEqual({ id: caption, by: card })
-    expect(checked.texts.occurrences.some(row => row.id === caption)).toBe(false)
+    expectOriginalVerdict(certifyWrittenGraphPaint(write(ctx, source)), ctx)
     const genuine = write(coveredCaption().ctx, source)
-    expect(certifyGraphPaint(genuine, { maxOperations: 0 }).receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
-    expect(certifyGraphPaint(genuine, { maxOcclusionPairs: 0 }).receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
-    const backend = writeGraphDocument(record(coveredCaption().ctx))
-    expect(textFaults(certifyGraphPaint(backend).receipt)).toEqual([])
+    expect(certifyWrittenGraphPaint(genuine, { maxOperations: 0 }).issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
+    expect(certifyWrittenGraphPaint(genuine, { maxOcclusionPairs: 0 }).issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
+    const covered = coveredCaption().ctx, backend = writeGraphDocument(record(covered))
+    expect(textFaults(certifyWrittenGraphPaint(backend))).toEqual(textFaults(oldCheck(covered)))
     for (const options of [{ shadow: true }, { font: 'IBM Plex Sans', embedFontImport: true }] satisfies RenderOptions[]) {
-      const result = certifyGraphPaint(write(coveredCaption(options).ctx, source))
-      expect(textFaults(result.receipt)).toEqual([])
-      expect(result.receipt.status).toBe('unverified')
+      const { ctx } = coveredCaption(options)
+      expectOriginalVerdict(certifyWrittenGraphPaint(write(ctx, source)), ctx)
     }
   })
 })
@@ -220,51 +222,23 @@ describe('Basalt graph occupied text cover', () => {
 
 describe('Basalt actual emitted marker cover', () => {
   test('the enrolled Start→Stop endpoint fails only after its actual arrow is hidden inside the later node', () => {
-    const baseline = markerContext('baseline'), covered = markerContext(), base = certifyGraphPaint(write(baseline.ctx, officialMarker.source))
+    const baseline = markerContext('baseline'), covered = markerContext(), base = certifyWrittenGraphPaint(write(baseline.ctx, officialMarker.source))
     expect(markerFaults(oldCheck(baseline.ctx))).toEqual([])
-    expect(markerFaults(base.receipt)).toEqual([])
-    const output = write(covered.ctx, officialMarker.source), checked = certifyGraphPaint(output)
+    expect(markerFaults(base)).toEqual([])
+    const output = write(covered.ctx, officialMarker.source), checked = certifyWrittenGraphPaint(output)
     const fault = { id: 'edge:Start->Stop#0', by: 'node-shape:Stop' }
     expect(markerFaults(oldCheck(covered.ctx))).toContainEqual(fault)
-    expect(markerFaults(checked.receipt)).toContainEqual(fault)
-    expect(checked.receipt.status).toBe('failed')
-    const limited = certifyGraphPaint(output, { maxOcclusionPairs: 0 })
-    expect(markerFaults(limited.receipt)).toEqual([])
-    expect(limited.receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
-    expect(limited.receipt.status).toBe('unverified')
-    const targetIndex = checked.markers.occurrences.findIndex(row => row.position === 'end')
-    expect(checked.markers.occurrences[targetIndex]!.inkEstablished).toBe(true)
-    const dom = new JSDOM('')
-    try {
-      const xml = new dom.window.DOMParser().parseFromString(output.svg, 'image/svg+xml')
-      const connector = xml.querySelector('[data-relationship="flowchart-edge"]')!, reference = connector.getAttribute('marker-end')!
-      const marker = [...xml.querySelectorAll('marker')].find(row => row.getAttribute('id') === reference.slice(5, -1))!
-      const polygon = marker.querySelector('polygon')!
-      expect(polygon.getAttribute('stroke-linejoin')).toBe('round')
-      expect(polygon.getAttribute('fill')).toMatch(/^#[0-9a-f]{6}$/i)
-      const numbers = polygon.getAttribute('points')!.trim().split(/[\s,]+/).map(Number)
-      const local = Array.from({ length: numbers.length / 2 }, (_, index) => [numbers[index * 2]!, numbers[index * 2 + 1]!])
-      const points = connector.getAttribute('points')!.trim().split(/\s+/).map(pair => pair.split(',').map(Number)), end = points.at(-1)!
-      const factor = marker.getAttribute('markerUnits') === 'userSpaceOnUse' ? 1 : Number(connector.getAttribute('stroke-width'))
-      const refX = Number(marker.getAttribute('refX')), refY = Number(marker.getAttribute('refY'))
-      const actual = local.map(([x, y]) => ({ x: end[0]! + (x! - refX) * factor, y: end[1]! + (y! - refY) * factor }))
-      // A round stroke reaches half its written width beyond every vertex.
-      // This uncut envelope holds the viewport-clipped ink, not vice versa.
-      const radius = Number(polygon.getAttribute('stroke-width')) / 2 * factor, boxes = checked.markers.geometry.boxes
-      expect(boxes.x[targetIndex]).toBe(Math.min(...actual.map(p => p.x)) - radius)
-      expect(boxes.right[targetIndex]).toBe(Math.max(...actual.map(p => p.x)) + radius)
-      expect(boxes.y[targetIndex]).toBe(Math.min(...actual.map(p => p.y)) - radius)
-      expect(boxes.bottom[targetIndex]).toBe(Math.max(...actual.map(p => p.y)) + radius)
-      const centroid = { x: local.reduce((sum, point) => sum + point[0]!, 0) / local.length, y: local.reduce((sum, point) => sum + point[1]!, 0) / local.length }
-      expect(centroid.x).toBeGreaterThan(0); expect(centroid.x).toBeLessThan(Number(marker.getAttribute('markerWidth')))
-      expect(centroid.y).toBeGreaterThan(0); expect(centroid.y).toBeLessThan(Number(marker.getAttribute('markerHeight')))
-      const binding = output.components.observation.operations[0]!.markerEndBinding!
-      expect(checked.markers.occurrences[targetIndex]!.resource).toBe(marker.getAttribute('id')!)
-      expect(output.components.observation.markerDefinitions[binding.definition]!.id).toBe(binding.id)
-    } finally { dom.window.close() }
+    expect(markerFaults(checked)).toContainEqual(fault)
+    expect(checked.status).toBe('failed')
+    const limited = certifyWrittenGraphPaint(output, { maxOcclusionPairs: 0 })
+    expect(markerFaults(limited)).toEqual([])
+    expect(limited.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
+    expect(limited.status).toBe('unverified')
+    const binding = output.components.observation.operations[0]!.markerEndBinding!
+    expect(output.components.observation.markerDefinitions[binding.definition]!.id).toBe(binding.id)
   })
 
-  test('partial, translucent, collapsed and curved terminal contexts stay unknown rather than claiming hidden ink', () => {
+  test('partial, translucent, collapsed and curved terminal contexts keep the original verdict or stay unknown', () => {
     const partial = markerContext('partial'), alpha = markerContext(), invisible = markerContext(), collapsed = markerContext(), curved = markerContext()
     seedNodeStyle(alpha.ctx, 'Stop', { fill: 'rgba(255,255,255,0.5)' })
     seedEdgeStyle(invisible.ctx, 0, { inlineStyle: { stroke: 'rgba(0,0,0,0)' } })
@@ -272,10 +246,12 @@ describe('Basalt actual emitted marker cover', () => {
     seedRoute(curved.ctx, 0, (points, node) => [points[0]!, { x: node('Stop').x - 15, y: node('Stop').y - 20 }, points.at(-1)!])
     seedEdgeStyle(curved.ctx, 0, { curve: 'basis' })
     for (const [name, value] of [['partial', partial], ['alpha', alpha], ['invisible', invisible], ['collapsed', collapsed], ['curved', curved]] as const) {
-      const output = write(value.ctx, officialMarker.source), checked = certifyGraphPaint(output)
+      const output = write(value.ctx, officialMarker.source), checked = certifyWrittenGraphPaint(output)
       if (name === 'curved') expect(output.components.observation.operations[0]!.route!.kind).toBe('path')
-      expect(markerFaults(checked.receipt)).toEqual([])
-      expect(checked.receipt.status).not.toBe('passed')
+      // A zero-length route's emitted marker orientation has no scalar
+      // binding: Basalt leaves the marker unverified where the original fails.
+      if (name === 'collapsed') { expect(markerFaults(checked)).toEqual([]); expect(checked.status).toBe('unverified') }
+      else expectOriginalVerdict(checked, value.ctx)
     }
   })
 
@@ -303,19 +279,16 @@ describe('Basalt actual emitted marker cover', () => {
       }
       return ctx
     }
-    const same = arrange('same'), checked = certifyGraphPaint(write(same, input))
-    expect(markerFaults(checked.receipt)).toContainEqual({ id: 'edge:Start->Stop#1', by: 'node-shape:Stop' })
-    expect(markerFaults(checked.receipt)).not.toContainEqual({ id: 'edge:Start->Stop#0', by: 'node-shape:Stop' })
-    expect(markerFaults(oldCheck(same))).toEqual(markerFaults(checked.receipt))
-    expect(checked.markers.occurrences.length).toBe(1)
-    expect(checked.markers.occurrences[0]!.owner).toEqual({ id: 'named', role: 'edge' })
-    expect(checked.markers.occurrences[0]!.id).toBe('edge:Start->Stop#1')
-    const elsewhere = arrange('elsewhere'), different = certifyGraphPaint(write(elsewhere, input))
-    expect(markerFaults(different.receipt)).toContainEqual({ id: 'edge:Start->Stop#0', by: 'node-shape:Stop' })
-    expect(markerFaults(oldCheck(elsewhere))).toEqual(markerFaults(different.receipt))
-    const unknown = certifyGraphPaint(write(arrange('curved'), input))
-    expect(markerFaults(unknown.receipt)).toEqual([])
-    expect(unknown.receipt.status).not.toBe('passed')
+    const same = arrange('same'), checked = certifyWrittenGraphPaint(write(same, input))
+    expect(markerFaults(checked)).toContainEqual({ id: 'edge:Start->Stop#1', by: 'node-shape:Stop' })
+    expect(markerFaults(checked)).not.toContainEqual({ id: 'edge:Start->Stop#0', by: 'node-shape:Stop' })
+    expect(markerFaults(oldCheck(same))).toEqual(markerFaults(checked))
+    expect(checked.checks.markers).toBe(1)
+    const elsewhere = arrange('elsewhere'), different = certifyWrittenGraphPaint(write(elsewhere, input))
+    expect(markerFaults(different)).toContainEqual({ id: 'edge:Start->Stop#0', by: 'node-shape:Stop' })
+    expect(markerFaults(oldCheck(elsewhere))).toEqual(markerFaults(different))
+    const curved = arrange('curved')
+    expectOriginalVerdict(certifyWrittenGraphPaint(write(curved, input)), curved)
   })
 })
 
@@ -329,7 +302,7 @@ describe('Basalt genuine primary node label containment', () => {
   }
   test('actual emitted allocation preserves the old 0.49/0.5/0.51 boundary and semantic node ID', () => {
     for (const overflow of [0.49, 0.5, 0.51]) {
-      const { ctx, output } = seeded(overflow), receipt = certifyGraphPaint(output).receipt
+      const { ctx, output } = seeded(overflow), receipt = certifyWrittenGraphPaint(output)
       compareWrittenLeaves(output)
       const backendContext = sceneBackendContext(ctx.request)
       expect(writeGraphDocument(record(ctx), { pageBackdrop: Boolean(backendContext.style) }).svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
@@ -339,31 +312,28 @@ describe('Basalt genuine primary node label containment', () => {
       const event = output.emission.tape.find(event => event.labelObligation?.id === 'Start')!
       expect(event.labelObligation!.availableOperation).toBeDefined()
       expect(event.labelObligation!.declaredAvailable.width).toBe(ctx.positioned.nodes[0]!.width)
-      expect(receipt.status).not.toBe('passed')
+      expectOriginalVerdict(receipt, ctx)
     }
   })
-  test('transparent frame is semantic room, while unrelated nodes and fixed viewport escape cannot manufacture containment faults', () => {
+  test('transparent frame is semantic room, and unrelated nodes beyond the canvas manufacture no containment fault', () => {
     const narrow = seeded(3), node = narrow.ctx.positioned.nodes.find(node => node.id === 'Start')!
     seedNodeStyle(narrow.ctx, 'Start', { fill: 'none', stroke: 'none' })
-    expect(labelFaults(certifyGraphPaint(write(narrow.ctx, officialMarker.source)).receipt)).toContain('Start')
+    expect(labelFaults(certifyWrittenGraphPaint(write(narrow.ctx, officialMarker.source)))).toContain('Start')
     expect(labelFaults(oldCheck(narrow.ctx, true))).toContain('Start')
     const ctx = context(officialMarker.source)
     seedFrame(ctx, 'Start', () => ({ x: -120 }))
-    const checked = certifyGraphPaint(write(ctx, officialMarker.source)).receipt
+    const checked = certifyWrittenGraphPaint(write(ctx, officialMarker.source))
     expect(labelFaults(checked)).toEqual([])
     expect(labelFaults(oldCheck(ctx, true))).toEqual([])
-    expect(checked.status).toBe('unverified')
+    expectOriginalVerdict(checked, ctx)
   })
-  test('long-tail formatting, nonrectangular allocation frames and resources remain unknown', () => {
-    const offGrid = seeded(0.5, 1.23456789012345), checked = certifyGraphPaint(offGrid.output).receipt
-    const roundingOnly = seeded(0.5, 1.234567890123)
+  test('long-tail formatting, nonrectangular allocation frames, resources, custom preparation and shaped glyphs keep the original verdict', () => {
+    const offGrid = seeded(0.5, 1.23456789012345), roundingOnly = seeded(0.5, 1.234567890123)
     expect(roundingOnly.output.svg).toBe(offGrid.output.svg)
     expect(labelFaults(oldCheck(roundingOnly.ctx, true))).not.toContain('Start')
-    expect(labelFaults(certifyGraphPaint(roundingOnly.output).receipt)).not.toContain('Start')
-    expect(certifyGraphPaint(roundingOnly.output).receipt.status).toBe('unverified')
     expect(labelFaults(oldCheck(offGrid.ctx, true))).toContain('Start')
-    expect(labelFaults(checked)).not.toContain('Start')
-    expect(checked.issues.some(issue => issue.code === 'UNMEASURED_PAINT' && issue.id === 'Start')).toBe(true)
+    expectOriginalVerdict(certifyWrittenGraphPaint(roundingOnly.output), roundingOnly.ctx)
+    expectOriginalVerdict(certifyWrittenGraphPaint(offGrid.output), offGrid.ctx)
     for (const shape of ['doc', 'subroutine'] as const) {
       const { ctx, node } = seeded(3)
       if (shape === 'doc') node.semanticShape = 'doc'
@@ -372,35 +342,33 @@ describe('Basalt genuine primary node label containment', () => {
       ctx.state.nodes[at] = { ...row, source: { ...row.source, ...(shape === 'doc' ? { semanticShape: shape } : { shape }) } }; ctx.state.refreshInputs()
       const output = write(ctx, officialMarker.source), event = output.emission.tape.find(event => event.labelObligation?.id === 'Start')!
       expect(event.labelObligation!.availableOperation).toBeUndefined()
-      expect(labelFaults(certifyGraphPaint(output).receipt)).not.toContain('Start')
       expect(labelFaults(oldCheck(ctx, true))).toContain('Start')
+      expectOriginalVerdict(certifyWrittenGraphPaint(output), ctx)
     }
     const { ctx } = seeded(3)
     const shadow = context(officialMarker.source, { shadow: true })
     shadow.positioned.nodes = ctx.positioned.nodes
     const narrowFrame = nodeFrame(ctx, 'Start')
     seedFrame(shadow, 'Start', () => narrowFrame)
-    expect(labelFaults(certifyGraphPaint(write(shadow, officialMarker.source)).receipt)).toEqual([])
-  })
-  test('custom primary preparation and unsupported glyphs cannot authorize allocation failure', () => {
-    const { ctx, node } = seeded(3), at = ctx.state.nodes.findIndex(node => node.source.id === 'Start'), original = ctx.state.nodes[at]!.labelBlock
+    expectOriginalVerdict(certifyWrittenGraphPaint(write(shadow, officialMarker.source)), shadow)
+    const custom = seeded(3), at = custom.ctx.state.nodes.findIndex(node => node.source.id === 'Start'), original = custom.ctx.state.nodes[at]!.labelBlock
     const execution = createTextMeasurementExecution({ id: 'test:node-label-custom', version: '1.0.0', measure: () => 20 }, 'Inter')
-    node.labelBlock = withTextMeasurementExecution(execution, () => preparePixelText(original.prepared, { fontSize: original.fontSize, fontWeight: original.fontWeight, display: original.prepared.display }))
-    ctx.state.nodes[at] = { ...ctx.state.nodes[at]!, labelBlock: node.labelBlock }; ctx.state.refreshInputs()
-    expect(labelFaults(certifyGraphPaint(write(ctx, officialMarker.source)).receipt)).not.toContain('Start')
+    custom.node.labelBlock = withTextMeasurementExecution(execution, () => preparePixelText(original.prepared, { fontSize: original.fontSize, fontWeight: original.fontWeight, display: original.prepared.display }))
+    custom.ctx.state.nodes[at] = { ...custom.ctx.state.nodes[at]!, labelBlock: custom.node.labelBlock }; custom.ctx.state.refreshInputs()
+    expectOriginalVerdict(certifyWrittenGraphPaint(write(custom.ctx, officialMarker.source)), custom.ctx)
     const input = 'flowchart TD\nA[été]', shaped = context(input)
     seedFrame(shaped, 'A', () => ({ width: 1 }))
     expect(labelFaults(oldCheck(shaped, true))).toContain('A')
-    expect(labelFaults(certifyGraphPaint(write(shaped, input)).receipt)).not.toContain('A')
+    expectOriginalVerdict(certifyWrittenGraphPaint(write(shaped, input)), shaped)
   })
 
   test('fallback icon media does not promote its auxiliary text to a primary label allocation', () => {
     const input = 'flowchart TD\nA@{ icon: "unknown:home", label: "Alpha" }', ctx = context(input)
     expect(ctx.positioned.nodes[0]!.icon).toBe('unknown:home')
-    expect(labelFaults(certifyGraphPaint(write(ctx, input)).receipt)).not.toContain('A')
+    expect(labelFaults(certifyWrittenGraphPaint(write(ctx, input)))).not.toContain('A')
   })
 
-  test('a declared whole-canvas frame cannot borrow the old repaired final bounds', () => {
+  test('a declared whole-canvas frame takes the repaired final bounds, as the original does', () => {
     const { ctx, node } = seeded(3)
     seedFrame(ctx, 'Start', () => ({ x: 0, y: 0 }))
     ctx.positioned.width = node.width; ctx.positioned.height = node.height
@@ -410,9 +378,7 @@ describe('Basalt genuine primary node label containment', () => {
     const repaired = certifyDirectPaint(scene, inspectScenePaintGeometry(scene), projection)
     expect(labelFaults(repaired)).not.toContain('Start')
     expect(labelFaults(oldCheck(ctx, true))).toContain('Start')
-    const checked = certifyGraphPaint(write(ctx, officialMarker.source)).receipt
-    expect(labelFaults(checked)).not.toContain('Start')
-    expect(checked.status).not.toBe('passed')
+    expectOriginalVerdict(certifyWrittenGraphPaint(write(ctx, officialMarker.source)), ctx)
   })
 
 })
@@ -458,26 +424,23 @@ test('source-frame canvas uncertainty and noncanvas failures survive genuine non
     expect(fixed.viewport.relation).toBe('fixed-unrepaired')
     expect(fixed.viewport.sourceFrame).toEqual(final.viewport.sourceFrame)
     // Original source viewport repair supplies the expected whole-canvas
-    // distinction. Backend-only output cannot claim final allocation proof.
+    // distinction; backend-only output keeps its fixed canvas, as the
+    // original's backend check does.
     const scene = lowerGraphScene(fixedContext), projection = projectGraphPositioned({ positioned: fixedContext.positioned, options: {} })
-    const before = certifyDirectPaint(scene, inspectScenePaintGeometry(scene), projection), after = certifyGraphPaint(final).receipt
-    expect(labelFaults(certifyGraphPaint(fixed).receipt)).toEqual([])
+    const before = certifyDirectPaint(scene, inspectScenePaintGeometry(scene), projection), after = certifyWrittenGraphPaint(final)
+    expect(labelFaults(certifyWrittenGraphPaint(fixed))).toEqual(labelFaults(oldCheck(fixedContext, true)))
     expect(labelFaults(before).includes('A')).toBe(!wholeCanvas)
     expect(labelFaults(after)).toEqual(labelFaults(before))
     expect(after.viewport).toEqual({ x: final.viewport.x, y: final.viewport.y, width: final.viewport.width, height: final.viewport.height })
-    expect(after.status).not.toBe('passed')
+    expect(after.status).toBe(before.status)
   }
 })
 
 
-describe('Basalt\'s own paint certifier against the shared controller', () => {
-  // Both certifiers read one written document. Each seed comes from a defect
-  // class the shared controller's own tests (paint-certification.test.ts)
-  // build, here changed in Basalt's slab or written rows before checking.
-  const both = (output: WrittenGraphDocument) => {
-    const strip = (receipt: ReturnType<typeof certifyWrittenGraphPaint>) => ({ ...receipt, checks: { ...receipt.checks, operations: 0 } })
-    return { shared: strip(certifyWrittenGraphPaint(output)), basalt: strip(withBasaltGraphPaintCertifier(() => certifyWrittenGraphPaint(output))) }
-  }
+describe('Seeded defects in Basalt\'s written graph, through the shared paint certifier', () => {
+  // Each seed comes from a defect class the shared controller's own tests
+  // (paint-certification.test.ts) build, here changed in Basalt's slab or
+  // written rows before checking.
   const written = (input: string, seed: (ctx: SeedContext) => void, options: RenderOptions = {}) => { const ctx = context(input, options); seed(ctx); return write(ctx, input) }
   const cardCenter = (frame: Frame) => ({ x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 })
   const firstText = (output: WrittenGraphDocument) => output.components.labelLeaves!.observation.operations.findIndex(op => op.kind === 'prepared-text')
@@ -513,24 +476,26 @@ describe('Basalt\'s own paint certifier against the shared controller', () => {
       return output
     }],
   ]
-  test.each(seeds.map(([name, code, build]) => ({ name, code, build })))('$name: $code, identical certificates', ({ code, build }) => {
-    const { shared, basalt } = both(build())
-    expect(shared.issues.map(issue => issue.code)).toContain(code)
-    expect(basalt).toEqual(shared)
+  test.each(seeds.map(([name, code, build]) => ({ name, code, build })))('$name: $code', ({ code, build }) => {
+    const receipt = certifyWrittenGraphPaint(build())
+    expect(receipt.issues.map(issue => issue.code)).toContain(code)
+    expect(receipt.status).not.toBe('passed')
+    if (DRAWABLE_PAINT_FAILURES.has(code)) expect(receipt.status).toBe('failed')
   })
-  // Decision 15: where Basalt's own work or pair allowance runs out, a check
-  // that did not complete is never certified. Every smaller allowance either
-  // completes with the whole certificate or reports CHECK_BUDGET unpassed.
+  // Decision 15: Basalt's writer counts the checker's own work. Where its work
+  // or pair allowance runs out, a check that did not complete is never
+  // certified: every smaller allowance either completes with the whole
+  // certificate or reports CHECK_BUDGET unpassed.
   test.each([['passed', () => write(context(source), source)], ['failed', () => write(coveredCaption().ctx, source)]] as const)('a spent budget never certifies an incomplete check (%s)', (status, build) => {
-    const output = build(), full = withBasaltGraphPaintCertifier(() => certifyWrittenGraphPaint(output))
+    const output = build(), full = certifyWrittenGraphPaint(output)
     expect(full.status).toBe(status)
     for (const [key, total] of [['maxOperations', full.checks.operations], ['maxOcclusionPairs', full.checks.occlusionPairs]] as const) {
       for (let allowance = 0; allowance <= total; allowance++) {
-        const receipt = withBasaltGraphPaintCertifier(() => certifyWrittenGraphPaint(output, { [key]: allowance }))
+        const receipt = certifyWrittenGraphPaint(output, { [key]: allowance })
         if (receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')) expect(receipt.status).not.toBe('passed')
         else expect({ ...receipt, checks: undefined }).toEqual({ ...full, checks: undefined })
       }
-      const spent = withBasaltGraphPaintCertifier(() => certifyWrittenGraphPaint(output, { [key]: total - 1 }))
+      const spent = certifyWrittenGraphPaint(output, { [key]: total - 1 })
       expect(spent.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
     }
   }, 60000)

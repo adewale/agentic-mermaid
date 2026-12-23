@@ -71,11 +71,6 @@ export function shiftLabel(edge: RouteGeometry, axis: Axis, delta: number): void
   if (edge.labelPosition) edge.labelPosition = { ...edge.labelPosition, [axis]: edge.labelPosition[axis] + delta }
 }
 
-/** Seat the caption at `value` on one axis. */
-export function setLabelAxis(edge: RouteGeometry, axis: Axis, value: number): void {
-  if (edge.labelPosition) edge.labelPosition = { ...edge.labelPosition, [axis]: value }
-}
-
 /**
  * Translate a terminal run across the flow: the collinear points at the start
  * (or end) of the route move by `delta` on `cross`, stretching the segment that

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "baselineRevision": "9dd3e47360a3a96c0c10aabb943b342bb650a5bb",
+  "entries": {
+    "index": {
+      "baselineGzip": 1206722,
+      "gzip": 1448066
+    },
+    "ascii": {
+      "baselineGzip": 1154054,
+      "gzip": 1384864
+    },
+    "svg": {
+      "baselineGzip": 827328,
+      "gzip": 992793
+    },
+    "browser": {
+      "baselineGzip": 1289909,
+      "gzip": 1547890
+    }
+  }
+}

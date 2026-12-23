@@ -1,5 +1,4 @@
-import type { ElkNode } from 'elkjs'
-import { elkPlacementTarget, type PlacementTarget } from '../basalt/graph/place/target.ts'
+import type { PlacementTarget } from '../basalt/graph/place/target.ts'
 import type { MermaidGraph, Point, PositionedEdge, PositionedNode } from '../types.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
@@ -22,19 +21,6 @@ export interface ParallelTracks {
   readonly row: number
   readonly lead: number
   readonly tail: number
-}
-
-/** Reserve space before ELK sets the ranks. A global gap is safe for a
- * uniform run of unlabelled long links. Mixed constraints need the actual
- * ranks and keep honorLinkRankDistance's local propagation and fallback.
- *
- * For a single band of labelled duplicates (merman#176, mermaid-ascii#56)
- * both faces are private. Two staggered rows suffice when each lane clears
- * its neighbour's half-halo, and every second lane clears the full halo.
- * Keep curves, other endpoints, groups and custom-sized cards on the general
- * path. Never replace a caller's larger spacing. */
-export function reserveRankCorridors(elk: ElkNode, graph: MermaidGraph, style: ResolvedRenderStyle, forward: (index: number) => boolean): ParallelTracks | undefined {
-  return reservePlacementRankCorridors(elk, graph, style, forward, elkPlacementTarget)
 }
 
 export function reservePlacementRankCorridors<Node, Edge>(root: Node, graph: MermaidGraph, style: ResolvedRenderStyle, forward: (index: number) => boolean, target: PlacementTarget<Node, Edge>): ParallelTracks | undefined {

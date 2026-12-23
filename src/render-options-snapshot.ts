@@ -103,8 +103,14 @@ const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family
 
 export function basaltGraphKitSelected(): boolean { return basaltGraphKit }
 
-/** Internal: the Basalt run of the unit suites and the kit oracle's B arm. */
-export function selectBasaltGraphKit(on: boolean): void { basaltGraphKit = on }
+/** Internal: the Basalt run of the unit suites and the kit oracle's B arm.
+ * No shipped entry loads the graph kit while the switch is off, so turning it
+ * on before `basalt/graph-kit.ts` installed it is refused: it would serve the
+ * current pipeline and pass any Basalt comparison vacuously. */
+export function selectBasaltGraphKit(on: boolean): void {
+  if (on && !graphKitRenderers.length) throw new Error('selectBasaltGraphKit(true) before basalt/graph-kit.ts installed the graph kit')
+  basaltGraphKit = on
+}
 
 /** Each renderer declines (undefined) what it does not serve. */
 export function installBasaltGraphKit(renderers: readonly StagedGraphicalRenderer[]): void { graphKitRenderers = renderers }

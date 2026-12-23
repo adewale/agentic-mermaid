@@ -1,7 +1,6 @@
 import type { ResolvedRenderRequest } from '../../../render-contract.ts'
 import { resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
 import type { OutputSecurityDiagnostic } from '../../../output-security.ts'
-import { withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
 import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import { positionedGraphToRenderedView } from '../../../agent/layout-to-rendered.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
@@ -24,13 +23,6 @@ import { finishUsecaseGeometry, usecasePlacementInput } from './geometry.ts'
 import { drawUsecase, type UsecaseDrawingSource } from './paint.ts'
 import { placeUsecaseActorLabels } from './projection.ts'
 import { checkFamilyView, writeFamilyDrawing } from '../direct-drawing.ts'
-
-/** Internal selection for the Use Case family, not wired into any public
- * entry: a request it serves runs on Basalt's graph stages; any other
- * request, or one it declines, keeps the original path. */
-export function withBasaltUsecaseSvg<T>(run: () => T): T {
-  return withStagedGraphicalRenderer(renderStagedUsecase, run)
-}
 
 /** The original staging predicate, for the Use Case family's own hooks. A
  * viewport request keeps the original path. */

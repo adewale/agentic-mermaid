@@ -37,10 +37,6 @@ export function compileTreemapValueFormat(spec: string): (value: number) => stri
   }
 }
 
-export function formatTreemapValue(value: number, spec: string): string {
-  return compileTreemapValueFormat(spec)(value)
-}
-
 interface Tile {
   id: string
   value: number

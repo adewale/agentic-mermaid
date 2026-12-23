@@ -85,7 +85,7 @@ const origin: Frame = { x: 0, y: 0, snappedX: 0, snappedY: 0 }
 export function placeGraph(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse, singleNodePadding?: number): DirectPlacement {
   if (singleNodePadding !== undefined) return placeSingleNode(topology, owners, singleNodePadding)
   assertLayoutGraphWorkBy(topology.root, { children: at => topology.nodes[at]!.children, edgeCount: at => topology.nodes[at]!.edges?.length ?? 0 })
-  const emission = cachedPlacementEmission(topology, () => emitPlacement(topology, reuse))
+  const emission = cachedPlacementEmission(topology, () => directElkSolver().withParsedOptionValues(() => emitPlacement(topology, reuse)))
   return materializePlacement(topology, owners, emission)
 }
 

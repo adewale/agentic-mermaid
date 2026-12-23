@@ -314,8 +314,14 @@ identity and text tables. Cell layout rules stay in `src/ascii/`.
    in common. Other families write boxes straight into the slab from a small
    set of kits (§4.3).
 4. **Route.** The 19 passes are ported, in order, onto slab and index
-   accessors. Each pass declares the features it acts on (parallel edges,
-   self-loops, bundles, notes); a graph without the feature skips the pass.
+   accessors. A pass tied to an authored feature is skipped when the graph
+   lacks it: parallel and duplicate edges, notes, bundles (`mergeEdges`),
+   peer sizing, centring and fan-out (no node with two edges at one end),
+   and rank distance. The other passes (route contracts, port lanes,
+   arrivals, obstacle rerouting, label settling, layer alignment and
+   clipping) act on any edge and always run. Measured over the real corpus,
+   the skips save 0.65% of render time; the remaining route cost belongs to
+   W5.4.
    Metric budgets are computed from counters the index maintains, not by
    re-measuring the whole graph after each pass.
 5. **Paint.** Each family emits paint operations. Shapes, connectors, markers,
@@ -549,7 +555,7 @@ revision. A lane reports each as passed, failed or not run.
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
 | G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs (`cold.mjs paired cold corpus`, which times both paths twice per round in a seeded shuffled order; decision 16). (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). |
-| G8 payload | Compressed startup and lazy payloads within the ceilings in `scripts/build/browser-lazy-budgets.json` (raised 20% by decision 16), measured on the actual request graph; the synchronous bundles within 20% of their pre-Basalt size (decision 16). |
+| G8 payload | Compressed startup and lazy payloads within the ceilings in `scripts/build/browser-lazy-budgets.json` (raised 20% by decision 16), measured on the actual request graph (`bun run check:browser-lazy`). The synchronous bundles (the ESM entries index, ascii and svg, each with the chunks it imports statically, and the browser IIFE), built from the published tsup configuration and gzipped at level 9, stay within 120% of their size at the pre-Basalt tree 9dd3e47 (`bun run check:browser-sync`; decision 16). |
 
 **Programme target** (owner decision, 21 December 2026). The ideal is Agentic
 Mermaid ÷ Mermaid 13 warm time ≤ 1.25 as a geometric mean across families, no
@@ -634,7 +640,7 @@ flowchart TD
 | 0 | `oracle` | `eval/basalt/` differential harness | Dumps current geometry after each pass and at the end, per real diagram; compares with a slab; stage and edit benches |
 | 0 | `contracts` | `src/basalt/core/` interfaces only | Reviewed slab, table, index, paint-list and evidence interfaces; no behaviour |
 | 1 | `slab` | `src/basalt/core/slab`, `index`, `ids` | Property-tested store, write log and rollback, index queries equal to brute force |
-| 1 | `text` | `src/basalt/core/text` | Widths and breaks equal to today's measurement on the corpus |
+| 1 | `text` | `MeasuredTextTable` in `src/basalt/core/tables.ts` (the unshipped `core/text.ts` prototype was deleted) | Widths and breaks equal to today's measurement on the corpus |
 | 1 | `writer` | `src/basalt/svg` | Byte-identical SVG from recorded paint lists; security inspectors agree on the corpus |
 | 2 | `place` | `src/basalt/graph/place` | G1 after ELK for all nine ELK families; elkjs differential unchanged |
 | 2 | `route` | `src/basalt/graph/route` | G1 after each of the 19 passes; two agents may split pre-freeze and post-freeze passes |
@@ -1186,6 +1192,97 @@ if a family's Basalt path is not faster than its current one.
       pixel layout or Scene admission.
     - **Paint geometry.** Paint geometry is derived once and shared between
       drawing-time inspection and the checker.
+
+17. Shared direct-drawing path (owner decisions, 23 December 2026). These
+    apply now, to the 23 families still on the current pipeline, without
+    waiting for A2.
+    - **Owned-data charge.** `payOwnedDrawingData` (`src/scene/owned-data.ts`)
+      walks every property of data the renderer has just built, only to
+      charge work units: 10.7% of a sequence render and 5.7% of pie. It is
+      replaced by a counted charge of the same kind, made once, as decision
+      11 does for Basalt. Receipts may change in `checks.operations` only.
+    - **Decision 8 extends to the shared direct-drawing writer.** Our own
+      direct drawing is no longer re-validated as a Scene or re-scanned
+      after it is written: Scene validation is up to 11.6% of sequence, and
+      `finishBackendGraphicalDrawing` (`scanStartTags` and the
+      output-security walk) is 11.9–12.5%.
+    - **What carries the guarantees instead.** Admission and the writer's
+      one escape do, as §4.5 describes, proven at the writer by tests.
+    - **What keeps its checks.** Output this code did not write: external
+      or optional backends, and passed-through markup.
+
+18. Terminal receipts carry no pixel connector evidence (owner decision, 23
+    December 2026). Decision 16 takes pixel layout and Scene admission out
+    of the terminal receipt path.
+    - **What changes.** For built-in families, `terminalStyle.connectorProjection`
+      reports `not-evaluated`, and terminal receipts no longer carry the
+      `TERMINAL_CONNECTOR_*` diagnostics. That evidence described a pixel
+      drawing the terminal never makes.
+    - **What is unchanged.** Terminal text is byte-identical. Extension
+      families keep the admitted connector projection, which their
+      `renderAscii` may read.
+    - **Measured.** Over the real corpus, a terminal render with its receipt
+      takes 0.40× the time cold and 0.49× warm. Heap after GC falls from
+      105–113 MB to 82 MB.
+    - **Later.** A terminal-native connector check built from the cell
+      document can be added as its own package.
+
+19. PNG rasterises Basalt's SVG for the graph kit (owner decision, 23
+    December 2026). With the graph-kit switch on, the default PNG look for
+    the graph-kit families rasterises the SVG Basalt writes, as §4.2(9)
+    intends. It no longer draws a second time through the Scene adapter and
+    `renderer.ts`. PNG bytes may change; the PNG is checked against the
+    written SVG, not against the old drawing. The sketch looks, strict mode,
+    `verify`, layout JSON and the resolved-Scene API still use the Scene
+    adapter until a later decision.
+20. One admission for parsed input (owner decision, 23 December 2026).
+    `src/basalt/admission.ts`, the §4.5 "one way in" for a parsed Flowchart
+    or State diagram, is wired into the public render path. It replaces,
+    rather than adds to, the checks the current input preparation makes on
+    the same fields: caller data is copied once into owned data there and
+    trusted afterwards.
+
+21. One output cache (owner decision, 23 December 2026). A measurement of
+    every cache on the render path showed caching pays only for an exact
+    repeat of a source (20–39× faster). It costs about 7% on first renders
+    and 8–11% on each editing step. The position cache's tiers were behind
+    every cache incident: R3-1, R6-1, R7-1, an order-dependent test, and a
+    certificate leak between pipelines.
+    - The position, drawing and finished-output caches are replaced by one
+      output cache. It is keyed on the pipeline and the resolved request,
+      and stores plain data only: the SVG string and the receipt.
+    - The ELK layout cache and the SVG inspection cache are deleted.
+    - The colour caches and the normalized-source cache stay, because they
+      measurably pay. Marker facts and the text caches may move to request
+      scope if that measures no worse.
+    - A layout or `verify` call followed by an SVG render of the same text
+      no longer shares geometry.
+    - G7(b) compares two output-cache hits, for every family, including
+      those served by staged producers.
+22. Fix a layout crash outside Basalt (owner decision, 23 December 2026).
+    The user-issue diagram `beautiful-mermaid-133` with one added edge
+    (`Top --> Bot`) throws `LayoutMetricBudgetError` ("Layout pass
+    'alignPortLanes' worsened straight from 1 to 0"). It does so at 9dd3e47
+    too. It is fixed on this branch as a crash on real input.
+
+23. Paint envelopes derived once, at recording (owner decision, 23
+    December 2026). This completes decision 16's "derive paint geometry
+    once".
+    - **How.** The writer formats each element's numbers once as it records
+      the element. It computes the element's painted envelope (stroke and
+      markers included) from those formatted values, and stores it in a
+      column beside the element.
+    - **The viewBox** is the union of that column, so it is known before the
+      header is written.
+    - **The checker** reads the same column for containment, overlap,
+      crossing and marker checks, and no longer re-derives envelopes. One
+      envelope function remains.
+    - **Tests.** A test checks the function against the rendered ink of real
+      diagrams, in place of a second implementation at run time. Seeded
+      defect tests plant the defect in the producer, before recording,
+      because nothing writes the slab between recording and writing.
+    - **G1.** SVG stays byte-identical. A viewBox change on any real diagram
+      is reported rather than committed.
 
 ## 11. Sources
 
