@@ -589,12 +589,14 @@ describe('canonical terminal output policy', () => {
       const delayedStyle = delayed.terminalStyle
       expect(observedClock).toBe('2026-10-05')
       expect(calls).toBe(1)
-      // The same explicit clock is the same layout key, so the eager render reuses it.
+      // An eager render lays out afresh (decision 21: no geometry is shared
+      // between requests) with the same explicit clock, and agrees.
+      observedClock = undefined
       const eager = renderMermaidASCIIWithReceipt(source, { colorMode: 'none', ganttToday: '2026-10-05', onProjectionDiagnostic() {} })
       expect(eager.text).toBe(delayed.text)
       expect(eager.terminalStyle).toEqual(delayedStyle)
       expect(eager.receipt).toEqual(delayed.receipt)
-      expect(calls).toBe(1)
+      expect([calls, observedClock as string | undefined]).toEqual([2, '2026-10-05'])
     } finally {
       restore()
     }
