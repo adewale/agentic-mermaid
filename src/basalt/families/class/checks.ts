@@ -39,9 +39,14 @@ function paintItems(p: ClassPlacement, includeMarkers: boolean): PaintItem[] {
   return items
 }
 
+/** A refusal whose every violation is a route entering a namespace header:
+ * the sizing loop may retry it with wider header insets. */
+export class HeaderRouteCapacityError extends LayoutCertificationError {}
+
 /** Refuse a placement whose routes or relationship texts cross owned surfaces. */
 export function assertOwnedSurfaces(p: ClassPlacement): void {
   const { model, slab } = p, style = model.style, diagram = model.diagram, violations: string[] = []
+  let headerFailures = 0
   const headers = p.frames.map(frame => { const header = frameHeader(p, frame); return { id: frame.path, header, box: { x: header.x, y: header.y, width: header.width, height: header.headerHeight } } })
   const notes = p.notes.map(place => ({ for: diagram.notes[place.note]!.for, box: boxOf(slab, place.box) }))
   const cards = p.cards.map(card => ({ cls: diagram.classes[card.node]!, box: boxOf(slab, card.box) }))
@@ -64,7 +69,7 @@ export function assertOwnedSurfaces(p: ClassPlacement): void {
     }
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1]!, b = points[i]!
-      for (const { id, header, box } of headers) if (segmentEntersBox(a, b, expanded(box, shaftHalf)) && !headerPermits(header, points, a, b, style)) violations.push(`Relationship ${rel.from} -> ${rel.to} enters namespace header ${id}`)
+      for (const { id, header, box } of headers) if (segmentEntersBox(a, b, expanded(box, shaftHalf)) && !headerPermits(header, points, a, b, style)) { violations.push(`Relationship ${rel.from} -> ${rel.to} enters namespace header ${id}`); headerFailures++ }
       for (const note of notes) if (roundedHit(a, b, expanded(note.box, shaftHalf), 2 + shaftHalf)) violations.push(`Relationship ${rel.from} -> ${rel.to} enters note ${note.for ?? ''}`)
       for (const { cls, box } of cards) {
         if (cls.isInterface) continue
@@ -78,7 +83,7 @@ export function assertOwnedSurfaces(p: ClassPlacement): void {
     for (const note of notes) if (item.kind === 'marker' ? markerEntersNote(item.pieces ?? [], note.box) : overlapsWritten(item.box, note.box)) violations.push(`${item.kind} enters note ${note.for ?? ''}`)
     if (item.kind !== 'marker') for (const { cls, box } of cards) if (!cls.isInterface && overlapsWritten(item.box, box)) violations.push(`${item.kind} enters card ${cls.id}`)
   }
-  if (violations.length) throw new LayoutCertificationError([{ strategy: 'class-owned-surfaces', violations }])
+  if (violations.length) throw new (headerFailures === violations.length ? HeaderRouteCapacityError : LayoutCertificationError)([{ strategy: 'class-owned-surfaces', violations }])
 }
 
 /** Every shared contact between two sharp routes, as written, is certified
@@ -89,18 +94,17 @@ export function assertFinalSharpContacts(p: ClassPlacement, work: ClassWork, val
   if (style.edgeBendRadius !== 0 || diagram.relationships.length < 2 && !validateSegments) return
   const refuse = (message: string): never => { throw new LayoutCertificationError([{ strategy: 'class-final-sharp-contacts', violations: [message] }]) }
   const pay = (amount = 1): void => { for (let i = 0; i < amount; i++) if (!chargeClassWork(work)) refuse('Class final sharp contact work limit') }
-  pay(2 * p.cards.length + 3 * diagram.relationships.length + 8)
-  const indices = new Map(p.cards.map((card, index) => [diagram.classes[card.node]!.id, index]))
+  const indices = new Map(p.cards.map((card, index) => { pay(); return [diagram.classes[card.node]!.id, index] }))
   const input: MeasuredRouteGraph = {
     edges: diagram.relationships.map(rel => {
+      pay()
       const source = indices.get(rel.from), target = indices.get(rel.to)
       if (source === undefined || target === undefined) refuse('Undeclared final Class endpoint')
       return { source: source!, target: target! }
     }),
     maximumEdgeStrokeWidth: style.lineWidth, maximumEdgeBendRadius: 0,
   }
-  const routes: { points: Point[]; style: string }[] = p.routes.map(route => ({ points: routePoints(p.slab, route.path), style: 'solid' }))
-  pay()
+  const routes: { points: Point[]; style: string }[] = p.routes.map(route => { pay(); return { points: routePoints(p.slab, route.path), style: 'solid' } })
   const prepared = createOwnedMeasuredRouteContactValidator(routes, input, pay, pay, validateSegments)
   if (prepared === false) refuse('Final Class routes have unsupported cardinal support')
   const validate = typeof prepared === 'function' ? prepared : refuse('Class final sharp contact work limit')

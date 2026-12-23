@@ -21,7 +21,7 @@ import { connectorLabelId, connectorLabelChildIds, type ConnectorSource } from '
 import { groupChildIds } from '../paint/groups.ts'
 import type { BasaltMarks } from '../paint/marks.ts'
 import { noteLeaderFields } from '../paint/notes.ts'
-import { nodeChildIds as plainRectangleChildIds, nodeHasLabel as graphNodeHasLabel, nodePaintProgram, isClassicNumericNodeBody, isNumericNodeBody as isNumericGraphNodeBody, isSemanticPathNodeBody, type NodePaintSource as GraphNodeDrawingMetadata } from '../paint/nodes.ts'
+import { nodeChildIds as plainRectangleChildIds, nodeHasLabel as graphNodeHasLabel, nodePaintProgram, nodeRole, isClassicNumericNodeBody, isNumericNodeBody as isNumericGraphNodeBody, isSemanticPathNodeBody, type NodePaintSource as GraphNodeDrawingMetadata } from '../paint/nodes.ts'
 import { drawingHeaderFields } from '../../scene/drawing.ts'
 import { createPaintWork, readDirectPaintHeader, reserveDirectPaintGroup, MAX_OCCLUSION_OPERATIONS, } from '../../scene/direct-paint-emission.ts'
 import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
@@ -85,7 +85,7 @@ function predeclareRouteDrawing(identities: IdentityTable, input: RouteRectangle
   const planned: IdentityEntry[] = []
   for (const node of input.nodes) {
     const ids = plainRectangleChildIds(node.metadata.id)
-    planned.push({ id: ids.shape, role: 'node', parent: node.owner })
+    planned.push({ id: ids.shape, role: nodeRole(node.metadata), parent: node.owner })
     if (isUnknownIconNode(node.metadata) || isKnownIconNode(node.metadata)) planned.push({ id: `node:${node.metadata.id}:icon`, role: 'icon', parent: node.owner })
     if (isKnownIconNode(node.metadata)) for (const child of resolveMindmapIconArtwork(node.metadata.icon!)!.programs.keys()) planned.push({ id: semanticChildId(`node:${node.metadata.id}:icon`, 'path', child), role: 'icon', parent: node.owner })
     if (graphNodeHasLabel(node.metadata)) planned.push({ id: ids.label, role: 'label', parent: node.owner })
@@ -438,7 +438,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       return storePending({ kind: 'header', sourceCapture })
     },
     graphNodeGroup: (recipe: GraphNodeGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
-      if (recipe.shape === 'state-note') refuse()
+      if ((recipe.shape === 'state-note') !== (recipe.role === 'note')) refuse()
       const { children, labelChild, frameChild, labelObligation, ...rest } = recipe
       const metadata = { ...rest, ...(labelObligation ? { labelObligation: ({ id: labelObligation.id, frame: labelObligation.frame, available: ({ ...labelObligation.available }) }) } : {}) }
       const handle = storePending({ kind: 'node-group', metadata, children: childHandles(children), ...(labelChild !== undefined ? { labelChild: requireHandle(labelChild) } : {}), ...(frameChild !== undefined ? { frameChild: requireHandle(frameChild) } : {}) })
@@ -570,13 +570,14 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
   const numerics: GraphNumericNodeFactory<GraphToken | null, number> = {
     frame: rectangles.frame,
     outline(marks, at, fields, sourceBody) {
-      const owner = slab.boxes.owner[at]!, node = nativePrograms.get(at)!
-      if (!isNumericGraphNodeBody(node)) refuse()
-      const geometry = captureNumericSourceGeometry(fields.geometry, node)
+      const owner = slab.boxes.owner[at]!, node = nativePrograms.get(at)!, role = nodeRole(node)
+      if (fields.role !== role) refuse()
+      // The floating note's folded outline is one polygon.
+      const geometry = role === 'note' && nodePaintProgram(node) === 'floating-note' ? captureAtomicNodeGeometry(fields.geometry) : captureNumericSourceGeometry(fields.geometry, node)
       const childPaints = fields.childPaints?.map(paint => paint)
       if (childPaints && (geometry.kind !== 'compound' || geometry.children.length !== childPaints.length)) refuse()
       const sourceCapture = sourceFields()
-      return storePending({ sourceCapture, kind: 'bound-outline', owner, box: at, sourceBody, fields: ({ id: fields.id, role: 'node', geometry, paint: fields.paint, ...(childPaints ? { childPaints: (childPaints) } : {}), ...(fields.solidFill ? { solidFill: true } : {}) }) })
+      return storePending({ sourceCapture, kind: 'bound-outline', owner, box: at, sourceBody, fields: ({ id: fields.id, role, geometry, paint: fields.paint, ...(childPaints ? { childPaints: (childPaints) } : {}), ...(fields.solidFill ? { solidFill: true } : {}) }) })
     },
   }
   const groupRow = (reference: number) => native?.groups[reference] ?? refuse()
@@ -1048,7 +1049,8 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
         const status = recipe.channels?.status
         if (recipe.channels && (Object.keys(recipe.channels).some(key => key !== 'status') || !(recipe.shape === 'state-start' && status === 'start' || recipe.shape === 'state-end' && status === 'end'))) refuse()
 
-        wrapper = ({ kind: recipe.role, owner: identities.find(recipe.publicId, recipe.role)!, diagnosticId: recipe.id, publicId: recipe.publicId, className: recipe.className, label: recipe.label, shape: recipe.shape, ...(status === 'start' || status === 'end' ? { sourceChannels: ({ status }) } : {}), ...(recipe.semanticShape ? { semanticShape: recipe.semanticShape } : {}), ...(recipe.href ? { href: recipe.href } : {}), ...(recipe.floatingNoteId !== undefined ? { floatingNoteId: recipe.floatingNoteId } : {}) })
+        // A floating note is written as a node whose public role is its owner's.
+        wrapper = ({ kind: 'node', owner: identities.find(recipe.publicId, recipe.role)!, diagnosticId: recipe.id, publicId: recipe.publicId, className: recipe.className, label: recipe.label, shape: recipe.shape, ...(status === 'start' || status === 'end' ? { sourceChannels: ({ status }) } : {}), ...(recipe.semanticShape ? { semanticShape: recipe.semanticShape } : {}), ...(recipe.href ? { href: recipe.href } : {}), ...(recipe.floatingNoteId !== undefined ? { floatingNoteId: recipe.floatingNoteId } : {}) })
       } else if (item.kind === 'note-group') {
         const recipe = item.metadata, owner = nativeNoteOwners.get(recipe.publicId)
         if (owner === undefined) refuse()

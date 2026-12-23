@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import '../index.ts'
+import { renderMermaidSVGWithReceipt, renderResolvedScene } from '../index.ts'
+import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
+import { verifyMermaid } from '../agent/verify.ts'
+import { layoutMermaidWithReceipt } from '../agent/core.ts'
+import { withBasaltPublicSvg } from '../basalt/graph/public-staging.ts'
+import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { basaltGraphFinalSource } from '../basalt/scene/layout.ts'
 import { withPerformanceExperiments, PERFORMANCE_EXPERIMENTS } from '../experimental-performance.ts'
@@ -41,7 +46,7 @@ describe('Basalt Scene adapter', () => {
     const oldRequest = resolveRenderRequestForExecution(source, opts, output), newRequest = resolveRenderRequestForExecution(source, opts, output)
     const expected = withPerformanceExperiments(uncached, () => {
       const result = positionFamilyForDirectRender(oldRequest)
-      return { result, projection: retainedFamilyProjection(result) }
+      return { result, projection: retainedFamilyProjection(result)! }
     })
     const actual = withPerformanceExperiments(uncached, () => basaltGraphFinalSource(newRequest))
     expect(actual.projection).toBeDefined()
@@ -57,9 +62,27 @@ describe('Basalt Scene adapter', () => {
   test('a swimlane flowchart is served from its Basalt lane storage', () => {
     const source = '---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph LaneOne\nAdapterLaneAlpha\nend\nsubgraph LaneTwo\nAdapterLaneBeta\nend\nAdapterLaneAlpha -->|caption| AdapterLaneBeta'
     const oldRequest = resolveRenderRequestForExecution(source, {}, 'svg'), newRequest = resolveRenderRequestForExecution(source, {}, 'svg')
-    const expected = withPerformanceExperiments(uncached, () => { const result = positionFamilyForDirectRender(oldRequest); return { result, projection: retainedFamilyProjection(result) } })
+    const expected = withPerformanceExperiments(uncached, () => { const result = positionFamilyForDirectRender(oldRequest); return { result, projection: retainedFamilyProjection(result)! } })
     const actual = withPerformanceExperiments(uncached, () => basaltGraphFinalSource(newRequest))
     expect(actual).toStrictEqual(expected)
     expect(renderPositionedMermaidSVG(newRequest, actual.result, []).svg).toBe(renderPositionedMermaidSVG(oldRequest, expected.result, []).svg)
   }, 60_000)
+
+  // The staged scope's SVG writer declines these requests; the positioning
+  // seam takes Basalt's layout and the projection its final check certified.
+  const surfaces: ReadonlyArray<readonly [string, string, (source: string) => unknown]> = [
+    ['strict SVG and receipt', fixture('mermaid-3739.mmd'), source => renderMermaidSVGWithReceipt(source, { embedFontImport: false, layoutSafety: 'strict' })],
+    ['PNG and receipt', official('official/state:stateDiagram.md#16'), source => { const rendered = renderMermaidPNGWithReceipt(source); return { png: Buffer.from(rendered.png).toString('base64'), receipt: rendered.receipt } }],
+    ['resolved Scene', fixture('mermaid-660.mmd'), source => renderResolvedScene(source)],
+    ['verify', official('official/state:stateDiagram.md#15'), source => verifyMermaid(source)],
+    ['a sketch look', fixture('mermaid-6337.mmd'), source => renderMermaidSVGWithReceipt(source, { embedFontImport: false, style: 'look:hand-drawn' })],
+    ['layout JSON', official('official/flowchart:flowchart.md#83'), source => layoutMermaidWithReceipt(source)],
+  ]
+  for (const [name, source, render] of surfaces) test(`the staged scope serves ${name} from Basalt's layout, identical to the public path`, () => {
+    let stages = 0
+    const expected = withPerformanceExperiments(uncached, () => JSON.stringify(render(source)))
+    const actual = withPerformanceExperiments(uncached, () => withRouteStageObserver(() => stages++, () => withBasaltPublicSvg(() => JSON.stringify(render(source)))))
+    expect(stages).toBeGreaterThan(0)
+    expect(actual).toBe(expected)
+  }, 120_000)
 })

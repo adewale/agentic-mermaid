@@ -159,7 +159,10 @@ function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument, fi
   const icon = wrapper.icon && pose !== undefined ? ({ source: wrapper.icon.source, x: written(rawX = boxes.x[pose]!), y: written(rawY = boxes.y[pose]!), scale: written(rawScale = boxes.width[pose]! / 24) }) : undefined
   const presentation = ({ kind, className, ...(icon ? { icon } : {}), ...(wrapper.image ? { image: ({ ...wrapper.image, width: String(wrapper.image.width), height: String(wrapper.image.height) }) } : {}),
     ...(wrapper.label !== undefined ? { label: sanitizeDisplayLines(wrapper.label) } : {}), ...(wrapper.shape !== undefined ? { shape: wrapper.shape } : {}), ...(wrapper.semanticShape ? { semanticShape: wrapper.semanticShape } : {}), ...(wrapper.href ? { href: wrapper.href } : {}), ...(wrapper.floatingNoteId !== undefined ? { floatingNoteId: wrapper.floatingNoteId } : {}), ...(wrapper.parentId ? { parentId: wrapper.parentId } : {}), ...(wrapper.from !== undefined ? { from: wrapper.from } : {}), ...(wrapper.to !== undefined ? { to: wrapper.to } : {}), ...(wrapper.target !== undefined ? { target: wrapper.target } : {}), ...(wrapper.side !== undefined ? { side: wrapper.side } : {}) })
-  const publicIdentity = kind === 'edge-label' || kind === 'image' || kind === 'icon' ? undefined : ({ id: wrapper.publicId!, role: kind === 'subgraph' || kind === 'concurrency-region' ? 'group' : kind })
+  const owner = recorded.identities[wrapper.owner]!
+  // A node wrapper takes its owner's role: a floating State note is a node
+  // drawn and read as a note.
+  const publicIdentity = kind === 'edge-label' || kind === 'image' || kind === 'icon' ? undefined : ({ id: wrapper.publicId!, role: kind === 'subgraph' || kind === 'concurrency-region' ? 'group' : kind === 'node' ? owner.role : kind })
   let svg: string, backendSvg: string | undefined
   if (kind === 'icon') {
     if (!icon) throw new TypeError('Missing source icon pose')
@@ -174,7 +177,6 @@ function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument, fi
   else if (kind === 'subgraph' || kind === 'concurrency-region') svg = `<g class="${escape(presentation.className)}" data-id="${escape(publicIdentity!.id)}"${kind === 'subgraph' ? ` data-region="subgraph" data-label="${escape(presentation.label!)}"` : ''}${presentation.parentId ? ` data-parent-id="${escape(presentation.parentId)}"` : ''} data-role="group">`
   else if (kind === 'note') svg = `<g class="${escape(presentation.className)}" data-id="${escape(publicIdentity!.id)}" data-target="${escape(presentation.target!)}" data-side="${presentation.side}" data-role="note">`
   else svg = `<g class="${escape(presentation.className)}" data-id="${escape(publicIdentity!.id)}" data-label="${escape(presentation.label!)}" data-shape="${escape(presentation.shape!)}"${presentation.semanticShape ? ` data-semantic-shape="${escape(presentation.semanticShape)}"` : ''}${presentation.href ? ` data-href="${escape(presentation.href)}" role="link" tabindex="0"` : ''}${presentation.floatingNoteId !== undefined ? ` data-floating-note-id="${escape(presentation.floatingNoteId)}"` : ''} data-role="${publicIdentity!.role}">`
-  const owner = recorded.identities[wrapper.owner]!
   return { svg, ...(captureBackend ? { backendSvg: backendSvg ?? svg } : {}), observation: ({ ownAttributes: ABSENT_OWN_SVG_PRESENTATION, ...(wrapper.sourceChannels ? { sourceChannels: wrapper.sourceChannels } : {}), diagnosticIdentity: ({ id: wrapper.diagnosticId, role: kind === 'image' || kind === 'icon' ? 'icon' : owner.role }), declaredOwner: ({ index: wrapper.owner, id: owner.id, role: owner.role }), ...(publicIdentity ? { publicIdentity } : {}), presentation }) }
 }
 function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, backdrop: boolean, captureBackend = false, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>) {
@@ -408,8 +410,10 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const output = body(recorded, true, prefix, options.pageBackdrop ?? false, captureBackend, colors), recipe = recorded.header
   const policy = graphSourceViewportPolicy(recorded, output.components), common = commonHeader(recorded, captureBackend)
   const backendSvg = captureBackend ? canonicalizeSceneNodeSerialization(common.root!) + '\n' + common.style + output.backendBody! : undefined
-  let xmlValid = output.xmlValid
-  const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
+  // The document writer repairs body characters XML cannot carry; only the
+  // shell's own operands are checked here.
+  let shellXmlValid = true
+  const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) shellXmlValid = false }
   const width = common.attribute('width'), height = common.attribute('height')
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
   // Basalt's own output budget: the document it writes, before compaction.
@@ -420,6 +424,7 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const document: GraphFinalDocumentContext = ({ fontFamilyTemplate: recipe.font,
     styling: ({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(written.shadowId), fontImport: written.css.includes('@import ') }),
     root: written.root, scopedCss: written.scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
+  const xmlValid = shellXmlValid && (output.xmlValid || written.repaired)
   return result(recorded, written.svg, output, common.header, document, policy, options, xmlValid ? { active: [], refs: common.references } : false, backendSvg, budget.assert)
 }
 

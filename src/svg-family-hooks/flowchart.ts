@@ -11,9 +11,6 @@ import { frontmatterTitle } from '../mermaid-source.ts'
 import { flowchartUsesSwimlaneLayout } from '../swimlane/config.ts'
 import { layoutFlowchartLanes } from '../swimlane/flowchart-lanes.ts'
 
-// Basalt's direct constructor still imports these from here.
-export { prepareFlowchartLayoutGraph, flowchartGraphLayoutOptions }
-
 /** The flowchart SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 // Flowchart proper (not state) additionally wires the typed `flowchart`

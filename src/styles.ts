@@ -1,4 +1,4 @@
-import { prepareDisplayText, type DisplayTextInput, type PreparedDisplayText } from './shared/display-text.ts'
+import { prepareDisplayText, type DisplayTextInput, type PreparedDisplayText } from './shared/display-text-reading.ts'
 // ============================================================================
 // Font metrics — character width estimates for Inter at different sizes.
 // Used to approximate text bounding boxes without DOM measurement.
