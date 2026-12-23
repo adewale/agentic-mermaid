@@ -4,6 +4,7 @@
 //   bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>
 //   bun eval/basalt/probe/cold.mjs paired <cold|warm> [quick|corpus]   time only, see below
 //   bun eval/basalt/probe/cold.mjs paired-both <run1.json> <run2.json>  G7(a)'s two-run count
+//   bun eval/basalt/probe/cold.mjs heap [renders]           retained heap, see below; exits 1 on a failure
 // `basalt` is the synchronous public SVG API under the internal native scope. The ELK
 // and position caches are off so repeated renders time the work. Fixtures get a
 // never-seen label per call; real Flow/State diagrams take the minimum of three
@@ -43,6 +44,12 @@
 // `paired-both` intersects two runs' outputs, for Basalt / public and for the
 // self-against-self ratios, which must count none.
 // Memory is not measured here because both paths share the process: use `check`.
+//
+// `heap` (decision 35) renders one large real diagram `renders` times (default
+// 80) with a fresh `idPrefix` each, public and Basalt in a process each, the
+// ELK cache off and every other cache on, and reads the heap after four full
+// collections at five points. It fails when Basalt's heap grows from render 20
+// to the last by over 10 MB more than public's: something keeps whole renders.
 import { readFileSync } from 'node:fs'
 
 const [path, mode, third] = process.argv.slice(2)
@@ -136,6 +143,50 @@ if (path === 'paired-both') {
     ...(confirm ? { confirm, slowerConfirmed: confirm.slower.length, slowerThanGate: confirm.slowerThanGate.length, selfFlagsConfirmed: confirm.self.public.length + confirm.self.basalt.length } : {}),
   }, null, 1))
   process.exit(0)
+}
+if (path === 'heap' && ['public', 'basalt'].includes(third)) {
+  // One arm, in its own process.
+  process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
+  const { heapStats } = await import('bun:jsc')
+  const { LARGE_DIAGRAM, optionCells } = await import('../option-matrix.ts')
+  const { realDiagrams } = await import('../../quality/real-diagrams.ts')
+  const { renderMermaidSVG } = await import('../../../src/index.ts')
+  const { withBasaltPublicSvg } = await import('../../../src/basalt/graph/public-staging.ts')
+  const { stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/render-options-snapshot.ts')
+  // Two arms on one pipeline would always agree: Basalt must not be the
+  // default, and must serve this diagram when selected.
+  if (stagedGraphicalRenderer()) throw Error('the public arm must run the current pipeline, but Basalt is selected by default')
+  const { source } = (await realDiagrams()).find(diagram => diagram.id === LARGE_DIAGRAM), [cell] = optionCells(['id-prefix'])
+  const render = at => { const options = cell.options(at); return third === 'basalt' ? withBasaltPublicSvg(() => renderMermaidSVG(source, options)) : renderMermaidSVG(source, options) }
+  if (third === 'basalt') withBasaltPublicSvg(() => {
+    const selected = stagedGraphicalRenderer()
+    let served = false
+    withStagedGraphicalRenderer((request, diagnostics) => { const output = selected(request, diagnostics); served = output !== undefined; return output }, () => renderMermaidSVG(source, cell.options(0)))
+    if (!served) throw Error(`Basalt declined ${LARGE_DIAGRAM}`)
+  })
+  const last = Number(mode), points = [1, ...[0, 1, 2, 3].map(k => 20 + Math.round(k * (last - 20) / 3))], heap = {}
+  for (let at = 1; at <= last; at++) {
+    render(at)
+    if (!points.includes(at)) continue
+    for (let i = 0; i < 4; i++) Bun.gc(true)
+    heap[at] = heapStats().heapSize / 1048576
+  }
+  console.log(JSON.stringify({ id: LARGE_DIAGRAM, heap }))
+  process.exit(0)
+}
+if (path === 'heap') {
+  const last = Number(mode ?? 80), limit = 10
+  if (!Number.isInteger(last) || last < 23) { console.error('Usage: cold.mjs heap [renders, at least 23]'); process.exit(2) }
+  const arm = which => {
+    const child = Bun.spawnSync([process.execPath, import.meta.path, 'heap', String(last), which], { stderr: 'inherit' })
+    if (child.exitCode !== 0) throw Error(`heap ${which} run exited ${child.exitCode}`)
+    const { id, heap } = JSON.parse(child.stdout.toString()), growth = heap[last] - heap[20]
+    console.log(`heap ${which.padEnd(6)} ${id}: ${Object.entries(heap).map(([at, mb]) => `${mb.toFixed(1)} MB at ${at}`).join(', ')}; grows ${growth.toFixed(1)} MB from render 20 to ${last}`)
+    return growth
+  }
+  const publicGrowth = arm('public'), excess = arm('basalt') - publicGrowth, passed = excess <= limit
+  console.log(`${passed ? 'PASS' : 'FAIL'} heap: Basalt grows ${excess.toFixed(1)} MB more than public (limit ${limit} MB)`)
+  process.exit(passed ? 0 : 1)
 }
 if (path === 'paired') {
   if (!['cold', 'warm'].includes(mode) || !['quick', 'corpus', undefined].includes(third)) {
