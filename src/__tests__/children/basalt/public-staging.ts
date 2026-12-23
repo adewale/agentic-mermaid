@@ -35,6 +35,8 @@ const cases: Array<[string, RenderOptions]> = scenario === 'registered' || scena
     ['---\ntitle: Public lane title\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph One[First lane]\nLaneAlpha\nend\nsubgraph Two[Second lane]\nLaneBeta\nend\nLaneAlpha -->|caption| LaneBeta', { embedFontImport: false, padding: 13.125 }],
     ['flowchart LR\nViewportAlpha -->|caption| ViewportBeta', { embedFontImport: false, graphLayout: { viewport: { width: 420, height: 600 } } }],
     ['flowchart LR\nSecurityAlpha --> SecurityBeta', { embedFontImport: true, security: 'strict' }],
+    // An expanded viewport whose aspect-preserving width has a long decimal tail.
+    ['flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:120px', { embedFontImport: false }],
   ]
 
 if (scenario === 'conservative') {

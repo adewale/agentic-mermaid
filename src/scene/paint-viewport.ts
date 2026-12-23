@@ -1,3 +1,5 @@
+import { formatSvgNumber } from '../shared/svg-number.ts'
+
 /** Existing source-envelope policy, distinct from a final ink certificate. */
 export interface PaintViewport { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 /** Layout arithmetic noise at an otherwise coincident canvas boundary. */
@@ -12,8 +14,10 @@ export function paintViewportFromExtrema(width: number, height: number, x0: numb
   const expanded = { x: Math.floor(x0), y: Math.floor(y0), width: Math.ceil(x1) - Math.floor(x0), height: Math.ceil(y1) - Math.floor(y0) }
   if (repaired && width > 0 && height > 0) {
     const ratio = width / height
-    if (expanded.width / expanded.height > ratio) expanded.height = expanded.width / ratio
-    else expanded.width = expanded.height * ratio
+    // The aspect-preserving side is reported as the SVG writer emits it, so
+    // the receipt's viewport is the written viewBox on every path.
+    if (expanded.width / expanded.height > ratio) expanded.height = Number(formatSvgNumber(expanded.width / ratio))
+    else expanded.width = Number(formatSvgNumber(expanded.height * ratio))
   }
   return { repaired, viewport: Object.freeze(repaired ? expanded : { x: 0, y: 0, width, height }) }
 }

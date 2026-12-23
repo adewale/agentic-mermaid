@@ -1600,7 +1600,7 @@ describe('Basalt bounded source viewport policy', () => {
     expect(written.viewport.status).toBe('unverified')
     expect(written.viewport.relation).toBe('source-policy-expanded')
     expect(written.viewport.sourceFrame).toEqual({ x: 0, y: 0, width: 162.046875, height: 116.90625 })
-    expect(written.viewport.sourcePolicy?.viewport).toEqual({ x: -24, y: -24, width: 228.71090617481957, height: 165 })
+    expect(written.viewport.sourcePolicy?.viewport).toEqual({ x: -24, y: -24, width: 228.710906175, height: 165 })
     expect(written.viewport.x).toBe(-24)
     expect(written.viewport.width).toBe(228.710906175)
     expect(written.emission.document?.root.viewBox).toBe('-24 -24 228.710906175 165')
