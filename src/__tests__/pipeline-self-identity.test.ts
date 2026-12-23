@@ -24,8 +24,10 @@ const real = (await realDiagrams()).filter(d => d.id.startsWith('official/') && 
 const sample = GRAPH_KIT.flatMap(family => real.filter(d => d.family === family).slice(0, PER_FAMILY))
 // A stroke this thick makes the certificate repair the viewport, so a cached
 // render reads the certificate's viewport into its viewBox (review R7-1).
-const sources = [...sample.map(d => d.source), 'flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:120px']
-const names = [...sample.map(d => d.id), 'viewport repaired by a thick stroke']
+// An emoji label is unmeasured text, so the certificate carries an issue a
+// caller can write to (review round 11).
+const sources = [...sample.map(d => d.source), 'flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:120px', 'flowchart LR\n  A[Deploy 🚀] --> B[Done]']
+const names = [...sample.map(d => d.id), 'viewport repaired by a thick stroke', 'certificate issue from an emoji label']
 const file = temp.file('sources.json', JSON.stringify(sources))
 
 const ORDERS = ['svg', 'layout', 'verify', 'png', 'other', 'writes'] as const
