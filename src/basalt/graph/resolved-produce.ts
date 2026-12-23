@@ -54,9 +54,16 @@ export function withResolvedRouteGraphRequest<T>(request: ResolvedRenderRequest,
   return use(routeGraphRequest(request))
 }
 
-export function routeGraphRequest(request: ResolvedRenderRequest): RouteGraphRequest {
+/** Layout only, for the Scene adapter. Flowchart and State layout reads no
+ * paint backend (src/scene/paint-margin.ts), so any backend's request is
+ * served; only Basalt's own SVG writer needs the default backend. */
+export function withResolvedRouteGraphLayoutRequest<T>(request: ResolvedRenderRequest, use: (scope: RouteGraphRequest) => T): T {
+  return use(routeGraphRequest(request, 'layout'))
+}
+
+export function routeGraphRequest(request: ResolvedRenderRequest, consumer: 'svg' | 'layout' = 'svg'): RouteGraphRequest {
   const plan = resolvedRenderExecutionPlanOf(request)
-  if (!isOwnedFamily(plan.family) || !isOriginalEnrolledDefaultBackend(plan.backend?.backend)) unsupported()
+  if (!isOwnedFamily(plan.family) || (consumer === 'svg' && !isOriginalEnrolledDefaultBackend(plan.backend?.backend))) unsupported()
   // An owned descriptor is first-party, and both installers build the
   // flowchart and state descriptors from their hook tables, so the id names
   // the original hooks without importing them.
