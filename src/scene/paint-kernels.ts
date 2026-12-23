@@ -629,7 +629,7 @@ export function possibleShapeFill(piece: PaintGeometryRead, paint: MarkPaint): b
   return piece.kind !== 'line' && paint.fill !== 'none' && paint.fill !== 'transparent'
     && !(opacity < 1 || fillOpacity < 1 || knownFill && knownFill[3] < 1)
 }
-function possibleShapeStroke(piece: PaintGeometryRead, paint: MarkPaint): boolean {
+export function possibleShapeStroke(piece: PaintGeometryRead, paint: MarkPaint): boolean {
   return sceneGroupOpacity(paint.opacity) !== 0 && sceneGroupOpacity(paint.strokeOpacity) !== 0
     && paintedStrokeExtent(paint, ['polygon', 'polyline', 'path', 'compound'].includes(piece.kind)) !== 0
 }

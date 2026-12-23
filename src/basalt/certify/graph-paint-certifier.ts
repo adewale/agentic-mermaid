@@ -6,19 +6,19 @@
 // work; where Basalt's own work budget runs out, a check that did not
 // complete is never certified (decision 15). Not selected by default.
 import { buildInkTree, type InkTree } from '../../shared/ink-index.ts'
-import { expandSceneBounds, paintedStrokeExtent, transformedBounds, type TypedPathSegment } from '../../scene/bounds.ts'
+import { expandSceneBounds, paintedStrokeExtent, transformedBounds, unionSceneBounds, type TypedPathSegment } from '../../scene/bounds.ts'
 import { convexPolygonsOverlap, type Point2D } from '../../shared/transformed-bounds.ts'
 import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import { createInlineColorAttributeResolver, resolveInlineColorAttribute } from '../../theme.ts'
 import { tryParseCssColor } from '../../shared/color-math.ts'
-import { paintPrimitiveReadSource, scenePrimitiveMatrix, scenePrimitiveTurnedOutline, sceneGroupOpacity, type ScenePaintGeometryInspection, type ConnectorPaintRead, type PaintPathRead, type ScenePaintGeometry as Row } from '../../scene/inspection.ts'
-import type { SceneOwner, ScenePoint, SceneTransform } from '../../scene/ir.ts'
-import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from '../../scene/transforms.ts'
+import { paintPrimitiveReadSource, scenePrimitiveMatrix, scenePrimitiveTurnedOutline, sceneGroupOpacity, type ScenePaintGeometryInspection, type ConnectorPaintRead, type PaintGeometryRead, type PaintPathRead, type ScenePaintGeometry as Row } from '../../scene/inspection.ts'
+import type { MarkerDescriptor, MarkPaint, SceneOwner, ScenePoint, SceneTransform } from '../../scene/ir.ts'
+import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from '../../scene/transforms.ts'
 import type { MarkerPaintPiece } from '../../scene/marker-paint-pieces.ts'
 import { createPaintWork, MAX_OCCLUSION_OPERATIONS } from '../../scene/direct-paint-emission.ts'
 import { leastStretch, MIN_DEVICE_SCALE, skippableSegment } from '../../scene/stroke-joins.ts'
 import { PAINT_ARITHMETIC_NOISE as ARITHMETIC_NOISE, type PaintViewport } from '../../scene/paint-viewport.ts'
-import { CLIPPED_MARKER_PAINT, CLIPPED_RETAINED_PAINT, MAX_ISSUES, MAX_OCCLUSION_PAIRS, TOLERANCE, box, boxCorners, compareMarkerPaintSeparation, compareMarkerStrokeInk, contains, emittedEndpointMarker, lineCrossesInterior, markerHasInk, markerInkWitnesses, markerMayHaveOpaqueFill, markerPaintIdentity, openPolylineReach, orderedPaintQuery, outsideFilledBody, outsideMarkerPolygon, overlaps, paintPathSegments, pointBounds, possibleShapeFill, prepareReadMarkerPolygonInk, roundedCover, separatedCubicStroke, separatedStraightStroke, solidInteriors, tree, viewportBox, type DirectPaintHeader, type MarkerPolygonProof, type Surface, type Tree } from '../../scene/paint-kernels.ts'
+import { CLIPPED_MARKER_PAINT, CLIPPED_RETAINED_PAINT, MAX_ISSUES, MAX_OCCLUSION_PAIRS, TOLERANCE, box, boxCorners, compareMarkerPaintSeparation, compareMarkerStrokeInk, contains, emittedEndpointMarker, lineCrossesInterior, markerHasInk, markerInkWitnesses, markerMayHaveOpaqueFill, markerPaintIdentity, openPolylineReach, orderedPaintQuery, outsideFilledBody, outsideMarkerPolygon, overlaps, paintPathSegments, pointBounds, possibleShapeFill, possibleShapeStroke, prepareReadMarkerPolygonInk, roundedCover, separatedCubicStroke, separatedStraightStroke, tree, viewportBox, type DirectPaintHeader, type MarkerPolygonProof, type Surface, type Tree } from '../../scene/paint-kernels.ts'
 import type { PaintCertificationIssue, PaintLabelVisitor, PaintLayoutCertification } from '../../scene/paint-certification.ts'
 
 /** What Basalt's writer supplies besides the rows: its own facts about the
@@ -54,7 +54,7 @@ const SEMANTIC_ROLES = new Set(['edge', 'relationship'])
 const LIMITATIONS = ['Prepared occupied text regions bound native geometry and the glyph ink of the bundled faces as resvg draws them; another installed face, or an italic a viewer slants, can draw ink outside them.', 'Declared transparency, intentional data-mark overlap and externally modified CSS are outside this proof.', `Stroke joins are proved for drawing at ${MIN_DEVICE_SCALE} device pixels per user unit or more; below it a renderer may skip a segment the proof counts as drawn.`]
 const IDENTITY: SceneTransform = { kind: 'matrix', a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
 
-type MarkerTarget = { row: Row; position: 'start' | 'mid' | 'end'; clipped?: Rectangle; pieces?: () => readonly MarkerPaintPiece[] | undefined; anchor: ScenePoint; repaint: string; bounds: Rectangle; hull?: readonly ScenePoint[]; padding?: number; symbolBand?: number; witnesses?: readonly ScenePoint[]; actualInk: boolean; strokeProof?: MarkerPolygonProof; paintIdentity?: string; semantic: boolean; mayFill: boolean }
+type MarkerTarget = { row: Row; position: 'start' | 'mid' | 'end'; clipped?: Rectangle; pieces?: () => readonly MarkerPaintPiece[] | undefined; anchor: ScenePoint; repaint: string; bounds: Rectangle; hull?: readonly ScenePoint[]; padding?: number; symbolBand?: number; witnesses?: readonly ScenePoint[]; actualInk: boolean; proof: () => MarkerPolygonProof | undefined; paintIdentity?: string; semantic: boolean; mayFill: boolean }
 
 /** Basalt's graph documents fix, by construction, several inputs the shared
  * controller has to test for:
@@ -114,7 +114,7 @@ export function certifyGraphPaintRows(scene: DirectPaintHeader, inspection: Scen
   let pairs = 0
   const budget = createPaintWork(maxOperations), work = budget.step
   const pair = (): boolean => { if (++pairs > maxPairs) { budget.stop(); return false } return true }
-  const surfaces = tree(solidInteriors(scene, rows), work)
+  const surfaces = tree(graphSurfaces(scene, rows), work)
   const texts: Row[] = [], connectors: Row[] = []
   for (const row of rows) {
     if (!work()) break
@@ -369,6 +369,10 @@ export function certifyGraphPaintRows(scene: DirectPaintHeader, inspection: Scen
   const lastMarkers = new Map<string, MarkerTarget>()
   let markerColor: ReturnType<typeof createInlineColorAttributeResolver> | undefined
   const resolveMarkerColor = (value: string): string | undefined => (markerColor ??= createInlineColorAttributeResolver())(value, scene.colors)
+  // A resource's fill and paint identity depend on its definition alone;
+  // Basalt's read shares one descriptor per emitted definition.
+  const resources = new Map<MarkerDescriptor | undefined, { mayFill?: boolean; identity?: [string | undefined] }>()
+  const resource = (descriptor: MarkerDescriptor | undefined) => { let value = resources.get(descriptor); if (!value) resources.set(descriptor, value = {}); return value }
   for (const row of connectors) {
     const node = paintPrimitiveReadSource(row)
     if (node?.kind !== 'connector' || node.lineStyle === 'invisible' || row.coverage === 'non-painting') continue
@@ -392,10 +396,14 @@ export function certifyGraphPaintRows(scene: DirectPaintHeader, inspection: Scen
       const region = emitted?.region ?? marker
       const witnesses = measuredWorld && knownMapping ? markerInkWitnesses(descriptor, region, resolveMarkerColor, work) : undefined
       const actualInk = measuredWorld && knownMapping && descriptor?.paint?.vectorEffect !== 'non-scaling-stroke' && markerHasInk(descriptor, witnesses, resolveMarkerColor, work)
-      const mayFill = markerMayHaveOpaqueFill(resolveMarkerColor, descriptor, work)
-      const paintIdentity = semantic && (row.groupOpacity ?? 1) === 1 && row.ancestors.length === 0 && (!node.stroke.mixBlendMode || node.stroke.mixBlendMode === 'normal') ? markerPaintIdentity(descriptor, resolveMarkerColor, work) : undefined
-      const strokeProof = semantic && exactWorld ? prepareReadMarkerPolygonInk(scene, node, descriptor, marker.position, work, resolveMarkerColor) : undefined
-      lastMarkers.set(key, { row, position: marker.position, clipped: emitted?.clipped, pieces: emitted?.pieces, anchor: region.anchor, repaint: region.repaint, bounds: region.bounds!, hull: region.hull, padding: region.padding, symbolBand: region.symbolBand ?? marker.symbolBand, witnesses, actualInk, strokeProof, paintIdentity, semantic, mayFill })
+      const mayFill = resource(descriptor).mayFill ??= markerMayHaveOpaqueFill(resolveMarkerColor, descriptor, work)
+      const paintIdentity = semantic && (row.groupOpacity ?? 1) === 1 && row.ancestors.length === 0 && (!node.stroke.mixBlendMode || node.stroke.mixBlendMode === 'normal') ? resource(descriptor).identity ??= [markerPaintIdentity(descriptor, resolveMarkerColor, work)] : undefined
+      // The polygon proof only decides contacts with text and other markers;
+      // most ends meet neither, so it is prepared on first use.
+      let strokeProof: MarkerPolygonProof | undefined | null = semantic && exactWorld ? null : undefined
+      const position = marker.position
+      const proof = (): MarkerPolygonProof | undefined => strokeProof === null ? strokeProof = prepareReadMarkerPolygonInk(scene, node, descriptor, position, work, resolveMarkerColor) : strokeProof
+      lastMarkers.set(key, { row, position: marker.position, clipped: emitted?.clipped, pieces: emitted?.pieces, anchor: region.anchor, repaint: region.repaint, bounds: region.bounds!, hull: region.hull, padding: region.padding, symbolBand: region.symbolBand ?? marker.symbolBand, witnesses, actualInk, proof, paintIdentity: paintIdentity?.[0], semantic, mayFill })
     }
   }
   const markerTargets = Array.from(lastMarkers.values())
@@ -423,13 +431,13 @@ export function certifyGraphPaintRows(scene: DirectPaintHeader, inspection: Scen
   }
   for (const target of markerTargets) markerCheck(surfaces, target)
   // Markers and text, in either paint order; then distinct markers.
-  let semanticMarkers = 0, textQueries = 0
+  let semanticMarkers = 0
   for (const target of markerTargets) {
     if (!work()) break
-    if (!target.semantic || target.row.visibility === 'conditional') continue
-    semanticMarkers++
-    if (!(target.strokeProof?.fill === 'absent' && target.strokeProof.stroke === 'absent')) textQueries++
+    if (target.semantic && target.row.visibility !== 'conditional') semanticMarkers++
   }
+  // An upper bound on the text queries: it only chooses the broad phase.
+  const textQueries = semanticMarkers
   const indexedText = textQueries > Math.ceil(Math.log2(rows.length + 1)) ** 2
   const indexedMarkers = semanticMarkers > Math.ceil(Math.log2(semanticMarkers + 1)) ** 2
   const textItems: Array<{ row: Row; bounds: Rectangle; index: number }> = []
@@ -446,13 +454,15 @@ export function certifyGraphPaintRows(scene: DirectPaintHeader, inspection: Scen
   const markerQuery = indexedMarkers ? orderedPaintQuery(markerItems, work, semanticMarkers) : undefined
   for (const target of markerTargets) {
     if (!work()) break
-    if (!target.semantic || target.row.visibility === 'conditional'
-      || target.strokeProof?.fill === 'absent' && target.strokeProof.stroke === 'absent') continue
+    if (!target.semantic || target.row.visibility === 'conditional') continue
     const candidates = textQuery ? textQuery(target.bounds).map(item => item.row) : rows
     for (const text of candidates) {
       if (!work()) break
       if (text.kind !== 'text' || text.coverage !== 'measured' || text.visibility === 'conditional'
         || !text.bounds || !overlaps(text.bounds, target.bounds)) continue
+      // A marker proved to paint no fill and no stroke hides no text.
+      const proof = target.proof()
+      if (proof?.fill === 'absent' && proof.stroke === 'absent') break
       if (!pair()) break
       const markerLater = target.row.order > text.order
       potentialOcclusion(markerLater ? text.id : target.row.id, markerLater ? target.row.id : text.id, markerLater ? 'Later endpoint-marker ink overlaps occupied text; actual text visibility is unverified.' : 'Later occupied text or its halo overlaps an endpoint marker; actual marker ink visibility is unverified.')
@@ -464,12 +474,13 @@ export function certifyGraphPaintRows(scene: DirectPaintHeader, inspection: Scen
     const laterMarkers = markerQuery ? markerQuery(earlier.bounds).map(item => item.target) : markerTargets
     for (const next of laterMarkers) {
       if (!work()) break
-      const earlierRepaint = earlier.strokeProof?.repaint, laterRepaint = next.strokeProof?.repaint
-      const samePaint = earlier.paintIdentity !== undefined && earlier.paintIdentity === next.paintIdentity
-      if (!next.semantic || next.row.visibility === 'conditional' || next.row.order <= earlier.row.order
-        || samePaint && (earlier.anchor.x === next.anchor.x && earlier.anchor.y === next.anchor.y && earlier.repaint === next.repaint
-          || earlierRepaint && laterRepaint && earlierRepaint.resource === laterRepaint.resource && earlierRepaint.geometry === laterRepaint.geometry && earlierRepaint.anchor.x === laterRepaint.anchor.x && earlierRepaint.anchor.y === laterRepaint.anchor.y)
-        || !overlaps(earlier.bounds, next.bounds)) continue
+      if (!next.semantic || next.row.visibility === 'conditional' || next.row.order <= earlier.row.order || !overlaps(earlier.bounds, next.bounds)) continue
+      // The same paint repainted at the same place is one marker.
+      if (earlier.paintIdentity !== undefined && earlier.paintIdentity === next.paintIdentity) {
+        if (earlier.anchor.x === next.anchor.x && earlier.anchor.y === next.anchor.y && earlier.repaint === next.repaint) continue
+        const earlierRepaint = earlier.proof()?.repaint, laterRepaint = next.proof()?.repaint
+        if (earlierRepaint && laterRepaint && earlierRepaint.resource === laterRepaint.resource && earlierRepaint.geometry === laterRepaint.geometry && earlierRepaint.anchor.x === laterRepaint.anchor.x && earlierRepaint.anchor.y === laterRepaint.anchor.y) continue
+      }
       if (!pair()) break
       const result = markerSeparation(earlier, next)
       if (result === 'covered' && !budget.exhausted) issue({ code: 'MARKER_OCCLUDED', id: earlier.row.id, by: next.row.id, message: 'Later opaque endpoint-marker fill covers actual stroke ink of a distinct marker.' }, true)
@@ -483,8 +494,8 @@ export function certifyGraphPaintRows(scene: DirectPaintHeader, inspection: Scen
     let startWitness = 0
     while (!budget.exhausted) {
       let proof = next.mayFill
-        ? compareMarkerStrokeInk(earlier.strokeProof, next.strokeProof, work, startWitness)
-        : compareMarkerPaintSeparation(earlier.strokeProof, next.strokeProof, work)
+        ? compareMarkerStrokeInk(earlier.proof(), next.proof(), work, startWitness)
+        : compareMarkerPaintSeparation(earlier.proof(), next.proof(), work)
       if (proof === 'exhausted') proof = 'unknown'
       if (typeof proof === 'string') return proof
       let restored = false
@@ -500,14 +511,14 @@ export function certifyGraphPaintRows(scene: DirectPaintHeader, inspection: Scen
           for (const marker of markerTargets) {
             if (!work()) break
             if (marker.row.order !== row.order || marker.bounds.x > proof.x || proof.x > marker.bounds.right || marker.bounds.y > proof.y || proof.y > marker.bounds.bottom) continue
-            if (!outsideMarkerPolygon(marker.strokeProof, proof, work)) { markerMayRestore = true; break }
+            if (!outsideMarkerPolygon(marker.proof(), proof, work)) { markerMayRestore = true; break }
           }
           if (!markerMayRestore && !budget.exhausted) continue
         }
         restored = true; break
       }
       if (!restored && !budget.exhausted) return 'covered'
-      const witnesses = earlier.strokeProof!.strokeWitnesses
+      const witnesses = earlier.proof()!.strokeWitnesses
       let advanced = false
       for (; startWitness < witnesses.length; startWitness++) {
         if (!work()) break
@@ -526,4 +537,110 @@ export function certifyGraphPaintRows(scene: DirectPaintHeader, inspection: Scen
     coverage: { measured: inspection.coverage.measured, unmeasured: inspection.coverage.unmeasured, preparedText: inspection.coverage.preparedText, fallbackText: inspection.coverage.fallbackText, conditional },
     checks: { primitives: rows.length, labels, occlusionPairs: Math.min(pairs, maxPairs), maxOcclusionPairs: maxPairs, operations: budget.operations, maxOperations, markers: lastMarkers.size },
     issues, minimumDeviceScale: MIN_DEVICE_SCALE, limitations: [...LIMITATIONS] }
+}
+
+/** The opaque surfaces of Basalt's shape rows, as the shared solidInteriors
+ * kernel derives them, read once per row: each piece's paint, outline key
+ * and painted box. A border band is credited from the last outline of the
+ * same owner, geometry and matrix, when painted at or after the piece. */
+function graphSurfaces(scene: DirectPaintHeader, rows: readonly Row[]): Surface[] {
+  const resolved = new Map<string, boolean>()
+  const opaque = (fill: string): boolean => {
+    let result = resolved.get(fill)
+    if (result === undefined) {
+      const value = resolveInlineColorAttribute(fill, scene.colors)
+      resolved.set(fill, result = !!value && tryParseCssColor(value)?.[3] === 1)
+    }
+    return result
+  }
+  const outlineWidth = (paint: MarkPaint, dashed = false): number => {
+    if (paint.vectorEffect === 'non-scaling-stroke' || !paint.stroke || !opaque(paint.stroke) || Number(paint.opacity ?? 1) !== 1 || Number(paint.strokeOpacity ?? 1) !== 1 || !dashed && paint.strokeDasharray) return 0
+    const width = Number(paint.strokeWidth?.replace(/px$/, '') ?? 1)
+    return Number.isFinite(width) && width > 0 ? width : 0
+  }
+  type Outline = { order: number; index: number; width: number }
+  type Shape = { row: Row; geometry: PaintGeometryRead; pieces?: readonly PaintGeometryRead[]; paints: readonly MarkPaint[]; keys: readonly string[]; matrix: readonly number[] }
+  const borders = new Map<string, Map<string, Outline>>(), contacts = new Map<string, Map<string, Outline>>()
+  const remember = (outlines: typeof borders, row: Row, key: string, index: number, width: number): void => {
+    let owner = outlines.get(row.owner.id)
+    if (!owner) outlines.set(row.owner.id, owner = new Map())
+    owner.set(key, { order: row.order, index, width })
+  }
+  const credited = (outlines: typeof borders, row: Row, key: string | undefined, index: number): number | undefined => {
+    const outline = key === undefined ? undefined : outlines.get(row.owner.id)?.get(key)
+    return outline && (outline.order > row.order || outline.order === row.order && outline.index >= index) ? outline.width : undefined
+  }
+  // Outline values compare with ===, so numbers keep their exact spelling
+  // and strings are told apart from numbers.
+  const outlineKey = (row: Row, matrix: readonly number[], geometry: PaintGeometryRead): string => {
+    let key = row.owner.role + '|' + matrix.join(',')
+    for (const value of geometry.outline()) key += value === undefined ? '|u' : typeof value === 'number' ? '|n' + value : '|s' + value
+    return key
+  }
+  const shapes: Shape[] = []
+  for (const row of rows) {
+    const node = paintPrimitiveReadSource(row)
+    if (node?.kind !== 'shape' || row.coverage !== 'measured' || row.visibility === 'conditional' || row.groupOpacity !== undefined) continue
+    const matrix = scenePrimitiveMatrix(row)!, geometry = node.geometry
+    const pieces = geometry.kind === 'compound' ? geometry.children : undefined
+    const paints = pieces ? pieces.map((_, index) => node.childPaints?.[index] ?? node.paint) : [node.paint]
+    const keys = (pieces ?? [geometry]).map(piece => outlineKey(row, matrix, piece))
+    for (let index = 0; index < keys.length; index++) {
+      const width = outlineWidth(paints[index]!), contact = outlineWidth(paints[index]!, true)
+      if (width > 0) remember(borders, row, keys[index]!, index, width)
+      if (contact > 0) remember(contacts, row, keys[index]!, index, contact)
+    }
+    shapes.push({ row, geometry, ...(pieces ? { pieces } : {}), paints, keys, matrix })
+  }
+  const surfaces: Surface[] = []
+  for (const { row, geometry, pieces, paints, keys, matrix: m } of shapes) {
+    const parts = pieces ?? [geometry]
+    const filled = parts.map((piece, index) => possibleShapeFill(piece, paints[index]!))
+    const stroked = parts.map((piece, index) => possibleShapeStroke(piece, paints[index]!))
+    if (!filled.some(Boolean) && !stroked.some(Boolean)) continue
+    const [a, b, c, d, e, f] = m
+    const transform: SceneTransform = { kind: 'matrix', a: a!, b: b!, c: c!, d: d!, e: e!, f: f! }
+    let bounds: Rectangle | undefined
+    const partBounds: Array<Rectangle | undefined> = []
+    for (let index = 0; index < parts.length; index++) {
+      if (!filled[index] && !stroked[index]) continue
+      const part = parts[index]!.paintedBounds(paints[index]!, transform) ?? row.bounds!
+      partBounds[index] = part
+      bounds = unionSceneBounds(bounds, part)
+    }
+    if (!bounds) continue
+    // A compound's own outline is no piece's, so only its parts are credited.
+    const candidate: Surface = { primitive: row, bounds, borderWidth: credited(borders, row, pieces ? undefined : keys[0], 0), contactWidth: credited(contacts, row, pieces ? undefined : keys[0], 0), ...(pieces ? {
+      partBorderWidths: keys.map((key, index) => credited(borders, row, key, index) ?? 0),
+      partContactWidths: keys.map((key, index) => credited(contacts, row, key, index) ?? 0),
+      partOwnBorderWidths: paints.map(paint => outlineWidth(paint)),
+      partOwnContactWidths: paints.map(paint => outlineWidth(paint, true)),
+      partFilled: filled, partBounds,
+    } : {}) }
+    if (Math.abs(m[1]!) > 1e-12 || Math.abs(m[2]!) > 1e-12) { surfaces.push(candidate); continue }
+    const interiors: Rectangle[] = [], strokeInteriors: Rectangle[] = []
+    for (let index = 0; index < parts.length; index++) {
+      const g = parts[index]!, paint = paints[index]!
+      if (g.kind !== 'rect') continue
+      if (m[0] === 1 && m[3] === 1 && m[1] === 0 && m[2] === 0 && paint.vectorEffect !== 'non-scaling-stroke' && paint.stroke && opaque(paint.stroke)
+        && sceneGroupOpacity(paint.opacity) === 1 && sceneGroupOpacity(paint.strokeOpacity) === 1 && !paint.strokeDasharray
+        && paintedStrokeExtent(paint, false) !== undefined) {
+        const half = Number.parseFloat(paint.strokeWidth ?? '1') / 2
+        const rx = Math.max(0, Math.min(g.width() / 2, g.rx() ?? g.ry() ?? 0)), ry = Math.max(0, Math.min(g.height() / 2, g.ry() ?? g.rx() ?? 0))
+        // Straight-edge bands exclude rounded corners and join assumptions.
+        if (half > 0) for (const band of [
+          rectangleFromEdges(g.x() - half, g.y() + ry, g.x() + half, g.y() + g.height() - ry),
+          rectangleFromEdges(g.x() + g.width() - half, g.y() + ry, g.x() + g.width() + half, g.y() + g.height() - ry),
+          rectangleFromEdges(g.x() + rx, g.y() - half, g.x() + g.width() - rx, g.y() + half),
+          rectangleFromEdges(g.x() + rx, g.y() + g.height() - half, g.x() + g.width() - rx, g.y() + g.height() + half),
+        ]) if (band.x < band.right && band.y < band.bottom) strokeInteriors.push(transformedBounds(band, transform)!)
+      }
+      if (!filled[index] || sceneGroupOpacity(paint.opacity) !== 1 || sceneGroupOpacity(paint.fillOpacity) !== 1 || !paint.fill || !opaque(paint.fill)) continue
+      const rx = Math.min(g.width() / 2, g.rx() ?? g.ry() ?? 0), ry = Math.min(g.height() / 2, g.ry() ?? g.rx() ?? 0)
+      const p = transformPoint({ x: g.x() + rx, y: g.y() + ry }, m as AffineMatrix), q = transformPoint({ x: g.x() + g.width() - rx, y: g.y() + g.height() - ry }, m as AffineMatrix)
+      interiors.push(rectangleFromEdges(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y)))
+    }
+    surfaces.push({ ...candidate, interiors, strokeInteriors })
+  }
+  return surfaces
 }
