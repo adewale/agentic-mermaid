@@ -337,6 +337,17 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
+- [ ] **TRANS-14 — Basalt Block placement beside the positioned Block layout**
+  (`todo`). `src/basalt/families/block/{place,route}.ts` hold moved copies
+  of `layoutBlockDiagram`'s sizing, routing and fitting steps
+  (`src/block/layout.ts`) on the placed-graph kit's slab
+  (`src/basalt/kits/placed/**`), until the graph-kit cutover (decision 14)
+  switches Block's hook and deletes them from `layout.ts`; `BLOCK_SHAPES`
+  and `blockShapeNode` stay shared with ASCII and the renderer.
+  `basalt-block.test.ts` fails if the copies diverge. Block's paint
+  (`src/block/renderer.ts`) is still the original's, drawing the view read
+  from the slab.
+
 - [ ] **TRANS-13 — Basalt c4 kit beside the positioned c4 pipeline**
   (`todo`). `src/basalt/families/c4/**` holds moved copies of the c4
   family's pixel stages until the graph-kit cutover (decision 14) deletes
