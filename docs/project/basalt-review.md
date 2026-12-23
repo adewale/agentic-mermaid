@@ -790,7 +790,7 @@ dropped one; three survived, one important and two minor.
 - **How to confirm:**
   - The two tests above, and the G1 digest over 656 diagrams, are unchanged.
   - No `hasOnlyXmlCharacters` or `xmlValid` remains in `src/basalt/svg`.
-- Response:
+- Response: done on `basalt/certify-b`. Basalt's one attribute escape is now `escapeWrittenAttr` (`leaves.ts`: `escapeAttr(xmlCarriableText(v))`), used by the leaf, connector and document writers. `xmlCarriableChunks`, `repaired`, the `xml` observers, `writeSvgDocument`'s `observe` option and every `xmlValid` field are gone; no `hasOnlyXmlCharacters` or `xmlValid` remains in `src/basalt/svg`. The two tests pass, and both fail with the repair removed from the escape. G1 digest unchanged (`5c26de4c5e29c74a`, 1312 renders).
 
 ### R6-3 (minor): W2.1 and W2.2 left 12 dead functions and a duplicate shape table in `renderer.ts`
 
@@ -815,7 +815,7 @@ dropped one; three survived, one important and two minor.
   - Typecheck and lint are clean.
   - The grep finds no unreferenced export.
   - G1 is unchanged.
-- Response:
+- Response: done on `basalt/certify-b`. `renderer.ts` loses the 18 functions that had no production caller once followed through (`graphMarkersWithoutEdges`, `lowerGraphConnectorDrawing`, the six `render*Node` programs for plain rectangles, semantic paths, images and icons with `renderMediaNodeBody`, and the predicates only they used, `isClassicNumericNodeBody` included), and its own copies of the classic-numeric and numeric-semantic shape tables. Both pipelines now classify node bodies through `src/basalt/paint/nodes.ts` (`isClassicNumericShape`, `isNumericSemanticNodeBody`, `isSemanticPathNodeBody`). `curated-icon-programs.test.ts` now compares Basalt's `paintNode` known-icon program with `renderNode` and checks `nodePaintProgram`; it fails when Basalt's artwork paint changes. Typecheck and lint are clean, the importer grep finds no unreferenced function, G1 unchanged (`5c26de4c5e29c74a`, 1312 renders).
 
 ### R6-4 (minor): marker-view retention compares every edge on every geometry revision
 
@@ -831,7 +831,16 @@ dropped one; three survived, one important and two minor.
   refresh, through a reused view.
 - **How to confirm:** the spread cost falls in the same profile, with G1 and
   the receipts unchanged.
-- Response:
+- Response: Fixed on `basalt/speed` ("Refresh retained marker views only for
+  rewritten routes"). The contract lanes pass the retention the edge's
+  metadata object and route array. The route store replaces both whole, so
+  while both are the objects seen at the last refresh the entry is kept
+  without building or comparing the geometry. In 60 `flowchart-50` renders,
+  `refreshRetainedMarkerPeers` fell from 1.3% to 1.0% inclusive (253 to
+  157 ms): the spread went from 30 ms to none and `sameMarker` from 29 to
+  5 ms. What remains is `markerView` for the routes that did change. Over all
+  217 Flow/State diagrams it fell from 0.9% to 0.7%. The SVG digest, the kit
+  oracle's receipts and the staged SVG on 217 of 217 diagrams are unchanged.
 
 ### Dropped after cross-examination
 

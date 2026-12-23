@@ -1,7 +1,7 @@
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { decodeXML } from 'entities'
 import { graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from '../../shared/graphical-output.ts'
-import { applyOutputSecurityFindings, hasOnlyXmlCharacters, isSafeActionHref, type SecurityFindings, type OutputSecurityDiagnostic } from '../../output-security.ts'
+import { applyOutputSecurityFindings, isSafeActionHref, type SecurityFindings, type OutputSecurityDiagnostic } from '../../output-security.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
@@ -26,7 +26,7 @@ import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
 import { createCommonPaletteCssResolver } from '../../theme.ts'
 import { readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
-import { ABSENT_OWN_SVG_PRESENTATION, captureLeafPaint, type LeafPaint } from './leaves.ts'
+import { ABSENT_OWN_SVG_PRESENTATION, captureLeafPaint, escapeWrittenAttr, type LeafPaint } from './leaves.ts'
 import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './viewport.ts'
 
 export interface GraphDocumentOptions { readonly pageBackdrop?: boolean }
@@ -135,10 +135,10 @@ type GraphLayoutPaint = Readonly<{
   layoutCost?: PaintLayoutCertification['layoutCost']
 }>
 
-function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean, xml?: (value: string) => void) {
+function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean) {
   const compiled = recorded.paint.program.header, header = compiled.source
   let root: string | undefined
-  if (emitRoot) { root = ''; compiled.root(part => { xml?.(part); root += part }) }
+  if (emitRoot) { root = ''; compiled.root(part => { root += part }) }
   return { root, style: compiled.style, references: compiled.references, header, attribute(name: 'xmlns' | 'width' | 'height' | 'viewBox' | 'style'): string {
     const field = header.attributes.find(attribute => attribute.name === name)
     if (!field) throw new TypeError('Common graph header lost its actual root attribute')
@@ -182,9 +182,7 @@ function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument, fi
 function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, backdrop: boolean, captureBackend = false, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>) {
 
   const components = writeGraphConnectors(recorded, { idPrefix: prefix, boundary: final ? 'final' : 'backend' }, captureBackend, commonColors)
-  let xmlValid = components.xmlValid
-  const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
-  const escape = (value: string): string => escapeAttr(value, xml)
+  const escape = escapeWrittenAttr
   const palette = commonColors ?? createCommonPaletteCssResolver(recorded.colors), chunks: Chunk[] = []
   const surfaces: WrittenGraphSurface[] = [], tape: GraphEmittedEvent[] = []
   const surfaceSlab = createGeometrySlab('raw-pixel', recorded.geometry.identities)
@@ -206,7 +204,6 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     const written = typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
     observed?.(written)
     const encoded = color ?? escape(written)
-    if (color !== undefined) xml(written)
     if (captureBackend) backendAttribute = ` ${name}="${source ?? encoded}"`
     return ` ${name}="${encoded}"`
   }
@@ -368,7 +365,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   if (ancestors) throw new TypeError('Graph writer retained an unclosed wrapper')
   plain('\n</svg>')
   surfaceContext.revision = surfaceSlab.revision;
-  return { components, chunks, ...(captureBackend ? { backendBody } : {}), xmlValid, surfaces: (surfaces), final,
+  return { components, chunks, ...(captureBackend ? { backendBody } : {}), surfaces: (surfaces), final,
     emission: ({ identity: Symbol('graph document emission'), source, leafGeometry, connectorGeometry, surfaceGeometry: surfaceSlab, tape: (tape) }) }
 }
 function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, backendSvg?: string, admitPrecompact?: () => void): WrittenGraphDocument {
@@ -389,13 +386,10 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
 export function writeGraphDocument(recorded: RecordedGraphDocument, options: GraphDocumentOptions = {}): WrittenGraphDocument {
   if (Object.keys(options).some(key => key !== 'pageBackdrop') || options.pageBackdrop !== undefined && typeof options.pageBackdrop !== 'boolean') throw new TypeError('Unsupported graph backend option')
   const output = body(recorded, false, '', options.pageBackdrop ?? false)
-  let xmlValid = output.xmlValid
-  const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
-  const common = commonHeader(recorded, true, xml)
+  const common = commonHeader(recorded, true)
   if (common.root === undefined) throw new TypeError('Backend graph header was not emitted')
-  xml(common.style)
   const open = canonicalizeSceneNodeSerialization(common.root) + '\n' + common.style
-  return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output, common.header, undefined, undefined, undefined, xmlValid ? { active: [], refs: common.references } : false)
+  return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output, common.header, undefined, undefined, undefined, { active: [], refs: common.references })
 }
 /** Static final construction, without old finishing scans or certificate reuse.
  * Its bounded unconnected source-envelope projection preserves the original
@@ -410,22 +404,17 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const output = body(recorded, true, prefix, options.pageBackdrop ?? false, captureBackend, colors), recipe = recorded.header
   const policy = graphSourceViewportPolicy(recorded, output.components), common = commonHeader(recorded, captureBackend)
   const backendSvg = captureBackend ? canonicalizeSceneNodeSerialization(common.root!) + '\n' + common.style + output.backendBody! : undefined
-  // The document writer repairs body characters XML cannot carry; only the
-  // shell's own operands are checked here.
-  let shellXmlValid = true
-  const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) shellXmlValid = false }
   const width = common.attribute('width'), height = common.attribute('height')
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
   // Basalt's own output budget: the document it writes, before compaction.
   const budget = createFinalSvgByteBudget('style-scoped SVG output')
   const written = writeSvgDocument({ xmlns: common.attribute('xmlns'), width, height, viewBox,
     style: colors.css(sourceRootStyle), css: colors.css(sourceCss), viewport: policy,
-  }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description, observe: xml }, budget.start)
+  }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description }, budget.start)
   const document: GraphFinalDocumentContext = ({ fontFamilyTemplate: recipe.font,
     styling: ({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(written.shadowId), fontImport: written.css.includes('@import ') }),
     root: written.root, scopedCss: written.scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
-  const xmlValid = shellXmlValid && (output.xmlValid || written.repaired)
-  return result(recorded, written.svg, output, common.header, document, policy, options, xmlValid ? { active: [], refs: common.references } : false, backendSvg, budget.assert)
+  return result(recorded, written.svg, output, common.header, document, policy, options, { active: [], refs: common.references }, backendSvg, budget.assert)
 }
 
 /** Finish the constructed direct output under its admitted request.

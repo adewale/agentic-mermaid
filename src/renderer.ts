@@ -7,14 +7,13 @@ import { visitGroupMarkFields, drawPathArtworkProgram, type MarkFieldWrite, type
 import { semanticChildId, type SvgSemanticIdentity } from './scene/identity.ts'
 import type { SceneOwner, SceneRole, Geometry, MarkPaint } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
-import { FLOWCHART_V11_SHAPES } from './flowchart-shapes.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, visitGraphMarkerDefinitionsParts, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphHeaderBandRecipe, type GraphConnectorRecipe, type GraphConnectorSourceProgram, type GraphConnectorGeometryProgram, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphImageNodeFactory, type GraphIconFallbackNodeFactory, type GraphKnownIconNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, visitGraphMarkerDefinitionsParts, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphHeaderBandRecipe, type GraphConnectorRecipe, type GraphConnectorSourceProgram, type GraphConnectorGeometryProgram, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
 import { graphGroupHeader } from './graph-group-header.ts'
-import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, NodeShape, Point, RenderContext, RenderOptions } from './types.ts'
+import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, Point, RenderContext, RenderOptions } from './types.ts'
 import type { DiagramColors } from './theme.ts'
 import { compositeCssColor, toHex } from './shared/color-math.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolvedColorValue } from './theme.ts'
@@ -29,18 +28,19 @@ import { sanitizeDisplayLines } from './shared/text-controls.ts'
 import { iconFallbackToken } from './shared/icon-fallback.ts'
 import { DefaultBackend } from './scene/backend.ts'
 import type { ResolvedStateVisualConfig } from './state/config.ts'
-import { resolveMindmapIcon, resolveMindmapIconArtwork, type MindmapIconGlyph } from './mindmap/icons.ts'
+import { resolveMindmapIcon, type MindmapIconGlyph } from './mindmap/icons.ts'
 import { serializeMarkerResources } from './scene/marker-resources.ts'
 import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoffFromRoute, markerIdPrefix, markerSuffix, graphEdgePathCommands, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
 import { labelOutsideShape, shapeLabelCenter, rectangleLabelCenter } from './shape-label-room.ts'
 import { noteOutline } from './note-outline.ts'
-import { diamondDrawingVertices, documentNodeOutline, semanticNodePathOutline, isSemanticPathShape, rectangleDrawingRadii, rectangleShapeRadius, shapeSurfacePaint, applyShapeStrokeDash, paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
+import { diamondDrawingVertices, documentNodeOutline, semanticNodePathOutline, rectangleDrawingRadii, rectangleShapeRadius, shapeSurfacePaint, applyShapeStrokeDash, paintsNodeFill, pointOnRoutingBoundary, shapeOutline } from './shape-outline.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from './shared/edge-label-geometry.ts'
 import { calculatePathMidpoint } from './layout/geometry.ts'
 import { drawnStateNoteConnector } from './state-note-connector.ts'
 import type { Rectangle } from './shared/rectangle.ts'
 import { arrowheadDirection } from './shared/relation-direction.ts'
+import { isClassicNumericShape, isNumericSemanticNodeBody, isSemanticPathNodeBody } from './basalt/paint/nodes.ts'
 
 // ============================================================================
 // SVG renderer — converts a PositionedGraph into an SVG string.
@@ -170,11 +170,6 @@ function graphMarkerRequests(style: ResolvedRenderStyle) {
   if (style.edgeStrokeColor) customStrokeColors.add(style.edgeStrokeColor)
   return { customStrokeColors, fixedMarkerColors }
 }
-/** Real zero-edge resource branch; no fabricated empty graph is required. */
-export function graphMarkersWithoutEdges(style: ResolvedRenderStyle): readonly MarkerDescriptor[] {
-  const { customStrokeColors, fixedMarkerColors } = graphMarkerRequests(style)
-  return flowchartMarkerResources(customStrokeColors, fixedMarkerColors, false, false)
-}
 export function graphConnectorResourcesFromSource<T, Ref>(references: readonly Ref[], source: GraphEdgeDrawingFactory<T, Ref>, nodeAt: (id: string) => ShapeRoutingInput | undefined, style: ResolvedRenderStyle, endpointOnly = false) {
   // Per-color arrow markers for edges with custom stroke via linkStyle
   const { customStrokeColors, fixedMarkerColors } = graphMarkerRequests(style)
@@ -268,13 +263,6 @@ function drawGraphConnectors<T>(marks: DrawingFactory<T>, graph: PositionedGraph
 }
 function drawGraphEdgeLabels<T>(marks: DrawingFactory<T>, graph: PositionedGraph, font: string, style: ResolvedRenderStyle, edgeSceneIds: ReadonlyMap<PositionedEdge, string>, edgeTokens: ReadonlyMap<PositionedEdge, T> | undefined, parts: T[] = []): T[] {
   return drawGraphEdgeLabelsFromSource<T, PositionedEdge>(marks, graph.edges, positionedEdgeFactory, font, style, edgeSceneIds, edgeTokens, parts)
-}
-export function lowerGraphConnectorDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedGraph>, options: Readonly<{ visualLabels?: boolean }> = {}) {
-  const { font, style } = graphDrawingAppearance(ctx)
-  const resources = graphConnectorResources(ctx.positioned, style, Boolean(marks.graphConnector))
-  const definitions = drawGraphMarkerDefinitions(marks, resources.markerResources, ctx.colors)
-  const drawing = drawGraphConnectors(marks, ctx.positioned, style, resources)
-  return { definitions, ...drawing, labels: options.visualLabels ? drawGraphEdgeLabels(marks, ctx.positioned, font, style, drawing.edgeSceneIds, drawing.edgeTokens) : [] }
 }
 
 // ============================================================================
@@ -810,77 +798,25 @@ function renderGraphEdgeLabel<T, Ref>(marks: DrawingFactory<T>, source: GraphEdg
  */
 export type GraphNodeDrawingMetadata = Pick<PositionedNode, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle' | 'href' | 'floatingNoteId' | 'icon' | 'iconFallbackBlock' | 'image' | 'imageFrame'> & { readonly classNames?: readonly string[] }
 
-export type ClassicNumericNodeShape = Exclude<NodeShape, 'service' | 'state-note'>
-const CLASSIC_NUMERIC_NODE_SHAPES: ReadonlySet<string> = new Set(['rectangle', 'rounded', 'diamond', 'stadium', 'circle', 'ellipse', 'doublecircle', 'hexagon', 'cylinder', 'asymmetric', 'trapezoid', 'trapezoid-alt', 'lean-r', 'lean-l', 'subroutine', 'state-start', 'state-end', 'state-fork', 'state-join', 'state-choice', 'state-history'])
-export function isClassicNumericNodeShape(value: unknown): value is ClassicNumericNodeShape {
-  return typeof value === 'string' && CLASSIC_NUMERIC_NODE_SHAPES.has(value)
-}
 /** This source cohort has no semantic/media or partial-frame program. */
 export function isClassicNumericNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): boolean {
-  return classicNumericBodyKind(node) && node.icon === undefined && node.image === undefined && node.imageFrame === undefined && completeRectangleBorders(node)
+  return isClassicNumericShape(node) && node.icon === undefined && node.image === undefined && node.imageFrame === undefined && completeRectangleBorders(node)
 }
-function classicNumericBodyKind(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape'>): boolean { return isClassicNumericNodeShape(node.shape) && node.semanticShape === undefined }
 function completeRectangleBorders(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'borders'>): boolean { return node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)) }
-export function isClassicNumericNodeBody(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders'>): boolean { return classicNumericBodyKind(node) && completeRectangleBorders(node) }
-/** Only source programs already yielding numeric primitives. Canonical
- * mappings come from the parser's table; no authored alias is normalized here. */
-const NUMERIC_SEMANTIC_PROGRAMS: ReadonlySet<string> = new Set([
-  'rect', 'rounded', 'stadium', 'cyl', 'diam', 'hex', 'lean-r', 'lean-l', 'trap-b', 'trap-t', 'circle', 'dbl-circ', 'fr-rect', 'odd',
-  'bang', 'notch-rect', 'hourglass', 'bolt', 'datastore', 'h-cyl', 'lin-cyl', 'curv-trap', 'div-rect', 'tri', 'fork', 'win-pane', 'f-circ', 'lin-rect', 'sl-rect', 'fr-circ', 'notch-pent', 'flip-tri', 'st-rect', 'sm-circ', 'cross-circ', 'tag-rect',
-])
 export function isNumericSemanticNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): boolean {
   if (node.icon !== undefined || node.image !== undefined || node.imageFrame !== undefined) return false
   return isNumericSemanticNodeBody(node)
 }
-export function isNumericSemanticNodeBody(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders'>): boolean {
-  if (node.semanticShape !== undefined) return NUMERIC_SEMANTIC_PROGRAMS.has(node.semanticShape) && FLOWCHART_V11_SHAPES[node.semanticShape]?.geometry === node.shape
-  return node.shape === 'rectangle' && node.borders !== undefined && !['l', 'r', 't', 'b'].every(side => node.borders!.includes(side))
-}
-export function isSemanticPathNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame'>): boolean {
-  return node.icon === undefined && node.image === undefined && node.imageFrame === undefined && isSemanticPathNodeBody(node)
-}
-export function isSemanticPathNodeBody(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape'>): boolean {
-  return isSemanticPathShape(node.semanticShape) && FLOWCHART_V11_SHAPES[node.semanticShape!]?.geometry === node.shape
-}
-/** Body and media are independent source programs. This delegates to the
- * existing closed body authorities; no media-free metadata copy is made. */
-export function isNumericGraphNodeBody(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders'>): boolean {
-  return isClassicNumericNodeBody(node) || isNumericSemanticNodeBody(node) || (node.semanticShape === 'icon' || node.semanticShape === 'image') && ['rectangle', 'rounded', 'circle'].includes(node.shape) && (node.shape !== 'rectangle' || node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
-}
-function isSupportedGraphNodeBody(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders'>): boolean { return isNumericGraphNodeBody(node) || isSemanticPathNodeBody(node) }
-/** Image media keeps the actual independently selected source body. */
 
-export function isOrdinaryImageNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
-  return node.icon === undefined && typeof node.image === 'string' && node.image.length > 0 && node.imageFrame !== undefined && isSupportedGraphNodeBody(node)
-}
 /** Original icon-before-image choice; pass the actual source reading so the
  * default adapter keeps its existing Get order and never reads ignored image. */
 export function graphIconMediaSelected(icon: GraphNodeDrawingMetadata['icon']): boolean { return Boolean(icon) }
-/** Current media bodies can retain either semantic spelling after successive
- * metadata declarations. The actual captured frame is never re-derived here. */
-function isCurrentIconMediaNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
-  return typeof node.icon === 'string' && graphIconMediaSelected(node.icon) && node.imageFrame !== undefined && isSupportedGraphNodeBody(node)
-}
-/** The unresolved icon's existing prepared-text program, including ignored
- * image metadata and the genuine frame selected by declaration order. */
-export function isUnknownIconNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
-  return isCurrentIconMediaNode(node) && !resolveMindmapIcon(node.icon!)
-}
-/** Same source media selection, with its actual curated artwork. */
-export function isKnownIconNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'borders'>): boolean {
-  return isCurrentIconMediaNode(node) && !!resolveMindmapIconArtwork(node.icon!)
-}
 /** Source provenance, never a coordinate-equality rule. Semantic symbol and
  * cylinder/stack bodies remain derived even when Float64 makes them coincide. */
 export function numericNodeUsesSourceFrame(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape'>): boolean {
   return node.semanticShape === undefined
     ? ['rectangle', 'rounded', 'stadium', 'state-fork', 'state-join', 'subroutine'].includes(node.shape)
     : ['rect', 'rounded', 'stadium', 'fr-rect', 'div-rect', 'win-pane', 'lin-rect', 'tag-rect'].includes(node.semanticShape)
-}
-/** Preserve original full-frame media rectangles; explicit body programs
- * retain their existing source-frame provenance. */
-export function graphNodeBodyUsesSourceFrame(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape'>): boolean {
-  return node.semanticShape === 'icon' || node.semanticShape === 'image' ? node.shape === 'rectangle' || node.shape === 'rounded' : numericNodeUsesSourceFrame(node)
 }
 /** Actual source omission: history keeps H/H*, and named pseudostates keep
  * authored display labels, while unnamed terminals/bars/choices have none. */
@@ -897,10 +833,6 @@ export function isOrdinaryRectangularNode(node: Pick<GraphNodeDrawingMetadata, '
 /** Classic decision diamond only; semantic/media programs retain their own authority. */
 export function isOrdinaryDiamondNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'icon' | 'image' | 'imageFrame'>): boolean {
   return node.shape === 'diamond' && node.semanticShape === undefined && node.icon === undefined && node.image === undefined && node.imageFrame === undefined
-}
-/** Compatibility admission remains plain-rectangle only. */
-export function isPlainRectangleNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): boolean {
-  return node.shape === 'rectangle' && isOrdinaryRectangularNode(node)
 }
 /** Field presence/order of these actual two source geometry programs. The
  * producer owns this traversal; scalar expressions and their grouping remain
@@ -936,13 +868,6 @@ export function plainRectangleChildIds(id: string): { shape: string; label: stri
   return { shape: `node-shape:${id}`, label: `node-label:${id}` }
 }
 
-/** Same source paint/text/wrapper program for original frames or slab handles.
- * Metadata never acquires coordinates and the direct factory need not build a
- * discarded primitive or a PositionedNode to select its existing rectangle. */
-export function renderPlainRectangleNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphRectangleNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
-  if (!isPlainRectangleNode(node)) throw new TypeError('Plain rectangle producer requires its closed source subset')
-  return renderOrdinaryRectangularNode<T, Frame>(marks, factory, reference, node, style, colors, includeInteraction)
-}
 
 /** Actual pair paint/label/wrapper authority over either source frame kind. */
 export function renderOrdinaryRectangularNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphRectangleNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
@@ -984,14 +909,6 @@ export function renderNumericSemanticNode<T, Frame>(marks: DrawingFactory<T>, fa
   const shape = factory.outline(marks, reference, fields, numericNodeUsesSourceFrame(node) ? 'full-frame' : 'derived')
   return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction)
 }
-/** Complete original semantic path program on a constructor-owned frame. */
-export function renderSemanticPathNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphSemanticPathNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
-  if (!isSemanticPathNode(node)) throw new TypeError('Semantic path producer requires its closed source cohort')
-  const frame = factory.frame(reference), selected = semanticNodePathOutline({ ...frame, shape: node.shape, semanticShape: node.semanticShape, inlineStyle: node.inlineStyle, borders: node.borders }, nodeShapePaint(node.inlineStyle, style), true)
-  if (!selected) throw new TypeError('Missing semantic path source program')
-  const shape = factory.path(marks, reference, { id: plainRectangleChildIds(node.id).shape, role: 'node', ...selected })
-  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction)
-}
 function drawGraphNodeBody<T>(node: ShapeRoutingInput, id: string, style: ResolvedRenderStyle, paint: ReturnType<typeof nodeShapePaint>, body: (fields: GraphNumericNodeRecipe) => T, path?: (fields: Parameters<GraphSemanticPathNodeFactory<T, never>['path']>[2]) => T): T {
   if (path && isSemanticPathNodeBody(node)) {
     const selected = semanticNodePathOutline(node, paint, true)
@@ -999,36 +916,6 @@ function drawGraphNodeBody<T>(node: ShapeRoutingInput, id: string, style: Resolv
     return path({ id: plainRectangleChildIds(id).shape, role: 'node', ...selected })
   }
   return body(nodeOutlineFields(node, id, style, paint))
-}
-function renderMediaNodeBody<T, Frame>(marks: DrawingFactory<T>, factory: Pick<GraphImageNodeFactory<T, Frame>, 'frame' | 'body' | 'path'>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle) {
-  const frame = factory.frame(reference)
-  const shape = drawGraphNodeBody({ ...frame, shape: node.shape, semanticShape: node.semanticShape, inlineStyle: node.inlineStyle, borders: node.borders }, node.id, style, nodeShapePaint(node.inlineStyle, style), fields => factory.body(marks, reference, fields, graphNodeBodyUsesSourceFrame(node) ? 'full-frame' : 'derived'), fields => factory.path(marks, reference, fields))
-  return { frame, shape }
-}
-/** Complete image node uses the original media placement for its main label. */
-export function renderOrdinaryImageNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphImageNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
-  if (!isOrdinaryImageNode(node) || !node.image || !node.imageFrame || !node.labelBlock) throw new TypeError('Image source requires its original frame and prepared block')
-  const { frame, shape } = renderMediaNodeBody(marks, factory, reference, node, style)
-  const placement = flowchartImagePlacement(frame, node.imageFrame, node.labelBlock), centre = { x: frame.x + frame.width / 2, y: placement.labelCenterY }, image = node.image, imageFrame = node.imageFrame, block = node.labelBlock
-  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, centre, ink => drawImagePlaceholder(marks, node.id, image, imageFrame, block, frame, ink, (recipe, source) => factory.placeholder(marks, reference, recipe, source)))
-}
-/** Same source body/media/main-label program with the genuine fallback block. */
-export function renderUnknownIconNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphIconFallbackNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
-  if (!isUnknownIconNode(node) || !node.imageFrame || !node.labelBlock || !node.iconFallbackBlock) throw new TypeError('Unknown icon source requires its original frame and prepared blocks')
-  const { frame, shape } = renderMediaNodeBody(marks, factory, reference, node, style)
-  const area = flowchartImagePlacement(frame, node.imageFrame, node.labelBlock), size = Math.min(area.image.width, area.image.height)
-  const cx = area.image.x + area.image.width / 2, y = area.image.y + (area.image.height - size) / 2
-  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, { x: frame.x + frame.width / 2, y: area.labelCenterY }, ink => factory.fallback(marks, reference, iconFallbackFields(node, cx, y, size, true, ink)))
-}
-/** Original body/media/main-label program with source-owned glyph events. */
-export function renderKnownIconNode<T, Frame>(marks: DrawingFactory<T>, factory: GraphKnownIconNodeFactory<T, Frame>, reference: Frame, node: GraphNodeDrawingMetadata, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
-  if (!isKnownIconNode(node) || !node.icon || !node.imageFrame || !node.labelBlock) throw new TypeError('Known icon source requires its original frame and prepared block')
-  const selected = resolveMindmapIconArtwork(node.icon)
-  if (!selected) throw new TypeError('Missing curated icon source program')
-  const { frame, shape } = renderMediaNodeBody(marks, factory, reference, node, style)
-  const area = flowchartImagePlacement(frame, node.imageFrame, node.labelBlock), size = Math.min(area.image.width, area.image.height)
-  const cx = area.image.x + area.image.width / 2, y = area.image.y + (area.image.height - size) / 2
-  return renderFrameNodeLabel(marks, node, frame, shape, style, colors, includeInteraction, { x: frame.x + frame.width / 2, y: area.labelCenterY }, ink => drawFlowchartIcon(marks, node, cx, y, size, ink, selected.glyph, (recipe, source, group) => factory.artwork(marks, reference, recipe, source, group), selected.programs))
 }
 function iconFallbackFields(node: Pick<GraphNodeDrawingMetadata, 'id' | 'icon' | 'iconFallbackBlock'>, cx: number, y: number, size: number, hasArea: boolean, ink: string): Parameters<DrawingFactory<never>['text']>[0] {
   const token = iconFallbackToken(node.icon!)
