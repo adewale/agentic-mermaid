@@ -1,7 +1,6 @@
 import type { ResolvedRenderRequest } from '../../../render-contract.ts'
 import { resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
 import type { OutputSecurityDiagnostic } from '../../../output-security.ts'
-import { withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
 import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend, assertBackendConformance } from '../../../scene/backend.ts'
@@ -23,13 +22,6 @@ import { assessSwimlaneFinalLayout } from '../../graph/final-cache.ts'
 import { writeFinalRouteGraphSvg } from '../../svg/graph-connectors.ts'
 import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
 import { createSwimlaneStorage } from '../../swimlane/storage.ts'
-
-/** Internal selection for the Swimlane family (`swimlane-beta`), not wired
- * into any public entry: a request it serves runs Basalt's lane storage and
- * writer; any other request, or one it declines, keeps the original path. */
-export function withBasaltSwimlaneSvg<T>(run: () => T): T {
-  return withStagedGraphicalRenderer(renderStagedSwimlane, run)
-}
 
 /** The original staging predicate, for the Swimlane family's own hooks. */
 export function swimlaneStagingEligible(request: ResolvedRenderRequest): boolean {

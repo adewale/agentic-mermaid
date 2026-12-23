@@ -435,7 +435,6 @@ gone from code and current docs. Dated documents may keep old words.
   Swimlane, Agentflow, Use Case and Block (staged SVG producers) and Class,
   ER, Architecture and C4 (hook-level kits) through every entry. The earlier
   private scopes remain: `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`,
-  `withBasaltSwimlaneSvg`, `withBasalt{Agentflow,Usecase,Block}Svg`,
   `withBasaltGraphLayout`, the per-family staging predicates and their
   hook-identity checks. The positioning seam's selection
   (`src/basalt/scene/selection.ts`) has no installed default yet, so only the

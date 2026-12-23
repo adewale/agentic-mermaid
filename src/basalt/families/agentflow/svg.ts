@@ -1,7 +1,6 @@
 import type { ResolvedRenderRequest } from '../../../render-contract.ts'
 import { resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
 import type { OutputSecurityDiagnostic } from '../../../output-security.ts'
-import { withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
 import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
@@ -26,13 +25,6 @@ import { withPreparedRouteProducer, type RouteProductionOptions } from '../../gr
 import { withCheckedColdRouteGraph } from '../../graph/resolved-candidate.ts'
 import { projectRouteRead, routeProjectionRead } from '../../graph/route/projection.ts'
 import { checkFamilyView } from '../direct-drawing.ts'
-
-/** Internal selection for the Agentflow family, not wired into any public
- * entry: a request it serves runs on Basalt's graph stages and writer; any
- * other request, or one it declines, keeps the original path. */
-export function withBasaltAgentflowSvg<T>(run: () => T): T {
-  return withStagedGraphicalRenderer(renderStagedAgentflow, run)
-}
 
 /** The original staging predicate, for the Agentflow family's own hooks.
  * Agentflow has no viewport search of its own, so a viewport request keeps

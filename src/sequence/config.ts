@@ -49,8 +49,6 @@ const WIRED_NUMBER_FIELDS = [
   'messageMargin', 'noteMargin', 'activationWidth',
 ] as const
 
-export const SEQUENCE_WIRED_CONFIG_FIELDS = [...WIRED_NUMBER_FIELDS, 'showSequenceNumbers', 'wrap'] as const
-
 /**
  * Resolve the wired `sequence` config section from the merged frontmatter map
  * (YAML frontmatter `config.sequence` and `%%{init: {"sequence": …}}%%` both

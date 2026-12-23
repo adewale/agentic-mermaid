@@ -1,7 +1,6 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
 import { inkOnNodeFill } from '../color-resolver.ts'
 import { escapeAttr } from '../multiline-utils.ts'
-import { DefaultBackend } from '../scene/backend.ts'
 import type { SceneNode } from '../scene/ir.ts'
 import { preparedDisplayTextValue } from '../shared/display-text.ts'
 import { drawingDocument } from '../shared/scene-document.ts'
@@ -55,9 +54,6 @@ export function lowerPacketDrawing<T>(marks: DrawingFactory<T>, { positioned: di
     )
   }
   return drawingDocument(marks, 'packet', diagram, colors, transparent, parts)
-}
-export function renderPacketSvg(context: RenderContext<PositionedPacketDiagram>): string {
-  return DefaultBackend.render(lowerPacketScene(context), { seed: 0 })
 }
 
 export const lowerPacketScene = sceneLowering<PositionedPacketDiagram>(lowerPacketDrawing)

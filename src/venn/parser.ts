@@ -8,7 +8,6 @@ import { parserObservationActive } from '../shared/parser-observation.ts'
 import { sourceLineStarts } from '../shared/source-spans.ts'
 import type { VennBody } from './types.ts'
 
-export const isVennHeader = (line: string): boolean => /^venn-beta\s*(?:%%.*)?$/i.test(line.trim())
 export const vennRegionId = (sets: readonly string[]): string => JSON.stringify([...sets].sort())
 /** Mermaid's size for a region whose source writes none. */
 export const vennDefaultSize = (sets: number): number => 10 / sets ** 2
