@@ -1234,6 +1234,11 @@ if a family's Basalt path is not faster than its current one.
       reports `not-evaluated`, and terminal receipts no longer carry the
       `TERMINAL_CONNECTOR_*` diagnostics. That evidence described a pixel
       drawing the terminal never makes.
+    - **Layout decisions (owner, 23 December 2026).** A terminal receipt
+      lists only placements that ran. `layoutDecisions` no longer has a
+      `'companion'` entry. It is absent for families whose cells follow their
+      own rules. Architecture lists the one `'primary'` placement it
+      projects into cells.
     - **What is unchanged.** Terminal text is byte-identical. Extension
       families keep the admitted connector projection, which their
       `renderAscii` may read.
