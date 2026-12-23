@@ -349,20 +349,24 @@ gone from code and current docs. Dated documents may keep old words.
   Draw copied views on Basalt, then delete the renderer, the label layout
   and the duplicated constants.
 
-- [ ] **TRANS-11 — Basalt class kit beside the positioned class pipeline**
-  (`todo`). `src/basalt/families/class/**` holds moved copies of the class
-  layout's stages until the graph-kit cutover (decision 14) deletes
-  `src/class/layout.ts`, `owned-surfaces.ts`, `header-lanes.ts`,
-  `elk-contacts.ts` and `annotation-seats.ts`: `CLASS_METRICS` duplicates
-  `CLS`, `HeaderRouteCapacityError` duplicates `ClassHeaderRouteCapacityError`,
-  and `header-lanes.ts` and the self-loop contact construction in `route.ts`
-  repeat their positioned counterparts on the slab. The class model's
-  `ambientTextTable` measures under the request's installed measurement
-  profile instead of `createMeasuredTextTable`, which installs its own; it
-  goes when Basalt owns the request's measurement profile. The marker-ink
-  verdict (`ClassPlacement.markerInk`) is not yet read by any receipt; at
-  cutover an `'unverified'` verdict must make the layout certification
-  unverified, never passed (decision 15).
+- [ ] **TRANS-11 — Basalt Class paint beside the positioned Class renderer**
+  (`todo`). Class lays out only on Basalt (`src/basalt/families/class`); the
+  original layout and its repairs (`owned-surfaces.ts`, `header-lanes.ts`,
+  `elk-contacts.ts`, `annotation-seats.ts`, the marker admission and face
+  capacity) are gone. `src/class/renderer.ts` still draws a positioned view
+  the position cache copied (Scene, PNG, verify and layout consumers),
+  because Basalt's drawing reads the placement retained for the view the
+  family hook returned; `basalt-class-paint.test.ts` fails if the two
+  drawings differ. `CLASS_METRICS` and `CLASS_STYLE` duplicate `CLS` and
+  `CLASS_STYLE_DEFAULTS` in `src/class/layout.ts`, which that renderer reads.
+  Draw copied views on Basalt, then delete the renderer and the duplicated
+  constants. The class model's `ambientTextTable` measures under the
+  request's installed measurement profile instead of
+  `createMeasuredTextTable`, which installs its own; it goes when Basalt owns
+  the request's measurement profile. The marker-ink verdict
+  (`ClassPlacement.markerInk`) is not yet read by any receipt: an
+  `'unverified'` verdict must make the layout certification unverified,
+  never passed (decision 15).
 
 - [ ] **TRANS-7 — Basalt writer imports of moved path and work helpers**
   (`todo`). The shared browser core no longer holds the header, lane and node
@@ -403,10 +407,9 @@ gone from code and current docs. Dated documents may keep old words.
 - [ ] **TRANS-15 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
   `render-options-snapshot.ts`) is on: it selects Basalt for Flowchart and
-  State SVG (the staged SVG producer),
-  every output of Class (a hook-level kit), and positioned Flowchart
-  and State consumers (the Scene adapter, installed by `basalt/graph-kit.ts`
-  through `installGraphKitLayout`). Architecture, C4, Block and ER lay out
+  State SVG (the staged SVG producer) and positioned Flowchart and State
+  consumers (the Scene adapter, installed by `basalt/graph-kit.ts` through
+  `installGraphKitLayout`). Architecture, C4, Block, Class and ER lay out
   only on Basalt. The earlier private scopes remain: `withBasaltPublicSvg`,
   `withBasaltAsyncPublicSvg`, `withBasaltSwimlaneSvg`,
   `withBasalt{Agentflow,Usecase,Block}Svg`, `withBasaltGraphLayout`, and the

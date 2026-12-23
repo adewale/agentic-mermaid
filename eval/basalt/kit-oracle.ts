@@ -52,8 +52,6 @@ const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-laz
 const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
 const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
-const basaltClass = await import('../../src/basalt/families/class/index.ts')
-const { installBasaltClassKit } = await import('../../src/svg-family-hooks/class.ts')
 const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
@@ -61,7 +59,7 @@ const { mermaidFirstLine } = await import('../../src/mermaid-source-wrapper.ts')
 const { detectCompatibilityGraphFamilyFromFirstLine } = await import('../../src/shared/family-router.ts')
 const { classifyMermaidFamilyFromFirstLine } = await import('../../src/family-detection.ts')
 const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts'),
-  await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/class.ts'),
+  await import('../../src/browser-lazy/families/swimlane.ts'),
   await import('../../src/browser-lazy/families/agentflow.ts'), await import('../../src/browser-lazy/families/usecase.ts'),
   await import('../../src/browser-lazy/families/block.ts')]
 const { spyOn } = await import('bun:test')
@@ -151,16 +149,9 @@ async function basaltOn<T>(run: () => T | Promise<T>): Promise<T> {
   try { return await withBasaltGraphLayout(run) } finally { selectBasaltGraphKit(false) }
 }
 
-// Class: Basalt serves through the family's hooks (every output), not a
-// staged renderer. Count its layouts through a recording kit. Architecture,
-// C4 and ER have no other path.
-const BASALT_ONLY = new Set(['architecture', 'c4', 'er'])
-let hookLayouts = 0
-const counted = <A extends unknown[], R>(layout: (...args: A) => R) => (...args: A): R => { const value = layout(...args); hookLayouts++; return value }
-const installRecordingKits = () => {
-  installBasaltClassKit({ ...basaltClass, basaltClassLayout: counted(basaltClass.basaltClassLayout) })
-}
-installRecordingKits()
+// Architecture, C4, Class and ER lay out only on Basalt: both arms serve
+// them through the family's hooks, so they are served whenever drawn.
+const BASALT_ONLY = new Set(['architecture', 'c4', 'class', 'er'])
 
 /** Arm B with selection recorded, for the untimed render whose output is compared. */
 async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Facets; service: Service }> {
@@ -171,9 +162,8 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
     if (output !== undefined) served = true
     else reason ??= declineReason(request)
   }
-  hookLayouts = 0
   const service = (): Service => {
-    if (hookLayouts || basaltOnlySources.has(source)) return { served: true }
+    if (basaltOnlySources.has(source)) return { served: true }
     return served ? { served } : { served, reason: consulted ? reason : `${kind.id} never asks Basalt (staged renderer not consulted)` }
   }
   if (kind.scope === 'sync') {
@@ -203,8 +193,6 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
     return spyOn(module, 'resolveNativeGraphicalRenderer').mockImplementation(async (request: ResolvedRenderRequest) => {
       resolved = true
       const renderer = await original(request)
-      // A hook-level resolver installs the fetched kit; keep the recording one.
-      installRecordingKits()
       if (!renderer) { reason ??= declineReason(request); return null }
       return (inner: ResolvedRenderRequest, diagnostics: Parameters<StagedGraphicalRenderer>[1]) => {
         try { const output = renderer(inner, diagnostics); record(output, inner); return output } catch (error) { served = true; consulted = true; throw error }

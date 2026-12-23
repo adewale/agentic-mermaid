@@ -62,7 +62,7 @@ export default defineConfig({
       build.onResolve({ filter: /\/edge-crossings-indexed\.ts$/ }, args =>
         args.kind === 'dynamic-import' ? undefined : { path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) })
       // Architecture, C4 and ER fetch Basalt's family stages on first draw.
-      build.onResolve({ filter: /\/basalt\/families\/(?:architecture|c4|er)\/kit\.ts$/ }, args =>
+      build.onResolve({ filter: /\/basalt\/families\/(?:architecture|c4|class|er)\/kit\.ts$/ }, args =>
         ({ path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) }))
       // A flowchart reaches the Swimlane layout only with `layout: swimlane`.
       build.onResolve({ filter: /\/flowchart-lanes\.ts$/ }, args =>

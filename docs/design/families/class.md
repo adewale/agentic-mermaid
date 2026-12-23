@@ -3,8 +3,10 @@
 ## Overview
 
 The class family follows the standard parse → layout → render pipeline:
-`src/class/parser.ts` → `src/class/layout.ts` (ELK layered) →
-`src/class/renderer.ts` (SceneGraph lowering + DefaultBackend). The agent
+`src/class/parser.ts` → Basalt's Class stages (`src/basalt/families/class`:
+ELK layered placement on the slab, finishing, marker admission) → Basalt's
+Class paint, or `src/class/renderer.ts` for a positioned view the position
+cache copied (SceneGraph lowering + DefaultBackend). The agent
 surface owns a separate structured body (`src/agent/class-body.ts`) with the
 structured-or-opaque contract: any line the body parser does not model makes
 the whole body a lossless opaque round-trip.
@@ -287,8 +289,8 @@ nested compounds become compact sibling frames rather than merely producing a
 warning. Terminal output draws grapheme-aware nested namespace frames with
 explicit containment gates.
 
-Cardinality labels are allocated in `src/class/layout.ts`, not offset ad hoc in
-the renderer. The dense `c5-stress` property rejects cardinality/cardinality
+Cardinality labels are allocated by Basalt's Class finishing
+(`src/basalt/families/class/route.ts`), not offset ad hoc in the renderer. The dense `c5-stress` property rejects cardinality/cardinality
 and cardinality/node overlap before SVG lowering. These residual contracts are
 pinned by `class-residual-elevation.test.ts`, `class-ascii-namespaces.test.ts`,
 and `class-er-edge-quality.test.ts`.

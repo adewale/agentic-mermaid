@@ -87,9 +87,8 @@ let selection: CapturedGraphicalSelection = { render: null, resolveAsync: undefi
 
 // The graph-kit switch (Basalt plan decision 14, package W2.9), on since the
 // cutover: Basalt serves Flowchart and State SVG through its staged producer
-// and Class through its hook-level kit (Architecture, C4, Block and ER have
-// no other layout); a request it declines, and every other family, keeps the
-// original path. Swimlane, Agentflow, Use Case and Block SVG keep the
+// (Architecture, C4, Block, Class and ER have no other layout); a request it
+// declines, and every other family, keeps the original path. Swimlane, Agentflow, Use Case and Block SVG keep the
 // original path by default: their staged producers cache nothing, so a
 // repeat render of one source took 20-180 times as long as the original
 // path's cached one (G7). It is not a render option; tests of the original

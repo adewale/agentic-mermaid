@@ -1,10 +1,8 @@
 /** Class marker admission on Basalt's placement: a later endpoint marker may
  * not cover the actual stroke ink of an earlier one unless later paint
- * restores it. Read from the slab, as the writer will place each marker; the
- * positioned path's check (src/class/marker-admission.ts) proves the same
- * through the Scene paint certification. Unsupported marker geometry and
- * exhausted work admit the layout, as there, but the verdict is then
- * unverified rather than passed. */
+ * restores it. Read from the slab, as the writer will place each marker.
+ * Unsupported marker geometry and exhausted work admit the layout, but the
+ * verdict is then unverified rather than passed. */
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
 import { classMarkerResources, getMarkerDefId, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y } from '../../../class/relationship-paint.ts'
 import { connectorMarkerPaintRegions } from '../../../scene/bounds.ts'
