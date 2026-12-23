@@ -26,6 +26,10 @@ export const QUALITY_CHECKS: readonly QualityCheck[] = [
   { id: 'browser-lazy', label: 'Verify the lazy browser bundle graph and size budgets', command: ['bun', 'run', 'check:browser-lazy'] },
   { id: 'browser-sync', label: 'Verify the synchronous bundle size ceilings', command: ['bun', 'run', 'check:browser-sync'] },
   { id: 'rendered-corpora', label: 'Audit rendered corpora and family structural evidence', command: ['bun', 'run', 'audit:ugly'] },
+  // G1a (plan §6, decision 25) for the stage A1 families: their real
+  // diagrams and one-step variants on both pipelines. The other graph-kit
+  // families and G1b run as diagnostics in the layout-evidence job.
+  { id: 'g1a-flowchart-state', label: 'G1a: Flowchart and State real diagrams and variants on both pipelines', command: ['bun', 'eval/basalt/kit-oracle.ts', '--g1a', '--families', 'flowchart,state'] },
   { id: 'lint', label: 'Lint TypeScript', command: ['bun', 'run', 'lint:biome'] },
   { id: 'typecheck', label: 'Type check', command: ['bun', 'run', 'typecheck'] },
 ]

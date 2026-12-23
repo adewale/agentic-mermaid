@@ -20,6 +20,10 @@ earlier "STOPPED" entry is superseded: work resumed under decisions 12–16
     allowance.
 - **Gates on `basalt-backend`.**
   - G1: the digest `5c26de4c5e29c74a` over 1,312 renders holds.
+    Byte identity is no longer the cutover rule: decision 25 (plan §6)
+    splits G1 into G1a (invariants over real diagrams and one-step
+    variants) and G1b (every byte difference classified). The digest still
+    shows that a change meant to preserve output changed nothing.
   - G3: switch-on certificates are identical on 1,312 renders.
   - G7(b), repeat renders: Basalt is 0.48× public.
   - G7(a), new renders: about 0.97 with the balanced-order tool, which
