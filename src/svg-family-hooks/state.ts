@@ -7,9 +7,6 @@ import { resolveStateRenderOptions } from '../state/config.ts'
 import { stateStatementEnds } from '../state/parse-core.ts'
 import { prepareStateLayoutGraph, stateGraphLayoutOptions } from '../state/layout-input.ts'
 
-// Basalt's direct constructor still imports these from here.
-export { prepareStateLayoutGraph, stateGraphLayoutOptions }
-
 /** The state SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const STATE_SVG_HOOKS = {
