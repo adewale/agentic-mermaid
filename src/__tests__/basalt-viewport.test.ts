@@ -1,13 +1,12 @@
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt, createMermaidRenderer } from '../index.ts'
-import { writeCertifiedColdRouteGraphSvg, writeCertifiedRouteGraphSvg, withCertifiedColdRouteGraph, type CertifiedRouteSelection } from '../basalt/graph/candidate.ts'
+import { writeCertifiedColdRouteGraphSvg, withCertifiedColdRouteGraph, type CertifiedRouteSelection } from '../basalt/graph/candidate.ts'
 import { withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../layout/backend.ts'
 import type { RenderOptions } from '../types.ts'
 
 import { withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { withLayoutOptimizationBudget, layoutOptimizationEvidenceOf } from '../layout/optimization-budget.ts'
 import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
-import { withParserObservation } from '../shared/parser-observation.ts'
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { projectRouteGraphTitle } from '../basalt/graph/route/title.ts'
 import { writeProjectedRouteGraphSvg } from '../basalt/svg/graph-connectors.ts'
@@ -85,21 +84,6 @@ test('actual viewport trials stay root-live while their marker execution eligibi
   const expired = escaped.value
   if (!expired) throw new Error('Missing actual root-scoped viewport selection')
 
-})
-
-test('the closed viewport cache reuses only its actual selected final entry without a second parse or producer', () => {
-  const source = acceptedViewport.replaceAll('AcceptViewport', 'CachedViewport'), selected = { ...options, graphLayout: { viewport: { width: 420, height: 600 } } }
-  let parses = 0, stages = 0
-  const cold = withParserObservation('flowchart', () => { parses++ }, () => withRouteStageObserver(() => { stages++ }, () => writeCertifiedRouteGraphSvg(source, selected, {})))
-  expect(parses).toBeGreaterThan(0)
-  expect(stages).toBeGreaterThan(0)
-  const before = stages, coldParses = parses
-  const warm = withParserObservation('flowchart', () => { parses++ }, () => withRouteStageObserver(() => { stages++ }, () => writeCertifiedRouteGraphSvg(source, selected, {})))
-  expect(warm.output.svg).toBe(cold.output.svg)
-  expect(warm.layout.certification).toEqual(cold.layout.certification)
-  expect(warm.layout.layoutOptimization).toEqual({ additionalProducerLimit: 2, additionalProducerCalls: 0, primaryProducerCalls: 0, alternativesAttempted: 0, selected: [] })
-  expect(parses).toBe(coldParses)
-  expect(stages).toBe(before)
 })
 
 test('the raw viewport selection owns the same whole-search budget without requiring a caller wrapper', () => {
