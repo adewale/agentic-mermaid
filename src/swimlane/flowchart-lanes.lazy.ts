@@ -10,8 +10,10 @@ let pending: Promise<void> | undefined
 function load(): Promise<void> {
   return pending ??= import('./layout.ts').then(module => { implementation = module }).catch(error => { pending = undefined; throw error })
 }
-
-export const layoutFlowchartLanes: Lanes['layoutSwimlane'] = (...input) => {
+function loaded(): Lanes {
   if (!implementation) throw new DeferredDependencyError('Swimlane layout', load)
-  return implementation.layoutSwimlane(...input)
+  return implementation
 }
+
+export const layoutFlowchartLanes: Lanes['layoutSwimlane'] = (...input) => loaded().layoutSwimlane(...input)
+export const layoutFlowchartLaneGeometry: Lanes['layoutSwimlaneGeometry'] = (...input) => loaded().layoutSwimlaneGeometry(...input)

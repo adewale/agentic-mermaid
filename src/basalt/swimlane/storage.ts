@@ -2,7 +2,7 @@ import { createGeometrySlab } from '../core/slab.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import type { GeometrySlab } from '../core/geometry.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
-import { layoutSwimlaneGeometry } from '../../swimlane/layout.ts'
+import { layoutFlowchartLaneGeometry } from '../../swimlane/flowchart-lanes.ts'
 import { assembleSwimlaneFinal, produceSwimlane, swimlaneEdgeFields } from '../../swimlane/controller.ts'
 import type { SwimlaneAccess, SwimlaneFrame, SwimlaneNodeData, SwimlaneGroupData, SwimlaneEdgeData, SwimlaneOptions, SwimlaneFinalRead } from '../../swimlane/access.ts'
 import type { SwimlanePartition } from '../../swimlane/model.ts'
@@ -215,7 +215,7 @@ class SwimlaneGeometry {
     this.#titleFields = title ? Object.keys(title) : undefined
     const owner = this.identities.intern({ id: 'swimlane-canvas', role: 'chrome' })
     this.#canvas = this.geometry.appendBox({ owner, role: 'region', ...rectangleFromSize(0, 0, width, height) })
-    // layoutSwimlaneGeometry supplies the prepared diagramTitleBand block.
+    // layoutFlowchartLaneGeometry supplies the prepared diagramTitleBand block.
     if (title) { const owner = this.identities.intern({ id: 'diagram-title', role: 'title' }), anchor = this.geometry.appendPoint({ owner, role: 'text-anchor', x: title.x, y: title.y }); this.#title = { owner, anchor, canvas: this.#canvas, text: title.text, block: title.block! } }
     this.#final = { nodes, groups, edges }
     this.#compact()
@@ -290,5 +290,5 @@ class SwimlaneGeometry {
 
 /** Every source retry owns its actual geometry and plain semantic records. */
 export function createSwimlaneStorage(graph: MermaidGraph, options: SwimlaneOptions = {}, diagramTitle?: string, source = '') {
-  return produceSwimlane(graph, (channelled, gaps) => layoutSwimlaneGeometry<Node, Group, Edge, SwimlaneGeometry>(graph, options, diagramTitle, channelled, gaps, style => new SwimlaneGeometry(style, source).access()).result())
+  return produceSwimlane(graph, (channelled, gaps) => layoutFlowchartLaneGeometry<Node, Group, Edge, SwimlaneGeometry>(graph, options, diagramTitle, channelled, gaps, style => new SwimlaneGeometry(style, source).access()).result())
 }
