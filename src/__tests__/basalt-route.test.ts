@@ -17,6 +17,7 @@ import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 import { measureRouteContractMetrics } from './helpers/route-counts.ts'
+import { shapeRoutingProfile } from '../shape-outline.ts'
 
 // A render that another test file left in the output cache would skip graph
 // placement, so the default source runs with that cache off.
@@ -60,6 +61,7 @@ test('routing shapes stay one object until their own box changes, and follow a r
     const shapes = [nodeShape(0), nodeShape(1), groupShape(0), groupShape(1)]
     const read = () => [nodeShape(0), nodeShape(1), groupShape(0), groupShape(1)]
     expect([shapes[0], shapes[2]].map(shape => frame(shape!))).toEqual([frame(state.box(node.box)), frame(state.box(group.box))])
+    const profiles = (at: number) => shapeRoutingProfile(nodeShape(at)), held = [profiles(0), profiles(1)]
     // A route write moves no box: shape profiles keyed by these objects hold.
     const outer = state.checkpoint()
     state.setRoute(0, state.pathPoints(state.edges[0]!.path).map(point => ({ x: point.x + 1, y: point.y })))
@@ -68,10 +70,14 @@ test('routing shapes stay one object until their own box changes, and follow a r
     state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...wide })
     state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...moved })
     expect([nodeShape(0), groupShape(0)].map(frame)).toEqual([frame(moved), frame(wide)])
+    // The moved node's profile follows it; the unmoved node still holds its own.
+    expect([profiles(0) === held[0], profiles(1) === held[1]]).toEqual([false, true])
+    expect(profiles(0).sides.N.preferred).toEqual({ x: 16, y: 2 })
     expect([nodeShape(1), groupShape(1)]).toEqual([shapes[1]!, shapes[3]!])
     expect(nodeShape(1) === shapes[1]).toBe(true)
     state.rollback(outer)
     expect(read()).toEqual(shapes)
+    expect(profiles(0)).toEqual(held[0]!)
   })
 })
 
@@ -1096,7 +1102,7 @@ test('actual producer certificates preserve object identity, own presence and ne
 
 test('lane shape snapshots retain live frames and resolved source geometry through writes and rollback', async () => {
   const { createRouteBaseLanes } = await import('../basalt/graph/route/contract-lanes.ts')
-  const { shapeRoutingProfile, pointOnRoutingBoundary } = await import('../shape-outline.ts')
+  const { pointOnRoutingBoundary } = await import('../shape-outline.ts')
   const { routeNodeShape } = await import('../basalt/graph/route/data.ts')
   routeSource('flowchart LR\nsubgraph G[Group]\nS[Source]\nend\nG --> T[Target]', state => {
     const at = state.nodes.findIndex(node => node.source.id === 'S'), row = state.nodes[at]!
