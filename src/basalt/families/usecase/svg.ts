@@ -1,27 +1,19 @@
 import type { ResolvedRenderRequest } from '../../../render-contract.ts'
-import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
+import { resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
 import type { OutputSecurityDiagnostic } from '../../../output-security.ts'
 import { withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
-import { finishBackendGraphicalDrawing, type ResolvedGraphicalExecution } from '../../../graphical-render.ts'
+import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import { positionedGraphToRenderedView } from '../../../agent/layout-to-rendered.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
-import { assessRenderedLayoutHardViolations } from '../../../family-rubric.ts'
-import { isOriginalEnrolledDefaultBackend, assertBackendConformance } from '../../../scene/backend.ts'
+import { isOriginalEnrolledDefaultBackend } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
 import { directDrawingOf, originalDirectDrawingOf } from '../../../scene/drawing.ts'
-import { drawDirect } from '../../../scene/direct-drawing.ts'
-import { composeGeometryCertification } from '../../../scene/geometry-certification.ts'
-import { certifyDirectPaint, PaintLayoutCertificationError } from '../../../scene/paint-certification.ts'
-import { assertFinalSvgByteBudget } from '../../../scene/scene-validation-core.ts'
-import { paintCertificationRefuses } from '../../../shared/graphical-output.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
-import { finalFamilyReceipt, withFinalFamilyCheck } from '../../../layout/final-family-policy.ts'
 import { graphGroupMetadata, graphNodeMetadata } from '../../../layout/positioned-metadata.ts'
 import { retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../../positioning.ts'
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
-import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
-import { observeCache } from '../../../performance-observations.ts'
+import { withRenderStageContinuation } from '../../../render-stages.ts'
 import { USECASE_SVG_HOOKS } from '../../../svg-family-hooks/usecase.ts'
 import { parseUsecaseDiagram } from '../../../usecase/parser.ts'
 import type { PositionedEdge, PositionedGroup, PositionedNode } from '../../../types.ts'
@@ -31,6 +23,7 @@ import { applyRouteTitle } from '../../graph/route/title.ts'
 import { finishUsecaseGeometry, usecasePlacementInput } from './geometry.ts'
 import { drawUsecase, type UsecaseDrawingSource } from './paint.ts'
 import { placeUsecaseActorLabels } from './projection.ts'
+import { checkFamilyView, writeFamilyDrawing } from '../direct-drawing.ts'
 
 /** Internal selection for the Use Case family, not wired into any public
  * entry: a request it serves runs on Basalt's graph stages; any other
@@ -87,7 +80,7 @@ function placedUsecaseGraph(read: CertifiedRouteRead) {
  * attachments, the final family check as `usecase`, the family drawing on
  * the direct writer and its paint certification. No cache is read or written. */
 export function renderUsecaseSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
-  const plan = resolvedRenderExecutionPlanOf(request), colors = request.appearance.colors
+  const plan = resolvedRenderExecutionPlanOf(request)
   const placed = withRenderStageContinuation('layout', closeLayout => withRequestLayoutOptimization(request, () =>
     withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'), () => withTextMeasurementExecution(plan.textMeasurement, () => {
       const context = effectiveFamilyLayoutContext(request)
@@ -98,29 +91,14 @@ export function renderUsecaseSvg(request: ResolvedRenderRequest, diagnostics: Ou
         withSelectedColdRoute(producer, (state, canvas) => applyRouteTitle(state, canvas, request, title), (read, layout) => {
           const placed = placedUsecaseGraph(read), finished = finishUsecaseGeometry(body, style, placed)
           const chart: UsecaseDrawingSource = { ...placed, ...finished, body }
-          const strategy = 'usecase:final'
-          let view: ReturnType<typeof positionedGraphToRenderedView> | undefined
-          const uncertifiedLayout = withFinalFamilyCheck(strategy, () => {
-            const projected = positionedGraphToRenderedView({ ...placed, ...finished })
-            placeUsecaseActorLabels(projected, body, finished.nodes)
-            return finalFamilyReceipt(request, strategy, assessRenderedLayoutHardViolations({ ...projected, kind: 'usecase' }), () => { view = projected }, () => read.uncertifiedLayout)
-          })
+          const checked = checkFamilyView(request, 'usecase', () => {
+            const view = positionedGraphToRenderedView({ ...placed, ...finished })
+            placeUsecaseActorLabels(view, body, finished.nodes)
+            return view
+          }, () => read.uncertifiedLayout)
           closeLayout()
-          return { chart, view: view!, uncertifiedLayout, layoutCost: layout.layoutCost }
+          return { chart, checked, layoutCost: layout.layoutCost }
         }))
     }))))
-  return withTextMeasurementExecution(plan.textMeasurement, () => {
-    const drawing = measureRenderStage('drawing', () => {
-      if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
-      observeCache('direct-drawing', 'miss')
-      return drawDirect(drawUsecase as never, { positioned: placed.chart, colors, resolved: resolvedFamilyRenderContextOf(request) }, 'usecase', request.appearance.styled ? request.appearance.style : undefined, true)
-    })
-    const certification = measureRenderStage('paint-certification', () => {
-      observeCache('paint-certification', 'miss', undefined, 'direct')
-      return composeGeometryCertification(certifyDirectPaint(drawing.header, drawing.paint, placed.view, { outputSupported: !colors.shadow }), placed.uncertifiedLayout, placed.layoutCost)
-    })
-    if (paintCertificationRefuses(request, certification)) throw new PaintLayoutCertificationError(certification)
-    assertFinalSvgByteBudget(drawing.svg, 'backend/family SVG output')
-    return finishBackendGraphicalDrawing(request, drawing.svg, drawing.preparedText, certification, colors, true, diagnostics).rendered
-  })
+  return writeFamilyDrawing(request, diagnostics, drawUsecase, placed.chart, placed.checked, placed.layoutCost)
 }
