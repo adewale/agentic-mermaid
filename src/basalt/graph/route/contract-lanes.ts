@@ -4,7 +4,7 @@ import type { ShapeRoutingInput } from '../../../shape-outline.ts'
 import { axisFor, CLEARANCE, routeGeometrySideUse, allocateGeometryRoutePorts, type Axis } from '../../../layout/route-geometry.ts'
 import { countGeometryRouteCrossings, directLaneGeometryBlockers, hasDirectLaneGeometryBlocker, diamondSpreadGeometryAssignment, diamondSpreadGeometryTargetPortConstraint, satisfiesGeometryDiamondSpreadTargetPortConstraint, searchLabelGeometrySlot, sharedTrunkGeometryConflict, tryStraightenGeometry, routeThroughNodeGeometry, type LaneProofRead } from '../../../layout/route-lanes.ts'
 import { assignTerminalRoster, MIN_ARRIVAL_SLOT_PITCH } from '../../../layout/terminal-assignment.ts'
-import { geometryCandidateMarkerBlocker, geometryMarkerPeers } from '../../../layout/route-marker-clearance.ts'
+import { geometryCandidateMarkerBlocker, geometryMarkerPeers, type GeometryMarkerRetention } from '../../../layout/route-marker-clearance.ts'
 import { countOpposingRouteOverlaps } from '../../../shared/edge-overlaps.ts'
 import { ROUTE_CONTACT_RADIUS } from '../../../shared/edge-crossings.ts'
 import { rectangleFromEdges } from '../../../shared/rectangle.ts'
@@ -127,7 +127,8 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     cacheCrossings: () => (mode === 'audit' || mode === 'producer') && !customTextMeasurementActive(),
   }
   let markerRevision = -1, markerPeers: ReturnType<typeof geometryMarkerPeers<Member>> | undefined
-  const markers = () => { if (!markerPeers || markerRevision !== input.geometry.revision) { markerRevision = input.geometry.revision; markerPeers = geometryMarkerPeers<Member>(edges, at => ({ ...data(at), points: points(at) }), input.style, input.ownsInputs, terminals) }; return markerPeers }
+  const markerViews: GeometryMarkerRetention<Member> = { entries: [] }
+  const markers = () => { if (!markerPeers || markerRevision !== input.geometry.revision) { markerRevision = input.geometry.revision; markerPeers = geometryMarkerPeers<Member>(edges, at => ({ ...data(at), points: points(at) }), input.style, input.ownsInputs, terminals, markerViews) }; return markerPeers }
   // Warning IDs read only authored endpoints, IDs and source order, which no
   // route write changes, so they are built when a hitch first names one.
   let warnings: string[] | undefined
