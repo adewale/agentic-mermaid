@@ -260,3 +260,46 @@ counts, runtime, CPU, source revision and dirty status. Only the bench role
 publishes timings collected on a quiet machine. These diagnostics do not replace
 Trident's equal-work/A-A baseline or any cutover gate. Existing exploratory
 scripts under `probe/` retain their original narrower claims.
+
+## Kit oracle
+
+`kit-oracle.ts` is the identity proof for moving the graph kit to Basalt
+(decision 14). It renders every real diagram of the ten graph-kit families
+(flowchart, state, agentflow, usecase, swimlane, c4, block, er, class,
+architecture: 370 of `realDiagrams`) through arm A, the current public path,
+and arm B, Basalt where Basalt serves the request (the synchronous staging
+scope, or the lazy async one for `svg-lazy:default`). Output kinds: SVG with
+the default style, `look:tufte`, the three sketch looks and
+`layoutSafety: 'strict'`, lazy async SVG, PNG, the resolved Scene, layout
+JSON and `verify`. Every SVG kind also compares the certificate's verdicts
+(`#cert`: status, scope, attempts, repairs, issue codes) and the full receipt
+(`#receipt`, which includes work counts).
+
+```sh
+bun eval/basalt/kit-oracle.ts --quick              # every eighth diagram per family + landmarks
+bun eval/basalt/kit-oracle.ts --families class,er  # one package's families
+bun eval/basalt/kit-oracle.ts --aa --time none     # A/A: both arms public, expect all identical
+bun eval/basalt/kit-oracle.ts --cache --kinds svg:default,svg:tufte --quick
+bun eval/basalt/kit-oracle.ts --json > report.json # differences, declines and timing rows
+```
+
+The table counts identical / different / B-declined per output and family.
+B-declined means Basalt's staged renderer declined or was never asked, and
+the reason column says which: a declined arm still renders through the public
+path, and a bracketed count is a declined output that nevertheless differs
+(a leak). Differences give the first differing byte and the bytes around it.
+The ELK cache and the position cache are off: with them on, whichever arm
+renders a source first decides the certificate the other reports. `--cache`
+checks that explicitly, in two child processes with the caches on (A then B,
+and B then A), against each arm's cold output.
+
+`--time` (default `svg:default`) interleaves A, B and A again per diagram, as
+`probe/cold.mjs paired cold` does, and prints per family the geometric-mean
+B/A ratio with a seeded 95% bootstrap interval, the A/A control and the
+per-input A/A band, which is how per-family G7 is read. A later package that
+gives Basalt its own Scene or PNG producer adds a `basalt` function to that
+kind in `KINDS`; nothing else changes. Like the other tools here it writes
+nothing to the repository and has no tests of its own. Each diagram costs
+about 37 renders (22 compared, 15 timed), so the whole corpus took 28
+minutes on a shared 4-vCPU machine; use `--quick`, `--families` or `--kinds`
+per package.
