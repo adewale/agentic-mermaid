@@ -89,12 +89,6 @@ export function captureGraphicalSelection(): CapturedGraphicalSelection {
   return { render: stagedGraphicalRenderer() ?? null, resolveAsync: selection.resolveAsync }
 }
 
-/** One request keeps its captured operation through deferred retries.
- * Eligibility is fixed for the request, so the operation is used as is. */
-export function bindCapturedGraphicalRenderer(selected: StagedGraphicalRenderer | null): StagedGraphicalRenderer | null {
-  return selected
-}
-
 export function withStagedGraphicalRenderer<T>(next: StagedGraphicalRenderer, run: () => T): T {
   return withSelection({ render: next, resolveAsync: undefined }, run)
 }
