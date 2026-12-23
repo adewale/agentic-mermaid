@@ -408,8 +408,10 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const output = body(recorded, true, prefix, options.pageBackdrop ?? false, captureBackend, colors), recipe = recorded.header
   const policy = graphSourceViewportPolicy(recorded, output.components), common = commonHeader(recorded, captureBackend)
   const backendSvg = captureBackend ? canonicalizeSceneNodeSerialization(common.root!) + '\n' + common.style + output.backendBody! : undefined
-  let xmlValid = output.xmlValid
-  const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
+  // The document writer repairs body characters XML cannot carry; only the
+  // shell's own operands are checked here.
+  let shellXmlValid = true
+  const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) shellXmlValid = false }
   const width = common.attribute('width'), height = common.attribute('height')
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
   // Basalt's own output budget: the document it writes, before compaction.
@@ -420,6 +422,7 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const document: GraphFinalDocumentContext = ({ fontFamilyTemplate: recipe.font,
     styling: ({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(written.shadowId), fontImport: written.css.includes('@import ') }),
     root: written.root, scopedCss: written.scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
+  const xmlValid = shellXmlValid && (output.xmlValid || written.repaired)
   return result(recorded, written.svg, output, common.header, document, policy, options, xmlValid ? { active: [], refs: common.references } : false, backendSvg, budget.assert)
 }
 

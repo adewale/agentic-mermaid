@@ -2252,6 +2252,13 @@ describe('Basalt authentic final output gate', () => {
     }
   })
 
+  test('characters XML cannot carry in authored ids are written as the public render writes them', () => {
+    for (const source of ['stateDiagram-v2\n  \ud800\u202e --> B', 'stateDiagram-v2\n  s1: x\ud83d\ude00y\n  s1 --> s2: a\udfffb'])
+      for (const options of [{}, { compact: true, idPrefix: 'p-' }] as RenderOptions[]) {
+        const value = nativeRouteRequest(source, options)
+        expect(finishWrittenGraphSvg(writeRouteGraphSvg(value.state, value.canvas, value.request)).svg).toBe(renderMermaidSVG(source, options))
+      }
+  })
   test('a written graph without its own captured header read stays unknown', () => {
     const value = nativeRouteRequest('flowchart LR\nA --> B')
     const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
