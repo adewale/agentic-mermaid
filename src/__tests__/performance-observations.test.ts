@@ -3,7 +3,6 @@ import { expect, spyOn, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import { inspectSvgOnce, withSvgInspectionCache } from '../svg-inspection-cache.ts'
-import { cachedPositioned, retainPositioned } from '../experimental/position-cache.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
 import { certifyLayoutCandidates } from '../layout/certification.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
@@ -58,47 +57,7 @@ test('inspection observations distinguish actual reuse, rewritten bytes and bypa
   expect(events.every(Object.isFrozen)).toBe(true)
 })
 
-test('positioned cache reports real lookup results and an uncached uncloneable artifact', () => {
-  const family = {}, events: PerformanceObservation[] = []
-  const value = { positioned: { width: 1, height: 1 } }
-  const uncloneable = { positioned: { width: 1, height: 1, planner: () => {} } }
-  withPerformanceObserver(event => events.push(event), () => {
-    expect(cachedPositioned(family, 'private-key')).toBeUndefined()
-    retainPositioned(family, 'private-key', value)
-    expect(cachedPositioned(family, 'private-key')).toEqual(value)
-    retainPositioned(family, 'callback', uncloneable)
-    expect(cachedPositioned(family, 'callback')).toBeUndefined()
-  })
-  expect(events).toEqual([
-    { version: 1, kind: 'cache', owner: 'positioned-layout', outcome: 'miss' },
-    { version: 1, kind: 'cache', owner: 'positioned-layout', outcome: 'hit' },
-    { version: 1, kind: 'cache', owner: 'positioned-layout', outcome: 'store-skipped', reason: 'uncloneable' },
-    { version: 1, kind: 'cache', owner: 'positioned-layout', outcome: 'miss' },
-  ])
-  expect(JSON.stringify(events)).not.toContain('private-key')
-})
-
-test('a rotation larger than the positioned cache keeps hitting, without losing immediate reuse or a new working set', async () => {
-  const child = await runChild(process.execPath, [program('rotation-larger-than-positioned-cache.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env } })
-  expect(child.status, child.stderr).toBe(0)
-  const result = JSON.parse(child.stdout)
-  // Lighter layouts displace heavy ones instead of thrashing behind them.
-  expect(result.mixedPasses[2]).toBeGreaterThanOrEqual(100)
-  // The cache holds 128 layouts; a protected rotation reuses all of them.
-  expect(result.rotationPasses.at(-1)).toBe(128)
-  expect(result.immediate).toBe(true)
-  expect(result.afterImmediate).toBe(128)
-  expect({ reused: result.reused, working: result.working, other: result.other }).toEqual({ reused: 1, working: 1, other: 0 })
-}, 20_000)
-
-test('a diagram repeated while the positioned cache is hot reuses its drawing', async () => {
-  const child = await runChild(process.execPath, [program('hot-repeat-reuses-drawing.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
-  expect(child.status, child.stderr).toBe(0)
-  const outcomes = JSON.parse(child.stdout) as string[][]
-  expect(outcomes.at(-1)).toContain('hit')
-}, 20_000)
-
-test('identical repeats reuse positioned layouts: keys grow with authored text and layouts stay cloneable', () => {
+test('identical repeats reuse finished outputs, with keys that grow with authored text and hold every option', () => {
   const columns = Array.from({ length: 12 }, (_, column) => [`  stage${column}[Stage ${column}]`,
     ...Array.from({ length: 20 }, (_, task) => `    task${column}_${task}[Task ${column}.${task}]@{assigned: "Owner ${task % 4}", ticket: "AM-${column * 20 + task}"}`)].join('\n'))
   const services = Array.from({ length: 40 }, (_, index) => `  Container(s${index}, "Service ${index}", "TypeScript", "Handles workload ${index}")`)
@@ -106,7 +65,6 @@ test('identical repeats reuse positioned layouts: keys grow with authored text a
   const cases = [
     // Derived grammar views once made this key about eight times the source.
     { name: 'large kanban', source: ['kanban', ...columns].join('\n'), minimum: 12_000 },
-    // C4 layouts carry their identity allocator, which must be data, not a callback.
     { name: 'small C4', source: 'C4Context\n  Person(u, "User")\n  System(s, "System")\n  Rel(u, s, "Uses")', minimum: 0 },
     // The parsed C4 model in familyConfig is derived from the keyed source.
     { name: 'large C4', source: ['C4Container', '  Person(user, "User")', '  System_Boundary(platform, "Platform") {', ...services, '  }', 'Rel(user, s0, "Uses")', ...calls].join('\n'), minimum: 3_000 },
@@ -118,7 +76,7 @@ test('identical repeats reuse positioned layouts: keys grow with authored text a
     const outcomes = (): string[] => {
       const events: PerformanceObservation[] = []
       withPerformanceObserver(event => events.push(event), () => renderMermaidSVG(source))
-      return events.flatMap(event => event.kind === 'cache' && event.owner === 'positioned-layout' ? [event.reason ? `${event.outcome}:${event.reason}` : event.outcome] : [])
+      return events.flatMap(event => event.kind === 'cache' && event.owner === 'graphical-output' ? [event.reason ? `${event.outcome}:${event.reason}` : event.outcome] : [])
     }
     outcomes()
     expect({ name, outcomes: outcomes() }).toEqual({ name, outcomes: expect.arrayContaining(['hit']) })
@@ -127,7 +85,7 @@ test('identical repeats reuse positioned layouts: keys grow with authored text a
   const at = (ganttToday: string) => {
     const events: PerformanceObservation[] = []
     const svg = withPerformanceObserver(event => events.push(event), () => renderMermaidSVG(GANTT_SOURCE, { ganttToday }))
-    return { svg, hit: events.some(event => event.kind === 'cache' && event.owner === 'positioned-layout' && event.outcome === 'hit') }
+    return { svg, hit: events.some(event => event.kind === 'cache' && event.owner === 'graphical-output' && event.outcome === 'hit') }
   }
   const first = at('2026-01-03'), repeat = at('2026-01-03'), later = at('2026-01-05')
   expect([first.hit, repeat.hit, later.hit]).toEqual([false, true, false])
@@ -136,14 +94,14 @@ test('identical repeats reuse positioned layouts: keys grow with authored text a
   expect(at('2026-01-05').svg).toBe(later.svg)
 })
 
-test('public rendering signals support and actual position-cache bypass; observer failures cannot affect output', () => {
+test('public rendering signals support and actual output-cache bypass; observer failures cannot affect output', () => {
   const source = 'pie\n "Telemetry privacy" : 2\n "Other" : 1'
   const events: PerformanceObservation[] = []
   const expected = withPerformanceExperiments([], () => renderMermaidSVG(source))
   const actual = withPerformanceObserver(event => events.push(event), () => withPerformanceExperiments([], () => renderMermaidSVG(source)))
   expect(actual).toBe(expected)
   expect(events).toContainEqual({ version: 1, kind: 'scope', owner: 'graphical' })
-  expect(events).toContainEqual({ version: 1, kind: 'cache', owner: 'positioned-layout', outcome: 'bypass', reason: 'disabled' })
+  expect(events).toContainEqual({ version: 1, kind: 'cache', owner: 'graphical-output', outcome: 'bypass', reason: 'disabled' })
   expect(events).toContainEqual({ version: 1, kind: 'cache', owner: 'backend-registry', outcome: 'hit' })
   expect(JSON.stringify(events)).not.toContain('Telemetry privacy')
   expect(withPerformanceObserver(() => { throw Error('diagnostic consumer failed') }, () => renderMermaidSVG(source))).toBe(expected)
@@ -193,13 +151,13 @@ test.each(['exception', 'non-finite-geometry'] as const)('ELK reports a real deg
   } finally { spy.mockRestore() }
 })
 
-test('the installed-compatible symbol observes actual ELK and direct-drawing cache hits under production admission', async () => {
+test('the installed-compatible symbol observes actual ELK, output and direct-drawing cache hits', async () => {
   const child = await runChild(process.execPath, [program('installed-symbol-observes-cache-hits.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
   expect(child.status).toBe(0)
   expect(child.stderr).toBe('')
   const { events, lookups } = JSON.parse(child.stdout) as { events: PerformanceObservation[]; lookups: string[][] }
-  expect(lookups).toEqual([['miss'], ['hit'], ['hit'], ['hit']])
-  for (const owner of ['elk-layout', 'positioned-layout', 'direct-drawing', 'positioned-scene'] as const) {
+  expect(lookups).toEqual([['miss'], ['hit'], [], ['hit']])
+  for (const owner of ['elk-layout', 'graphical-output', 'direct-drawing', 'positioned-scene'] as const) {
     expect(events).toContainEqual({ version: 1, kind: 'cache', owner, outcome: 'miss' })
     expect(events).toContainEqual({ version: 1, kind: 'cache', owner, outcome: 'hit' })
   }

@@ -96,10 +96,9 @@ describe('determinism grid (in-process, repeat call)', () => {
   }
 })
 
-// verify is a pure function of its source. A repeat call is served from the
-// positioned-layout cache; a call with that cache off recomputes everything.
-// Both must report exactly what the first call reported, even when an earlier
-// call already warmed the cache. Fan-ins, fan-outs and duplicate edges produce
+// verify is a pure function of its source. A repeat call, and a call with the
+// output cache off, must report exactly what the first call reported, whatever
+// renders ran before it. Fan-ins, fan-outs and duplicate edges produce
 // constructed bundle lanes, whose deliberate bends the route tripwires exempt.
 describe('determinism — verify warnings ignore process history', () => {
   const graphArb = fc.record({
@@ -118,7 +117,7 @@ describe('determinism — verify warnings ignore process history', () => {
     }
     return lines.join('\n')
   }
-  const uncached = PERFORMANCE_EXPERIMENTS.filter(name => name !== 'position-cache')
+  const uncached = PERFORMANCE_EXPERIMENTS.filter(name => name !== 'output-cache')
 
   test('repeat and cache-off verifies of generated fan-out graphs agree', () => {
     fc.assert(fc.property(graphArb, graph => {

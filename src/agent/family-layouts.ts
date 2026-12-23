@@ -43,8 +43,7 @@ import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
 import { AuthoredStyleColorError } from '../shared/style-props.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { positionResolvedFamilyForProjection, retainedFamilyProjection } from '../positioning.ts'
-import { clonePositioned, isRetainedPositionedSnapshot, sharesPositioned } from '../experimental/position-cache.ts'
+import { positionResolvedFamily, retainedFamilyProjection } from '../positioning.ts'
 import type { RenderOutput, ResolvedRenderRequest } from '../render-contract.ts'
 import { RenderConfigError, resolvedRenderExecutionPlanOf, resolveRenderRequest } from '../render-contract.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
@@ -118,7 +117,7 @@ export function positionResolvedFamilyArtifact(d: ParsedDiagram, request: Resolv
   if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || d.kind.startsWith('family:'))) throw new FamilyLayoutError(d.kind, 'projectPositioned', new RenderConfigError('Strict layout safety requires built-in Scene evidence'))
   let result: FamilyLayoutResult
   try {
-    result = positionResolvedFamilyForProjection(d.kind, request, options)
+    result = positionResolvedFamily(d.kind, request, request.source, options)
   } catch (error) {
     throw new FamilyLayoutError(d.kind, 'layout', error)
   }
@@ -146,19 +145,17 @@ export function assertFamilyLayoutProjection(request: ResolvedRenderRequest): vo
   if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || descriptor.id.startsWith('family:'))) throw new FamilyLayoutError(descriptor.id, 'projectPositioned', new RenderConfigError('Strict layout safety requires built-in Scene evidence'))
 }
 
-/** Project the exact render result without another request or layout. Borrowed
- * cache geometry stays private even when a projector returns mutable views. */
+/** Project the exact render result without another request or layout. */
 export function projectResolvedFamilyLayout(request: ResolvedRenderRequest, result: FamilyLayoutResult, options: FamilyPositionedProjectionOptions = {}): RenderedLayout | null {
   const plan = resolvedRenderExecutionPlanOf(request)
   const descriptor = plan.family
   if (!descriptor.projectPositioned) return null
   assertFamilyLayoutProjection(request)
   const retained = retainedFamilyProjection(result)
-  if (retained) return stampFamilyKind(descriptor.id, isRetainedPositionedSnapshot(result) ? clonePositioned(retained) : retained)
-  const snapshot = isRetainedPositionedSnapshot(result) && !sharesPositioned(result) ? clonePositioned(result) : result
+  if (retained) return stampFamilyKind(descriptor.id, retained)
   try {
     const view = withTextMeasurementExecution(plan.textMeasurement, () =>
-      descriptor.projectPositioned!({ positioned: snapshot.positioned, options }))
+      descriptor.projectPositioned!({ positioned: result.positioned, options }))
     return stampFamilyKind(descriptor.id, view)
   } catch (error) {
     throw new FamilyLayoutError(descriptor.id, 'projectPositioned', error)

@@ -9,7 +9,7 @@ import {
 } from './resolved-candidate.ts'
 
 export { finishCertifiedRouteGraphSvg, withResolvedCertifiedRouteGraph } from './resolved-candidate.ts'
-export type { RouteCandidatePlan, CertifiedRouteRead, CertifiedRouteSelection, CertifiedRouteLayoutEvidence, CertifiedRouteSvgResult, FinalGraphPublicationData, RouteGraphSvgContinuation } from './resolved-candidate.ts'
+export type { RouteCandidatePlan, CertifiedRouteRead, CertifiedRouteSelection, CertifiedRouteLayoutEvidence, CertifiedRouteSvgResult, RouteGraphSvgContinuation } from './resolved-candidate.ts'
 
 /** Supplied candidates still enter through the original raw admission. */
 export function withCertifiedRouteCandidates<T>(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions,

@@ -3,7 +3,6 @@ import { sceneAssertionsEnabled } from '../../scene/assertions.ts'
 export { readRecordedGraphConnectorPaint, readRecordedGraphEmissionWork } from './graph-paint-work.ts'
 import type { GraphCompoundChildCount, Command, Route, Operation, Marker, ConnectorToken, LabelToken, GraphHandle, GraphToken, BandPath, BandToken, ChildHandle, NoteLeader, PendingSemanticPath, PendingSemanticGeometry, PendingSemanticFields, PendingImagePath, PendingImageChildren, PendingGraphItem, GraphWrapper, GraphSurface, GraphGeometrySignatureField, GraphLabelObligation, GraphEvent, RecordedGraphDocument, LabelGroup, RecordedGraphConnectors, SourceConnectorReference, GraphCreationPaintWork, GraphSourcePaintOccurrence, GraphSourcePaintProgram, } from './graph-records.ts'
 export type { GraphCompoundChildCount, GraphWrapper, DocumentNodePathRefs, GraphSurface, GraphGeometrySignatureField, GraphCompoundOccurrence, GraphLabelObligation, GraphEvent, RecordedGraphDocument, RecordedGraphConnectors, WrittenMarkerElement, WrittenMarkerDefinition, WrittenMarkerBinding, WrittenGraphConnectors, GraphSourceConnectorRead, GraphCreationPaintWork, GraphSourcePaintOccurrence, GraphSourcePaintProgram, GraphSourceEmissionWork } from './graph-records.ts'
-import type { CachedFinalGraphProgram } from '../../experimental/position-cache.ts'
 import { mapGroupLanePathProgram, type GroupLanePathProgram, type GroupLaneFrame } from '../../scene/group-lane-path.ts'
 import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'
 import type { PaintLabelVisitor } from '../../scene/paint-certification.ts'
@@ -35,7 +34,7 @@ import { createLeafPaintList, type LeafOperation, } from './leaves.ts'
 import { cssPixelLength } from '../../shared/css-pixel-length.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { type DiagramColors } from '../../theme.ts'
-import { prepareRouteRectangleDrawing, prepareProjectedRouteRectangleDrawing, prepareCachedRouteRectangleDrawing, prepareFinalRouteRectangleDrawing, lowerRouteRectangleDrawing, type FinalRouteDrawingData, type RouteRectangleDrawing } from './route-graph-source.ts'
+import { prepareRouteRectangleDrawing, prepareProjectedRouteRectangleDrawing, prepareFinalRouteRectangleDrawing, lowerRouteRectangleDrawing, type FinalRouteDrawingData, type RouteRectangleDrawing } from './route-graph-source.ts'
 import { type RouteStorage } from '../graph/route/model.ts'
 import type { RouteTitle } from '../graph/route/title.ts'
 import { applyRouteTitle, type RouteTitleProjection } from '../graph/route/title.ts'
@@ -1191,11 +1190,6 @@ export function writeRouteGraphSvg(state: RouteStorage, canvas: number, request:
  * attaches its genuine pre-append decision to the separate written output. */
 export function writeRouteGraphSvgWithTitleCheck(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, afterTitle: (title: RouteTitle | undefined) => void): WrittenGraphDocument {
   return constructRouteGraphDocument(state, canvas, request, 'final', afterTitle)
-}
-/** Internal warm continuation. The original cache operation supplies both
- * final geometry and its checked title. Standalone title admission is intact. */
-export function writeCachedRouteGraphSvg(operation: CachedFinalGraphProgram, request: ResolvedRenderRequest, captureBackend = false) {
-  return writeFinalRouteDrawing(prepareCachedRouteRectangleDrawing(operation, request), request, captureBackend)
 }
 /** The real final-only producer has already completed its title phase. */
 export function writeFinalRouteGraphSvg(input: FinalRouteDrawingData, request: ResolvedRenderRequest, captureBackend = false) {

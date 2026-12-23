@@ -1,6 +1,6 @@
-// A layout, verify or PNG request fills the position cache; a later Basalt SVG
-// request rebuilds its identity table from that cached program. Prints one row
-// per source and warm-up: the staged SVG against the public SVG.
+// A layout or verify request of the same source runs first; a later Basalt SVG
+// request must still draw its floating notes. Prints one row per source and
+// warm-up: the staged SVG against the public SVG.
 import { renderMermaidSVG } from '../../../index.ts'
 import { layoutMermaidWithReceipt, verifyMermaid } from '../../../agent/index.ts'
 import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'

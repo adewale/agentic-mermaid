@@ -119,28 +119,20 @@ test('combined reuse cannot retain custom metrics from a reentrant profile or an
   })
 })
 
-test('position reuse shares only frozen returned geometry and keeps prepared Unicode text evidence', () => {
-  const prior = process.env.AGENTIC_MERMAID_ELK_CACHE
-  process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
-  try {
-    experiments(PERFORMANCE_EXPERIMENTS, () => {
-      const input = 'flowchart LR\nAuditA[Read 界 👩‍💻] --> AuditB[Untouched]'
-      const request = resolveRenderRequestForExecution(input, {}, 'svg')
-      const original = renderMermaidSVG(input)
-      // A finished graph is frozen and shared: what one caller holds, no caller
-      // can edit, so it cannot poison a later render.
-      const first = positionResolvedFamily('flowchart', request).positioned as PositionedGraph
-      const second = positionResolvedFamily('flowchart', request).positioned as PositionedGraph
-      expect(second).toBe(first)
-      expect(() => { first.nodes[0]!.width = 98765 }).toThrow(TypeError)
-      expect(() => { second.nodes[0]!.label = 'Poisoned cached clone' }).toThrow(TypeError)
-      expect(renderMermaidSVG(input)).toBe(original)
-      expect(renderMermaidSVG(input, { padding: 48 })).not.toBe(original)
-    })
-  } finally {
-    if (prior === undefined) delete process.env.AGENTIC_MERMAID_ELK_CACHE
-    else process.env.AGENTIC_MERMAID_ELK_CACHE = prior
-  }
+test('a caller editing returned geometry changes no later layout or render', () => {
+  experiments(PERFORMANCE_EXPERIMENTS, () => {
+    const input = 'flowchart LR\nAuditA[Read 界 👩‍💻] --> AuditB[Untouched]'
+    const request = resolveRenderRequestForExecution(input, {}, 'svg')
+    const original = renderMermaidSVG(input)
+    const first = positionResolvedFamily('flowchart', request).positioned as PositionedGraph
+    const { width, label } = first.nodes[0]!
+    // A finished graph may be frozen; either way the edit stays the caller's.
+    try { first.nodes[0]!.width = 98765; first.nodes[0]!.label = 'Poisoned clone' } catch {}
+    const second = positionResolvedFamily('flowchart', request).positioned as PositionedGraph
+    expect({ width: second.nodes[0]!.width, label: second.nodes[0]!.label }).toEqual({ width, label })
+    expect(renderMermaidSVG(input)).toBe(original)
+    expect(renderMermaidSVG(input, { padding: 48 })).not.toBe(original)
+  })
 })
 
 test('selected optimizations retain XML/security admission after malicious transformed attributes or style content', () => {

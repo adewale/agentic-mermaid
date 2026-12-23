@@ -17,9 +17,9 @@ import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 
-// A render that another test file left in the positioned-layout cache would
-// skip graph placement, so the default source runs with that cache off.
-const renderCold = (source: string) => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'position-cache' && performanceExperimentEnabled(flag)), () => renderMermaidSVG(source, { embedFontImport: false }))
+// A render that another test file left in the output cache would skip graph
+// placement, so the default source runs with that cache off.
+const renderCold = (source: string) => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)), () => renderMermaidSVG(source, { embedFontImport: false }))
 
 function routeSource(source: string, visit?: (state: RouteStorage, tracks?: ParallelTracks) => void, execute: () => unknown = () => renderCold(source)): RouteStorage {
   const states: RouteStorage[] = []

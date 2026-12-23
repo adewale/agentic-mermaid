@@ -26,7 +26,7 @@ const lookups: string[][] = []
 const captureLookup = (callback: () => void) => {
   const start = events.length
   callback()
-  lookups.push(events.slice(start).flatMap(event => event.kind === 'cache' && event.owner === 'positioned-layout' ? [event.outcome] : []))
+  lookups.push(events.slice(start).flatMap(event => event.kind === 'cache' && event.owner === 'graphical-output' ? [event.outcome] : []))
 }
 const countedSource = 'sequenceDiagram\n CountedAlice->>CountedBob: one logical lookup'
 captureLookup(() => renderMermaidSVG(countedSource))

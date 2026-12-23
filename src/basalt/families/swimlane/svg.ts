@@ -10,7 +10,7 @@ import { directDrawingOf, originalDirectDrawingOf } from '../../../scene/drawing
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
 import { layoutOptimization } from '../../../layout/optimization-context.ts'
-import { positionedCachePolicy, retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../../positioning.ts'
+import { familyLayoutPolicy, retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../../positioning.ts'
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
 import { observeCache } from '../../../performance-observations.ts'
@@ -19,7 +19,7 @@ import { parseSwimlaneRenderSource } from '../../../swimlane/parser.ts'
 import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
 import { applyFlowchartLabelWrapping } from '../../../flowchart-config.ts'
 import { frontmatterTitle } from '../../../mermaid-source.ts'
-import { assessSwimlaneFinalLayout } from '../../graph/final-cache.ts'
+import { assessSwimlaneFinalLayout } from '../../graph/final-fields.ts'
 import { writeFinalRouteGraphSvg } from '../../svg/graph-connectors.ts'
 import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
 import { createSwimlaneStorage } from '../../swimlane/storage.ts'
@@ -52,7 +52,7 @@ export function renderStagedSwimlane(request: ResolvedRenderRequest, diagnostics
  * cache is read or written. */
 export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
   const plan = resolvedRenderExecutionPlanOf(request)
-  const strategy = positionedCachePolicy('swimlane', request, request.source, {}, true).strategy
+  const strategy = familyLayoutPolicy('swimlane', request, true).strategy
   return withRenderStageContinuation('layout', closeLayout => {
     const written = withRequestLayoutOptimization(request, () => withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'),
       () => withTextMeasurementExecution(plan.textMeasurement, () => {

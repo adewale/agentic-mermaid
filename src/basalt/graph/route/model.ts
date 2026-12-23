@@ -1,11 +1,4 @@
-import { drawnStateNoteLeader } from '../../../state-note-connector.ts'
-import type { CachedFinalGraphProgram } from '../../../experimental/position-cache.ts'
-import { finalGraphProgramFields } from '../../../layout/final-graph-program.ts'
-import { createIdentityTable } from '../../core/ids.ts'
-import { rectangleFromSize } from '../../../shared/rectangle.ts'
 import { transferConstructedBundleRoute } from '../../../layout/bundle-routes.ts'
-import type { ResolvedRenderRequest } from '../../../render-contract.ts'
-import type { RouteTitle } from './title.ts'
 import { observeRouteStage } from './observation.ts'
 import { expandJunctionRoutes, type JunctionContraction } from '../../../layout/junction-contraction.ts'
 import { graphEdgePresentation, joinLayoutSegments, type EdgeSegment } from '../../../layout/passes/elk-edges.ts'
@@ -30,7 +23,6 @@ import type { GeometryView, GeometrySlab, SpatialIndex, GeometryCheckpoint, Poin
 import type { DirectPlacement } from '../place/direct.ts'
 import type { DensePlacementTopology } from '../place/topology.ts'
 import type { IdentityEntry, IdentityTable } from '../../core/tables.ts'
-import { nodeRole } from '../node-role.ts'
 
 export type RoutingSetup = GraphPlacementInputObservation['routing']
 export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
@@ -496,100 +488,3 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   return storage
 }
 export type RouteStorage = ReturnType<typeof createRouteStorage>
-
-/** Fresh drawing-only columns from a live original cache operation. This is
- * neither placement nor RouteStorage: it has no route/final/lane reader. */
-export function restoreCachedRouteDrawing(operation: CachedFinalGraphProgram, request: ResolvedRenderRequest) {
-  const program = operation.program, fields = finalGraphProgramFields(program)
-  const required = (at: number, key: string): number => fields.reference(at, key)!
-  const result = required(fields.root, 'result'), graph = required(result, 'positioned'), projection = required(fields.root, 'projection')
-  const identities = createIdentityTable(request.source.originalText), geometry = createGeometrySlab('raw-pixel', identities)
-  const roots: number[] = [], groups: RouteDrawingInputs['groups'][number][] = [], nodes: RouteDrawingInputs['nodes'][number][] = [], edges: RouteDrawingInputs['edges'][number][] = [], notes: RouteDrawingInputs['notes'][number][] = []
-  const rootsField = required(graph, 'groups'), nodeFields = fields.list(required(graph, 'nodes')), edgeFields = fields.list(required(graph, 'edges'))
-  const projectedNodes = fields.list(required(projection, 'nodes')), nodeParents = new Map(projectedNodes.map(at => [fields.string(at, 'id'), fields.scalar(at, 'parentId')]))
-  const groupIds = new Map<string, number>(), nodeIds = new Map<string, number>()
-  const frame = (at: number, semanticOwner: number, role: 'node' | 'group' | 'region') => geometry.appendBox({ owner: semanticOwner, role, ...rectangleFromSize(fields.number(at, 'x'), fields.number(at, 'y'), fields.number(at, 'width'), fields.number(at, 'height')) })
-  const block = (at: number, key: string, optional = false): PixelTextBlock | undefined => {
-    const value = fields.value(at, key) as PixelTextBlock
-    if (value === undefined && optional) return undefined
-    return value
-  }
-  const selected = (at: number, keys: readonly string[]) => Object.fromEntries(keys.filter(key => fields.field(at, key) !== undefined).map(key => [key, fields.value(at, key)]))
-  const addGroup = (at: number, parent?: number): number => {
-    const id = fields.string(at, 'id'), semanticOwner = identities.intern({ id, role: 'group', ...(parent !== undefined ? { parent } : {}) }), reference = groups.length, children: number[] = []
-    groupIds.set(id, semanticOwner)
-    const source = selected(at, ['id', 'label', 'labelContent', 'concurrencyRegion', 'headerMinHeight', 'titleOffset', 'poolLane', 'sideHeader']) as RouteDrawingInputs['groups'][number]['source']
-    groups.push({ owner: semanticOwner, box: frame(at, semanticOwner, 'group'), source, labelBlock: block(at, 'labelBlock')!, headerHeight: fields.number(at, 'headerHeight'), children,
-      inlineStyle: fields.value(at, 'inlineStyle') as RouteGroup['inlineStyle'] })
-    for (const child of fields.list(required(at, 'children'))) children.push(addGroup(child, semanticOwner))
-    children; return reference
-  }
-  for (const at of fields.list(rootsField)) roots.push(addGroup(at))
-  for (const at of nodeFields) {
-    const id = fields.string(at, 'id'), parentId = nodeParents.get(id), parent = typeof parentId === 'string' ? groupIds.get(parentId) : undefined
-    const classNames = fields.value(at, 'classNames') as string[] | undefined
-    const semanticOwner = identities.intern({ id, role: nodeRole({ shape: fields.value(at, 'shape') }), ...(parent !== undefined ? { parent } : {}), ...(classNames ? { classNames } : {}) })
-    nodeIds.set(id, semanticOwner)
-    nodes.push({ owner: semanticOwner, box: frame(at, semanticOwner, 'node'), source: selected(at, ['id', 'label', 'labelContent', 'shape', 'semanticShape', 'borders', 'floatingNoteId', 'href', 'icon', 'image', 'imageFrame', 'iconForm']) as RouteDrawingInputs['nodes'][number]['source'],
-      labelBlock: block(at, 'labelBlock')!, iconFallbackBlock: block(at, 'iconFallbackBlock', true), inlineStyle: fields.value(at, 'inlineStyle') as RouteNode['inlineStyle'], classNames })
-  }
-  const path = (at: number, semanticOwner: number): number => {
-    const points = fields.list(at), start = geometry.points.length
-    for (const point of points) geometry.appendPoint({ owner: semanticOwner, role: 'route', x: fields.number(point, 'x'), y: fields.number(point, 'y') })
-    return geometry.appendPath({ owner: semanticOwner, pointStart: start, pointCount: points.length })
-  }
-  const constructions: object[] = []
-  for (const at of edgeFields) {
-    const source = fields.string(at, 'source'), target = fields.string(at, 'target'), from = (groupIds.get(source) ?? nodeIds.get(source))!, to = (groupIds.get(target) ?? nodeIds.get(target))!
-    const index = edges.length, semanticOwner = identities.intern({ id: `final-route:${index}`, role: 'edge', from, to })
-    const presentation = selected(at, ['source', 'target', 'id', 'edgeIndex', 'label', 'labelContent', 'style', 'hasArrowStart', 'hasArrowEnd', 'startMarker', 'endMarker', 'curve', 'animate', 'animation', 'inlineStyle', 'classNames', 'routeCertificate']) as RouteEdge['presentation']
-    const anchor = fields.reference(at, 'labelPosition'), label = anchor === undefined ? undefined : geometry.appendPoint({ owner: semanticOwner, role: 'text-anchor', x: fields.number(anchor, 'x'), y: fields.number(anchor, 'y') })
-    edges.push({ owner: semanticOwner, from, to, labelPositionPresent: fields.field(at, 'labelPosition') !== undefined, path: path(required(at, 'points'), semanticOwner), ...(label !== undefined ? { label } : {}), presentation, labelBlock: block(at, 'labelBlock', true) })
-    const token = {}; transferConstructedBundleRoute(program.witnesses[at]!, token); constructions.push(token)
-  }
-  const noteFields = fields.reference(graph, 'notes')
-  for (const at of noteFields === undefined ? [] : fields.list(noteFields)) {
-    const id = fields.string(at, 'id'), target = fields.string(at, 'target'), targetOwner = (nodeIds.get(target) ?? groupIds.get(target))!, targetKind = nodeIds.has(target) ? 'node' : 'group'
-    const noteOwner = identities.intern({ id, role: 'note' }), box = frame(at, noteOwner, 'region')
-    const source = selected(at, ['id', 'target', 'side', 'text', 'textContent']) as RouteNote['source']
-    notes.push({ source, owner: noteOwner, targetOwner, targetKind, box, textBlock: block(at, 'textBlock')!, ...(fields.scalar(at, 'across') === true ? { across: true as const } : {}),
-      textAnchor: geometry.appendPoint({ owner: noteOwner, role: 'text-anchor', x: geometry.boxes.x[box]! + geometry.boxes.width[box]! / 2, y: geometry.boxes.y[box]! + geometry.boxes.height[box]! / 2 }) })
-  }
-  const box = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]! })
-  for (const [at, note] of notes.entries()) {
-    const target = note.targetKind === 'node' ? nodes.find(row => row.owner === note.targetOwner) : groups.find(row => row.owner === note.targetOwner)
-    const targetFrame = target!
-    const leader = drawnStateNoteLeader({ ...box(note.box), side: note.source.side, across: note.across }, box(targetFrame.box), visit => {
-      for (const node of nodes) if (node.source.id !== note.source.target) visit(box(node.box))
-      for (const group of groups) if (group.source.id !== note.source.target) visit(box(group.box))
-      for (const other of notes) if (other !== note && other.source.id !== note.source.target) visit(box(other.box))
-    })
-    if (leader) { const start = geometry.points.length; for (const point of leader) geometry.appendPoint({ owner: note.owner, role: 'route', ...point }); notes[at] = { ...note, leader: geometry.appendPath({ owner: note.owner, pointStart: start, pointCount: leader.length }) } }
-  }
-  const canvasOwner = identities.intern({ id: 'final-canvas', role: 'chrome' }), canvas = geometry.appendBox({ owner: canvasOwner, role: 'region', ...rectangleFromSize(0, 0, fields.number(graph, 'width'), fields.number(graph, 'height')) })
-  let title: RouteTitle | undefined
-  const titleField = fields.reference(graph, 'title')
-  if (titleField !== undefined) {
-    const titleOwner = identities.intern({ id: 'diagram-title', role: 'title' }), anchor = geometry.appendPoint({ owner: titleOwner, role: 'text-anchor', x: fields.number(titleField, 'x'), y: fields.number(titleField, 'y') })
-    title = { owner: titleOwner, anchor, canvas, text: fields.string(titleField, 'text'), block: block(titleField, 'block')! }
-  }
-  nodes; groups; edges; notes; roots
-  // The entry authorizes construction, not the lifetime of the consumer.
-  // Its private rows/metadata now belong to this fresh slab. Eviction or the
-  // request callback ending does not invalidate already-written output.
-  const drawing: RouteDrawingInputs = { geometry, identities, nodes, groups, edges, notes,
-    point(at) { return { x: geometry.points.x[at]!, y: geometry.points.y[at]! } },
-    transferConstruction(at, target) {
-      const edge = edges[at]!
-      const start = geometry.paths.pointStart[edge.path]!, count = geometry.paths.pointCount[edge.path]!
-      if (hasConstructedGeometryRoute(constructions[at]!, edge.presentation, Array.from({ length: count }, (_, index) => drawing.point(start + index)))) transferConstructedBundleRoute(constructions[at]!, target)
-    },
-    withJournal<T>(run: () => T): T { const checkpoint = geometry.checkpoint(); try { const result = run(); geometry.commit(checkpoint); return result } catch (error) { geometry.rollback(checkpoint); throw error } },
-  }
-  const owner = { drawing }
-  return { owner, canvas, title, groupRoots: roots, hasConstructed(at: number) {
-    const edge = edges[at]!
-    const start = geometry.paths.pointStart[edge.path]!, count = geometry.paths.pointCount[edge.path]!
-    return hasConstructedGeometryRoute(constructions[at]!, edge.presentation, Array.from({ length: count }, (_, index) => drawing.point(start + index)))
-  } }
-}

@@ -3,7 +3,7 @@ import { layoutMermaidWithReceipt, parseRegisteredMermaid, renderMermaidWithActi
 import { ParsedDiagramFamilyMismatchError } from '../render-contract.ts'
 import type { ParsedDiagram } from '../agent/types.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
-import { withPerformanceObserver } from '../performance-observations.ts'
+import { withRenderStageObserver } from '../render-stages.ts'
 
 const SOURCE = `flowchart LR
   A[Docs] --> B[Done]
@@ -14,12 +14,12 @@ describe('renderer-neutral action surface', () => {
   test.each(['svg', 'png'] as const)('%s captures geometry options once for output and action regions', format => {
     let reads = 0
     const options = { get padding() { reads++; return 54 + (reads - 1) * 33 }, embedFontImport: false }
-    let lookups = 0
-    const artifact = withPerformanceObserver(event => {
-      if (event.kind === 'cache' && event.owner === 'positioned-layout') lookups++
+    let layouts = 0
+    const artifact = withRenderStageObserver(sample => {
+      if (sample.stage === 'layout') layouts++
     }, () => renderMermaidWithActions(SOURCE, { format, options }))
     expect(reads).toBe(1)
-    expect(lookups).toBe(1)
+    expect(layouts).toBe(1)
     const expected = format === 'svg'
       ? renderMermaidSVG(SOURCE, { padding: 54, embedFontImport: false })
       : renderMermaidPNG(SOURCE, { padding: 54, embedFontImport: false })

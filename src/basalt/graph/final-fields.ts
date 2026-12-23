@@ -2,10 +2,10 @@ import { finalFamilyReceipt, withFinalFamilyCheck } from '../../positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import type { CertifiedRouteRead } from './candidate.ts'
 import { assembledGraphFields, graphNodeMetadata, graphGroupMetadata, stateNoteMetadata } from '../../layout/positioned-metadata.ts'
-import { type RouteStorage } from './route/model.ts'
 import { routeProjectionRead } from './route/projection.ts'
 import { projectGraphFields } from '../../agent/layout-to-rendered.ts'
-import type { FlatFinalGraphProgram } from '../../layout/positioned-values.ts'
+import type { FlatFinalGraphProgram, FinalSourceValue } from '../../layout/positioned-values.ts'
+import { transferConstructedBundleRoute } from '../../layout/bundle-routes.ts'
 import type { GraphProjectionRead, GraphProjectionSink } from '../../agent/layout-to-rendered.ts'
 import { assessRenderedLayoutHardViolations } from '../../family-rubric.ts'
 import { projectionFromEntries } from '../../positioned-views/label-geometry.ts'
@@ -14,16 +14,19 @@ import { isImmutablePixelTextPart } from '../../shared/prepared-text.ts'
 import type { createSwimlaneStorage } from '../swimlane/storage.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
 
-/** Encoding references are not geometry objects or authorization. The cache
- * manager alone may retain a completed source-equivalent final program. */
+// The Basalt Scene adapter's final fields: the selected slab encoded as a
+// flat final-field programme, and that programme materialized once into the
+// layout result every positioned consumer reads.
+
+/** A field: a primitive value, or a reference to another row. */
 export interface FinalFieldValue { readonly reference: boolean; readonly value: unknown }
 export function finalFieldWriter() {
-  const kind: FlatFinalGraphProgram['kind'][number][] = [], length: number[] = [], nullPrototype: boolean[] = [], start: number[] = [], count: number[] = []
+  const kind: FlatFinalGraphProgram['kind'][number][] = [], length: number[] = [], start: number[] = [], count: number[] = []
   const name: string[] = [], reference: boolean[] = [], value: unknown[] = [], immutable: unknown[] = [], witnesses: object[] = []
   const aliases = new WeakMap<object, FinalFieldValue>(), transferred = new Set<number>()
-  const allocate = (type: FlatFinalGraphProgram['kind'][number], size = 0, nullProto = false, retained?: object): FinalFieldValue => {
+  const allocate = (type: FlatFinalGraphProgram['kind'][number], size = 0, retained?: object): FinalFieldValue => {
     const at = kind.length
-    kind.push(type); length.push(size); nullPrototype.push(nullProto); immutable.push(retained); witnesses.push(({}))
+    kind.push(type); length.push(size); immutable.push(retained); witnesses.push(({}))
     return ({ reference: true, value: at })
   }
   const fields = (target: FinalFieldValue, entries: readonly (readonly [string, FinalFieldValue])[]): FinalFieldValue => {
@@ -40,7 +43,7 @@ export function finalFieldWriter() {
     const prior = aliases.get(item)
     if (prior) return prior
     const opaque = isImmutablePixelTextPart(item)
-    const target = allocate(opaque ? 'immutable' : Array.isArray(item) ? 'array' : 'record', Array.isArray(item) ? item.length : 0, false, opaque ? item : undefined)
+    const target = allocate(opaque ? 'immutable' : Array.isArray(item) ? 'array' : 'record', Array.isArray(item) ? item.length : 0, opaque ? item : undefined)
     aliases.set(item, target)
     if (opaque) return fields(target, [])
     const entries: Array<readonly [string, FinalFieldValue]> = []
@@ -67,23 +70,27 @@ export function finalFieldWriter() {
       transferred.add(target.value)
       copy(witnesses[target.value]!)
     },
-    finish(root: FinalFieldValue, weight: number): FlatFinalGraphProgram {
+    finish(root: FinalFieldValue): FlatFinalGraphProgram {
       if (!root.reference || typeof root.value !== 'number') throw new TypeError('Final program requires its root record')
-      return ({ root: root.value, kind: (kind), length: (length), nullPrototype: (nullPrototype), start: (start), count: (count), name: (name), reference: (reference), value: (value), immutable: (immutable), witnesses: (witnesses), weight })
+      return ({ root: root.value, kind: (kind), length: (length), start: (start), count: (count), name: (name), reference: (reference), value: (value), immutable: (immutable), witnesses: (witnesses) })
     },
   })
 }
 
-export { finalProgramResidency } from '../../layout/final-graph-program.ts'
-
-/** Run the ORIGINAL final family projection over current constructor rows.
- * Its result is encoded directly, never a RenderedLayout/PositionedGraph. */
-export function encodeRouteProjection<Value = FinalFieldValue>(state: RouteStorage, canvas: number, membership: ReadonlyMap<number, readonly string[]>, writer: GraphProjectionSink<Value>, debug = false): Value {
-  return projectGraphFields(routeProjectionRead(state, canvas, membership), writer, { debug })
+/** Build the programme's records once. The caller owns every record. */
+export function materializeFinalGraphProgram(program: FlatFinalGraphProgram): FinalSourceValue {
+  const records: unknown[] = program.kind.map((kind, at) => kind === 'immutable' ? program.immutable[at] : kind === 'array' ? new Array(program.length[at]) : {})
+  const item = (at: number): unknown => program.reference[at] ? records[program.value[at] as number] : program.value[at]
+  for (let at = 0; at < records.length; at++) {
+    if (program.kind[at] === 'immutable') continue
+    const target = records[at] as Record<string, unknown>, first = program.start[at]!, end = first + program.count[at]!
+    for (let field = first; field < end; field++) Object.defineProperty(target, program.name[field]!, { value: item(field), writable: true, enumerable: true, configurable: true })
+    transferConstructedBundleRoute(program.witnesses[at]!, target)
+  }
+  return records[program.root] as FinalSourceValue
 }
 
-/** Actual selected post-title source fields. This produces data only: cache
- * publication remains the closed candidate/manager operation's authority. */
+/** Actual selected post-title source fields, as data only. */
 export function encodeRouteFinalFields(read: CertifiedRouteRead, metadata: readonly (readonly [string, unknown])[], request: ResolvedRenderRequest, strategy: string) {
   const input = (read.state).final, drawing = (read.state).drawing, geometry = input.geometry, writer = finalFieldWriter()
   const entries = (item: object): Array<readonly [string, FinalFieldValue]> => Object.entries(item).map(([key, value]) => [key, writer.value(value)])
@@ -233,5 +240,5 @@ function finishFinalFields<Node, Edge, Group>(writer: ReturnType<typeof finalFie
   const resultFields: Array<readonly [string, FinalFieldValue]> = [['positioned', graph]]
   if (uncertifiedLayout) resultFields.push(['uncertifiedLayout', writer.value(uncertifiedLayout)])
   const root = writer.record([['result', writer.record(resultFields)], ['projection', retainedProjection]])
-  return ({ program: writer.finish(root, 0), uncertifiedLayout })
+  return ({ program: writer.finish(root), uncertifiedLayout })
 }

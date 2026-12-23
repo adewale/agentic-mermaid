@@ -22,13 +22,13 @@ N3 --> N6[x]
 N3 --> N7[x]
 N8[x] --> N9[x]`
     const baseline = flags([], () => renderMermaidSVG(source, options))
-    expect(flags(['text-spans', 'position-cache'], () => renderMermaidSVG(source, options))).toBe(baseline)
+    expect(flags(['text-spans', 'output-cache'], () => renderMermaidSVG(source, options))).toBe(baseline)
   })
 
   for (const direction of ['TD', 'LR', 'BT', 'RL'] satisfies Direction[]) {
     test(`keeps variable-size nodes and edges connected without overlap in ${direction}`, () => {
       const graph = parseMermaid(`flowchart ${direction}\nA[A wider root label] --> B[B]\nA --> C[Wide child label]\nC --> D[D]\nC --> E[Another long descendant]\nF[Disconnected]\nG --> H`)
-      const positioned = flags(['text-spans', 'position-cache'], () => layoutGraphSync(graph))
+      const positioned = flags(['text-spans', 'output-cache'], () => layoutGraphSync(graph))
       expect(positioned.certification).toMatchObject({ status: 'passed', strategy: 'default', hardViolations: 0 })
       expect(positioned.nodes.map(node => node.id).sort()).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'])
       expect(positioned.edges.map(edge => [edge.source, edge.target])).toEqual([['A', 'B'], ['A', 'C'], ['C', 'D'], ['C', 'E'], ['G', 'H']])
@@ -46,7 +46,7 @@ N8[x] --> N9[x]`
         const targetMain = direction === 'LR' || direction === 'RL' ? target.x : target.y
         expect((targetMain - sourceMain) * (direction === 'BT' || direction === 'RL' ? -1 : 1)).toBeGreaterThan(0)
       }
-      const again = flags(['text-spans', 'position-cache'], () => layoutGraphSync(graph))
+      const again = flags(['text-spans', 'output-cache'], () => layoutGraphSync(graph))
       expect(again).toEqual(positioned)
     })
   }
@@ -61,7 +61,7 @@ test('positioned caching preserves C4 artifacts with private identity callbacks'
     const baseline = flags([], () => renderMermaidSVGWithReceipt(source))
     expect(baseline.receipt.layoutCertification?.status).toBe('passed')
     for (let request = 0; request < 2; request++) {
-      const actual = flags(['position-cache'], () => renderMermaidSVGWithReceipt(source))
+      const actual = flags(['output-cache'], () => renderMermaidSVGWithReceipt(source))
       expect(actual.svg).toBe(baseline.svg)
       expect(actual.receipt.layoutCertification).toEqual(baseline.receipt.layoutCertification)
     }

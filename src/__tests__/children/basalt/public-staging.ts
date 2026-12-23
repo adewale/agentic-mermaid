@@ -4,17 +4,16 @@ import { createMermaidRenderer, renderMermaidSVG, type RenderOptions } from '../
 import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
 import * as documentWriter from '../../../basalt/svg/graph-document.ts'
 import * as paintReader from '../../../basalt/svg/paint-read.ts'
-import * as drawingCache from '../../../experimental/position-cache.ts'
 import { withRouteStageObserver } from '../../../basalt/graph/route/index.ts'
-import { withPerformanceObserver } from '../../../performance-observations.ts'
+import { withPerformanceObserver, type PerformanceObservation } from '../../../performance-observations.ts'
 import { withRenderStageObserver } from '../../../render-stages.ts'
 import { registerImmutableTextMeasurement } from '../../../text-measurement-profile.ts'
 import { executeGraphicalRequest } from '../../../graphical-render.ts'
 
 const mode = process.argv[2]!, scenario = process.argv[3] ?? 'normal', native = mode === 'native'
 const writes = spyOn(documentWriter, 'writeFinalGraphSvg'), checks = spyOn(paintReader, 'certifyWrittenGraphPaint')
-const publications = spyOn(drawingCache, 'retainDirectDrawingForOwner'), queries: unknown[] = []
-const costFinished = scenario === 'cost' ? spyOn(drawingCache, 'finishedDirectDrawingForOwner') : undefined
+const queries: unknown[] = []
+const outputHit = (event: PerformanceObservation) => event.kind === 'cache' && event.owner === 'graphical-output' && event.outcome === 'hit'
 let policies = 0
 const profile = Object.freeze({ id: 'private-public-staging-profile', version: '1.0.0', measure(input: { text: string; fontSize: number }) { queries.push(input); return input.text.length * input.fontSize * .6 } })
 if (scenario === 'registered') registerImmutableTextMeasurement(profile)
@@ -37,12 +36,13 @@ const cases: Array<[string, RenderOptions]> = scenario === 'registered' || scena
 
 if (scenario === 'conservative') {
   // Official flowchart.md#2: the viewer-shaped Unicode advance remains unknown.
-  const input = 'flowchart LR\n    id["This ❤ Unicode"]', finished = spyOn(drawingCache, 'finishedDirectDrawingForOwner')
+  const input = 'flowchart LR\n    id["This ❤ Unicode"]'
   let first: ReturnType<typeof renderer.renderMermaidSVGWithReceipt> | undefined
   let finishedHits = 0
   for (let repeat = 0; repeat < 3; repeat++) {
-    const before = { writes: writes.mock.calls.length, checks: checks.mock.calls.length, finished: finished.mock.results.length }
-    const result = withBasaltPublicSvg(() => renderer.renderMermaidSVGWithReceipt(input, { embedFontImport: false }))
+    const before = { writes: writes.mock.calls.length, checks: checks.mock.calls.length }
+    let hits = 0
+    const result = withPerformanceObserver(event => { if (outputHit(event)) hits++ }, () => withBasaltPublicSvg(() => renderer.renderMermaidSVGWithReceipt(input, { embedFontImport: false })))
     const paint = result.receipt.layoutCertification
     if (!paint || paint.unit !== 'px') throw new Error('Expected actual graphical paint')
     assert.equal(paint.status, 'unverified', 'cache admission cannot promote the actual uncertainty')
@@ -51,14 +51,9 @@ if (scenario === 'conservative') {
     else first = result
     assert.equal(writes.mock.calls.length - before.writes, repeat === 0 ? 1 : 0)
     assert.equal(checks.mock.calls.length - before.checks, repeat === 0 ? 1 : 0)
-    const hits = finished.mock.results.slice(before.finished).filter(entry => entry.type === 'return' && entry.value !== undefined).length
-    assert.equal(hits, repeat === 0 ? 0 : 1, 'warm requests consume the actual secured finished entry')
+    assert.equal(hits, repeat === 0 ? 0 : 1, 'warm requests are answered by the finished output')
     finishedHits += hits
   }
-  assert.equal(publications.mock.calls.length, 1)
-  assert.equal(publications.mock.calls[0]![2].certification.status, 'unverified')
-  const retained = publications.mock.results[0]
-  assert.ok(retained && retained.type === 'return' && retained.value !== undefined)
   console.log(JSON.stringify({ emitted: writes.mock.calls.length, checked: checks.mock.calls.length, finishedHits, status: 'unverified' }))
 } else if (scenario === 'bypass' || scenario === 'assertions') {
   // One source per request, so none reads a layout another one cached.
@@ -91,12 +86,11 @@ if (scenario === 'conservative') {
 } else {
   const rows = []
   for (const [source, options] of cases) for (let repeat = 0; repeat < 3; repeat++) {
-    const events: unknown[] = [], stages: unknown[] = [], before = writes.mock.calls.length, beforeQueries = queries.length, beforeChecks = checks.mock.calls.length, beforePublications = publications.mock.calls.length
-    const beforeFinished = costFinished?.mock.results.length ?? 0
+    const events: PerformanceObservation[] = [], stages: unknown[] = [], before = writes.mock.calls.length, beforeQueries = queries.length, beforeChecks = checks.mock.calls.length
     let routeStages = 0, result: unknown, nested: unknown, entered = false
     const run = () => withRouteStageObserver(() => routeStages++, () => withPerformanceObserver(event => {
       events.push(event)
-      if (scenario === 'reentry' && repeat === 1 && !entered && event.kind === 'cache' && event.owner === 'positioned-layout' && event.outcome === 'hit') {
+      if (scenario === 'reentry' && repeat === 1 && !entered && outputHit(event)) {
         entered = true
         nested = renderer.renderMermaidSVGWithReceipt(source, options)
       }
@@ -105,14 +99,10 @@ if (scenario === 'conservative') {
     const emitted = writes.mock.calls.length - before
     if (native) {
       assert.equal(emitted, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered' ? 1 : 0, 'actual first emission happens only on cache miss')
-      if (costFinished) assert.equal(costFinished.mock.results.slice(beforeFinished).filter(entry => entry.type === 'return' && entry.value !== undefined).length, repeat === 0 ? 0 : 1, 'cost receipts consume the actual secured finished entry on warm requests')
+      // A re-entered render inside the hit observer is answered by the same output.
+      assert.equal(events.filter(outputHit).length, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered' ? 0 : scenario === 'reentry' && repeat === 1 ? 2 : 1, 'warm requests are answered by the finished output')
       assert.equal(routeStages > 0, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered', 'each cold request genuinely runs native stages')
-      assert.equal(checks.mock.calls.length - beforeChecks, emitted, 'one real checker per first emission; none on backend/finished hits')
-      for (const [, , drawing] of publications.mock.calls.slice(beforePublications)) assert.equal(Object.hasOwn(drawing.certification, 'outputDigest'), false, 'publish the actual undigested paint, never a stripped finished certificate')
-      if (scenario === 'cache-off' || scenario === 'unregistered') {
-        assert.equal(publications.mock.calls.length, beforePublications, 'an ownerless request cannot publish a retained drawing')
-        for (const entry of writes.mock.results.slice(before)) if (entry.type === 'return') assert.equal(Object.hasOwn(entry.value, 'backendSvg'), false, 'ownerless output omits unused backend capture')
-      } else for (const entry of writes.mock.results.slice(before)) if (entry.type === 'return') assert.equal(typeof entry.value.backendSvg, 'string', 'cache-on output retains the actual raw backend bridge')
+      assert.equal(checks.mock.calls.length - beforeChecks, emitted, 'one real checker per first emission; none on finished hits')
     } else assert.equal(routeStages, 0)
     rows.push({ source, options, repeat, result, nested, events, stages, policies, queries: queries.slice(beforeQueries), routeStages, emitted, checked: checks.mock.calls.length - beforeChecks })
   }

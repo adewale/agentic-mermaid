@@ -71,7 +71,7 @@ test('a cached render equals the uncached render of the same request', () => {
       const { text, options } = request(example.source, value)
       const outcome = (cache: boolean) => {
         try {
-          return withPerformanceExperiments(cache ? ['text-spans', 'position-cache'] : ['text-spans'],
+          return withPerformanceExperiments(cache ? ['text-spans', 'output-cache'] : ['text-spans'],
             () => value.output === 'ascii' ? renderMermaidASCII(text, options)
               : value.output === 'layout' ? JSON.stringify(layoutMermaidWithReceipt(text, options).layout) : renderMermaidSVG(text, options))
         } catch (error) {

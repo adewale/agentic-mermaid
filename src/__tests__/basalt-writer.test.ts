@@ -1071,7 +1071,7 @@ describe('Basalt constructor-owned direct rectangle requests', () => {
   test('the original parser executes once and runtime does not invoke whole-layout observation', () => {
     const source = '---\nconfig:\n  flowchart:\n    wrappingWidth: 65\n---\nflowchart TD\nA["A source-owned label"]\nB[Beta]'
     const referenceEvents: string[] = [], events: string[] = []
-    const reference = withParserObservation('flowchart', event => { referenceEvents.push(`${event.unit}:${event.kind}:${event.text ?? ''}`) }, () => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(name => name !== 'position-cache'), () => renderMermaidSVG(source)))
+    const reference = withParserObservation('flowchart', event => { referenceEvents.push(`${event.unit}:${event.kind}:${event.text ?? ''}`) }, () => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(name => name !== 'output-cache'), () => renderMermaidSVG(source)))
     const written = withParserObservation('flowchart', event => { events.push(`${event.unit}:${event.kind}:${event.text ?? ''}`) }, () => withGraphPlacementInputObserver(() => { throw new Error('Legacy whole layout ran') }, () => writeDirectRectangleSvg(source)))
     expect(written.svg).toBe(reference)
     expect(events).toEqual(referenceEvents)

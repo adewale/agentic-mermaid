@@ -198,7 +198,7 @@ test('the public ER custody boundary selects immutable Scene proof before direct
           entities:(rendered.svg.match(/class="entity"/g)||[]).length,
           preflight:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='bypass'&&e.reason==='paint-proof-capacity'),
           directAttempt:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='miss'),
-          directReuse:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='hit'&&e.detail==='positioned-owner')});
+          outputHit:events.some(e=>e.kind==='cache'&&e.owner==='graphical-output'&&e.outcome==='hit')});
         previous=rendered.svg;
       }
       const request=resolveRenderRequestForExecution(source,options,'svg');
@@ -222,9 +222,10 @@ test('the public ER custody boundary selects immutable Scene proof before direct
     expect(row.proof.checks.operations).toBeLessThanOrEqual(400000)
     if (row.phase !== 'scene') {
       expect(row.entities).toBe(row.count)
-      expect(row.preflight).toBe(row.count > 256)
+      // A warm request is answered by the output cache, before any drawing.
+      expect(row.preflight).toBe(row.count > 256 && row.phase === 'cold')
       expect(row.directAttempt).toBe(row.count <= 256 && row.phase === 'cold')
-      expect(row.directReuse).toBe(row.count <= 256 && row.phase === 'warm')
+      expect(row.outputHit).toBe(row.phase === 'warm')
     }
   }
 }, 15000)

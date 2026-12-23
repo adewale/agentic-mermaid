@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test'
 import { performanceExperimentEnabled, withPerformanceExperiments } from '../experimental-performance.ts'
-import { cachedPositioned, retainPositioned } from '../experimental/position-cache.ts'
 import { prepareDisplayText } from '../shared/display-text.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
@@ -21,18 +20,6 @@ test('performance scope restores nested flags after exceptions', () => {
   })
 })
 
-test('positioned reuse shares one bounded residency budget across isolated family identities', () => {
-  const families = [{}, {}, {}]
-  const value = { positioned: { width: 1, height: 1, payload: 'x'.repeat(1536 * 1024) } }
-  retainPositioned(families[0]!, 'same-key', value)
-  expect(cachedPositioned(families[1]!, 'same-key')).toBeUndefined()
-  retainPositioned(families[1]!, 'same-key', value)
-  retainPositioned(families[2]!, 'same-key', value)
-  expect(cachedPositioned(families[0]!, 'same-key')).toBeUndefined()
-  expect(cachedPositioned(families[1]!, 'same-key')).toEqual(value)
-  expect(cachedPositioned(families[2]!, 'same-key')).toEqual(value)
-})
-
 test('text reuse preserves Unicode, typography, source spans and custom measurer isolation', () => {
   for (const source of ['a **bold** word', '東京 👩‍💻 café\nΩ', '<i>x</i> &lt;span&gt;', '']) {
     const baseline = withPerformanceExperiments([], () => prepareDisplayText(source))
@@ -49,29 +36,25 @@ test('text reuse preserves Unicode, typography, source spans and custom measurer
   })
 })
 
-test('position cache reuses complete layout, respects cache opt-out and keeps prepared evidence', () => {
-  const prior = process.env.AGENTIC_MERMAID_ELK_CACHE
+test('the output cache reuses a complete render and respects the experiment opt-out', () => {
   const input = 'flowchart LR\n CacheA[Prepared label] --> CacheB[Other label]'
-  try {
-    process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
-    withPerformanceExperiments(['position-cache'], () => {
-      const first = renderMermaidSVG(input); const elk: number[] = []
-      const second = withRenderStageObserver(s => { if (s.stage === 'elk') elk.push(s.ms) }, () => renderMermaidSVG(input))
-      expect(second).toBe(first); expect(elk).toHaveLength(0)
-      expect(renderMermaidSVG(input, { idPrefix: 'different-' })).not.toBe(first)
-      process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
-      withRenderStageObserver(s => { if (s.stage === 'elk') elk.push(s.ms) }, () => renderMermaidSVG(input))
-      expect(elk.length).toBeGreaterThan(0)
-    })
-  } finally { if (prior === undefined) delete process.env.AGENTIC_MERMAID_ELK_CACHE; else process.env.AGENTIC_MERMAID_ELK_CACHE = prior }
+  const stages = (run: () => string) => { const seen: string[] = []; const svg = withRenderStageObserver(s => { seen.push(s.stage) }, run); return { svg, seen } }
+  withPerformanceExperiments(['output-cache'], () => {
+    const first = renderMermaidSVG(input), second = stages(() => renderMermaidSVG(input))
+    expect(second.svg).toBe(first); expect(second.seen).not.toContain('layout')
+    expect(renderMermaidSVG(input, { idPrefix: 'different-' })).not.toBe(first)
+  })
+  const uncached = withPerformanceExperiments([], () => stages(() => renderMermaidSVG(input)))
+  expect(uncached.svg).toBe(withPerformanceExperiments(['output-cache'], () => renderMermaidSVG(input)))
+  expect(uncached.seen).toContain('layout')
 })
 
 
-test('entity-heavy source remains eligible for positioned geometry reuse', () => {
+test('entity-heavy source remains eligible for output reuse', () => {
   const prior = process.env.AGENTIC_MERMAID_ELK_CACHE
   process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
   try {
-    withPerformanceExperiments(['position-cache'], () => {
+    withPerformanceExperiments(['output-cache'], () => {
       const source = 'flowchart LR\n' + Array.from({ length: 100 }, (_, index) => `ReceiptCache${index}["&amp; #quot; label ${index}"]`).join('\n')
       const firstStages: string[] = [], secondStages: string[] = []
       const first = withRenderStageObserver(stage => { firstStages.push(stage.stage) }, () => renderMermaidSVG(source))
@@ -83,11 +66,11 @@ test('entity-heavy source remains eligible for positioned geometry reuse', () =>
   } finally { if (prior === undefined) delete process.env.AGENTIC_MERMAID_ELK_CACHE; else process.env.AGENTIC_MERMAID_ELK_CACHE = prior }
 })
 
-test('positioned reuse keeps distinct authored CR and entity identities and their source spans', () => {
+test('output reuse keeps distinct authored CR and entity identities and their source spans', () => {
   const prior = process.env.AGENTIC_MERMAID_ELK_CACHE
   process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
   try {
-    withPerformanceExperiments(['position-cache'], () => {
+    withPerformanceExperiments(['output-cache'], () => {
       const cases = [
         { payload: 'Cache&amp;\rX', id: 'Cache&\rX' },
         { payload: 'Cache&#38;\nX', id: 'Cache&\nX' },
@@ -111,11 +94,11 @@ test('positioned reuse keeps distinct authored CR and entity identities and thei
 })
 
 
-test('explicit positioning source overrides retain their payload authority in cache keys', () => {
+test('explicit positioning source overrides retain their payload authority', () => {
   const prior = process.env.AGENTIC_MERMAID_ELK_CACHE
   process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
   try {
-    withPerformanceExperiments(['position-cache'], () => {
+    withPerformanceExperiments(['output-cache'], () => {
       const request = resolveRenderRequestForExecution('kanban\nOriginal', {}, 'svg')
       const override = (payloadText: string) => ({ ...request.source, cleanup: { ...request.source.cleanup!, payloadText } })
       const first = override('kanban\nFirstOverride'), second = override('kanban\nSecondOverride')
@@ -127,9 +110,3 @@ test('explicit positioning source overrides retain their payload authority in ca
   } finally { if (prior === undefined) delete process.env.AGENTIC_MERMAID_ELK_CACHE; else process.env.AGENTIC_MERMAID_ELK_CACHE = prior }
 })
 
-test('positioned residency accounts for Map contents and rejects oversized snapshots', () => {
-  const family = {}
-  const value = { positioned: { width: 1, height: 1, payload: new Map([['large', 'x'.repeat(5 * 1024 * 1024)]]) } }
-  retainPositioned(family, 'map-budget', value)
-  expect(cachedPositioned(family, 'map-budget')).toBeUndefined()
-})

@@ -1,8 +1,6 @@
-import { graphFinalSnapshotOperations } from '../layout/final-graph-program.ts'
 import { layoutElkGraphPlacementSync, retainGraphText, translatePositionedGraph } from '../layout-engine.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { type ShapeRoutingInput } from '../shape-outline.ts'
-import { retainSwimlaneFinalFieldOrder } from '../layout/positioned-values.ts'
 import { finalRecordFromEntries } from '../layout/positioned-metadata.ts'
 import { positionedHeaderRouteFindings } from '../layout/final-geometry-read.ts'
 import type { resolveRenderStyle } from '../styles.ts'
@@ -13,22 +11,17 @@ import type { PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph }
 import type { SwimlaneAccess } from '../basalt/swimlane/access.ts'
 import { assembleSwimlaneFinal, positionedSwimlaneEdge } from '../basalt/swimlane/controller.ts'
 
-/** The actual Swimlane final root constructor. Its field programme records
- * emission order, never a second set of geometry values. Header safety and
- * the report-only spread remain part of this constructor before enrollment. */
+/** The actual Swimlane final root constructor. Header safety and the
+ * report-only spread remain part of this constructor. */
 export function constructSwimlaneFinalGraph(read: {
   width(): number; height(): number; nodes(): PositionedGraph['nodes']; groups(): PositionedGraph['groups']; edges(): PositionedGraph['edges']; title?: () => NonNullable<PositionedGraph['title']>
 }, style: ReturnType<typeof resolveRenderStyle>, safety: 'report' | 'strict' | undefined): PositionedGraph {
   let positioned!: PositionedGraph
-  const { fields, uncertified } = assembleSwimlaneFinal(read, safety, parts => {
+  const { uncertified } = assembleSwimlaneFinal(read, safety, parts => {
     positioned = finalRecordFromEntries(parts.fields) as unknown as PositionedGraph
     return positionedHeaderRouteFindings(positioned, style, false)
   })
-  const result = uncertified ? { ...positioned, uncertifiedLayout: uncertified } : positioned
-  const programme = fields.map(([key]) => key)
-  if (uncertified) programme.push('uncertifiedLayout')
-  retainSwimlaneFinalFieldOrder(result, programme, graphFinalSnapshotOperations)
-  return result
+  return uncertified ? { ...positioned, uncertifiedLayout: uncertified } : positioned
 }
 
 const defineSourceData = Object.defineProperty

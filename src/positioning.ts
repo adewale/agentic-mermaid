@@ -1,10 +1,5 @@
 import { drawingLayoutOf, isOwnedFamily } from './experimental/owned-family.ts'
-import { isOriginalEnrolledDefaultBackend } from './scene/backend.ts'
-import { directDrawingOf, originalDirectDrawingOf, type DrawingProducer } from './scene/drawing.ts'
-import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled } from './experimental-performance.ts'
-import { borrowedPositioned, cachedPositioned, clonePositioned, isRetainedPositionedSnapshot, positionedDrawingNeedsCopy, retainCapturedDirectSvgPositioned, retainOwnedDirectSvgPositioned, retainPositioned, sharesPositioned } from './experimental/position-cache.ts'
-import { observeCache } from './performance-observations.ts'
 import { layoutDebugEnvIdentity } from './layout/debug-env.ts'
 // Canonical resolved-request -> positioned-artifact seam.
 //
@@ -21,7 +16,7 @@ import { LayoutCertificationError } from './layout/certification-error.ts'
 import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { finalFamilyReceipt, withFinalFamilyCheck } from './layout/final-family-policy.ts'
 export { finalFamilyReceipt, withFinalFamilyCheck } from './layout/final-family-policy.ts'
-import { graphLayoutDecisionsOf, retainGraphLayoutDecision, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from './layout/backend.ts'
+import { retainGraphLayoutDecision, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from './layout/backend.ts'
 import { layoutOptimization } from './layout/optimization-context.ts'
 import type { NormalizedMermaidSource } from './mermaid-source.ts'
 import { type ResolvedRenderRequest, resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from './render-contract.ts'
@@ -33,7 +28,6 @@ import { stagedGraphLayout } from './basalt/scene/selection.ts'
 // A certification and its consumers use one projection of the same final
 // artifact. Keep this internal evidence outside descriptor-owned return data.
 const retainedProjections = new WeakMap<FamilyLayoutResult, FamilyPositionedView>()
-const borrowedDirectProducers = new WeakMap<FamilyLayoutResult, DrawingProducer>()
 
 function graphUncertifiedReceipt(positioned: PositionedDiagram): UncertifiedLayoutReceipt | undefined {
   const receipt = (positioned as { uncertifiedLayout?: UncertifiedLayoutReceipt }).uncertifiedLayout
@@ -54,69 +48,17 @@ export function normalizeFamilyLayoutResult(result: FamilyLayoutResult | Positio
   return 'positioned' in result ? result : { positioned: result }
 }
 
-/** A cache hit returns an independent mutable copy, prepared text included. */
 export function positionResolvedFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource> = request.source, projectionOptions: FamilyPositionedProjectionOptions = {}): FamilyLayoutResult {
   return positionFamily(familyId, request, source, projectionOptions, false)
 }
 
-/** Projection and certification adapter. Its geometry reaches only internal
- * consumers, which never edit text, so a cache hit shares constructor-owned
- * immutable text exactly as the fresh result does. The certified drawing, and
- * the work its receipt counts, then match whether the cache was cold or warm. */
-export function positionResolvedFamilyForProjection(familyId: FamilyId, request: ResolvedRenderRequest, projectionOptions: FamilyPositionedProjectionOptions = {}): FamilyLayoutResult {
-  return positionFamily(familyId, request, request.source, projectionOptions, false, true)
-}
-
-/** Private render adapter: borrowed geometry never crosses a public boundary. */
+/** Private render adapter: a family may lay out a smaller drawing artifact. */
 export function positionFamilyForDirectRender(request: ResolvedRenderRequest): FamilyLayoutResult {
-  const plan = resolvedRenderExecutionPlanOf(request)
-  // A modified direct producer may retain its context. Give it the ordinary
-  // independent copy, including on the call that first fills the cache, so a
-  // later restored original producer never borrows caller-retained geometry.
-  const producer = directDrawingOf(plan.family.lowerScene)
-  const reusableMetrics = !plan.textMeasurement || textMeasurementCacheIdentity(plan.textMeasurement) !== undefined
-  const borrow = plan.mode === 'scene' && isOriginalEnrolledDefaultBackend(plan.backend?.backend)
-    && isOwnedFamily(plan.family) && reusableMetrics
-    && !!producer && producer === originalDirectDrawingOf(plan.family.lowerScene) && !sceneAssertionsEnabled(request)
-  const result = positionFamily(plan.family.id, request, request.source, {}, borrow, true)
-  if (borrow && isRetainedPositionedSnapshot(result)) borrowedDirectProducers.set(result, producer!)
-  return result
+  return positionFamily(resolvedRenderExecutionPlanOf(request).family.id, request, request.source, {}, true)
 }
 
-/** A stage/cache observer can replace the direct capability after positioning.
- * Detach borrowed geometry before replacement producers, and captured copies
- * before any producer. Public inputs keep their original getter observations. */
-export function positionedForDirectProducer(layout: FamilyLayoutResult, producer: DrawingProducer): PositionedDiagram {
-  const original = borrowedDirectProducers.get(layout)
-  return original && !sharesPositioned(layout) && (original !== producer || positionedDrawingNeedsCopy(layout)) ? clonePositioned(layout.positioned, true, true) : layout.positioned
-}
-
-/** Scene lowering can retain aliases; never hand it borrowed mutable cache
- * geometry. A finished graph is immutable, so its aliases are harmless. */
-export function positionedForSceneLowering(layout: FamilyLayoutResult): PositionedDiagram {
-  return borrowedDirectProducers.has(layout) && !sharesPositioned(layout) ? clonePositioned(layout.positioned, true, true) : layout.positioned
-}
-
-/** The request values a family layouter's inputs are derived from. */
-type LayoutInputRoot = 'source' | 'renderOptions' | 'appearance' | 'familyConfig' | 'paintBackend'
-/** Every field a layouter receives names the root it is derived from, and the
- * position-cache key holds every root. A new FamilyLayoutContext field without
- * an entry fails typechecking, so the key cannot silently forget a layout input.
- * The paint backend reaches only layouts that declare layoutReadsPaintBackend. */
-const LAYOUT_INPUT_SOURCES: { readonly [K in keyof FamilyLayoutContext]-?: LayoutInputRoot } = {
-  source: 'source',
-  renderOptions: 'renderOptions',
-  styleFace: 'appearance',
-  familyAppearance: 'appearance',
-  familyConfig: 'familyConfig',
-  paintBackendId: 'paintBackend',
-}
-const LAYOUT_INPUT_ROOTS = [...new Set(Object.values(LAYOUT_INPUT_SOURCES))]
-
-/** The original upper-cache discriminator and admission program. Both legacy
- * positioning and the direct final consumer must use this exact request key;
- * representation is not an additional discriminator. */
-export function positionedCachePolicy(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource> = request.source, projectionOptions: FamilyPositionedProjectionOptions = {}, privateDrawing = false) {
+/** The family's layout hooks and the strategy its final check reports. */
+export function familyLayoutPolicy(familyId: FamilyId, request: ResolvedRenderRequest, privateDrawing = false) {
   const executionPlan = resolvedRenderExecutionPlanOf(request)
   const descriptor = executionPlan.family
   if (descriptor.id !== familyId) {
@@ -130,69 +72,66 @@ export function positionedCachePolicy(familyId: FamilyId, request: ResolvedRende
   if (certifyFinal && !descriptor.projectPositioned) {
     throw new LayoutCertificationError([{ strategy, violations: ['missing final geometry projection'] }])
   }
-  const resolved = resolvedFamilyRenderContextOf(request)
-  const environment = (globalThis as { process?: { env?: Record<string, string | undefined> }; AGENTIC_MERMAID_ELK_CACHE?: unknown }).process?.env
-  const metricsIdentity = textMeasurementCacheIdentity(executionPlan.textMeasurement)
-  const reusableMetrics = !executionPlan.textMeasurement || metricsIdentity !== undefined
-  // Gantt reads no clock: its today marker comes only from renderOptions.ganttToday, which the key holds.
-  const cacheEnabled = performanceExperimentEnabled('position-cache') && certifyFinal && reusableMetrics
-    && (environment?.AGENTIC_MERMAID_ELK_CACHE ?? (globalThis as { AGENTIC_MERMAID_ELK_CACHE?: unknown }).AGENTIC_MERMAID_ELK_CACHE) !== '0'
-  // The request's source is normalized deterministically from originalText,
-  // the admitted Mermaid config and the family descriptor (isolated by the
-  // cache). Its cleanup and grammar views add nothing to that identity, and
-  // serializing them made keys about eight times the authored text, so large
-  // diagrams exceeded the key bound. Explicit source overrides keep the full key.
-  const cacheSource = cacheEnabled && source === request.source
-    ? { originalText: source.originalText, config: source.config, frontmatter: source.frontmatter } : source
-  // The original C4 request normalizer derives its familyConfig (the parsed
-  // model, 20-30x the authored text) from the source alone, which the key
-  // already holds. Every other family config stays keyed.
-  const sourceDerivedConfig = cacheSource !== source && familyId === 'c4' && isOwnedFamily(descriptor)
-  const roots: Record<LayoutInputRoot, unknown> = {
-    source: cacheSource,
-    renderOptions: request.renderOptions,
-    appearance: request.appearance,
-    familyConfig: sourceDerivedConfig ? undefined : request.familyConfig,
-    // A family that reads no paint shares one entry across backends and outputs.
-    paintBackend: descriptor.layoutReadsPaintBackend ? resolved.paintBackendId ?? 'backend:default' : undefined,
-  }
   const drawing = privateDrawing ? drawingLayoutOf(descriptor) : undefined
-  const cacheParts = cacheEnabled ? [...LAYOUT_INPUT_ROOTS.map(root => roots[root]), projectionOptions,
-    layoutDebugEnvIdentity(), PERFORMANCE_EXPERIMENTS.map(performanceExperimentEnabled)] : undefined
-  if (metricsIdentity !== undefined) cacheParts?.push(metricsIdentity)
-  // A complete layout must never retrieve the private drawing variant.
-  const cacheKey = cacheParts === undefined ? undefined : (drawing ? 'drawing:' : '') + JSON.stringify(cacheParts)
-  const boundedKey = cacheKey !== undefined && cacheKey.length <= 65536 ? cacheKey : undefined
-  if (boundedKey === undefined) observeCache('positioned-layout', 'bypass',
-    !performanceExperimentEnabled('position-cache') ? 'disabled' : !certifyFinal ? 'external-family'
-      : !reusableMetrics ? 'custom-text-measurement'
-        : cacheKey === undefined ? 'elk-cache-disabled' : 'key-limit')
-  return { executionPlan, descriptor, certifyFinal, strategy, drawing, boundedKey }
+  return { executionPlan, descriptor, certifyFinal, strategy, drawing }
 }
 
-function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>, projectionOptions: FamilyPositionedProjectionOptions, borrow: boolean, privateDrawing = false): FamilyLayoutResult {
-  const { executionPlan, descriptor, certifyFinal, strategy, drawing, boundedKey } = positionedCachePolicy(familyId, request, source, projectionOptions, privateDrawing)
+/** The request values a family layouter's inputs are derived from. */
+type LayoutInputRoot = 'source' | 'renderOptions' | 'appearance' | 'familyConfig' | 'paintBackend'
+/** Every field a layouter receives names the root it is derived from, and the
+ * request key holds every root. A new FamilyLayoutContext field without an
+ * entry fails typechecking, so the key cannot silently forget a layout input. */
+const LAYOUT_INPUT_SOURCES: { readonly [K in keyof FamilyLayoutContext]-?: LayoutInputRoot } = {
+  source: 'source',
+  renderOptions: 'renderOptions',
+  styleFace: 'appearance',
+  familyAppearance: 'appearance',
+  familyConfig: 'familyConfig',
+  paintBackendId: 'paintBackend',
+}
+const LAYOUT_INPUT_ROOTS = [...new Set(Object.values(LAYOUT_INPUT_SOURCES))]
+
+/** The resolved request as one string: every input a family's layout and
+ * drawing read. Otherwise, why it has none: an input a string cannot hold
+ * (custom text measurement without an identity), or a key past its bound. */
+export function resolvedRequestKey(request: ResolvedRenderRequest): { readonly key: string } | { readonly bypass: 'custom-text-measurement' | 'key-limit' } {
+  const executionPlan = resolvedRenderExecutionPlanOf(request)
+  const descriptor = executionPlan.family
+  const metricsIdentity = textMeasurementCacheIdentity(executionPlan.textMeasurement)
+  if (executionPlan.textMeasurement && metricsIdentity === undefined) return { bypass: 'custom-text-measurement' }
+  const source = request.source
+  // The request's source is normalized deterministically from originalText,
+  // the admitted Mermaid config and the family descriptor. Its cleanup and
+  // grammar views add nothing to that identity, and serializing them made
+  // keys about eight times the authored text.
+  const roots: Record<LayoutInputRoot, unknown> = {
+    source: { originalText: source.originalText, config: source.config, frontmatter: source.frontmatter },
+    renderOptions: request.renderOptions,
+    appearance: request.appearance,
+    // The original C4 request normalizer derives its familyConfig (the parsed
+    // model, 20-30x the authored text) from the source alone, which the key
+    // already holds. Every other family config stays keyed.
+    familyConfig: descriptor.id === 'c4' && isOwnedFamily(descriptor) ? undefined : request.familyConfig,
+    paintBackend: resolvedFamilyRenderContextOf(request).paintBackendId ?? 'backend:default',
+  }
+  const parts = [...LAYOUT_INPUT_ROOTS.map(root => roots[root]), layoutDebugEnvIdentity(), PERFORMANCE_EXPERIMENTS.map(performanceExperimentEnabled)]
+  if (metricsIdentity !== undefined) parts.push(metricsIdentity)
+  const key = JSON.stringify(parts)
+  return key.length <= 65536 ? { key } : { bypass: 'key-limit' }
+}
+
+function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>, projectionOptions: FamilyPositionedProjectionOptions, privateDrawing: boolean): FamilyLayoutResult {
+  const { executionPlan, descriptor, certifyFinal, strategy, drawing } = familyLayoutPolicy(familyId, request, privateDrawing)
   const position = () => withTextMeasurementExecution(executionPlan.textMeasurement, () => {
     const role = request.output === 'ascii' || request.output === 'unicode' || request.output === 'html' ? 'companion' : 'primary'
-    if (borrow && boundedKey !== undefined) {
-      const snapshot = borrowedPositioned(descriptor, boundedKey, request.output === 'svg' ? request : undefined, true)
-      if (snapshot?.projection) {
-        for (const decision of graphLayoutDecisionsOf(snapshot.result)) retainRequestGraphLayoutDecision(request, decision, role)
-        retainedProjections.set(snapshot.result, snapshot.projection)
-        return snapshot.result
-      }
-    }
-    // The private borrow probe already observed this logical lookup. Retain
-    // the public-copy fallback without counting its second probe again.
-    const hit = boundedKey === undefined ? undefined : cachedPositioned(descriptor, boundedKey, borrow, privateDrawing)
     const produced: GraphLayoutDecision[] = []
     // A staged producer (the Basalt Scene adapter) returns a fresh final result
     // and the projection its own final family check certified, with its
     // decisions already retained. Its projection carries no debug sidecars.
-    const staged = hit || projectionOptions.debug ? undefined : stagedGraphLayout()?.(request, source)
+    const staged = projectionOptions.debug ? undefined : stagedGraphLayout()?.(request, source)
     // A fresh result is the seam's own wrapper: its uncertified receipt must
     // never be written onto a descriptor-owned object.
-    const result = hit ?? staged?.result ?? { ...normalizeFamilyLayoutResult(
+    const result = staged?.result ?? { ...normalizeFamilyLayoutResult(
       withGraphLayoutDecisionObserver(decision => {
         produced.push(decision)
         retainRequestGraphLayoutDecision(request, decision, role)
@@ -201,8 +140,7 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
         return drawing ? drawing(context) : descriptor.layout!(context)
       }),
     ) }
-    if (hit) for (const decision of graphLayoutDecisionsOf(hit)) retainRequestGraphLayoutDecision(request, decision, role)
-    else for (const decision of produced) retainGraphLayoutDecision(result, decision)
+    for (const decision of produced) retainGraphLayoutDecision(result, decision)
     if (staged) retainedProjections.set(result, staged.projection)
     else if (certifyFinal) {
       // Specialized direct-drawing layouters have one deterministic candidate; do not
@@ -217,23 +155,6 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
         if (uncertified) result.uncertifiedLayout = uncertified
         else delete result.uncertifiedLayout
       })
-    }
-    if (!hit && boundedKey !== undefined) {
-      // These original hooks parse fresh private diagrams. Direct-drawing SVG consumes
-      // their geometry without exposing it; shared prepared text is frozen.
-      const projection = retainedProjections.get(result)
-      if (borrow && request.output === 'svg'
-        && (familyId === 'sequence' || familyId === 'flowchart' || familyId === 'state' || familyId === 'pie')) {
-        const wrapper = retainOwnedDirectSvgPositioned(descriptor, boundedKey, result, projection, request)
-        if (wrapper && projection) {
-          retainedProjections.set(wrapper, projection)
-          return wrapper
-        }
-      } else if (borrow && request.output === 'svg' && projection) {
-        retainCapturedDirectSvgPositioned(descriptor, boundedKey, result, projection, request)
-      } else {
-        retainPositioned(descriptor, boundedKey, result, projection, isOwnedFamily(descriptor))
-      }
     }
     return result
   })

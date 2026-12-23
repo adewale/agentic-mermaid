@@ -337,6 +337,14 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
+- [ ] **TRANS-16 — Backend-SVG capture in the Basalt SVG writer** (`todo`).
+  The drawing cache that replayed a captured `backendSvg` is gone; the output
+  cache (`src/output-cache.ts`) stores the finished SVG instead. The writers in
+  `src/basalt/svg/` (`writeFinalGraphSvg`, `writeGraphConnectors`,
+  `writeLeaves` and the route writers in `graph-connectors.ts`) still take a
+  `captureBackend` flag that no production caller sets; only tests pass it.
+  Remove the flag, `backendSvg` and the tests that read it.
+
 - [ ] **TRANS-15 — `withSwimlanePlacement`, the old name of the family
   placement routine** (`todo`). The graph engine's placement lifecycle for
   families that finish with their own stages moved from

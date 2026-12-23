@@ -1,15 +1,14 @@
 import { isOwnedFamily } from '../../experimental/owned-family.ts'
-import { graphFinalSnapshotOperations, materializeFinalGraphProgram } from '../../layout/final-graph-program.ts'
 import { retainGraphLayoutDecision, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../../layout/backend.ts'
-import { finishPositionedGraph, retainSwimlaneFinalFieldOrder, type FinalSourceValue } from '../../layout/positioned-values.ts'
+import { finishPositionedGraph, type FinalSourceValue } from '../../layout/positioned-values.ts'
 import type { PositionedGraph } from '../../types.ts'
 import type { NormalizedMermaidSource } from '../../mermaid-source.ts'
 import { retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
-import { encodeRouteFinalFields, encodeSwimlaneFinalFields } from '../graph/final-cache.ts'
+import { encodeRouteFinalFields, encodeSwimlaneFinalFields, materializeFinalGraphProgram } from '../graph/final-fields.ts'
 import { prepareCertifiedColdRouteGraph, type CertifiedRouteRead } from '../graph/resolved-candidate.ts'
 import { withResolvedRouteGraphLayoutRequest } from '../graph/resolved-produce.ts'
-import { withStagedGraphLayout } from './selection.ts'
+import { withStagedGraphLayout, type StagedGraphLayout } from './selection.ts'
 
 type FinalMetadataKey = 'certification' | 'uncertifiedLayout' | 'layoutCost' | 'layoutDecision' | 'title'
 
@@ -29,13 +28,12 @@ function finalMetadata(read: CertifiedRouteRead): ReadonlyArray<readonly [FinalM
  * route slab as the layout result every positioned consumer reads (Scene
  * lowering, sketch backends, PNG, Scene assertions, verify, layout JSON and
  * the resolved-Scene API). It returns what the position cache returns on a
- * hit: the layout result and its final-family projection.
+ * layout: the layout result and its final-family projection.
  *
- * The slab is encoded with the final-field programme the position cache
- * already stores for Basalt renders, and that programme is materialized once.
- * Nothing is cached here; the caller owns the returned objects. They are
- * finished exactly as the old layout finishes its fresh result (frozen only
- * under Scene assertions): a cache that shares the graph freezes it itself.
+ * The slab is encoded as a final-field programme, and that programme is
+ * materialized once. The caller owns the returned objects. They are finished
+ * exactly as the old layout finishes its fresh result (frozen only under
+ * Scene assertions).
  */
 export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required<FinalSourceValue> {
   const family = resolvedRenderExecutionPlanOf(request).family.id
@@ -53,11 +51,9 @@ export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required
     })
     return scope.withViewportCandidateSearch(search.place, search.read, search.use)
   })))
-  const { result, projection } = materializeFinalGraphProgram({ ...program, mutable: true }, [])
+  const { result, projection } = materializeFinalGraphProgram(program)
   if (!projection) throw new TypeError('The final family check retained no projection')
-  const positioned = result.positioned as PositionedGraph
-  if (program.mutable) retainSwimlaneFinalFieldOrder(positioned, Object.keys(positioned), graphFinalSnapshotOperations)
-  else finishPositionedGraph(positioned, graphFinalSnapshotOperations)
+  if (!program.mutable) finishPositionedGraph(result.positioned as PositionedGraph)
   for (const decision of decisions) retainGraphLayoutDecision(result, decision)
   return { result, projection }
 }
@@ -74,7 +70,9 @@ export function basaltServesGraphLayout(request: ResolvedRenderRequest, source: 
   return source === request.source && isOwnedFamily(family) && (family.id === 'flowchart' || family.id === 'state')
 }
 
+const basaltGraphLayout: StagedGraphLayout = (request, source) => basaltServesGraphLayout(request, source) ? basaltGraphFinalSource(request) : undefined
+
 /** Private default-off selection of Basalt layout for positioned consumers. */
 export function withBasaltGraphLayout<T>(run: () => T): T {
-  return withStagedGraphLayout((request, source) => basaltServesGraphLayout(request, source) ? basaltGraphFinalSource(request) : undefined, run)
+  return withStagedGraphLayout(basaltGraphLayout, run)
 }
