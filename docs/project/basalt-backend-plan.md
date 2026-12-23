@@ -549,7 +549,7 @@ revision. A lane reports each as passed, failed or not run.
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
 | G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band (`cold.mjs paired cold corpus`). (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. |
-| G8 payload | Compressed startup and lazy payloads within the existing ceilings, measured on the actual request graph. |
+| G8 payload | Compressed startup and lazy payloads within the existing ceilings, measured on the actual request graph (`bun run check:browser-lazy`). The synchronous bundles (the ESM entries index, ascii and svg, each with the chunks it imports statically, and the browser IIFE), built from the published tsup configuration and gzipped at level 9, stay within 120% of their size at the pre-Basalt tree 9dd3e47 (`bun run check:browser-sync`; decision 16). |
 
 **Programme target** (owner decision, 21 December 2026). The ideal is Agentic
 Mermaid ÷ Mermaid 13 warm time ≤ 1.25 as a geometric mean across families, no
