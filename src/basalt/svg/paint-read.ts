@@ -6,8 +6,9 @@ import { shapePaints, textPaints, type PaintGeometryRead, type ScenePaintGeometr
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
 import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, hasBundledTextInkFont, type PaintBoundsScalar } from '../../scene/bounds.ts'
 import { certifyPaintReads, MAX_ISSUES, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
+import { basaltGraphPaintCertifierSelected, certifyGraphPaintRows, type GraphPaintBudget } from '../certify/graph-paint-certifier.ts'
 import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../scene/inspection.ts'
-import type { MarkPaint, SceneTransform } from '../../scene/ir.ts'
+import type { MarkerDescriptor, MarkPaint, SceneTransform } from '../../scene/ir.ts'
 import { composeMatrices, type AffineMatrix } from '../../scene/transforms.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
 import { readRecordedGraphConnectorPaint, type GraphEvent, type GraphSourcePaintOccurrence, type GraphGeometrySignatureField } from './graph-connectors.ts'
@@ -36,6 +37,13 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
   const leafObservations = output.components.labelLeaves?.observation
   if (!leafObservations) throw new TypeError('Written graph lost its actual leaf observations')
   const surfaceIndices = new Map(output.surfaces.map((surface, at) => [surface.sourceIndex, at]))
+  // One descriptor per emitted marker definition, shared by every end that
+  // references it: the checker caches its per-resource facts by descriptor.
+  const descriptors = new Map<number, MarkerDescriptor | undefined>()
+  const descriptor = (at: number): MarkerDescriptor | undefined => {
+    if (!descriptors.has(at)) descriptors.set(at, writtenMarkerDescriptor(output.components.observation.markerDefinitions[at]!))
+    return descriptors.get(at)
+  }
   // body() emits one tape event per recorded event; only its page backdrop is
   // additional. Read the actual enclosing wrappers, including formatted icon
   // translate/scale operands, rather than the producer's earlier matrix.
@@ -136,7 +144,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
       const binding = position === 'start' ? fact.markerStartBinding : fact.markerEndBinding
       if (!reference && !data.markers[position]) return undefined
       const definition = binding && output.components.observation.markerDefinitions[binding.definition]
-      const value = definition && reference === binding?.id && reference === definition.id ? writtenMarkerDescriptor(definition) : undefined
+      const value = definition && reference === binding?.id && reference === definition.id ? descriptor(binding.definition) : undefined
       if (!value) gap(id, 'Actual emitted marker definition has no scalar binding')
       return value
     }
@@ -297,11 +305,12 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
 
 /** The original full controller over actual emitted operands. Incomplete
  * binding domains retain their scope; failures and unknowns are never promoted. */
-export function certifyWrittenGraphPaint(output: WrittenGraphDocument): PaintLayoutCertification {
+export function certifyWrittenGraphPaint(output: WrittenGraphDocument, budget?: GraphPaintBudget): PaintLayoutCertification {
   const read = inspectWrittenGraphPaint(output), input = output.inputs, source = input.sourceEmission
-  const result = certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported: !input.recorded.header.colors.shadow,
-    emittedViewport: { expanded: output.viewport.relation === 'source-policy-expanded', viewport: output.viewport },
-  })
+  const outputSupported = !input.recorded.header.colors.shadow, viewport = { expanded: output.viewport.relation === 'source-policy-expanded', viewport: output.viewport }
+  const result = basaltGraphPaintCertifierSelected()
+    ? certifyGraphPaintRows(source.header, read.inspection, { outputSupported, gaps: read.gaps, viewport, uncertain: source.uncertain, ...(input.program.visitLabels ? { labels: input.program.visitLabels } : {}) }, budget)
+    : certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported, emittedViewport: viewport })
   if (read.complete && result.status === 'passed') return result
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
   // Development scope cannot consume an original failure slot or change the

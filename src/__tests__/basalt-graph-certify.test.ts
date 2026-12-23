@@ -6,6 +6,9 @@ import { positionFamilyArtifact, projectGraphPositioned } from '../agent/family-
 import { withRouteGraphProducer, type ProducedRoute } from '../basalt/graph/produce.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { certifyGraphPaint } from '../basalt/certify/graph-paint.ts'
+import { withBasaltGraphPaintCertifier } from '../basalt/certify/graph-paint-certifier.ts'
+import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
+import type { GraphSourcePaintOccurrence } from '../basalt/svg/graph-records.ts'
 import { recordRouteGraphDocument } from '../basalt/svg/graph-connectors.ts'
 import { writeFinalGraphSvg, writeGraphDocument, type WrittenGraphDocument } from '../basalt/svg/graph-document.ts'
 import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf } from '../render-contract.ts'
@@ -13,7 +16,7 @@ import { lowerGraphScene } from '../renderer.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
 import { inspectScenePaintGeometry } from '../scene/inspection.ts'
-import { certifyDirectPaint } from '../scene/paint-certification.ts'
+import { certifyDirectPaint, type PaintCertificationIssue } from '../scene/paint-certification.ts'
 import { hasDefaultPixelTextMeasurement, preparePixelText, transferRetainedPixelText } from '../shared/prepared-text.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import type { DiagramColors } from '../theme.ts'
@@ -464,4 +467,71 @@ test('source-frame canvas uncertainty and noncanvas failures survive genuine non
     expect(after.viewport).toEqual({ x: final.viewport.x, y: final.viewport.y, width: final.viewport.width, height: final.viewport.height })
     expect(after.status).not.toBe('passed')
   }
+})
+
+
+describe('Basalt\'s own paint certifier against the shared controller', () => {
+  // Both certifiers read one written document. Each seed comes from a defect
+  // class the shared controller's own tests (paint-certification.test.ts)
+  // build, here changed in Basalt's slab or written rows before checking.
+  const both = (output: WrittenGraphDocument) => {
+    const strip = (receipt: ReturnType<typeof certifyWrittenGraphPaint>) => ({ ...receipt, checks: { ...receipt.checks, operations: 0 } })
+    return { shared: strip(certifyWrittenGraphPaint(output)), basalt: strip(withBasaltGraphPaintCertifier(() => certifyWrittenGraphPaint(output))) }
+  }
+  const written = (input: string, seed: (ctx: SeedContext) => void, options: RenderOptions = {}) => { const ctx = context(input, options); seed(ctx); return write(ctx, input) }
+  const cardCenter = (frame: Frame) => ({ x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 })
+  const firstText = (output: WrittenGraphDocument) => output.components.labelLeaves!.observation.operations.findIndex(op => op.kind === 'prepared-text')
+  const seeds: ReadonlyArray<readonly [string, PaintCertificationIssue['code'], () => WrittenGraphDocument]> = [
+    // 'final paint order catches fully hidden text'
+    ['text under a later opaque card', 'TEXT_OCCLUDED', () => write(coveredCaption().ctx, source)],
+    ['text partly under a later card', 'POTENTIAL_OCCLUSION', () => written(source, ctx => seedCaption(ctx, 'A', a => ({ x: a.x + a.width - 1, y: a.y + a.height / 2 })))],
+    // 'a Venn diagram with solid authored fills declares its sets and regions overlap'
+    ['a card under a later card', 'POTENTIAL_OCCLUSION', () => written('flowchart TD\nA[Alpha]\nB[Beta]', ctx => { const a = nodeFrame(ctx, 'A'); seedFrame(ctx, 'B', () => ({ x: a.x + a.width / 2, y: a.y + 4 })) })],
+    // 'endpoint symbols use final owned repaint order rather than marker counts'
+    ['an arrowhead inside a later card', 'MARKER_OCCLUDED', () => write(markerContext().ctx, officialMarker.source)],
+    ['an arrowhead at a later card\'s edge', 'POTENTIAL_OCCLUSION', () => write(markerContext('partial').ctx, officialMarker.source)],
+    // 'shaft checking distinguishes proved straight crossings, uncertain curves and clear routed detours'
+    ['a straight shaft through an unrelated card', 'CONNECTOR_CARD_CROSSING', () => written('flowchart LR\nA --> B\nC[Card]', ctx => seedRoute(ctx, 0, (_, node) => { const c = cardCenter(node('C')); return [{ x: node('C').x - 40, y: c.y }, { x: node('C').x + node('C').width + 40, y: c.y }] }))],
+    ['a curved shaft over an unrelated card', 'POTENTIAL_OCCLUSION', () => written('flowchart LR\nA --> B\nC[Card]', ctx => {
+      seedRoute(ctx, 0, (_, node) => { const c = cardCenter(node('C')); return [{ x: node('C').x - 40, y: c.y }, { x: c.x, y: c.y + 6 }, { x: node('C').x + node('C').width + 40, y: c.y }] })
+      seedEdgeStyle(ctx, 0, { curve: 'basis' })
+    })],
+    ['a label allocation beyond its node frame', 'LABEL_CONTAINMENT', () => written(officialMarker.source, ctx => { const row = ctx.state.nodes.find(node => node.source.id === 'Start')!; seedFrame(ctx, 'Start', () => ({ width: row.labelBlock.width - 6 })) })],
+    // 'an emitted viewport cannot be repaired again to hide clipped paint'
+    ['paint past an unrepaired canvas', 'UNMEASURED_PAINT', () => { const ctx = context(officialMarker.source); seedFrame(ctx, 'Start', () => ({ x: -120 })); return writeGraphDocument(record(ctx)) }],
+    // 'palette and crisp role styling retain direct-drawing proof while shadows remain unverified'
+    ['a shadow filter', 'OUTPUT_SCOPE', () => write(context(source, { shadow: true }), source)],
+    // 'missing preparation, opaque content and conditional output remain unverified'
+    ['text without its prepared binding', 'UNPREPARED_TEXT', () => {
+      const output = write(context(source), source), operations = output.components.labelLeaves!.observation.operations as unknown as Array<Record<string, unknown>>
+      operations[firstText(output)] = { ...operations[firstText(output)], typography: undefined }
+      return output
+    }],
+    ['conditional paint', 'CONDITIONAL_PAINT', () => {
+      const output = write(context(source), source), occurrences = output.inputs.program.occurrences as Array<GraphSourcePaintOccurrence>, at = occurrences.findIndex(row => row.kind === 'shape')
+      occurrences[at] = { ...occurrences[at]!, context: { ...occurrences[at]!.context, conditional: true } }
+      return output
+    }],
+  ]
+  test.each(seeds.map(([name, code, build]) => ({ name, code, build })))('$name: $code, identical certificates', ({ code, build }) => {
+    const { shared, basalt } = both(build())
+    expect(shared.issues.map(issue => issue.code)).toContain(code)
+    expect(basalt).toEqual(shared)
+  })
+  // Decision 15: where Basalt's own work or pair allowance runs out, a check
+  // that did not complete is never certified. Every smaller allowance either
+  // completes with the whole certificate or reports CHECK_BUDGET unpassed.
+  test.each([['passed', () => write(context(source), source)], ['failed', () => write(coveredCaption().ctx, source)]] as const)('a spent budget never certifies an incomplete check (%s)', (status, build) => {
+    const output = build(), full = withBasaltGraphPaintCertifier(() => certifyWrittenGraphPaint(output))
+    expect(full.status).toBe(status)
+    for (const [key, total] of [['maxOperations', full.checks.operations], ['maxOcclusionPairs', full.checks.occlusionPairs]] as const) {
+      for (let allowance = 0; allowance <= total; allowance++) {
+        const receipt = withBasaltGraphPaintCertifier(() => certifyWrittenGraphPaint(output, { [key]: allowance }))
+        if (receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')) expect(receipt.status).not.toBe('passed')
+        else expect({ ...receipt, checks: undefined }).toEqual({ ...full, checks: undefined })
+      }
+      const spent = withBasaltGraphPaintCertifier(() => certifyWrittenGraphPaint(output, { [key]: total - 1 }))
+      expect(spent.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
+    }
+  }, 60000)
 })
